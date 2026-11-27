@@ -520,7 +520,7 @@ relates_to:
 | `AiPlayerbot.HireAllowPvP` | `0` | bool | yes | `forever/src/host/hire/TbHireConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRecruiter.cpp` +2 more |
 | `AiPlayerbot.HireCrossFactionNeutralInns` | `0` | bool | yes | `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRecruiter.cpp` |
 | `AiPlayerbot.HireLoot` | `0` | bool | yes | `ai/playerbot/LootObjectStack.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `runtime/policy/hire/HireLootPolicy.h` |
-| `AiPlayerbot.ShamanTankEnabled` | `1` | bool | yes | `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireProvisionPure.h`, `forever/src/host/hire/TbHireRecruiter.cpp` +1 more |
+| `AiPlayerbot.ShamanTankEnabled` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `forever/src/host/TbAutogear.cpp`, `forever/src/host/hire/TbHireProvision.cpp` +3 more |
 | `AiPlayerbot.CampEnabled` | `1` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/policy/rpg/CampPolicy.h`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.CampChancePct` | `15` | int | yes | `ai/playerbot/strategy/triggers/RpgTriggers.cpp` |
 | `AiPlayerbot.CampNightChancePct` | `30` | int | yes | `ai/playerbot/strategy/triggers/RpgTriggers.cpp` |

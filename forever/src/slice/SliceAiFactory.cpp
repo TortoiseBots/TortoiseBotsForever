@@ -316,6 +316,24 @@ int AiFactory::GetPlayerSpecTab(const Player* player)
         tabs.at(2));
 }
 
+int AiFactory::GetKitSpecTab(const Player* player, PlayerbotAI* const facade)
+{
+    if (!player)
+        return 0;
+    int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetGUID());
+    std::map<uint32, int32> const tabs = GetPlayerSpecTabs(player);
+    // Use explicit forced/ordered role only, not group-inferred tank signals (such as a starter shield on a low-level warrior).
+    uint8 const ordered = facade ? OrderedRole(player, facade) : OrderedRoleNoFacade(player);
+    return TortoiseBots::slice::spec::ResolveKitSpecTab(
+        unsigned(player->GetClass()),
+        player->GetLevel(),
+        forced,
+        ordered,
+        tabs.at(0),
+        tabs.at(1),
+        tabs.at(2));
+}
+
 // The full factory's text (AiFactory.cpp:633-642), compiled here because AiFactory.cpp is not in the slice: non-tank bots of a party with a real
 // player master or of a commanded party back off the tank's threat. The full factory also calls BotCommands::NoteCommanderThreat (the commander's
 // "this strategy came from the binding" mark, undone when the commander unbinds); the slice has no unbind, so the mark is not kept (NEEDS FROM

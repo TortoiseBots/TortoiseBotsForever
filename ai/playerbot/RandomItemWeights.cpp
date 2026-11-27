@@ -1262,7 +1262,7 @@ uint32 RandomItemMgr::CalculateSingleStatWeight(uint8 playerclass, uint8 spec, s
 std::string RandomItemMgr::GetPlayerSpecName(Player* player)
 {
     std::string specName;
-    int tab = AiFactory::GetPlayerSpecTab(player);
+    int tab = AiFactory::GetKitSpecTab(player);
     switch (player->GetClass())
     {
     case CLASS_PRIEST:
@@ -1293,9 +1293,7 @@ std::string RandomItemMgr::GetPlayerSpecName(Player* player)
             specName = "elem";
         break;
     case CLASS_WARRIOR:
-        if (player->GetLevel() < 10)
-            specName = "arms";
-        else if (tab == 2)
+        if (tab == 2)
             specName = "prot";
         else if (tab == 1)
             specName = "fury";
