@@ -81,6 +81,9 @@ struct State
     bool stopping = false;
     bool operatorStopped = false;
     bool autoStartPending = false;
+    bool shutdownPending = false;    // a shutdown countdown is running: the drain starts when only its own seconds remain
+    bool shutdownDrain = false;      // the shutdown drain has begun (the process-end teardown cannot wait)
+    bool shutdownWasRunning = false; // ... and this is the schedule a cancelled shutdown puts back
     bool warnedOff = false;
     bool warnedReset = false;
     std::uint32_t accMs = 0;
@@ -269,6 +272,24 @@ std::uint32_t Draining(State const& s)
         if (!bot.state.bound && (bot.state.phase == world::PoolPhase::Online || bot.state.phase == world::PoolPhase::Loading || bot.state.phase == world::PoolPhase::Leaving))
             ++count;
     return count;
+}
+
+// The shutdown countdown's last seconds are the only time the pool can still log out at the ordinary rate: the process-end
+// teardown runs once and cannot wait. The drain starts when the countdown is as long as the bots in the world need at five per
+// second, so a long restart warning keeps the population playing instead of emptying the world an hour early.
+void MaybeStartShutdownDrain(State& s)
+{
+    if (!s.shutdownPending || s.shutdownDrain)
+        return;
+    std::uint32_t const left = Draining(s);
+    if (left && sWorld->GetShutDownTimeLeft() > world::PoolShutdownDrainSeconds(left))
+        return;
+    s.shutdownDrain = true;
+    s.running = false;
+    s.stopping = true;
+    if (left)
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO,
+            "TortoiseBots: the server is shutting down: the pool drains its {} bot(s) at five per second", left);
 }
 
 // The ladder's two lines: a pass line a minute while the pool is short (so a live check can see why nothing logs in), and the
@@ -505,6 +526,9 @@ bool Pass(State& s)
     for (auto& [guid, bot] : s.bots)
         Sync(s, bot, now);
 
+    // A running shutdown countdown: once only the seconds the drain needs remain, the pass below becomes the stopping pass.
+    MaybeStartShutdownDrain(s);
+
     // The day rhythm: this pass's watchers, the walkers, then the effective target the plan reads. A stop or a disabled pool
     // ends every walk at once and the drain logs those bots out at its own rate. A shutdown ends the walks where they stand
     // and keeps each walk's reason, so a target cut still leaves inside the same five per second.
@@ -598,8 +622,8 @@ bool Pass(State& s)
         Tracked& track = itr->second;
         world::PoolBotState& bot = track.state;
         bool const sessionEnded = bot.sessionEndsMs && now >= bot.sessionEndsMs;
-        char const* const reason = s.stopping ? "pool stop" : (sessionEnded ? "pool session" : "pool target");
-        char const* const word = s.stopping ? "stop" : (sessionEnded ? "session" : "target");
+        char const* const reason = s.shutdownDrain ? "server shutdown" : (s.stopping ? "pool stop" : (sessionEnded ? "pool session" : "pool target"));
+        char const* const word = s.shutdownDrain ? "shutdown" : (s.stopping ? "stop" : (sessionEnded ? "session" : "target"));
         Player* const player = BotMgr::Instance().FindBot(PlayerGuidOf(guid));
         if (rhythm && !s.stopping && !sWorld->IsShuttingDown() && player)
         {
@@ -883,6 +907,41 @@ SwitchResult Stop()
     return result;
 }
 
+// A shutdown countdown starts: keep playing until only the seconds the drain needs remain (MaybeStartShutdownDrain, from the
+// pass). A countdown too short to drain is drained as far as it goes; whatever is left meets the final teardown.
+void ShutdownInitiated()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    if (s.shutdownPending)
+        return;
+    s.shutdownPending = true;
+    s.shutdownWasRunning = s.running;
+    std::uint32_t const left = Draining(s);
+    if (left)
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO,
+            "TortoiseBots: shutdown countdown started: the pool keeps playing and drains its {} bot(s) at five per second in the last {} s",
+            left, world::PoolShutdownDrainSeconds(left));
+}
+
+void ShutdownCancelled()
+{
+    State& s = Get();
+    if (!s.shutdownPending)
+        return;
+    s.shutdownPending = false;
+    bool const drained = s.shutdownDrain;
+    bool const resume = s.shutdownWasRunning;
+    s.shutdownDrain = false;
+    s.shutdownWasRunning = false;
+    if (!drained || !resume)
+        return;                       // nothing had started: the schedule is where it was
+    s.running = true;
+    s.stopping = false;
+    Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: the server shutdown was cancelled: the pool resumes its schedule");
+}
+
 SwitchResult SetPopulation(std::string const& word)
 {
     State& s = Get();
@@ -1025,6 +1084,10 @@ SwitchResult Stop()
     result.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool is not running";
     return result;
 }
+
+void ShutdownInitiated() {}
+
+void ShutdownCancelled() {}
 
 SwitchResult SetPopulation(std::string const& /*word*/)
 {

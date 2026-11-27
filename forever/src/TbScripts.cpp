@@ -530,6 +530,17 @@ public:
 #endif
     }
 
+    void OnShutdownInitiate(ShutdownExitCode /*code*/, ShutdownMask /*mask*/) override
+    {
+        // The countdown is the pool's last chance to log out at the ordinary rate; the teardown below cannot wait.
+        TortoiseBots::pool::PoolScheduler::ShutdownInitiated();
+    }
+
+    void OnShutdownCancel() override
+    {
+        TortoiseBots::pool::PoolScheduler::ShutdownCancelled();
+    }
+
     void OnShutdown() override
     {
 #ifdef TORTOISEBOTS_SLICE1

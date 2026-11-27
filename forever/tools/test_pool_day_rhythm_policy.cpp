@@ -19,6 +19,7 @@
 //  14. a target-driven walk whose session clock ran out still needs a slot of that budget;
 //  15. a shutdown ends every walk where it stands, and a target-driven walk still leaves inside the allowance;
 //  16. a recovered target counts an interrupted walker's slot before it gives walks back.
+//  17. a grouped bot (the host's `busy` fact) is never logged out by the rhythm, at its session's end or a target cut.
 #include "ai/playerbot/policy/world/PoolDayRhythmPolicy.h"
 
 #include <algorithm>
@@ -550,6 +551,38 @@ int main()
         CHECK(boundPlan.aborted.size() == 1 && boundPlan.aborted[0] == 41);
         CHECK(boundPlan.cancelled.size() == 2);
         CHECK(boundPlan.logouts.empty());
+    }
+
+    // (17) a grouped bot is never logged out by the rhythm. The host's `busy` fact covers a bot a player grouped with (and a
+    // trader, an instance, a queue, a flight or an errand): its ended session waits and a target cut passes it by, while the
+    // same bot is planned once the group is gone. A walk the group interrupts is an abort, so its slot is back in the pool
+    // before the target is read and it is never handed a fresh walk by the same pass.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 5;
+        sim.settings.dayRhythm = true;
+        sim.now = 100 * kMinute;
+        w::PoolBotState grouped = OnlineBot(1, 1, sim.now - 40 * kMinute, sim.now - kMinute);
+        grouped.busy = true;                                  // the player grouped with it
+        sim.bots.push_back(grouped);
+        for (std::uint64_t i = 2; i <= 6; ++i)
+            sim.bots.push_back(OnlineBot(i, std::uint8_t(1 + i % 8), sim.now - 10 * kMinute, sim.now + 30 * kMinute));
+        w::PoolPass const whileGrouped = sim.Pass();
+        CHECK(whileGrouped.logouts.size() == 1);              // the target cut still takes one of the others
+        CHECK(std::find(whileGrouped.logouts.begin(), whileGrouped.logouts.end(), 1) == whileGrouped.logouts.end());
+
+        sim.bots[0].busy = false;                             // the group ended: its ended session is planned now
+        w::PoolPass const after = sim.Pass();
+        CHECK(after.logouts.size() == 1 && after.logouts[0] == 1);
+
+        // The walk it was on when the group started: interrupted, so aborted, never logged out by the rhythm.
+        std::vector<w::DayRhythmWalk> walk(1);
+        walk[0].guid = 1;
+        walk[0].fromTarget = true;
+        walk[0].step = w::DepartureStep::Abort;
+        w::DayRhythmWalkPlan const plan = w::PlanDayRhythmWalks(walk, 5, 5, w::kPoolLogoutsPerSecond, false);
+        CHECK(plan.aborted.size() == 1 && plan.aborted[0] == 1);
+        CHECK(plan.logouts.empty() && plan.cancelled.empty());
     }
 
     if (g_fail)

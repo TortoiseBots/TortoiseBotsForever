@@ -7,8 +7,10 @@
 // this file only translates: registry rows and BotMgr bots into PoolBotState, the pass's guids back into Login/Logout, and the
 // session's two stamps into `tb_pool_character` (last_login, last_logout). A bot that got a master leaves the count and is
 // never logged out by the pool (the policy's `bound`, from `IsPoolBot`, `IsFreeBot` and `MasterOf`); no login is planned while
-// the core's shutdown countdown runs. The level ladder (`AiPlayerbot.LevelLadder`, on): each bot's level comes from the
-// Player in the world or the character cache outside it, and the policy picks the band with the largest shortfall first.
+// the core's shutdown countdown runs; when that countdown has only the seconds the drain needs left, the pool stops logins
+// and drains at the ordinary rate (ShutdownInitiated). The level ladder (`AiPlayerbot.LevelLadder`, on): each bot's level
+// comes from the Player in the world or the character cache outside it, and the policy picks the band with the largest
+// shortfall first.
 //
 // `.tb pool start|stop|status` (TbScripts.cpp): starts automatically at world startup when enabled with a positive
 // TargetOnline; `.tb pool stop` drains every pool bot at 5 logouts per second and keeps it stopped until `.tb pool start`
@@ -48,6 +50,13 @@ struct SwitchResult
 // `.tb pool start` starts (or restarts, cancelling a drain in progress) the schedule; `.tb pool stop` starts the drain.
 SwitchResult Start();
 SwitchResult Stop();
+
+// A world shutdown countdown started (WorldScript::OnShutdownInitiate) and its cancel (WorldScript::OnShutdownCancel). The
+// pool keeps playing while a long countdown runs, then stops logins and drains at the ordinary five per second once only
+// `world::PoolShutdownDrainSeconds(bots)` remain; a cancelled countdown resumes the schedule it had. Without a countdown (a
+// signal, `.server shutdown 0`) the final teardown takes whatever is left, because nothing can wait for it.
+void ShutdownInitiated();
+void ShutdownCancelled();
 
 // `.tb pool status`: one line, `state=`, `target=`, the counted online bots and their factions, the pool's size, the bots due to
 // return, `in_bg=` (bots whose session a running battleground holds), the logins of the last 60 s, the drain's queue and the

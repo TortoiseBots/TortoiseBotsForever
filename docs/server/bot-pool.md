@@ -84,7 +84,7 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 - A bot that gets a master is **bound**: it leaves the online count and the pool never logs it out. Its account is out of reach until the binding ends, so the pool may need more characters than its target to refill that slot. `.tb pool status` says `capped by accounts: N` when the target is above the accounts left.
 - A lowered target logs out the newest sessions first, never a dead or fighting bot.
 - `.tb pool stop` drains every pool bot at five logouts per second. A bot held in a running battleground is released when the match ends or after `TortoiseBots.Bg.MaxMinutes`.
-- No login is planned while the core's shutdown countdown runs.
+- No login is planned while the core's shutdown countdown runs. In the countdown's last seconds — as many as the bots in the world need at five logouts per second, plus a small margin — the pool drains at that rate, so a long restart warning keeps the population playing until then and the final teardown normally has only the bots a player holds or a battleground match keeps. A countdown too short (or none at all, as with a signal) hands whatever remains to the teardown.
 
 ### Day rhythm
 
@@ -98,7 +98,7 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 - Arrivals are gated: a bot comes back to the point it left unless that point was an inn or no real player is within `WatchYards` of it; otherwise the login waits a minute. It appears where it left — nothing teleports it.
 - A **busy** bot is never taken away by the rhythm: grouped (any group), trading, inside an instance, in a battleground queue, on a flight, in the dungeon finder, or in a capital errand, market, mail or guild-order errand. Its session's end waits until it is free.
 - When the pool starts, sessions begun in the first ten minutes are shortened to 25-100 % of their rolled length (never under five minutes), so the first sessions do not all end together.
-- `.tb pool stop` ends every walk at once and the drain then logs those bots out at five per second. A server shutdown ends each walk at the point it has reached instead of finishing it, and the bot logs out where it stands; the walk keeps the reason it began with, so a walk begun for a target cut still waits for that same five per second — six such walkers leave a few at a time instead of all six in one pass. Turning the switch off also ends the walks, but the target returns to the configured peak and the walkers rejoin the plan.
+- `.tb pool stop` ends every walk at once and the drain then logs those bots out at five per second. A server shutdown ends each walk at the point it has reached instead of finishing it, and the bot logs out where it stands; the walk keeps the reason it began with, so a walk begun for a target cut still waits for that same five per second — six such walkers leave a few at a time instead of all six in one pass. In the last seconds of a shutdown countdown the rest of the pool drains at five per second too, so the final teardown normally has only bound bots or a match's bots to take. Turning the switch off also ends the walks, but the target returns to the configured peak and the walkers rejoin the plan.
 
 Not in this pass: the "rest at the inn at night" share and the crowd caps around meeting places (14 bots in 45 yards). They are their own follow-up. A login never moves the saved position, so no bot is teleported in front of a player.
 

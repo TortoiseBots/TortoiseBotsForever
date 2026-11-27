@@ -63,7 +63,7 @@ Pool lineages (on by default) keep the bands below the cap stocked. Once a minut
 | `AiPlayerbot.WorldDayRhythm.WatchYards` | `100` | A real player inside this distance is watching: the bot walks away, and a returning bot waits while someone is this close to its old spot (30-200). |
 | `AiPlayerbot.WorldDayRhythm.InnYards` | `200` | Farthest straight-line distance to the innkeeper it walks to; with none, it looks for cover instead (50-500). |
 
-The peak is `TortoiseBots.Pool.TargetOnline` or the `.tb pool population` value; the curve is a ceiling under it. `.tb pool rhythm` prints the switch's fragment and `hour=<0-23>` pins the hour for a live check (memory only). The behaviour, the busy list and what is not done are in [The scheduler](../bot-pool.md#day-rhythm).
+The peak is `TortoiseBots.Pool.TargetOnline` or the `.tb pool population` value; the curve is a ceiling under it. `.tb pool rhythm` prints the switch's fragment and `hour=<0-23>` pins the hour for a live check (memory only). In the last seconds of a server shutdown (as many as the bots in the world need at five logouts per second) the pool drains at that rate, so a long restart warning keeps the population playing and the final teardown normally has only the bots a player holds or a match keeps. The behaviour, the busy list and what is not done are in [The scheduler](../bot-pool.md#day-rhythm).
 
 ## Free-bot behaviour (`aiplayerbot.conf`)
 

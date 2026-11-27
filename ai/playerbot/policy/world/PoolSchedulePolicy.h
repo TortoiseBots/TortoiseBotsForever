@@ -521,6 +521,14 @@ inline std::uint32_t PoolLogoutAllowance(std::vector<std::int64_t> const& recent
     return recent >= kPoolLogoutsPerSecond ? 0u : kPoolLogoutsPerSecond - recent;
 }
 
+// The countdown a shutdown needs to log `bots` out inside the ordinary allowance, plus two passes of margin for the last
+// requests to reach the core before the world stops. A countdown with less left still drains what it can; a longer one keeps
+// the pool playing until this point, so an hour-long restart warning does not empty the world.
+inline std::uint32_t PoolShutdownDrainSeconds(std::uint32_t bots)
+{
+    return (bots + kPoolLogoutsPerSecond - 1) / kPoolLogoutsPerSecond + 2;
+}
+
 // The newest sessions first: a lowered target gives up the bots that have played least (the spec's order).
 inline bool PoolNewestSessionFirst(PoolBotState const& a, PoolBotState const& b)
 {

@@ -318,6 +318,52 @@ class DayRhythmWiring(unittest.TestCase):
         off = SCHED[SCHED.index("#else"):]
         self.assertIn("the bot engine is not built in", off)
 
+    def test_the_shutdown_countdown_drains_the_pool(self):
+        # A long countdown (a restart warning) keeps the pool playing: the drain starts in the pass only when the time left is
+        # what the bots in the world need at the ordinary rate. A cancelled shutdown puts the schedule back; the teardown
+        # stays the fallback for a countdown too short (or none at all).
+        self.assertIn("void ShutdownInitiated();", SCHED_H)
+        self.assertIn("void ShutdownCancelled();", SCHED_H)
+        self.assertIn("void OnShutdownInitiate(ShutdownExitCode", SCRIPTS)
+        initiate = func(SCRIPTS, "void OnShutdownInitiate(ShutdownExitCode")
+        self.assertIn("PoolScheduler::ShutdownInitiated()", initiate)
+        self.assertIn("void OnShutdownCancel()", SCRIPTS)
+        cancel = func(SCRIPTS, "void OnShutdownCancel()")
+        self.assertIn("PoolScheduler::ShutdownCancelled()", cancel)
+        initiated = func(SCHED, "void ShutdownInitiated()")
+        self.assertIn("s.shutdownPending = true;", initiated)
+        self.assertIn("s.shutdownWasRunning = s.running;", initiated)
+        # The drain is the ordinary pass, started from the countdown's time left, so it spends the same five-per-second
+        # budget and says why the bots left.
+        maybe = func(SCHED, "void MaybeStartShutdownDrain(")
+        self.assertIn("sWorld->GetShutDownTimeLeft()", maybe)
+        self.assertIn("world::PoolShutdownDrainSeconds(left)", maybe)
+        self.assertIn("s.running = false;", maybe)
+        self.assertIn("s.stopping = true;", maybe)
+        pass_body = func(SCHED, "bool Pass(")
+        self.assertIn("MaybeStartShutdownDrain(s);", pass_body)
+        self.assertIn("in.stopping = s.stopping;", pass_body)
+        self.assertIn('s.shutdownDrain ? "server shutdown"', pass_body)
+        cancelled = func(SCHED, "void ShutdownCancelled()")
+        self.assertIn("bool const drained = s.shutdownDrain;", cancelled)
+        self.assertIn("if (!drained || !resume)", cancelled)
+        self.assertIn("s.running = true;", cancelled)
+        self.assertIn("s.stopping = false;", cancelled)
+        self.assertIn("PoolShutdownDrainSeconds", SCHEDULE_POLICY)
+        shutdown = func(SCRIPTS, "void OnShutdown()")
+        self.assertIn('BotMgr::Instance().LogoutAll("server shutdown")', shutdown)
+
+    def test_a_grouped_bot_is_never_taken_by_the_rhythm(self):
+        # A player's group is the host's `busy` fact, beside the trader, instance, queue, flight and errand cases.
+        busy = func(DAY, "bool Busy(")
+        self.assertIn("bot->GetGroup() || bot->GetTrader()", busy)
+        self.assertIn("dayrhythm::Busy(player)", func(SCHED, "void Sync("))
+        # A walk interrupted by the group aborts (the slot goes back to the pool), and the pass skips a busy bot both at its
+        # session's end and in a lowered target.
+        self.assertIn("Busy(bot)", func(DAY, "world::DepartureStep TickDeparture("))
+        plan = func(SCHEDULE_POLICY, "inline PoolPass PlanPoolPass(")
+        self.assertEqual(plan.count("if (settings.dayRhythm && bot.busy)"), 2)
+
     def test_the_policy_has_the_new_fields_and_rules(self):
         for text in ("bool busy = false;", "std::int64_t departingSinceMs = 0;", "bool dayRhythm = false;"):
             self.assertIn(text, SCHEDULE_POLICY)
