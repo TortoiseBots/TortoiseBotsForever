@@ -22,11 +22,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 MGR = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text()
 TRAVEL = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
 VALUES = (ROOT / "ai/playerbot/strategy/values/TravelValues.cpp").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_WL4.h").read_text()
-COMPAT_F_CPP = (ROOT / "forever/src/compat/TbCompat_WL4.cpp").read_text()
-COMPAT_FN = (ROOT / "forever/src/compat/TbCompat_WL4n.h").read_text()
-WRAPPER = (ROOT / "ai/playerbot/TbCompatWL4.h").read_text()
-WRAPPER_N = (ROOT / "ai/playerbot/TbCompatWL4n.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/TbTravelHelpers.h").read_text()
+COMPAT_F_CPP = (ROOT / "forever/src/host/TbTravelHelpers.cpp").read_text()
+COMPAT_FN = (ROOT / "forever/src/host/TbTravelNodeHelpers.h").read_text()
+WRAPPER = (ROOT / "forever/src/host/TbTravelHelpers.h").read_text()
+WRAPPER_N = (ROOT / "forever/src/host/TbTravelNodeHelpers.h").read_text()
 STUBS = (ROOT / "forever/src/slice/SliceLinkStubs.cpp").read_text()
 LIST_W1 = (ROOT / "forever/SLICE-W1.txt").read_text()
 LIST_W4 = (ROOT / "forever/SLICE-W4.txt").read_text()
@@ -60,16 +60,15 @@ class PairAndFiles(unittest.TestCase):
             self.assertNotIn("#if TORTOISEBOTS_CORE_" "FOREVER", text, name)   # the bot brain keeps no core switch
         # The engine reads the travel data from the native host header; the values package still goes through its compat pair.
         self.assertIn('#include "host/travel/TbTravelCore.h"', MGR)
-        self.assertNotIn("TbCompatWL4.h", MGR)
-        self.assertIn('#include "playerbot/TbCompatWL4.h"', VALUES)
-        self.assertIn('#include "TbCompat_WL4.h"', WRAPPER)
+        self.assertNotIn("host/TbTravelHelpers.h", MGR)
+        self.assertIn('#include "host/TbTravelHelpers.h"', VALUES)
 
     def test_the_build_and_census_lists_carry_both_files(self):
         for line in ("ai/playerbot/TravelMgr.cpp", "ai/playerbot/strategy/values/TravelValues.cpp"):
             self.assertIn(line, LIST_W1.splitlines())
             self.assertIn(line, LIST_W4.splitlines())
         # The pair's out-of-line part is slice-only: the OFF build must not compile it.
-        self.assertIn("TbCompat_WL4", CMAKE)
+        self.assertIn("TbTravelHelpers", CMAKE)
         self.assertIn("if(NOT TORTOISEBOTS_SLICE1)", CMAKE)
 
     def test_the_stand_ins_of_the_two_files_are_gone(self):
@@ -343,9 +342,8 @@ class StandIns(unittest.TestCase):
         self.assertNotIn("set(TB_SLICE_LIST ${CMAKE_CURRENT_SOURCE_DIR}/forever/SLICE-W1.txt", CMAKE)
 
     def test_the_pair_and_its_wrapper(self):
-        self.assertIn('#include "TbCompat_WL4n.h"', WRAPPER_N)
         self.assertIn('#include "host/travel/TbTravelNodeCore.h"', TRAVEL)
-        self.assertNotIn("TbCompatWL4n.h", TRAVEL)
+        self.assertNotIn("host/TbTravelNodeHelpers.h", TRAVEL)
         for name in ("TravelNodeQueryCompat", "TravelGenParallelCompat", "MmapTileLoadCompat", "TravelLinkUsableCompat",
                      "TravelTeleportLinksCompat", "TravelNodeStoreWritableCompat", "TravelNodeExecuteCompat",
                      "AreaTriggerKnownCompat", "AreaTriggerZoneContainsCompat"):

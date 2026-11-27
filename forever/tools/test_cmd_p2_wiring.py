@@ -157,7 +157,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("TortoiseBots.Commander.KeepBindings = 0", self.conf)
         self.assertIn('GetBoolDefault("TortoiseBots.Commander.KeepBindings", false)', self.store)
         # The ForeverCore schema guard: information_schema before any SELECT, and the CREATE on a synchronous connection before the check. The raw
-        # characters statements live in host/TbCharStore.h (compat/TbCompat_S5.h is the world twin), so the store itself makes none.
+        # characters statements live in host/TbCharStore.h (host/TbWorldQueryHelpers.h is the world twin), so the store itself makes none.
         guard = function_body(self.store, r"QueryResult CharacterQueryCompat\(char const\* sql, bool\* schemaMissing = nullptr\)\s*\{")
         self.assertIn("TbSqlNames::SelectNames", guard)                     # the same single-table parser as the world guard
         self.assertIn("TbCharStore::HasColumns(table, columns)", guard)     # the probe, before the select
@@ -691,7 +691,7 @@ class Mutations(unittest.TestCase):
     def build_store(self, store_text):
         tmp = Path(tempfile.mkdtemp(prefix="cmdp2-store-"))
         for rel in ("forever/src/host/cmd/TbCmdBindingStore.h", "forever/src/host/cmd/TbCmdBindingLifePure.h",
-                    "forever/src/compat/TbSqlNames.h", "forever/src/host/TbCharStore.h", "runtime/RemoteCommanderPolicy.h",
+                    "forever/src/host/TbSqlNames.h", "forever/src/host/TbCharStore.h", "runtime/RemoteCommanderPolicy.h",
                     "forever/tools/cmd_binding_store_check.cpp"):
             (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             (tmp / rel).write_text((ROOT / rel).read_text())

@@ -137,7 +137,7 @@ class StoreWiring(unittest.TestCase):
         self.assertIn("if (!pai->HasActiveMovementStrategy())", engine)
 
     def test_strategy_autosave_and_invalidation_wired(self):
-        compat = (ROOT / "forever/src/compat/TbCompat_Unported.h").read_text()
+        compat = (ROOT / "forever/src/host/TbUnported.h").read_text()
         m = re.search(r"inline bool DbStoreBeginCompat\(.*?\{(.*?)\}", code_only(compat), re.S)
         self.assertIsNotNone(m)
         self.assertIn("return true", m.group(1))

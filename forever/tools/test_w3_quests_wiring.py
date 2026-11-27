@@ -10,7 +10,7 @@ import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-F_HEADER = (ROOT / "forever/src/compat/TbCompat_Quest.h").read_text()
+F_HEADER = (ROOT / "forever/src/host/TbQuestActionHelpers.h").read_text()
 QUEST_HELPERS = (ROOT / "forever/src/host/TbQuestHelpers.h").read_text()
 ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptQuestAction.cpp").read_text()
 TALK = (ROOT / "ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp").read_text()
@@ -20,7 +20,7 @@ SHARE = (ROOT / "ai/playerbot/strategy/actions/ShareQuestAction.cpp").read_text(
 HOST_QUEST = (ROOT / "forever/src/host/TbHostQuest.cpp").read_text()
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 H3_OFF = (ROOT / "forever/src/host/TbH3Off.cpp").read_text()
-S9_HEADER = (ROOT / "forever/src/compat/TbCompat_S9.h").read_text()
+S9_HEADER = (ROOT / "forever/src/host/TbLootRollHelpers.h").read_text()
 SLICE9 = (ROOT / "forever/SLICE9.txt").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 
@@ -56,7 +56,7 @@ class W3QuestsWiring(unittest.TestCase):
         )
 
     def test_the_shim_includes_the_header(self):
-        self.assertIn('#include "TbCompat_Quest.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
+        self.assertIn('#include "host/TbQuestActionHelpers.h"', (ROOT / "forever/src/host/TbCoreGlue.h").read_text())
 
     def test_vanilla_filter_and_no_gm_shortcuts(self):
         check_no_gm_quest_shortcut(HOST_QUEST, ACCEPT)

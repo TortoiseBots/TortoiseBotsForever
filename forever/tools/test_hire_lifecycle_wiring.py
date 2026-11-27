@@ -76,7 +76,7 @@ def main():
     check("DecideHireDeletion(" in lifecycle, "deletion goes through the three-fact guard")
     check("hire::IsHireAccount(ledgerAccountId)" in lifecycle, "the guard proves the hire account")
     check("Player::DeleteFromDB(guid, accountId, true, true)" in lifecycle, "the character is deleted finally")
-    check("return tbs_poolgear::IsHired(bot)" in read("forever/src/compat/TbCompat_PoolGear.h"),
+    check("return tbs_poolgear::IsHired(bot)" in read("forever/src/host/TbPoolGearHelpers.h"),
           "the pool gear top-up asks the ledger whether a bot is a hire")
 
     # Accounts: the required entry point and the naming/stamp proof.

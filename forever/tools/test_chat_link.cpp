@@ -1,4 +1,4 @@
-// S1-R1: the chat link parser of the port, core-free (forever/src/compat/TbChatLinkPure.h and ai/playerbot/ChatLinkScan.h).
+// S1-R1: the chat link parser of the port, core-free (forever/src/host/TbChatLinkPure.h and ai/playerbot/ChatLinkScan.h).
 //   g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_chat_link.cpp -o /tmp/t && timeout 30 /tmp/t   (the test also arms its own 20 s alarm)
 //
 // The first case is the bug: the port read the modern item link's field 3 (a gem) as 1.12's random property, so

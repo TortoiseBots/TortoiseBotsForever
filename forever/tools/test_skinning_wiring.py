@@ -20,7 +20,7 @@ def read(rel):
 
 class TestSkinningWiring(unittest.TestCase):
     def test_corpse_gate_is_the_core_gate(self):
-        v2 = read("forever/src/compat/TbCompat_V2.h")
+        v2 = read("forever/src/host/TbLootValueHelpers.h")
         if MUTATE:
             v2 = v2.replace("ai::CorpseReadyForSkinning", "false")
         self.assertIn("ai::CorpseReadyForSkinning", v2)

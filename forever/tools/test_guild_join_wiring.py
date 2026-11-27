@@ -18,7 +18,7 @@ What it proves:
     free charter and never a guild bank withdrawal;
   * DeliverChat answers the owner's guild management whisper through HandleWhisper before the legacy chat commands;
   * guild chat: SayAction is on the build list and the generated context carries its action and trigger; the guild
-    speak right is real in TbCompat_P.h, not the "unported" stub;
+    speak right is real in TbAiHelpers.h, not the "unported" stub;
   * the config template's two keys match the code fallbacks.
 """
 import os
@@ -48,8 +48,8 @@ HOST_GUILD_H = read("forever/src/host/TbHostGuild.h")
 HOST_JOIN = read("forever/src/host/TbHostGuildJoin.cpp")
 HOST_JOIN_H = read("forever/src/host/TbHostGuildJoin.h")
 PURE_H = read("forever/src/host/TbHostGuildJoinPure.h")
-COMPAT_P = read("forever/src/compat/TbCompat_P.h")
-COMPAT_UNPORTED = read("forever/src/compat/TbCompat_Unported.h")
+COMPAT_P = read("forever/src/host/TbAiHelpers.h")
+COMPAT_UNPORTED = read("forever/src/host/TbUnported.h")
 CONF = read("forever/conf/tortoisebots.conf.dist")
 
 
@@ -176,7 +176,7 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
     if 'supported.push_back("speak");' not in read("ai/playerbot/strategy/generic/ChatCommandHandlerStrategy.cpp"):
         raise AssertionError("the chat strategy has no speak node (a registered key alone never fires)")
     if "GuildSayCompat" not in code_compat_p:
-        raise AssertionError("TbCompat_P.h must define GuildSayCompat")
+        raise AssertionError("TbAiHelpers.h must define GuildSayCompat")
     if "HasAnyRankRight(member->GetRankId(), GR_RIGHT_GCHATSPEAK)" not in code_compat_p:
         raise AssertionError("GuildSayCompat must check the real speak right")
     if "guild->BroadcastToGuild(bot->GetSession(), false, msg, LANG_UNIVERSAL);" not in code_compat_p:

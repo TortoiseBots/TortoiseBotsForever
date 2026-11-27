@@ -2,7 +2,7 @@
 """No module query may bypass the world-database schema guard (ForeverCore port, slice 5 review fix N5, item 1).
 
 On ForeverCore a query that names a missing table or column ABORTS THE SERVER after about ten seconds (MySQLConnection.cpp: ER_NO_SUCH_TABLE /
-ER_BAD_FIELD_ERROR). Every module query therefore goes through `WorldQueryCompat` (forever/src/compat/TbCompat_S5.h), which asks information_schema first.
+ER_BAD_FIELD_ERROR). Every module query therefore goes through `WorldQueryCompat` (forever/src/host/TbWorldQueryHelpers.h), which asks information_schema first.
 This test greps forever/src and the S5 loader files for a direct Query / PQuery / Execute call on a database object and fails on any outside the guard's own
 implementation (and the one documented legacy exception below).
 """
@@ -22,7 +22,7 @@ DIRECT = re.compile(r"\b(?:World|Character|Login|Hotfix)Database\s*(?:\.|->)\s*"
                     r"(?:Query|PQuery|AsyncQuery|AsyncPQuery|Execute|PExecute|DirectExecute|DirectPExecute|GetPreparedStatement)\b")
 
 # The guard's own implementation: the schema probe and the guarded query itself (two calls, nothing else).
-GUARD_FILE = "forever/src/compat/TbCompat_S5.h"
+GUARD_FILE = "forever/src/host/TbWorldQueryHelpers.h"
 # The native home of the same guard (forever/src/host/TbSqlNames.h): the probe and the guarded world query, two calls.
 NATIVE_GUARD_FILE = "forever/src/host/TbSqlNames.h"
 NATIVE_GUARD_CALLS = 2
@@ -30,7 +30,7 @@ GUARD_CALLS = 2
 # The other place: the character-database shims of the unported-feature layer, `CharacterPQueryCompat` (a read) and `SaveSummonedPetNumberCompat` (the
 # `characters.summonedPetNumber` write the pet host makes). Both serve the legacy engine's character database (core tables that always exist), not a plan
 # or module table, and are outside slice 5; the count is named here so it cannot grow unnoticed.
-LEGACY_EXCEPTION = {"forever/src/compat/TbCompat_Unported.h": 2}
+LEGACY_EXCEPTION = {"forever/src/host/TbUnported.h": 2}
 # The characters-database guard of the commander binding store (package P2, forever/docs/CMD-P2-NOTES.md). ForeverCore's abort rule covers every pool,
 # so the store asks information_schema the same way on the characters database; its three raw calls are the probe, one guarded SELECT and one guarded
 # synchronous statement, plus the one information_schema size read of the pool health panel. The stores themselves make none, and
@@ -43,8 +43,8 @@ REALM_COUNT_FILE = "forever/src/TbBotMgr.cpp"
 REALM_COUNT_CALLS = 1
 # The travel slice's saver (W4-A1): its probe is WorldSchemaHasCompat (the S5 guard) for the three node tables, and the one raw
 # statement is the one-way write that follows a passing probe; the second creates the three empty tables before the first-start
-# generation (CREATE TABLE IF NOT EXISTS, only with AiPlayerbot.GenerateTravelNodes on). The pair is forever/src/compat/TbCompat_WL4n.h.
-TRAVEL_SAVE_FILE = "forever/src/compat/TbCompat_WL4n.h"
+# generation (CREATE TABLE IF NOT EXISTS, only with AiPlayerbot.GenerateTravelNodes on). The pair is forever/src/host/TbTravelNodeHelpers.h.
+TRAVEL_SAVE_FILE = "forever/src/host/TbTravelNodeHelpers.h"
 TRAVEL_SAVE_CALLS = 2
 
 

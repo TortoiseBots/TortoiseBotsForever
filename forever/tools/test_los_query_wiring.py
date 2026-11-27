@@ -36,7 +36,7 @@ SCRIPTS = ROOT / "forever" / "src" / "TbScripts.cpp"
 UNIT = ROOT / "forever" / "tools" / "test_los_query.cpp"
 RtiTarget = ROOT / "ai" / "playerbot" / "strategy" / "values" / "RtiTargetValue.h"
 ATTACK = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "AttackAction.cpp"
-COMPAT = ROOT / "forever" / "src" / "compat" / "TbCompat_Unit.h"
+COMPAT = ROOT / "forever" / "src" / "host" / "TbUnitHelpers.h"
 TB_DOC = ROOT / "forever" / "docs" / "TB-COMMANDS.md"
 PLAY_DOC = ROOT / "docs" / "play" / "commands" / "los-query.md"
 PLAY_INDEX = ROOT / "docs" / "play" / "commands" / "README.md"
@@ -127,7 +127,7 @@ def check_same_check_as_bots(cpp, rti, attack, compat):
     assert "if (!bot->IsWithinLOSInMap(unit))" in rti, "RtiTargetValue.h no longer filters on bot->IsWithinLOSInMap(unit)"
     assert '"I dont see my rti attack target"' in attack, "AttackAction.cpp no longer answers that line"
     assert "from->IsWithinLOSInMap(to, checkDynLos ? LINEOFSIGHT_ALL_CHECKS : LINEOFSIGHT_CHECK_VMAP)" in compat, \
-        "TbCompat_Unit.h no longer maps checkDynLos=true to LINEOFSIGHT_ALL_CHECKS"
+        "TbUnitHelpers.h no longer maps checkDynLos=true to LINEOFSIGHT_ALL_CHECKS"
     assert "IsWithinLOSInMapCompat(a.unit, b.unit, true)" in cpp
 
 

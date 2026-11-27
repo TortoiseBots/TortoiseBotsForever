@@ -10,7 +10,7 @@ both-core pair therefore carries the gate, and both new-pull paths of
 
 - `ai/cmangos-compat-w1.h` (Turtle) answers false, so the scan's original
   answer stands - the same expression the code always made;
-- `forever/src/compat/TbCompat_W1.h` (ForeverCore) answers true, so the rule
+- `forever/src/host/TbPoolHelpers.h` (ForeverCore) answers true, so the rule
   runs there;
 - the gate is tested first in the possible-targets pick and in the idle
   fallback, so no fact is read for a Turtle bot.
@@ -23,7 +23,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GRIND = (ROOT / "ai/playerbot/strategy/values/GrindTargetValue.cpp").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/TbPoolHelpers.h").read_text()
 GATE_F = "inline bool FreeBotStartFightRuleCompat()\n{\n    return true;\n}"
 
 

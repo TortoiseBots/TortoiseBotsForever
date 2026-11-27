@@ -35,7 +35,7 @@ Normal gameplay systems do not need bot state. Do not reintroduce `WorldSession:
 
 The module refuses to configure beside the core's own PlayerbotV2 module: two bot systems would register two `.bot` command sets and two session drivers.
 
-Sources are compiled from `forever/src` (recursively) plus the slice list. `forever/src/compat` holds the translations between the legacy bot code and ForeverCore; it is not an alternative API for new code.
+Sources are compiled from `forever/src` (recursively) plus the slice list. `forever/src/host` holds the host services and ForeverCore helpers.
 
 ## 2. Bot sessions
 
