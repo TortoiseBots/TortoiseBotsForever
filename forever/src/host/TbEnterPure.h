@@ -133,28 +133,34 @@ struct AtLeader
     bool onTargetMap = false;    // ... and stands on the target map
     bool instanceable = false;   // the target map is an instance
     uint32_t leaderInstance = 0; // the instance the leader stands in
-    uint32_t groupInstance = 0;  // the instance the follower's party names for that map (Group::GetRecentInstanceId)
+    uint32_t coreInstance = 0;   // the instance the core would send the follower to (MapManager::FindInstanceIdForPlayer)
     bool entering = false;       // the leader's own entry job is still running
 };
 
 enum class Follow
 {
-    Ready,          // release the follower
-    Wait,           // the leader is still entering: nothing to do yet
-    GroupChanged,   // the follower's party is not the one it was ordered with: cancel
-    LeaderRefused,  // the leader is neither inside nor entering: cancel
+    Ready,            // release the follower
+    Wait,             // the leader is still entering: nothing to do yet
+    GroupChanged,     // the follower's party is not the one it was ordered with: cancel
+    InstanceMismatch, // the core would send the follower to another copy than its leader's: cancel
+    LeaderRefused,    // the leader is neither inside nor entering: cancel
 };
 
-// The core sends a group member to the instance its group names (MapManager.cpp:294), so the follower must still be in the
-// party it was ordered with and the leader must stand in the instance that party names: the same map is not the same copy.
+// The core sends a group member to the instance it selects for the player: a human group member's live instance first, then
+// an active instance lock, then the party's recent instance (MapManager.cpp:264-303). The party's recent instance alone is
+// not enough - a human member can already stand in another copy - so the follower is released only when that selection is
+// the leader's own instance: the same map is not the same copy.
 inline Follow FollowState(bool sameGroup, AtLeader const& leader)
 {
     if (!sameGroup)
         return Follow::GroupChanged;
-    bool const inside = leader.found && !leader.teleporting && leader.onTargetMap
-        && (!leader.instanceable || (leader.leaderInstance != 0 && leader.leaderInstance == leader.groupInstance));
-    if (inside)
+    bool const inside = leader.found && !leader.teleporting && leader.onTargetMap;
+    if (!inside)
+        return leader.entering ? Follow::Wait : Follow::LeaderRefused;
+    if (!leader.instanceable)
         return Follow::Ready;
-    return leader.entering ? Follow::Wait : Follow::LeaderRefused;
+    if (leader.leaderInstance == 0)
+        return Follow::LeaderRefused;   // a leader the core has not put in a copy of the map yet
+    return leader.leaderInstance == leader.coreInstance ? Follow::Ready : Follow::InstanceMismatch;
 }
 } // namespace TortoiseBots::enterpure

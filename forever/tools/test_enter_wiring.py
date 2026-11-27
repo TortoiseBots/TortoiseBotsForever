@@ -10,8 +10,9 @@ hold the handler and the entry job to the same rules:
   * a bot only goes through a spawn the core's own filters (template flags, death state, the trigger's conditions)
     would let the trigger act on, and only from where that spawn's search would find it (its map, its phase, its reach);
   * a queued entry resolves its route again from the live index right before the teleport;
-  * the party leader is checked first and the members only follow a leader that was accepted and stands in the instance
-    the party names - a member whose party changed is cancelled, and a landing in another instance is reported.
+  * the party leader is checked first and the members only follow a leader that was accepted, and only into the instance
+    the core would actually select for them (a human member's live copy first) - a member whose party changed is
+    cancelled, a selection that is not the leader's copy refuses it, and a landing in another instance is undone.
 """
 import os
 import pathlib
@@ -93,9 +94,9 @@ MUTATIONS = {
     "source-map-ignored": ("if (source.spawnMap != source.botMap)", "if (false)"),
     "phase-ignored": ("if (!source.samePhase)", "if (false)"),
     "range-ignored": ("if (source.distance > source.searchRadius)", "if (false)"),
-    # the follower wait: the ordered party and the leader's own copy of the instance
+    # the follower wait: the ordered party and the copy the core selects for the follower
     "group-ignored": ("if (!sameGroup)", "if (false)"),
-    "copy-ignored": ("leader.leaderInstance == leader.groupInstance", "true"),
+    "core-copy-ignored": ("leader.leaderInstance == leader.coreInstance", "true"),
 }
 
 
@@ -194,21 +195,33 @@ class Wiring(unittest.TestCase):
         self.assertIn("e.spawnId = spawnId;", update[resolve:teleport], "the refreshed spawn is not the one used")
         self.assertIn("e.safeLocId = safeLocId;", update[resolve:teleport], "the refreshed destination is not the one used")
 
-    def test_the_follower_wait_checks_the_party_and_the_instance(self):
-        """The leader's map id is not the copy: the follower must still be in the ordered party, and its leader must stand
-        in the instance that party names - and the landing is checked against the same id."""
+    def test_the_follower_wait_checks_the_party_and_the_core_instance(self):
+        """The leader's map id is not the copy: the follower must still be in the ordered party, and the instance the CORE
+        would select for it (a human member's live copy first, then a lock, then the party's recent instance) must be its
+        leader's - not the party's recent id alone. The landing is checked against the same id and a mismatch is undone."""
         update = function_body(read(MGR), UPDATE_ENTRY)
         self.assertIn("enterpure::FollowState(", update, "the follower rule is not the shared one")
         self.assertIn("== e.group", update, "the party the entry was ordered with is not compared")
-        self.assertIn("GetRecentInstanceId(e.targetMap)", update, "the group's own instance is not read")
+        core = update.index("FindInstanceIdForPlayer(e.targetMap, me)")
+        self.assertGreater(core, update.index("if (!e.leader.IsEmpty())"),
+                           "the core's instance selection is read before the follower is even looked at")
+        self.assertNotIn("GetRecentInstanceId(e.targetMap)", update,
+                         "the admission still trusts the party's recent instance instead of the core's selection")
         self.assertIn('"group-changed"', update, "a follower of another party is not cancelled")
+        self.assertIn('"other-instance"', update)
+        teleport = update.index("me->TeleportTo(destination->Loc")
+        self.assertLess(core, teleport, "the core's selection is read after the bot is already sent")
         landing = update[:update.index("e.ageMs += diff")]
         self.assertIn("me->GetInstanceId() != e.instanceId", landing,
                       "the landing is not checked against the instance the follower was released into")
-        self.assertIn('"other-instance"', update)
+        mismatch = landing.index('FailEntry(bot, "other-instance"')
+        self.assertIn("TeleportTo(", landing[mismatch:],
+                      "a landing in another copy is reported but the bot is left there")
         for signature in (START_ENTRY, START_ENTRY_AT):
-            self.assertIn("entry.group = me->GetGroup()", function_body(read(MGR), signature),
+            start = function_body(read(MGR), signature)
+            self.assertIn("entry.group = me->GetGroup()", start,
                           "the entry does not record the party it was ordered with")
+            self.assertIn("entry.sourceMap =", start, "the entry does not record the way back out of a wrong copy")
 
     # ---- leader first ----
 

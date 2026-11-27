@@ -194,14 +194,14 @@ int main()
         CHECK(SourceSpawnRefusal(wrongMapAndFar) == "other-map");
     }
 
-    // ---- the follower wait: the party it was ordered with and the instance its leader is in ----
-    AtLeader leader;                 // a leader inside the target instance, in the party's own copy (instance 7)
+    // ---- the follower wait: the party it was ordered with and the copy the core will send it to ----
+    AtLeader leader;                 // the leader inside instance 7, and the core selects that same copy for the follower
     leader.found = true;
     leader.onTargetMap = true;
     leader.instanceable = true;
     leader.leaderInstance = 7;
-    leader.groupInstance = 7;
-    // 18. A follower of the ordered party enters when its leader stands in the instance that party names.
+    leader.coreInstance = 7;
+    // 18. A follower of the ordered party enters when the instance the core would send it to is its leader's.
     CHECK(FollowState(true, leader) == Follow::Ready);
     // 19. A leader still entering keeps the follower waiting; one neither inside nor entering refuses it.
     {
@@ -212,19 +212,28 @@ int main()
         early.entering = false;
         CHECK(FollowState(true, early) == Follow::LeaderRefused);
     }
-    // 20. The same map is not the same copy: a leader in another instance (or a party whose own instance is another one
-    //     still) does not release the follower - the core sends it to the instance the GROUP names (MapManager.cpp:294).
+    // 20. The same map is not the same copy: the core's own selection decides where the follower lands (a human group
+    //     member's live instance first, then an active instance lock, then the party's recent instance; MapManager.cpp:264-303).
+    //     A leader in another instance, or a selection that names another copy still, keeps the follower out.
     {
         AtLeader otherCopy = leader;
         otherCopy.leaderInstance = 8;
-        CHECK(FollowState(true, otherCopy) == Follow::LeaderRefused);
-        AtLeader groupElsewhere = leader;
-        groupElsewhere.groupInstance = 9;
-        CHECK(FollowState(true, groupElsewhere) == Follow::LeaderRefused);
+        CHECK(FollowState(true, otherCopy) == Follow::InstanceMismatch);
+        // The party's recent instance is 7 (the leader's), but a human member already stands in instance 9: the core sends
+        // the follower to the human's live copy, not to its leader's, so it must not be released.
+        AtLeader humanElsewhere = leader;
+        humanElsewhere.coreInstance = 9;
+        CHECK(FollowState(true, humanElsewhere) == Follow::InstanceMismatch);
         AtLeader unsettled = leader;
         unsettled.leaderInstance = 0;
-        unsettled.groupInstance = 0;
+        unsettled.coreInstance = 0;
         CHECK(FollowState(true, unsettled) == Follow::LeaderRefused);
+        // A leader still entering is not a mismatch to cancel: it waits, and the selection is read again when it lands.
+        AtLeader enteringOther = leader;
+        enteringOther.onTargetMap = false;
+        enteringOther.entering = true;
+        enteringOther.coreInstance = 9;
+        CHECK(FollowState(true, enteringOther) == Follow::Wait);
     }
     // 21. A bot that left (or changed) its party while it waited is cancelled outright, even while the leader enters.
     {

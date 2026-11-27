@@ -56,6 +56,7 @@
 #include "host/chat/TbChatIn.h"
 #include "host/TbThrown.h"
 #include "Map.h"
+#include "MapManager.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "Corpse.h"
@@ -1245,6 +1246,10 @@ BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, Obje
     entry.safeLocId = target->ID;
     entry.leader = leader == botGuid ? ObjectGuid::Empty : leader;
     entry.group = me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty;
+    entry.sourceMap = at->ContinentID;
+    entry.sourceX = at->Pos.X;
+    entry.sourceY = at->Pos.Y;
+    entry.sourceZ = at->Pos.Z;
     entry.direct = direct;
     entry.phase = "walking";
     bot.entry = entry;
@@ -1294,6 +1299,14 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
     entry.safeLocId = safeLocId;
     entry.leader = leader == botGuid ? ObjectGuid::Empty : leader;
     entry.group = me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty;
+    // The way back out of a landing in another copy: the spot the bot was ordered from. The spawn's own point would sit
+    // inside the spawn shape, and the core's next tick would send the bot straight back into the dungeon.
+    WorldLocation const here = me->GetWorldLocation();
+    entry.sourceMap = here.GetMapId();
+    entry.sourceX = here.GetPositionX();
+    entry.sourceY = here.GetPositionY();
+    entry.sourceZ = here.GetPositionZ();
+    entry.sourceO = here.GetOrientation();
     entry.phase = "teleporting";
     bot.entry = entry;
     bot.block.clear();
@@ -1314,9 +1327,15 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     if (me->GetMapId() == e.targetMap)
     {
         // The copy the follower was released into: a landing in another instance of the map is not the entry it was ordered as.
+        // The core chose that copy at the transfer (a human member's live instance can win after the admission check), so the
+        // landing is undone instead of leaving the bot in a copy its leader is not in.
         if (e.instanceId && me->GetInstanceId() != e.instanceId)
         {
-            FailEntry(bot, "other-instance", Trinity::StringFormat("the bot landed in instance {} of map {}, not the leader's {}", me->GetInstanceId(), e.targetMap, e.instanceId));
+            WorldLocation const back(e.sourceMap, e.sourceX, e.sourceY, e.sourceZ, e.sourceO);
+            uint32 const landed = me->GetInstanceId();
+            FailEntry(bot, "other-instance", Trinity::StringFormat("the bot landed in instance {} of map {}, not the leader's {}: it is sent back to where it was ordered from", landed, e.targetMap, e.instanceId));
+            if (!me->IsBeingTeleported())
+                me->TeleportTo(back);
             return;
         }
         if (!engine::InFlight(bot.brain.get()))
@@ -1367,8 +1386,10 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         return;
     }
 
-    // Followers enter after their leader, into the leader's own instance: the core sends a group member to the instance its
-    // group names (MapManager.cpp:294), so the party it was ordered with and that instance id are what make it the same copy.
+    // Followers enter after their leader, into the leader's own instance. The core picks that instance for the follower itself
+    // - a human group member's live copy first, then an active instance lock, then the party's recent instance
+    // (MapManager.cpp:264-303) - so the follower is released only when that selection is the leader's copy, read here right
+    // before the transfer (and again on every step of a queued entry).
     bool leaderIn = true;
     if (!e.leader.IsEmpty())
     {
@@ -1381,7 +1402,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             leader && leader->GetMapId() == e.targetMap,
             leader && leader->GetMap() && leader->GetMap()->Instanceable(),
             leader ? leader->GetInstanceId() : 0u,
-            group ? group->GetRecentInstanceId(e.targetMap) : 0u,
+            sMapMgr->FindInstanceIdForPlayer(e.targetMap, me),
             litr != _bots.end() && litr->second.entry.active,
         };
         switch (enterpure::FollowState((group ? group->GetGUID() : ObjectGuid::Empty) == e.group, state))
@@ -1389,8 +1410,11 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             case enterpure::Follow::GroupChanged:
                 FailEntry(bot, "group-changed", "the bot is no longer in the party it was ordered with: the core would send it to another instance");
                 return;
+            case enterpure::Follow::InstanceMismatch:
+                FailEntry(bot, "other-instance", Trinity::StringFormat("the core would send the bot to instance {} of map {}, not its leader's {} (a human member's live copy or an instance lock decides the landing)", state.coreInstance, e.targetMap, state.leaderInstance));
+                return;
             case enterpure::Follow::LeaderRefused:
-                FailEntry(bot, "leader-refused", "the party leader is not in the dungeon instance this party names and is not entering it");
+                FailEntry(bot, "leader-refused", "the party leader is not in the copy of the dungeon the core would send the bot to, and is not entering it");
                 return;
             case enterpure::Follow::Wait:
                 leaderIn = false;
