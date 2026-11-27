@@ -143,6 +143,107 @@ int main()
     CHECK(FallbackEnchantRankBetter(1, false, 1, 2831, 0, 57, 20015), "any spec-scored enchant beats combat fallback");
     CHECK(!FallbackEnchantRankBetter(0, true, 57, 20015, 1, 1, 2831), "combat fallback never beats spec-scored");
 
+    // Three-class classification: Base, Premium, HireTier.
+    CHECK(ClassifyEnchantSpell(13898) == EnchantClass::Base, "Fiery Weapon is Base");
+    CHECK(ClassifyEnchantSpell(13943) == EnchantClass::Base, "Greater Striking is Base");
+    CHECK(ClassifyEnchantSpell(13937) == EnchantClass::Base, "Greater Impact is Base");
+    CHECK(ClassifyEnchantSpell(13693) == EnchantClass::Base, "Striking is Base");
+    CHECK(ClassifyEnchantSpell(13695) == EnchantClass::Base, "Impact is Base");
+    CHECK(ClassifyEnchantSpell(1248805) == EnchantClass::Base, "Revelation is Base");
+    CHECK(ClassifyEnchantSpell(1248757) == EnchantClass::Base, "Insight is Base");
+    CHECK(ClassifyEnchantSpell(15389) == EnchantClass::Base, "Lesser Arcanum of Constitution is Base");
+
+    CHECK(ClassifyEnchantSpell(20034) == EnchantClass::Premium, "Crusader is Premium");
+    CHECK(ClassifyEnchantSpell(1231128) == EnchantClass::Premium, "Grand Crusader is Premium");
+    CHECK(ClassifyEnchantSpell(20032) == EnchantClass::Premium, "Lifestealing is Premium");
+    CHECK(ClassifyEnchantSpell(20033) == EnchantClass::Premium, "Unholy Weapon is Premium");
+    CHECK(ClassifyEnchantSpell(20031) == EnchantClass::Premium, "Superior Striking is Premium");
+    CHECK(ClassifyEnchantSpell(20030) == EnchantClass::Premium, "Superior Impact is Premium");
+    CHECK(ClassifyEnchantSpell(20025) == EnchantClass::Premium, "Chest Greater Stats is Premium");
+    CHECK(ClassifyEnchantSpell(20011) == EnchantClass::Premium, "Bracer Superior Stamina is Premium");
+    CHECK(ClassifyEnchantSpell(1219587) == EnchantClass::Premium, "Cloak Agility is Premium");
+
+    CHECK(ClassifyEnchantSpell(22599) == EnchantClass::HireTier, "Chromatic Mantle of the Dawn is HireTier");
+    CHECK(ClassifyEnchantSpell(24149) == EnchantClass::HireTier, "Presence of Might (ZG) is HireTier");
+    CHECK(ClassifyEnchantSpell(24422) == EnchantClass::HireTier, "Zandalar Signet of Might is HireTier");
+    CHECK(ClassifyEnchantSpell(22749) == EnchantClass::HireTier, "Weapon Spell Power (MC) is HireTier");
+    CHECK(ClassifyEnchantSpell(23800) == EnchantClass::HireTier, "Weapon Agility (Timbermaw) is HireTier");
+    CHECK(ClassifyEnchantSpell(25072) == EnchantClass::HireTier, "Gloves Threat (AQ40) is HireTier");
+    CHECK(ClassifyEnchantSpell(29467) == EnchantClass::HireTier, "Power of the Scourge (Naxx) is HireTier");
+    CHECK(ClassifyEnchantSpell(29483) == EnchantClass::HireTier, "Might of the Scourge (Naxx) is HireTier");
+    CHECK(ClassifyEnchantSpell(999999, 999) == EnchantClass::HireTier, "unknown faction item is HireTier");
+
+    // Required hire tier mapping per raid/reputation.
+    CHECK(EnchantRequiredHireTier(13898) == 0, "Fiery Weapon requires tier 0");
+    CHECK(EnchantRequiredHireTier(20034) == 0, "Crusader requires tier 0");
+    CHECK(EnchantRequiredHireTier(22599) == 1, "Argent Dawn mantle requires tier 1 (Pre-raid)");
+    CHECK(EnchantRequiredHireTier(23802, 529) == 1, "Argent Dawn bracer requires tier 1 (Pre-raid)");
+    CHECK(EnchantRequiredHireTier(24149) == 2, "ZG head/leg arcanum requires tier 2 (Zul'Gurub)");
+    CHECK(EnchantRequiredHireTier(24421) == 2, "Zandalar Signet requires tier 2 (Zul'Gurub)");
+    CHECK(EnchantRequiredHireTier(28161) == 2, "Savage Guard requires tier 2 (Zul'Gurub)");
+    CHECK(EnchantRequiredHireTier(22749) == 3, "MC Spell Power requires tier 3 (Molten Core)");
+    CHECK(EnchantRequiredHireTier(22779) == 3, "Biznicks Accurascope requires tier 3 (Molten Core)");
+    CHECK(EnchantRequiredHireTier(23799, 59) == 3, "Thorium Brotherhood Strength requires tier 3");
+    CHECK(EnchantRequiredHireTier(27837, 576) == 3, "Timbermaw 2H Agility requires tier 3");
+    CHECK(EnchantRequiredHireTier(25072) == 5, "AQ40 Threat requires tier 5 (Ahn'Qiraj)");
+    CHECK(EnchantRequiredHireTier(25082, 609) == 5, "Cenarion Nature Res requires tier 5 (Ahn'Qiraj)");
+    CHECK(EnchantRequiredHireTier(29467) == 6, "Power of the Scourge requires tier 6 (Naxxramas)");
+    CHECK(EnchantRequiredHireTier(29483) == 6, "Might of the Scourge requires tier 6 (Naxxramas)");
+    CHECK(EnchantRequiredHireTier(28163) == 6, "Ice Guard requires tier 6 (Naxxramas)");
+    CHECK(EnchantRequiredHireTier(12345, 777) == 1, "unknown non-zero faction requires at least tier 1");
+
+    // Quality vs Premium gate: premium enchants only on blue/epic; green weapons get base enchants.
+    CHECK(!EnchantSpellPolicyAllowed(20034, 0, 0, false, 0), "Crusader refused on grey");
+    CHECK(!EnchantSpellPolicyAllowed(20034, 0, 1, false, 0), "Crusader refused on white");
+    CHECK(!EnchantSpellPolicyAllowed(20034, 0, 2, false, 0), "Crusader refused on green weapon");
+    CHECK(!EnchantSpellPolicyAllowed(20034, 0, 2, true, 6), "Crusader refused on green even for tier-6 hire");
+    CHECK(!EnchantSpellPolicyAllowed(20032, 0, 2, false, 0), "Lifestealing refused on green weapon");
+    CHECK(!EnchantSpellPolicyAllowed(1231128, 0, 2, false, 0), "Grand Crusader refused on green weapon");
+    CHECK(EnchantSpellPolicyAllowed(20034, 0, 3, false, 0), "Crusader allowed on blue weapon");
+    CHECK(EnchantSpellPolicyAllowed(20034, 0, 4, false, 0), "Crusader allowed on epic weapon");
+    CHECK(EnchantSpellPolicyAllowed(20032, 0, 3, false, 0), "Lifestealing allowed on blue weapon");
+
+    // Green weapons still get sensible base enchants (Fiery Weapon, Striking, Impact, Revelation).
+    CHECK(FallbackEnchantAllowedWithPolicy(53, IsPremiumEnchantSpell(13898), EnchantRequiredHireTier(13898),
+        60, 10, 2, false, 0), "level 60 green weapon takes Fiery Weapon (minLevel 53 + 5 <= 60)");
+    CHECK(FallbackEnchantAllowedWithPolicy(49, IsPremiumEnchantSpell(13943), EnchantRequiredHireTier(13943),
+        60, 10, 2, false, 0), "level 60 green weapon takes Greater Striking");
+    CHECK(FallbackEnchantAllowedWithPolicy(48, IsPremiumEnchantSpell(13937), EnchantRequiredHireTier(13937),
+        60, 10, 2, false, 0), "level 60 green 2H weapon takes Greater Impact");
+    CHECK(FallbackEnchantAllowedWithPolicy(39, IsPremiumEnchantSpell(13693), EnchantRequiredHireTier(13693),
+        45, 10, 2, false, 0), "level 45 green weapon takes Striking");
+    CHECK(FallbackEnchantAllowedWithPolicy(28, IsPremiumEnchantSpell(1248805), EnchantRequiredHireTier(1248805),
+        40, 10, 2, false, 0), "level 40 green caster weapon takes Revelation");
+    CHECK(!FallbackEnchantAllowedWithPolicy(56, IsPremiumEnchantSpell(1231128), EnchantRequiredHireTier(1231128),
+        60, 10, 2, false, 0), "level 60 green weapon refuses Grand Crusader");
+
+    // Pool bots NEVER get reputation or raid enchants, even on epic items.
+    CHECK(!EnchantSpellPolicyAllowed(22599, 0, 4, false, 0), "pool bot refused Argent Dawn mantle");
+    CHECK(!EnchantSpellPolicyAllowed(22599, 0, 4, false, 6), "non-hired bot with stale tier refused AD mantle");
+    CHECK(!EnchantSpellPolicyAllowed(24149, 0, 4, false, 0), "pool bot refused ZG head/leg arcanum");
+    CHECK(!EnchantSpellPolicyAllowed(24422, 0, 4, false, 0), "pool bot refused Zandalar shoulder signet");
+    CHECK(!EnchantSpellPolicyAllowed(22749, 0, 4, false, 0), "pool bot refused MC Spell Power");
+    CHECK(!EnchantSpellPolicyAllowed(23800, 576, 4, false, 0), "pool bot refused Timbermaw Weapon Agility");
+    CHECK(!EnchantSpellPolicyAllowed(25072, 0, 4, false, 0), "pool bot refused AQ40 Gloves Threat");
+    CHECK(!EnchantSpellPolicyAllowed(29467, 0, 4, false, 0), "pool bot refused Naxx Power of the Scourge");
+    CHECK(!EnchantSpellPolicyAllowed(999999, 777, 4, false, 0), "pool bot refused unknown faction enchant");
+
+    // Hired mercenaries unlock tier/rep enchants strictly from their contract tier.
+    CHECK(!EnchantSpellPolicyAllowed(22599, 0, 4, true, 0), "tier 0 (Standard) hire refused tier 1 AD mantle");
+    CHECK(EnchantSpellPolicyAllowed(22599, 0, 4, true, 1), "tier 1 (Pre-raid) hire allowed AD mantle");
+    CHECK(!EnchantSpellPolicyAllowed(24422, 0, 4, true, 1), "tier 1 hire refused tier 2 Zandalar Signet");
+    CHECK(EnchantSpellPolicyAllowed(24422, 0, 4, true, 2), "tier 2 (Zul'Gurub) hire allowed Zandalar Signet");
+    CHECK(EnchantSpellPolicyAllowed(24149, 0, 4, true, 2), "tier 2 (Zul'Gurub) hire allowed ZG Presence of Might");
+    CHECK(!EnchantSpellPolicyAllowed(22749, 0, 4, true, 2), "tier 2 hire refused tier 3 MC Spell Power");
+    CHECK(EnchantSpellPolicyAllowed(22749, 0, 3, true, 3), "tier 3 (Molten Core) hire allowed MC Spell Power on blue");
+    CHECK(!EnchantSpellPolicyAllowed(22749, 0, 2, true, 3), "tier 3 hire still refused premium MC Spell Power on green");
+    CHECK(EnchantSpellPolicyAllowed(23800, 576, 4, true, 3), "tier 3 hire allowed Timbermaw Agility on epic");
+    CHECK(!EnchantSpellPolicyAllowed(25072, 0, 4, true, 4), "tier 4 (BWL) hire refused tier 5 AQ40 Gloves Threat");
+    CHECK(EnchantSpellPolicyAllowed(25072, 0, 4, true, 5), "tier 5 (Ahn'Qiraj) hire allowed AQ40 Gloves Threat");
+    CHECK(!EnchantSpellPolicyAllowed(29467, 0, 4, true, 5), "tier 5 hire refused tier 6 Naxx Power of the Scourge");
+    CHECK(EnchantSpellPolicyAllowed(29467, 0, 4, true, 6), "tier 6 (Naxxramas) hire allowed Power of the Scourge");
+    CHECK(EnchantSpellPolicyAllowed(29483, 0, 4, true, 6), "tier 6 (Naxxramas) hire allowed Might of the Scourge");
+
     if (g_failures == 0)
         std::printf("test_gear_enchant_policy ok\n");
     return g_failures ? 1 : 0;

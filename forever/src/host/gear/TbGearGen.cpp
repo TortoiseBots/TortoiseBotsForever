@@ -33,6 +33,7 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 #include "playerbot/policy/item/GearSetPolicy.h"
 #include "runtime/GearSeedMixPolicy.h"
 #include "runtime/GearSeedQualityPolicy.h"
+#include "runtime/HireLifecycle.h"
 #include "runtime/policy/provision/GearBlacklistPolicy.h"
 
 #include <algorithm>
@@ -469,6 +470,8 @@ struct GearEnchantCandidate
     uint32 slotMask = 0;
     uint32 minLevel = 0;
     int32 allowableClass = 0;
+    uint8 requiredHireTier = 0;
+    bool premium = false;
     bool combatFallback = false;
 };
 
@@ -595,9 +598,7 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
             ItemTemplate const* recipe = itemIt != recipeBySpell.end()
                 ? sObjectMgr->GetItemTemplate(itemIt->second) : nullptr;
             bool const fromTrainer = trainerIt != trainerBySpell.end();
-            // Reputation and raid enchants (Argent Dawn, Thorium Brotherhood, Zandalar, Naxxramas...) are earned, not handed out.
-            if (!fromTrainer && recipe && recipe->GetRequiredReputationFaction() != 0)
-                continue;
+            uint32 const reqRepFaction = (!fromTrainer && recipe) ? recipe->GetRequiredReputationFaction() : 0u;
             uint32 reqSkill = TortoiseBots::GuildOrders::EnchantReqSkillCombine(
                 fromTrainer, fromTrainer ? trainerIt->second : 0,
                 recipe != nullptr, recipe ? recipe->GetRequiredSkillRank() : 0);
@@ -613,6 +614,8 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
             cand.slotMask = slotMask;
             cand.minLevel = EnchantMinLevelForSkill(reqSkill);
             cand.allowableClass = 0;
+            cand.requiredHireTier = EnchantRequiredHireTier(spellId, reqRepFaction);
+            cand.premium = IsPremiumEnchantSpell(spellId);
             cand.combatFallback = IsCombatFallbackEnchant(enchantId);
             out.push_back(cand);
         }
@@ -621,7 +624,7 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
         std::unordered_map<uint32, GearEnchantCandidate> itemEnchants;
         for (auto const& [itemId, tpl] : sObjectMgr->GetItemTemplateStore())
         {
-            if (tpl.GetRequiredExpansion() != 0 || tpl.GetRequiredReputationFaction() != 0)
+            if (tpl.GetRequiredExpansion() != 0)
                 continue;
             std::string const name = tpl.GetDefaultLocaleName();
             if (IsExcludedEnchantItemName(name))
@@ -629,6 +632,7 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
             uint32 const minLevel = NonEnchantingItemMinLevel(tpl.GetBaseRequiredLevel(), tpl.GetBaseItemLevel());
             if (minLevel == 0)
                 continue;
+            uint32 const reqRepFaction = tpl.GetRequiredReputationFaction();
 
             for (ItemEffectEntry const* eff : tpl.Effects)
             {
@@ -646,8 +650,10 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
                 if (!slotMask)
                     continue;
 
+                uint8 const requiredHireTier = EnchantRequiredHireTier(spellId, reqRepFaction);
                 auto it = itemEnchants.find(spellId);
-                if (it == itemEnchants.end() || minLevel < it->second.minLevel)
+                if (it == itemEnchants.end() || requiredHireTier < it->second.requiredHireTier ||
+                    (requiredHireTier == it->second.requiredHireTier && minLevel < it->second.minLevel))
                 {
                     GearEnchantCandidate cand;
                     cand.spellId = spellId;
@@ -655,6 +661,8 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
                     cand.slotMask = slotMask;
                     cand.minLevel = minLevel;
                     cand.allowableClass = tpl.GetAllowableClass();
+                    cand.requiredHireTier = requiredHireTier;
+                    cand.premium = IsPremiumEnchantSpell(spellId);
                     cand.combatFallback = IsCombatFallbackEnchant(enchantId);
                     itemEnchants[spellId] = cand;
                 }
@@ -669,8 +677,11 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
     return entries;
 }
 
-static uint32 PickFallbackEnchantSpell(Player* target, Item* item, uint32 specId, uint8 slot)
+static uint32 PickFallbackEnchantSpell(Player* target, Item* item, uint32 specId, uint8 slot,
+    bool isHired, uint8 hireTier, uint8* outRequiredTier = nullptr)
 {
+    if (outRequiredTier)
+        *outRequiredTier = 0;
     ItemTemplate const* proto = item->GetTemplate();
     if (!proto)
         return 0;
@@ -685,6 +696,7 @@ static uint32 PickFallbackEnchantSpell(Player* target, Item* item, uint32 specId
     uint32 bestSpell = 0;
     uint32 bestScore = 0;
     uint32 bestMinLevel = 0;
+    uint8 bestRequiredTier = 0;
 
     for (GearEnchantCandidate const& entry : GearEnchantCatalogue())
     {
@@ -692,7 +704,8 @@ static uint32 PickFallbackEnchantSpell(Player* target, Item* item, uint32 specId
             continue;
         if (entry.allowableClass != 0 && entry.allowableClass != -1 && (uint32(entry.allowableClass) & classBit) == 0)
             continue;
-        if (!FallbackEnchantAllowedForLevel(entry.minLevel, botLevel, minBotLevel, quality))
+        if (!FallbackEnchantAllowedWithPolicy(entry.minLevel, entry.premium, entry.requiredHireTier,
+                botLevel, minBotLevel, quality, isHired, hireTier))
             continue;
         SpellInfo const* spell = sSpellMgr->GetSpellInfo(entry.spellId, DIFFICULTY_NONE);
         if (!spell || !item->IsFitToSpellRequirements(spell))
@@ -707,15 +720,21 @@ static uint32 PickFallbackEnchantSpell(Player* target, Item* item, uint32 specId
             bestScore = score;
             bestMinLevel = entry.minLevel;
             bestSpell = entry.spellId;
+            bestRequiredTier = entry.requiredHireTier;
         }
     }
+    if (outRequiredTier)
+        *outRequiredTier = bestRequiredTier;
     return bestSpell;
 }
 
 // Applies a level- and quality-fitting permanent enchant to green-or-better
-// gear for bots at or above minEnchantingBotLevel. At level 60, prefers the
-// armory spec table choice (TbSpecEnchant) when it applies and fits the worn
-// item; otherwise falls back to the unified permanent-enchant catalogue so
+// gear for bots at or above minEnchantingBotLevel. Premium enchants land only
+// on blue or epic items; reputation and raid enchants land only on hired
+// mercenaries whose contract tier unlocks them. At level 60, prefers the armory
+// spec table choice (TbSpecEnchant) when it passes those gates and fits the
+// worn item (unless a hired mercenary's unlocked tier offers a tier enchant for
+// the slot); otherwise falls back to the unified permanent-enchant catalogue so
 // every enchantable slot receives a fitting enchant.
 static void ApplySpecEnchant(Player* target, Item* item, uint32 specId, std::string const& spec, uint8 slot)
 {
@@ -727,17 +746,28 @@ static void ApplySpecEnchant(Player* target, Item* item, uint32 specId, std::str
         quality < TortoiseBots::enchant::kQualityUncommon)
         return;
 
+    bool const isHired = HireLifecycle::Instance().IsHired(target->GetGUID());
+    uint8 const hireTier = isHired ? HireLifecycle::Instance().GearTier(target->GetGUID()) : 0u;
+
     uint32 spellId = 0;
     TortoiseBots::enchant::SpecEnchantDecision const choice = TortoiseBots::enchant::SpecEnchantFor(
         uint8(target->GetClass()), spec, slot, target->GetLevel(), quality);
-    if (choice.verdict == TortoiseBots::enchant::SpecEnchantVerdict::Apply)
+    if (choice.verdict == TortoiseBots::enchant::SpecEnchantVerdict::Apply &&
+        EnchantSpellPolicyAllowed(choice.spellId, 0, quality, isHired, hireTier))
     {
         if (SpellInfo const* preferred = sSpellMgr->GetSpellInfo(choice.spellId, DIFFICULTY_NONE))
             if (item->IsFitToSpellRequirements(preferred))
                 spellId = choice.spellId;
     }
     if (!spellId)
-        spellId = PickFallbackEnchantSpell(target, item, specId, slot);
+        spellId = PickFallbackEnchantSpell(target, item, specId, slot, isHired, hireTier);
+    else if (isHired && hireTier > 0)
+    {
+        uint8 fallbackTier = 0;
+        uint32 const tierSpell = PickFallbackEnchantSpell(target, item, specId, slot, isHired, hireTier, &fallbackTier);
+        if (tierSpell && fallbackTier > 0)
+            spellId = tierSpell;
+    }
     if (!spellId)
         return;
     SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);

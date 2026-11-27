@@ -611,6 +611,8 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
         // draw below decides, so the worn table item is not skipped before the candidates exist.
         if (!variety.on && wornEntry == row.itemId)
         {
+            if (oldItem)
+                gear::ApplyBotGearEnchant(bot, oldItem, slot);
             placed.push_back(row.itemId);
             own(slot);
             continue;
@@ -704,6 +706,8 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
             {
                 // The slot keeps what it wears. A kept alternative still belongs to the pass: the other ring or trinket
                 // slot may not take it, and the guard measures it against the table item like any other pick.
+                if (oldItem)
+                    gear::ApplyBotGearEnchant(bot, oldItem, slot);
                 placed.push_back(held.itemId);
                 if (held.itemId != row.itemId)
                     gear::VarietyCommit(tierBudget, tierBase, held);
@@ -777,6 +781,8 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
         }
         if (!equipped)
             continue;
+        if (Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            gear::ApplyBotGearEnchant(bot, worn, slot);
         placed.push_back(equipId);
         own(slot);
         if (havePick)
