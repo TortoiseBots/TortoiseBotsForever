@@ -142,7 +142,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | :--- | :---: | :--- | :--- |
 | Bots learn their class trainer spells for free on login and level-up | Yes | `TortoiseBots.AutoLearnOnLevel = 1` | [Class spells](../world/living-world.md#class-spells) |
 | Bots spend free talent points on a premade build (the level-60 picks of Forever players for their spec) | Yes | `TortoiseBots.AutoTalentsOnLevel = 1` | [Talents](getting-started.md#levelling-spells-and-gear) |
-| A fresh pool bot rolls a start level (1-60) on its first login and gets one spawn kit at level 5 or above | Yes | `AiPlayerbot.RandomBotStartLevelMin` / `.Max`, `TortoiseBots.Pool.GearOnCreate = 1` | [Bot pool](../server/bot-pool.md#spawning-a-bot-start-level-and-gear) |
+| A fresh pool bot rolls a start level (5-60) on its first login and gets one spawn kit at level 5 or above | Yes | `AiPlayerbot.RandomBotStartLevelMin` / `.Max`, `TortoiseBots.Pool.GearOnCreate = 1` | [Bot pool](../server/bot-pool.md#spawning-a-bot-start-level-and-gear) |
 | Generated gear (spawn kit, level-up top-up, `.bot autogear`) comes only from ordinary sources: no raid, PvP, reputation or unobtainable items | Yes | `AiPlayerbot.RandomGearMaxSourceTier = 0`, `AiPlayerbot.RandomGearAllowReputation = 0`, `AiPlayerbot.RandomGearAllowPvP = 0` | [Gear](../world/living-world.md#gear-evaluation--upgrades) |
 | Pool bots learn two professions, First Aid and Cooking at level 5 | Yes | `TortoiseBots.AutoProfessions = 1` | [Professions](../world/living-world.md) |
 | Pool and free bots get the gathering and crafting tools they need | Yes | `TortoiseBots.AutoTools = 1` | [Professions](../world/living-world.md) |

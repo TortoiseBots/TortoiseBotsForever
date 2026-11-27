@@ -601,7 +601,7 @@ public:
     bool hireLoot = true;
     // Issue #1125: the experimental 7.3 shaman tank build. 0 withholds it from
     // the recruiter spec menu, `.bot hire`, raid hire and the random pool roll.
-    bool shamanTankEnabled = true;
+    bool shamanTankEnabled = false;
 
     // Autonomous bots setting up Traveler's Tent + campfire at camp spots.
     bool campEnabled = true;

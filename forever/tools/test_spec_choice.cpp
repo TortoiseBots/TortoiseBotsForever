@@ -52,6 +52,15 @@ int main()
 
     // 3. ResolveKitSpecTab: forced spec wins; otherwise role overrides tank/non-tank prot
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleTank, 11, 0, 0) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleTank, 0, 11, 0) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 6, -1, hy::RoleTank, 0, 0, 0) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleTank, 11, 0, 0) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleTank, 0, 0, 11) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 6, -1, hy::RoleTank, 0, 0, 0) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassDruid, 20, -1, hy::RoleTank, 11, 0, 0) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassDruid, 20, -1, hy::RoleTank, 0, 0, 11) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleTank | hy::RoleDps, 0, 0, 11) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleTank | hy::RoleDps, 0, 11, 0) == 1);
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleDps, 0, 0, 11) == 0);
     CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleDps, 0, 11, 0) == 2);
     CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleHealer, 0, 11, 0) == 0);
@@ -75,6 +84,14 @@ int main()
         hy::GroupMemberRoleInfo shadow{1, 5 /*priest*/, hy::RoleNone, false, false, false, false, true, hy::RoleDps};
         std::vector<hy::GroupMemberRoleInfo> solo{shadow};
         CHECK(hy::ResolveGroupRole(shadow, solo, true) == hy::RoleDps);
+
+        // Shaman is never a tank: even with LFG tank bit or tankSignal, role stays melee/caster/healer.
+        hy::GroupMemberRoleInfo enhShaman{2, hy::ClassShaman, hy::RoleNone, true /*lfgTank*/, false, false, true /*tankSignal*/, true, hy::RoleDps};
+        std::vector<hy::GroupMemberRoleInfo> enhGroup{enhShaman};
+        CHECK(hy::ResolveGroupRole(enhShaman, enhGroup, true) == hy::RoleDps);
+        CHECK(sp::ResolveKitSpecTab(sp::ClassShaman, 60, -1, hy::RoleTank, 0, 31, 0) == 1);
+        CHECK(sp::ResolveKitSpecTab(sp::ClassShaman, 60, -1, hy::RoleTank, 31, 0, 0) == 0);
+        CHECK(sp::ResolveKitSpecTab(sp::ClassShaman, 60, -1, hy::RoleTank, 0, 0, 31) == 2);
     }
 
     // 6. ParseSpecArg

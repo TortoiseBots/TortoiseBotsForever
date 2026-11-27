@@ -136,6 +136,10 @@ inline int ResolveKitSpecTab(unsigned classId, std::uint32_t level, int forcedSp
         if (classId == ClassPaladin) return 1;
         if (classId == ClassDruid) return 1;
     }
+    else if (effectiveRole & 1 /*RoleTank*/)
+    {
+        return tab;
+    }
     else if (effectiveRole != 0 /*RoleNone*/)
     {
         if (classId == ClassWarrior && tab == 2)

@@ -171,6 +171,54 @@ int main()
         assert(ranked20.size() == 1);
     }
 
-    std::cout << "PASS: test_gear_set_policy (10 checks, 0 failed)\n";
+    // 11. Tank shield specs (prot warrior, prot paladin, shaman tank): 1H main hand (no 2H) and shield-only off hand
+    //     (never dual-wield weapons or caster holdables even when they outscore the shield).
+    {
+        std::vector<ai::GearItemCandidate> mhPool = {
+            MakeItem(13044, 0, 3, 60, 55, 17, 2, 8, 9999), // 2H sword -> refused for tanks
+            MakeItem(13182, 0, 3, 60, 55, 13, 2, 7, 500),  // 1H sword -> allowed for warrior/paladin
+            MakeItem(18376, 0, 3, 60, 55, 13, 2, 4, 450),  // 1H mace -> allowed for all tanks
+        };
+        std::vector<ai::GearItemCandidate> ohPool = {
+            MakeItem(13182, 0, 3, 60, 55, 13, 2, 7, 9999), // 1H sword -> refused in off-hand for prot warrior
+            MakeItem(18392, 0, 3, 60, 55, 22, 2, 15, 9500), // OH dagger -> refused in off-hand for prot warrior
+            MakeItem(18523, 0, 3, 60, 55, 23, 4, 0, 9000), // Holdable frill -> refused for all tank specs
+            MakeItem(13375, 0, 3, 60, 55, 14, 4, 6, 400),  // Shield -> MUST PICK
+        };
+
+        // Prot warrior with Dual Wield learned
+        auto warMh = ai::RankCandidatesForSlot(mhPool, 1, "prot", 60, 15, 3, true, false);
+        assert(warMh.size() == 2);
+        assert(warMh[0].itemId == 13182);
+        auto warOh = ai::RankCandidatesForSlot(ohPool, 1, "protection", 60, 16, 3, true, false);
+        assert(warOh.size() == 1);
+        assert(warOh[0].itemId == 13375);
+
+        // Prot paladin
+        auto palMh = ai::RankCandidatesForSlot(mhPool, 2, "prot", 60, 15, 3, false, false);
+        assert(palMh.size() == 2);
+        assert(palMh[0].itemId == 13182);
+        auto palOh = ai::RankCandidatesForSlot(ohPool, 2, "protection", 60, 16, 3, false, false);
+        assert(palOh.size() == 1);
+        assert(palOh[0].itemId == 13375);
+
+        // Shaman tank
+        auto shaMh = ai::RankCandidatesForSlot(mhPool, 7, "shamantank", 60, 15, 3, false, false);
+        assert(shaMh.size() == 1);
+        assert(shaMh[0].itemId == 18376);
+        auto shaOh = ai::RankCandidatesForSlot(ohPool, 7, "shamantank", 60, 16, 3, false, false);
+        assert(shaOh.size() == 1);
+        assert(shaOh[0].itemId == 13375);
+
+        // Regression: fury warrior still dual-wields; holy paladin still accepts holdables and shields.
+        auto furyOh = ai::RankCandidatesForSlot(ohPool, 1, "fury", 60, 16, 3, true, false);
+        assert(furyOh.size() == 4);
+        assert(furyOh[0].itemId == 13182);
+        auto holyOh = ai::RankCandidatesForSlot(ohPool, 2, "holy", 60, 16, 3, false, false);
+        assert(holyOh.size() == 2);
+        assert(holyOh[0].itemId == 18523);
+    }
+
+    std::cout << "PASS: test_gear_set_policy (11 checks, 0 failed)\n";
     return 0;
 }

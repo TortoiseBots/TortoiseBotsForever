@@ -6,7 +6,9 @@
 
 #include "TbBotMgr.h"
 #include "host/TbCharStore.h"
+#include "host/TbEngineBrain.h"
 #include "host/gear/TbGearGen.h"
+#include "host/pool/TbPoolLineageStore.h"
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
 // core's `sLog`, so the lines below log through Log::instance() as TbCompat_W2.h does.
@@ -128,11 +130,23 @@ SpawnState Resolve(Player* bot)
     ObjectGuid const guid = bot->GetGUID();
     bool const pool = BotMgr::Instance().IsPoolBot(guid);
     bool const hasMaster = !BotMgr::Instance().MasterOf(guid).IsEmpty();
+    bool const lineageAlt = pool::lineage::store::IsAlt(static_cast<std::uint32_t>(key));
     // Check the cheap facts first: StoredSpawn runs a synchronous SELECT on the world thread, and only a fresh spawn
     // subject can ever need it.
-    bool const subject = PoolSpawnSubject(pool, hasMaster);
-    bool const fresh = subject && bot->GetTotalPlayedTime() == 0 && NeedsPoolSpawn(0, StoredSpawn(key));
-    SpawnState const state = subject && fresh ? SpawnState::Yes : SpawnState::No;
+    bool const subject = PoolSpawnSubject(pool, hasMaster, lineageAlt);
+    bool const spawnFlag = subject && bot->GetTotalPlayedTime() == 0 ? StoredSpawn(key) : false;
+    bool configReady = engine::ConfigReady();
+    if (subject && bot->GetTotalPlayedTime() == 0 && !spawnFlag && !configReady)
+    {
+        (void)engine::EnsureConfig();
+        configReady = engine::ConfigReady();
+    }
+    PoolSpawnDecision const decision = DecidePoolSpawn(
+        pool, hasMaster, lineageAlt, bot->GetTotalPlayedTime(), spawnFlag, configReady);
+    if (decision == PoolSpawnDecision::DeferConfig)
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_WARN,
+            "TortoiseBots: deferring spawn for fresh pool bot {} because aiplayerbot.conf is not loaded", bot->GetName());
+    SpawnState const state = decision == PoolSpawnDecision::Spawn ? SpawnState::Yes : SpawnState::No;
     s.state.emplace(key, state);
     return state;
 }
@@ -205,6 +219,9 @@ void SeedSpawnKit(Player* bot)
                 bot->GetName(), level, outcome.errorCode, outcome.errorDetail);
     }
 
+    // Persist the start level, synced spells/talents/professions and spawn kit before stamping the flag, so a crash
+    // before the periodic character save cannot leave the bot at level 1 with pool-spawn already recorded.
+    bot->SaveToDB();
     MarkSpawned(key);
 }
 

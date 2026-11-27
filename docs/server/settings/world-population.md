@@ -178,7 +178,7 @@ Only your own alts ever ask; a pool bot always picks for itself.
 
 ### `AiPlayerbot.RandomBotStartLevelMin` / `.Max`
 The start level of a fresh pool bot, rolled uniformly on its first login.
-**Default:** `1` / `60` · **Values:** levels 1 to 60 (a maximum below the minimum reads as the minimum) · **Restart:** needed
+**Default:** `5` / `60` · **Values:** levels 1 to 60 (a maximum below the minimum reads as the minimum) · **Restart:** needed
 
 A bot is raised to the rolled level, never lowered, before its level-bound spells, talents and professions are synced. From then on it levels by playing. A bot that spawns below level 5 keeps the core's starter outfit for good; from level 5 it receives the one-time spawn kit of [`TortoiseBots.Pool.GearOnCreate`](../configuration.md#forevercore-module-keys-tortoisebotsconf) (default on).
 

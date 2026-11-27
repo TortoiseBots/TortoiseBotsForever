@@ -18,8 +18,10 @@ static int checks = 0;
 
 int main()
 {
-    // Only a masterless pool bot is a spawn subject; a player is never passed here.
+    // Only a masterless non-lineage pool bot is a spawn subject; a player is never passed here.
     CHECK(PoolSpawnSubject(true, false));
+    CHECK(PoolSpawnSubject(true, false, false));
+    CHECK(!PoolSpawnSubject(true, false, true));
     CHECK(!PoolSpawnSubject(true, true));
     CHECK(!PoolSpawnSubject(false, false));
     CHECK(!PoolSpawnSubject(false, true));
@@ -32,11 +34,16 @@ int main()
     CHECK(!NeedsPoolSpawn(3600, false));
     CHECK(!NeedsPoolSpawn(0xffffffffu, false));
 
-    // A spawn is both facts: the bot is a masterless pool bot AND it is fresh.
-    CHECK(PoolSpawnSubject(true, false) && NeedsPoolSpawn(0, false));
-    CHECK(!(PoolSpawnSubject(true, true) && NeedsPoolSpawn(0, false)));
-    CHECK(!(PoolSpawnSubject(false, false) && NeedsPoolSpawn(0, false)));
-    CHECK(!(PoolSpawnSubject(true, false) && NeedsPoolSpawn(0, true)));
+    // Full spawn decision: fresh masterless non-lineage pool bot spawns when config is ready, defers when config is not.
+    CHECK(DecidePoolSpawn(true, false, false, 0, false, true) == PoolSpawnDecision::Spawn);
+    CHECK(DecidePoolSpawn(true, false, false, 0, false, false) == PoolSpawnDecision::DeferConfig);
+    CHECK(DecidePoolSpawn(true, false, true, 0, false, true) == PoolSpawnDecision::Skip);
+    CHECK(DecidePoolSpawn(true, false, true, 0, false, false) == PoolSpawnDecision::Skip);
+    CHECK(DecidePoolSpawn(true, true, false, 0, false, true) == PoolSpawnDecision::Skip);
+    CHECK(DecidePoolSpawn(false, false, false, 0, false, true) == PoolSpawnDecision::Skip);
+    CHECK(DecidePoolSpawn(true, false, false, 0, true, true) == PoolSpawnDecision::Skip);
+    CHECK(DecidePoolSpawn(true, false, false, 1, false, true) == PoolSpawnDecision::Skip);
+    CHECK(DecidePoolSpawn(true, false, false, 1, false, false) == PoolSpawnDecision::Skip);
 
     // Start-level range: 1..60, minimum wins over a lower maximum, a maximum above the cap clamps.
     {
