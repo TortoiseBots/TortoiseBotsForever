@@ -45,7 +45,7 @@ Branch `feat/300-r2`.
 
 ## Tests
 
-- `forever/tools/test_player_commander.cpp` (standalone g++, `-I forever/src -I .`): failing case first
+- `forever/tools/test_player_commander.cpp` (standalone g++, `-I forever/src -I .`): 542 checks, 0 failed. Failing case first
   `cmd_refuses_unowned_bound_bot` (a card whose second member is a pool bot answers `not-yours` naming it; fails on dev because
   `OrderFacts`/`JudgeOrder` do not exist), plus `valid_order_accepted`, `cmd_allowlist_rejects_unknown_and_token`,
   `cmd_place_cursor_refused`, `order_off_inparty_when_remote_0`, `order_needs_the_surface_and_a_card`,
@@ -54,7 +54,7 @@ Branch `feat/300-r2`.
   `read_cmd_reply_waiting_head`, `read_cmd_reply_tasks`, `read_cmd_reply_is_bounded`, `read_cmd_reply_no_reply`,
   `read_cmd_reply_error_before_a_head_is_not_the_answer`, `read_cmd_reply_result_words_after_the_scope`,
   `read_cmd_reply_read_head_keeps_its_payload`. The reply cases use the real lines of TB-COMMANDS.md sections 14, 20 and 23.
-- `forever/tools/test_player_commander_wiring.py`: new pins that Dispatch routes `cmd`, the handler runs `cmd::HandleCmd` on a
+- `forever/tools/test_player_commander_wiring.py`: 30 tests OK, all mutations caught. New pins that Dispatch routes `cmd`, the handler runs `cmd::HandleCmd` on a
   session-bound `SessionCapture` (and holds no `run::Issue`), the owner rule runs before the order, the words are gated before
   the card, the answer goes through the one `Emit`, the addon registers `cmd` and the docs list the round. Mutations
   `owner-check-skipped`, `allowlist-open`, `cursor-allowed`, `reply-error-as-ok`, `stray-error-refuses-an-order`,
