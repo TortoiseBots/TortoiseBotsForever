@@ -65,7 +65,7 @@ These are TB's party verbs; without a bot name they run over the dynamic scope (
 - `strategy` changes the strategies of every scoped bot in all three states and saves them; `@tank`/`@heal`/`@dps`/`@melee`/`@ranged` narrows the scope to that role, and a trailing bot name narrows it to that bot. Every name must be a strategy the scope registers, or nothing changes (`unknown-strategy`).
 - `use` takes the nearest usable object to you (door, lever, chest, quest object) and has the best scoped bot walk to and use it; the bot that took it answers `TortoiseBots: use <Bot>: ok <object>`.
 - `trade` opens a trade window with the named bot, or with your selected bot; it is owner tier (a GameMaster may trade with any bot).
-- `downtime` is refused: the bot town errand is not in the Forever build. Use `.bot repair`, `.bot sell` or `.bot action learn` beside the NPC.
+- `downtime` sends each scoped owned alt on its town errand: its class trainer first, then its grey junk to a vendor, then a gear repair, then it walks back to you. Only your own alt may go (never a pool bot, a hire or an alt playing on its own); a `follow`, `stay`, `formation` or `strategy` order on it ends the errand at once, and combat holds it until the fight ends. Off by default (`TortoiseBots.World.Downtime`); a refusal answers `disabled`, `no-bot`, `not-own-alt`, `autonomous`, `dead`, `already-out`, `nothing-needed` or `nothing-in-range`.
 
 ## Addon Action Buttons
 
@@ -184,4 +184,4 @@ Changes the bot's combat (`co`) or non-combat (`nc`) strategy set; `reset` resto
 
 ## Not on ForeverCore Yet
 
-Remaining Turtle actions absent here: `.bot ready` and ready checks (the ready-check answer needs the unported group and party packets); per-bot focus marks; the `raid ...` intents (the boss rules, dungeon strategies and douse/tank-face actions are not in the slice); and `.bot downtime` (the town errand service is not in the slice). Object use also works through `.tb cmd open`; the player's `.bot use` and the addon's `action use` run the same task engine on the nearest object.
+Remaining Turtle actions absent here: `.bot ready` and ready checks (the ready-check answer needs the unported group and party packets); per-bot focus marks; the `raid ...` intents (the boss rules, dungeon strategies and douse/tank-face actions are not in the slice). Object use also works through `.tb cmd open`; the player's `.bot use` and the addon's `action use` run the same task engine on the nearest object.

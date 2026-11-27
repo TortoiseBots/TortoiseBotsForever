@@ -20,6 +20,7 @@
 
 #include "TbBotMgr.h"
 #include "host/TbAddonActions.h"
+#include "host/TbHostDowntime.h"
 #include "host/TbAddonTrade.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCmd.h"
@@ -250,7 +251,10 @@ bool HandleFormation(Player* player, std::string_view tail)
         if (!ai)
             continue;
         if (ai->DoSpecificAction("formation", ai::Event("formation", request.formation, player), true))
+        {
             ++changed;
+            tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false);
+        }
     }
     if (!changed)
     {
@@ -285,6 +289,7 @@ bool HandleStrategy(Player* player, std::string_view tail)
                 continue;
             ai->ResetStrategies();
             sPlayerbotDbStore.Save(ai);
+            tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false);
             ++reset;
         }
         if (!reset)
@@ -376,6 +381,7 @@ bool HandleStrategy(Player* player, std::string_view tail)
             continue;
         ai->ChangeStrategy(change, BotState::BOT_STATE_ALL);
         sPlayerbotDbStore.Save(ai);
+        tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false);
         ++applied;
     }
     if (!applied)
@@ -425,11 +431,58 @@ bool HandleTrade(Player* player, std::string_view tail)
     return true;
 }
 
-bool HandleDowntime(Player* player, std::string_view /*tail*/)
+bool HandleDowntime(Player* player, std::string_view tail)
 {
-    player::Refuse(player, "downtime", "unsupported",
-        "the town errand (class trainer, junk vendor, repair, then back to you) is not in the Forever build; use "
-        ".bot action learn, .bot repair or .bot sell beside the NPC");
+    if (!tbhost::downtime::Enabled())
+    {
+        player::Refuse(player, "downtime", "disabled",
+            tbhost::downtime::RefusalText(tbhost::downtime::Refusal::Disabled, std::string()));
+        return true;
+    }
+    std::string const name = Trim(tail);
+    std::vector<Player*> scope;
+    bool hadCandidates = false;
+    if (!name.empty())
+    {
+        Player* bot = nullptr;
+        std::string why;
+        if (!player::ResolveBot(name, bot, why))
+        {
+            player::Refuse(player, "downtime", "no-bot", "No online owned bot named " + name + ".");
+            return true;
+        }
+        player::Verdict const verdict = player::CallerVerdict(player, bot, player::Tier::Tactical);
+        if (verdict != player::Verdict::Allowed)
+        {
+            player::Refuse(player, "downtime", player::CodeOf(verdict),
+                verdict == player::Verdict::InRun ? "The bot is in a running dungeon run." : "You may not order that bot.");
+            return true;
+        }
+        scope.push_back(bot);
+    }
+    else
+    {
+        scope = OrderScope(player, hadCandidates);
+        if (scope.empty())
+        {
+            player::Refuse(player, "downtime", hadCandidates ? "not-allowed" : "no-bots",
+                hadCandidates ? "You may not order those bots." : "No live owned party bots are controllable.");
+            return true;
+        }
+    }
+
+    for (Player* bot : scope)
+    {
+        bool ok = false;
+        tbhost::downtime::Refusal refusal = tbhost::downtime::Refusal::None;
+        std::string const text = tbhost::downtime::Start(bot, player, ok, &refusal);
+        if (ok)
+        {
+            player::Say(player, "TortoiseBots: downtime: ok " + text);
+            continue;
+        }
+        player::Refuse(player, "downtime", tbhost::downtime::RefusalCode(refusal).c_str(), text);
+    }
     return true;
 }
 } // namespace playerops

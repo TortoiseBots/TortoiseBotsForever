@@ -1,0 +1,210 @@
+// Pure rules of the downtime town errand (`.bot downtime`): who may go, which leg comes next,
+// when the window or one visit is over, what counts as junk, and the player-facing texts.
+// Core-free, so forever/tools/test_downtime_policy.cpp exercises it standalone; the live window,
+// the spawn index and the walking are host/TbHostDowntime.cpp.
+#pragma once
+
+#include <cstdint>
+#include <ctime>
+#include <string>
+#include <vector>
+
+namespace tbhost
+{
+namespace downtime
+{
+
+enum class Errand : uint8_t
+{
+    None = 0,
+    Trainer,
+    Vendor,
+    Repair
+};
+
+// Only a living, owned, non-autonomous alt gets the errands.
+enum class StartRefusal : uint8_t
+{
+    None = 0,
+    Dead,
+    NotOwnedAlt,
+    Autonomous
+};
+
+// Every refusal a start can answer, in the order the player-facing code names them.
+enum class Refusal : uint8_t
+{
+    None = 0,
+    Disabled,
+    NoBot,
+    Dead,
+    NotOwnedAlt,
+    Autonomous,
+    AlreadyOut,
+    NothingNeeded,
+    NothingInRange
+};
+
+inline constexpr uint32_t kTickMs = 2000;
+inline constexpr uint32_t kVisitSeconds = 90;
+
+inline constexpr uint32_t kDefaultMaxDistanceYd = 300;
+inline constexpr uint32_t kMinMaxDistanceYd = 50;
+inline constexpr uint32_t kMaxMaxDistanceYd = 1000;
+inline constexpr uint32_t kDefaultMaxMinutes = 15;
+inline constexpr uint32_t kMinMaxMinutes = 1;
+inline constexpr uint32_t kMaxMaxMinutes = 60;
+
+// ITEM_QUALITY_POOR (SharedDefines.h): the header stays core-free, so the caller passes the number.
+inline constexpr uint32_t kPoorQuality = 0;
+
+inline constexpr char const* kNoteFinished = "finished its errands";
+inline constexpr char const* kNoteBrokeOff = "broke off its errands";
+inline constexpr char const* kNoteHadToBreakOff = "had to break off its errands";
+inline constexpr char const* kNoteGaveUp = "gave up on the rest of its errands";
+
+inline StartRefusal CheckStart(bool alive, bool ownedAlt, bool hired, bool randomPool, bool autonomous)
+{
+    if (!alive)
+        return StartRefusal::Dead;
+    if (!ownedAlt || hired || randomPool)
+        return StartRefusal::NotOwnedAlt;
+    if (autonomous)
+        return StartRefusal::Autonomous;
+    return StartRefusal::None;
+}
+
+// Trainer first, then the junk vendor, then repair. An errand already tried in this window is
+// never picked again: a failed walk must not loop.
+inline Errand NextErrand(std::vector<Errand> const& tried, bool trainerNeeded, bool vendorNeeded, bool repairNeeded)
+{
+    auto const wasTried = [&tried](Errand errand)
+    {
+        for (Errand const t : tried)
+            if (t == errand)
+                return true;
+        return false;
+    };
+
+    if (trainerNeeded && !wasTried(Errand::Trainer))
+        return Errand::Trainer;
+    if (vendorNeeded && !wasTried(Errand::Vendor))
+        return Errand::Vendor;
+    if (repairNeeded && !wasTried(Errand::Repair))
+        return Errand::Repair;
+    return Errand::None;
+}
+
+inline bool ErrandDone(Errand errand, bool trainerNeeded, bool vendorNeeded, bool repairNeeded)
+{
+    switch (errand)
+    {
+        case Errand::Trainer: return !trainerNeeded;
+        case Errand::Vendor: return !vendorNeeded;
+        case Errand::Repair: return !repairNeeded;
+        default: return true;
+    }
+}
+
+// The window cap counts whole seconds from the start; equality is already expired.
+inline bool WindowExpired(time_t startedAt, time_t now, uint32_t capSeconds)
+{
+    return now - startedAt >= static_cast<time_t>(capSeconds);
+}
+
+// A visit deadline of 0 means "not set yet". Equality is already expired.
+inline bool VisitExpired(time_t deadline, time_t now)
+{
+    return deadline != 0 && now >= deadline;
+}
+
+// The shared vendorable-junk rule: a bag-only grey with a sell price that is neither soulbound nor
+// worn. The need probe and the sale use this one predicate so they cannot disagree.
+inline bool IsJunk(uint32_t quality, uint32_t sellPrice, bool soulbound, bool equipped)
+{
+    return quality == kPoorQuality && sellPrice > 0 && !soulbound && !equipped;
+}
+
+inline char const* ErrandName(Errand errand)
+{
+    switch (errand)
+    {
+        case Errand::Trainer: return "train spells";
+        case Errand::Vendor: return "sell junk";
+        case Errand::Repair: return "repair gear";
+        default: return "errand";
+    }
+}
+
+inline std::string RefusalCode(Refusal refusal)
+{
+    switch (refusal)
+    {
+        case Refusal::Disabled: return "disabled";
+        case Refusal::NoBot: return "no-bot";
+        case Refusal::Dead: return "dead";
+        case Refusal::NotOwnedAlt: return "not-own-alt";
+        case Refusal::Autonomous: return "autonomous";
+        case Refusal::AlreadyOut: return "already-out";
+        case Refusal::NothingNeeded: return "nothing-needed";
+        case Refusal::NothingInRange: return "nothing-in-range";
+        default: return "failed";
+    }
+}
+
+inline std::string RefusalText(Refusal refusal, std::string const& botName)
+{
+    switch (refusal)
+    {
+        case Refusal::Disabled:
+            return "the town errand is switched off (TortoiseBots.World.Downtime is 0).";
+        case Refusal::NoBot:
+            return "no online owned bot by that name.";
+        case Refusal::Dead:
+            return botName + " is dead.";
+        case Refusal::NotOwnedAlt:
+            return botName + " is not one of your own alts.";
+        case Refusal::Autonomous:
+            return botName + " already plays on its own and runs its own errands.";
+        case Refusal::AlreadyOut:
+            return botName + " is already out on its errands.";
+        case Refusal::NothingNeeded:
+            return botName + " needs nothing: no affordable spell rank, no junk, no repairs.";
+        case Refusal::NothingInRange:
+            return botName + " cannot reach a class trainer or a vendor from here: nothing in range.";
+        default:
+            return "the errand did not start.";
+    }
+}
+
+inline std::string StartLine(std::string const& botName, std::string const& errands)
+{
+    return botName + " is off on its errands: " + errands + ". It comes back to you afterwards.";
+}
+
+inline std::string EndLine(std::string const& botName, std::string const& note)
+{
+    return botName + " " + note + " and is on its way back to you.";
+}
+
+// One line per finished leg. An errand that changed nothing still says so.
+inline std::string LegLine(Errand errand, std::string const& botName, uint32_t count)
+{
+    switch (errand)
+    {
+        case Errand::Trainer:
+            return count ? botName + " learned " + std::to_string(count) + (count == 1 ? " spell rank" : " spell ranks") +
+                               " at the trainer."
+                         : botName + " had nothing to learn at the trainer.";
+        case Errand::Vendor:
+            return count ? botName + " sold " + std::to_string(count) + (count == 1 ? " junk item." : " junk items.")
+                         : botName + " had no junk to sell.";
+        case Errand::Repair:
+            return count ? botName + " repaired its gear." : botName + " had nothing to repair.";
+        default:
+            return {};
+    }
+}
+
+} // namespace downtime
+} // namespace tbhost

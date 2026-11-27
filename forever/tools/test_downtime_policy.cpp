@@ -1,90 +1,120 @@
-// Standalone proof of the `.bot downtime` town-visit rules (runtime/DowntimePolicy.h):
+// Standalone proof of the `.bot downtime` town-visit rules (host/TbHostDowntimePure.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_downtime_policy.cpp -o /tmp/test_downtime_policy && /tmp/test_downtime_policy
 //
-// The visit order (train before the junk sale before repair) and the gold
-// check for the trainer the bot will actually visit (the nearest reachable
-// one, not the cheapest rank anywhere).
-#include "runtime/DowntimePolicy.h"
+// The rules: who may start, the leg order (class trainer, junk vendor, repair) and that a tried leg is
+// never picked again, the window and visit caps, the shared junk predicate, and the texts the player sees.
+#include "forever/src/host/TbHostDowntimePure.h"
 
 #include <cassert>
 #include <iostream>
 #include <vector>
 
-using TortoiseBots::DowntimeErrand;
-using TortoiseBots::DowntimeStartRefusal;
-using TortoiseBots::DowntimeTrainerRank;
+using namespace tbhost::downtime;
 
 int main()
 {
     int passed = 0;
 
-    // 1. Errand order: the class trainer first, then the junk vendor, then repair.
+    // 1. A tried trainer is skipped: a failed walk never loops, and the next needed leg comes up.
     {
-        std::vector<DowntimeErrand> tried;
-        assert(TortoiseBots::NextDowntimeErrand(tried, true, true, true) == DowntimeErrand::Trainer);
-        tried.push_back(DowntimeErrand::Trainer);
-        assert(TortoiseBots::NextDowntimeErrand(tried, true, true, true) == DowntimeErrand::Vendor);
-        tried.push_back(DowntimeErrand::Vendor);
-        assert(TortoiseBots::NextDowntimeErrand(tried, true, true, true) == DowntimeErrand::Repair);
-        tried.push_back(DowntimeErrand::Repair);
-        assert(TortoiseBots::NextDowntimeErrand(tried, true, true, true) == DowntimeErrand::None);
-        // A failed walk never loops: a tried errand is skipped even when still needed.
-        assert(TortoiseBots::NextDowntimeErrand(tried, true, false, false) == DowntimeErrand::None);
+        std::vector<Errand> tried;
+        assert(NextErrand(tried, true, true, true) == Errand::Trainer);
+        tried.push_back(Errand::Trainer);
+        assert(NextErrand(tried, true, true, true) == Errand::Vendor);
+        tried.push_back(Errand::Vendor);
+        assert(NextErrand(tried, true, true, true) == Errand::Repair);
+        tried.push_back(Errand::Repair);
+        assert(NextErrand(tried, true, true, true) == Errand::None);
+        // Still needed but already tried: not picked again.
+        assert(NextErrand(tried, true, false, false) == Errand::None);
+        ++passed;
+    }
+
+    // 2. Order: trainer before vendor before repair, whatever else is needed.
+    {
+        std::vector<Errand> fresh;
+        assert(NextErrand(fresh, false, true, true) == Errand::Vendor);
+        assert(NextErrand(fresh, true, false, true) == Errand::Trainer);
+        assert(NextErrand(fresh, false, false, true) == Errand::Repair);
         // Nothing needed: no errand.
-        std::vector<DowntimeErrand> fresh;
-        assert(TortoiseBots::NextDowntimeErrand(fresh, false, false, false) == DowntimeErrand::None);
-        // Training waits for nothing: trainer first even when only repair is also due.
-        assert(TortoiseBots::NextDowntimeErrand(fresh, true, false, true) == DowntimeErrand::Trainer);
+        assert(NextErrand(fresh, false, false, false) == Errand::None);
         ++passed;
     }
 
-    // 2. An errand is done when its need is gone.
+    // 3. An errand is done when its need is gone.
     {
-        assert(TortoiseBots::DowntimeErrandDone(DowntimeErrand::Trainer, false, true, true));
-        assert(!TortoiseBots::DowntimeErrandDone(DowntimeErrand::Trainer, true, false, false));
-        assert(TortoiseBots::DowntimeErrandDone(DowntimeErrand::Vendor, true, false, true));
-        assert(TortoiseBots::DowntimeErrandDone(DowntimeErrand::Repair, true, true, false));
-        assert(TortoiseBots::DowntimeErrandDone(DowntimeErrand::None, true, true, true));
+        assert(ErrandDone(Errand::Trainer, false, true, true));
+        assert(!ErrandDone(Errand::Trainer, true, false, false));
+        assert(ErrandDone(Errand::Vendor, true, false, true));
+        assert(!ErrandDone(Errand::Vendor, true, true, true));
+        assert(ErrandDone(Errand::Repair, true, true, false));
+        assert(!ErrandDone(Errand::Repair, true, true, true));
+        assert(ErrandDone(Errand::None, true, true, true));
         ++passed;
     }
 
-    // 3. The gold check is per visited trainer, not per global cheapest rank:
-    // the nearest trainer teaches only a 500c rank, the purse holds 200c, and
-    // the cheapest rank anywhere (100c, taught far away) must not admit this one.
+    // 4. Start gate: a dead bot is refused before anything else; only an owned alt gets through.
     {
-        std::vector<DowntimeTrainerRank> due = {
-            {1001, 100, {77}},   // cheap rank, taught only by far entry 77
-            {1002, 500, {12}},   // nearest entry 12 teaches only the 500c rank
-        };
-        assert(!TortoiseBots::DowntimeTrainerEntryTeachesAffordable(12, due, 200));
-        // The far trainer itself is admitted on the same purse.
-        assert(TortoiseBots::DowntimeTrainerEntryTeachesAffordable(77, due, 200));
-        // A purse covering the nearest trainer's rank admits it.
-        assert(TortoiseBots::DowntimeTrainerEntryTeachesAffordable(12, due, 500));
-        // No due ranks, or none the entry teaches: refused.
-        std::vector<DowntimeTrainerRank> empty;
-        assert(!TortoiseBots::DowntimeTrainerEntryTeachesAffordable(12, empty, 500));
-        std::vector<DowntimeTrainerRank> elsewhere = { {1001, 100, {77}} };
-        assert(!TortoiseBots::DowntimeTrainerEntryTeachesAffordable(12, elsewhere, 500));
-        // An unaffordable rank the entry teaches does not admit it.
-        assert(!TortoiseBots::DowntimeTrainerEntryTeachesAffordable(12, due, 99));
+        assert(CheckStart(false, false, true, true, true) == StartRefusal::Dead);
+        assert(CheckStart(true, false, false, false, true) == StartRefusal::NotOwnedAlt);   // not an owned alt
+        assert(CheckStart(true, false, true, false, false) == StartRefusal::NotOwnedAlt);   // hired
+        assert(CheckStart(true, false, false, true, false) == StartRefusal::NotOwnedAlt);   // pool
+        assert(CheckStart(true, true, false, false, true) == StartRefusal::Autonomous);
+        assert(CheckStart(true, true, false, false, false) == StartRefusal::None);
         ++passed;
     }
 
-    // 4. Start gate: only owned, living, non-autonomous alts.
+    // 5. Window cap: expired at exactly the cap, not a second before.
     {
-        assert(TortoiseBots::CheckDowntimeStart(true, true, false, false, false) == DowntimeStartRefusal::None);
-        assert(TortoiseBots::CheckDowntimeStart(false, true, false, false, false) == DowntimeStartRefusal::Dead);
-        assert(TortoiseBots::CheckDowntimeStart(true, false, false, true, false) == DowntimeStartRefusal::NotOwnedAlt);
-        assert(TortoiseBots::CheckDowntimeStart(true, false, true, false, false) == DowntimeStartRefusal::NotOwnedAlt);
-        assert(TortoiseBots::CheckDowntimeStart(true, true, false, false, true) == DowntimeStartRefusal::Autonomous);
+        time_t const start = 1000;
+        assert(!WindowExpired(start, start + 15 * 60 - 1, 15 * 60));
+        assert(WindowExpired(start, start + 15 * 60, 15 * 60));
+        assert(WindowExpired(start, start + 60 * 60, 15 * 60));
+        assert(WindowExpired(start, start, 0));
         ++passed;
     }
 
-    // 5. Window cap: fifteen minutes, no more.
+    // 6. Visit cap: an unset deadline is not expired; equality is.
     {
-        assert(!TortoiseBots::DowntimeWindowExpired(1000, 1000 + 14 * 60));
-        assert(TortoiseBots::DowntimeWindowExpired(1000, 1000 + 15 * 60));
+        assert(!VisitExpired(0, 5000));
+        assert(!VisitExpired(5000, 4999));
+        assert(VisitExpired(5000, 5000));
+        ++passed;
+    }
+
+    // 7. Junk: bag-only grey with a sell price, neither soulbound nor worn.
+    {
+        assert(IsJunk(kPoorQuality, 12, false, false));
+        assert(!IsJunk(kPoorQuality, 12, true, false));     // soulbound grey is kept
+        assert(!IsJunk(kPoorQuality, 12, false, true));     // worn grey is kept
+        assert(!IsJunk(kPoorQuality, 0, false, false));     // no vendor value
+        assert(!IsJunk(1, 12, false, false));               // white is not junk
+        ++passed;
+    }
+
+    // 8. The replies carry the codes and the plain words the player sees.
+    {
+        assert(RefusalCode(Refusal::NotOwnedAlt) == "not-own-alt");
+        assert(RefusalCode(Refusal::NothingNeeded) == "nothing-needed");
+        assert(RefusalCode(Refusal::NothingInRange) == "nothing-in-range");
+        assert(RefusalCode(Refusal::AlreadyOut) == "already-out");
+        assert(RefusalText(Refusal::NothingNeeded, "Alty").find("Alty needs nothing") == 0);
+        assert(RefusalText(Refusal::Autonomous, "Alty").find("Alty already plays on its own") == 0);
+        assert(StartLine("Alty", "train spells, sell junk") ==
+            "Alty is off on its errands: train spells, sell junk. It comes back to you afterwards.");
+        assert(EndLine("Alty", kNoteFinished) == "Alty finished its errands and is on its way back to you.");
+        assert(LegLine(Errand::Trainer, "Alty", 2) == "Alty learned 2 spell ranks at the trainer.");
+        assert(LegLine(Errand::Vendor, "Alty", 1) == "Alty sold 1 junk item.");
+        assert(LegLine(Errand::Vendor, "Alty", 0) == "Alty had no junk to sell.");
+        assert(LegLine(Errand::Repair, "Alty", 1) == "Alty repaired its gear.");
+        ++passed;
+    }
+
+    // 9. The leg names are the ones the start line lists.
+    {
+        assert(std::string(ErrandName(Errand::Trainer)) == "train spells");
+        assert(std::string(ErrandName(Errand::Vendor)) == "sell junk");
+        assert(std::string(ErrandName(Errand::Repair)) == "repair gear");
         ++passed;
     }
 

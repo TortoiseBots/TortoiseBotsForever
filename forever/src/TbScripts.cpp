@@ -51,6 +51,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostDowntime.h"
 #include "host/TbHostRitualFill.h"
 #include "runtime/PassingBuffsService.h"
 #include "runtime/HireLifecycle.h"
@@ -403,6 +404,10 @@ public:
         // The class quests' spells, once, from the loaded quest store; a quest reload rebuilds it.
         tbhost::autotrain::LoadConfig();
         tbhost::autotrain::BuildIndex();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The downtime errand destinations: one pass over the loaded creature, trainer and vendor stores.
+        tbhost::downtime::BuildIndex();
+#endif
         if (TortoiseBots::questspells::Enabled())
             TortoiseBots::questspells::BuildIndex();
         TortoiseBots::talents::LogStartupSelfCheck();

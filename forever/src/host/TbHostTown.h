@@ -75,6 +75,9 @@ bool IsTrainer(Creature const* creature);
 bool IsTrainerOf(Creature const* creature, Player const* bot);
 TrainerKind GetTrainerKind(Creature const* creature);
 std::vector<TrainerSpellView> GetTrainerSpells(Creature const* creature);
+// The bot-side half of the check, without a trainer at hand: may the bot learn this rank now at this
+// discount. CanTeachTrainerSpell adds the creature and calls this, so probe and teach cannot disagree.
+bool CanTeachTrainerSpellFor(Player* bot, TrainerSpellView const& spell, float discountMod, std::string* refusalReason = nullptr);
 bool CanTeachTrainerSpell(Player* bot, Creature* creature, TrainerSpellView const& spell, float discountMod, std::string* refusalReason = nullptr);
 bool TeachTrainerSpell(Player* bot, Creature* creature, uint32_t spellId, std::string* refusalReason = nullptr);
 

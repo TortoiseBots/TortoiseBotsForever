@@ -253,7 +253,6 @@ class StandIns(unittest.TestCase):
     def test_the_unported_services_answer_nothing_exists(self):
         stubs = read(STUBS)
         for line in ("bool IsOrderFishing(PlayerbotAI*) { NoteMisc(); return false; }",
-                     "bool DowntimeService::IsDowntimeActive(PlayerbotAI*) { NoteMisc(); return false; }",
                      "bool BuyPetitionAction::canBuyPetition(Player*) { NoteMisc(); return false; }"):
             self.assertIn(line, stubs)
 
