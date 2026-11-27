@@ -42,6 +42,13 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.Enable` | 1 | Send the roster to the dashboard. Only while `TortoiseBots.Enable = 1`. |
 | `TortoiseBots.Dashboard.Host` | `127.0.0.1` | Where the daemon listens. A host name is resolved at config load. |
 | `TortoiseBots.Dashboard.Port` | 9195 | The daemon's `-udp-port`. |
+| `TortoiseBots.Dashboard.AutoStart` | 1 | Start the dashboard program with the server. Only while `TortoiseBots.Enable = 1` and `TortoiseBots.Dashboard.Enable = 1`. |
+| `TortoiseBots.Dashboard.HttpPort` | 8095 | The dashboard's `-http-port`. A busy port moves it to the next free one (up to nine later). |
+| `TortoiseBots.Dashboard.HttpHost` | empty | The dashboard's `-http-host`. Empty = `127.0.0.1`, or `0.0.0.0` inside a container. |
+| `TortoiseBots.Dashboard.Bin` | empty | The dashboard program to start. Empty = look next to `worldserver`. |
+| `TortoiseBots.Dashboard.DataDir` | empty | The dashboard's `-data-dir`: where it reads the module's tables and writes `dashboard.log` and its counters. Empty = the folder of `ItemsFile` (normally `LogsDir`). |
+| `TortoiseBots.Dashboard.ArtDir` | empty | The dashboard's `-art-dir`: the ForeverCore art folder (`maps/`, `icons/`) from `gen_forever_art.py`. Empty = no client art. |
+| `TortoiseBots.Dashboard.Ui3D` | 1 | The dashboard's `-ui-3d` 3D model viewer. It loads model data from Wowhead. |
 | `TortoiseBots.Dashboard.IntervalMs` | 2000 | How often the roster is sent (at least 500). |
 | `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. Point the daemon's `-data-dir` at that folder. |
 | `TortoiseBots.Dashboard.Runs` | 1 | Send dungeon runs to the Commanders tab. Engine build only, and only while the dashboard is enabled. |
@@ -49,7 +56,7 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.Behaviour` | 1 | Count bot deaths, trips and item uses next to the players' published shares for the Server tab. Engine build only. In memory, no database; lost on restart. 0 stops counting and hides the panels. |
 | `TortoiseBots.Dashboard.TraceDir` | empty | Folder for a summary of every dungeon or raid run with bots. Empty = `<LogsDir>/runs`. |
 
-Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder.
+Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder when you start it by hand.
 
 ## Quick setup
 
@@ -59,7 +66,29 @@ What you need:
 - A game account with GM rank 2 or higher. You sign in to the dashboard with the same name and password you use in the game.
 - The daemon binary and the database login the server uses.
 
-### The Forever start script
+### Automatic start with `worldserver`
+
+The server starts the dashboard by itself. Build the program once and put it next to `worldserver`:
+
+```bash
+cd tools/observability
+go build -o tortoise-observability ./cmd/server                     # Windows: -o tortoise-observability.exe
+cp tortoise-observability /path/to/the/folder/holding/worldserver/
+```
+
+Then start the server as usual. With `TortoiseBots.Enable = 1`, `TortoiseBots.Dashboard.Enable = 1` and `TortoiseBots.Dashboard.AutoStart = 1` (all default), the server:
+
+- passes its own database login from `worldserver.conf` and the ForeverCore flavor, so sign-in uses the realm's Battle.net accounts and GM rank;
+- reads the module's tables from `TortoiseBots.Dashboard.DataDir` and the client art from `TortoiseBots.Dashboard.ArtDir`, so items show icons and the map shows pictures;
+- listens on `TortoiseBots.Dashboard.HttpPort`, or the next free port when another program holds it, and a dashboard already answering in that range is reused instead of starting a second copy;
+- writes its output to `dashboard.log` in the data folder, and a GM sees the address in chat after logging in;
+- stops the dashboard when the server shuts down. A dashboard that was already running when the server started is left alone.
+
+Inside a container the dashboard binds all interfaces (`0.0.0.0`) so a published port is reachable; `TortoiseBots.Dashboard.HttpHost` overrides that. The auto-started dashboard listens for telemetry on loopback: when `TortoiseBots.Dashboard.Host` names another machine (a dashboard container, for example), start that dashboard yourself instead.
+
+If the program is somewhere else, set `TortoiseBots.Dashboard.Bin` (an absolute path, or a path relative to the `worldserver` folder). Without the program the server logs one line and runs without a dashboard.
+
+### The Forever start script (by hand)
 
 `tools/observability/run-dashboard-forever.sh` starts the binary with ForeverCore's defaults and accepts extra flags:
 
@@ -97,7 +126,7 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 | "invalid username or password" | The dashboard shows this for every sign-in problem. Check the database login first, then the GM rank, then that the account belongs to this realm. |
 | Blocked after 5 attempts | Wait 5 minutes or restart the daemon. |
 | Page opens but stays empty | `TortoiseBots.Enable = 1`, `TortoiseBots.Dashboard.Enable = 1`, and the host/port match the daemon. |
-| Page does not open | The daemon is not running; check its log. |
+| Page does not open | The daemon is not running. A hand-started daemon prints to its terminal; when the server starts it, read `dashboard.log` in the module's data folder, and the server log says why it could not start. |
 
 ## What the dashboard shows
 

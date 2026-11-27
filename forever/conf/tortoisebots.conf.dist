@@ -244,6 +244,48 @@ TortoiseBots.Dashboard.Host = "127.0.0.1"
 TortoiseBots.Dashboard.Port = 9195
 
 #
+#    TortoiseBots.Dashboard.AutoStart
+#        Description: Start the dashboard program (tools/observability) together with worldserver, while the module and
+#                     TortoiseBots.Dashboard.Enable are on. The server passes its own database login and the ForeverCore
+#                     flavor; the program sits next to worldserver or is named by TortoiseBots.Dashboard.Bin. When the
+#                     configured HTTP port is busy, the next free one is used, and a dashboard that already answers is
+#                     reused instead of starting a second copy. The server stops the dashboard it started.
+#        Default:     1
+#
+
+TortoiseBots.Dashboard.AutoStart = 1
+
+#
+#    TortoiseBots.Dashboard.HttpPort
+#        Description: The dashboard's web port (its -http-port). When another program holds it, the next free port in the
+#                     following nine is used; a GM sees the address in use when logging in.
+#        Default:     8095
+#
+
+TortoiseBots.Dashboard.HttpPort = 8095
+
+#
+#    TortoiseBots.Dashboard.HttpHost
+#        Description: What the dashboard binds to (its -http-host). Empty = 127.0.0.1 on a normal host and 0.0.0.0 inside a
+#                     container, so a published port stays reachable. An HTTP_HOST environment variable in the server's
+#                     environment is used when this key is empty.
+#        Default:     ""
+#
+
+TortoiseBots.Dashboard.HttpHost = ""
+
+#
+#    TortoiseBots.Dashboard.Bin
+#        Description: The dashboard program the server starts. Empty = look next to worldserver for
+#                     tortoise-observability-linux-amd64 or tortoise-observability (Linux) and
+#                     tortoise-observability-windows-amd64.exe or tortoise-observability.exe (Windows). A relative path is
+#                     resolved against that folder.
+#        Default:     ""
+#
+
+TortoiseBots.Dashboard.Bin = ""
+
+#
 #    TortoiseBots.Dashboard.IntervalMs
 #        Description: How often the roster is sent, in milliseconds (at least 500).
 #        Default:     2000
@@ -268,6 +310,36 @@ TortoiseBots.Dashboard.UiMapsFile = ""
 TortoiseBots.Dashboard.SpellsFile = ""
 TortoiseBots.Dashboard.TalentsFile = ""
 TortoiseBots.Dashboard.NamesFile = ""
+
+#
+#    TortoiseBots.Dashboard.DataDir
+#        Description: The folder the auto-started dashboard reads the module's tables from (its -data-dir); its own log
+#                     (dashboard.log) and its activity counters are written there too. Empty = the folder of
+#                     TortoiseBots.Dashboard.ItemsFile, normally LogsDir.
+#        Default:     ""
+#
+
+TortoiseBots.Dashboard.DataDir = ""
+
+#
+#    TortoiseBots.Dashboard.ArtDir
+#        Description: The ForeverCore art folder (maps/ and icons/) that tools/observability/scripts/gen_forever_art.py
+#                     wrote (the dashboard's -art-dir). Empty = no client art: the map keeps its plain grid and items keep
+#                     their text names.
+#        Default:     ""
+#
+
+TortoiseBots.Dashboard.ArtDir = ""
+
+#
+#    TortoiseBots.Dashboard.Ui3D
+#        Description: Turn on the dashboard's v2 3D model viewer (its -ui-3d) for the auto-started dashboard. The viewer
+#                     loads model data from Wowhead, so the browser showing the dashboard needs internet access for that
+#                     panel; 0 keeps it off.
+#        Default:     1
+#
+
+TortoiseBots.Dashboard.Ui3D = 1
 
 #
 #    TortoiseBots.Dashboard.Runs
