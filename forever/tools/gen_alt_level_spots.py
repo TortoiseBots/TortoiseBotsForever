@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the alt level-zone spot table and the header compiled from it (TBF #360).
+"""Generate the alt level-zone spot table and the header compiled from it.
 
     python3 forever/tools/gen_alt_level_spots.py            # write the CSV and the header
     python3 forever/tools/gen_alt_level_spots.py --check    # exit 1 with a diff when either file is stale

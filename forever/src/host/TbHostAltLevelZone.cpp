@@ -121,8 +121,21 @@ void BuildIndex()
         WorldSafeLocsEntry const* safeLoc = sObjectMgr->GetWorldSafeLoc(row.safeLoc);
         MapEntry const* map = sMapStore.LookupEntry(row.map);
         AreaTableEntry const* area = sAreaTableStore.LookupEntry(row.zone);
-        if (!safeLoc || !MatchesSafeLoc(safeLoc->Loc, row) || !map || !map->IsContinent() || map->Instanceable() || !area)
+        char const* why = nullptr;
+        if (!safeLoc)
+            why = "no such safe loc";
+        else if (!MatchesSafeLoc(safeLoc->Loc, row))
+            why = "the safe loc is elsewhere";
+        else if (!map)
+            why = "no such map";
+        else if (!map->IsContinent() || map->Instanceable())
+            why = "the map is not a continent";
+        else if (!area)
+            why = "no such zone";
+        if (why)
         {
+            TC_LOG_DEBUG("server", "TortoiseBots: alt level-zone spot {} (zone {}, map {}) dropped: {}", row.safeLoc,
+                row.zone, row.map, why);
             dropped.push_back(row.safeLoc);
             continue;
         }
@@ -189,9 +202,11 @@ bool TryMove(Player* bot)
     if (GroupedWithPlayer(bot))
         return Refuse(bot, pure::Reason::GroupedWithPlayer);
 
+    // The whole zone's average level, the same metric the destination table scores: a town inside a fitting zone can
+    // rate below it, and reading the subarea would move an alt out of a zone that already fits. An unknown zone stays.
     std::int32_t currentLevel = 0;
-    if (!TortoiseBots::engine::TryGetValidatedAreaLevel(bot->GetAreaId() ? bot->GetAreaId() : bot->GetZoneId(), currentLevel))
-        currentLevel = 0;
+    if (std::uint32_t const zoneId = bot->GetZoneId())
+        TortoiseBots::engine::TryGetValidatedAreaLevel(zoneId, currentLevel);
     bool const currentCapital = InCapital(bot);
     pure::Skip const skip = pure::WhySkip(botLevel, currentLevel, currentCapital);
     if (skip == pure::Skip::BelowMinLevel)
@@ -209,40 +224,40 @@ bool TryMove(Player* bot)
     else
         return Refuse(bot, pure::Reason::NoSpot);
 
-    unsigned attempts = 0;
-    bool teleportRefused = false;
-    for (int const window : {pure::kNearWindow, pure::kWideWindow})
-    {
-        if (attempts >= pure::kMaxAttempts)
-            break;
-        std::vector<std::size_t> improving;
-        for (std::size_t const index : pure::Candidates(g_spots, botLevel, window, team))
-            if (pure::Improves(g_spots[index].level, botLevel, currentLevel, currentCapital))
-                improving.push_back(index);
-        std::vector<std::size_t> const order = pure::AttemptOrder(g_spots, improving, [](std::size_t count)
+    std::vector<char> inNear(g_spots.size(), 0);
+    std::vector<std::size_t> near;
+    for (std::size_t const index : pure::Candidates(g_spots, botLevel, pure::kNearWindow, team))
+        if (pure::Improves(g_spots[index].level, botLevel, currentLevel, currentCapital))
         {
-            return count ? std::size_t(urand(0, uint32(count - 1))) : std::size_t(0);
-        });
-        for (std::size_t const index : order)
-        {
-            if (attempts >= pure::kMaxAttempts)
-                break;
-            ++attempts;
-            pure::Spot const& spot = g_spots[index];
-            if (TortoiseBots::engine::AvoidHostileTowns() &&
-                TortoiseBots::engine::IsGuardedHostileTownFor(bot, spot.map, spot.x, spot.y, spot.z, pure::kGuardRadiusYd))
-                continue;
-            bot->GetMotionMaster()->Clear();
-            bot->StopMoving();
-            if (!bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
-            {
-                teleportRefused = true;
-                continue;
-            }
-            TC_LOG_INFO("server", "TortoiseBots: alt-bot {} level {} moved to {} (zone {}, level {}, safe loc {})",
-                bot->GetName(), botLevel, spot.name, spot.zone, spot.level, spot.safeLoc);
-            return true;
+            near.push_back(index);
+            inNear[index] = 1;
         }
+    std::vector<std::size_t> wide;
+    for (std::size_t const index : pure::Candidates(g_spots, botLevel, pure::kWideWindow, team))
+        if (!inNear[index] && pure::Improves(g_spots[index].level, botLevel, currentLevel, currentCapital))
+            wide.push_back(index);
+
+    bool teleportRefused = false;
+    std::vector<std::size_t> const plan = pure::AttemptPlan(g_spots, near, wide, [](std::size_t count)
+    {
+        return count ? std::size_t(urand(0, uint32(count - 1))) : std::size_t(0);
+    });
+    for (std::size_t const index : plan)
+    {
+        pure::Spot const& spot = g_spots[index];
+        if (TortoiseBots::engine::AvoidHostileTowns() &&
+            TortoiseBots::engine::IsGuardedHostileTownFor(bot, spot.map, spot.x, spot.y, spot.z, pure::kGuardRadiusYd))
+            continue;
+        bot->GetMotionMaster()->Clear();
+        bot->StopMoving();
+        if (!bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
+        {
+            teleportRefused = true;
+            continue;
+        }
+        TC_LOG_INFO("server", "TortoiseBots: alt-bot {} level {} moved to {} (zone {}, level {}, safe loc {})",
+            bot->GetName(), botLevel, spot.name, spot.zone, spot.level, spot.safeLoc);
+        return true;
     }
 
     return Refuse(bot, teleportRefused ? pure::Reason::TeleportFailed : pure::Reason::NoSpot);

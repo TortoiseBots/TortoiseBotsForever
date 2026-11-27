@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks for the alt level-zone spot table and its generator (TBF #360).
+"""Checks for the alt level-zone spot table and its generator.
 
 The committed table forever/data/zones/alt-level-spots.csv and the header generated from it
 (forever/src/host/data/TbAltLevelSpots.gen.h) must be exactly what forever/tools/gen_alt_level_spots.py produces from

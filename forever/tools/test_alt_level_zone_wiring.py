@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pins for the alt level-zone move (TBF #360).
+"""Wiring pins for the alt level-zone move.
 
 The rule itself is forever/src/host/TbAltLevelZonePure.h and is exercised by
 forever/tools/test_alt_level_zone_pure.cpp, which this file builds and runs. These pins prove the host half:
@@ -74,6 +74,16 @@ ORDER = [
 
 GROUP_GUARD = "if (!TortoiseBots::BotMgr::Instance().IsBot(member->GetGUID()))"
 
+START_LEVEL = "std::uint32_t const zoneId = bot->GetZoneId()"
+START_CALL = "TortoiseBots::engine::TryGetValidatedAreaLevel(zoneId, currentLevel)"
+
+
+def check_start_level(cpp):
+    move = body(cpp, "bool TryMove(Player* bot)")
+    assert START_LEVEL in move, "the start check rates the current zone by its zone id"
+    assert START_CALL in move, "the zone id answers the current level"
+    assert "GetAreaId" not in move, "a subarea rating must not decide the band"
+
 
 def check_switch(cpp):
     assert KEY in cpp, "the key is read with default true"
@@ -146,6 +156,14 @@ class TheSwitch(unittest.TestCase):
 class TheMove(unittest.TestCase):
     def test_the_refusals_come_in_the_documented_order(self):
         check_order(CPP)
+
+    def test_the_start_check_rates_the_current_zone_not_its_subarea(self):
+        check_start_level(CPP)
+        # The shipped data rates Goldshire (area 87) 5 inside Elwynn Forest (zone 12) 6: a level-11 alt standing there
+        # is in band by its zone, which is also the level the destinations are scored with.
+        levels = read("forever/sql/world/2026_11_24_00_tortoisebots_zonelevels.sql")
+        self.assertIn("(87, 5)", levels)
+        self.assertIn("(12, 6)", levels)
 
     def test_the_group_guard_only_fires_for_a_real_player(self):
         check_group_guard(CPP)
@@ -221,7 +239,9 @@ class ThePureRules(unittest.TestCase):
 
     def test_the_required_cases_are_named(self):
         for case in ("InWindow matches LevelFittingTeleportAllowsZone", "WhySkip", "EnemyHome", "Improves", "Candidates",
-                     "AttemptOrder", "distance 7 is inside +-8", "levels 46..60 are uncovered", "every reason word is unique"):
+                     "every near spot is planned", "the near band leaves the wider band its reserve",
+                     "the wider band uses its whole reserve", "an overlapping spot is planned once",
+                     "distance 7 is inside +-8", "levels 46..60 are uncovered", "every reason word is unique"):
             self.assertIn(case, UNIT, f"missing case {case}")
 
     def test_the_pure_header_is_core_free(self):
@@ -233,6 +253,8 @@ MUTANTS = [
     ("instance-check-dropped", lambda text: text.replace("if (!map || map->Instanceable())", "if (!map)"), check_order),
     ("group-guard-dropped", lambda text: text.replace(GROUP_GUARD, "if (false)"), check_group_guard),
     ("key-defaults-off", lambda text: text.replace(KEY, KEY.replace(", true)", ", false)")), check_switch),
+    ("start-level-reads-the-subarea", lambda text: text.replace(START_LEVEL, START_LEVEL.replace(
+        "bot->GetZoneId()", "bot->GetAreaId()")), check_start_level),
 ]
 
 

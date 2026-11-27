@@ -1,4 +1,4 @@
-// The alt level-zone start move (TBF #360): an alt that begins playing on its own, outside the zone band that fits its
+// The alt level-zone start move: an alt that begins playing on its own, outside the zone band that fits its
 // level, is moved once to a graveyard of a zone that does. Data: host/data/TbAltLevelSpots.gen.h; rules:
 // host/TbAltLevelZonePure.h. Slice-only (the TbHost name keeps it out of the option-OFF build), world thread only.
 #pragma once

@@ -20,6 +20,9 @@ constexpr int kMaxLevel = 60;
 constexpr int kNearWindow = 5;
 constexpr int kWideWindow = 8;
 constexpr unsigned kMaxAttempts = 8;
+// Attempts the near band leaves for the wider band when a wider-band spot exists: the first look must not spend the
+// whole budget before the second one is tried.
+constexpr unsigned kWideReserve = 3;
 constexpr float kGuardRadiusYd = 120.0f;
 
 // The core's AREATEAM_ALLY / AREATEAM_HORDE values (AreaTableEntry::FactionGroupMask).
@@ -149,14 +152,19 @@ inline std::vector<std::size_t> Candidates(std::vector<Spot> const& spots, std::
     return found;
 }
 
-// One random spot per zone, the zones in random order, at most kMaxAttempts entries. `rnd(n)` returns 0..n-1.
-inline std::vector<std::size_t> AttemptOrder(std::vector<Spot> const& spots, std::vector<std::size_t> const& cand,
-    std::function<std::size_t(std::size_t)> rnd)
+// One band's share of the plan: the candidate zones in random order, each zone's own spots in random order, then the
+// spots handed out round-robin across the zones, so a zone's second graveyard follows its first and a guarded or
+// refused point never shadows the zone's other spots. At most `limit` entries, and no spot listed twice over `used`.
+// `rnd(n)` returns 0..n-1.
+inline std::vector<std::size_t> PlanPass(std::vector<Spot> const& spots, std::vector<std::size_t> const& cand,
+    std::vector<char>& used, std::size_t limit, std::function<std::size_t(std::size_t)>& rnd)
 {
     std::vector<std::uint32_t> zoneOrder;
     std::vector<std::vector<std::size_t>> byZone;
     for (std::size_t const index : cand)
     {
+        if (index >= spots.size() || used[index])
+            continue;
         std::uint32_t const zone = spots[index].zone;
         std::size_t at = 0;
         while (at < zoneOrder.size() && zoneOrder[at] != zone)
@@ -176,14 +184,47 @@ inline std::vector<std::size_t> AttemptOrder(std::vector<Spot> const& spots, std
         std::swap(zoneOrder[left - 1], zoneOrder[pick]);
         std::swap(byZone[left - 1], byZone[pick]);
     }
+    for (std::vector<std::size_t>& spotsOfZone : byZone)
+        for (std::size_t left = spotsOfZone.size(); left > 1; --left)
+        {
+            std::size_t const pick = rnd(left) % left;
+            std::swap(spotsOfZone[left - 1], spotsOfZone[pick]);
+        }
 
     std::vector<std::size_t> order;
-    for (std::size_t zone = 0; zone < byZone.size() && order.size() < kMaxAttempts; ++zone)
+    for (std::size_t round = 0; order.size() < limit; ++round)
     {
-        std::vector<std::size_t> const& spotsOfZone = byZone[zone];
-        order.push_back(spotsOfZone[rnd(spotsOfZone.size()) % spotsOfZone.size()]);
+        bool any = false;
+        for (std::vector<std::size_t> const& spotsOfZone : byZone)
+        {
+            if (round >= spotsOfZone.size())
+                continue;
+            any = true;
+            if (order.size() >= limit)
+                break;
+            std::size_t const index = spotsOfZone[round];
+            used[index] = 1;
+            order.push_back(index);
+        }
+        if (!any)
+            break;
     }
     return order;
+}
+
+// The whole fallback plan in the order it is tried: the near band first, then the spots only the wider band fits.
+// The near band leaves kWideReserve attempts for the wider band whenever one is available, so a run of guarded or
+// refused near points cannot spend the budget before the second look; every entry is a distinct spot index.
+inline std::vector<std::size_t> AttemptPlan(std::vector<Spot> const& spots, std::vector<std::size_t> const& near,
+    std::vector<std::size_t> const& wide, std::function<std::size_t(std::size_t)> rnd)
+{
+    std::vector<char> used(spots.size(), 0);
+    std::size_t const nearLimit =
+        wide.empty() || kMaxAttempts <= kWideReserve ? kMaxAttempts : kMaxAttempts - kWideReserve;
+    std::vector<std::size_t> plan = PlanPass(spots, near, used, nearLimit, rnd);
+    std::vector<std::size_t> const rest = PlanPass(spots, wide, used, kMaxAttempts - plan.size(), rnd);
+    plan.insert(plan.end(), rest.begin(), rest.end());
+    return plan;
 }
 
 // Levels 10..60 with no candidate for the team in the near window, for the startup warning.

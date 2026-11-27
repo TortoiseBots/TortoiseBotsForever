@@ -116,43 +116,55 @@ void Candidates()
     Check(horde.size() == 2 && horde[0] == 1 && horde[1] == 4, "horde candidate order is table order");
 }
 
-void AttemptOrder()
+void AttemptPlan()
 {
-    std::vector<pure::Spot> spots;
-    for (std::uint32_t zone = 0; zone < 3; ++zone)
-        for (std::uint32_t i = 0; i < 2; ++i)
-            spots.push_back(MakeSpot(zone * 10 + i, 100 + zone, 20, 0, false));
-    std::vector<std::size_t> cand;
-    for (std::size_t i = 0; i < spots.size(); ++i)
-        cand.push_back(i);
+    // Two graveyards of one zone and one of another: every spot is planned, so a guarded or refused first pick of a
+    // zone cannot shadow that zone's other graveyard.
+    std::vector<pure::Spot> spots{
+        MakeSpot(100, 11, 20, 0, false), MakeSpot(101, 11, 20, 0, false), MakeSpot(102, 21, 20, 0, false)};
+    ScriptedRnd rnd;
+    std::vector<std::size_t> const plan = pure::AttemptPlan(spots, {0, 1, 2}, {}, rnd);
+    Check(plan.size() == 3, "every near spot is planned", int(plan.size()));
+    Check(std::set<std::size_t>(plan.begin(), plan.end()) == std::set<std::size_t>{0, 1, 2},
+        "the plan holds each spot once");
+    Check(std::set<std::size_t>(plan.begin(), plan.end()).size() == plan.size(), "no spot repeats in the plan");
 
-    ScriptedRnd shuffle;
-    shuffle.values = {2, 1, 0, 1, 0}; // two swaps that keep the order, then spot 0 of zone 0, spot 1 of zone 1, spot 0 of zone 2
-    std::vector<std::size_t> const order = pure::AttemptOrder(spots, cand, shuffle);
-    Check(order.size() == 3, "one spot per zone", int(order.size()));
-    if (order.size() == 3)
-    {
-        Check(spots[order[0]].zone == 100 && spots[order[1]].zone == 101 && spots[order[2]].zone == 102,
-            "the zone order is the table order when rnd keeps it");
-        Check(order[0] == 0 && order[1] == 3 && order[2] == 4, "the rnd picks the spot inside each zone");
-    }
-
-    ScriptedRnd again;
-    again.values = {2, 1, 0, 1, 0};
-    std::vector<std::size_t> const repeat = pure::AttemptOrder(spots, cand, again);
-    Check(repeat == order, "the same rnd gives the same order");
-
+    // Twelve near-band zones and three wider-band spots: the near band takes kMaxAttempts - kWideReserve, so the
+    // second look keeps its share of the budget even when the first has zones to spare.
     std::vector<pure::Spot> many;
     for (std::uint32_t zone = 0; zone < 12; ++zone)
         many.push_back(MakeSpot(zone, 200 + zone, 20, 0, false));
-    std::vector<std::size_t> manyCand;
-    for (std::size_t i = 0; i < many.size(); ++i)
-        manyCand.push_back(i);
+    for (std::uint32_t zone = 0; zone < 3; ++zone)
+        many.push_back(MakeSpot(90 + zone, 400 + zone, 26, 0, false));
+    std::vector<std::size_t> near;
+    for (std::size_t i = 0; i < 12; ++i)
+        near.push_back(i);
     ScriptedRnd zero;
-    Check(pure::AttemptOrder(many, manyCand, zero).size() == pure::kMaxAttempts,
-        "twelve zones give at most kMaxAttempts entries");
+    std::vector<std::size_t> const budget = pure::AttemptPlan(many, near, {12, 13, 14}, zero);
+    Check(budget.size() == pure::kMaxAttempts, "at most kMaxAttempts attempts", int(budget.size()));
+    std::size_t nearCount = 0;
+    std::size_t wideCount = 0;
+    for (std::size_t const index : budget)
+    {
+        if (index < 12)
+            ++nearCount;
+        else
+            ++wideCount;
+    }
+    Check(nearCount == pure::kMaxAttempts - pure::kWideReserve, "the near band leaves the wider band its reserve",
+        int(nearCount));
+    Check(wideCount == pure::kWideReserve, "the wider band uses its whole reserve", int(wideCount));
 
-    Check(pure::AttemptOrder(spots, {}, zero).empty(), "no candidates give no attempts");
+    // With no wider-band spot the near band may use the whole budget.
+    std::vector<std::size_t> const all = pure::AttemptPlan(many, near, {}, zero);
+    Check(all.size() == pure::kMaxAttempts, "the whole budget goes to the near band", int(all.size()));
+
+    // A spot that fits both bands is planned once.
+    ScriptedRnd again;
+    std::vector<std::size_t> const both = pure::AttemptPlan(spots, {0, 1}, {1, 2}, again);
+    Check(both.size() == 3, "an overlapping spot is planned once", int(both.size()));
+
+    Check(pure::AttemptPlan(spots, {}, {}, zero).empty(), "no candidates give no attempts");
 }
 
 void WideWindowPass()
@@ -203,7 +215,7 @@ int main()
     EnemyHome();
     Improves();
     Candidates();
-    AttemptOrder();
+    AttemptPlan();
     WideWindowPass();
     UncoveredLevels();
     ReasonText();
