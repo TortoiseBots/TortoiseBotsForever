@@ -76,6 +76,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot choice <bot\|party> ...` | Orders a paladin aura, hunter aspect, warlock curse, rogue poison or pet. | [Bot Panel](bot-panel.md) |
 | `.bot service <bot\|party> [portal <spellId>\|conjure <food\|water\|healthstone>]` | Lists what the bot can conjure or portal (`portal` and `conjure` currently refuse in chat because the `cast` action is not registered; use the addon for mage portals). | [Bot Panel](bot-panel.md) |
 | `.bot lfg join <dungeon id> <tank\|healer\|dps>` / `.bot lfg status` / `.bot lfg leave` | The dungeon fill for your own character: queues you, shows the open slots and the bots it added, and releases them. | [Queues](../../world/queues.md) |
+| `.bot commander bind <LeadBot> [<Bot> ...] [inparty]` / `.bot commander unbind` / `.bot commander status` | Commands your own bots from outside their party (or from inside it with `inparty`), releases them, or lists the group you command. Owner-only, no group change, gated by `AiPlayerbot.RemoteCommander`/`AiPlayerbot.DungeonSelfClear`. | [Commander Commands](commander.md#player-commander-bot) |
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 

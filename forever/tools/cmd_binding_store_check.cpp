@@ -66,6 +66,8 @@ void Reset(bool keepBindings = true, int columns = 5)
     CharacterDatabase.columns = columns;
     CharacterDatabase.failInserts = false;
     CharacterDatabase.failDeletes = false;
+    CharacterDatabase.failSchemaProbe = false;
+    CharacterDatabase.failCounts = false;
     CharacterDatabase.selects = 0;
     CharacterDatabase.inserts = 0;
     CharacterDatabase.deletes = 0;
@@ -174,7 +176,7 @@ void TestEraseReadsTheRowBack()
     CharacterDatabase.rows.push_back(DbRow(Party.commander, Party.lead, L::EncodeMembers(Party.members), Party.flags, Party.boundAt));
     CharacterDatabase.rows.push_back(DbRow(other.commander, other.lead, L::EncodeMembers(other.members), other.flags, other.boundAt));
     CHECK(S::store::Rows().size() == 2);
-    CHECK(S::store::Erase(Cmd));
+    CHECK(S::store::Erase(Cmd) == S::store::EraseResult::Deleted);
     CHECK(CharacterDatabase.deletes == 1);
     CHECK(CharacterDatabase.rows.size() == 1);
     std::vector<L::Stored> const rows = S::store::Rows();
@@ -191,7 +193,7 @@ void TestAnEraseThatDoesNotLandIsRefused()
     CharacterDatabase.rows.push_back(DbRow(Party.commander, Party.lead, L::EncodeMembers(Party.members), Party.flags, Party.boundAt));
     CHECK(S::store::Rows().size() == 1);
     CharacterDatabase.failDeletes = true;
-    CHECK(!S::store::Erase(Cmd));
+    CHECK(S::store::Erase(Cmd) == S::store::EraseResult::Pending);
     CHECK(CharacterDatabase.rows.size() == 1);
 }
 
@@ -202,7 +204,7 @@ void TestAFailedEraseIsPendingNotGone()
     Reset();
     CHECK(S::store::Save(Party));
     CharacterDatabase.failDeletes = true;
-    CHECK(!S::store::Erase(Cmd));
+    CHECK(S::store::Erase(Cmd) == S::store::EraseResult::Pending);
     CHECK(CharacterDatabase.rows.size() == 1);        // the delete really did not land: the durable row is the danger
     CHECK(S::store::PendingErase(Cmd));
     CHECK(S::store::Rows().empty());                  // a pending delete is never offered to the restore
@@ -220,7 +222,7 @@ void TestAFailedEraseIsPendingNotGone()
     CharacterDatabase.failInserts = false;
     CHECK(S::store::Save(Party));
     CharacterDatabase.failDeletes = true;
-    CHECK(!S::store::Erase(Cmd));
+    CHECK(S::store::Erase(Cmd) == S::store::EraseResult::Pending);
     CHECK(S::store::PendingErase(Cmd));
     CharacterDatabase.failDeletes = false;
     L::Stored const moved = Stored(Cmd, Dps, { Dps, Tank }, L::FlagRaid, 1700000300);
@@ -232,13 +234,53 @@ void TestAFailedEraseIsPendingNotGone()
         CHECK(CharacterDatabase.rows[0].lead == Dps);
 }
 
+// A schema probe the database never answered is not "the table is missing": the row may still be there. The delete stays owed, the row is never
+// offered to a restore, and a release that reads Erase's answer must say release-incomplete instead of claiming the binding is over. Once the
+// database answers again the upkeep pass deletes it.
+void TestAFailedSchemaProbeKeepsTheDeleteOwed()
+{
+    Reset();
+    CHECK(S::store::Save(Party));
+    CHECK(CharacterDatabase.rows.size() == 1);
+    CharacterDatabase.failSchemaProbe = true;
+    CHECK(S::store::Erase(Cmd) == S::store::EraseResult::Pending);
+    CHECK(CharacterDatabase.deletes == 0);            // nothing was sent: the guard could not confirm the table
+    CHECK(S::store::PendingErase(Cmd));
+    CHECK(S::store::Rows().empty());                  // the row is not a binding any more, whatever the database still holds
+    CharacterDatabase.failSchemaProbe = false;
+    CHECK(S::store::RetryErases());
+    CHECK(!S::store::PendingErase(Cmd));
+    CHECK(CharacterDatabase.rows.empty());
+}
+
+// A DELETE whose read-back the database never answered is unconfirmed, not landed: the old read answered "no rows" for a failed query too, so a
+// player could be told the binding ended while the row survived for the next start. The delete is owed and retried.
+void TestAFailedDeleteReadBackKeepsTheDeleteOwed()
+{
+    Reset();
+    CHECK(S::store::Save(Party));
+    CharacterDatabase.failDeletes = true;
+    CharacterDatabase.failCounts = true;
+    CHECK(S::store::Erase(Cmd) == S::store::EraseResult::Pending);
+    CHECK(CharacterDatabase.deletes == 1);
+    CHECK(CharacterDatabase.rows.size() == 1);        // the dangerous shape: the row is still there and the read-back cannot say so
+    CHECK(S::store::PendingErase(Cmd));
+    CHECK(S::store::Rows().empty());
+    CharacterDatabase.failDeletes = false;
+    CharacterDatabase.failCounts = false;
+    CHECK(S::store::RetryErases());
+    CHECK(!S::store::PendingErase(Cmd));
+    CHECK(CharacterDatabase.rows.empty());
+    CHECK(S::store::Rows().empty());
+}
+
 void TestTheKeyOffDoesNothing()
 {
     Reset(false);
     CharacterDatabase.rows.push_back(DbRow(Party.commander, Party.lead, L::EncodeMembers(Party.members), Party.flags, Party.boundAt));
     CHECK(S::store::Rows().empty());
     CHECK(!S::store::Save(Party));
-    CHECK(!S::store::Erase(Cmd));
+    CHECK(S::store::Erase(Cmd) == S::store::EraseResult::NotStored);
     CHECK(CharacterDatabase.selects == 0);     // no statement at all, not even the schema check
     CHECK(CharacterDatabase.inserts == 0);
     CHECK(CharacterDatabase.deletes == 0);
@@ -254,6 +296,8 @@ void TestAMissingColumnTurnsPersistenceOff()
     CHECK(CharacterDatabase.creates == 1);     // the module's own CREATE ran once ...
     CHECK(CharacterDatabase.inserts == 0);     // ... and no statement naming the lacking column was sent
     CHECK(CharacterDatabase.deletes == 0);
+    CHECK(S::store::Erase(Cmd) == S::store::EraseResult::NotStored);   // no such store row can exist: nothing is owed
+    CHECK(!S::store::PendingErase(Cmd));
 }
 }
 
@@ -268,6 +312,8 @@ int main()
     TestEraseReadsTheRowBack();
     TestAnEraseThatDoesNotLandIsRefused();
     TestAFailedEraseIsPendingNotGone();
+    TestAFailedSchemaProbeKeepsTheDeleteOwed();
+    TestAFailedDeleteReadBackKeepsTheDeleteOwed();
     TestTheKeyOffDoesNothing();
     TestAMissingColumnTurnsPersistenceOff();
     std::printf("cmd_binding_store_check: %d checks, %d failed\n", g_checks, g_fail);

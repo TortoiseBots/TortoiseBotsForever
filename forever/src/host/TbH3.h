@@ -94,6 +94,27 @@ Player* ResurrectOffererOf(Player* bot);
 class Rec;
 void AppendItemScanEngine(Player* bot, uint32 itemId, Rec& rec);
 
+// ---- the per-bot body of `.tb master`, shared with `.bot commander bind` (host/player/TbPlayerCommander.cpp) ----
+// One addressed bot and what the apply did with it. A caller may pre-refuse a row (the BG row 5 verdict of `.tb master`): a
+// row whose `refused` is already true is left alone, its code and detail kept.
+struct MasterRow
+{
+    Player* bot = nullptr;
+    bool refused = false;               // nothing changed for this bot
+    std::string code;                   // the refusal code ("" when bound or released)
+    std::string detail;                 // the refusal text
+    bool bound = false;                 // the bot is bound, or released, now
+    std::string commanderName;          // the commander's name, empty on a release
+    bool commanderInParty = false;
+    bool queued = false;                // its kit rebuild was queued
+    uint32 seq = 0;                     // ... as this order number
+    bool rekitRefused = false;          // the bind stands, its kit rebuild was refused
+    std::string rekitCode;
+};
+// Binds `bots` to `commander` (null: releases them), rebuilds each bound bot's kit and notes the binding once
+// (cmd::NoteMaster). `leader` is the party leader the command named (null: none). World thread only.
+void ApplyMaster(Player* commander, std::vector<Player*> const& bots, Player* leader, std::vector<MasterRow>& rows);
+
 // ---- helpers shared by the three files (TbH3.cpp) ----
 // A command's words (whitespace separated) and its echo token: the last word that starts with '#' is taken out of the words and
 // kept, with the '#', in `token` ("" when there is none). A token is at most 32 characters of [A-Za-z0-9_.:-] after the '#'.

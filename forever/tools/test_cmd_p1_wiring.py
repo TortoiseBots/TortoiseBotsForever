@@ -77,9 +77,13 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("groupLeader[", self.pure.split("inline std::vector<Card> BuildCards")[1].split("// ---- the order log")[0].replace("groupLeader.find", ""))
 
     def test_hooks_stand_where_the_answer_is_known(self):
+        # The binding writes and the card note are one shared body (`h3::ApplyMaster`, which `.bot commander bind` calls too);
+        # the handler prints its records after it and notes before the reply ends.
         master = function_body(self.orders, r"bool HandleMaster\(ChatHandler\* handler, Trinity::ChatCommands::Tail tail\)\s*\{")
-        self.assertLess(master.index("SetCommander(guid, commander->GetGUID())"), master.index("cmd::NoteMaster(boundBots, boundKinds, who.leader, commander,"))
-        self.assertLess(master.index("cmd::NoteMaster("), master.index('Rec end("master")'))
+        apply_body = function_body(self.orders, r"void ApplyMaster\(Player\* commander, std::vector<Player\*> const& bots, Player\* leader, std::vector<MasterRow>& rows\)\s*\{")
+        self.assertLess(apply_body.index("SetCommander(guid, commander->GetGUID())"), apply_body.index("cmd::NoteMaster(boundBots, boundKinds, leader, commander,"))
+        self.assertIn("ApplyMaster(commander, who.bots, who.leader, rows)", master)
+        self.assertLess(master.index("ApplyMaster("), master.index('Rec end("master")'))
         order = function_body(self.orders, r"bool HandleOrder\(ChatHandler\* handler, Trinity::ChatCommands::Tail tail\)\s*\{")
         self.assertIn("cmd::NoteOrder(outcomes, verb, rest)", order)
         # The main order path notes before it ends the reply; `interrupt` (tactical orders M2, PR #201) has
