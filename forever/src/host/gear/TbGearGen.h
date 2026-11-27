@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+class Item;
 class Player;
 namespace ai { struct GearItemCandidate; }
 
@@ -73,6 +74,9 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg);
 // Incremental pool-bot top-up: fills only the equipment slots in `slotMask` (one bit per slot, the policy is
 // runtime/PoolGearTopUpPolicy.h), with the gear index and the pool-bot quality and item-level caps.
 GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMask);
+// Applies a level- and quality-fitting permanent enchant (green+ only, bots >= minEnchantingBotLevel)
+// to an unenchanted equipped item.
+void ApplyBotGearEnchant(Player* target, Item* item, uint8 slot);
 
 } // namespace gear
 } // namespace TortoiseBots

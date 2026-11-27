@@ -180,6 +180,7 @@ bool EquipUpgradeInSlot(Player* target, uint8 slot, uint32 itemId, bool allowMai
         Item* check = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
         if (!worn || !check || check->GetEntry() != itemId)
             return false;
+        gear::ApplyBotGearEnchant(target, check, slot);
         outUpgrade = { slot, 0, itemId, false };
         return true;
     }
@@ -203,6 +204,7 @@ bool EquipUpgradeInSlot(Player* target, uint8 slot, uint32 itemId, bool allowMai
     if (!worn || !check || check->GetEntry() != itemId)
         return false;
 
+    gear::ApplyBotGearEnchant(target, check, slot);
     outUpgrade = { slot, oldId, itemId, mailed };
     return true;
 }
