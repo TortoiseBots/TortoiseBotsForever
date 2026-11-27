@@ -23,8 +23,8 @@ python3 forever/tools/forever_instances.py --core <core checkout> --bosses forev
   "immune to players" or "Player in range - Attackable".
 - **kill_data** - bosses with rows in `data/boss/boss_abilities.csv`, out of all bosses, and the bosses' AI kind.
 - **plan** - the `ai_dungeon_plan` names for the map.
-- **verdict** - `no` unless a plan exists, the entrance kind is supported and the mmap is present; then `untested`;
-  `yes` only after a passing row in `live.csv`.
+- **verdict** - `no` unless a plan exists, the bots' enter command can use the entrance and the mmap is present; then
+  `untested`; `yes` only after a passing row in `live.csv`.
 - **aotc_pct** - the highest aotc.gg kill share among the instance's bosses.
 - **note** - the core's own `INFERRED` / `No sniff` flags from the SQL headers that name the map.
 

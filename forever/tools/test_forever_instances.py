@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import forever_instances as fi  # noqa: E402
@@ -25,12 +26,13 @@ FIXTURE_CSV = os.path.join(FIXTURE, "new-forever-bosses.csv")
 MMAPS = os.path.join(FIXTURE_MODULE, "mmaps.txt")
 
 
-def fixture_rows(live="live-empty.csv"):
+def fixture_rows(live="live-empty.csv", tdb=None):
     return fi.build(
         core=FIXTURE_CORE,
         bosses_csv=FIXTURE_CSV,
         abilities_csv=os.path.join(FIXTURE_MODULE, "boss_abilities.csv"),
         plans_dir=os.path.join(FIXTURE_MODULE, "sql", "world"),
+        tdb=tdb,
         mmaps_list=MMAPS,
         live_csv=os.path.join(FIXTURE_MODULE, live),
     )
@@ -133,6 +135,84 @@ class FixtureTable(unittest.TestCase):
         text = fi.render_csv(self.rows)
         self.assertEqual(text.splitlines()[0], ",".join(fi.CSV_COLUMNS))
         self.assertTrue(text.endswith("\n"))
+
+    def test_baseline_dump_is_read_before_the_core_deletes(self):
+        rows = fixture_rows(tdb=os.path.join(FIXTURE, "tdb-baseline.sql"))
+        grox = [b for b in row(rows, 3039)["boss_detail"] if b["entry"] == 255001][0]
+        self.assertEqual(grox["spawns"], 1)  # the baseline spawn 21300020 is deleted by the core migration
+        witherfang = [b for b in row(rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
+        self.assertEqual(witherfang["spawns"], 3)  # the two from the core SQL plus the baseline row
+
+    def test_a_plan_does_not_make_an_unsupported_entrance_eligible(self):
+        plans = tempfile.mkdtemp(prefix="fi-plans")
+        try:
+            with open(os.path.join(plans, "plan.sql"), "w", encoding="utf-8") as handle:
+                handle.write("INSERT INTO `ai_dungeon_plan` (`plan`, `map`) VALUES ('ruins_of_lordaeron', 2999);\n")
+            rows = fi.build(
+                core=FIXTURE_CORE,
+                bosses_csv=FIXTURE_CSV,
+                abilities_csv=os.path.join(FIXTURE_MODULE, "boss_abilities.csv"),
+                plans_dir=plans,
+                mmaps_list=MMAPS,
+                live_csv=os.path.join(FIXTURE_MODULE, "live-pass.csv"),
+            )
+            rol = row(rows, 2999)  # server-at entrance, plan and mmap present
+            self.assertEqual(rol["plan"], "ruins_of_lordaeron")
+            self.assertEqual(rol["enter_cmd"], "no")
+            self.assertEqual(rol["verdict"], "no")
+        finally:
+            shutil.rmtree(plans, ignore_errors=True)
+
+
+def make_checkout(tmp, scripts=True, sql=True):
+    """A Git checkout of the fixture core's inputs; returns its HEAD."""
+    for name, wanted in (("src", scripts), ("sql", sql)):
+        if wanted:
+            shutil.copytree(os.path.join(FIXTURE_CORE, name), os.path.join(tmp, name))
+    subprocess.run(["git", "init", "-q", tmp], check=True)
+    for command in (["add", "."], ["commit", "-q", "-m", "core"]):
+        subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.com"] + command,
+                       check=True)
+    return subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+class CoreInputs(unittest.TestCase):
+    def test_a_checkout_subdirectory_reads_the_worktree_root(self):
+        tmp = tempfile.mkdtemp(prefix="fi-core")
+        try:
+            head = make_checkout(tmp)
+            from_root = (os.path.join(tmp, "out", "root.csv"), os.path.join(tmp, "out", "root.md"))
+            from_src = (os.path.join(tmp, "out", "src.csv"), os.path.join(tmp, "out", "src.md"))
+            with mock.patch.object(fi, "read_pin", return_value=head):
+                self.assertEqual(fi.main(["--core", tmp, "--bosses", FIXTURE_CSV,
+                                          "--out", from_root[0], "--md", from_root[1]]), 0)
+                self.assertEqual(fi.main(["--core", os.path.join(tmp, "src"), "--bosses", FIXTURE_CSV,
+                                          "--out", from_src[0], "--md", from_src[1]]), 0)
+            self.assertEqual(read_text(from_root[0]), read_text(from_src[0]))
+            self.assertEqual(read_text(from_root[1]), read_text(from_src[1]))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_checkout_without_its_inputs_writes_nothing(self):
+        for scripts, sql in ((True, False), (False, True)):
+            tmp = tempfile.mkdtemp(prefix="fi-core")
+            try:
+                head = make_checkout(tmp, scripts=scripts, sql=sql)
+                out = os.path.join(tmp, "out", "table.csv")
+                md = os.path.join(tmp, "out", "table.md")
+                with mock.patch.object(fi, "read_pin", return_value=head):
+                    code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+                self.assertEqual(code, 2)
+                self.assertFalse(os.path.exists(out), out)
+                self.assertFalse(os.path.exists(md), md)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
 
 
 class PinCheck(unittest.TestCase):

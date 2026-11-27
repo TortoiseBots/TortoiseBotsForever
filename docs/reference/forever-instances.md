@@ -29,12 +29,15 @@ python3 forever/tools/forever_instances.py --core <core checkout> \
     --out forever/data/forever-instances.csv --md forever/docs/FOREVER-INSTANCES.md
 ```
 
-`--check` exits 1 when a committed output is stale. The run refuses a checkout whose `HEAD` is not the pin.
+`--check` exits 1 when a committed output is stale. The run refuses a checkout whose `HEAD` is not the pin, and one
+that does not have the instance scripts and core SQL it reads; `--core` may be any path inside the checkout, because
+the worktree root is what it reads. An imported world dump (`--tdb`) is read first as a baseline, so a spawn a core
+migration deletes stays deleted.
 
 ## How to read a verdict
 
-- `no`: the bots cannot run the instance yet. A dungeon plan is missing, the entrance kind is not one the module
-  supports, or the map has no path data.
+- `no`: the bots cannot run the instance yet. A dungeon plan is missing, the bots' enter command cannot use the
+  entrance, or the map has no path data.
 - `untested`: every prerequisite is there, but no live run has been reported.
 - `yes`: a live clear is recorded in `forever/data/forever-instances/live.csv` (`map,date,result,report`).
 

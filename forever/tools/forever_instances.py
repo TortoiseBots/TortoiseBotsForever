@@ -8,9 +8,13 @@
 
 Every value comes from the pinned core's own text: the instance scripts under
 `src/server/scripts/Custom/Classic/instances`, the SQL under `sql/custom/world`, and the module's own plans and boss
-ability table. Nothing is hand-written here, and the two outputs are never edited by hand. The core checkout's HEAD
-must be `forever/PINNED_CORE` (exit 2 otherwise), so a table generated from a different core cannot be committed by
-accident.
+ability table. Nothing is hand-written here, and the two outputs are never edited by hand. `--core` may be any path
+inside the checkout: the Git worktree root is used, so a path that resolves to different inputs cannot change the
+table. The checkout's HEAD must be `forever/PINNED_CORE` and it must have the scripts and SQL the table is built
+from (exit 2 otherwise), so a table generated from a different or incomplete core cannot be committed by accident.
+
+`--tdb` is an imported world dump used as a baseline: it is read before the core's own SQL, so a spawn a core
+migration deletes stays deleted.
 
 Rows: every `classic_instance_*.cpp` whose map is not a vanilla 1.12 instance map, every non-vanilla
 `instance_template` row in `sql/custom/world`, every instance in the aotc boss CSV that the core does not have, and
@@ -33,7 +37,7 @@ Column meanings (the same list is in the generated Markdown header):
                players" or "Player in range - Attackable")
   kill_data    bosses with rows in the boss ability table, out of all bosses, and their AI kind (`cpp`, `smart`, `none`)
   plan         the `ai_dungeon_plan` name for the map, or `-`
-  verdict      `no` unless the plan exists, the entrance kind is one the module supports and the mmap is present; then
+  verdict      `no` unless the plan exists, the bots' enter command can use the entrance and the mmap is present; then
                `untested`; `yes` only when `forever/data/forever-instances/live.csv` has a passing row for the map
   aotc_pct     the highest aotc.gg kill share among the instance's bosses, or `-`
   note         the core's own `INFERRED` / `No sniff` flags from the SQL headers that name the map
@@ -53,6 +57,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 PIN_FILE = os.path.join(ROOT, "forever", "PINNED_CORE")
+SCRIPT_GLOB = os.path.join("src", "server", "scripts", "Custom", "Classic", "instances", "**",
+                           "classic_instance_*.cpp")
+SQL_DIR = os.path.join("sql", "custom", "world")
 
 CSV_COLUMNS = ["instance", "map", "present", "script", "bosses", "boss_spawns", "entry", "enter_cmd", "mmaps",
                "pull_event", "kill_data", "plan", "verdict", "aotc_pct", "note"]
@@ -67,7 +74,9 @@ NOT_IN_CORE = [
     ("Hyjal Summit", "not in the core (a Legacy raid: no map, script or instance_template)"),
 ]
 
-ENTRY_KINDS_SUPPORTED = ("client-at", "server-at")
+# The entrances the bots' enter command can use today; add "server-at" once maps can be entered through a server area
+# trigger, and the enter_cmd and verdict columns follow.
+ENTRY_KINDS_SUPPORTED = ("client-at",)
 LIVE_PASS = {"pass", "yes", "ok", "clear", "cleared"}
 
 
@@ -337,11 +346,9 @@ def parse_instance_cpp(path):
 
 
 def load_instance_scripts(core):
-    pattern = os.path.join(core, "src", "server", "scripts", "Custom", "Classic", "instances", "**",
-                           "classic_instance_*.cpp")
     instances = {}
     unresolved = []
-    for path in sorted(glob.glob(pattern, recursive=True)):
+    for path in sorted(glob.glob(os.path.join(core, SCRIPT_GLOB), recursive=True)):
         info = parse_instance_cpp(path)
         if not info:
             continue
@@ -371,7 +378,7 @@ class CoreData:
         self.go_script_maps = set()     # maps whose SQL header names them and sets a gameobject ScriptName
 
     def templates(self, core):
-        for path in sorted(glob.glob(os.path.join(core, "sql", "custom", "world", "*.sql"))):
+        for path in sorted(glob.glob(os.path.join(core, SQL_DIR, "*.sql"))):
             self._scan_file(path, custom=True)
 
     def tdb(self, path):
@@ -789,9 +796,9 @@ def build(core, bosses_csv, abilities_csv=None, plans_dir=None, tdb=None, mmaps_
     boss_entries = {boss["entry"] for info in instances.values() for boss in info["bosses"]}
 
     data = CoreData(set(instances), boss_entries)
-    data.templates(core)
     if tdb:
-        data.tdb(tdb)
+        data.tdb(tdb)  # the imported baseline first, so a later core DELETE still removes its rows
+    data.templates(core)
 
     script_maps = {}
     for map_id, script in data.instance_template.items():
@@ -858,7 +865,7 @@ def build(core, bosses_csv, abilities_csv=None, plans_dir=None, tdb=None, mmaps_
             "bosses": str(len(detail)),
             "boss_spawns": ";".join("%d=%d" % (boss["entry"], boss["spawns"]) for boss in detail) or "-",
             "entry": kind,
-            "enter_cmd": "yes" if kind == "client-at" else "no",
+            "enter_cmd": "yes" if kind in ENTRY_KINDS_SUPPORTED else "no",
             "mmaps": mmaps_cell,
             "pull_event": str(sum(1 for boss in detail if boss["pull"] == "event")),
             "kill_data": kill_data,
@@ -922,8 +929,8 @@ MD_LEGEND = """\
   "immune to players" or "Player in range - Attackable".
 - **kill_data** - bosses with rows in `data/boss/boss_abilities.csv`, out of all bosses, and the bosses' AI kind.
 - **plan** - the `ai_dungeon_plan` names for the map.
-- **verdict** - `no` unless a plan exists, the entrance kind is supported and the mmap is present; then `untested`;
-  `yes` only after a passing row in `live.csv`.
+- **verdict** - `no` unless a plan exists, the bots' enter command can use the entrance and the mmap is present; then
+  `untested`; `yes` only after a passing row in `live.csv`.
 - **aotc_pct** - the highest aotc.gg kill share among the instance's bosses.
 - **note** - the core's own `INFERRED` / `No sniff` flags from the SQL headers that name the map.
 """
@@ -995,6 +1002,27 @@ def pin_matches(core, pin):
     return result.returncode == 0 and result.stdout.strip().lower() == pin.strip().lower()
 
 
+def worktree_root(core):
+    """The root of the Git worktree `core` is in, or None; `core` itself may be any path inside the checkout."""
+    try:
+        result = subprocess.run(["git", "-C", core, "rev-parse", "--show-toplevel"], capture_output=True,
+                                text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    root = result.stdout.strip()
+    return os.path.realpath(root) if result.returncode == 0 and root else None
+
+
+def missing_core_inputs(root):
+    """The core text the table is built from that `root` does not have; empty means it has all of it."""
+    missing = []
+    if not glob.glob(os.path.join(root, SCRIPT_GLOB), recursive=True):
+        missing.append(os.path.join("src", "server", "scripts", "Custom", "Classic", "instances"))
+    if not glob.glob(os.path.join(root, SQL_DIR, "*.sql")):
+        missing.append(SQL_DIR)
+    return missing
+
+
 def read_pin():
     with open(PIN_FILE, encoding="utf-8") as handle:
         return handle.read().strip()
@@ -1002,9 +1030,10 @@ def read_pin():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Generate the Forever instance table.")
-    parser.add_argument("--core", required=True, help="the ForeverCore checkout at forever/PINNED_CORE")
+    parser.add_argument("--core", required=True,
+                        help="the ForeverCore checkout at forever/PINNED_CORE (any path inside it)")
     parser.add_argument("--bosses", required=True, help="forever/data/aotc/new-forever-bosses.csv")
-    parser.add_argument("--tdb", help="optional full world SQL dump, for spawns outside sql/custom")
+    parser.add_argument("--tdb", help="optional imported world SQL, read before the core's own SQL")
     parser.add_argument("--mmaps-list", help="the test server's mmaps `ls` (names only)")
     parser.add_argument("--out", required=True, help="the CSV to write")
     parser.add_argument("--md", required=True, help="the Markdown to write")
@@ -1012,12 +1041,20 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     pin = read_pin()
-    if not pin_matches(args.core, pin):
-        print("forever_instances: %s is not at the pinned core %s" % (args.core, pin), file=sys.stderr)
+    root = worktree_root(args.core)
+    if root is None:
+        print("forever_instances: %s is not inside a Git checkout" % args.core, file=sys.stderr)
+        return 2
+    if not pin_matches(root, pin):
+        print("forever_instances: %s is not at the pinned core %s" % (root, pin), file=sys.stderr)
+        return 2
+    missing = missing_core_inputs(root)
+    if missing:
+        print("forever_instances: %s has no %s" % (root, "; no ".join(missing)), file=sys.stderr)
         return 2
 
     rows = build(
-        core=args.core,
+        core=root,
         bosses_csv=args.bosses,
         abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
         plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
