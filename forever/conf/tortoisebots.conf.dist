@@ -912,6 +912,19 @@ TortoiseBots.Player.Commands = 1
 
 TortoiseBots.Player.MaxBots = 4
 
+#    --- Alt-bots ---
+#
+#    TortoiseBots.AltBots.LevelZone
+#        Description: When one of a player's own alts starts playing on its own (AiPlayerbot.AltBots = 1) and stands outside
+#                     its level band (a zone whose average level is within 5 of its level, never a capital), it is moved once to
+#                     a graveyard of a zone that fits its level, so it starts questing at once. Never below level 10, never in
+#                     an instance, never while grouped with a player, never in combat; a hostile faction's home zone and a
+#                     guarded hostile town (AiPlayerbot.AvoidHostileTowns) are skipped. 0: the alt plays from where it stands.
+#        Default:     1
+#
+
+TortoiseBots.AltBots.LevelZone = 1
+
 #
 #    TortoiseBots.Player.Revive
 #        Description: The player `.bot revive <bot|all> [here]` verb: raise a dead bot of yours (or a hire you made), or every

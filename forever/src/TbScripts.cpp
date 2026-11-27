@@ -152,6 +152,9 @@
 #include "host/TbAddonOrders.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/TbAutogear.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/TbHostAltLevelZone.h"
+#endif
 
 using namespace Trinity::ChatCommands;
 using TortoiseBots::BotMgr;
@@ -304,6 +307,7 @@ public:
         TortoiseBots::tbtext::LoadConfig();        // #43: TortoiseBots.Texts.Localize
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::raidchat::LoadConfig();      // the raid chat switch, its triggers and its limits (off by default)
+        tbhost::altlevelzone::LoadConfig();        // TortoiseBots.AltBots.LevelZone
 #endif
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
         TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
@@ -422,6 +426,11 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                // The alt level-zone spots, after the engine's config read has loaded the world's area levels: each
+                // row's zone is rated by that same data, and its point is checked against the core's terrain.
+                tbhost::altlevelzone::BuildIndex();
+#endif
                 TortoiseBots::hire::AdvertiseAddonCaps();   // TBM:CAPS after the engine config, not at script registration
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised
                 TortoiseBots::gear::InitGearIndex();

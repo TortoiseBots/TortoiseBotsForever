@@ -166,6 +166,15 @@ class Protections(unittest.TestCase):
         end = body(ALT, "void End(uint32 guidLow, Player* bot, TortoiseBots::AltBotEnd why)")
         self.assertIn("RestoreDisplacedPoolBot(session);", end)
 
+    def test_the_level_zone_move_runs_only_outside_the_band(self):
+        start = body(ALT, "void TryStart(ObjectGuid guid, ObjectGuid queuedOwner)")
+        self.assertIn("altlevelzone::TryMove(bot)", start)
+        self.assertLess(start.index("PickAltBotStartExit(DescribeLocation(bot), false)"),
+                        start.index("target == TortoiseBots::AltBotExitTarget::None"))
+        self.assertLess(start.index("target == TortoiseBots::AltBotExitTarget::None"),
+                        start.index("altlevelzone::TryMove(bot)"))
+        self.assertNotIn("no Forever counterpart", ALT)
+
     def test_the_away_line_names_the_engine_activity(self):
         activity = body(ALT, "std::string AwayActivity(Player* bot)")
         self.assertIn('GetValue<ai::TravelTarget*>("travel target")', activity)

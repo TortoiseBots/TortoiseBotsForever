@@ -25,7 +25,6 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 | Missing | What to do instead |
 | :--- | :--- |
 | Hired companions, recruiters, contracts and recruiter world buffs | Use your own characters (`.bot add`) or the free bots the pool logs in. |
-| Autonomous alt-bots (an alt that leaves your group keeps playing) | Log it out with `.bot logout`; it does not start playing on its own. |
 | Claiming a pool bot into your guild as your own companion | A free bot can accept a guild invite, but it keeps its own life and is not yours to order with `.bot`. |
 | Boss and raid tactics (per-boss interrupts, positioning, add rules, Fankriss/Patchwerk roles) | Fight the encounter with your own calls. `AiPlayerbot.RaidReactions` is off and the boss-tactic tables are not loaded. |
 | Ready checks (`.bot action ready`, the addon's ready button) | The bot's readiness answer is the unported group/party packet family (`MSG_RAID_READY_CHECK`), so the order is refused. Check a bot's consumables and cooldowns with the addon's Raid panel instead. |
@@ -51,7 +50,7 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 | You revive a bot | Revive is out of combat on both sides and needs you alive; the same bot has the same wait as a summon (`AiPlayerbot.OwnedBotSummonCooldown`, 300 s); a battleground and a hardcore realm refuse it for everybody. | Leave combat, wait out the reply's seconds, or use `.bot revive <bot> here` to raise and bring it in one step. |
 | A bound (commanded) pool bot | The pool stops counting it and never logs it out; the account stays in use until the binding ends. | End the binding to return the bot to the pool. |
 | The pool is reset | Only at world startup, and only with `TortoiseBots.Pool.Reset`. `.reload config` never starts one and there is no live reset command. | Restart the world. |
-| A bot leaves your party | Nothing special: your own alt keeps following you, a free bot goes back to its own life. There is no alt-bot mode. | `.bot logout` an alt you no longer want. |
+| A bot leaves your party | With `AiPlayerbot.AltBots = 1` your own alt starts playing on its own, and with `TortoiseBots.AltBots.LevelZone = 1` (the default) it is moved once to a fitting zone's graveyard when it stands outside its level band; otherwise your alt keeps following you, and a free bot goes back to its own life. | `.bot logout` an alt you no longer want. |
 | The engine is not built in | `.tb engine <bot> on` refuses with `the engine is not built in`; every engine command answers the same. | Rebuild with `TORTOISEBOTS_SLICE1=ON`. |
 
 ## What bots cannot do

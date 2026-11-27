@@ -137,6 +137,17 @@ float BotXpRate();
 // AiPlayerbot.BotAcceptDuelMinimumLevel as the engine config holds it, and 10 (the key's default) before that file is read.
 uint32 DuelMinimumLevel();
 
+// The engine's validated zone level (TravelMgr::TryGetValidatedAreaLevel) for an area or zone id: the world's zone
+// average where it has one, else the client's exploration level of the area or its parent. False when the id is unknown.
+bool TryGetValidatedAreaLevel(uint32 areaId, int32& level);
+
+// AiPlayerbot.AvoidHostileTowns as the engine config holds it, and true (the key's default) before that file is read.
+bool AvoidHostileTowns();
+
+// The engine's guarded-hostile-town test for a point (WorldPosition::IsGuardedHostileTownFor): a guard of the team
+// that is hostile to `bot` within `radius` yards. A neutral town does not count (the engine's own alt-start call).
+bool IsGuardedHostileTownFor(Player const* bot, uint32 mapId, float x, float y, float z, float radius);
+
 // Executes a legacy action by key for `bot` (used by host world-life errands).
 bool RunAction(Player* bot, char const* action, char const* param);
 
