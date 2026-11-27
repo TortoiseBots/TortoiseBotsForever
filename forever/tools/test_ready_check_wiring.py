@@ -25,7 +25,7 @@ HDR = HOST / "TbReadyCheck.h"
 IMPL = HOST / "TbReadyCheck.cpp"
 SESSION_H = SRC / "TbBotSession.h"
 SESSION_CPP = SRC / "TbBotSession.cpp"
-COMPAT = SRC / "compat" / "TbCompat_S9.h"
+LOOT_ROLL_HELPERS = HOST / "TbLootRollHelpers.h"
 ACTION_H = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "ReadyCheckAction.h"
 ACTION_CPP = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "ReadyCheckAction.cpp"
 SLICE_LIST = ROOT / "forever" / "SLICE-W4.txt"
@@ -47,7 +47,7 @@ class ReadyCheckWiring(unittest.TestCase):
         self.impl = read(IMPL)
         self.session_h = read(SESSION_H)
         self.session_cpp = read(SESSION_CPP)
-        self.compat = read(COMPAT)
+        self.loot_roll = read(LOOT_ROLL_HELPERS)
         self.action = read(ACTION_CPP)
         self.ctx = read(CTX)
         self.gen = read(GEN)
@@ -175,8 +175,8 @@ class ReadyCheckWiring(unittest.TestCase):
         # queued event cannot vote a second time; the other category's check keeps waiting.
         self.assertIn("ConsumeReadyCheckCategory(uint8_t(group->GetGroupCategory()))", self.impl)
         self.assertIn("ConsumeReadyCheckCategory", self.session_h)
-        self.assertIn('if (name == "ready check")', self.compat)
-        self.assertIn("tbhost::readycheck::Poll(bot, trigger)", self.compat)
+        self.assertIn('if (name == "ready check")', self.loot_roll)
+        self.assertIn("tbhost::readycheck::Poll(bot, trigger)", self.loot_roll)
 
     # 5. The engine action is the one path: the trigger's action and `.bot action ready` both run it.
     def test_engine_action_and_registry(self):

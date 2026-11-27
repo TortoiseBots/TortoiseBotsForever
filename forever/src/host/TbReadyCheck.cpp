@@ -89,7 +89,7 @@ Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const&
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
+#include "host/TbCoreGlue.h"
 
 #include "playerbot/PlayerbotAI.h"
 #include "PlayerbotAIStorage.h"

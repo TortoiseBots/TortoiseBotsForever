@@ -9,7 +9,9 @@
 
 #include "host/TbLootHelpers.h"
 #include "host/TbQuestActionHelpers.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbReadyCheck.h"
+#endif
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollVote.h"
 
@@ -35,7 +37,8 @@ inline void PollItemPush(Player* bot, tbhost::loot::BotLootMemo& memo, TriggerTy
 }
 
 // The events a bot's trigger asks for by name; the quest share one is answered by the quest helpers, the ready check
-// one by the host's session capture (host/TbReadyCheck.h).
+// one by the host's session capture (host/TbReadyCheck.h; engine builds only, so the include and the branch carry the
+// same guard the header does).
 template <class TriggerType>
 inline void PollPacketEventCompat(Player* bot, std::string const& name, TriggerType& trigger)
 {
@@ -44,11 +47,13 @@ inline void PollPacketEventCompat(Player* bot, std::string const& name, TriggerT
         PollQuestShareCompat(bot, trigger);
         return;
     }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (name == "ready check")
     {
         tbhost::readycheck::Poll(bot, trigger);
         return;
     }
+#endif
     tbhost::loot::PollPacketEvent(bot, name, trigger);
 }
 
