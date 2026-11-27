@@ -162,6 +162,12 @@ def check(src):
         raise AssertionError("the template must set TortoiseBots.World.AltGuildAccept = 0 (the code fallback)")
     if "tbhost::altguild::LoadConfig();" not in code_botmgr:
         raise AssertionError("BotMgr::LoadConfig must load the alt guild service")
+    load = code_host_cpp.split("void LoadConfig()", 1)
+    if len(load) != 2:
+        raise AssertionError("the host must load its switch")
+    load_body = load[1].split("\n}", 1)[0]
+    if "slots.invites.clear();" not in load_body or "slots.petitions.clear();" not in load_body:
+        raise AssertionError("turning the switch off must drop any pending offer")
     if "bool Enabled();" not in code_host_h or "void LoadConfig();" not in code_host_h:
         raise AssertionError("the host header must declare LoadConfig() and Enabled()")
 
@@ -332,6 +338,7 @@ class AltGuildWiring(unittest.TestCase):
                                                    "bot.session->SetGuildOfferSink(true);")),
             ("botmgr", self.src["botmgr"].replace("SetGuildOfferSink(bot.owned && tbhost::altguild::Enabled())",
                                                    "SetGuildOfferSink(tbhost::altguild::Enabled())")),
+            ("host_cpp", self.src["host_cpp"].replace("slots.invites.clear();", "")),
             ("host_cpp", self.src["host_cpp"].replace("guild::DeclineInvite(", "guild::LeaveGuild(")),
             ("host_cpp", self.src["host_cpp"].replace("DecideCharter(", "DecideInvite(")),
             ("host_h", self.src["host_h"].replace("ReadBits(6)", "ReadBits(5)")),

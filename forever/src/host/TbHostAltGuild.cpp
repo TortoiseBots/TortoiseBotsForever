@@ -130,6 +130,15 @@ void HandleCharter(Player* bot, detail::PetitionOffer const& offer)
 void LoadConfig()
 {
     g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.AltGuildAccept", false);
+    if (!g_enabled)
+    {
+        // Off means nothing captured and nothing pending: an offer copied before the switch went off must not be
+        // acted on if it is turned back on hours later.
+        detail::OfferSlots& slots = detail::Slots();
+        std::lock_guard<std::mutex> lock(slots.lock);
+        slots.invites.clear();
+        slots.petitions.clear();
+    }
 }
 
 bool Enabled()
