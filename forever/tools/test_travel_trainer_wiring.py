@@ -3,8 +3,9 @@
 Free bots travel to a class trainer that teaches them something they can learn now. The decisions are written against
 ForeverCore in forever/src/host/TbHostTravelPurposes.cpp, the pure trip rule in host/travel/TbTrainerTripPlan.h (run by
 test_trainer_trip_plan.cpp). The native paths read it: the travel purpose map TravelMgr::LoadLocations walks
-(host/travel/TbTravelCore.cpp), the travel value ShouldTravelNamedValue and the chooser's trainer branch. The compat pair
-(TbCompat_WL4.cpp) is not touched: its purpose map only feeds the AH map set, and no new compat code is written. The chooser
+(host/travel/TbTravelCore.cpp), the travel value ShouldTravelNamedValue and the chooser's trainer branch. The old WL4
+compat answers (moved by the dev refactor to host/TbTravelHelpers.cpp) are not touched: their purpose map only feeds the AH
+map set, and no new compat code is written. The chooser
 reads the host list because this build registers neither `available trainers` nor `trainable spells`.
 
 Run:
@@ -16,7 +17,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HOST = (ROOT / "forever/src/host/TbHostTravelPurposes.cpp").read_text()
-COMPAT = (ROOT / "forever/src/compat/TbCompat_WL4.cpp").read_text()
+COMPAT = (ROOT / "forever/src/host/TbTravelHelpers.cpp").read_text()  # was compat/TbCompat_WL4.cpp
 CORE = (ROOT / "forever/src/host/travel/TbTravelCore.cpp").read_text()
 MGR = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text()
 VALUES = (ROOT / "ai/playerbot/strategy/values/TravelValues.cpp").read_text()
