@@ -137,6 +137,66 @@ int main()
     CHECK(bg::BgPlanFill(wsg, 1, 10).side[0] == 6 && bg::BgPlanFill(wsg, 1, 10).side[1] == 4);
     CHECK(!bg::BgPlanFill(wsg, 1, 1).fit);             // one bot cannot cover both minimums
 
+    // R2 fix: the core picks a new match from uninvited groups only (BattlegroundQueue.cpp CheckNormalMatch skips a group whose
+    // IsInvitedToBGInstanceGUID is set), so a player already invited to another instance is not selectable here and does not
+    // close the gap to the core minimum. The target still counts him, so an existing instance is never overfilled.
+    bg::BgBucketFacts invitedOut = Bucket();
+    invitedOut.target = 11;
+    invitedOut.waiting[0] = 1;                         // one Alliance player waiting
+    invitedOut.invited[0] = 1;                         // another Alliance player invited to another instance
+    CHECK(bg::BgSideNeed(invitedOut, 0) == 9);         // the overfill guard still counts the invitation
+    CHECK(!bg::BgBucketCanMatch(10, invitedOut.waiting[0], 8, invitedOut.waiting[1], 9));   // nine selectable, not ten
+    CHECK(!bg::BgPlanFill(invitedOut, 10, 18).fit);    // nine + ten to queue, not eight + ten
+    CHECK(bg::BgPlanFill(invitedOut, 10, 19).fit);     // nineteen bots is what the queue really needs
+
+    // R2 fix: `.reload config` can lower Bg.MaxBots under reservations already made, and the plan alone cannot see it (nothing
+    // more is needed, so it fits). A bucket's own waiting reservations are charged against what the cap leaves for it: a cap below
+    // the pair the match needs takes them all back, a cap that only trims the margin takes exactly that.
+    bg::BgBucketFacts waitingAv = Bucket();            // one Alliance human, nine Alliance bots and ten Horde bots queued
+    waitingAv.target = 11;
+    waitingAv.waiting[0] = 10;
+    waitingAv.waiting[1] = 10;
+    waitingAv.queuedBots[0] = 9;
+    waitingAv.queuedBots[1] = 10;
+    waitingAv.heldBots = 19;
+    bg::BgBucketCharge belowFloor = bg::BgChargeBucket(waitingAv, 10, 10);
+    CHECK(!belowFloor.fit);                            // nineteen bots cannot start under a ten-bot cap
+    CHECK(belowFloor.release[0] == 0 && belowFloor.release[1] == 0);   // the caller takes the bucket back whole
+    CHECK(bg::BgChargeBucket(waitingAv, 10, 19).fit);
+    CHECK(!bg::BgChargeBucket(waitingAv, 10, 18).fit);  // eighteen is still below the pair
+
+    bg::BgBucketFacts overCap = Bucket();              // twelve a side: two above the core minimum on each
+    overCap.target = 13;
+    overCap.waiting[0] = 12;
+    overCap.waiting[1] = 12;
+    overCap.queuedBots[0] = 12;
+    overCap.queuedBots[1] = 12;
+    overCap.heldBots = 24;
+    bg::BgBucketCharge trim = bg::BgChargeBucket(overCap, 10, 20);
+    CHECK(trim.fit);                                   // ten a side still starts
+    CHECK(trim.release[0] == 2 && trim.release[1] == 2);   // exactly the margin above the minimum
+    bg::BgBucketCharge intact = bg::BgChargeBucket(overCap, 10, 24);
+    CHECK(intact.fit && !intact.release[0] && !intact.release[1]);
+    CHECK(!bg::BgChargeBucket(overCap, 10, 19).fit);   // two minimums do not fit nineteen
+
+    // An invitation in flight cannot be taken back: a cap lowered under it trims only the waiting margin of the side that has
+    // one, and BgAcceptCapsOver handles what is left of the invitations.
+    bg::BgBucketFacts invitedHeld = Bucket();
+    invitedHeld.target = 13;
+    invitedHeld.waiting[0] = 12;
+    invitedHeld.invited[1] = 10;
+    invitedHeld.queuedBots[0] = 12;
+    invitedHeld.heldBots = 22;
+    bg::BgBucketCharge invitedTrim = bg::BgChargeBucket(invitedHeld, 10, 20);
+    CHECK(invitedTrim.fit);
+    CHECK(invitedTrim.release[0] == 2 && invitedTrim.release[1] == 0);
+
+    // The core removes only the queue a player enters; every other queue slot stays (BattleGroundHandler.cpp:527), so a bot
+    // inside a match of another map can still hold a slot for the map being dropped. Only the match it is inside keeps its slot.
+    CHECK(bg::BgDrainKeepsActiveMatch(3, 3));          // playing Arathi Basin, AB dropped: the match and its slot stay
+    CHECK(!bg::BgDrainKeepsActiveMatch(3, 1));         // playing Arathi Basin, AV dropped: the AV slot goes
+    CHECK(!bg::BgDrainKeepsActiveMatch(0, 1));         // not inside: the slot goes
+
     // Orphan and timeout: a module bot leaves a bucket that lost its human after the grace, and leaves any queue on the hard
     // timeout; neither fires before its own time.
     CHECK(bg::kOrphanQueueGraceMs == 10000);

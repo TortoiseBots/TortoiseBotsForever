@@ -39,17 +39,21 @@ The core calls cannot run without a server, so these pin them in the source; eac
  27 R1: av is a map only when Bg.Maps lists it (the default does not), the AV bucket target never fills below the template's
      own minimum (BgSideMin), and the AV points come from the core's spawn store: fewer than 15 nodes or a missing general
      turns the map off
- 28 R1: a bucket is filled only when both sides can reach the core's own minimum with what the bucket holds and the pool offers
+ 28 R1: a bucket is filled only when both sides can reach the core's own minimum with the uninvited queue and the pool offers
      (BgBucketCanMatch); a bucket that lost that capacity releases its own waiting bots instead of holding them for a match that
      cannot start
  29 R1: dropping a map from Bg.Maps on `.reload config` drains its tracked queue entries through the core's own calls (a waiting
-     bot leaves by RemovePlayer + RemoveBattlegroundQueueId, an invited one declines), and a bot already inside keeps its match
+     bot leaves by RemovePlayer + RemoveBattlegroundQueueId, an invited one declines), and a bot inside the dropped map's own match
+     keeps it
  30 R2: the fill also pays the shared Bg.MaxBots cap. Both sides' shortfall to the core minimum must fit the bots the cap still
-     allows (BgPlanFill), and the margin is queued only after them; a bucket that does not fit releases its bots with the reason
-     and the pass re-reads the cap without them
+     allows (BgPlanFill, counted against the uninvited queue), and the margin is queued only after them; a bucket that does not fit
+     releases its bots with the reason and the pass re-reads the cap without them
  31 R2: the reload drain goes by the bot's own queue slots and the core's queue record, not by the single map its track kept: a
      bot a human queued for the dropped map and then for another leaves the dropped entry (declining an invitation) and keeps the
      other queue
+ 32 R3: a cap lowered under reservations already made is charged to the bucket holding them (BgChargeBucket): below the map's
+     minimum the whole queue goes, above it only the margin over each side's minimum, side by side. The reload drain keeps only
+     the slot of the match a bot is inside (BgDrainKeepsActiveMatch), so a bot playing another map loses the dropped map's entry
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -333,16 +337,16 @@ def check_fill_minimum(src):
     assert "BattlegroundTemplate const* templ = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(" in fill, \
         "the core minimum must come from the map's own template"
     assert "templ->GetMinPlayersPerTeam()" in fill, "the core's minimum per side is the floor a match needs"
-    assert "BgBucketCanMatch(coreMin, BgSideHeld(bucket, 0), available[0], BgSideHeld(bucket, 1), available[1])" in fill, \
-        "the fill checks both sides can reach the minimum with what the bucket holds and the pool offers"
+    assert "BgBucketCanMatch(coreMin, bucket.waiting[0], available[0], bucket.waiting[1], available[1])" in fill, \
+        "the gap to the minimum is what the uninvited queue holds: an invitation in flight is not selectable for a new match"
     # R2: the whole shortfall to the core minimum, both sides together, is paid from what Bg.MaxBots leaves after every held bot.
     assert "bucketCaps.maxBots > bucketCaps.botsInBattlegrounds" in fill and \
         "bucketCaps.maxBots - bucketCaps.botsInBattlegrounds" in fill, \
         "the budget is the cap minus the bots the module already holds"
     assert "BgFillPlan plan = BgPlanFill(bucket, coreMin, budget);" in fill, "the per-side limits come from the budget plan"
-    assert "bool const fillable = canMatch && plan.fit;" in fill, \
-        "a bucket is filled only when the pool can match it AND the cap can pay for it"
-    assert 'ReleaseBucketReservations(demand.listId, demand.bracket, canMatch ? "max-bots" : "unfillable");' in fill, \
+    assert "bool const fillable = canMatch && plan.fit && charge.fit && !releaseTotal;" in fill, \
+        "a bucket is filled only when the pool can match it, the cap can pay it, and it is not over a lowered cap"
+    assert 'ReleaseBucketReservations(demand.listId, demand.bracket, canMatch ? "max-bots" : "unfillable",' in fill, \
         "a bucket that lost either capacity releases its reservations with the reason"
     assert "\n            tracks = TrackFacts();" in fill, \
         "released reservations give their cap back for the rest of the pass"
@@ -351,8 +355,9 @@ def check_fill_minimum(src):
         "each side queues no more than the plan allows"
     release = text[text.index("void ReleaseBucketReservations("):]
     release = release[:release.index("\n}")]
-    assert "void ReleaseBucketReservations(std::uint32_t listId, std::uint32_t bracket, char const* why)" in release, \
-        "the release carries the reason it happened"
+    assert "void ReleaseBucketReservations(std::uint32_t listId, std::uint32_t bracket, char const* why," in release and \
+        "std::uint32_t const perSide[2] = nullptr)" in release, \
+        "the release takes at most a margin per side, and everything without one"
     assert "if (track.inside || track.invited || !track.ours || !track.weQueued)" in release, \
         "only the fill's own waiting bots are released"
     assert "DemandInInstance(track.serves, listId)" in release, \
@@ -366,10 +371,57 @@ def check_fill_minimum(src):
     assert "held0 + available0 >= coreMin && held1 + available1 >= coreMin" in policy, \
         "both sides must reach the core minimum"
     assert "inline BgFillPlan BgPlanFill(" in policy, "the bot-budget rule is pure"
+    assert "coreNeed[side] = facts.waiting[side] >= coreMin ? 0 : coreMin - facts.waiting[side];" in policy, \
+        "the shortfall is counted against the uninvited queue, never the invitations in flight"
     assert "coreNeed[0] + coreNeed[1] > budget" in policy, \
         "both sides' shortfall to the core minimum must fit the budget"
     assert "plan.side[side] = std::min(need, coreNeed[side] + extra);" in policy, \
         "the margin comes after both core minimums, and never past the side's own need"
+
+
+def check_fill_charge(src):
+    """R2 fix: a cap lowered under reservations already made is charged to the bucket that holds them, which takes waiting
+    reservations back; only the match a bot is inside keeps its queue slot when its map is dropped on `.reload config`."""
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    facts = text[text.index("BgBucketFacts BucketFacts("):]
+    facts = facts[:facts.index("\n}")]
+    assert "if (track.ours)\n            ++facts.heldBots;" in facts, \
+        "the bucket counts the bots it holds: the shared cap charges them to it"
+    assert "if (!track.invited)" in facts and "++facts.queuedBots[TeamIndex(player->GetTeam())];" in facts, \
+        "the bucket counts its own waiting reservations per side, the ones a release can take back"
+    assert "track.ours && track.weQueued && !DemandInInstance(track.serves, listId)" in facts, \
+        "an invitation, another module's bot and a leftover of a running match are never a releasable reservation"
+    assert "BgBucketCharge const charge = BgChargeBucket(bucket, coreMin, bucketCap);" in text, \
+        "the bucket's own bot count is charged against the cap it may spend"
+    fill = text[text.index("void FillHumanQueues("):]
+    fill = fill[:fill.index("\n// `.tb bg status`")]
+    assert "bucketCaps.maxBots > heldElsewhere ? bucketCaps.maxBots - heldElsewhere : 0" in fill, \
+        "the cap a bucket may spend is Bg.MaxBots minus every bot held elsewhere"
+    assert "bucketCaps.botsInBattlegrounds > bucket.heldBots" in fill and \
+        "bucketCaps.botsInBattlegrounds - bucket.heldBots" in fill, \
+        "the bucket's own bots are not charged twice"
+    assert "std::uint32_t const releaseTotal = charge.release[0] + charge.release[1];" in fill and \
+        "charge.fit && !releaseTotal" in fill, \
+        "a bucket over a lowered cap is not fillable until its margin is taken back"
+    assert "bool const marginsOnly = canMatch && plan.fit && charge.fit;" in fill and \
+        "marginsOnly ? charge.release : nullptr" in fill, \
+        "a bucket that only sits over the cap gives back the margin, side by side; everything else goes whole"
+    policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
+    assert "inline BgBucketCharge BgChargeBucket(BgBucketFacts const& facts, std::uint32_t coreMin, std::uint32_t cap)" in policy, \
+        "the charge rule is pure"
+    assert "facts.waiting[side] - std::min(facts.waiting[side], facts.queuedBots[side]) + facts.invited[side]" in policy, \
+        "the floor counts every player the bucket cannot take back"
+    assert "if (floorBots > cap)" in policy, "a bucket whose floor does not fit is released whole"
+    assert "if (facts.heldBots <= cap)" in policy, "a bucket within the cap keeps its reservations"
+    assert "std::uint32_t const margin = held > coreMin ? std::min(held - coreMin, facts.queuedBots[side]) : 0;" in policy, \
+        "only the margin above the core minimum is releasable, and never an invitation"
+    drain = text[text.index("void DrainMap("):]
+    drain = drain[:drain.index("\n}")]
+    assert "BgDrainKeepsActiveMatch(insideListId, listId)" in drain, \
+        "only the match the bot is inside keeps its slot; a secondary slot for the dropped map goes"
+    assert "inline bool BgDrainKeepsActiveMatch(std::uint32_t insideListId, std::uint32_t drainedListId)" in policy, \
+        "the drain rule is pure"
+    assert "return insideListId != 0 && insideListId == drainedListId;" in policy
 
 
 def check_map_reload_drain(src):
@@ -388,7 +440,10 @@ def check_map_reload_drain(src):
     drain = drain[:drain.index("\n}")]
     assert "for (ObjectGuid const guid : BotMgr::Instance().BotGuids())" in drain, \
         "every bot is looked at, also one the module tracks not at all"
-    assert "if (!player || player->InBattleground())" in drain, "a bot already inside keeps its match"
+    assert "if (!player)" in drain, "every bot with a slot is looked at, also one the module tracks not at all"
+    assert "if (BgDrainKeepsActiveMatch(insideListId, listId))" in drain, \
+        "a bot inside another map's match still holds a slot for the dropped map: only its own match keeps one"
+    assert "player->GetBattleground()" in drain, "the match the bot is inside comes from the core's own pointer"
     assert "bool const invited = QueueInvited(player, listId);" in drain, \
         "the invitation state is read from the core's own queue record for that map"
     assert "if (!invited && !HoldsQueueSlot(player, listId))" in drain, \
@@ -694,6 +749,9 @@ class Bg1Wiring(unittest.TestCase):
 
     def test_fill_keeps_bots_for_a_bucket_that_can_form(self):
         check_fill_minimum(sources())
+
+    def test_a_lowered_cap_is_charged_to_the_bucket(self):
+        check_fill_charge(sources())
 
     def test_dropping_a_map_drains_its_queues(self):
         check_map_reload_drain(sources())
@@ -1029,7 +1087,8 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_fill_release_mutation(self):
         self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            "            ReleaseBucketReservations(demand.listId, demand.bracket, canMatch ? \"max-bots\" : \"unfillable\");\n", ""))
+            "            ReleaseBucketReservations(demand.listId, demand.bracket, canMatch ? \"max-bots\" : \"unfillable\",\n"
+            "                marginsOnly ? charge.release : nullptr);\n", ""))
 
     def test_fill_both_sides_mutation(self):
         mutated = sources()
@@ -1041,7 +1100,8 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_fill_budget_mutation(self):
         self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            "bool const fillable = canMatch && plan.fit;", "bool const fillable = canMatch;"))
+            "bool const fillable = canMatch && plan.fit && charge.fit && !releaseTotal;",
+            "bool const fillable = canMatch && !releaseTotal;"))
 
     def test_fill_budget_rule_mutation(self):
         mutated = sources()
@@ -1057,6 +1117,51 @@ class Bg1Mutations(unittest.TestCase):
     def test_fill_release_track_mutation(self):
         self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
             "        S().bots.erase(found);\n", ""))
+
+    def test_fill_waiting_mutation(self):
+        self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "BgBucketCanMatch(coreMin, bucket.waiting[0], available[0], bucket.waiting[1], available[1])",
+            "BgBucketCanMatch(coreMin, BgSideHeld(bucket, 0), available[0], BgSideHeld(bucket, 1), available[1])"))
+
+    def test_fill_plan_waiting_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgQueuePolicy.h"
+        mutated[rel] = mutated[rel].replace(
+            "coreNeed[side] = facts.waiting[side] >= coreMin ? 0 : coreMin - facts.waiting[side];",
+            "coreNeed[side] = BgSideHeld(facts, side) >= coreMin ? 0 : coreMin - BgSideHeld(facts, side);")
+        self.assertFails(check_fill_minimum, mutated)
+
+    def test_fill_charge_mutation(self):
+        self.assertFails(check_fill_charge, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "bool const fillable = canMatch && plan.fit && charge.fit && !releaseTotal;",
+            "bool const fillable = canMatch && plan.fit;"))
+
+    def test_fill_charge_rule_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgQueuePolicy.h"
+        mutated[rel] = mutated[rel].replace("if (floorBots > cap)", "if (false)")
+        self.assertFails(check_fill_charge, mutated)
+
+    def test_fill_charge_held_mutation(self):
+        mutated = sources()
+        rel = "forever/src/host/bg/TbBgQueue.cpp"
+        mutated[rel] = mutated[rel].replace("if (track.ours)\n            ++facts.heldBots;", "")
+        self.assertFails(check_fill_charge, mutated)
+
+    def test_fill_release_margin_mutation(self):
+        self.assertFails(check_fill_charge, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "marginsOnly ? charge.release : nullptr", "nullptr"))
+
+    def test_map_drain_inside_mutation(self):
+        self.assertFails(check_map_reload_drain, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "if (BgDrainKeepsActiveMatch(insideListId, listId))", "if (player->InBattleground())"))
+
+    def test_map_drain_rule_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgQueuePolicy.h"
+        mutated[rel] = mutated[rel].replace(
+            "return insideListId != 0 && insideListId == drainedListId;", "return insideListId != 0;")
+        self.assertFails(check_fill_charge, mutated)
 
     def test_map_drain_mutation(self):
         self.assertFails(check_map_reload_drain, self.mutate("forever/src/host/bg/TbBgQueue.cpp",

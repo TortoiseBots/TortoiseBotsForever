@@ -10,8 +10,10 @@
 // in combat, and the D9 caps not reached.
 //
 // The second half answers the bucket questions the host asks every pass: how many bots a side still needs (queued and invited
-// both count), whether the core may create an instance yet (BgVetoCreate), which refusals still hold when an invitation comes due
-// (BgAcceptEligible), and when a module-queued bot gives up its queue entry (BgQueuedDrop).
+// both count), whether the core may create an instance yet (BgVetoCreate), what the shared bot cap can pay for (BgPlanFill) and
+// what a cap lowered under reservations already made must take back (BgChargeBucket), which refusals still hold when an invitation
+// comes due (BgAcceptEligible), when a module-queued bot gives up its queue entry (BgQueuedDrop), and which queue slot survives a
+// map being dropped from the config (BgDrainKeepsActiveMatch).
 
 #include <algorithm>
 #include <cstdint>
@@ -210,6 +212,15 @@ inline bool BgMustLeaveQueue(BgQueueFacts const& facts)
     return !facts.free || facts.inRun || facts.inBattleground || !facts.pool;
 }
 
+// `.reload config` dropping a map drains every queue slot a bot holds for it. The core removes only the queue a player enters
+// (BattleGroundHandler.cpp:527) and keeps every other slot until he leaves that match (Battleground.cpp:1035), so a bot inside
+// another map's match can still hold a slot for the dropped one: only the match it is playing keeps its slot. `insideListId` 0
+// means the bot is in no battleground.
+inline bool BgDrainKeepsActiveMatch(std::uint32_t insideListId, std::uint32_t drainedListId)
+{
+    return insideListId != 0 && insideListId == drainedListId;
+}
+
 // ---- one (list, bracket) bucket: the fill, the orphan rule and the core's creation veto read the same view ----
 //
 // The core starts a battleground as soon as each side holds its own minimum (1 for WSG/AB on the pinned data), so a batch of bots
@@ -225,6 +236,10 @@ struct BgBucketFacts
     bool moduleBots = false;           // the module queued at least one bot in this bucket
     bool deficitDone = false;          // a side stayed short for the whole deficit window
     bool autonomous = false;           // Bg.Autonomous: bot-only matches are allowed (D4.3)
+    // The module's own bots in the bucket. `heldBots` (waiting and invited) is what the shared cap charges to it; `queuedBots`
+    // (waiting, per side) is what a release can take back, never an invitation already handed out.
+    std::uint32_t heldBots = 0;
+    std::uint32_t queuedBots[2] = {};
 };
 
 // Everyone the bucket already holds on one side: the uninvited queue and the invitations in flight.
@@ -242,9 +257,10 @@ inline std::uint32_t BgSideNeed(BgBucketFacts const& facts, std::uint32_t side)
 
 // The core creates a match only once BOTH sides reach its own minimum for the map (BattlemasterList's MinPlayers, which Alterac
 // Valley's row puts at ten a side). A bucket the pool can never bring that far is not filled: its bots would wait for a match
-// that cannot start while a WSG or AB queue in the same level range goes without them. `held` is BgSideHeld and `available` the
-// further candidates the fill could queue, so a module bot already waiting in the bucket counts in `held` and a bot the fill
-// releases counts in `available` afterwards -- the answer does not change when its own reservation is taken back.
+// that cannot start while a WSG or AB queue in the same level range goes without them. `held` is what the bucket's uninvited queue
+// holds per side -- the core's own match selection skips invited groups, so an invitation in flight is not one of them -- and
+// `available` the further candidates the fill could queue; a bot the fill releases counts in `available` afterwards, so the answer
+// does not change when its own reservation is taken back.
 inline bool BgBucketCanMatch(std::uint32_t coreMin, std::uint32_t held0, std::uint32_t available0, std::uint32_t held1,
                              std::uint32_t available1)
 {
@@ -254,8 +270,11 @@ inline bool BgBucketCanMatch(std::uint32_t coreMin, std::uint32_t held0, std::ui
 // What one pass may still queue for one bucket, under the shared bot budget (Bg.MaxBots minus every bot the module already
 // holds). The core will not start a match until each side reaches its own minimum, so both sides' shortfall to that minimum is
 // paid first and only what the budget leaves goes to the target's margin: a bucket that spent the last of the cap on one side
-// waits for a match that cannot start while a WSG or AB queue in the same level range goes without bots. When the core
-// shortfalls alone do not fit, `fit` is false and the caller releases the bucket's own reservations instead of filling it.
+// waits for a match that cannot start while a WSG or AB queue in the same level range goes without bots. The shortfall is what
+// the bucket's uninvited queue holds: the core picks a new match from uninvited groups only (BattlegroundQueue.cpp
+// CheckNormalMatch skips a group whose IsInvitedToBGInstanceGUID is set), so a player already invited to another instance cannot
+// close it, while BgSideNeed still counts him so an existing instance is not overfilled. When the core shortfalls alone do not
+// fit, `fit` is false and the caller releases the bucket's own reservations instead of filling it.
 struct BgFillPlan
 {
     bool fit = false;               // both core minimums fit the budget: the bucket may reserve bots
@@ -267,10 +286,7 @@ inline BgFillPlan BgPlanFill(BgBucketFacts const& facts, std::uint32_t coreMin, 
     BgFillPlan plan;
     std::uint32_t coreNeed[2] = { 0, 0 };
     for (std::uint32_t side = 0; side < 2; ++side)
-    {
-        std::uint32_t const held = BgSideHeld(facts, side);
-        coreNeed[side] = held >= coreMin ? 0 : coreMin - held;
-    }
+        coreNeed[side] = facts.waiting[side] >= coreMin ? 0 : coreMin - facts.waiting[side];
     if (coreNeed[0] + coreNeed[1] > budget)
         return plan;
     plan.fit = true;
@@ -284,6 +300,44 @@ inline BgFillPlan BgPlanFill(BgBucketFacts const& facts, std::uint32_t coreMin, 
         plan.side[side] = std::min(need, coreNeed[side] + extra);
     }
     return plan;
+}
+
+// A bucket's reservations were made under the cap of the pass that made them, and `.reload config` can lower Bg.MaxBots while
+// they wait: the plan alone cannot see it, because a bucket that needs nothing more fits any budget. The bucket's own bots are
+// therefore charged against what the cap leaves it (`cap`). When its irreducible cost -- the bots it still needs with every
+// player it cannot take back (humans, other queues' bots, invitations in flight) counted -- no longer fits, no release makes it
+// start and the caller takes the whole bucket back. Otherwise only the margin above the core minimum is released, side by side,
+// so a pair that can still start keeps its bots.
+struct BgBucketCharge
+{
+    bool fit = false;               // the bucket can still start a match under the cap
+    std::uint32_t release[2] = {};  // waiting reservations to take back per side (0 = alliance, 1 = horde)
+};
+
+inline BgBucketCharge BgChargeBucket(BgBucketFacts const& facts, std::uint32_t coreMin, std::uint32_t cap)
+{
+    BgBucketCharge charge;
+    std::uint32_t floorBots = 0;
+    for (std::uint32_t side = 0; side < 2; ++side)
+    {
+        std::uint32_t const kept =
+            facts.waiting[side] - std::min(facts.waiting[side], facts.queuedBots[side]) + facts.invited[side];
+        floorBots += kept >= coreMin ? 0 : coreMin - kept;
+    }
+    if (floorBots > cap)
+        return charge;
+    charge.fit = true;
+    if (facts.heldBots <= cap)
+        return charge;
+    std::uint32_t over = facts.heldBots - cap;
+    for (std::uint32_t side = 0; side < 2 && over; ++side)
+    {
+        std::uint32_t const held = facts.waiting[side] + facts.invited[side];
+        std::uint32_t const margin = held > coreMin ? std::min(held - coreMin, facts.queuedBots[side]) : 0;
+        charge.release[side] = std::min(over, margin);
+        over -= charge.release[side];
+    }
+    return charge;
 }
 
 // True while the core must not create an instance for this bucket: a human waits and the fill can still reach the target, or

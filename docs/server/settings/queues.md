@@ -106,7 +106,7 @@ How many bots the module holds for battlegrounds server-wide.
 
 Queued, invited and inside bots all count. `0` turns the fill off.
 
-A queue is filled only when both sides' shortfall to the map's own minimum fits under this cap: a cap below a map's minimum per side (ten a side for Alterac Valley) never holds bots for a match that cannot start, and leaves them for a queue that can.
+A queue is filled only when both sides' shortfall to the map's own minimum fits under this cap: a cap below a map's minimum per side (ten a side for Alterac Valley) never holds bots for a match that cannot start, and leaves them for a queue that can. Lowering the cap while bots already wait (`.reload config`) hands back what the smaller cap cannot pay for: the extra bots above each side's minimum first (`max-bots` in `.tb bg events`), and the whole queue when even the minimum pair no longer fits. Bots already invited keep their invitation, which the accept check declines only when the module holds more than the cap.
 
 ### `TortoiseBots.Bg.MaxMinutes`
 Longest stay of one bot in one instance.
