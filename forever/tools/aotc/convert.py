@@ -17,7 +17,8 @@ talent rows go to talent-picks-pvp.csv with a ruleset column, and pvp-talent-dif
 whose level-60 pick rate on the PvP rulesets (all four together, weighted by characters) differs from the
 all-realm data by more than the threshold (--pvp-levels picks another level group). Each spec's PvP Build page (the
 top 100 characters by K/D, every ruleset mixed) goes to pvp-build.csv, one row per talent split, stat priority entry
-and gear line.
+and gear line. A convert removes the retired per-ruleset gear-pvp.csv and enchants-pvp.csv an earlier converter
+wrote, so a stale file cannot survive a refresh.
 """
 import argparse
 import csv
@@ -35,6 +36,9 @@ PICKS_HEADER = ['class', 'spec', 'levels', 'tab', 'tree', 'row', 'col', 'talent'
 PVP_PICKS_HEADER = PICKS_HEADER[:2] + ['ruleset'] + PICKS_HEADER[2:]
 GEAR_HEADER = ['class', 'spec', 'population', 'slot', 'name', 'wowhead_id', 'pct', 'chars', 'of_chars']
 PVP_BUILD_HEADER = ['class', 'spec', 'kind', 'slot', 'item', 'pct', 'count', 'total']
+# An earlier converter wrote a gear and an enchant file per ruleset. The site has no ruleset control on those pages,
+# so a refresh must not leave the old files behind: a stale one would read as ruleset-scoped PvP data.
+RETIRED_PVP_FILES = ('gear-pvp.csv', 'enchants-pvp.csv')
 
 
 def norm(s):
@@ -57,6 +61,15 @@ def write(out, name, header, rows):
         w.writerow(header)
         w.writerows(rows)
     print(f'{name}: {len(rows)} rows')
+
+
+def drop_retired(out):
+    """Remove the per-ruleset gear and enchant CSVs an earlier converter wrote; a refresh must never leave them."""
+    for name in RETIRED_PVP_FILES:
+        p = out / name
+        if p.exists():
+            p.unlink()
+            print(f'removed retired {name}: the site has no per-ruleset gear or enchant pages')
 
 
 def default_dumps(raw, prefix):
@@ -283,6 +296,7 @@ def pvp_diff_markdown(rows, threshold, levels, specs_seen):
 def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
     raw, out = Path(raw), Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    drop_retired(out)
     ours = load_trees(trees_csv)
 
     picks, avgs, splits, unmatched = [], [], [], set()

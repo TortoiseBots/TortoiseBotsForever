@@ -14,6 +14,8 @@ instead of being filed as PvP when its ruleset field is missing, names a Normal 
 carries another ruleset. A receiver session writes into its own run folder, so a failed refresh cannot leave an old
 dump for a later convert to mix in: the checks prove that a convert of one run folder reads only that folder's dumps,
 that every pass declaration's missing PvP captures are listed, and that a name with a pipe stays one Markdown cell.
+A refresh also removes the retired per-ruleset gear and enchant CSVs an earlier converter wrote, so a stale file
+cannot survive it.
 Every file the test writes lives in a temporary directory, so a read-only checkout is enough to run it.
 """
 import sys
@@ -190,6 +192,24 @@ def main():
               'a PvP gear dump is ignored: the site has no ruleset control on gear pages')
         check(not os.path.exists(os.path.join(out, 'enchants-pvp.csv')),
               'a PvP enchant dump is ignored: the site has no ruleset control on enchant pages')
+
+        # a refresh removes the retired per-ruleset gear and enchant CSVs, so a stale file cannot survive it
+        out_retired = os.path.join(base, 'out-retired')
+        os.makedirs(out_retired)
+        for name in ('gear-pvp.csv', 'enchants-pvp.csv'):
+            with open(os.path.join(out_retired, name), 'w', encoding='utf-8') as f:
+                f.write('stale\n')
+        with open(os.path.join(out_retired, 'notes.txt'), 'w', encoding='utf-8') as f:
+            f.write('keep\n')
+        run = subprocess.run([sys.executable, CONVERT, raw, out_retired, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a refresh into a directory holding retired files succeeds')
+        check(not os.path.exists(os.path.join(out_retired, 'gear-pvp.csv')),
+              'a refresh removes the retired gear-pvp.csv')
+        check(not os.path.exists(os.path.join(out_retired, 'enchants-pvp.csv')),
+              'a refresh removes the retired enchants-pvp.csv')
+        check(os.path.exists(os.path.join(out_retired, 'notes.txt')), 'a refresh leaves other files alone')
+        check('removed retired gear-pvp.csv' in run.stdout, 'the run says it removed the retired gear file')
+        check('removed retired enchants-pvp.csv' in run.stdout, 'the run says it removed the retired enchant file')
 
         # the PvP Build page: splits, stat priority and gear of the top 100 by K/D, one row per value
         build_path = os.path.join(out, 'pvp-build.csv')

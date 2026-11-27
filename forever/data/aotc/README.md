@@ -65,9 +65,11 @@ The same receiver and the same console. A ruleset is part of the talent page's U
 rulesets (US PvP, EU PvP, KR PvP, TW PvP) the script loads every spec's talent page freshly at
 `/forever/talents/<class>/<spec>/<region>/pvp` (for example `/forever/talents/paladin/retribution/us/pvp`) and reads
 the page only when both the page title ("… Talents on US PvP") and the visible value of the "Region and ruleset"
-dropdown name that exact ruleset. Each talent level group is checked again after its click. A page that cannot be
-proven is logged with `ERR` and is not posted, so a slow, failed or changed site shows up as missing PvP files, never
-as all-realm or mixed numbers filed as PvP.
+dropdown name that exact ruleset. Only that labelled control on screen is read: a hidden copy of it, another
+dropdown on the page or an unrelated control that happens to say "US PvP" cannot stand in for it, and a hidden
+control is refused rather than replaced. Each talent level group is checked again after its click. A page that cannot
+be proven is logged with `ERR` and is not posted, so a slow, failed or changed site shows up as missing PvP files,
+never as all-realm or mixed numbers filed as PvP.
 
 The site has that ruleset control on talents pages only: gear and enchant pages have no region or ruleset choice, and
 a gear URL with `/us/pvp` is not a page. The PvP pass therefore reads talents per ruleset and logs
@@ -75,9 +77,10 @@ a gear URL with `/us/pvp` is not a page. The PvP pass therefore reads talents pe
 
 The pass also reads each spec's PvP Build page (`/forever/<class>/<spec>/pvp`, for example
 `/forever/paladin/retribution/pvp`) once: the top 100 characters of that spec by K/D, every region and ruleset mixed
-(the page itself has no ruleset suffix; `/pvp/us/pvp` is not a page). It is accepted only when the page title names
-that class and spec. The dump holds the listed talent point splits, the stat priority list and the gear rows (slot,
-item, pick rate, characters, total); enchants are not offered there.
+(the page itself has no ruleset suffix; `/pvp/us/pvp` is not a page). It is accepted only when the page title says
+it is that class and spec's PvP Build page; the ordinary spec page names the same class and spec and is refused. The
+dump holds the listed talent point splits, the stat priority list and the gear rows (slot, item, pick rate,
+characters, total); enchants are not offered there.
 
 1. Start `recv.py <raw-dir>` as above and note the run folder it prints. One folder can hold a default pass and a
    PvP pass; the PvP dumps have their own names (`talents_pvp_<class>_<spec>_<ruleset>.json` and
@@ -95,17 +98,19 @@ item, pick rate, characters, total); enchants are not offered there.
    - Only those four PvP labels are accepted: `window.__aotcPvp({rulesets: ['US Normal']})` logs an `ERR` and runs
      nothing, so a Normal or Roleplay realm can never end up in a PvP file.
    - A page whose log line starts with `ERR` was not posted. That is deliberate: for a talent page, if the title or
-     the dropdown names no ruleset, names another ruleset, or names two; for a build page, if its title does not name
-     the class and spec. The script skips the page instead of filing all-realm numbers as PvP, and the log says what
-     it saw, so a changed site is easy to spot.
+     the visible dropdown names no ruleset, names another ruleset, or names two; for a build page, if its title does
+     not say it is that class and spec's PvP Build page. The script skips the page instead of filing all-realm
+     numbers as PvP, and the log says what it saw, so a changed site is easy to spot.
 3. Run the same convert command on that run folder. A run folder that holds only PvP dumps is fine: the all-realm
    files are left as they are, and the PvP rows are compared against the `talent-picks.csv` already in
    `forever/data/aotc`. The pass writes `talent-picks-pvp.csv`, `pvp-build.csv` and `pvp-talent-diff.md` into
    `forever/data/aotc`. A PvP dump whose `ruleset` is not one of the four PvP labels, or whose file name does not end
    with its own ruleset (`…_us-pvp.json`), is printed and skipped; a stray `gear_pvp_*` or `enchants_pvp_*` dump from
-   an old folder is ignored. The run also prints the rulesets its dumps cover and `missing PvP captures (N): …` for
-   every page the pass declared but did not post (build pages included), so a skipped page is visible before the
-   report is used. The diff uses level 60 and calls a talent different at more than 15 percentage points;
-   `--pvp-threshold 10` changes that, and `--pvp-levels all` compares the all-level data instead.
+   an old folder is ignored. A convert also removes the retired `gear-pvp.csv` and `enchants-pvp.csv` from the output
+   directory if an earlier run left them, so stale per-ruleset gear or enchant data cannot survive a refresh. The run
+   also prints the rulesets its dumps cover and `missing PvP captures (N): …` for every page the pass declared but did
+   not post (build pages included), so a skipped page is visible before the report is used. The diff uses level 60
+   and calls a talent different at more than 15 percentage points; `--pvp-threshold 10` changes that, and
+   `--pvp-levels all` compares the all-level data instead.
 4. Read `pvp-talent-diff.md` before anything uses it: a talent near the threshold with few PvP characters is weak
    evidence, and the `PvP chars` and `PvP rulesets` columns say how much data stands behind the row.

@@ -9,10 +9,12 @@
 // loads each spec's talents page at the ruleset's own URL (`/<region>/pvp` path suffix), posting the page with a
 // `ruleset` field. The site has that ruleset control on talents pages only, so gear and enchants are not read per
 // ruleset. A capture is posted only when both the page title and the visible value of the "Region and ruleset"
-// dropdown name the requested ruleset; anything else is logged and skipped, never filed as PvP.
+// dropdown name the requested ruleset; only that labelled control counts, so a hidden copy or another dropdown
+// cannot stand in for it, and anything else is logged and skipped, never filed as PvP.
 // The pass also reads each spec's PvP Build page (`/forever/<class>/<spec>/pvp`): the top 100 characters of that
 // spec by K/D across every ruleset, with their point splits, stat priority and gear. One `pvp-build-<class>-<spec>`
-// dump per spec, accepted only when the page title names that class and spec. Steps: forever/data/aotc/README.md.
+// dump per spec, accepted only when the page title says it is that class and spec's PvP Build page (an ordinary spec
+// page is refused). Steps: forever/data/aotc/README.md.
 (() => {
 const SPECS = {paladin:['retribution','protection','holy'], druid:['feral','restoration','balance'], warrior:['protection','fury','arms'],
   shaman:['enhancement','restoration','elemental'], hunter:['beast-mastery','marksmanship','survival'], priest:['shadow','holy','discipline'],
@@ -79,7 +81,7 @@ async function talentData(f, path, cls, spec, ruleset) {
 // list on another. A ruleset is also a path suffix on the talent URL, so the PvP pass loads the page for a ruleset
 // and only has to read the page back.
 const MENTION_RE = /(US|EU|KR|TW)\s*[-\u2013\u00b7]?\s*(PvP|Normal|Roleplay)/gi;
-const TRIGGER_SEL = 'button,[role=combobox],[role=button],summary,[aria-haspopup]';
+const TRIGGER_SEL = 'button,[role=combobox],[role=button],summary,[aria-haspopup],select';
 const title = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 function optionLabelOf(m) {
   const rule = title(m[2] || m[3]);
@@ -96,28 +98,58 @@ function namedRulesets(text) {
 }
 const wholeLabel = e => (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ');
 const RULESET_ONLY_RE = /^(?:region and ruleset:?\s*)?[A-Z]{2}\s*[-\u2013\u00b7]?\s*(?:PvP|Normal|Roleplay)[\s\u25be\u25bc\u2304\u203a>▸▾]*$/i;
-function filterTrigger(doc) {
-  const all = [...doc.querySelectorAll(TRIGGER_SEL)];
-  const hits = all.filter(e => /region and ruleset/i.test(wholeLabel(e)));
-  // the innermost trigger: a wrapper's text contains the phrase too
-  const best = hits.sort((a, b) => wholeLabel(a).length - wholeLabel(b).length)[0];
-  if (best) return best;
-  // a closed control may carry only its current value ("US PvP")
-  return all.filter(e => RULESET_ONLY_RE.test(wholeLabel(e)))
-    .sort((a, b) => wholeLabel(a).length - wholeLabel(b).length)[0] || null;
+// A control counts only when it is on screen: a hidden copy or another dropdown must not stand in for the real
+// "Region and ruleset" control.
+function shown(e) {
+  if (typeof e.closest === 'function' && e.closest('[hidden],[aria-hidden="true"]')) return false;
+  const view = e.ownerDocument && e.ownerDocument.defaultView;
+  const style = view && view.getComputedStyle ? view.getComputedStyle(e) : null;
+  if (style && (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse')) return false;
+  if (typeof e.getClientRects === 'function') return e.getClientRects().length > 0;
+  return e.offsetParent != null;
 }
-// What the dropdown currently shows: a native <select>'s chosen option, else the trigger's own label, else the one
-// option inside it marked checked, pressed or selected.
-function visibleFilterText(doc) {
-  for (const sel of doc.querySelectorAll('select')) {
-    const text = [...(sel.selectedOptions || [])].map(o => o.textContent).join(' ');
-    if (namedRulesets(text).length) return text;
+// The control's accessible name, including a <label> that names a native select rather than carrying an aria-label.
+function controlLabel(e) {
+  const parts = [wholeLabel(e)];
+  const doc = e.ownerDocument;
+  for (const id of String(e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)) {
+    const x = doc && typeof doc.getElementById === 'function' ? doc.getElementById(id) : null;
+    if (x) parts.push((x.textContent || '').trim());
   }
-  const t = filterTrigger(doc);
-  if (!t) return '';
-  const on = [...t.querySelectorAll('[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"],input:checked')];
-  if (on.length) return on.map(e => (e.getAttribute('aria-label') || '') + ' ' + (e.textContent || '')).join(' ');
-  return (t.getAttribute('aria-label') || '') + ' ' + (t.textContent || '');
+  if (e.labels) for (const l of e.labels) parts.push((l.textContent || '').trim());
+  const wrap = typeof e.closest === 'function' ? e.closest('label') : null;
+  if (wrap) parts.push((wrap.textContent || '').trim());
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+// What a control currently shows: a native <select>'s chosen option, else the option inside it marked checked,
+// pressed or selected, else the control's own label.
+function filterValueOf(e) {
+  const sel = typeof e.matches === 'function' && e.matches('select') ? e : (e.querySelector ? e.querySelector('select') : null);
+  if (sel) {
+    const chosen = sel.selectedOptions ? [...sel.selectedOptions] : [...sel.querySelectorAll('option')].filter(o => o.selected);
+    return chosen.map(o => o.textContent || '').join(' ').trim();
+  }
+  const on = [...e.querySelectorAll('[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"],input:checked')];
+  if (on.length) return on.map(x => (x.getAttribute('aria-label') || '') + ' ' + (x.textContent || '')).join(' ').trim();
+  return ((e.getAttribute('aria-label') || '') + ' ' + (e.textContent || '')).trim();
+}
+// The one visible "Region and ruleset" control. A labelled control wins; when it is hidden there is no second
+// chance from another control. Without a labelled one, a lone visible control that shows only its value (a closed
+// popover) is read. Several visible controls that name different rulesets prove nothing and are refused.
+function filterControl(doc) {
+  const all = [...doc.querySelectorAll(TRIGGER_SEL)];
+  const labelled = all.filter(e => /region and ruleset/i.test(controlLabel(e)));
+  const candidates = (labelled.length ? labelled : all.filter(e => RULESET_ONLY_RE.test(wholeLabel(e)))).filter(shown);
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => controlLabel(a).length - controlLabel(b).length);
+  const named = candidates.map(e => namedRulesets(filterValueOf(e))).filter(n => n.length === 1).map(n => n[0]);
+  if (new Set(named).size > 1) return null;
+  return candidates[0];
+}
+// What the ruleset dropdown currently shows; '' when there is no single visible control to read.
+function visibleFilterText(doc) {
+  const control = filterControl(doc);
+  return control ? filterValueOf(control) : '';
 }
 // Only the four PvP rulesets are valid scopes; a Normal or Roleplay realm is refused, never filed as PvP.
 function canonRuleset(s) {
@@ -160,9 +192,11 @@ function pvpBuildPath(cls, spec) {
   return '/forever/' + cls + '/' + spec + '/pvp';
 }
 const words = s => String(s || '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
-// The build page is accepted only when its title names the class and the spec it was opened for.
+// The build page is accepted only when its title says it is the PvP Build page of the class and spec it was opened
+// for; an ordinary spec page names the same class and spec and is refused.
 function buildTitleOk(title, cls, spec) {
   const t = words(title);
+  if (!t.includes('pvp build')) return {ok: false, why: 'the page title is not a PvP Build page'};
   if (!t.includes(words(cls))) return {ok: false, why: 'the page title names no ' + cls};
   if (!t.includes(words(spec))) return {ok: false, why: 'the page title names no ' + words(spec)};
   return {ok: true};
@@ -391,7 +425,7 @@ if (typeof window !== 'undefined') {
   else defaultPass();
 } else if (typeof module !== 'undefined' && module.exports) {
   module.exports = {PVP_RULESETS, PVP_KINDS, PAGE_KINDS, canonRuleset, canonRulesets, rulesetSlug: slug,
-    optionLabelOf, MENTION_RE, namedRulesets, pageScope, talentsPvpPath, pvpBuildPath, buildTitleOk, gearRow,
-    splitRow};
+    optionLabelOf, MENTION_RE, namedRulesets, pageScope, visibleFilterText, talentsPvpPath, pvpBuildPath,
+    buildTitleOk, gearRow, splitRow};
 }
 })();

@@ -1,9 +1,12 @@
 "use strict";
-// Run under node by forever/tools/test_aotc_scope.py: the scraper's scope rules, without a browser or a DOM.
+// Run under node by forever/tools/test_aotc_scope.py: the scraper's scope rules, without a browser (the dropdown
+// rule is checked against a tiny fake DOM).
 // A PvP capture is a talents page loaded at the ruleset's own URL (a path suffix, no query parameter). It is only
-// posted when both the page title and the visible value of the "Region and ruleset" dropdown name exactly that
-// ruleset; a page that names none, another ruleset, or two is refused. Normal and Roleplay realms are refused
-// before any page is opened, and only the four PvP labels produce a file name or a URL suffix.
+// posted when both the page title and the visible value of the labelled "Region and ruleset" control name exactly
+// that ruleset; a hidden copy or another control cannot stand in, and a page that names none, another ruleset, or two
+// is refused. Normal and Roleplay realms are refused before any page is opened, and only the four PvP labels produce
+// a file name or a URL suffix. A PvP Build page is accepted only when its title says it is that class and spec's PvP
+// Build page, so an ordinary spec page is refused.
 const assert = require("assert");
 const path = require("path");
 
@@ -103,6 +106,122 @@ check("a PvP request for a Normal ruleset is refused outright", () => {
 check("the title is compared without case", () => assert.strictEqual(
   scope("woW forever talents on us pvp", "us pvp").ok, true));
 
+// --- the ruleset guard reads only the visible "Region and ruleset" control --------------------------------
+// A tiny fake DOM: the guard needs querySelectorAll, labels, closest, computed style and client rects only.
+function matches(node, selector) {
+  return String(selector).split(",").some(part => {
+    const m = part.trim().match(/^([a-z0-9]+)?((?:\[[^\]]+\])*)(:checked)?$/i);
+    if (!m) throw new Error("fake DOM selector not supported: " + part);
+    if (m[1] && node.tagName !== m[1].toUpperCase()) return false;
+    if (m[3] && !(node.tagName === "INPUT" && node.checked)) return false;
+    for (const a of m[2].matchAll(/\[([a-z-]+)(?:="([^"]*)")?\]/gi)) {
+      if (!(a[1] in node.attrs)) return false;
+      if (a[2] !== undefined && node.attrs[a[1]] !== a[2]) return false;
+    }
+    return true;
+  });
+}
+function descendants(root) {
+  return root.children.flatMap(c => [c].concat(descendants(c)));
+}
+function onScreen(node) {
+  for (let x = node; x; x = x.parent) {
+    if ("hidden" in x.attrs || x.attrs["aria-hidden"] === "true") return false;
+    const s = x.style || {};
+    if (s.display === "none" || s.visibility === "hidden" || s.visibility === "collapse") return false;
+  }
+  return true;
+}
+function el(tag, o = {}) {
+  const node = {
+    tagName: tag.toUpperCase(), attrs: o.attrs || {}, ownText: o.text || "", style: o.style || {},
+    checked: !!o.checked, selected: !!o.selected, children: [], labels: [], parent: null,
+    getAttribute: name => (name in node.attrs ? node.attrs[name] : null),
+    matches: selector => matches(node, selector),
+    closest(selector) {
+      for (let x = node; x; x = x.parent) if (matches(x, selector)) return x;
+      return null;
+    },
+    querySelectorAll: selector => descendants(node).filter(x => matches(x, selector)),
+    querySelector(selector) {
+      return node.querySelectorAll(selector)[0] || null;
+    },
+    getClientRects: () => (onScreen(node) ? [{}] : []),
+    appendChild(child) {
+      child.parent = node;
+      node.children.push(child);
+      return child;
+    },
+  };
+  Object.defineProperty(node, "textContent", {get: () =>
+    [node.ownText].concat(node.children.map(c => c.textContent)).join(" ").replace(/\s+/g, " ").trim()});
+  if (tag.toLowerCase() === "select")
+    Object.defineProperty(node, "selectedOptions", {get: () => node.children.filter(c => c.selected)});
+  return node;
+}
+function page(...kids) {
+  const body = el("main");
+  for (const k of kids) body.appendChild(k);
+  body.defaultView = {getComputedStyle: n => n.style || {}};
+  const doc = {
+    defaultView: body.defaultView, getElementById: () => null,
+    querySelectorAll: selector => descendants(body).filter(n => matches(n, selector)),
+  };
+  const adopt = n => {
+    n.ownerDocument = doc;
+    n.children.forEach(adopt);
+  };
+  adopt(body);
+  return doc;
+}
+const value = doc => S.visibleFilterText(doc);
+check("the visible Region and ruleset control supplies the value", () => assert.strictEqual(
+  value(page(el("button", {attrs: {"aria-label": "Region and ruleset: US PvP"}}))), "Region and ruleset: US PvP"));
+check("a hidden copy of the control cannot supply the value", () => assert.strictEqual(
+  value(page(el("button", {attrs: {"aria-label": "Region and ruleset: US PvP"}, style: {display: "none"}}),
+    el("button", {attrs: {"aria-label": "US PvP"}}))), ""));
+check("a visible unrelated select cannot outvote the real dropdown", () => {
+  const stray = el("select");
+  stray.appendChild(el("option", {text: "US PvP", selected: true}));
+  const doc = page(stray, el("button", {attrs: {"aria-label": "Region and ruleset: EU PvP"}}));
+  assert.strictEqual(value(doc), "Region and ruleset: EU PvP");
+  assert.strictEqual(S.pageScope({want: "US PvP", title: "Talents on US PvP", filter: value(doc)}).ok, false);
+});
+check("a hidden select with another ruleset cannot satisfy the guard", () => {
+  const hidden = el("select", {style: {display: "none"}});
+  hidden.appendChild(el("option", {text: "US PvP", selected: true}));
+  const real = el("button", {attrs: {"aria-label": "Region and ruleset"}});
+  real.appendChild(el("span", {attrs: {"aria-checked": "true", "aria-label": "US Normal"}}));
+  const filter = value(page(hidden, real));
+  assert.strictEqual(filter, "US Normal");
+  assert.strictEqual(S.pageScope({want: "US PvP", title: "Talents on US PvP", filter}).ok, false);
+});
+check("a native select is read through its own label", () => {
+  const sel = el("select", {attrs: {"aria-label": "Region and ruleset"}});
+  sel.appendChild(el("option", {text: "EU Normal"}));
+  sel.appendChild(el("option", {text: "US PvP", selected: true}));
+  assert.strictEqual(value(page(sel)), "US PvP");
+});
+check("a select inside the Region and ruleset label is read", () => {
+  const wrap = el("label", {text: "Region and ruleset"});
+  const sel = el("select");
+  sel.appendChild(el("option", {text: "US PvP", selected: true}));
+  wrap.appendChild(sel);
+  assert.strictEqual(value(page(wrap)), "US PvP");
+});
+check("a pressed option inside the dropdown is its value", () => {
+  const trig = el("button", {attrs: {"aria-label": "Region and ruleset"}});
+  trig.appendChild(el("span", {attrs: {"aria-pressed": "true", "aria-label": "US PvP"}}));
+  assert.strictEqual(value(page(trig)), "US PvP");
+});
+check("two visible dropdowns naming different rulesets are refused as ambiguous", () => assert.strictEqual(
+  value(page(el("button", {attrs: {"aria-label": "Region and ruleset: US PvP"}}),
+    el("button", {attrs: {"aria-label": "Region and ruleset: EU PvP"}}))), ""));
+check("a closed control that shows only its value is read", () => assert.strictEqual(
+  value(page(el("button", {attrs: {"aria-label": "US PvP"}}))), "US PvP"));
+check("two closed controls showing different rulesets are refused", () => assert.strictEqual(
+  value(page(el("button", {attrs: {"aria-label": "US PvP"}}), el("button", {attrs: {"aria-label": "EU PvP"}}))), ""));
+
 // --- the PvP pass collects talents only ------------------------------------------------------------------
 check("the PvP pass has no gear or enchant kind", () => assert.deepStrictEqual(S.PVP_KINDS, ["talents"]));
 check("gear and enchants are still known site page kinds", () => assert.ok(
@@ -126,6 +245,15 @@ check("a title naming another class is refused", () => {
   assert.strictEqual(got.ok, false);
   assert.ok(/names no warrior/.test(got.why), got.why);
 });
+check("an ordinary spec page is refused as a build page", () => {
+  const got = S.buildTitleOk("WoW Forever Retribution Paladin", "paladin", "retribution");
+  assert.strictEqual(got.ok, false);
+  assert.ok(/not a PvP Build page/.test(got.why), got.why);
+});
+check("a talents page is refused as a build page", () => assert.strictEqual(
+  S.buildTitleOk("WoW Forever Retribution Paladin Talents on US PvP", "paladin", "retribution").ok, false));
+check("a PvP Build page title without the spec is refused", () => assert.strictEqual(
+  S.buildTitleOk("WoW Forever Paladin PvP Build", "paladin", "retribution").ok, false));
 check("the gear line from the page parses into slot, item, pct, count and total", () => assert.deepStrictEqual(
   S.gearRow("Head: Premier Scaled Headguard: 26%, 25 of 98 characters"),
   ["Head", "Premier Scaled Headguard", 26, 25, 98]));
