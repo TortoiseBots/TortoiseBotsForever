@@ -22,6 +22,8 @@
 #include "host/TbCc.h"
 #include "host/TbUnitHelpers.h"
 #include "playerbot/ForceRebuffPolicy.h"
+#include "playerbot/BossStandMgr.h"
+#include "playerbot/BossTacticsMgr.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -85,6 +87,26 @@ bool HasToggleStrategy(PlayerbotAI* ai, std::string const& verb)
 bool Enabled()
 {
     return sConfigMgr->GetBoolDefault("TortoiseBots.Orders.Tactical", true);
+}
+
+bool RaidStatusFacts(Player* bot, bool& bossTactics, bool& raidReactions, bool& raidConsumables, bool& resistGear)
+{
+    bossTactics = raidReactions = raidConsumables = resistGear = false;
+    PlayerbotAI* ai = AiOf(bot);
+    if (!ai || !bot->IsInWorld())
+        return false;
+    uint32 const mapId = bot->GetMapId();
+    bossTactics = ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT) &&
+        (ai::GetBossTactics().HasMap(mapId) || ai::GetBossStands().HasMap(mapId));
+    raidReactions = sPlayerbotAIConfig.raidReactions && ai->HasStrategy("react", BotState::BOT_STATE_REACTION);
+    raidConsumables = ai->HasStrategy("raid consumables", BotState::BOT_STATE_NON_COMBAT);
+    resistGear = ai->HasStrategy("resist gear", BotState::BOT_STATE_NON_COMBAT);
+    return true;
+}
+
+bool IsTankBot(Player* bot)
+{
+    return bot && PlayerbotAI::IsTank(bot);
 }
 
 bool ReadToggle(Player* bot, std::string const& verb, bool& on)
@@ -801,6 +823,17 @@ namespace TortoiseBots
 namespace tactics
 {
 bool Enabled()
+{
+    return false;
+}
+
+bool RaidStatusFacts(Player*, bool& bossTactics, bool& raidReactions, bool& raidConsumables, bool& resistGear)
+{
+    bossTactics = raidReactions = raidConsumables = resistGear = false;
+    return false;
+}
+
+bool IsTankBot(Player*)
 {
     return false;
 }

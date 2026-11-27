@@ -33,7 +33,7 @@ This page is the index of the command surfaces the Forever build actually has. E
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
 
-The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc clear`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use` and `trade`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (raid tactics, party CC picks, behaviour toggles and ready checks are named there).
+The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc clear`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, party CC picks, behaviour toggles and ready checks are named there).
 
 ## Player commands (`.bot`)
 
@@ -57,7 +57,8 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
 | `.bot attack <bot>` | The bot attacks your selected target. | [Party Actions](party-actions.md) |
 | `.bot flee <bot>` | The bot runs from the fight. | [Party Actions](party-actions.md) |
-| `.bot action <intent>` | TB's party orders in chat: `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, and the rest of the intent list above. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
+| `.bot action <intent>` | TB's party orders in chat: `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, `raid [status\|tankface\|douse]`, and the rest of the intent list above. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
+| `.bot raid status\|tankface\|douse` | The raid tactics: what raid work each scoped bot runs, one step that turns a held boss's front away from the raid, or one rune doused with the quintessence in the bot's bags. | [Party Actions](party-actions.md) |
 | `.bot guard <bot>` / `.bot free <bot>` | The bot holds the spot it stands on, or moves on its own again. | [Party Actions](party-actions.md) |
 | `.bot interrupt <bot>` | That bot interrupts your selected caster. | [Party Actions](party-actions.md) |
 | `.bot pullback` | The party tank opens from range and returns to you. | [Party Actions](party-actions.md) |

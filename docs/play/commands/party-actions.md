@@ -101,10 +101,44 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `free` | Ends the bot's holds (stay, guard, an engage window) and switches it to the free movement mode. |
 | `use [bot]` | The nearest usable object to you is used by the best scoped bot; answers with the object's name. |
 | `trade` | Opens a trade window with your selected bot. |
+| `raid status` | One ACK line per scoped bot: the raid work it runs (`boss tactics`, `raid reactions`, `raid consumables`, `resist gear`), else `instance map N, no raid strategy` or `outdoor`. Read-only. |
+| `raid tankface` | The tank the boss is attacking steps one pull straight away from the raid's centre, so the boss's front turns off the raid. One ACK with the acting bots. |
+| `raid douse` | A bot standing within 5 yards of a rune uses the Eternal (then Aqual) Quintessence from its bags on it. One ACK with the acting bots. |
 
 The scope is your selected bot when it is a live bot you may order, otherwise the bots of your party you may order, or, when you are ungrouped, the bots you master. Refusals come back as `TBM:ACTION_ERR|<intent>|<code>|<message>`; success as `TBM:ACTION_ACK|<intent>|<scope>|<count>|<detail>`.
 
 The server advertises one token per intent in its list (`action:<intent>`), plus the `pull-seconds`, `flee` and `engage` capabilities. An intent the build refuses answers `TBM:ACTION_ERR`.
+
+## Raid Tactics
+
+`.bot raid status|tankface|douse` and the addon's `action raid ...` are one executor: the same intents, the same answers, no new tier.
+
+**Who may use them.** Exactly the players `.bot action` serves (the bot's owner, its master, the commander of its binding, the real player leading its party, and any bot for a GameMaster). The scope is your selected bot when it is a live bot you may order, otherwise the party (raid groups included, up to 40), otherwise the bots you master. A bot inside a running dungeon run refuses `in-run`.
+
+**The three orders.**
+
+- `raid status` is read-only and always answers. Each scoped bot gets one `TBM:ACTION_ACK` line with its scope `bot:<Name>`, saying what raid work it runs: `boss tactics` (the fight table has this map), `raid reactions` (with `AiPlayerbot.RaidReactions` on), `raid consumables`, `resist gear`. With none of them the line is `instance map N, no raid strategy` in an instance (raid maps included) or `outdoor`. In chat at most 10 bots are listed, then one line `more bots: select one to see it`; the addon shows all 40. It changes nothing.
+- `raid tankface` is the manual boss turn. Only the tank the boss is attacking moves: it steps one pull straight away from the raid's centroid (the mean position of the live group members within 60 yards of it), 6 yards past its distance to the boss and never more than 20; the landing must be on a floor within 4 yards of the tank's own and reachable on a real walkable route (at most 1.5x the straight line, and built by the navmesh: a straight-line fallback across a gap or a partial route is refused). The tank walks exactly that checked route, and an interrupted step ends instead of being re-pathed. A tank that is feared, confused, stunned, charmed, possessed or rooted is not moved: the step would take the movement the boss's own control effect holds, so that bot is skipped and the answer names the state that stopped it. The boss follows its victim, which is what turns its front off the raid. It targets nothing, changes no strategy and touches no threat; the bot's own rotation resumes when the step ends.
+- `raid douse` uses an item on a rune game object within 5 yards of the bot, from where it already stands (no walking). The table is the Eternal Quintessence first, then the Aqual Quintessence, on any of the seven rune objects. It does not walk to the rune: the bot must already be close enough. A rune the instance already records as doused is skipped, and a bot counts only when the instance's record for that rune turns to done: a spent item, a started cast or a rune button that re-armed is not success.
+
+`raid status` answers even when `TortoiseBots.Orders.Tactical = 0`. The two orders answer `disabled` then, and both answer `cooldown` to a second call from the same player within 2 seconds.
+
+**Refusals.** When no bot acted, the answer is the furthest refusal reached, and the text names up to three bots with their reasons:
+
+| Code | Meaning |
+| :--- | :--- |
+| `no-tank` | No scoped bot is a tank that can step now (dead, feared, charmed, confused, stunned, possessed, rooted or casting); the bot lines name the state. |
+| `no-target` | No live boss the tank is holding: the selected unit (or the bot's victim) is missing, dead, not a creature, friendly, or attacking somebody else. |
+| `no-anchor` | Nobody else of the group is alive within 60 yards of the tank, or the tank stands on the raid's centre. |
+| `no-path` | No floor within 4 yards, no line of sight, or no real walkable route within the detour limit (a straight-line fallback does not count). |
+| `no-item` | Neither quintessence is in the bot's bags. |
+| `no-rune` | The bot stands more than 5 yards from every rune of the table, or the only rune in reach is already recorded as doused. |
+| `cast-failed` | The core refused the item's use (the `SpellCastResult` number is in the text), the bot is busy, or the instance did not record the rune as doused. |
+| `unsupported` | The table has no rune this server's data knows, or this map's instance does not track the table's runes, so nothing can be doused. |
+
+The other codes (`no-bots`, `not-allowed`, `in-run`, `requester`, `disabled`, `cooldown`) are the shared `.bot action` refusals.
+
+**Turtle custom raids.** `raid custom status|on|off` is parsed (so the usage line stays TB's) and refused `unsupported`: `Turtle custom raids (Emerald Sanctum, Lower Karazhan, Karazhan Crypt) do not exist on ForeverCore`. Those strategies are not advertised to the addon.
 
 ## Crowd Control
 
@@ -184,4 +218,4 @@ Changes the bot's combat (`co`) or non-combat (`nc`) strategy set; `reset` resto
 
 ## Not on ForeverCore Yet
 
-Remaining Turtle actions absent here: `.bot ready` and ready checks (the ready-check answer needs the unported group and party packets); per-bot focus marks; the `raid ...` intents (the boss rules, dungeon strategies and douse/tank-face actions are not in the slice). Object use also works through `.tb cmd open`; the player's `.bot use` and the addon's `action use` run the same task engine on the nearest object.
+Remaining Turtle actions absent here: `.bot ready` and ready checks (the ready-check answer needs the unported group and party packets); per-bot focus marks; the `raid custom status/on/off` strategies (Emerald Sanctum, Lower Karazhan and Karazhan Crypt do not exist on ForeverCore, so they are refused `unsupported`, while `raid status`, `raid tankface` and `raid douse` are player orders here). The automatic per-boss strategies and the automatic rune walk and douse triggers are still absent: the two raid orders are player calls, not automation. Object use also works through `.tb cmd open`; the player's `.bot use` and the addon's `action use` run the same task engine on the nearest object.

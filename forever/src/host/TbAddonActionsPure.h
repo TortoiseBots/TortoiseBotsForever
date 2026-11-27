@@ -387,6 +387,7 @@ enum class ExecKind
     CcClear,
     CcMark,
     Toggle,
+    Raid,        // the raid tactics verbs (status/tankface/douse): host/TbHostRaidTactics.cpp
     UseObject,   // the nearest usable object to the requester, used by one scoped bot (the object task engine)
     TradeWindow, // the trade window with the selected (or named) bot
     Unsupported,
@@ -406,6 +407,8 @@ inline ExecKind Classify(std::string_view intent)
         return ExecKind::CcMark;
     if (intent == "aoe" || intent == "loot" || intent == "auto cc" || intent == "sap")
         return ExecKind::Toggle;
+    if (intent == "raid status" || intent == "raid tankface" || intent == "raid douse")
+        return ExecKind::Raid;
     if (intent == "use")
         return ExecKind::UseObject;
     if (intent == "trade")
@@ -422,8 +425,10 @@ inline ExecKind Classify(std::string_view intent)
 // Why the live half refuses the intent: the TBF work that would run it. Every intent it runs is in SupportedIntents.
 inline std::string WhyUnsupported(std::string_view intent)
 {
+    if (intent.compare(0, 12, "raid custom ") == 0)
+        return "Turtle custom raids (Emerald Sanctum, Lower Karazhan, Karazhan Crypt) do not exist on ForeverCore";
     if (intent.compare(0, 5, "raid ") == 0)
-        return "raid tactics are not in the Forever build (the boss rules, dungeon strategies and the douse/tank-face actions are not in the slice)";
+        return "no Forever implementation";
     if (intent == "ready")
         return "the ready-check answer (MSG_RAID_READY_CHECK) is not ported to Forever: incoming group and party packets";
     return "no Forever implementation";
@@ -472,6 +477,7 @@ inline std::vector<std::string> const& SupportedIntents()
         "attack", "stop", "follow", "stay", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "pull",
         "pullback", "end pull", "come", "hold", "comestay", "free", "focus skull", "cc clear", "release", "repair",
         "sell", "learn", "rest", "drink", "eat", "aoe", "loot", "auto cc", "sap", "corpse run", "trade", "use",
+        "raid status", "raid tankface", "raid douse",
     };
     return intents;
 }
