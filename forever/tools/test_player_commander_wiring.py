@@ -157,10 +157,12 @@ class Wiring(unittest.TestCase):
         self.assertIn("h3::StoredCommander(botGuid) == commanderGuid", bg)
 
     def test_unbind_says_an_incomplete_release_and_holds_only_a_lead_it_took(self):
-        # HIGH 2: the row's DELETE is confirmed before the answer claims the binding is over; a kept row is an ERR with the incomplete text.
+        # HIGH 2: the row's DELETE is confirmed before the answer claims the binding is over; an unconfirmed (or kept) row is an ERR with the
+        # incomplete text.
         release = function_body(self.binding,
             r"ReleaseResult ReleasePlayerBinding\(ObjectGuid commander, ReleasedBinding& out\)\s*\{")
-        self.assertIn("store::PendingErase(commander.GetCounter())", release)
+        self.assertIn("store::EraseResult const erased = store::Erase(commander.GetCounter())", release)
+        self.assertIn("erased == store::EraseResult::Pending", release)   # a delete the database did not confirm is an incomplete release
         self.assertIn("ReleaseResult::RowKept", release)
         self.assertIn("L::MayHoldAfterRelease(", release)
         self.assertIn("out.hold = out.lead", release)

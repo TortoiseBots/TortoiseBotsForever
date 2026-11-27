@@ -235,10 +235,11 @@ struct UnbindFacts
     bool rowKept = false;       // the stored row's DELETE did not land: the binding may come back after a restart, so the answer is not a success
 };
 
-// The sentence an incomplete release answers with (the human line and the wire ERR read the same words).
+// The sentence an incomplete release answers with (the human line and the wire ERR read the same words). The delete either failed or could
+// not be confirmed by the database: both mean the saved row may still be there, so the answer never claims the binding is gone for good.
 inline std::string UnbindKeptText()
 {
-    return "the release ended the binding, but its saved row could not be deleted: the delete is retried, and a restart before it lands could restore the binding";
+    return "the release ended the binding, but the saved row's delete is not confirmed (the delete failed or the database did not answer): it is retried, and a restart before it lands could restore the binding";
 }
 
 inline std::vector<std::string> UnbindLines(UnbindFacts const& facts)

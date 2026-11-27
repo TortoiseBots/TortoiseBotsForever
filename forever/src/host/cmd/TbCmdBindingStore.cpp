@@ -37,8 +37,8 @@ struct State
 {
     bool configured = false;
     bool enabled = false;
-    bool tableReady = false;
-    bool tableWarned = false;
+    bool tableWarned = false;          // an answered "the table or a column is not there" was logged
+    bool probeWarned = false;          // an information_schema probe that got no answer was logged
     bool tableTried = false;            // the module's own CREATE ran once for this config
     bool loadTried = false;
     int64_t commanderGraceMs = 300000;
@@ -63,25 +63,40 @@ char const* const kCreate =
     "PRIMARY KEY (`commander_guid`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
+// What the schema probe said. `Missing` is an answer (the table or a column is not there: persistence is off and nothing was sent), `Unknown` is
+// no answer at all (a database error): a delete must never be read as landed on a probe that never replied.
+enum class Schema
+{
+    Ready,
+    Missing,
+    Unknown,
+};
+
 // The information_schema check of the five columns. Runs on a synchronous connection: a queued statement could race it. Called before the load and
 // again before EVERY write (a cached `true` is never trusted, review fix).
-bool CheckSchema(State& s, bool create)
+Schema CheckSchema(State& s, bool create)
 {
     if (!s.enabled)
-        return false;
+        return Schema::Missing;
     if (create && !s.tableTried)
     {
         s.tableTried = true;
         TbCharStore::Execute(kCreate);        // on a database whose user may not create tables the row is simply not stored
     }
     std::set<std::string> const columns = { "commander_guid", "lead_guid", "members", "flags", "bound_at" };
-    s.tableReady = TbCharStore::HasColumns(kTable, columns);
-    if (!s.tableReady && !s.tableWarned)
+    bool answered = false;
+    bool const ready = TbCharStore::HasColumns(kTable, columns, &answered);
+    if (!ready && !answered && !s.probeWarned)
+    {
+        s.probeWarned = true;
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the characters database did not answer the information_schema check for `{}`: commander bindings are not written or deleted until it does.", kTable);
+    }
+    else if (!ready && answered && !s.tableWarned)
     {
         s.tableWarned = true;
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: TortoiseBots.Commander.KeepBindings is on but `{}` is missing or lacks a column: commander bindings are not persisted. Apply forever/sql/characters/2026_11_20_00_tb_commander_binding.sql.", kTable);
     }
-    return s.tableReady;
+    return ready ? Schema::Ready : (answered ? Schema::Missing : Schema::Unknown);
 }
 
 // The schema guard of TbCompat_S5.h, for the characters database: the core aborts on a query naming a missing table or column (MySQLConnection.cpp
@@ -172,9 +187,23 @@ void Remember(State& s, life::Stored const& stored)
         s.rows.push_back(stored);
 }
 
+// Whether the row is still there, for a DELETE's confirmation. A `SELECT COUNT(*)` always returns its one row, so a null result here is a query the
+// database did not answer - never "the row is gone" (the five-column read returns null for an empty result too, which is why the delete cannot use
+// it). `known` false = unconfirmed.
+bool StillStored(uint64_t commander, bool& known)
+{
+    known = false;
+    std::string const sql = Trinity::StringFormat("SELECT COUNT(*) FROM `tb_commander_binding` WHERE `commander_guid` = {}", commander);
+    QueryResult result = CharacterQueryCompat(sql.c_str());
+    if (!result)
+        return false;
+    known = true;
+    return result->Fetch()[0].GetUInt64() != 0;
+}
+
 // The write guard: the key on, the five columns there now, and a synchronous connection for the statement (one statement, no transaction, so no
-// statement can land in front of another). False = nothing was sent.
-bool Writable(State& s)
+// statement can land in front of another). Not Ready = nothing was sent.
+Schema Writable(State& s)
 {
     if (!s.configured)
         LoadConfig();
@@ -198,8 +227,8 @@ void LoadConfig()
     // `.reload config` must read the rows then (they were never loaded), and a table that appeared meanwhile must be used.
     s.rows.clear();
     s.loadTried = false;
-    s.tableReady = false;
     s.tableWarned = false;
+    s.probeWarned = false;
     s.tableTried = false;
     // pendingErase is NOT cleared: a delete that did not land is still owed, and a reload must not turn its row back into a restorable binding.
 }
@@ -212,7 +241,7 @@ std::vector<life::Stored> Rows()
     if (!s.enabled || s.loadTried)
         return VisibleRows(s);
     s.loadTried = true;
-    if (!CheckSchema(s, true))
+    if (CheckSchema(s, true) != Schema::Ready)
         return VisibleRows(s);
     s.rows = ReadRows();
     return VisibleRows(s);
@@ -233,7 +262,7 @@ bool Save(life::Stored const& stored)
     State& s = Get();
     if (!s.enabled)
         return false;
-    if (!Writable(s))
+    if (Writable(s) != Schema::Ready)
         return false;
     // One statement: the row is replaced in place, so a crash, a disconnect or a refused INSERT can never leave the binding deleted and unwritten
     // (review fix: a DELETE followed by an INSERT had both failure modes).
@@ -256,25 +285,44 @@ bool Save(life::Stored const& stored)
     return true;
 }
 
-bool Erase(uint64_t commander)
+EraseResult Erase(uint64_t commander)
 {
     State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    bool const owed = s.pendingErase.count(commander) != 0;
     if (!s.enabled)
-        return false;
-    if (!Writable(s))
-        return false;
-    TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `tb_commander_binding` WHERE `commander_guid` = {}", commander));
-    std::vector<life::Stored> const rows = ReadRows();
-    if (Find(rows, commander))
+        // Persistence is off: this store loaded nothing, so no row of it is a binding any more. A delete already owed stays owed.
+        return owed ? EraseResult::Pending : EraseResult::NotStored;
+    Schema const schema = Writable(s);
+    if (schema != Schema::Ready)
     {
-        // The row is still durable, so the release it belonged to is not complete: keep it pending for the upkeep pass and out of every restore.
+        // An answered "the table or a column is not there" is an absence this store can trust: no row of it exists to delete. A probe that got
+        // no answer is not an absence - when this store had the row (or still owes its delete) the delete stays owed until the database answers.
+        bool const expected = owed || Find(s.rows, commander) != nullptr;
+        if (schema == Schema::Unknown && expected)
+        {
+            s.pendingErase.insert(commander);
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: the characters database did not answer the schema check, so the stored commander binding of #{} cannot be deleted yet; it is kept pending for a retry and is not restored", commander);
+            return EraseResult::Pending;
+        }
+        return owed ? EraseResult::Pending : EraseResult::NotStored;
+    }
+    TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `tb_commander_binding` WHERE `commander_guid` = {}", commander));
+    bool known = false;
+    bool const still = StillStored(commander, known);
+    if (!known || still)
+    {
+        // The row survived, or the database never confirmed it is gone: the release it belonged to is not complete. Keep it pending for the
+        // upkeep pass and out of every restore; the answer to the player must not claim the binding ended.
         s.pendingErase.insert(commander);
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the stored commander binding of #{} was not deleted (the row is still there); it is kept pending for a retry and is not restored", commander);
-        return false;
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the stored commander binding of #{} was not deleted ({}); it is kept pending for a retry and is not restored",
+            commander, known ? "the row is still there" : "the database did not confirm the delete");
+        return EraseResult::Pending;
     }
     s.pendingErase.erase(commander);
     s.rows.erase(std::remove_if(s.rows.begin(), s.rows.end(), [&](life::Stored const& row) { return row.commander == commander; }), s.rows.end());
-    return true;
+    return EraseResult::Deleted;
 }
 
 bool PendingErase(uint64_t commander)

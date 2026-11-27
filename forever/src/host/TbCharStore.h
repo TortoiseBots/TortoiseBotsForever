@@ -16,8 +16,10 @@
 
 namespace TbCharStore
 {
-inline uint64 ColumnCount(std::string const& table, std::set<std::string> const& columns)
+inline uint64 ColumnCount(std::string const& table, std::set<std::string> const& columns, bool* answered = nullptr)
 {
+    if (answered)
+        *answered = false;
     std::string sql = "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + table + "'";
     if (!columns.empty())
     {
@@ -33,15 +35,19 @@ inline uint64 ColumnCount(std::string const& table, std::set<std::string> const&
     QueryResult count = CharacterDatabase.Query(sql.c_str());
     if (!count)
         return 0;
+    if (answered)
+        *answered = true;
     return count->Fetch()[0].GetUInt64();
 }
 
 // How many of the columns the table really has (0: no such table here). A store that must tell "never created" from
 // "created by an older migration, one column short" asks this instead of the yes/no below: the second shape is a store
 // every statement would abort on, and the operator has to know the migration has not run.
-inline bool HasColumns(std::string const& table, std::set<std::string> const& columns)
+// `answered` tells a "no columns" the database reported apart from a probe that never got an answer: a write that cannot
+// ask information_schema must not be read as "the table is gone".
+inline bool HasColumns(std::string const& table, std::set<std::string> const& columns, bool* answered = nullptr)
 {
-    uint64 const found = ColumnCount(table, columns);
+    uint64 const found = ColumnCount(table, columns, answered);
     return columns.empty() ? found > 0 : found == columns.size();
 }
 

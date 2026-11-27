@@ -451,13 +451,13 @@ void ReleaseCommander(ObjectGuid commander, L::End end, Group* partyGroup = null
         if (!L::FindBg(s.bg, member.GetCounter()) &&
             L::ReleaseClearsEntry(h3::StoredCommander(member).GetCounter(), commander.GetCounter()))
             h3::SetCommander(member, ObjectGuid::Empty);
-    // A delete that does not land leaves the row durable; it stays pending (retried by the upkeep, never restored) and the release is not complete.
-    bool const erased = store::Erase(commander.GetCounter());
+    // A delete that is not confirmed leaves the row durable; it stays pending (retried by the upkeep, never restored) and the release is not complete.
+    store::EraseResult const erased = store::Erase(commander.GetCounter());
     s.releasing = wasReleasing;
     // The released card's order log goes with it at once, whether the dashboard reads the cards or not.
     s.log.Retain(StandingKeys());
-    if (!erased && store::PendingErase(commander.GetCounter()))
-        sLog.outError("TortoiseBots: the commander binding of %s ended (%s) but its stored row was not deleted: the release is not complete, the row is retried and is not restored", NameOf(commander).c_str(), L::EndCode(end));
+    if (erased == store::EraseResult::Pending)
+        sLog.outError("TortoiseBots: the commander binding of %s ended (%s) but its stored row's delete is not confirmed: the release is not complete, the row is retried and is not restored", NameOf(commander).c_str(), L::EndCode(end));
     else
         sLog.outString("TortoiseBots: the commander binding of %s was released: %s (%s)", NameOf(commander).c_str(), L::EndText(end), L::EndCode(end));
 }
@@ -1574,11 +1574,11 @@ ReleaseResult ReleasePlayerBinding(ObjectGuid commander, ReleasedBinding& out)
     out.leadReleased = !out.bots.empty() && out.bots.front() == out.lead;
     if (L::MayHoldAfterRelease(out.leadReleased, BotMgr::Instance().MasterOf(out.lead) == commander))
         out.hold = out.lead;
-    bool const erased = store::Erase(commander.GetCounter());
+    store::EraseResult const erased = store::Erase(commander.GetCounter());
     s.log.Retain(StandingKeys());
-    bool const rowKept = !erased && store::PendingErase(commander.GetCounter());
+    bool const rowKept = erased == store::EraseResult::Pending;
     if (rowKept)
-        sLog.outError("TortoiseBots: the player binding of %s ended but its stored row was not deleted: the release is not complete, the row is retried and may restore the binding after a restart",
+        sLog.outError("TortoiseBots: the player binding of %s ended but its stored row's delete is not confirmed: the release is not complete, the row is retried and may restore the binding after a restart",
             NameOf(commander).c_str());
     else
         sLog.outString("TortoiseBots: the player binding of %s was released: %s (%s)", NameOf(commander).c_str(), L::EndText(L::End::Unbound),

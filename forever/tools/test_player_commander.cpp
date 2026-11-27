@@ -393,8 +393,8 @@ int main()
         CHECK(gone[0].find("holds where it stands") == std::string::npos);
     }
 
-    // A release whose stored row could not be deleted is not answered as a success: the human text drops the "ok" and says the
-    // release is incomplete, and the caller has the wire text for its ERR. A complete release says neither.
+    // A release whose stored row's DELETE is not confirmed (it failed, or the database never answered) is not answered as a success: the
+    // human text drops the "ok" and says the release is incomplete, and the caller has the wire text for its ERR. A complete release says neither.
     // case: unbind_says_an_incomplete_release
     {
         c::UnbindFacts f;
@@ -406,9 +406,9 @@ int main()
         CHECK(lines[0].find("ok ") == std::string::npos);
         CHECK(lines[0].find("you no longer command Mtank's group") != std::string::npos);
         CHECK(lines[1].find("incomplete") != std::string::npos);
-        CHECK(lines[1].find("could not be deleted") != std::string::npos);
+        CHECK(lines[1].find("not confirmed") != std::string::npos);
         CHECK(lines[1].find("restart") != std::string::npos);
-        CHECK(c::UnbindKeptText().find("could not be deleted") != std::string::npos);
+        CHECK(c::UnbindKeptText().find("not confirmed") != std::string::npos);
         f.rowKept = false;
         std::vector<std::string> const done = c::UnbindLines(f);
         CHECK(done.size() == 1);

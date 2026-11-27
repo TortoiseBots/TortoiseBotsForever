@@ -30,8 +30,8 @@ Branch `feat/300-r1-commander-bind`.
   the pure `cmdr::UnbindFacts`/`cmdr::UnbindLines` states the release, and a refused hold (its code and detail), an offline
   lead or a lead that answers another commander is reported as such with `.bot stay <Lead>` as the recovery where one
   exists, never as a group that holds. The release answers `ReleaseResult`: nothing to release (`not-bound`), ended with the
-  stored row gone, or ended while the row's DELETE did not land - the answer is then an ERR, `release-incomplete`, with the
-  same words the upkeep's retry makes true, because a restart before the retry lands can restore it. A bind the host
+  stored row gone, or ended while the row's DELETE is not confirmed (it failed, or the database never answered) - the answer is then an ERR,
+  `release-incomplete`, with the same words the upkeep's retry makes true, because a restart before the retry lands can restore it. A bind the host
   half-refused rolls back with the binding-only release (`ReleaseBinding`), all or nothing.
 - A bind reads the authoritative presence (`cmd::BindingBusy`: a recorded release waiting for the tick, h3's pairs, or a
   record with a lead or member) instead of the order view `ResolveBinding`, so a bind between a group hook and the cleanup
@@ -65,7 +65,7 @@ a function-static object that is never `Initialize()`d, so its three switches we
   (`unbind_holds_only_a_lead_it_released`).
 - `forever/tools/test_player_commander_wiring.py`: Dispatch routes `commander`; `HandleMaster` and `.bot commander bind`
   both call `ApplyMaster`; the shared body owns every write; the bind is all-or-nothing; unbind keeps the master, clears the
-  entry the table holds (never only the live pair), answers `release-incomplete` for a kept row, holds only a lead it
+  entry the table holds (never only the live pair), answers `release-incomplete` for a row whose DELETE is not confirmed, holds only a lead it
   released, and counts only the bots it released; the pure header stays core-free; the new files name no compat helper and
   no raw query; `RegisterAddonVerbsCommander` is called from `TbScripts.cpp`; the help rows are gated; the unit cases are
   named. Mutations (`PLAYER_CMDR_MUTATE=1`): `owner-check-lead-only`, `bg-check-dropped`,
@@ -73,7 +73,16 @@ a function-static object that is never `Initialize()`d, so its three switches we
   `unbind-acks-a-kept-row`, `unbind-holds-a-reassigned-lead`. `cmd_binding_life_check.cpp` covers `life::BindingPresent`,
   `life::ReleaseSet` (a departed or offline record member is released; the lead comes first, each guid once),
   `life::ReleaseClearsEntry` (a miniature of the table and its filtered read: the offline member's entry is cleared, so the
-  re-login cannot revive it, and another commander's entry stays) and `life::MayHoldAfterRelease`; 207 checks.
+  re-login cannot revive it, and another commander's entry stays), the live unbind shape (four saved members, one logged
+  out: the release set and the count the answer reports are the four that were really cleared, and the re-login revives
+  nothing) and `life::MayHoldAfterRelease`; 213 checks.
+- `forever/tools/cmd_binding_store_check.cpp` (standalone g++, the store's own translation unit against the fakes): the
+  delete is confirmed by a targeted `SELECT COUNT(*)` read-back, so a failed statement, a failed schema probe and a
+  read-back the database never answered are all `EraseResult::Pending`: the row is kept out of `Rows()`, the release says
+  `release-incomplete`, and `RetryErases()` deletes it once the database answers. `EraseResult::NotStored` is persistence
+  off or an answered "the table is not there"; `EraseResult::Deleted` only after the read-back confirms it. The fakes
+  carry the characters/world guard's symbols (`WorldDatabase`, the transaction surface), so the check builds against the
+  merged host guards. 87 checks.
 - `forever/tools/test_aiplayerbot_config_wiring.py`: no C++ source in the module calls `PlayerbotAIConfig::instance()`
   (the function-static copy nothing initializes), and `player::cmdr::Gates()` reads `sPlayerbotAIConfig` plus the three keys.
 - Existing `.tb master` tests: `test_master_bind_pure.cpp` is untouched and green. The two wiring pins that looked for

@@ -627,6 +627,31 @@ void TestReleaseEntries()
         CHECK(!L::BindingPresent(L::PresentFacts{ false, t.BoundTo(Cmd).size(), false }));
         CHECK(t.Live(Dps) == LeadOther);
     }
+    // The live unbind: four saved members, one of them logged out. The filtered read answers three, the record names four; the release must
+    // clear all four entries (the offline member's included), and the count the answer reports is what was really cleared. After the member logs
+    // back in under the same master the pair must not read valid again.
+    {
+        constexpr uint64_t Mage = 0x000000000000000Dull;
+        MiniTable t;
+        t.table = { { Tank, Cmd }, { Heal, Cmd }, { Dps, Cmd }, { Mage, Cmd } };
+        t.master = { { Tank, Cmd }, { Dps, Cmd }, { Mage, Cmd }, { Heal, 0 } };
+        std::vector<uint64_t> const live = t.BoundTo(Cmd);
+        CHECK((live == std::vector<uint64_t>{ Tank, Dps, Mage }));
+        std::vector<uint64_t> const all = L::ReleaseSet(Tank, { Tank, Heal, Dps, Mage }, live);
+        CHECK((all == std::vector<uint64_t>{ Tank, Heal, Dps, Mage }));
+        std::vector<uint64_t> cleared;
+        for (uint64_t bot : all)
+            if (L::ReleaseClearsEntry(t.table[bot], Cmd))
+            {
+                t.table[bot] = 0;
+                cleared.push_back(bot);
+            }
+        CHECK((cleared == all));                    // the answer's count is the bots really cleared, offline ones included
+        CHECK(L::BindingPresent(L::PresentFacts{ false, live.size(), true }));   // the binding still stands before the release
+        t.master[Heal] = Cmd;                       // the member logs back in under the same master
+        CHECK(t.BoundTo(Cmd).empty());
+        CHECK(!L::BindingPresent(L::PresentFacts{ false, t.BoundTo(Cmd).size(), false }));
+    }
     // The rule itself: only an entry the releasing commander wrote, never an empty guid as the commander.
     {
         CHECK(L::ReleaseClearsEntry(Cmd, Cmd));
