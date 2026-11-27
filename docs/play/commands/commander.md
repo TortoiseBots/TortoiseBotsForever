@@ -166,6 +166,28 @@ The first that applies, in this order:
 
 A bot inside a running dungeon run refuses the bind (`in-run`); `unbind` with no binding answers `not-bound`, and an `unbind` whose saved row's delete is not confirmed answers `release-incomplete`. A GameMaster's GM pass covers the ownership rows, but `.tb master` remains the way to bind other players' bots and pool bots.
 
+### Orders (`.bot cmd`)
+
+```text
+.bot cmd <order> [arguments]
+```
+
+The order set is the GameMaster's `.tb cmd` set, nothing more: `move`, `walk`, `attack`, `pull`, `pullback`, `focus`, `cc`, `rest`, `revive`, `stay`, `follow`, `hold`, `stop`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `aoe`, `autocc`, `sap`, `corpserun`, `loot`, `open`, `use`, `gossip`, `lootmethod`, `state`, `place`, `rally`, `fallback`, `back` and `resume`, with the arguments the [command list](../../../forever/docs/TB-COMMANDS.md) gives (sections 14, 20 and 23): `move <x> <y> <z>`, `attack <32-hex guid>`, `stance behind`, `place line here`, `rally clear`, ... The two-word forms `auto cc`, `corpse run` and `fall back` are accepted.
+
+The order runs on the same binding the bind made. The bots execute it on their next engine tick; the bot-side result (queued, done, refused) arrives in the bot's own state (`.tb state`, `.tb cmd state`), not in the order's reply: the reply says how many bots took the order. A refused bot row is printed as a line (`TortoiseBots: cmd <order>: cmd bot=<Name> status=refused code=<code> msg=<text>`), at most twelve then a count.
+
+| Refusal | When |
+| :--- | :--- |
+| `usage` | no order word, or a `#` token (tokens are the GameMaster `.tb` surface's) |
+| `unknown-verb` | a word outside the list above (a GameMaster-only `.tb cmd` verb never reaches players) |
+| `unsupported` | the `cursor` anchor of `place`: it waits for the GameMaster surface's minimap ping. Place with `here`, `target`, `tank` or `at:<x>,<y>[,<z>]` |
+| `disabled` | the player commander is off (`AiPlayerbot.RemoteCommander = 0` and `AiPlayerbot.DungeonSelfClear = 0`), or the card's own shape is off — an InParty card with `AiPlayerbot.RemoteCommander = 0` takes no orders (the run leader's own words are then the only orders) |
+| `not-bound` | you command no group (`.bot commander bind ...` first) |
+| `battleground` | you stand in a battleground or arena |
+| `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text: another account's bot, a bot inside a running run, or a character that is not a host bot. A hire you hired passes like an owned character. An order never pauses a run: a running run refuses every order to everyone, and a paused run accepts them (`.bot run pause`). |
+
+`.tb cmd`'s own codes pass through unchanged (`no-target`, `unreachable`, `invalid-target`, `no-bot`, ...). The answer is `TortoiseBots: cmd <order>: ok <n> bots - <result>`, then any bot rows, then one wire line: `TBM:ACTION_ACK|cmd <order>|<scope>|<n>|<result>` or `TBM:ACTION_ERR|cmd <order>|<code>|<text>`. The addon's `cmd` verb sends the same lines.
+
 ## Not on ForeverCore Yet
 
-`.bot cmd <order>`, `.bot run ...` and `.bot commander view on|off` (the `TBM:VIEW` perception feed) are not ported yet; the GameMaster's `.tb cmd`, `.tb run` and `.tb commander status` are the current surface. Raid binds (`.bot commander bind <LeadBot> raid`) answer `unsupported`, and the GameMaster `.bot scout` path tool is not implemented.
+`.bot run ...` and `.bot commander view on|off` (the `TBM:VIEW` perception feed) are not ported yet; the GameMaster's `.tb run` and `.tb commander status` are the current surface. Raid binds (`.bot commander bind <LeadBot> raid`) answer `unsupported`, and the GameMaster `.bot scout` path tool is not implemented.

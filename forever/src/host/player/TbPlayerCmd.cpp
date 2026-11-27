@@ -294,6 +294,7 @@ bool HandleHelp(Player* player, Caller const& caller)
         Say(player, "TortoiseBots: help: .bot commander bind <LeadBot> [<Bot> ...] [inparty] - command your own bots from outside their party, or from inside it");
         Say(player, "TortoiseBots: help: .bot commander unbind - release them; they keep you as master and hold where they stand");
         Say(player, "TortoiseBots: help: .bot commander status - the group you command");
+        Say(player, "TortoiseBots: help: .bot cmd <order> [arguments] - order the group you command (the .tb cmd orders; tokens are for .tb)");
     }
     return true;
 }
@@ -1733,6 +1734,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return lfg::HandlePlayerLfg(player, AfterFirstWord(rest));
     if (verb == "commander")
         return cmdr::HandleCommander(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "cmd")
+        return cmdr::HandleCmdOrder(player, caller, scope, AfterFirstWord(rest));
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;

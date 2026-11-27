@@ -26,6 +26,7 @@ TOOLS = ROOT / "forever" / "tools"
 TEST = TOOLS / "test_player_commander.cpp"
 PURE = PLAYER / "TbPlayerCommanderPure.h"
 HANDLER = PLAYER / "TbPlayerCommander.cpp"
+ORDERS = PLAYER / "TbPlayerCmdOrders.cpp"
 ADDON = PLAYER / "TbPlayerCommanderAddon.cpp"
 
 
@@ -57,6 +58,7 @@ class Wiring(unittest.TestCase):
     def setUp(self):
         self.cmd = read(PLAYER / "TbPlayerCmd.cpp")
         self.handler = read(HANDLER)
+        self.orders_players = read(ORDERS)
         self.addon = read(ADDON)
         self.hdr = read(PLAYER / "TbPlayerCommander.h")
         self.pure = read(PURE)
@@ -237,8 +239,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("member.hireOfCaller && member.verdict == Verdict::NotYours", member)
         self.assertIn("bool hireOfCaller = false;", self.pure)
         attempt = function_body(self.handler, r"BindAttempt ReadBindAttempt\([^)]*\)\s*\{")
-        self.assertIn("entry.hireOfCaller = HiredBy(player, member);", attempt)
-        hired = function_body(self.handler, r"bool HiredBy\(Player const\* hirer, Player const\* bot\)\s*\{")
+        self.assertIn("entry.hireOfCaller = HiredByCaller(player, member);", attempt)
+        hired = function_body(self.handler, r"bool HiredByCaller\(Player const\* hirer, Player const\* bot\)\s*\{")
         self.assertIn("HireLifecycle::Instance().GetMaster(bot->GetGUID())", hired)
         self.assertIn("recorded == hirer->GetGUID()", hired)
         self.assertIn('#include "runtime/HireLifecycle.h"', self.handler)
@@ -252,7 +254,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("facts.members[i].hireOfCaller && facts.members[i].pendingDismissal", ending)
         attempt = function_body(self.handler, r"BindAttempt ReadBindAttempt\([^)]*\)\s*\{")
         self.assertIn("entry.pendingDismissal = HireLifecycle::Instance().IsDismissalPending(member->GetGUID());", attempt)
-        self.assertLess(attempt.index("entry.hireOfCaller = HiredBy(player, member);"),
+        self.assertLess(attempt.index("entry.hireOfCaller = HiredByCaller(player, member);"),
                         attempt.index("IsDismissalPending(member->GetGUID())"))
         judge = function_body(self.pure, r"inline BindDecision JudgeBind\(BindFacts const& facts\)\s*\{")
         self.assertLess(judge.index("FirstEndingHire(facts)"), judge.index("FirstHireOutOfParty(facts)"))
@@ -351,7 +353,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("addon::RegisterVerb(\"commander\", &HandleCommanderVerb)", self.addon)
         for token in ("commander:bind", "commander:unbind", "commander:status"):
             self.assertIn(f'addon::Advertise("{token}")', self.addon)
-        run = function_body(self.addon, r"void HandleCommanderVerb\(Player\* requester, std::string_view args\)\s*\{")
+        run = function_body(self.addon, r"void HandleCapturedVerb\(Player\* requester, std::string_view word, std::string_view args\)\s*\{")
         self.assertIn("SetReplySink(&lines)", run)
         self.assertIn("Dispatch(requester, rest)", run)
         self.assertIn("SetReplySink(nullptr)", run)
@@ -366,7 +368,7 @@ class Wiring(unittest.TestCase):
         # One wire line per answer: the ACK/ERR is built once, in Emit.
         self.assertEqual(self.handler.count("AckLine("), 1)
         self.assertEqual(self.handler.count("ErrLine("), 1)
-        self.assertIn("struct Outcome", self.handler)
+        self.assertIn("struct Outcome", self.hdr)
 
     def test_the_required_unit_cases_are_named(self):
         for case in (
@@ -385,24 +387,128 @@ class Wiring(unittest.TestCase):
             "unnamed_bot_wins_over_owner", "every_refusal_has_a_stable_code_and_text",
             "unbind_reports_the_hold_that_really_happened", "unbind_says_an_incomplete_release",
             "unbind_holds_only_a_lead_it_released",
+            "cmd_refuses_unowned_bound_bot", "valid_order_accepted", "cmd_allowlist_rejects_unknown_and_token",
+            "cmd_place_cursor_refused", "order_off_inparty_when_remote_0", "order_needs_the_surface_and_a_card",
+            "battleground_refused_after_the_switch", "cmd_refuses_in_run_member", "cmd_accepts_the_callers_hire",
+            "read_cmd_reply_stance_and_engage", "read_cmd_reply_bot_scope", "read_cmd_reply_error",
+            "read_cmd_reply_place_rows", "read_cmd_reply_waiting_head", "read_cmd_reply_tasks",
+            "read_cmd_reply_is_bounded", "read_cmd_reply_no_reply",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
         # The failing case comes first, before any other block.
         self.assertLess(self.unit.index("case: bind_refuses_foreign_member_not_lead"),
                         self.unit.index("case: valid_remote_and_inparty_bind"))
 
+    # ---- R2: `.bot cmd <order>` ----
+
+    def test_dispatch_routes_cmd(self):
+        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        self.assertIn('if (verb == "cmd")', dispatch)
+        self.assertIn("cmdr::HandleCmdOrder(player, caller, scope, AfterFirstWord(rest))", dispatch)
+        self.assertLess(dispatch.index('if (verb == "cmd")'), dispatch.index('"unknown-verb"'))
+        self.assertIn('#include "host/player/TbPlayerCommander.h"', self.cmd)
+        header = self.hdr
+        self.assertIn("bool HandleCmdOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail);", header)
+
+    def test_cmd_handler_runs_the_same_tb_cmd_body(self):
+        # The order is the `.tb cmd` body itself, never a copy: the file carries no order judge of its own.
+        file = self.orders_players
+        self.assertIn("cmd::HandleCmd(&capture, handleTail)", strip_comments(file))
+        self.assertNotIn("run::Issue", strip_comments(file))
+        self.assertNotIn("#include \"host/run/", file)
+        # The capture handler carries the caller's session, so h3::SenderPlayer(handler) is the caller and every check inside
+        # HandleCmd (CheckBotAccess, the place access check, the run's outside-order rule, the card log) runs as written.
+        capture = function_body(file, r"class SessionCapture final : public ChatHandler\s*\{")
+        self.assertIn("explicit SessionCapture(WorldSession* session) : ChatHandler(session)", capture)
+        self.assertIn("void SendSysMessage(std::string_view text, bool", capture)
+        self.assertIn("WorldSession*", file)
+        handler = function_body(file, r"void RunOrder\([^)]*\)\s*\{")
+        self.assertIn("SessionCapture capture(player->GetSession())", handler)
+        self.assertIn("ReadCmdReply(capture.lines)", handler)
+        self.assertLess(handler.index("cmd::HandleCmd("), handler.index("ReadCmdReply(capture.lines)"))
+
+    def test_cmd_checks_the_owner_rule_before_running(self):
+        handler = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
+        self.assertIn("JudgeOrder(facts)", handler)
+        self.assertLess(handler.index("JudgeOrder(facts)"), handler.index("cmd::HandleCmd("))
+        judge = function_body(self.pure, r"inline OrderDecision JudgeOrder\(OrderFacts const& facts\)\s*\{")
+        order = ("RC::CommanderSurfaceOn(facts.gates)", "!facts.bound", "RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb)",
+                 "RC::OrderOffText(facts.kind)", "facts.callerInBg", "!MemberOwned(member)")
+        positions = []
+        for needle in order:
+            self.assertIn(needle, judge, f"order row missing: {needle}")
+            positions.append(judge.index(needle))
+        self.assertEqual(positions, sorted(positions), "the order refusals are out of order")
+        self.assertIn("CodeOf(member.verdict)", judge)
+        self.assertIn("OrderMemberText(member)", judge)
+        member_text = function_body(self.pure, r"inline std::string OrderMemberText\(Member const& member\)\s*\{")
+        self.assertIn(".bot run pause", member_text)
+        # The caller's card kind is read from the card flags, never guessed from the group alone.
+        self.assertIn("cmd::BindingKindOf(player->GetGUID(), kind)", handler)
+        self.assertIn("cmd::ResolveBinding(player->GetGUID(), lead, members)", handler)
+        self.assertIn("Tier::Owner", handler)
+        self.assertIn("FactsOf(player, bot, scope)", handler)
+        self.assertIn("HiredByCaller(player, bot)", handler)
+
+    def test_cmd_words_are_gated_before_any_card(self):
+        handler = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
+        self.assertIn("OrderHasToken(args.w)", handler)
+        self.assertIn('"tokens are for .tb"', handler)
+        self.assertIn("CmdVerbOf(args.w)", handler)
+        self.assertIn("IsPlayerCmdVerb(verb)", handler)
+        self.assertIn("CmdNamesCursor(args.w, verb)", handler)
+        # usage/allowlist/cursor come before the card is read.
+        self.assertLess(handler.index("IsPlayerCmdVerb(verb)"), handler.index("ResolveBinding"))
+        self.assertLess(handler.index("CmdNamesCursor(args.w, verb)"), handler.index("ResolveBinding"))
+        for code in ('"usage"', '"unknown-verb"', '"unsupported"'):
+            self.assertIn(code, handler)
+        # The allowlist names every player order word and nothing else.
+        allow = function_body(self.pure, r"inline bool IsPlayerCmdVerb\(std::string const& verb\)\s*\{")
+        for verb in ("move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay", "follow",
+                     "hold", "stop", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc", "sap",
+                     "corpserun", "loot", "open", "use", "gossip", "lootmethod", "state", "place", "rally", "fallback",
+                     "back", "resume"):
+            self.assertIn(f'"{verb}"', allow, f"allowlist misses {verb}")
+        for verb in ("summon", "ritual", "scout", "enter"):
+            self.assertNotIn(f'"{verb}"', allow, f"allowlist leaks {verb}")
+
+    def test_cmd_answer_is_one_builder_two_transports(self):
+        handler = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
+        self.assertIn("Emit(player, outcome)", handler)
+        self.assertIn("Refused(", handler)
+        # The human summary and the captured rows both ride the one Outcome; the wire line is Emit's.
+        self.assertIn("TortoiseBots: cmd ", handler)
+        self.assertIn("outcome.lines", handler)
+        self.assertNotIn("AckLine", self.orders_players)
+        self.assertNotIn("ErrLine", self.orders_players)
+
+    def test_cmd_addon_verb_and_help(self):
+        self.assertIn('addon::RegisterVerb("cmd", &HandleCmdVerb)', self.addon)
+        self.assertIn('addon::Advertise("cmd")', self.addon)
+        addon_body = function_body(self.addon, r"void HandleCapturedVerb\(Player\* requester, std::string_view word, std::string_view args\)\s*\{")
+        self.assertIn("SetReplySink(&lines)", addon_body)
+        self.assertIn("Dispatch(requester, rest)", addon_body)
+        self.assertIn("SetReplySink(nullptr)", addon_body)
+        self.assertLess(addon_body.index("SetReplySink(nullptr)"), addon_body.index("addon::Send(requester, line)"))
+        self.assertIn("HandleCapturedVerb(requester, \"cmd\", args)", self.addon)
+        self.assertIn("HandleCapturedVerb(requester, \"commander\", args)", self.addon)
+        help_body = function_body(self.cmd, r"bool HandleHelp\(Player\* player, Caller const& caller\)\s*\{")
+        self.assertIn(".bot cmd <order>", help_body)
+        self.assertIn("cmdr::SurfaceOn()", help_body)
+
     def test_docs_list_the_round(self):
         doc = read(ROOT / "docs" / "play" / "commands" / "commander.md")
         self.assertIn("## Player Commander", doc)
-        for needle in (".bot commander bind", ".bot commander unbind", ".bot commander status", "not-yours",
+        for needle in (".bot commander bind", ".bot commander unbind", ".bot commander status", ".bot cmd", "not-yours",
                        "already-bound", "unnamed-bot", "hire-ending", "hire-in-party", "AiPlayerbot.RemoteCommander"):
             self.assertIn(needle, doc)
         commands = read(ROOT / "forever" / "docs" / "TB-COMMANDS.md")
         section = commands.split("## 1a. `.bot` (players)", 1)[1].split("\n## ", 1)[0]
-        for needle in (".bot commander bind", ".bot commander unbind", ".bot commander status"):
+        for needle in (".bot commander bind", ".bot commander unbind", ".bot commander status", ".bot cmd <order>"):
             self.assertIn(needle, section)
         addon = read(ROOT / "docs" / "play" / "commands" / "addon.md")
         self.assertIn("`commander", addon)
+        self.assertIn("`cmd ", addon)
 
 
 MUTANTS = [
@@ -428,6 +534,18 @@ MUTANTS = [
     ("unbind-claims-a-refused-hold", "switch (facts.stay)", "switch (StayOutcome::Queued)"),
     ("unbind-acks-a-kept-row", "    if (facts.rowKept)\n        lines.push_back", "    if (false)\n        lines.push_back"),
     ("unbind-holds-a-reassigned-lead", "case StayOutcome::Elsewhere:", "case StayOutcome::Queued:"),
+    # R2: a bound bot the caller does not own is ordered anyway
+    ("owner-check-skipped", "        if (!MemberOwned(member))", "        if (false)"),
+    # R2: a GameMaster-only `.tb cmd` word reaches players
+    ("allowlist-open",
+     "    for (char const* known : kPlayerCmdVerbs)\n        if (verb == known)\n            return true;\n    return false;",
+     "    return true;"),
+    # R2: the cursor anchor reaches the `.tb` pending request from `.bot`
+    ("cursor-allowed", '    if (verb != "place")\n        return false;', "    if (false)\n        return false;"),
+    # R2: the one-line error reply reads as an ok
+    ("reply-error-as-ok",
+     '            refused = true;\n            out.code = CmdFieldValue(rec, "code");\n            out.message = EncDecode(CmdFieldValue(rec, "msg"));',
+     '            out.code = CmdFieldValue(rec, "code");\n            out.message = EncDecode(CmdFieldValue(rec, "msg"));'),
 ]
 
 

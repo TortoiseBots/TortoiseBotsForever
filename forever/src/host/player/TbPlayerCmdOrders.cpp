@@ -1,0 +1,189 @@
+// The player commander's orders (TBF #300 round R2): `.bot cmd <order>`. The command is `.tb cmd`'s own body run unchanged over a
+// capture handler bound to the caller's session — one validator, one executor, one card log — and the captured grammar-v2 reply is
+// read back by the pure ReadCmdReply (host/player/TbPlayerCommanderPure.h) into the one Outcome builder (Emit) every `.bot`
+// commander answer uses. What a player may order, whether the card's shape allows it, and who owns the bots are the shared rules:
+// IsPlayerCmdVerb, JudgeOrder and OrderAllowed(Gates()).
+#include "host/player/TbPlayerCommander.h"
+#include "host/player/TbPlayerCommanderPure.h"
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+
+#include "Chat.h"
+#include "ObjectAccessor.h"
+#include "ObjectGuid.h"
+#include "Player.h"
+
+#include "host/TbH3.h"
+#include "host/cmd/TbCmdBinding.h"
+#include "host/cmd/TbCmdOrders.h"
+#include "host/player/TbPlayerCmd.h"
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace player
+{
+namespace cmdr
+{
+namespace
+{
+// The `.tb cmd` reply is grammar v2 written for a chat handler. This capture carries the caller's session, so h3::SenderPlayer is
+// the caller and every check inside HandleCmd (CheckBotAccess, the place access check, the run's outside-order rule, the card log
+// NoteRunOrder) runs as written.
+class SessionCapture final : public ChatHandler
+{
+public:
+    explicit SessionCapture(WorldSession* session) : ChatHandler(session) { }
+
+    void SendSysMessage(std::string_view text, bool /*escapeCharacters*/) override
+    {
+        lines.emplace_back(text);
+    }
+
+    std::vector<std::string> lines;
+};
+
+constexpr char const* kUsage =
+    ".bot cmd <order> [arguments] - the .tb cmd orders (move, walk, attack, pull, pullback, focus, cc, rest, revive, stay, follow, "
+    "hold, stop, flee, guard, stance, engage, rebuff, interrupt, aoe, autocc, sap, corpserun, loot, open, use, gossip, lootmethod, "
+    "state, place, rally, fallback, back, resume)";
+
+constexpr char const* kUnknownVerb =
+    " not a player order; the orders are: move, walk, attack, pull, pullback, focus, cc, rest, revive, stay, follow, hold, stop, "
+    "flee, guard, stance, engage, rebuff, interrupt, aoe, autocc, sap, corpserun, loot, open, use, gossip, lootmethod, state, "
+    "place, rally, fallback, back, resume";
+
+std::string OrderText(std::vector<std::string> const& words)
+{
+    std::string order;
+    for (std::size_t i = 0; i < words.size(); ++i)
+        order += (i ? " " : "") + words[i];
+    return order;
+}
+
+void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    h3::Words const args = h3::Split(tail);
+    bool const hasToken = OrderHasToken(args.w) || args.badToken || !args.token.empty();
+    if (hasToken)
+    {
+        Emit(player, Refused("cmd", "usage", "tokens are for .tb"));
+        return;
+    }
+
+    std::string const verb = CmdVerbOf(args.w);
+    if (verb.empty())
+    {
+        Emit(player, Refused("cmd", "usage", kUsage));
+        return;
+    }
+    if (!IsPlayerCmdVerb(verb))
+    {
+        Emit(player, Refused("cmd", "unknown-verb", verb + kUnknownVerb));
+        return;
+    }
+    if (CmdNamesCursor(args.w, verb))
+    {
+        Emit(player, Refused("cmd " + verb, "unsupported",
+            "the cursor anchor waits for the `.tb` minimap ping; place with here, target, tank or at:<x>,<y>[,<z>]"));
+        return;
+    }
+
+    OrderFacts facts;
+    facts.gates = Gates();
+    facts.verb = verb;
+    facts.callerInBg = InBattleground(player);
+    ObjectGuid lead;
+    std::vector<ObjectGuid> members;
+    if (cmd::ResolveBinding(player->GetGUID(), lead, members))
+    {
+        RC::BindingKind kind = RC::BindingKind::Remote;
+        if (cmd::BindingKindOf(player->GetGUID(), kind))
+        {
+            facts.bound = true;
+            facts.kind = kind;
+            // The lead first, then the bound members in the table's order: the owner rule names the bot it refuses.
+            std::vector<ObjectGuid> ordered;
+            ordered.push_back(lead);
+            for (ObjectGuid guid : members)
+                if (guid != lead)
+                    ordered.push_back(guid);
+            for (ObjectGuid guid : ordered)
+            {
+                Player* bot = ObjectAccessor::FindPlayer(guid);
+                if (!bot || !bot->IsInWorld())
+                    continue;
+                Member member;
+                member.name = bot->GetName();
+                member.verdict = Decide(caller, FactsOf(player, bot, scope), Tier::Owner);
+                member.hireOfCaller = HiredByCaller(player, bot);
+                facts.members.push_back(std::move(member));
+            }
+        }
+    }
+
+    OrderDecision const decision = JudgeOrder(facts);
+    if (decision.refusal != OrderRefusal::None)
+    {
+        Emit(player, Refused("cmd " + verb, decision.code, decision.text));
+        return;
+    }
+
+    std::string const order = OrderText(args.w);
+    SessionCapture capture(player->GetSession());
+    Trinity::ChatCommands::Tail handleTail;
+    handleTail = std::string_view(order);
+    cmd::HandleCmd(&capture, handleTail);
+
+    CmdOutcome const reply = ReadCmdReply(capture.lines);
+    Outcome outcome;
+    outcome.intent = "cmd " + verb;
+    if (!reply.ok)
+    {
+        outcome.ok = false;
+        outcome.code = reply.code.empty() ? std::string("failed") : reply.code;
+        outcome.message = reply.message.empty() ? std::string("the order was refused") : reply.message;
+    }
+    else
+    {
+        outcome.scope = reply.scope;
+        outcome.count = reply.count;
+        outcome.detail = reply.result;
+        outcome.lines.push_back("TortoiseBots: cmd " + verb + ": ok " + std::to_string(reply.count) +
+            (reply.count == 1 ? " bot" : " bots") + (reply.result.empty() ? "" : " - " + reply.result));
+    }
+    for (std::string const& line : reply.lines)
+        outcome.lines.push_back(line);
+    Emit(player, outcome);
+}
+} // namespace
+
+bool HandleCmdOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    if (!player)
+        return false;
+    RunOrder(player, caller, scope, tail);
+    return true;
+}
+}
+}
+}
+
+#else   // no engine: `.bot` stays the core's, and nothing of the order surface exists
+
+namespace TortoiseBots
+{
+namespace player
+{
+namespace cmdr
+{
+bool HandleCmdOrder(Player*, Caller const&, OwnerScope const&, std::string_view) { return false; }
+}
+}
+}
+
+#endif
