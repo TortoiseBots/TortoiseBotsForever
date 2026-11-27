@@ -34,11 +34,17 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 // when the world is initialized (TbScripts.cpp). Ids only, so an areatrigger_template reload cannot leave it dangling.
 void BuildServerAtIndex();
 
-// The trigger's own gate for a bot entering through that static spawn, before any teleport: the template's action-set
-// flags, the bot's death state and the trigger's `areatrigger` conditions - the core's UpdateTargetList filters, which a
-// bot walking in would have to pass. An empty code = the trigger would act on this bot.
+// The trigger's own gate for a bot entering through that static spawn, before any teleport: the spawn is on the bot's map,
+// in its phase and inside its search radius (the core's own search would never have found the bot otherwise), then the
+// template's action-set flags, the bot's death state and the trigger's `areatrigger` conditions - the core's
+// UpdateTargetList filters, which a bot walking in would have to pass. An empty code = the trigger would act on this bot.
 struct AtGateAnswer { std::string code; std::string text; };
 AtGateAnswer ServerAtGate(Player* bot, uint32 spawnId);
+
+// The entrance the destination index resolves for `map` right now: the spawn and the world_safe_locs row its teleport action
+// names. False = no spawn leads into that map any more. An entry job reads this again before its teleport, because an
+// areatrigger reload can drop or retarget the action a queued entry was started with.
+bool ResolveServerAtEntry(uint32 mapId, uint32& spawnId, uint32& safeLocId);
 bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail args);   // .tb instance <leader> info [map <id>] | reset | leave [#token]
 // .tb tele <character> to <character> [revive]   |   .tb tele <bot|party [leader]> <map> <x> <y> <z> [o] [revive]   [#token]
 bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail args);

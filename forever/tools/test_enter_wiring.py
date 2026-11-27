@@ -8,8 +8,10 @@ hold the handler and the entry job to the same rules:
 
   * the destination index is built once at load, never scanned per request;
   * a bot only goes through a spawn the core's own filters (template flags, death state, the trigger's conditions)
-    would let the trigger act on;
-  * the party leader is checked first and the members only follow a leader that was accepted and stands inside.
+    would let the trigger act on, and only from where that spawn's search would find it (its map, its phase, its reach);
+  * a queued entry resolves its route again from the live index right before the teleport;
+  * the party leader is checked first and the members only follow a leader that was accepted and stands in the instance
+    the party names - a member whose party changed is cancelled, and a landing in another instance is reported.
 """
 import os
 import pathlib
@@ -54,10 +56,12 @@ def function_body(source, signature_regex):
 
 
 HANDLE_ENTER = r"bool HandleEnter\(ChatHandler\* handler, Trinity::ChatCommands::Tail tail\)\s*\{"
+START_ENTRY = r"BotMgr::EntryStart BotMgr::StartEntry\([^)]*\)\s*\{"
 START_ENTRY_AT = r"BotMgr::EntryStart BotMgr::StartEntryAt\([^)]*\)\s*\{"
 UPDATE_ENTRY = r"void BotMgr::UpdateEntry\(Bot& bot, Player\* me, uint32 diff\)\s*\{"
 SERVER_AT_GATE = r"AtGateAnswer ServerAtGate\(Player\* bot, uint32 spawnId\)\s*\{"
 FIND_SERVER_AT = r"WorldSafeLocsEntry const\* FindServerAtEntry\(uint32 mapId, uint32& spawnId\)\s*\{"
+RESOLVE_SERVER_AT = r"bool ResolveServerAtEntry\(uint32 mapId, uint32& spawnId, uint32& safeLocId\)\s*\{"
 
 
 # ---- the pure pick and gate, compiled against the real or a mutated header ----
@@ -85,6 +89,13 @@ MUTATIONS = {
                    "candidate.spawnId > inserted.first->second.spawnId"),
     "caster-only-ignored": ("if (gate.onlyTriggeredByCaster)", "if (false)"),
     "conditions-ignored": ("if (!meetsConditions)", "if (false)"),
+    # the source spawn: the trigger would never have found a bot on another map, in another phase or out of reach
+    "source-map-ignored": ("if (source.spawnMap != source.botMap)", "if (false)"),
+    "phase-ignored": ("if (!source.samePhase)", "if (false)"),
+    "range-ignored": ("if (source.distance > source.searchRadius)", "if (false)"),
+    # the follower wait: the ordered party and the leader's own copy of the instance
+    "group-ignored": ("if (!sameGroup)", "if (false)"),
+    "copy-ignored": ("leader.leaderInstance == leader.groupInstance", "true"),
 }
 
 
@@ -105,8 +116,9 @@ class Wiring(unittest.TestCase):
             stripped = line.strip()
             if stripped.startswith("#include"):
                 self.assertTrue(stripped.startswith("#include <"), f"TbEnterPure.h includes a core header: {stripped}")
-        for name in ("struct AtCandidate", "struct AtGate", "struct AtUnit", "BuildServerAtIndex(",
-                     "IndexedServerAtEntry(", "StaticSpawnRefusal(", "kTeleportAction = 2"):
+        for name in ("struct AtCandidate", "struct AtGate", "struct AtUnit", "struct AtSource", "struct AtLeader",
+                     "BuildServerAtIndex(", "IndexedServerAtEntry(", "StaticSpawnRefusal(", "SourceSpawnRefusal(",
+                     "FollowState(", "kTeleportAction = 2"):
             self.assertIn(name, self.pure)
 
     @unittest.skipUnless(os.environ.get("ENTER_MUTATE") == "1", "mutation run only (ENTER_MUTATE=1)")
@@ -132,9 +144,12 @@ class Wiring(unittest.TestCase):
                          "the lookup re-picks from a freshly scanned list")
 
     def test_the_lookup_answers_from_the_index(self):
-        body = function_body(self.h4, FIND_SERVER_AT)
+        # One resolver serves the command's first answer and the entry job's second one; it reads the index, never a scan.
+        body = function_body(self.h4, RESOLVE_SERVER_AT)
         self.assertIn("IndexedServerAtEntry(g_serverAtIndex, mapId)", body)
-        self.assertIn("GetWorldSafeLoc(", body)
+        lookup = function_body(self.h4, FIND_SERVER_AT)
+        self.assertIn("ResolveServerAtEntry(", lookup)
+        self.assertIn("GetWorldSafeLoc(", lookup)
 
     # ---- the trigger gate: the core's own filters before any teleport ----
 
@@ -154,6 +169,46 @@ class Wiring(unittest.TestCase):
         self.assertLess(gate, teleport, "the bot is teleported before the trigger gate runs")
         self.assertIn("EntryCheck const check = CheckEntry(me, e.targetMap)", update[gate:teleport],
                       "the entry rule is not asked between the gate and the teleport")
+
+    def test_the_gate_checks_the_source_spawn(self):
+        """The final gate, at the queue and again right before the teleport: the bot must stand where the spawn's own
+        search would have found it - its map, its phase, inside its shape - not only be one the template likes."""
+        body = function_body(self.h4, SERVER_AT_GATE)
+        for token in ("spawn->mapId", "bot->GetMapId()", "InDbPhaseShift(", "spawn->phaseUseFlags",
+                      "GetMaxSearchRadius()", "GetExactDist(", "SourceSpawnRefusal("):
+            self.assertIn(token, body, f"the source-spawn gate is missing {token}")
+        # Both server-at call sites are the gate: the queue (StartEntryAt) and the step before the teleport (UpdateEntry).
+        self.assertIn("h4::ServerAtGate(me, spawnId)", function_body(read(MGR), START_ENTRY_AT))
+        self.assertIn("h4::ServerAtGate(me, e.spawnId)", function_body(read(MGR), UPDATE_ENTRY))
+
+    def test_a_waiting_entry_resolves_the_route_again(self):
+        """An areatrigger reload can drop or retarget the action an entry was queued with: right before the teleport the
+        route comes from the live index again, and an entrance that no longer reaches the map cancels the entry."""
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        resolve = update.index("h4::ResolveServerAtEntry(e.targetMap, spawnId, safeLocId)")
+        gate = update.index("h4::ServerAtGate(me, e.spawnId)")
+        teleport = update.index("me->TeleportTo(destination->Loc")
+        self.assertLess(resolve, gate, "the queued spawn is gated before the route is resolved again")
+        self.assertLess(gate, teleport)
+        self.assertIn('"no-trigger"', update[resolve:gate], "a route the reload removed is not cancelled")
+        self.assertIn("e.spawnId = spawnId;", update[resolve:teleport], "the refreshed spawn is not the one used")
+        self.assertIn("e.safeLocId = safeLocId;", update[resolve:teleport], "the refreshed destination is not the one used")
+
+    def test_the_follower_wait_checks_the_party_and_the_instance(self):
+        """The leader's map id is not the copy: the follower must still be in the ordered party, and its leader must stand
+        in the instance that party names - and the landing is checked against the same id."""
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        self.assertIn("enterpure::FollowState(", update, "the follower rule is not the shared one")
+        self.assertIn("== e.group", update, "the party the entry was ordered with is not compared")
+        self.assertIn("GetRecentInstanceId(e.targetMap)", update, "the group's own instance is not read")
+        self.assertIn('"group-changed"', update, "a follower of another party is not cancelled")
+        landing = update[:update.index("e.ageMs += diff")]
+        self.assertIn("me->GetInstanceId() != e.instanceId", landing,
+                      "the landing is not checked against the instance the follower was released into")
+        self.assertIn('"other-instance"', update)
+        for signature in (START_ENTRY, START_ENTRY_AT):
+            self.assertIn("entry.group = me->GetGroup()", function_body(read(MGR), signature),
+                          "the entry does not record the party it was ordered with")
 
     # ---- leader first ----
 
@@ -206,6 +261,13 @@ class Wiring(unittest.TestCase):
         self.assertIn("server area trigger", read(INDEX_DOC))
         self.assertIn("via=server-at", read(TB_DOC))
         self.assertIn("conditions", read(TB_DOC), "the command doc does not say the trigger's own checks run")
+
+    def test_the_docs_name_the_source_and_party_rules(self):
+        doc = read(TB_DOC)
+        for code in ("out-of-range", "phase", "group-changed", "other-instance"):
+            self.assertIn(code, doc, f"the command doc does not name the {code} refusal")
+        self.assertIn("radius", doc, "the command doc does not say the bot must stand inside the trigger")
+        self.assertIn("instance that party names", doc, "the command doc does not say the member waits for the leader's instance")
 
 
 if __name__ == "__main__":

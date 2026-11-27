@@ -30,6 +30,7 @@
 #include "MapManager.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "PhasingHandler.h"
 #include "StringFormat.h"
 
 #include <algorithm>
@@ -116,15 +117,20 @@ void CollectServerAtCandidates(std::vector<enterpure::AtCandidate>& candidates)
 // loads later, and a request after it never scans (the index is rebuilt only when the store itself is).
 WorldSafeLocsEntry const* FindServerAtEntry(uint32 mapId, uint32& spawnId)
 {
-    if (!g_serverAtIndexBuilt)
-        BuildServerAtIndex();
-    enterpure::AtCandidate const* const picked = enterpure::IndexedServerAtEntry(g_serverAtIndex, mapId);
-    spawnId = picked ? picked->spawnId : 0;
-    return picked ? sObjectMgr->GetWorldSafeLoc(picked->safeLocId) : nullptr;
+    uint32 safeLocId = 0;
+    if (!ResolveServerAtEntry(mapId, spawnId, safeLocId))
+        return nullptr;
+    return sObjectMgr->GetWorldSafeLoc(safeLocId);
 }
 
 char const* ServerAtGateText(std::string_view code)
 {
+    if (code == "other-map")
+        return "the bot is not on the map the entrance spawn is on";
+    if (code == "phase")
+        return "the bot is not in the entrance's phase: the spawn would not see it";
+    if (code == "out-of-range")
+        return "the bot stands outside the entrance trigger's reach";
     if (code == "caster-only")
         return "the trigger acts only for its caster: a static spawn has none";
     if (code == "party-only")
@@ -158,6 +164,16 @@ void BuildServerAtIndex()
     g_serverAtIndexBuilt = true;
 }
 
+bool ResolveServerAtEntry(uint32 mapId, uint32& spawnId, uint32& safeLocId)
+{
+    if (!g_serverAtIndexBuilt)
+        BuildServerAtIndex();
+    enterpure::AtCandidate const* const picked = enterpure::IndexedServerAtEntry(g_serverAtIndex, mapId);
+    spawnId = picked ? picked->spawnId : 0;
+    safeLocId = picked ? picked->safeLocId : 0;
+    return picked != nullptr;
+}
+
 AtGateAnswer ServerAtGate(Player* bot, uint32 spawnId)
 {
     if (!bot)
@@ -168,6 +184,23 @@ AtGateAnswer ServerAtGate(Player* bot, uint32 spawnId)
     AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn->Id);
     if (!properties || !properties->Template)
         return { "no-trigger", "the server-side area trigger has no template" };
+    // Where the bot stands: the core's static spawn only searches its own map, its own phase and its own shape, so the trigger
+    // would never have acted on a bot anywhere else (AreaTrigger::SearchUnits, AreaTrigger.cpp:764-768; GridNotifiers.h:415).
+    enterpure::AtSource const source{
+        spawn->mapId,
+        bot->GetMapId(),
+        PhasingHandler::InDbPhaseShift(bot, spawn->phaseUseFlags, uint16(spawn->phaseId), spawn->phaseGroup),
+        bot->GetExactDist(&spawn->spawnPoint),
+        properties->Shape.GetMaxSearchRadius(),
+    };
+    if (std::string_view const refused = enterpure::SourceSpawnRefusal(source); !refused.empty())
+    {
+        if (refused == "other-map")
+            return { std::string(refused), Trinity::StringFormat("{} is on map {}, the entrance spawn is on map {}", bot->GetName(), bot->GetMapId(), uint32(spawn->mapId)) };
+        if (refused == "out-of-range")
+            return { std::string(refused), Trinity::StringFormat("{} stands {:.1f} yd from the entrance trigger, whose reach is {:.1f} yd", bot->GetName(), source.distance, source.searchRadius) };
+        return { std::string(refused), ServerAtGateText(refused) };
+    }
     AreaTriggerTemplate const* tmpl = properties->Template;
     enterpure::AtGate const gate{
         tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::OnlyTriggeredByCaster),
@@ -1092,6 +1125,12 @@ bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args)       { re
 // This build has no entry job that walks or teleports (the command above answers engine-not-built): nothing to index, and
 // the gate refuses, so the always-compiled BotMgr::StartEntryAt cannot start a teleport either.
 void BuildServerAtIndex() { }
+bool ResolveServerAtEntry(uint32, uint32& spawnId, uint32& safeLocId)
+{
+    spawnId = 0;
+    safeLocId = 0;
+    return false;
+}
 AtGateAnswer ServerAtGate(Player*, uint32)
 {
     return { "no-trigger", "the engine is not built in (this build has no server-side entrances)" };

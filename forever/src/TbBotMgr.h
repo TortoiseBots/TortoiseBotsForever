@@ -278,6 +278,8 @@ private:
         uint32 targetMap = 0;
         uint32 safeLocId = 0;          // the trigger's target safe location (world_safe_locs id)
         ObjectGuid leader;             // empty = this bot is the leader (no gate)
+        ObjectGuid group;              // the party it was ordered with: a follower whose party changed is cancelled
+        uint32 instanceId = 0;         // the instance its leader was released into (0 = none to check on arrival)
         bool direct = false;
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;

@@ -167,6 +167,81 @@ int main()
         CHECK(StaticSpawnRefusal(casterOnly, alive, false) == "caster-only");
     }
 
+    // ---- the source spawn: the bot must stand where the trigger would have found it ----
+    // 15. The core's static spawn searches its own map only (AreaTrigger::SearchUnits, Cell::VisitWorldObjects), so a bot
+    //     on another map is not an entrance user, however close it is to the spawn's coordinates.
+    {
+        AtSource const here{ 2999, 2999, true, 0.0f, 3.0f };
+        CHECK(SourceSpawnRefusal(here).empty());
+        AtSource const elsewhere{ 2999, 0, true, 0.0f, 3.0f };
+        CHECK(SourceSpawnRefusal(elsewhere) == "other-map");
+    }
+    // 16. ... and only its own phase shift: the searcher visits the players it can see (InSamePhase, GridNotifiers.h:415).
+    {
+        AtSource const otherPhase{ 2999, 2999, false, 0.0f, 3.0f };
+        CHECK(SourceSpawnRefusal(otherPhase) == "phase");
+    }
+    // 17. ... inside the spawn shape's reach: Ruins of Lordaeron's entrance trigger is a 3 yd sphere, so a bot standing
+    //     12 yd away is not on it. The map wins over the distance (the distance means nothing on another map).
+    {
+        AtSource const inside{ 2999, 2999, true, 2.9f, 3.0f };
+        CHECK(SourceSpawnRefusal(inside).empty());
+        AtSource const atEdge{ 2999, 2999, true, 3.0f, 3.0f };
+        CHECK(SourceSpawnRefusal(atEdge).empty());
+        AtSource const away{ 2999, 2999, true, 12.0f, 3.0f };
+        CHECK(SourceSpawnRefusal(away) == "out-of-range");
+        AtSource const wrongMapAndFar{ 2999, 0, true, 500.0f, 3.0f };
+        CHECK(SourceSpawnRefusal(wrongMapAndFar) == "other-map");
+    }
+
+    // ---- the follower wait: the party it was ordered with and the instance its leader is in ----
+    AtLeader leader;                 // a leader inside the target instance, in the party's own copy (instance 7)
+    leader.found = true;
+    leader.onTargetMap = true;
+    leader.instanceable = true;
+    leader.leaderInstance = 7;
+    leader.groupInstance = 7;
+    // 18. A follower of the ordered party enters when its leader stands in the instance that party names.
+    CHECK(FollowState(true, leader) == Follow::Ready);
+    // 19. A leader still entering keeps the follower waiting; one neither inside nor entering refuses it.
+    {
+        AtLeader early = leader;
+        early.onTargetMap = false;
+        early.entering = true;
+        CHECK(FollowState(true, early) == Follow::Wait);
+        early.entering = false;
+        CHECK(FollowState(true, early) == Follow::LeaderRefused);
+    }
+    // 20. The same map is not the same copy: a leader in another instance (or a party whose own instance is another one
+    //     still) does not release the follower - the core sends it to the instance the GROUP names (MapManager.cpp:294).
+    {
+        AtLeader otherCopy = leader;
+        otherCopy.leaderInstance = 8;
+        CHECK(FollowState(true, otherCopy) == Follow::LeaderRefused);
+        AtLeader groupElsewhere = leader;
+        groupElsewhere.groupInstance = 9;
+        CHECK(FollowState(true, groupElsewhere) == Follow::LeaderRefused);
+        AtLeader unsettled = leader;
+        unsettled.leaderInstance = 0;
+        unsettled.groupInstance = 0;
+        CHECK(FollowState(true, unsettled) == Follow::LeaderRefused);
+    }
+    // 21. A bot that left (or changed) its party while it waited is cancelled outright, even while the leader enters.
+    {
+        AtLeader entering = leader;
+        entering.onTargetMap = false;
+        entering.entering = true;
+        CHECK(FollowState(false, entering) == Follow::GroupChanged);
+        CHECK(FollowState(false, leader) == Follow::GroupChanged);
+    }
+    // 22. A target that is not an instance needs no instance id (an entrance that leads to another open-world map).
+    {
+        AtLeader open;               // found, on the target map, not an instance
+        open.found = true;
+        open.onTargetMap = true;
+        CHECK(FollowState(true, open) == Follow::Ready);
+    }
+
     if (failures)
     {
         std::printf("%d check(s) FAILED\n", failures);

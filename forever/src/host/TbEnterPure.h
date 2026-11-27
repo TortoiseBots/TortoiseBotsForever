@@ -1,9 +1,11 @@
-// `.tb enter` through a server-side area trigger: the pick and the gate, without the core (forever/tools/test_enter_pure.cpp).
+// `.tb enter` through a server-side area trigger: the pick, the gate and the follower rule, without the core
+// (forever/tools/test_enter_pure.cpp).
 //
 // Ruins of Lordaeron (2999) and Hall of Thanes (3065) have no areatrigger_teleport row: the way in is an `areatrigger`
 // spawn whose template action teleports the player to a `world_safe_locs` row on the instance map. The host reads every
 // spawn's actions from AreaTriggerDataStore once at load, indexes the destination maps here, and asks the gate below
-// whether the spawn's template would act on a bot before it is teleported in.
+// whether the spawn's template would act on a bot (and whether the bot stands where that spawn would find it) before it
+// is teleported in. A party enters on its leader: the rule for waiting followers is here too.
 #pragma once
 
 #include <cstdint>
@@ -41,7 +43,8 @@ inline std::unordered_map<uint32_t, AtCandidate> BuildServerAtIndex(std::vector<
     return index;
 }
 
-// The entrance a request for `map` resolves to in the index; nullptr = the map has none.
+// The entrance a request for `map` resolves to in the index; nullptr = the map has none. Read it again right before a
+// queued entry teleports: an areatrigger reload rebuilds the index, so this is the route as the server stands now.
 inline AtCandidate const* IndexedServerAtEntry(std::unordered_map<uint32_t, AtCandidate> const& index, uint32_t map)
 {
     auto const itr = index.find(map);
@@ -95,5 +98,63 @@ inline std::string_view StaticSpawnRefusal(AtGate const& gate, AtUnit const& uni
     if (!meetsConditions)
         return "condition";
     return {};
+}
+
+// Where a bot stands against the entrance spawn it is about to use. The core's static spawn searches the players around
+// itself, on its own map and in its own phase shift (AreaTrigger::SearchUnits, AreaTrigger.cpp:764-768: PlayerListSearcher
+// over Cell::VisitWorldObjects, filtered by InSamePhase, GridNotifiers.h:415), inside the shape's search radius. A bot
+// ordered from another map, from another phase, or yards away is a teleport the entrance would never have done.
+struct AtSource
+{
+    uint32_t spawnMap = 0;
+    uint32_t botMap = 0;
+    bool samePhase = true;
+    float distance = 0.0f;       // the bot to the spawn's own point
+    float searchRadius = 0.0f;   // the spawn shape's maximum search radius
+};
+
+// Why the bot cannot use the spawn where it stands ("" = it can).
+inline std::string_view SourceSpawnRefusal(AtSource const& source)
+{
+    if (source.spawnMap != source.botMap)
+        return "other-map";
+    if (!source.samePhase)
+        return "phase";
+    if (source.distance > source.searchRadius)
+        return "out-of-range";
+    return {};
+}
+
+// What the entry job (TbBotMgr::UpdateEntry) knows about a queued follower's leader at one step.
+struct AtLeader
+{
+    bool found = false;          // a player with the leader's guid is in the world
+    bool teleporting = false;    // ... and is being teleported
+    bool onTargetMap = false;    // ... and stands on the target map
+    bool instanceable = false;   // the target map is an instance
+    uint32_t leaderInstance = 0; // the instance the leader stands in
+    uint32_t groupInstance = 0;  // the instance the follower's party names for that map (Group::GetRecentInstanceId)
+    bool entering = false;       // the leader's own entry job is still running
+};
+
+enum class Follow
+{
+    Ready,          // release the follower
+    Wait,           // the leader is still entering: nothing to do yet
+    GroupChanged,   // the follower's party is not the one it was ordered with: cancel
+    LeaderRefused,  // the leader is neither inside nor entering: cancel
+};
+
+// The core sends a group member to the instance its group names (MapManager.cpp:294), so the follower must still be in the
+// party it was ordered with and the leader must stand in the instance that party names: the same map is not the same copy.
+inline Follow FollowState(bool sameGroup, AtLeader const& leader)
+{
+    if (!sameGroup)
+        return Follow::GroupChanged;
+    bool const inside = leader.found && !leader.teleporting && leader.onTargetMap
+        && (!leader.instanceable || (leader.leaderInstance != 0 && leader.leaderInstance == leader.groupInstance));
+    if (inside)
+        return Follow::Ready;
+    return leader.entering ? Follow::Wait : Follow::LeaderRefused;
 }
 } // namespace TortoiseBots::enterpure
