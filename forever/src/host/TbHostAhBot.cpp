@@ -129,14 +129,17 @@ struct PendingSettlement
 
 // A house's listing ids, read once per sweep and walked a bounded step at a time. The core exposes no ordered
 // seek into its house map, so the index is the cheapest way to bound a cycle without walking from the map's
-// beginning.
+// beginning. The index itself is built a chunk per tick and resumed from the last id copied, so a large house
+// cannot hold a tick in the copy either.
 struct BuyScan
 {
     std::vector<std::uint32_t> ids;
     tbhost::ahbot::BuyScanCursor cursor;
     std::vector<std::uint32_t> candidates;
-    bool indexed = false;       // ids holds the house's listings, the sweep is unfinished
-    bool doneThisCycle = false; // this house's part of the current cycle is over
+    std::uint32_t indexAfter = 0;  // the last id copied into a partial index (resume point)
+    bool indexing = false;         // ids is being built across ticks
+    bool indexed = false;          // ids holds the house's listings, the sweep is unfinished
+    bool doneThisCycle = false;    // this house's part of the current cycle is over
 };
 
 struct State
@@ -528,7 +531,7 @@ bool StepBuyOne(State& state)
     std::uint32_t vendorSellPrice = 0;
     if (sPlayerbotAIConfig.ahBotBuyerPreventOverpayingForVendorItems &&
         ItemPool::Instance().IsVendorItem(proto->GetId()) && proto->GetClass() != ITEM_CLASS_TRADE_GOODS)
-        vendorSellPrice = proto->GetSellPrice();
+        vendorSellPrice = VendorStackValue(proto->GetSellPrice(), count);
 
     ai::AhBotBuyEval const eval = ai::EvaluateAhBotBuyerCandidate(
         ClampBuyerCopper(total), ClampBuyerCopper(posting->BidAmount), ClampBuyerCopper(posting->MinBid),
@@ -847,6 +850,14 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
             scan.candidates.clear();
             scan.cursor.examined = 0;
             scan.doneThisCycle = false;
+            // A house that disappears while its index is being built leaves the partial build behind; it must
+            // never be walked as if it were complete, so the next cycle starts that build over.
+            if (scan.indexing)
+            {
+                scan.indexing = false;
+                scan.indexed = false;
+                scan.ids.clear();
+            }
         }
         state.buyCycleActive = true;
     }
@@ -877,7 +888,7 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
         }
 
         BuyScan& scan = state.buyScan[houseId];
-        BuyScanAction const action = NextBuyScanAction(scan.indexed, scan.doneThisCycle);
+        BuyScanAction const action = NextBuyScanAction(scan.indexed, scan.doneThisCycle, scan.ids.size());
         if (action == BuyScanAction::Finish)
         {
             // Before any re-index: a sweep that completed this cycle left the index stale and the house done, and
@@ -892,20 +903,54 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
 
         if (action == BuyScanAction::Index)
         {
-            // One unit of work: the house's ids, read from a rotating position. Checked against the budget above.
-            scan.ids.clear();
-            for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd(); ++it)
+            // One budgeted chunk of the house's ids, resumed from the last id copied; the loop's budget check above
+            // stops the build at a tick boundary, so a house of any size is indexed over several ticks. The core
+            // exposes no ordered seek into its house map, so a resumed build finds its place by walking keys, which
+            // only compares them.
+            if (!scan.indexing)
+            {
+                scan.ids.clear();
+                scan.indexAfter = 0;
+                scan.indexing = true;
+            }
+
+            auto it = house->GetAuctionsBegin();
+            while (it != house->GetAuctionsEnd() && it->first <= scan.indexAfter)
+                ++it;
+
+            std::uint32_t copied = 0;
+            while (it != house->GetAuctionsEnd())
+            {
                 scan.ids.push_back(it->first);
+                scan.indexAfter = it->first;
+                ++it;
+                if (++copied >= kBuyerIndexChunk)
+                    break;
+            }
+
+            if (it != house->GetAuctionsEnd())
+                continue;  // more ids to copy: the next iteration checks the budget and copies the rest
+
+            scan.indexing = false;
             scan.cursor.Begin(scan.ids.size(),
                 scan.ids.empty() ? 0 : urand(0, static_cast<std::uint32_t>(scan.ids.size() - 1)));
-            scan.indexed = true;
-            scan.doneThisCycle = scan.cursor.Complete();
+            BuyIndexRead const indexRead = AfterIndexRead(scan.cursor);
+            scan.indexed = indexRead.indexed;
+            scan.doneThisCycle = indexRead.doneThisCycle;
             continue;
         }
 
         if (scan.candidates.size() >= state.buyTarget || scan.cursor.examined >= cap)
         {
             scan.doneThisCycle = true;  // the cursor stays on the first listing this cycle did not examine
+            continue;
+        }
+
+        if (scan.ids.empty())
+        {
+            // An index with no id has nothing to examine and must never be indexed into.
+            scan.indexed = false;
+            scan.doneThisCycle = true;
             continue;
         }
 

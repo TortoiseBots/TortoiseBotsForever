@@ -25,6 +25,10 @@ namespace ahbot
 // house with more listings is covered over several cycles instead of in one burst.
 inline constexpr std::uint32_t kBuyerScanCap = 2000;
 
+// How many listing ids one tick copies into a house's index before it yields. A house of several thousand
+// listings is indexed over several ticks under the same tick budget as the rest of the scan.
+inline constexpr std::uint32_t kBuyerIndexChunk = 256;
+
 // The scan's cursor over one house's id index. A sweep starts at a rotated position and wraps once, so every
 // listing is examined before the index is read again, and a sweep cut short by the tick budget or by the cap
 // resumes at the first listing it did not examine instead of skipping the rest of the window. The caller stops
@@ -65,6 +69,21 @@ struct BuyScanCursor
     }
 };
 
+// A house's scan state right after its index was read. An empty house holds no id to examine: it is done for this
+// cycle and its index is not marked usable, so the next step can never index an empty vector. A cursor that is
+// already complete is done the same way.
+struct BuyIndexRead
+{
+    bool indexed;
+    bool doneThisCycle;
+};
+
+inline BuyIndexRead AfterIndexRead(BuyScanCursor const& cursor)
+{
+    bool const usable = cursor.size != 0;
+    return BuyIndexRead{ usable, !usable || cursor.Complete() };
+}
+
 // What the buy scan does next with one house. A house whose part of the cycle is over is finished (its candidates
 // queued, the scan moved to the next house) before anything else: a sweep that completed this cycle marks the
 // index stale and the house done together, and reading the index again first would start a second pass over the
@@ -77,12 +96,12 @@ enum class BuyScanAction
     Examine   // examine the listing under the cursor
 };
 
-inline BuyScanAction NextBuyScanAction(bool indexed, bool doneThisCycle)
+inline BuyScanAction NextBuyScanAction(bool indexed, bool doneThisCycle, std::size_t idCount)
 {
     if (doneThisCycle)
         return BuyScanAction::Finish;
-    if (!indexed)
-        return BuyScanAction::Index;
+    if (!indexed || idCount == 0)
+        return BuyScanAction::Index;  // an empty (or stale-empty) index holds no id to examine
     return BuyScanAction::Examine;
 }
 
@@ -234,6 +253,15 @@ inline bool BuyerAmountFits(std::uint64_t total)
 inline std::uint32_t ClampBuyerCopper(std::uint64_t value)
 {
     return value > kBuyerMaxCopper ? static_cast<std::uint32_t>(kBuyerMaxCopper) : static_cast<std::uint32_t>(value);
+}
+
+// What a vendor would pay for the whole posting. A template's sell price is per item, and the vendor overpay guard
+// compares it with the posting's whole price, so a stack of 20 items worth 100 copper each is worth 2000, not 100.
+inline std::uint32_t VendorStackValue(std::uint32_t perItemSellPrice, std::uint32_t count)
+{
+    if (perItemSellPrice == 0 || count == 0)
+        return 0;
+    return ClampBuyerCopper(std::uint64_t(perItemSellPrice) * count);
 }
 
 // Round 1 acts on a buyout only; a Bid verdict (and a Skip) changes nothing.

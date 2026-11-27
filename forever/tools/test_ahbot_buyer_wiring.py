@@ -216,7 +216,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     # --- Review s, finding 3: a completed sweep is finished before the index is read again. ---
     # One pass per house per cycle: the Finish branch comes before the Index branch, so a house whose sweep just
     # completed moves the scan to the next house instead of starting a second pass.
-    require(enqueue, "EnqueueBuyCycle", "NextBuyScanAction(scan.indexed, scan.doneThisCycle)",
+    require(enqueue, "EnqueueBuyCycle", "NextBuyScanAction(scan.indexed, scan.doneThisCycle, scan.ids.size())",
             "action == BuyScanAction::Finish", "action == BuyScanAction::Index")
     finish_at = enqueue.find("action == BuyScanAction::Finish")
     index_at = enqueue.find("action == BuyScanAction::Index")
@@ -226,8 +226,34 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     if "if (!scan.indexed)" in enqueue or "if (scan.doneThisCycle)" in enqueue:
         raise AssertionError("the scan's next step must come from NextBuyScanAction")
     next_rule = function_body(pure, "inline BuyScanAction NextBuyScanAction(")
-    if next_rule.find("if (doneThisCycle)") < 0 or next_rule.find("if (doneThisCycle)") > next_rule.find("if (!indexed)"):
+    if next_rule.find("if (doneThisCycle)") < 0 or next_rule.find("if (doneThisCycle)") > next_rule.find("if (!indexed"):
         raise AssertionError("NextBuyScanAction must finish a done house before reading its index again")
+    if "idCount == 0" not in next_rule:
+        raise AssertionError("NextBuyScanAction must never examine an index that holds no id")
+
+    # --- Review 392 finding 1: an empty house leaves no index to examine. ---
+    # Reading an empty house's index marks the house done but not indexed, and the Examine step is guarded, so the
+    # next cycle cannot reach scan.ids[...] on an empty vector.
+    require(enqueue, "EnqueueBuyCycle", "AfterIndexRead(scan.cursor)", "if (scan.ids.empty())",
+            "scan.doneThisCycle = true;")
+    require(pure, "TbHostAhBotBuyerPure.h", "struct BuyIndexRead", "inline BuyIndexRead AfterIndexRead(")
+    empty_index_at = enqueue.find("if (scan.ids.empty())")
+    read_at = enqueue.find("scan.ids[scan.cursor.Index()]")
+    if empty_index_at < 0 or read_at < 0 or empty_index_at > read_at:
+        raise AssertionError("the scan must refuse to index an empty ids vector")
+
+    # --- Review 392 finding 2: the index rebuild is bounded too. ---
+    # The house's ids are copied a chunk per tick and resumed from the last id copied, so a large house cannot hold
+    # a world tick in the copy; the loop's budget check stops the build at a tick boundary.
+    require(enqueue, "EnqueueBuyCycle", "kBuyerIndexChunk", "scan.indexing", "scan.indexAfter",
+            "scan.indexAfter = it->first")
+    if re.search(r"for \(auto it = house->GetAuctionsBegin\(\); it != house->GetAuctionsEnd\(\); \+\+it\)\s*\n\s*scan\.ids\.push_back", enqueue):
+        raise AssertionError("the index rebuild must not copy every id in one loop")
+    chunk_at = enqueue.find("kBuyerIndexChunk")
+    chunk_loop = enqueue[chunk_at:enqueue.find("std::uint32_t const auctionId = scan.ids[", chunk_at)]
+    if "continue;" not in chunk_loop:
+        raise AssertionError("a partial index build must yield the tick and resume")
+    require(pure, "TbHostAhBotBuyerPure.h", "inline constexpr std::uint32_t kBuyerIndexChunk")
 
     # --- Finding 4: a full candidate queue leaves the cursor on the first unexamined listing. ---
     full_at = enqueue.find("scan.candidates.size() >= state.buyTarget")
@@ -245,6 +271,9 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     # Every candidate rule is checked again on the live posting before money moves, and the TB rule decides.
     require(step, "StepBuyOne", "GetAuction(", "IsBuyCandidate(", "EvaluateAhBotBuyerCandidate(",
             "BuyoutTotal(", "BuyerAmountFits(", "ClampBuyerCopper(", "ActOn(", "++state.skippedBid")
+    # Review 392 finding 3: the vendor cap compares the whole posting with the whole stack's vendor value.
+    require(step, "StepBuyOne", "VendorStackValue(proto->GetSellPrice(), count)")
+    require(pure, "TbHostAhBotBuyerPure.h", "inline std::uint32_t VendorStackValue(")
 
     # Buy steps run after sell steps under the same per-tick cap and budget.
     sell_at = slice_body.find("StepSellOne(")

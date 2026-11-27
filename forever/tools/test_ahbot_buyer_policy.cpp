@@ -205,6 +205,27 @@ int main()
         CHECK(guardOff.action == ai::AhBotBuyDecision::Buyout);
     }
 
+    // The vendor guard compares the whole posting with what a vendor pays for the whole stack: the template's sell
+    // price is per item. A 20-stack at 100 copper each is worth 2000, so a 1000-copper buyout is under it.
+    {
+        CHECK(VendorStackValue(100, 20) == 2000);
+        CHECK(VendorStackValue(100, 1) == 100);
+        CHECK(VendorStackValue(0, 20) == 0);
+        CHECK(VendorStackValue(100, 0) == 0);
+        CHECK(VendorStackValue(kBuyerMaxCopper, 2) == kBuyerMaxCopper);   // clamped, never wrapped
+
+        std::uint32_t const stackValue = VendorStackValue(100, 20);
+        ai::AhBotBuyEval const stackUnderVendor = ai::EvaluateAhBotBuyerCandidate(
+            /*buyout*/ 1000, 0, 100, 5, /*fairPerUnit*/ 1000, /*stackCount*/ 20, stackValue, false, true);
+        CHECK(stackUnderVendor.action == ai::AhBotBuyDecision::Buyout);
+
+        // Above the stack's vendor value it is still refused: 2500 > 2000.
+        ai::AhBotBuyEval const stackOverVendor = ai::EvaluateAhBotBuyerCandidate(
+            2500, 0, 100, 5, 2000, 20, stackValue, false, true);
+        CHECK(stackOverVendor.action == ai::AhBotBuyDecision::Skip);
+        CHECK(!ActOn(stackOverVendor));
+    }
+
     // The per-cycle candidate count comes from TB's "a-b" range.
     {
         CHECK(PickCount({ 1, 1 }, 0) == 1);
@@ -317,10 +338,12 @@ int main()
     // A finished house is finished before its index is read again (review: a completed sweep restarted the same
     // house indefinitely). One pass per house per cycle, and the next house is reached.
     {
-        CHECK(NextBuyScanAction(false, true) == BuyScanAction::Finish);
-        CHECK(NextBuyScanAction(true, true) == BuyScanAction::Finish);
-        CHECK(NextBuyScanAction(false, false) == BuyScanAction::Index);
-        CHECK(NextBuyScanAction(true, false) == BuyScanAction::Examine);
+        CHECK(NextBuyScanAction(false, true, 0) == BuyScanAction::Finish);
+        CHECK(NextBuyScanAction(true, true, 5) == BuyScanAction::Finish);
+        CHECK(NextBuyScanAction(false, false, 0) == BuyScanAction::Index);
+        CHECK(NextBuyScanAction(true, false, 5) == BuyScanAction::Examine);
+        // An index that holds no id is never examined: it is read again (and then finishes) instead.
+        CHECK(NextBuyScanAction(true, false, 0) == BuyScanAction::Index);
 
         // The scan loop over two houses: the first has three listings and no candidate, the second one candidate.
         struct House { std::size_t size; std::size_t candidateAt; BuyScanCursor cursor; bool indexed = false;
@@ -333,7 +356,7 @@ int main()
         {
             ++steps;
             House& h = houses[houseIndex];
-            switch (NextBuyScanAction(h.indexed, h.done))
+            switch (NextBuyScanAction(h.indexed, h.done, h.cursor.size))
             {
                 case BuyScanAction::Finish:
                     h.done = false;
@@ -342,8 +365,11 @@ int main()
                 case BuyScanAction::Index:
                     ++indexReads;
                     h.cursor.Begin(h.size, 0);
-                    h.indexed = true;
-                    h.done = h.cursor.Complete();
+                    {
+                        BuyIndexRead const read = AfterIndexRead(h.cursor);
+                        h.indexed = read.indexed;
+                        h.done = read.doneThisCycle;
+                    }
                     break;
                 case BuyScanAction::Examine:
                 {
@@ -366,6 +392,23 @@ int main()
         CHECK(houses[1].examined == 2 && houses[1].candidates == 1);
         CHECK(indexReads == 2);                      // each house's index read once this cycle
         CHECK(!houses[0].indexed && !houses[1].indexed);  // the next cycle reads them again
+    }
+
+    // An empty house never leaves a usable index behind (review: the next cycle examined an empty vector). Reading
+    // its index marks it done without marking it indexed, and the resumed pass has no id to examine.
+    {
+        BuyScanCursor cursor;
+        cursor.Begin(0, 0);
+        BuyIndexRead const empty = AfterIndexRead(cursor);
+        CHECK(!empty.indexed);
+        CHECK(empty.doneThisCycle);
+        CHECK(NextBuyScanAction(empty.indexed, empty.doneThisCycle, 0) == BuyScanAction::Finish);
+
+        // A one-listing index is marked usable but not done, and its single id is examined once.
+        cursor.Begin(1, 0);
+        BuyIndexRead const one = AfterIndexRead(cursor);
+        CHECK(one.indexed && !one.doneThisCycle);
+        CHECK(NextBuyScanAction(one.indexed, one.doneThisCycle, 1) == BuyScanAction::Examine);
     }
 
     // Settlement verdicts: a failed read is never a verdict and never gives up (review: exhausted read-backs
