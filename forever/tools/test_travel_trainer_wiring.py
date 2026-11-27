@@ -76,6 +76,30 @@ class TravelTrainerWiring(unittest.TestCase):
         self.assertNotIn('"available trainers"', branch)
         self.assertNotIn('"trainable spells"', branch)
 
+    def test_only_own_class_line_rows_count(self):
+        # Live failure (Nov 27): riding and profession trainers have Trainer::Type::None and the all-classes mask on
+        # ForeverCore, so only the class skill line keeps their rows out.
+        lines = function(HOST, "std::set<uint32_t> const& ClassLineSpells(uint8_t classId)")
+        self.assertIn("line->CategoryID != SKILL_CATEGORY_CLASS", lines)
+        self.assertIn("sDB2Manager.GetSkillLineAbilitiesBySkill(line->ID)", lines)
+        read = function(HOST, "TrainerRowFacts ReadRow(")
+        self.assertIn("row.ownClassLine = classSpells.count(spell.SpellId) || classSpells.count(taught);", read)
+        loop = function(HOST, "void ForEachLearnableClassSpell(")
+        self.assertIn("ClassLineSpells(bot->GetClass())", loop)
+        self.assertIn("if (RowCountsForClassTrip(row))", loop)
+        self.assertIn("return row.ownClassLine && row.learnableNow;", PLAN)
+
+    def test_need_list_and_range_read_the_same_loop(self):
+        need = HOST[HOST.index("bool NamedPurposeNeeded("):]
+        self.assertIn("FoldTrainerRow(facts, row)", need)
+        self.assertNotIn("cheapest = std::min", need)
+        for fn in ("std::vector<int32_t> AvailableClassTrainers(", "uint32_t LearnableClassSpells("):
+            self.assertIn("ForEachLearnableClassSpell(bot,", function(HOST, fn))
+        branch = CHOOSER[CHOOSER.index('else if (travelName.find("trainer") == 0)'):]
+        branch = branch[:branch.index('else if (travelName == "mount")')]
+        # the search range (ClassTrainerRequestMaxDistance) is fed the same corrected count
+        self.assertRegex(branch, r"ClassTrainerRequestMaxDistance\([^;]*tbhost::travel::LearnableClassSpells\(bot\)")
+
 
 if __name__ == "__main__":
     unittest.main()

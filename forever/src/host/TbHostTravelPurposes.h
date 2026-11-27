@@ -22,12 +22,13 @@ namespace travel
 // creature with the trainer npc flag and a trainer of its own in the world database. 0 for every other template.
 uint32_t CreaturePurposes(CreatureTemplate const& info);
 
-// The creature entries whose class trainer teaches this bot at least one spell it can learn now (not known, its class and
-// race, its level, the skill and ability prerequisites) at a price `spendable` covers (TrainerSpendableMoney). Ascending
-// entry order.
+// The creature entries whose trainer teaches this bot at least one spell of its OWN class skill lines (SkillLine category
+// SKILL_CATEGORY_CLASS; riding, profession and weapon rows never count, though on ForeverCore their trainers share
+// Trainer::Type::None and an all-classes mask) that it can learn now (not known, its class and race, its level, the skill
+// and ability prerequisites) at a price `spendable` covers (TrainerSpendableMoney). Ascending entry order.
 std::vector<int32_t> AvailableClassTrainers(Player const* bot, uint32_t spendable);
 
-// The class spells those trainers teach this bot now, counted once per spell id.
+// The own-class spells those trainers teach this bot now, counted once per spell id (the chooser's search range reads it).
 uint32_t LearnableClassSpells(Player const* bot);
 
 // The named travel need ("should travel named::<qualifier>"). "trainer class": a free pool bot (sRandomBotFacade.IsFreeBot)

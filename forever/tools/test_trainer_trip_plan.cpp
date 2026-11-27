@@ -71,6 +71,66 @@ void TestRankFitsPurse()
     CHECK(T::RankFitsPurse(100, 100));
     CHECK(!T::RankFitsPurse(101, 100));
 }
+
+// Live failure of Nov 27: a riding row (Apprentice Riding, 100 s) and a profession row (Tailoring, 10 c) sat in trainers
+// with Trainer::Type::None and the all-classes mask, so a fully trained priest "could learn" them and walked off.
+T::TrainerRowFacts RidingRow() { T::TrainerRowFacts r; r.cost = 10000; r.ownClassLine = false; r.learnableNow = true; return r; }
+T::TrainerRowFacts ProfessionRow() { T::TrainerRowFacts r; r.cost = 10; r.ownClassLine = false; r.learnableNow = true; return r; }
+T::TrainerRowFacts ClassRow(uint32_t cost, bool learnable) { T::TrainerRowFacts r; r.cost = cost; r.ownClassLine = true; r.learnableNow = learnable; return r; }
+
+T::TrainerTripFacts FreeBot(uint32_t spendable)
+{
+    T::TrainerTripFacts f;
+    f.freeBot = true;
+    f.spendable = spendable;
+    return f;
+}
+
+void TestRidingAndProfessionRowsNeverCount()
+{
+    CHECK(!T::RowCountsForClassTrip(RidingRow()));
+    CHECK(!T::RowCountsForClassTrip(ProfessionRow()));
+    CHECK(T::RowCountsForClassTrip(ClassRow(100, true)));
+    CHECK(!T::RowCountsForClassTrip(ClassRow(100, false)));   // own class, but known / too low / prerequisite missing
+}
+
+void TestNothingLearnableStaysHomeEvenWithRidingAndProfessionRows()
+{
+    // The fully trained priest: only the riding and the profession rows are learnable.
+    T::TrainerTripFacts f = FreeBot(500000);
+    T::FoldTrainerRow(f, ProfessionRow());
+    T::FoldTrainerRow(f, RidingRow());
+    T::FoldTrainerRow(f, ClassRow(400, false));
+    CHECK(!f.anyLearnable);
+    CHECK(!T::TrainerTripNeeded(f));
+}
+
+void TestTooLittleMoneyStaysHomeEvenWithACheapProfessionRow()
+{
+    // The rogue with 13 s to spend: its class ranks cost 29 s and 30 s; a 10 c profession row must not make it go.
+    T::TrainerTripFacts f = FreeBot(1392);
+    T::FoldTrainerRow(f, ProfessionRow());
+    T::FoldTrainerRow(f, ClassRow(3000, true));
+    T::FoldTrainerRow(f, ClassRow(2900, true));
+    CHECK(f.anyLearnable);
+    CHECK(f.cheapestRank == 2900);
+    CHECK(!T::TrainerTripNeeded(f));
+    f.spendable = 2900;  // exactly the cheapest class rank
+    CHECK(T::TrainerTripNeeded(f));
+}
+
+void TestTheCheapestCountedRankWins()
+{
+    // The mage: a 1 s and a 40 s class rank, plus a 10 c profession row that is not counted.
+    T::TrainerTripFacts f = FreeBot(50);
+    T::FoldTrainerRow(f, ClassRow(4000, true));
+    T::FoldTrainerRow(f, ProfessionRow());
+    T::FoldTrainerRow(f, ClassRow(100, true));
+    CHECK(f.cheapestRank == 100);
+    CHECK(!T::TrainerTripNeeded(f));
+    f.spendable = 100;
+    CHECK(T::TrainerTripNeeded(f));
+}
 } // namespace
 
 int main()
@@ -80,6 +140,10 @@ int main()
     TestTheParkAndNothingToLearnStayHome();
     TestTheVisitsMoneyDecidesNotThePurse();
     TestRankFitsPurse();
+    TestRidingAndProfessionRowsNeverCount();
+    TestNothingLearnableStaysHomeEvenWithRidingAndProfessionRows();
+    TestTooLittleMoneyStaysHomeEvenWithACheapProfessionRow();
+    TestTheCheapestCountedRankWins();
     std::printf("test_trainer_trip_plan: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

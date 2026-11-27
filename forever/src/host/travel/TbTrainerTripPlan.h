@@ -37,5 +37,31 @@ inline bool TrainerTripNeeded(TrainerTripFacts const& f)
     return RankFitsPurse(f.cheapestRank, f.spendable);
 }
 
+// One spell row of a trainer, as the host reads it for this bot.
+struct TrainerRowFacts
+{
+    uint32_t cost = 0;          // Trainer::Spell::MoneyCost
+    bool ownClassLine = false;  // the spell (or the spell a learn-spell row teaches) is on one of the bot's class skill lines
+    bool learnableNow = false;  // not known, its class and race, its level, its skill and ability prerequisites
+};
+
+// A row counts for the class trainer trip only when it teaches a spell of the bot's own class that it can learn now. On
+// ForeverCore every trainer row has Trainer::Type::None and a trainer without class spells answers the all-classes mask,
+// so a riding or profession trainer passes a type or class-mask test: only the skill line tells them apart.
+inline bool RowCountsForClassTrip(TrainerRowFacts const& row)
+{
+    return row.ownClassLine && row.learnableNow;
+}
+
+// Folds one row into the trip facts: anyLearnable and the cheapest counted rank.
+inline void FoldTrainerRow(TrainerTripFacts& f, TrainerRowFacts const& row)
+{
+    if (!RowCountsForClassTrip(row))
+        return;
+    if (!f.anyLearnable || row.cost < f.cheapestRank)
+        f.cheapestRank = row.cost;
+    f.anyLearnable = true;
+}
+
 } // namespace travel
 } // namespace tbhost

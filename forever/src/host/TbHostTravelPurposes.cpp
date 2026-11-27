@@ -10,15 +10,17 @@
 #include "playerbot/policy/town/TownErrandPolicy.h"
 
 #include "CreatureData.h"
+#include "DB2Stores.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "Trainer.h"
 
-#include <algorithm>
 #include <ctime>
-#include <limits>
 #include <map>
 #include <set>
+#include <vector>
 
 namespace tbhost
 {
@@ -52,22 +54,81 @@ std::map<uint32_t, uint32_t> const& ClassTrainerEntries()
     return entries;
 }
 
-// A spell of that trainer this bot can learn now, the price left out (the same rules as town::CanTeachTrainerSpell).
-bool LearnableNow(Player const* bot, Trainer::Spell const& spell)
+// The spells of each class's own skill lines (SkillLine category SKILL_CATEGORY_CLASS, the class in its race/class info,
+// the SkillLineAbility row's class mask), read once from the DB2 stores: index = class id. The same lines `.tb train`'s
+// class pass and the spell chains read (host/TbSpellChains.cpp). Riding, professions and weapon skills are other
+// categories, so their trainer rows never count.
+std::set<uint32_t> const& ClassLineSpells(uint8_t classId)
 {
+    static std::vector<std::set<uint32_t>> const byClass = []()
+    {
+        std::vector<std::set<uint32_t>> out(MAX_CLASSES);
+        for (SkillLineEntry const* line : sSkillLineStore)
+        {
+            if (!line || line->CategoryID != SKILL_CATEGORY_CLASS)
+                continue;
+            uint32_t lineClasses = 0;
+            for (SkillRaceClassInfoEntry const* info : sDB2Manager.GetSkillRaceClassInfo(line->ID))
+                lineClasses |= uint32_t(info->ClassMask);
+            std::vector<SkillLineAbilityEntry const*> const* abilities = sDB2Manager.GetSkillLineAbilitiesBySkill(line->ID);
+            if (!abilities)
+                continue;
+            for (uint32_t classId = 1; classId < MAX_CLASSES; ++classId)
+            {
+                uint32_t const classBit = 1u << (classId - 1);
+                if (!(lineClasses & classBit))
+                    continue;
+                for (SkillLineAbilityEntry const* row : *abilities)
+                    if (row->Spell > 0 && (!row->ClassMask || (uint32_t(row->ClassMask) & classBit)))
+                        out[classId].insert(uint32_t(row->Spell));
+            }
+        }
+        return out;
+    }();
+    static std::set<uint32_t> const none;
+    return classId < byClass.size() ? byClass[classId] : none;
+}
+
+// The spell a trainer row gives: the row's spell itself, or for a learn-spell row the spell its effect teaches.
+uint32_t TaughtSpell(uint32_t rowSpellId)
+{
+    if (SpellInfo const* si = sSpellMgr->GetSpellInfo(rowSpellId, DIFFICULTY_NONE))
+        for (SpellEffectInfo const& effect : si->GetEffects())
+            if (effect.Effect == SPELL_EFFECT_LEARN_SPELL && effect.TriggerSpell)
+                return effect.TriggerSpell;
+    return rowSpellId;
+}
+
+// One trainer row as the pure rule reads it (TbTrainerTripPlan.h): its price, whether it is a spell of the bot's own class,
+// and whether the bot can learn it now (the same checks as town::CanTeachTrainerSpell, the price left out).
+TrainerRowFacts ReadRow(Player const* bot, std::set<uint32_t> const& classSpells, Trainer::Spell const& spell)
+{
+    uint32_t const taught = TaughtSpell(spell.SpellId);
+    TrainerRowFacts row;
+    row.cost = spell.MoneyCost;
+    row.ownClassLine = classSpells.count(spell.SpellId) || classSpells.count(taught);
+    if (!row.ownClassLine)
+        return row;
     bool prereqsOk = !spell.ReqSkillLine || bot->GetSkillValue(spell.ReqSkillLine) >= spell.ReqSkillRank;
     for (uint32_t req : spell.ReqAbility)
         if (req && !bot->HasSpell(req))
             prereqsOk = false;
-    return ai::TrainerRankDueAndAffordable(bot->HasSpell(spell.SpellId), bot->GetLevel(), spell.ReqLevel,
+    bool const known = bot->HasSpell(spell.SpellId) || bot->HasSpell(taught);
+    row.learnableNow = ai::TrainerRankDueAndAffordable(known, bot->GetLevel(), spell.ReqLevel,
         bot->IsSpellFitByClassAndRace(spell.SpellId), prereqsOk, spell.MoneyCost, 0.0f, 0);
+    return row;
 }
 
-// Calls `visit` for every learnable-now spell of every class trainer that teaches this bot's class.
+// Calls `visit(entry, spell, row)` for every row of every trainer (npc flag + Trainer::Type::None, class mask matching)
+// that counts for this bot's class trip (RowCountsForClassTrip). The need, the chooser's trainer list and its search
+// range all read this one loop, so they cannot disagree.
 template <class Visit>
 void ForEachLearnableClassSpell(Player const* bot, Visit&& visit)
 {
     if (!bot)
+        return;
+    std::set<uint32_t> const& classSpells = ClassLineSpells(bot->GetClass());
+    if (classSpells.empty())
         return;
     for (auto const& [entry, trainerId] : ClassTrainerEntries())
     {
@@ -75,8 +136,11 @@ void ForEachLearnableClassSpell(Player const* bot, Visit&& visit)
         if (!trainer || !(trainer->GetClassMask() & bot->GetClassMask()))
             continue;
         for (Trainer::Spell const& spell : trainer->GetSpells())
-            if (LearnableNow(bot, spell))
-                visit(entry, spell);
+        {
+            TrainerRowFacts const row = ReadRow(bot, classSpells, spell);
+            if (RowCountsForClassTrip(row))
+                visit(entry, spell, row);
+        }
     }
 }
 
@@ -93,7 +157,7 @@ uint32_t CreaturePurposes(CreatureTemplate const& info)
 std::vector<int32_t> AvailableClassTrainers(Player const* bot, uint32_t spendable)
 {
     std::set<int32_t> entries;
-    ForEachLearnableClassSpell(bot, [&](uint32_t entry, Trainer::Spell const& spell)
+    ForEachLearnableClassSpell(bot, [&](uint32_t entry, Trainer::Spell const& spell, TrainerRowFacts const&)
     {
         if (RankFitsPurse(spell.MoneyCost, spendable))
             entries.insert(int32_t(entry));
@@ -104,7 +168,7 @@ std::vector<int32_t> AvailableClassTrainers(Player const* bot, uint32_t spendabl
 uint32_t LearnableClassSpells(Player const* bot)
 {
     std::set<uint32_t> spells;
-    ForEachLearnableClassSpell(bot, [&](uint32_t, Trainer::Spell const& spell) { spells.insert(spell.SpellId); });
+    ForEachLearnableClassSpell(bot, [&](uint32_t, Trainer::Spell const& spell, TrainerRowFacts const&) { spells.insert(spell.SpellId); });
     return uint32_t(spells.size());
 }
 
@@ -127,10 +191,7 @@ bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifi
 
     // The cheapest learnable rank against the money the visit may spend (TrainerAction::Learn checks the same
     // TrainerSpendableMoney, `free money for::spells`), not the whole purse.
-    uint32_t cheapest = std::numeric_limits<uint32_t>::max();
-    ForEachLearnableClassSpell(bot, [&](uint32_t, Trainer::Spell const& spell) { cheapest = std::min(cheapest, spell.MoneyCost); });
-    facts.anyLearnable = cheapest != std::numeric_limits<uint32_t>::max();
-    facts.cheapestRank = cheapest;
+    ForEachLearnableClassSpell(bot, [&](uint32_t, Trainer::Spell const&, TrainerRowFacts const& row) { FoldTrainerRow(facts, row); });
     facts.spendable = ai::TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS);
     return TrainerTripNeeded(facts);
 }
