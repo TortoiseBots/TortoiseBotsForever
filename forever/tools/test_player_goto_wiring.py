@@ -135,6 +135,10 @@ class Wiring(unittest.TestCase):
         for needle in ("player->IsInCombat()", "!player->IsAlive()", "player->IsInFlight()", "player->IsBeingTeleported()",
                        "in.tripPending = ", "player->InBattleground()", "bot->InBattleground()"):
             self.assertIn(needle, handler)
+        # The battleground rule is the summon and revive `here` one: the map counts too, so a character placed on a battleground map
+        # without an instance id is still in one.
+        self.assertIn("player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena())", handler)
+        self.assertIn("bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsBattlegroundOrArena())", handler)
         # The teleport happens only after the pure decision said None.
         self.assertIn("DecideGoto(", handler)
         self.assertLess(handler.index("DecideGoto("), handler.index("h4::TeleportBotNextTo("))
@@ -236,10 +240,11 @@ class Wiring(unittest.TestCase):
         # mails the same fee instead of dropping it, and the player is told only what was done.
         fee = function_body(self.cpp, r"TripRefund ReturnGotoFee\(Player\* player, TripOutcome outcome, std::uint32_t paidCopper\)\s*\{")
         self.assertIn("TripRefundCopper(outcome, paidCopper)", fee)
-        self.assertIn("if (player->ModifyMoney(static_cast<int64>(copper), false))", fee)   # no money-cap client error
-        self.assertIn("return TripRefund::Paid;", fee)
+        self.assertIn("bool const credited = player->ModifyMoney(static_cast<int64>(copper), false);", fee)   # no money-cap client error
+        self.assertIn("RefundRoute(outcome, paidCopper, credited)", fee)   # the host runs the pure route, not a copy of it
+        self.assertIn("if (refund == TripRefund::Mailed)", fee)
         self.assertIn("MailGotoRefund(player, copper)", fee)               # the statement work stays out of the command file
-        self.assertIn("return TripRefund::Mailed;", fee)
+        self.assertIn("return refund;", fee)
         self.assertNotIn("player->ModifyMoney(static_cast<int64>(copper));", fee)   # the answer is never ignored
         self.assertNotIn("CharacterDatabase", self.cpp)
         # the seam mails the exact amount to a connected page in the world, or to the guid of one mid-transfer

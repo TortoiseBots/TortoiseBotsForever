@@ -1159,17 +1159,19 @@ ClaimedGoto ClaimGotoTrip(Player* player, bool landed)
 }
 
 // Returns the exact fee taken at the start, once. Player::ModifyMoney refuses a credit that would pass the money cap and changes
-// nothing then, so a purse that cannot take the fee today gets it by mail instead of losing it.
+// nothing then, so a purse that cannot take the fee today gets it by mail instead of losing it; which of the three things happened is
+// the pure rule's answer (RefundRoute), so the reply and the test describe the code that runs.
 TripRefund ReturnGotoFee(Player* player, TripOutcome outcome, std::uint32_t paidCopper)
 {
     std::uint32_t const copper = TripRefundCopper(outcome, paidCopper);
     if (!copper)
         return TripRefund::Nothing;
     // No client error on a refused credit: the mail and the reply already say what happened to the fee.
-    if (player->ModifyMoney(static_cast<int64>(copper), false))
-        return TripRefund::Paid;
-    MailGotoRefund(player, copper);
-    return TripRefund::Mailed;
+    bool const credited = player->ModifyMoney(static_cast<int64>(copper), false);
+    TripRefund const refund = RefundRoute(outcome, paidCopper, credited);
+    if (refund == TripRefund::Mailed)
+        MailGotoRefund(player, copper);
+    return refund;
 }
 
 // Ends one started trip: a landing on the destination map and instance keeps the fee taken at the start and stamps the wait, a
@@ -1262,8 +1264,10 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
     in.inFlight = player->IsInFlight();
     in.teleporting = player->IsBeingTeleported();
     in.tripPending = GotoTripPending(player->GetGUID().GetCounter());
-    in.playerInBattleground = player->InBattleground();
-    in.botInBattleground = bot->InBattleground();
+    // A battleground instance id is not the whole rule: a character placed on a battleground map without one (a GM's teleport) is
+    // there too, which is what `.bot summon` and `.bot revive ... here` test.
+    in.playerInBattleground = player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena());
+    in.botInBattleground = bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsBattlegroundOrArena());
     in.cooldownLeftS = GotoCooldownLeft(player->GetGUID().GetCounter(), nowMs, sPlayerbotAIConfig.playerGotoOwnBotCooldown, caller.gm);
     in.costCopper = caller.gm ? 0 : sPlayerbotAIConfig.playerGotoOwnBotCostCopper;
     in.money = player->GetMoney();
