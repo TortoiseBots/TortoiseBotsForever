@@ -167,6 +167,7 @@ function page(...kids) {
   const doc = {
     defaultView: body.defaultView, getElementById: () => null,
     querySelectorAll: selector => descendants(body).filter(n => matches(n, selector)),
+    querySelector: selector => descendants(body).filter(n => matches(n, selector))[0] || null,
   };
   const adopt = n => {
     n.ownerDocument = doc;
@@ -305,5 +306,248 @@ check("a build capture without gear is refused", () => {
   assert.ok(/no gear/.test(got.why), got.why);
 });
 
-console.log("scope_check: " + checks + " checks, " + failures.length + " failed");
-if (failures.length) process.exitCode = 1;
+// --- talent level groups: wait for the rendered grid, never file stale, empty or missing groups ------------
+const ALL_GROUPS = ["10\u201319", "20\u201329", "30\u201339", "40\u201349", "50\u201359", "60", "All levels"];
+function makeTalentPage(o = {}) {
+  const groups = o.groups || ALL_GROUPS;
+  const initial = o.initial || "All levels";
+  const withPressed = o.withPressed !== false;
+  const delay = o.delay || {};
+  const freezeOn = o.freezeOn || {};
+  const emptyOn = o.emptyOn || {};
+  const rulesetOn = o.rulesetOn || {};
+  const stayUnpressed = o.stayUnpressed || {};
+  let clock = 0;
+  let active = initial;
+  let rendered = initial;
+  let pending = null;
+
+  const pctFor = group => ({
+    "10\u201319": 10, "20\u201329": 20, "30\u201339": 30,
+    "40\u201349": 40, "50\u201359": 50, "60": 95, "All levels": 80,
+  }[group] || 50);
+
+  function gridNodesFor(group) {
+    if (emptyOn[group]) return [];
+    const pct = pctFor(group);
+    const cell = el("div");
+    cell.appendChild(el("a", {
+      attrs: {
+        "data-wowhead": "spell=12294",
+        href: "/spell=12294",
+        "aria-label": "Mortal Strike: " + pct + ".0%: " + pct + " of 100 characters with enough points, usual rank 1 of 1",
+      },
+      text: "1/1",
+    }));
+    const grid = el("div", {attrs: {class: "grid grid-cols-4"}});
+    grid.appendChild(cell);
+    const avg = el("div", {attrs: {"aria-label": "Average 51.0 points in Arms over " + (pct * 10) + " characters"}});
+    return [avg, grid];
+  }
+
+  let doc;
+  function refresh() {
+    if (pending && clock >= pending.at) {
+      rendered = pending.group;
+      pending = null;
+    }
+    const children = [];
+    const filterBtn = el("button", {
+      attrs: {"aria-label": "Region and ruleset"},
+      text: rulesetOn[active] || o.ruleset || "US PvP",
+    });
+    children.push(filterBtn);
+    const levelGroup = el("div", {attrs: {role: "group", "aria-label": "Talent level"}});
+    for (const g of groups) {
+      const attrs = {};
+      if (withPressed) attrs["aria-pressed"] = g === active ? "true" : "false";
+      const btn = el("button", {attrs, text: g});
+      btn.click = () => {
+        if (!stayUnpressed[g]) active = g;
+        if (freezeOn[g]) return;
+        const ms = delay[g] || 0;
+        if (ms > 0) pending = {group: g, at: clock + ms};
+        else { pending = null; rendered = g; }
+      };
+      levelGroup.appendChild(btn);
+    }
+    children.push(levelGroup);
+    if (!pending || !emptyOn[pending.group + "_during"]) {
+      for (const n of gridNodesFor(rendered)) children.push(n);
+    }
+    const root = el("main");
+    for (const c of children) root.appendChild(c);
+    root.defaultView = {getComputedStyle: n => n.style || {}};
+    const adopt = n => { n.ownerDocument = doc; n.children.forEach(adopt); };
+    doc.title = "WoW Forever Arms Warrior Talents on " + (rulesetOn[active] || o.ruleset || "US PvP");
+    doc._root = root;
+    adopt(root);
+  }
+
+  doc = {
+    title: "",
+    defaultView: {getComputedStyle: n => n.style || {}},
+    getElementById: () => null,
+    querySelectorAll: selector => {
+      refresh();
+      return descendants(doc._root).filter(n => matchesRich(n, selector));
+    },
+    querySelector: selector => doc.querySelectorAll(selector)[0] || null,
+  };
+  refresh();
+  let removed = false;
+  return {
+    frame: {contentDocument: doc, remove() { removed = true; }},
+    isRemoved: () => removed,
+    sleep: async ms => { clock += ms; refresh(); },
+    now: () => clock,
+  };
+}
+
+// Enhance fake DOM matcher for class/attribute/descendant selectors needed by grabTalents and level group lookup.
+const origMatches = matches;
+function matchesSingle(node, part) {
+  const m = part.match(/^([a-z0-9]+)?((?:\.[a-z0-9_-]+)*)((?:\[(?:[^\]"']+|"[^"]*"|'[^']*')\])*)(:checked)?$/i);
+  if (!m) return origMatches(node, part);
+  if (m[1] && node.tagName !== m[1].toUpperCase()) return false;
+  if (m[4] && !(node.tagName === "INPUT" && node.checked)) return false;
+  if (m[2]) {
+    const cls = String(node.attrs.class || "").split(/\s+/);
+    for (const want of m[2].slice(1).split(".")) if (!cls.includes(want)) return false;
+  }
+  for (const a of m[3].matchAll(/\[([a-z-]+)(?:(\^)?=(?:"([^"]*)"|([^\]"'\s]+)))?\]/gi)) {
+    if (!(a[1] in node.attrs)) return false;
+    const val = String(node.attrs[a[1]]);
+    const expected = a[3] !== undefined ? a[3] : a[4];
+    if (expected !== undefined) {
+      if (a[2] === "^") { if (!val.startsWith(expected)) return false; }
+      else if (val !== expected) return false;
+    }
+  }
+  return true;
+}
+function matchesRich(node, selector) {
+  return String(selector).split(",").some(raw => {
+    const parts = raw.trim().split(/\s+(?![^\[]*\])/);
+    if (!matchesSingle(node, parts[parts.length - 1])) return false;
+    let cur = node.parent;
+    for (let i = parts.length - 2; i >= 0; i--) {
+      while (cur && !matchesSingle(cur, parts[i])) cur = cur.parent;
+      if (!cur) return false;
+      cur = cur.parent;
+    }
+    return true;
+  });
+}
+// Override matches in page/el helpers by patching descendants query via matchesRich
+const _origEl = el;
+el = function(tag, o = {}) {
+  const node = _origEl(tag, o);
+  node.matches = selector => matchesRich(node, selector);
+  node.closest = selector => {
+    for (let x = node; x; x = x.parent) if (matchesRich(x, selector)) return x;
+    return null;
+  };
+  node.querySelectorAll = selector => descendants(node).filter(x => matchesRich(x, selector));
+  node.querySelector = selector => node.querySelectorAll(selector)[0] || null;
+  return node;
+};
+
+async function checkAsync(what, fn) {
+  checks += 1;
+  try {
+    await fn();
+  } catch (e) {
+    failures.push(what);
+    console.log("FAIL: " + what + ": " + e.message);
+  }
+}
+
+(async () => {
+  await checkAsync("a slow level-60 render past 2s is waited for instead of storing stale 50-59 rows", async () => {
+    const mock = makeTalentPage({delay: {"60": 3500}});
+    const out = await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+      {sleep: mock.sleep, pollMs: 500, waitMs: 10000});
+    assert.strictEqual(out.brackets["60"].trees[0].t[0][4], 95);
+    assert.strictEqual(mock.isRemoved(), true);
+  });
+
+  await checkAsync("a level-60 grid that never refreshes rejects with a group-specific error", async () => {
+    const mock = makeTalentPage({freezeOn: {"60": true}});
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"60"/.test(err.message), "expected error naming level group 60, got: " + (err && err.message));
+  });
+
+  await checkAsync("an empty talent grid rejects with a group-specific error", async () => {
+    const mock = makeTalentPage({emptyOn: {"60": true}});
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"60"/.test(err.message), "expected error naming level group 60, got: " + (err && err.message));
+  });
+
+  await checkAsync("a missing expected level group rejects with a group-specific error", async () => {
+    const mock = makeTalentPage({groups: ALL_GROUPS.filter(g => g !== "60")});
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"60"/.test(err.message), "expected error naming level group 60, got: " + (err && err.message));
+  });
+
+  await checkAsync("a slow level change in the default pass also waits for the rendered grid", async () => {
+    const mock = makeTalentPage({delay: {"60": 3500}});
+    const out = await S.talentData(mock.frame, "/forever/talents/warrior/arms", "warrior", "arms", undefined,
+      {sleep: mock.sleep, pollMs: 500, waitMs: 10000});
+    assert.strictEqual(out.brackets["60"].trees[0].t[0][4], 95);
+  });
+
+  await checkAsync("a level group whose buttons have no aria-pressed still captures every group cleanly", async () => {
+    const mock = makeTalentPage({withPressed: false, initial: "10\u201319", delay: {"60": 2500}});
+    const out = await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+      {sleep: mock.sleep, pollMs: 500, waitMs: 10000});
+    assert.strictEqual(out.brackets["10\u201319"].trees[0].t[0][4], 10);
+    assert.strictEqual(out.brackets["60"].trees[0].t[0][4], 95);
+  });
+
+  await checkAsync("a transient empty grid during a slow level-60 transition is waited through", async () => {
+    const mock = makeTalentPage({delay: {"60": 2500}, emptyOn: {"60_during": true}});
+    const out = await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+      {sleep: mock.sleep, pollMs: 500, waitMs: 10000});
+    assert.strictEqual(out.brackets["60"].trees[0].t[0][4], 95);
+  });
+
+  await checkAsync("a ruleset change during a level-60 switch rejects with a group-specific error", async () => {
+    const mock = makeTalentPage({rulesetOn: {"60": "EU PvP"}});
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"60"/.test(err.message) && /EU PvP/.test(err.message),
+      "expected error naming level group 60 and EU PvP, got: " + (err && err.message));
+  });
+
+  await checkAsync("a level-60 button that never activates rejects with a group-specific error", async () => {
+    const mock = makeTalentPage({stayUnpressed: {"60": true}});
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"60"/.test(err.message), "expected error naming level group 60, got: " + (err && err.message));
+  });
+
+  console.log("scope_check: " + checks + " checks, " + failures.length + " failed");
+  if (failures.length) process.exitCode = 1;
+})().catch(e => {
+  console.error(e);
+  process.exitCode = 1;
+});

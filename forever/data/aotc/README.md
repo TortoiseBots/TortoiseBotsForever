@@ -68,7 +68,8 @@ the page only when both the page title ("… Talents on US PvP") and the value s
 accessible name is exactly "Region and ruleset" name that exact ruleset. Only that control on screen is read: a
 hidden copy of it, another dropdown on the page, a control whose name carries the value, or an unrelated control
 that happens to say "US PvP" cannot stand in for it, and a hidden control is refused rather than replaced. Each
-talent level group is checked again after its click. A page that cannot be proven is logged with `ERR` and is not
+expected talent level group must exist, activate and render a refreshed, non-empty talent grid under that ruleset
+after its click. A page that cannot be proven is logged with `ERR` and is not
 posted, so a slow, failed or changed site shows up as missing PvP files, never as all-realm or mixed numbers filed as
 PvP.
 
