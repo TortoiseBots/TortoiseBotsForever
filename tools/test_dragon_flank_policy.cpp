@@ -122,6 +122,21 @@ int main()
     CHECK(!InDragonDangerCone(1.0f, 1.0f + kPi / 2.0f));
     std::cout << "  [PASS] the front breath and rear tail cones fire, the flanks do not\n";
 
+    // Ordinary five-man dungeon and open-world dragonkin never trigger raid flank,
+    // even when a ranged bot stands directly in the front or tail cone.
+    CHECK(!ShouldDragonFlank(false, true, true, false, true, false, 15.0f, 36.0f, 0.0f, 0.0f));
+    CHECK(!ShouldDragonFlank(false, true, true, false, true, false, 15.0f, 36.0f, 0.0f, kPi));
+    // On a raid map, living dragonkin within range in the danger cones trigger for non-tanks and off-tanks.
+    CHECK(ShouldDragonFlank(true, true, true, false, true, false, 15.0f, 36.0f, 0.0f, 0.0f));
+    CHECK(ShouldDragonFlank(true, true, true, true, true, false, 15.0f, 36.0f, 0.0f, kPi));
+    // Head-holding tank, tank with unengaged target, non-dragonkin, out-of-range, and flank positions stay put.
+    CHECK(!ShouldDragonFlank(true, true, true, true, true, true, 5.0f, 36.0f, 0.0f, 0.0f));
+    CHECK(!ShouldDragonFlank(true, true, true, true, false, false, 5.0f, 36.0f, 0.0f, 0.0f));
+    CHECK(!ShouldDragonFlank(true, true, false, false, true, false, 15.0f, 36.0f, 0.0f, 0.0f));
+    CHECK(!ShouldDragonFlank(true, true, true, false, true, false, 37.0f, 36.0f, 0.0f, 0.0f));
+    CHECK(!ShouldDragonFlank(true, true, true, false, true, false, 15.0f, 36.0f, 0.0f, kPi / 2.0f));
+    std::cout << "  [PASS] five-man dragonkin stay excluded while raid dragonkin flank\n";
+
     std::cout << "TortoiseBots dragon flank policy tests passed.\n";
     return 0;
 }

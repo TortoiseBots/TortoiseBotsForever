@@ -56,6 +56,40 @@ bool FindReactionStep(PlayerbotAI* ai, Player* bot, ai::WorldPosition const& fro
     }
     return true;
 }
+
+void CollectRunoutMembers(Player* bot, bool requireHealer, std::vector<ai::DebuffAnchor>& members,
+    std::vector<ai::DebuffAnchor>& healers)
+{
+    if (!bot)
+        return;
+    Group* group = bot->GetGroup();
+    if (!group)
+        return;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive())
+            continue;
+        if (member->GetMapId() != bot->GetMapId())
+            continue;
+        ai::DebuffAnchor anchor;
+        anchor.x = member->GetPositionX();
+        anchor.y = member->GetPositionY();
+        members.push_back(anchor);
+        if (requireHealer && PlayerbotAI::IsHeal(member))
+            healers.push_back(anchor);
+    }
+}
+
+bool NeedsBombRunout(Player* bot, float radius)
+{
+    if (!bot)
+        return false;
+    std::vector<ai::DebuffAnchor> members;
+    std::vector<ai::DebuffAnchor> healers;
+    CollectRunoutMembers(bot, false, members, healers);
+    float const runout = radius > 0.0f ? radius : sPlayerbotAIConfig.bombRunoutDistance;
+    return ai::ShouldBombRunout(bot->GetPositionX(), bot->GetPositionY(), members.data(), members.size(), runout);
+}
 }
 
 namespace ai
@@ -66,24 +100,11 @@ namespace ai
 // carrier; the hard-coded bomb runout passes false.
 bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float radius, bool requireHealer)
 {
-    Group* group = bot->GetGroup();
-    if (!group)
+    if (!bot || !bot->GetGroup())
         return false;
     std::vector<DebuffAnchor> members;
     std::vector<DebuffAnchor> healers;
-    for (Player* member : LiveGroupMembers(group))
-    {
-        if (!member || member == bot || !member->IsAlive())
-            continue;
-        if (member->GetMapId() != bot->GetMapId())
-            continue;
-        DebuffAnchor anchor;
-        anchor.x = member->GetPositionX();
-        anchor.y = member->GetPositionY();
-        members.push_back(anchor);
-        if (requireHealer && PlayerbotAI::IsHeal(member))
-            healers.push_back(anchor);
-    }
+    CollectRunoutMembers(bot, requireHealer, members, healers);
     float const runout = radius > 0.0f ? radius : sPlayerbotAIConfig.bombRunoutDistance;
     float const botX = bot->GetPositionX();
     float const botY = bot->GetPositionY();
@@ -143,12 +164,16 @@ public:
     {
         if (!bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
             return false;
+        bool hasBomb = false;
         for (uint32 spellId : ai::kRaidBombSpellIds)
         {
             if (ai->HasAura(spellId, bot))
-                return true;
+            {
+                hasBomb = true;
+                break;
+            }
         }
-        return false;
+        return hasBomb && NeedsBombRunout(bot, sPlayerbotAIConfig.bombRunoutDistance);
     }
 };
 
@@ -156,12 +181,19 @@ class RaidBombRunoutAction : public ai::MovementAction
 {
 public:
     explicit RaidBombRunoutAction(PlayerbotAI* ai) : MovementAction(ai, "raid bomb runout") {}
+    bool isUseful() override
+    {
+        return MovementAction::isUseful() && NeedsBombRunout(bot, sPlayerbotAIConfig.bombRunoutDistance);
+    }
     bool Execute(Event& event) override
     {
         (void)event;
         return ai::RunOutFromGroup(*this, ai, bot, sPlayerbotAIConfig.bombRunoutDistance, false);
     }
     bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+    // MoveTo interrupts any running cast only once a valid runout path is committed.
+    bool ShouldReactionInterruptCast() const override { return false; }
+    bool ShouldReactionInterruptMovement() const override { return false; }
 };
 
 // Three stacks of a Four Horsemen mark: the threshold and the mark spell ids are FourHorsemenRotationPolicy.h's data.
@@ -304,8 +336,32 @@ public:
     }
 };
 
-// Dragon breath/tail risk: any dragonkin current target, in the front breath arc or the rear tail arc. Creature type
-// is the data (no per-boss entry list); the geometry is DragonFlankPolicy.h's, shared with the step.
+// Dragon breath/tail risk: a dragonkin current target on a raid map, in the front breath arc or the rear tail arc.
+// Creature type and raid-map context are the data (no per-boss entry list); the geometry is DragonFlankPolicy.h's,
+// shared with the step.
+namespace
+{
+bool DragonFlankEligible(Player* bot, PlayerbotAI* ai, Unit* target)
+{
+    if (!bot || !ai || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+        return false;
+    if (!target)
+        return false;
+    Unit* victim = target->GetVictim();
+    return ai::ShouldDragonFlank(
+        bot->GetMap() && bot->GetMap()->IsRaid(),
+        target->IsAlive(),
+        target->GetCreatureType() == CREATURE_TYPE_DRAGONKIN,
+        ai->IsTank(bot),
+        victim != nullptr,
+        victim && victim->GetGUID() == bot->GetGUID(),
+        bot->GetDistance(target),
+        sPlayerbotAIConfig.spellDistance + 10.0f,
+        target->GetOrientation(),
+        target->GetAbsoluteAngle(bot));
+}
+}
+
 class DragonBreathRiskTrigger : public ai::Trigger
 {
 public:
@@ -313,21 +369,7 @@ public:
     std::string GetTargetName() override { return "current target"; }
     bool IsActive() override
     {
-        if (!bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
-            return false;
-        Unit* target = GetTarget();
-        if (!target || !target->IsAlive() || target->GetCreatureType() != CREATURE_TYPE_DRAGONKIN)
-            return false;
-        // The head-holding tank stays; everyone else flanks, including off-tanks that are not the victim.
-        if (ai->IsTank(bot))
-        {
-            Unit* victim = target->GetVictim();
-            if (!victim || victim->GetGUID() == bot->GetGUID())
-                return false;
-        }
-        if (bot->GetDistance(target) > sPlayerbotAIConfig.spellDistance + 10.0f)
-            return false;
-        return ai::InDragonDangerCone(target->GetOrientation(), target->GetAbsoluteAngle(bot));
+        return DragonFlankEligible(bot, ai, GetTarget());
     }
 };
 
@@ -335,12 +377,16 @@ class DragonFlankAction : public ai::MovementAction
 {
 public:
     explicit DragonFlankAction(PlayerbotAI* ai) : MovementAction(ai, "dragon flank") {}
+    bool isUseful() override
+    {
+        return MovementAction::isUseful() && DragonFlankEligible(bot, ai, AI_VALUE(Unit*, "current target"));
+    }
     bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
     bool Execute(Event& event) override
     {
         (void)event;
         Unit* target = AI_VALUE(Unit*, "current target");
-        if (!target || !target->IsAlive())
+        if (!DragonFlankEligible(bot, ai, target))
             return false;
         ai::WorldPosition const bossPos(target);
         ai::WorldPosition const botPos(bot);

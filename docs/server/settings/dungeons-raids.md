@@ -474,7 +474,7 @@ With this on, every bot's reaction engine gets the raid rows at emergency priori
 
 - step out of an environmental hazard (a brazier, a ground cloud, a trigger NPC) in or out of combat;
 - a bot carrying a bomb or plague debuff (Living Bomb, Burning Adrenaline, Mutating Injection, Emerald Rot, Detonate Mana) runs clear of the group, keeping a healer's reach where one exists;
-- a dragonkin current target is flanked: the head-holding tank stays, everyone else leaves the front breath arc and the rear tail arc for the sides;
+- a dragonkin current target on a raid map is flanked: the head-holding tank stays, everyone else leaves the front breath arc and the rear tail arc for the sides;
 - ranged bots split out from a stacked groupmate while fighting (`AiPlayerbot.HazardEvasionDistance` caps the step);
 - a bot at three stacks of a Four Horsemen mark moves to the next horseman's corner, and a tank only leaves a corner another tank covers.
 

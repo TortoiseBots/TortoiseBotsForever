@@ -52,6 +52,21 @@ namespace ai
         return behind < kDragonTailHalfAngle;
     }
 
+    // Dragon flank applies only on a raid map against a living dragonkin within range, never for the head-holding
+    // tank (or a tank before the target has a victim), and only while standing in the breath or tail cone.
+    inline bool ShouldDragonFlank(bool onRaidMap, bool targetAlive, bool targetIsDragonkin,
+        bool botIsTank, bool targetHasVictim, bool botIsVictim,
+        float distanceYd, float maxRangeYd, float targetFacing, float angleToBot)
+    {
+        if (!onRaidMap || !targetAlive || !targetIsDragonkin)
+            return false;
+        if (botIsTank && (!targetHasVictim || botIsVictim))
+            return false;
+        if (distanceYd > maxRangeYd)
+            return false;
+        return InDragonDangerCone(targetFacing, angleToBot);
+    }
+
     // The two side points, the nearer side first; the far side is the other half of the facing axis.
     inline void DragonFlankPoints(float facing, float angleToBot,
         DragonFlankPoint (&points)[kDragonFlankPointCount])

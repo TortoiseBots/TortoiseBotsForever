@@ -85,9 +85,44 @@ class RaidReactionListenersTest(unittest.TestCase):
 
     def test_dragon_is_detected_by_creature_type(self):
         self.assertIn("CREATURE_TYPE_DRAGONKIN", self.source)
-        self.assertIn("InDragonDangerCone", self.source)
+        self.assertIn("ShouldDragonFlank", self.source)
         policy = (ROOT / "ai/playerbot/DragonFlankPolicy.h").read_text()
         self.assertIn("InDragonDangerCone", policy)
+        self.assertIn("ShouldDragonFlank", policy)
+
+    def test_bomb_runout_gates_before_selection_and_defers_cast_interrupt(self):
+        trigger_block = re.search(
+            r"class RaidBombDebuffTrigger[\s\S]*?\n\};\n", self.source)
+        action_block = re.search(
+            r"class RaidBombRunoutAction[\s\S]*?\n\};\n", self.source)
+        self.assertIsNotNone(trigger_block)
+        self.assertIsNotNone(action_block)
+        self.assertIn("NeedsBombRunout", trigger_block.group(0))
+        self.assertIn("NeedsBombRunout", action_block.group(0))
+        self.assertIn("isUseful()", action_block.group(0))
+        self.assertRegex(
+            action_block.group(0),
+            r"bool\s+ShouldReactionInterruptCast\(\)\s+const\s+override\s*\{\s*return\s+false;\s*\}")
+        self.assertRegex(
+            action_block.group(0),
+            r"bool\s+ShouldReactionInterruptMovement\(\)\s+const\s+override\s*\{\s*return\s+false;\s*\}")
+
+    def test_dragon_flank_requires_raid_context_at_trigger_and_execution(self):
+        helper_block = re.search(
+            r"bool DragonFlankEligible\([\s\S]*?\n\}\n", self.source)
+        trigger_block = re.search(
+            r"class DragonBreathRiskTrigger[\s\S]*?\n\};\n", self.source)
+        action_block = re.search(
+            r"class DragonFlankAction[\s\S]*?\n\};\n", self.source)
+        self.assertIsNotNone(helper_block)
+        self.assertIn("IsRaid()", helper_block.group(0))
+        self.assertIn("ShouldDragonFlank", helper_block.group(0))
+        self.assertIsNotNone(trigger_block)
+        self.assertIsNotNone(action_block)
+        self.assertIn("DragonFlankEligible", trigger_block.group(0))
+        self.assertIn("isUseful()", action_block.group(0))
+        self.assertIn("DragonFlankEligible", action_block.group(0))
+        self.assertEqual(2, action_block.group(0).count("DragonFlankEligible"))
 
     def test_the_hazard_row_reuses_the_generic_sensor(self):
         # The module's always-on hazard step-out already owns the sensor; the
