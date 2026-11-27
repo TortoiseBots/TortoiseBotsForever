@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Wiring pins for the bot say rows (TBF #335): the Turtle SayStrategy rows ported opt-in with
+TortoiseBots.Chat.Say.
+
+The engine cannot run without a server, so these pin the pieces in the source:
+
+  1 the pure rule test builds and passes
+  2 SayStrategy creates exactly the four rows, with the four trigger keys the slice already registers
+  3 the pure table names the same qualifiers as the strategy, and every row has three catalog keys
+  4 the slice build list compiles SayStrategy.cpp and the generated context registers the strategy, the action and
+    the `last said` value (the generator is current)
+  5 the host switch is off by default in the code and in tortoisebots.conf.dist, and the config is read live
+  6 the action refuses while the switch is off, throttles on `last said`, and says through PlayerbotAI::Say only
+  7 the slice factory adds the strategy only while the switch is on
+  8 every catalog key is enUS text with the other locale cells empty
+  9 the player and developer docs name the switch, the feature and the rows that are not ported
+
+    python3 forever/tools/test_bot_say_wiring.py
+"""
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+HOST = ROOT / "forever/src/host"
+PURE_H = HOST / "TbBotSayPure.h"
+HOST_H = HOST / "TbBotSay.h"
+HOST_CPP = HOST / "TbBotSay.cpp"
+CATALOG = HOST / "TbTextCatalog.h"
+STRATEGY = ROOT / "ai/playerbot/strategy/generic/SayStrategy.cpp"
+ACTION_H = ROOT / "ai/playerbot/strategy/actions/SayAction.h"
+ACTION_CPP = ROOT / "ai/playerbot/strategy/actions/SayAction.cpp"
+HUNTER_STRATEGY = ROOT / "ai/playerbot/strategy/hunter/HunterStrategy.cpp"
+HUNTER_TRIGGERS = ROOT / "ai/playerbot/strategy/hunter/HunterTriggers.h"
+HUNTER_CONTEXT = ROOT / "ai/playerbot/strategy/hunter/HunterAiObjectContext.cpp"
+STRATEGY_CONTEXT = ROOT / "ai/playerbot/strategy/StrategyContext.h"
+ACTION_CONTEXT = ROOT / "ai/playerbot/strategy/actions/ActionContext.h"
+GENERATOR = ROOT / "forever/tools/slice_gen_context.py"
+GENERATED = ROOT / "forever/src/slice/SliceAiObjectContext.cpp"
+SLICE_LIST = ROOT / "forever/SLICE-W4.txt"
+FACTORY = ROOT / "forever/src/slice/SliceAiFactory.cpp"
+CONF = ROOT / "forever/conf/tortoisebots.conf.dist"
+PURE_TEST = ROOT / "forever/tools/test_bot_say_pure.cpp"
+DOC_CONFIG = ROOT / "docs/server/configuration.md"
+DOC_FEATURES = ROOT / "docs/play/features.md"
+DOC_SOCIAL = ROOT / "docs/world/social.md"
+DOC_MECHANICS = ROOT / "docs/developers/bot-mechanics.md"
+
+ROWS = (
+    ("critical health", "critical health", "99.0"),
+    ("low health", "low health", "99.0"),
+    ("low mana", "low mana", "99.0"),
+    ("ranged medium aoe", "aoe", "99.0"),
+)
+CATALOG_KEYS = (
+    "tb_say_critical_health_1", "tb_say_critical_health_2", "tb_say_critical_health_3",
+    "tb_say_low_health_1", "tb_say_low_health_2", "tb_say_low_health_3",
+    "tb_say_low_mana_1", "tb_say_low_mana_2", "tb_say_low_mana_3",
+    "tb_say_aoe_1", "tb_say_aoe_2", "tb_say_aoe_3",
+    "tb_say_low_ammo_1", "tb_say_low_ammo_2", "tb_say_low_ammo_3",
+    "tb_say_no_ammo_1", "tb_say_no_ammo_2", "tb_say_no_ammo_3",
+)
+
+
+def read(path):
+    return path.read_text(encoding="utf-8")
+
+
+class TestBotSayWiring(unittest.TestCase):
+    def test_pure_test_builds_and_passes(self):
+        work = tempfile.mkdtemp(prefix="botsay-")
+        try:
+            binary = os.path.join(work, "test_bot_say_pure")
+            build = subprocess.run(
+                ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", f"-I{ROOT}", f"-I{ROOT / 'forever/src'}",
+                 str(PURE_TEST), "-o", binary],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, f"the pure test does not build:\n{build.stdout}{build.stderr}")
+            run = subprocess.run([binary], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertRegex(run.stdout, r"test_bot_say_pure: \d+ checks passed")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def test_strategy_creates_the_four_rows(self):
+        text = read(STRATEGY)
+        pattern = re.compile(
+            r'"([a-z ]+)"\s*,\s*NextAction::array\(0,\s*new NextAction\("say::([a-z ]+)",\s*([0-9.]+)f\),\s*NULL\)\)')
+        self.assertEqual(pattern.findall(text), list(ROWS))
+        # The triggers must be ones the slice already registers, or the row can never fire.
+        generated = read(GENERATED)
+        for trigger, _qualifier, _relevance in ROWS:
+            self.assertIn(f'creators["{trigger}"]', generated,
+                          f"trigger {trigger!r} is not registered in the slice context")
+
+    def test_pure_table_matches_the_strategy(self):
+        pure = read(PURE_H)
+        table = re.search(r"inline constexpr KindLines kKinds\[\] = \{(.*?)\};", pure, re.S)
+        self.assertIsNotNone(table, "the pure header has no kKinds table")
+        qualifiers = re.findall(r'\{\s*SayKind::(\w+),\s*"([^"]+)"', table.group(1))
+        self.assertEqual([q for _kind, q in qualifiers],
+                         ["critical health", "low health", "low mana", "aoe", "low ammo", "no ammo"])
+        tested = read(PURE_TEST)
+        for _kind, qualifier in qualifiers:
+            self.assertIn(f'FindKind("{qualifier}")', tested, f"the pure test does not ask FindKind for {qualifier!r}")
+        keys = re.findall(r'"(tb_say_[a-z0-9_]+)"', pure)
+        self.assertEqual(keys, list(CATALOG_KEYS))
+
+    def test_hunter_ammo_rows_use_the_same_say_action(self):
+        hunter = read(HUNTER_STRATEGY)
+        self.assertIn('new NextAction("say::low ammo", ACTION_NORMAL)', hunter)
+        self.assertIn('new NextAction("say::no ammo", ACTION_NORMAL)', hunter)
+        # The low-ammo trigger was removed with the chatter; the row needs it registered again.
+        self.assertIn('creators["low ammo"]', read(HUNTER_CONTEXT))
+        self.assertIn("class HunterLowAmmoTrigger", read(HUNTER_TRIGGERS))
+        self.assertIn('AI_VALUE2(uint32, "item count", "ammo") < 100', read(HUNTER_TRIGGERS))
+
+    def test_slice_build_and_generated_context(self):
+        self.assertIn("ai/playerbot/strategy/generic/SayStrategy.cpp", read(SLICE_LIST).splitlines())
+        check = subprocess.run([sys.executable, str(GENERATOR), "--check"], capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        generated = read(GENERATED)
+        self.assertIn('#include "playerbot/strategy/generic/SayStrategy.h"', generated)
+        self.assertIn('#include "playerbot/strategy/actions/SayAction.h"', generated)
+        self.assertIn('creators["say"] = [](PlayerbotAI* ai) { return new SayStrategy(ai); };', generated)
+        self.assertIn('creators["say"] = [](PlayerbotAI* ai) { return new SayAction(ai); };', generated)
+        self.assertIn('creators["last said"] = [](PlayerbotAI* ai) { return new LastSaidValue(ai); };', generated)
+        # The full build's contexts are the source the generator copies from.
+        self.assertIn('creators["say"] = [](PlayerbotAI* ai) { return new SayStrategy(ai); };', read(STRATEGY_CONTEXT))
+        self.assertIn('creators["say"] = [](PlayerbotAI* ai) { return new SayAction(ai); };', read(ACTION_CONTEXT))
+
+    def test_switch_is_off_and_read_live(self):
+        host = read(HOST_CPP)
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false)', host)
+        conf = read(CONF)
+        self.assertRegex(conf, r"(?m)^TortoiseBots\.Chat\.Say = 0$")
+        self.assertRegex(conf, r"TortoiseBots\.Chat\.Say\n#        Description:")
+        self.assertIn("TortoiseBots.Chat.Say", read(HOST_H))
+        # No cached copy: the switch is read where it is asked, so `.reload config` takes effect.
+        self.assertNotRegex(host, r"static\s+bool\s+s_")
+        self.assertNotIn("sConfigMgr->GetBoolDefault", read(HOST_H))
+
+    def test_action_obeys_the_switch_and_throttles(self):
+        action = read(ACTION_CPP)
+        action = action[:action.index("bool SpeakAction::Execute")]
+        self.assertGreaterEqual(action.count("tbhost::botsay::Enabled()"), 2,
+                                "both Execute and isUseful must ask the switch")
+        self.assertIn('SET_AI_VALUE2(time_t, "last said", qualifier', action)
+        self.assertIn('AI_VALUE2(time_t, "last said", qualifier)', action)
+        self.assertIn("TortoiseBots::botsay::pure::MaySay(", action)
+        self.assertIn("ai->Say(text)", action)
+        self.assertIn("isUsefulWhenStunned", read(ACTION_H))
+        self.assertIn('HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT)', action)
+        for forbidden in ("bot->Say(", "->Whisper(", "->Yell(", "CHAT_MSG_"):
+            self.assertNotIn(forbidden, action, f"the say action must not deliver {forbidden}")
+        # The text lives in the host, not in the engine action.
+        self.assertNotIn("tb_say_", action)
+
+    def test_factory_adds_the_strategy_only_when_on(self):
+        factory = read(FACTORY)
+        start = factory.index("void AiFactory::AddDefaultCombatStrategies")
+        end = factory.index("void AiFactory::AddDefaultNonCombatStrategies")
+        body = factory[start:end]
+        block = re.search(r"if \(tbhost::botsay::Enabled\(\)\)\s*\n\s*combatEngine->addStrategy\(\"say\"\);", body)
+        self.assertIsNotNone(block, "the say strategy is not gated by the switch in the combat kit")
+        self.assertNotIn('addStrategy("say")', factory.replace(body, ""))
+
+    def test_catalog_rows_are_english(self):
+        catalog = read(CATALOG)
+        for key in CATALOG_KEYS:
+            match = re.search(r'\{\s*"' + re.escape(key) + r'",\s*\{(.*?)\}\s*\}', catalog)
+            self.assertIsNotNone(match, f"catalog row {key!r} is missing")
+            cells = re.findall(r'"([^"]*)"', match.group(1))
+            self.assertEqual(len(cells), 12, f"{key}: expected 12 locale cells, found {len(cells)}")
+            self.assertTrue(cells[0], f"{key}: the enUS cell is empty")
+            self.assertEqual([cell for cell in cells[1:] if cell], [], f"{key}: non-English cells must stay empty")
+        # Every key the pure table can pick has a row.
+        self.assertEqual(set(re.findall(r'"(tb_say_[a-z0-9_]+)"', read(PURE_H))), set(CATALOG_KEYS))
+
+    def test_docs_name_the_feature_and_the_parity_answers(self):
+        config = read(DOC_CONFIG)
+        self.assertIn("TortoiseBots.Chat.Say", config)
+        features = read(DOC_FEATURES)
+        self.assertIn("TortoiseBots.Chat.Say", features)
+        social = read(DOC_SOCIAL)
+        self.assertIn("battle-calls", social)
+        self.assertIn("TortoiseBots.Chat.Say", social)
+        mechanics = read(DOC_MECHANICS)
+        for needle in ("Chat rows from the Turtle build", "low ammo", "suggest what to do", "rpg ai chat",
+                       "guild order vendor", "TortoiseBots.Chat.Say"):
+            self.assertIn(needle, mechanics, f"the parity table does not name {needle!r}")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1298,3 +1298,17 @@ TortoiseBots.RaidChat.Boss = 1
 TortoiseBots.RaidChat.BotCooldownSeconds = 8
 TortoiseBots.RaidChat.GroupGapSeconds = 3
 TortoiseBots.RaidChat.GroupPerMinute = 6
+
+#
+#    --- Bot say lines ---
+#
+#    TortoiseBots.Chat.Say
+#        Description: Bots call out a combat condition in say to the players around them: critically low health, low
+#                     health, low mana, a crowd of three or more attackers, and a hunter's carried ammo under 100
+#                     rounds. One line per bot per 30 s, one of three English lines per row. The switch gates both the rows and the lines: with it at 0 no bot gets the
+#                     say rows, and an order that adds the strategy by hand still says nothing. Off by default: the bots
+#                     keep the quiet behaviour the chatter removal left them with. Read at load and on `.reload config`.
+#        Default:     0
+#
+
+TortoiseBots.Chat.Say = 0

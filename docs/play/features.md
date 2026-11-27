@@ -48,6 +48,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | Module bot whispers in your client's language (`.bot language auto\|en\|status`) | No | `TortoiseBots.Texts.Localize = 0` | `forever/docs/TB-COMMANDS.md` |
 | Bot reply lines (quest accepted/removed, equip, loot and use replies, stay, travel waits) from the shipped text table | No | `TortoiseBots.BotTexts.Enable = 0` | `forever/docs/TB-COMMANDS.md` |
 | Bots call out raid mechanics in party/raid chat (bomb, charm, crowd control, boss, wipe) | No | `TortoiseBots.RaidChat.Enable = 0` | [Party settings](../server/settings/party.md#raid-and-party-chat-calls) |
+| Bots call out low health, low mana, a crowd of attackers or low ammo in `/say` | No | `TortoiseBots.Chat.Say = 0` | [Social](../world/social.md#battle-calls) |
 
 The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refused order names a short code (`refused too-many: ...`), never an account.
 
@@ -208,5 +209,6 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **The offline auction-house buyer.** The seller stocks the houses; no separate account bids on other listings.
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
 - **`Enemy player` battleground roles and AV tactics.** WSG, AB and (opt-in) AV can be filled; only WSG and AB have objective roles.
+- **Bot suggestions and role-play chat.** Bots do not post what-to-do or trade suggestions in channels and do not hold AI conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Their short battle calls in `/say` are opt-in (`TortoiseBots.Chat.Say`).
 
 For the full technical reason and the exact list of `not ported yet` features, see [Known limitations](known-limitations.md).
