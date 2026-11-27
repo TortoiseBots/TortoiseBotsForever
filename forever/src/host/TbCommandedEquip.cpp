@@ -4,7 +4,7 @@
 // cannot include it; the read lives here. Off-slice this answers the shipped
 // default and never runs (no engine is built in).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-#include "compat/botpch_forever.h"
+#include "forever-compat-shim.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #endif

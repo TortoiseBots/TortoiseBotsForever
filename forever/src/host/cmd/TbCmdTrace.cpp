@@ -3,13 +3,13 @@
 //
 // The trace's context (who drives the run, the plan whose bosses the outcome is judged against) comes from the
 // ported run leader (host/run/TbRun.h) instead of the legacy commander's DungeonRuns table.
+#include "forever-compat-shim.h"
 #include "host/cmd/TbCmdTrace.h"
 
 #include "Chat.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "TbBotMgr.h"
 #include "host/TbH3.h"

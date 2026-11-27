@@ -7,11 +7,11 @@
 // state, so there is nothing to flush at shutdown. The run trace and the why trace are ported (runtime/RunTrace.cpp,
 // runtime/WhyTrace.cpp), so their symbols are no longer answered here.
 // runtime/CombatMonitorService.cpp is compiled and fed by package P5 (host/cmd/TbCmdCombat.cpp), so its two entry points are not stubbed here.
-#include "compat/botpch_forever.h"
 
 #include "playerbot/CampMgr.h"
 #include "runtime/ObservabilityEmitter.h"
 #include "TbDashboard.h"
+#include "forever-compat-shim.h"
 
 namespace TortoiseBots
 {

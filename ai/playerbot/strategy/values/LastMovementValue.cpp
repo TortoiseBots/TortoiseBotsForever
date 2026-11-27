@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "forever-compat-shim.h"
 #include "LastMovementValue.h"
 
 // The Tortoise-compatible LastMovement model is implemented inline in the

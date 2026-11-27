@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <string_view>
 
+#include "forever-compat-shim.h"
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"

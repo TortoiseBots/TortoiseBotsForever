@@ -1,10 +1,10 @@
 // Open-world PvP host service: see TbHostWorldPvp.h. The engine side (strategies, target values) is the legacy module's;
 // this file only decides who carries the /pvp flag and who holds the `world pvp` seek role.
+#include "forever-compat-shim.h"
 #include "host/TbHostWorldPvp.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <set>

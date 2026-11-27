@@ -3,6 +3,7 @@
 // forever/tools/test_hire_tiers_pure.cpp. This file loads the sets, equips them, resolves the player's unlocks,
 // renders the contracts gossip page and counts boss kills. TortoiseBots reference: host/HireRecruiterScript.cpp
 // (contracts page), host/HireUnlockKillAdapter.cpp (kill credit), runtime/HireProvisionService.cpp (equip pass).
+#include "forever-compat-shim.h"
 #include "host/hire/TbHireTiers.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -32,7 +33,6 @@
 #include "TbBotMgr.h"
 #include "WorldSession.h"
 
-#include "compat/botpch_forever.h"
 
 #include "host/gear/TbGearVarietyPure.h"
 

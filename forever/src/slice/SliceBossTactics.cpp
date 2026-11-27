@@ -1,4 +1,3 @@
-#include "compat/botpch_forever.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossTacticsFiveManPolicy.h"

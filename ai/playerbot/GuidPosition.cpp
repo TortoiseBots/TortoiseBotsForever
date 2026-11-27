@@ -1,3 +1,4 @@
+#include "forever-compat-shim.h"
 #include "GuidPosition.h"
 #include <numeric>
 #include <iomanip>

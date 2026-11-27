@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "forever-compat-shim.h"
 #include "NearestUnitsValue.h"
 
 // The Tortoise-compatible implementation is inline in the header.

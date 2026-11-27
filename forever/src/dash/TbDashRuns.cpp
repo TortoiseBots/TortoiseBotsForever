@@ -3,7 +3,8 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
+#include "forever-compat-shim.h"
+
 
 #include "dash/TbDashLink.h"
 #include "dash/TbDashRunsPure.h"

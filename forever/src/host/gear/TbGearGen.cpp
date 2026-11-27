@@ -1,3 +1,4 @@
+#include "forever-compat-shim.h"
 #include "host/gear/TbGearGen.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -18,7 +19,6 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 }
 } // namespace
 
-#include "compat/botpch_forever.h"
 #include "host/gear/TbGearOrigin.h"
 #include "host/gear/TbGearPoolPure.h"
 #include "host/gear/TbGearSourceTier.h"

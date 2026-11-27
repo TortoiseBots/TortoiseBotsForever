@@ -1,5 +1,6 @@
 // Slice 11, package P11: see TbPet.h. The command parsing and the replies use the core and TbH3.h only; the engine-facing part is behind TORTOISEBOTS_SLICE1 exactly as
 // TbOrders.cpp and TbCc.cpp keep it, and the default build answers `error code=engine-not-built` (the second half of this file).
+#include "forever-compat-shim.h"
 #include "host/TbPet.h"
 #include "host/TbH3.h"
 #include "TbBotMgr.h"
@@ -13,7 +14,6 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <string_view>

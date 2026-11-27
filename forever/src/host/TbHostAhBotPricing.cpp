@@ -1,9 +1,9 @@
 // The seller's listing prices on ForeverCore (TBF #304, ported from TB runtime/AhBotPricing.cpp, itself ported
 // from mod-ah-bot-plus AuctionHouseBot.cpp@f6858329): every `AiPlayerbot.AhBot.*` price and stack key keeps its
 // TB meaning, and the pure rules in runtime/policy/ah/AhBotPricingPolicy.h do the arithmetic.
+#include "forever-compat-shim.h"
 #include "host/TbHostAhBotPricing.h"
 
-#include "compat/botpch_forever.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/policy/ah/AhBotPricingPolicy.h"

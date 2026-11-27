@@ -1,11 +1,14 @@
 #pragma once
 #define DT_POLYREF64 1
 
+#include "forever-compat-shim.h"
+
 #include "ObjectMgr.h"
 #include "DB2Stores.h"
 #include "TerrainMgr.h"
 #include "SpellMgr.h"
 #include "World.h"
+#include "ByteBuffer.h"
 #include "PathGenerator.h"
 #include <cstddef>
 #include <atomic>

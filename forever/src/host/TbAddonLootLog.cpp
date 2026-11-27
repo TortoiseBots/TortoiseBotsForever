@@ -2,13 +2,13 @@
 // Ports TortoiseBots/commands/Inventory.cpp HandleLootLog (scope, pieces,
 // window, caps, wire lines); the feed is the bot_events.csv rows the slice
 // actions already write (StoreLootAction, LootMoney, LootRoll votes).
+#include "forever-compat-shim.h"
 #include "host/TbAddonLootLog.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/TbAddonLootLogPure.h"
 
-#include "compat/botpch_forever.h"
 #include "host/TbAddonChannel.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"

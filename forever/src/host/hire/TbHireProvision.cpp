@@ -5,13 +5,13 @@
 // Creation is asynchronous (BotMgr::CreateCharacter commits the character on a later tick), so Hire()
 // only asks for the character and Update() finishes the job: confirm the row, write the ledger, charge,
 // log in, provision, group. Every failure on that road undoes the hire and returns the fee.
+#include "forever-compat-shim.h"
 #include "host/hire/TbHire.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "host/hire/TbHireAccounts.h"   // P1: a hire account with room for one more character
 #include "host/gear/TbGearGen.h"

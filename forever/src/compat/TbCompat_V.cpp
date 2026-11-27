@@ -1,8 +1,9 @@
 // Out-of-line parts of the R4V compat pair (TbCompat_V.h): the live-AreaTrigger scan.
 // Compiled with the module, WITHOUT the cmangos shim in front (like TbCompat_C.cpp):
 // this file only sees the core's own headers, so the AreaTrigger entity can be named here.
-#include "compat/botpch_forever.h"
 
+#include "AreaTrigger.h"
+#include "forever-compat-shim.h"
 #include "compat/TbCompat_V.h"
 // The shim above renames GetCasterGuid to GetCasterGUID (the aura spelling);
 // AreaTrigger itself spells it GetCasterGuid, so that rename is undone here.

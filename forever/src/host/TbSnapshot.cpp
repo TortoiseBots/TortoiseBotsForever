@@ -6,7 +6,6 @@
 #include "host/TbTalents.h"
 #include "host/gear/TbGearOrigin.h"
 
-#include "compat/botpch_forever.h"
 
 #include <cmath>
 #include <string>

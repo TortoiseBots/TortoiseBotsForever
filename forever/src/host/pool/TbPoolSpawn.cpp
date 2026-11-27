@@ -1,4 +1,5 @@
 // Pool bot spawn (owner's design, Oct 2026): the start level and the one-time gear kit of a fresh pool bot.
+#include "forever-compat-shim.h"
 #include "host/pool/TbPoolSpawn.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -9,7 +10,6 @@
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
 // core's `sLog`, so the lines below log through Log::instance() as TbCompat_W2.h does.
-#include "compat/botpch_forever.h"
 
 #include "Config.h"
 #include "Log.h"

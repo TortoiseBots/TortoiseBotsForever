@@ -5,6 +5,7 @@
 // (TbEngineBrain.cpp) calls right before the bot's UpdateAI: the legacy ACTION is called by its key through
 // PlayerbotAI::DoSpecificAction (PlayerbotAI.h:466), never PlayerbotAI::HandleCommand (spec D1). Both the command and the tick run on the
 // world thread (TbH3.h), so the queue is plain data. The outcome of an order is kept per bot and shown by `.tb state` (ord=<seq>:<result>).
+#include "forever-compat-shim.h"
 #include "host/TbH3.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostProfession.h"
@@ -39,7 +40,6 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <chrono>

@@ -2,11 +2,11 @@
 //
 // The decisions are in TbRunTasksPure.h (forever/tools/test_run_tasks.cpp); this file reads the world, queues the walk, starts the act and keeps the
 // per-run task table. One task per bot, the run's own bots only. Nothing here changes a bot that the run does not command.
+#include "forever-compat-shim.h"
 #include "host/run/TbRunTasks.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "host/TbH3.h"
 #include "host/TbOrdersApi.h"

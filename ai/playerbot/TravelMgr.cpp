@@ -1,3 +1,4 @@
+#include "forever-compat-shim.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/GuildOrderSources.h"
 #include "runtime/GuildOrderSourcesPolicy.h"

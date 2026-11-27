@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "forever-compat-shim.h"
 #include "PaladinPullStrategy.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"

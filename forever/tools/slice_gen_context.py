@@ -685,7 +685,6 @@ def main(argv):
     w("// creators from eight context headers; the slice registers only the keys the warrior's follow / assist / melee")
     w("// kit uses. Each creator is the text of the full header's, inside a context class of the same shape. The warrior")
     w("// entries are not here: WarriorAiObjectContext (compiled as it is) adds them on top of this constructor.")
-    w("#include \"compat/botpch_forever.h\"")
     w("#include \"playerbot/playerbot.h\"")
     w("#include \"SliceLog.h\"")
     w("#include \"playerbot/strategy/AiObjectContext.h\"")

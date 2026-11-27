@@ -1,5 +1,7 @@
 #include "DecisionCapture.h"
 
+#include "forever-compat-shim.h"
+#include "../ai/playerbot/PlayerbotAI.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
 #include "../host/ModuleLog.h"
 #include "../host/ModuleVersion.h"

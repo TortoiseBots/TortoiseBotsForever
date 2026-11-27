@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "forever-compat-shim.h"
 #include "RtiTargetValue.h"
 
 // The Tortoise-compatible RTI selection is implemented inline in the header.

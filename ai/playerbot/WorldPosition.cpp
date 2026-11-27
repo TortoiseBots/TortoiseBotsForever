@@ -1,3 +1,4 @@
+#include "forever-compat-shim.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"

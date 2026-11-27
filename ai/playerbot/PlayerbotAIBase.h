@@ -1,4 +1,5 @@
 #pragma once
+#include "forever-compat-shim.h"
 
 class Player;
 class ChatHandler;

@@ -1,6 +1,6 @@
+#include "forever-compat-shim.h"
 #include "host/hire/TbHireConfig.h"
 
-#include "compat/botpch_forever.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
 

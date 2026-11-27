@@ -2,11 +2,11 @@
 //
 // Every fact is read on the world thread from the core's public API (the file:line of each group is in the notes, section 3). The decisions about
 // the numbers are in TbRunFactsPure.h (run by forever/tools/test_run_facts.cpp); this file only asks the world and fills the plain structs.
+#include "forever-compat-shim.h"
 #include "host/run/TbRunFacts.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRun.h"

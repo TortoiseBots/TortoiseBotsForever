@@ -8,7 +8,6 @@
 //
 // Rules this file keeps (forever/docs/SLICE1-FINDINGS.md): a call that cannot be made does LESS (no pet, nothing learned), never something else, and the answer a
 // caller gets is read back from the world after the change.
-#include "compat/botpch_forever.h"
 #include "host/TbSpellHelpers.h"
 
 #include "host/TbPetFactory.h"

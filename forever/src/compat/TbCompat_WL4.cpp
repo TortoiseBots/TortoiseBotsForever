@@ -2,8 +2,8 @@
 // builds for itself, the reduced value answers, and the registry check of the purpose gate. Compiled only with the slice
 // (TORTOISEBOTS_SLICE1); it includes the bot brain, so the OFF build leaves it out (CMakeLists.txt filters it like
 // TbCompat_C.cpp).
-#include "compat/botpch_forever.h"
 
+#include "forever-compat-shim.h"
 #include "TbCompat_WL4.h"
 #include "TbCompat_Fishing.h"
 

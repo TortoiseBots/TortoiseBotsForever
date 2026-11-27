@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "forever-compat-shim.h"
 #include "HasTotemValue.h"
 
 // Implemented inline by the Tortoise value header.

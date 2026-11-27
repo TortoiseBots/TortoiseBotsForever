@@ -9,6 +9,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "forever-compat-shim.h"
 #include "BotManager.h"
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"

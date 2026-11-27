@@ -6,7 +6,6 @@
 // creators from eight context headers; the slice registers only the keys the warrior's follow / assist / melee
 // kit uses. Each creator is the text of the full header's, inside a context class of the same shape. The warrior
 // entries are not here: WarriorAiObjectContext (compiled as it is) adds them on top of this constructor.
-#include "compat/botpch_forever.h"
 #include "playerbot/playerbot.h"
 #include "SliceLog.h"
 #include "playerbot/strategy/AiObjectContext.h"

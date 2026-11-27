@@ -11,7 +11,6 @@
 #include "host/TbOrdersApi.h"
 #include "host/player/TbPlayerCmd.h"
 
-#include "compat/botpch_forever.h"
 
 #include "host/TbEngineBrain.h"
 #include "TbBotMgr.h"

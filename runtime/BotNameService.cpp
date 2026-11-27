@@ -1,3 +1,4 @@
+#include "forever-compat-shim.h"
 #include "BotNameService.h"
 #include "BotNameData.h"
 #include "BotNames.h"

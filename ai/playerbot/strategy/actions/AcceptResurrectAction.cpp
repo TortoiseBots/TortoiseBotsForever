@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "forever-compat-shim.h"
 #include "AcceptResurrectAction.h"
 
 // Implemented inline by the Tortoise action header.

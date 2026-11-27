@@ -13,7 +13,6 @@
 // Choice (c) of the R6B brief in the notes: the slice does not need the call on the warrior's follow / assist / melee path
 // (raid boss rules, travel, looting, pets, trade, guild orders), and routing every call site through a feature helper would
 // edit about two hundred sites of shared files, so the symbol is answered here once instead.
-#include "compat/botpch_forever.h"
 
 #include "playerbot/playerbot.h"
 #include "../../../behavior/PlayerConvenience.h"
