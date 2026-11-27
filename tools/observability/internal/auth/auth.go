@@ -184,11 +184,13 @@ func (s *Service) CreateSessionToken(data *SessionData) string {
 
 // VerifySessionToken validates the HMAC signature and token expiration.
 func (s *Service) VerifySessionToken(token string) (*SessionData, error) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 2 {
+	// Split on the last dot because usernames (e.g. Battle.net e-mails) may contain dots,
+	// while the hex-encoded HMAC signature never does.
+	dot := strings.LastIndexByte(token, '.')
+	if dot <= 0 || dot == len(token)-1 {
 		return nil, fmt.Errorf("invalid token format")
 	}
-	payload, signature := parts[0], parts[1]
+	payload, signature := token[:dot], token[dot+1:]
 
 	mac := hmac.New(sha256.New, s.secretKey)
 	mac.Write([]byte(payload))
@@ -199,7 +201,7 @@ func (s *Service) VerifySessionToken(token string) (*SessionData, error) {
 	}
 
 	fields := strings.Split(payload, ":")
-	if len(fields) != 4 {
+	if len(fields) < 4 {
 		return nil, fmt.Errorf("invalid payload format")
 	}
 
@@ -208,12 +210,12 @@ func (s *Service) VerifySessionToken(token string) (*SessionData, error) {
 		return nil, fmt.Errorf("invalid account ID")
 	}
 
-	rank, err := strconv.ParseUint(fields[2], 10, 32)
+	rank, err := strconv.ParseUint(fields[len(fields)-2], 10, 32)
 	if err != nil {
 		return nil, fmt.Errorf("invalid rank")
 	}
 
-	exp, err := strconv.ParseInt(fields[3], 10, 64)
+	exp, err := strconv.ParseInt(fields[len(fields)-1], 10, 64)
 	if err != nil {
 		return nil, fmt.Errorf("invalid expiry")
 	}
@@ -224,7 +226,7 @@ func (s *Service) VerifySessionToken(token string) (*SessionData, error) {
 
 	return &SessionData{
 		AccountID: uint32(accID),
-		Username:  fields[1],
+		Username:  strings.Join(fields[1:len(fields)-2], ":"),
 		Rank:      uint32(rank),
 		ExpiresAt: exp,
 	}, nil

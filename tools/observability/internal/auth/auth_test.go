@@ -28,14 +28,23 @@ func TestNewServiceRequiresSecretKey(t *testing.T) {
 
 func TestSessionTokenRoundTrip(t *testing.T) {
 	s := newTestService(t)
-	want := &SessionData{AccountID: 42, Username: "GMAGE", Rank: 3, ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	exp := time.Now().Add(time.Hour).Unix()
 
-	got, err := s.VerifySessionToken(s.CreateSessionToken(want))
-	if err != nil {
-		t.Fatalf("VerifySessionToken: %v", err)
-	}
-	if got != nil && (*got != *want) {
-		t.Errorf("round trip changed the session: got %+v, want %+v", *got, *want)
+	for _, username := range []string{
+		"GMAGE",
+		"ADMIN@FOREVER",
+		"FIRST.LAST@SUB.EXAMPLE.COM",
+		"USER:TAG@EXAMPLE.COM",
+	} {
+		want := &SessionData{AccountID: 42, Username: username, Rank: 3, ExpiresAt: exp}
+
+		got, err := s.VerifySessionToken(s.CreateSessionToken(want))
+		if err != nil {
+			t.Fatalf("VerifySessionToken(%q): %v", username, err)
+		}
+		if got == nil || *got != *want {
+			t.Errorf("round trip changed the session for %q: got %+v, want %+v", username, got, want)
+		}
 	}
 }
 
@@ -50,12 +59,27 @@ func TestSessionTokenExpiry(t *testing.T) {
 
 func TestSessionTokenTamperRejected(t *testing.T) {
 	s := newTestService(t)
-	token := s.CreateSessionToken(&SessionData{AccountID: 1, Username: "GMAGE", Rank: 2, ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	exp := time.Now().Add(time.Hour).Unix()
 
+	token := s.CreateSessionToken(&SessionData{AccountID: 1, Username: "GMAGE", Rank: 2, ExpiresAt: exp})
 	// Escalate the rank in the signed payload.
 	forged := fmt.Sprintf("1:GMAGE:5:%s", token[len("1:GMAGE:2:"):])
 	if _, err := s.VerifySessionToken(forged); err == nil {
 		t.Fatal("a token whose payload was modified must be rejected")
+	}
+
+	// Same tamper check for a dotted e-mail token.
+	emailToken := s.CreateSessionToken(&SessionData{AccountID: 7, Username: "ADMIN.GM@EXAMPLE.COM", Rank: 2, ExpiresAt: exp})
+	forgedEmail := fmt.Sprintf("7:ADMIN.GM@EXAMPLE.COM:5:%s", emailToken[len("7:ADMIN.GM@EXAMPLE.COM:2:"):])
+	if _, err := s.VerifySessionToken(forgedEmail); err == nil {
+		t.Fatal("a tampered dotted-email token must be rejected")
+	}
+
+	// Malformed separator placements must be rejected.
+	for _, bad := range []string{"", "nodot", ".onlysig", "onlypayload."} {
+		if _, err := s.VerifySessionToken(bad); err == nil {
+			t.Errorf("malformed token %q must be rejected", bad)
+		}
 	}
 }
 
