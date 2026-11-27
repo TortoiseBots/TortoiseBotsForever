@@ -67,11 +67,11 @@ namespace TortoiseBots
 {
 namespace player
 {
-// Who the caller is as an owner: the Battle.net account of the caller's own session. Whether a game account is one of its own is
-// asked of the core's Battlenet::AccountMgr::GetIdByGameAccount (the core's own login-DB read, no module query) for each game
-// account the line touches, memoised only inside this one scope (one `.bot` line), never kept across lines: a `.bnetaccount
-// link`/`unlink` takes effect for the next line, so a game account moved to another Battle.net account stops being "owned" at
-// once (fail closed: bnet 0 or an unlinked account owns nothing).
+// Who the caller is as an owner: the Battle.net account of the caller's own session. A game account is one of its own when the
+// login DB says so (Battlenet::AccountMgr::GetIdByGameAccount, the core's own read, no module query), memoised only inside this
+// one scope (one `.bot` line), never kept across lines: a `.bnetaccount link`/`unlink` takes effect for the next line (fail
+// closed: bnet 0 or an unlinked account owns nothing). Answers about a logged-in bot never ask the login DB: its own Battle.net
+// account is cached by the bot manager at its login (BotMgr::OwnerBnetOf), so the two session ids are compared (OwnsBnet).
 struct OwnerScope
 {
     std::uint32_t bnet = 0;
@@ -142,9 +142,11 @@ bool s_reviveTestMode = false;   // TortoiseBots.Player.ReviveTestMode: lifts th
 // config reads it (default 300 s, capped at 3600; 0 = no wait). The other OwnedBotSummon* keys stay unread (spec D-8, D-13).
 std::uint32_t s_summonCooldown = 300;
 
-// The caller's Battle.net account is the one its session logged in with (the core's own identity of the player); its game
-// accounts are checked against the login DB now (see OwnerScope).
-OwnerScope ScopeOf(Player const* player)
+// The caller's Battle.net account is the one its session logged in with (the core's own identity of the player). `freshLink`
+// asks the login DB whether the caller's own game account is still one of that Battle.net account's now; the revive and summon
+// verbs pass false so they never block the world thread on it (they only judge logged-in bots, whose own Battle.net account
+// their session carries, see FactsOf).
+OwnerScope ScopeOf(Player const* player, bool freshLink = true)
 {
     OwnerScope scope;
     WorldSession* session = player ? player->GetSession() : nullptr;
@@ -153,7 +155,7 @@ OwnerScope ScopeOf(Player const* player)
     scope.bnet = session->GetBattlenetAccountId();
     // The session keeps its login Battle.net id after a live unlink or move of its own game account: that id is the caller's
     // only while the caller's game account is still one of its game accounts now, else the caller owns nothing.
-    if (!scope.Owns(session->GetAccountId()))
+    if (freshLink && !scope.Owns(session->GetAccountId()))
         return OwnerScope{};
     return scope;
 }
@@ -1306,8 +1308,9 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
         return facts;
     ObjectGuid const guid = bot->GetGUID();
     facts.isBot = BotMgr::Instance().IsBot(guid);
-    std::uint32_t const gameAccount = sCharacterCache->GetCharacterAccountIdByGuid(guid);
-    if (scope.Owns(gameAccount))
+    // The bot's own Battle.net account is cached at its login from its session (BotSession asked the login DB once, there), so a
+    // judgement about it never queries the world thread; 0 when it has no Battle.net account or the guid is no bot.
+    if (OwnsBnet(scope.bnet, BotMgr::Instance().OwnerBnetOf(guid)))
         facts.account = scope.bnet;
     facts.master = BotMgr::Instance().MasterOf(guid).GetCounter();
     facts.commandedByCaller = requester && cmd::IsCommandedBy(requester, bot);
@@ -1383,8 +1386,11 @@ bool Dispatch(Player* player, std::string_view rest)
         return true;
     }
 
-    OwnerScope const scope = ScopeOf(player);
-    caller.account = scope.bnet;   // 0 when the session's Battle.net id no longer holds the caller's game account
+    // Revive and summon judge only logged-in bots, whose Battle.net account their own sessions carry: they take the caller's
+    // session id as is, so no blocking login-DB read runs on the world thread for them (a sweep can meet a crowd of strangers).
+    bool const cachedOwnership = verb == "revive" || verb == "summon";
+    OwnerScope const scope = ScopeOf(player, !cachedOwnership);
+    caller.account = scope.bnet;   // 0 when the caller has no Battle.net account (or, for other verbs, when its link is gone)
 
     if (verb.empty() || verb == "help")
         return HandleHelp(player, caller);

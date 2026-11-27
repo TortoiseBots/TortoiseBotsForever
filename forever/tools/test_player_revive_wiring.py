@@ -8,6 +8,7 @@ keys). With PLAYER_CMD_MUTATE=1 (run on the build VM) each mutation of the pure 
 must turn it red:
   hirer-branch-dropped                the hirer's extra way in dropped (a hire is nobody's)
   hirer-zero-matches                  two zero guids treated as the same owner
+  bnet-zero-matches                   two zero Battle.net ids treated as the same owner
   battleground-gm-exempt              a GameMaster allowed to raise a bot in a battleground
   hardcore-gm-exempt                  a GameMaster allowed to raise a bot on a hardcore realm
   combat-check-dropped                combat not refusing a player's revive
@@ -102,7 +103,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("BotMgr::Instance().BotGuids()", body)
         self.assertIn("ReviveAllCandidate(caller, facts, boundToCaller)", body)
         # A GM reads no account (an empty scope), and every candidate's facts are read once in the sweep and carried into the
-        # raise loop, so a GM's `all` does not ask the login database per bound dead bot.
+        # raise loop.
         self.assertIn("caller.gm ? FactsOf(player, bot, OwnerScope{}) : FactsOf(player, bot, scope)", body)
         self.assertEqual(body.count("FactsOf(player, bot, scope)"), 2)   # the player sweep and the named form
         self.assertIn("bots.push_back({bot, facts})", body)
@@ -112,7 +113,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("BotsOfMaster", body)
         self.assertLess(body.index("ReviveAllCandidate("), body.index("bots.resize(40)"))
         self.assertIn("args.all", body)
-        # The living are dropped before their facts are read: FactsOf asks the login database once per game account.
+        # The living are dropped before their facts are read: the sweep's work stays with the dead.
         self.assertLess(body.index("bot->IsAlive()"), body.index("FactsOf(player, bot, scope)"))
 
     def test_corpse_is_cleared_where_it_lies(self):
@@ -149,6 +150,25 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("facts.master", here)
         self.assertIn('"in-battleground"', here)
         self.assertIn("SummonCooldownLeft(", here)
+
+    def test_revive_and_summon_ask_no_login_database(self):
+        # `revive all` can meet every dead bot in the world, strangers included. Ownership is two ids the module already
+        # holds: the caller's from its session and the bot's, cached by the bot manager at its login. Nothing on these three
+        # paths may block the world thread on the login DB (a slow one would stall every player's update).
+        scope = function_body(self.cpp, r"OwnerScope ScopeOf\(Player const\* player, bool freshLink = true\)\s*\{")
+        self.assertIn("if (freshLink && !scope.Owns(session->GetAccountId()))", scope)
+        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        self.assertIn('verb == "revive" || verb == "summon"', dispatch)
+        self.assertIn("ScopeOf(player, !cachedOwnership)", dispatch)
+        facts = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot, OwnerScope const& scope\)\s*\{")
+        self.assertIn("BotMgr::Instance().OwnerBnetOf(guid)", facts)
+        for signature in (r"bool HandleRevive\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{",
+                          r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{"):
+            body = function_body(self.cpp, signature)
+            for lookup in ("GetIdByGameAccount", "LoginDatabase", "sCharacterCache", "scope.Owns(", "OwnsGameAccount("):
+                self.assertNotIn(lookup, body)
+        for lookup in ("GetIdByGameAccount", "LoginDatabase", "sCharacterCache", "scope.Owns("):
+            self.assertNotIn(lookup, facts)
 
     def test_config_keys_and_the_shipped_defaults(self):
         cfg = function_body(self.cpp, r"void LoadConfig\(\)\s*\{")
@@ -198,6 +218,8 @@ def read_of(repo, ref, path):
 MUTANTS = [
     ("hirer-branch-dropped", "auth", "    return bot.hirer != 0 && bot.hirer == caller.guid;\n", "    return false;\n"),
     ("hirer-zero-matches", "auth", "bot.hirer != 0 && bot.hirer == caller.guid", "bot.hirer == caller.guid"),
+    ("bnet-zero-matches", "auth", "    return callerBnet != 0 && botBnet != 0 && callerBnet == botBnet;\n",
+     "    return callerBnet == botBnet;\n"),
     ("battleground-gm-exempt", "rule", "    if (facts.botInBattleground)\n", "    if (facts.botInBattleground && !gm)\n"),
     ("hardcore-gm-exempt", "rule", "    if (facts.hardcoreRealm)\n", "    if (facts.hardcoreRealm && !gm)\n"),
     ("combat-check-dropped", "rule", "if (facts.callerInCombat || facts.botInCombat)",

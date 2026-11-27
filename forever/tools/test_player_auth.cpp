@@ -368,6 +368,20 @@ int main()
         CHECK(left == 300);
     }
 
+    // One owner rule for every surface: two equal, known Battle.net ids are one owner; account 0 is "unknown" and never matches.
+    // case: bnet_ownership_never_zero
+    {
+        CHECK(p::OwnsBnet(42, 42));
+        CHECK(!p::OwnsBnet(42, 43));
+        CHECK(!p::OwnsBnet(0, 0));
+        CHECK(!p::OwnsBnet(0, 42));
+        CHECK(!p::OwnsBnet(42, 0));
+        CHECK(p::ChatOwnerAllowed(false, 42, 42));
+        CHECK(!p::ChatOwnerAllowed(false, 42, 43));
+        CHECK(!p::ChatOwnerAllowed(false, 0, 0));
+        CHECK(p::ChatOwnerAllowed(true, 0, 0));   // a GameMaster always passes
+    }
+
     // D-6/D-8: the summon handler reads the shared teleport's refusal text back out of a reply record, where every value is
     // percent-encoded (TbH3.h Rec); the decoded text is what the player is shown. Malformed escapes stay as typed.
     // case: encoded_text_decodes

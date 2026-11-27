@@ -148,12 +148,12 @@ class Wiring(unittest.TestCase):
 
     def test_ownership_is_the_battlenet_account(self):
         # D-1 amendment (2026-11-22): a requester owns a bot when the bot character's game account belongs to the
-        # requester's Battle.net account. The caller's Battle.net id is its session's; the bot's game account is checked
-        # against the game accounts that Battle.net account holds NOW (read per command), never a raw game-account compare.
+        # requester's Battle.net account. The caller's Battle.net id is its session's; a logged-in bot's own is cached at its
+        # login, and revive/summon read no login DB on the world thread, never a raw game-account compare.
         dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn("GetSession()->GetBattlenetAccountId()", dispatch)
-        self.assertIn("ScopeOf(player)", dispatch)
-        scope = function_body(self.cpp, r"OwnerScope ScopeOf\(Player const\* player\)\s*\{")
+        self.assertIn("OwnerScope const scope = ScopeOf(player, !cachedOwnership)", dispatch)
+        scope = function_body(self.cpp, r"OwnerScope ScopeOf\(Player const\* player, bool freshLink = true\)\s*\{")
         self.assertIn("GetBattlenetAccountId()", scope)
         # The game-account -> Battle.net check is the core's own Battlenet::AccountMgr::GetIdByGameAccount (a fresh login-DB read;
         # the module makes no raw query, test_forever_no_direct_queries.py), asked in OwnerScope::Owns.
@@ -163,14 +163,19 @@ class Wiring(unittest.TestCase):
         self.assertIn("return it->second == bnet", owns)
         # A live unlink of the caller's own game account leaves the session's old Battle.net id: the scope holds only while
         # the caller's game account is still one of that Battle.net account's now.
-        self.assertIn("!scope.Owns(session->GetAccountId())", scope)
+        self.assertIn("if (freshLink && !scope.Owns(session->GetAccountId()))", scope)
+        # Revive and summon judge logged-in bots only and must not block the world thread on the login DB, so they take the
+        # session's Battle.net id as it stands.
+        self.assertIn('verb == "revive" || verb == "summon"', dispatch)
+        self.assertIn("ScopeOf(player, !cachedOwnership)", dispatch)
         self.assertIn("caller.account = scope.bnet", dispatch)
         facts = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot, OwnerScope const& scope\)\s*\{")
-        self.assertIn("sCharacterCache->GetCharacterAccountIdByGuid(guid)", facts)
-        self.assertIn("scope.Owns(gameAccount)", facts)
+        self.assertIn("OwnsBnet(scope.bnet, BotMgr::Instance().OwnerBnetOf(guid))", facts)
         self.assertIn("facts.account = scope.bnet", facts)
-        # The pure rule's account field carries a Battle.net account, then compared for equality.
-        self.assertIn("caller.account == bot.account", self.pure)
+        self.assertNotIn("scope.Owns(gameAccount)", facts)                       # no login-DB read per judged bot
+        self.assertNotIn("sCharacterCache->GetCharacterAccountIdByGuid(guid)", facts)
+        # The pure rule's account field carries a Battle.net account, compared by the one owner rule.
+        self.assertIn("OwnsBnet(caller.account, bot.account)", self.pure)
         self.assertIn("battle.net", self.pure.lower())
 
     def test_ownership_is_never_cached_across_commands(self):
@@ -187,7 +192,7 @@ class Wiring(unittest.TestCase):
     def test_facts_come_from_the_core_objects(self):
         body = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot, OwnerScope const& scope\)\s*\{")
         self.assertIn("BotMgr::Instance().IsBot(guid)", body)
-        self.assertIn("sCharacterCache->GetCharacterAccountIdByGuid(guid)", body)
+        self.assertIn("BotMgr::Instance().OwnerBnetOf(guid)", body)   # the bot's own account, cached at its login
         self.assertIn("BotMgr::Instance().MasterOf(guid)", body)
         self.assertIn("cmd::IsCommandedBy(requester, bot)", body)
         self.assertIn("group->GetLeaderGUID()", body)

@@ -68,7 +68,7 @@ inline Tier TierOf(std::string_view verb)
 
 // The caller and the bot, as the host reads them. Ownership is the Battle.net account (D-1 amendment, 2026-11-22):
 // `Caller.account` is the Battle.net account of the caller's session; `BotFacts.account` is that same id when the bot
-// character's game account is one of the caller's Battle.net account's game accounts (read fresh per command), else 0.
+// character's game account belongs to the caller's Battle.net account (the bot's own is cached at its login), else 0.
 // So two game accounts of one Battle.net account own the same bots. A guid is never a guess at ownership.
 struct Caller
 {
@@ -97,6 +97,13 @@ enum class Verdict
     InRun,
 };
 
+// The one owner rule of every surface: two characters are one owner's when both Battle.net ids are known and equal. Account 0 is
+// "unknown" and never matches (fail closed); a guid is never compared here.
+inline bool OwnsBnet(std::uint32_t callerBnet, std::uint32_t botBnet)
+{
+    return callerBnet != 0 && botBnet != 0 && callerBnet == botBnet;
+}
+
 inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
 {
     if (tier == Tier::None)
@@ -108,7 +115,7 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
     if (caller.gm)
         return Verdict::Allowed;
     // The bot's own Battle.net account. Account 0 is "unknown", never a match between two characters without one.
-    if (caller.account != 0 && bot.account != 0 && caller.account == bot.account)
+    if (OwnsBnet(caller.account, bot.account))
         return Verdict::Allowed;
     if (tier == Tier::Tactical)
     {
@@ -127,7 +134,7 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
 // "unknown", never a match; a GameMaster's way in is Decide's, and `.bot revive all` asks `boundToCaller` for a GM instead.
 inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
 {
-    if (caller.account != 0 && bot.account != 0 && caller.account == bot.account)
+    if (OwnsBnet(caller.account, bot.account))
         return true;
     return bot.hirer != 0 && bot.hirer == caller.guid;
 }
@@ -144,14 +151,14 @@ inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
 
 // The owner tier of the chat words (R5 fix, ADR 0005: ownership is the Battle.net account). The legacy whisper gate
 // (PlayerbotAI::IsBotOwnerOrGm) asks this for a line from a real player to a bot: `callerBnet` is the sender's Battle.net account
-// and `botOwnerBnet` is that same id when the bot character's game account is one of the sender's Battle.net account's game accounts
-// (read fresh, the way `.bot` reads it: TbPlayerCmd.cpp OwnerScope), else 0. A GM always passes; account 0 is "unknown" and never
-// matches. Two game accounts of one Battle.net account own the same bots; a stranger or a group member who is not the owner does not.
+// and `botOwnerBnet` is the bot character's own Battle.net account (cached at its login, the way `.bot` reads it: TbPlayerCmd.cpp
+// FactsOf), else 0. A GM always passes; account 0 is "unknown" and never matches. Two game accounts of one Battle.net account own
+// the same bots; a stranger or a group member who is not the owner does not.
 inline bool ChatOwnerAllowed(bool gm, std::uint32_t callerBnet, std::uint32_t botOwnerBnet)
 {
     if (gm)
         return true;
-    return callerBnet != 0 && botOwnerBnet != 0 && callerBnet == botOwnerBnet;
+    return OwnsBnet(callerBnet, botOwnerBnet);
 }
 
 inline char const* CodeOf(Verdict verdict)
