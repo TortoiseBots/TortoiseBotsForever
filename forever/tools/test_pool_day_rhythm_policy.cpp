@@ -424,6 +424,14 @@ int main()
         CHECK(w::DayRhythmCancelledDepartures(walkers, 0, 10).size() == 3);
         CHECK(w::DayRhythmCancelledDepartures({}, 0, 10).empty());
         CHECK(w::DayRhythmCancelledDepartures({ { 7, 500 } }, 9, 10).size() == 1);
+        // A walker that took a master is not a candidate: the binding aborts its walk, so it must not use the slot that an
+        // unbound walk still fills. 9 active, target 10, the newest walk bound: the older one comes back, the bound one not.
+        std::vector<w::DayRhythmWalker> const boundWalkers = { { 11, 1000 }, { 12, 3000, true } };
+        cancelled = w::DayRhythmCancelledDepartures(boundWalkers, 9, 10);
+        CHECK(cancelled.size() == 1);
+        CHECK(!cancelled.empty() && cancelled[0] == 11);
+        // A bound walker alone cancels nothing: the target has no unbound walk to recover.
+        CHECK(w::DayRhythmCancelledDepartures({ { 12, 3000, true } }, 9, 10).empty());
     }
 
     // (13) one budget for every logout the scheduler asks for: the drain, the target cut and the end of a target-driven walk.
@@ -441,6 +449,29 @@ int main()
         CHECK(w::PoolLogoutAllowance(recent, 11000) == w::kPoolLogoutsPerSecond);
         recent.assign(5, 20000);
         CHECK(w::PoolLogoutAllowance(recent, 20000 + w::kPoolLogoutWindowMs) == w::kPoolLogoutsPerSecond);
+    }
+
+    // (14) a target-driven walk that becomes ready after its session clock ran out still needs a logout slot: six ready in
+    // one pass put five out and leave the sixth waiting for the next, instead of the expiry letting all six commit.
+    {
+        std::uint32_t allowance = w::kPoolLogoutsPerSecond;
+        int loggedOut = 0, waiting = 0;
+        for (int i = 0; i < 6; ++i)
+        {
+            if (w::DayRhythmWalkWaitsForBudget(true, allowance))
+            {
+                ++waiting;
+                continue;
+            }
+            ++loggedOut;
+            if (allowance)
+                --allowance;
+        }
+        CHECK(loggedOut == 5);
+        CHECK(waiting == 1);
+        // A walk that started because its session ended is not the target's: it never waits for the target's budget.
+        CHECK(!w::DayRhythmWalkWaitsForBudget(false, 0));
+        CHECK(!w::DayRhythmWalkWaitsForBudget(true, 3));
     }
 
     if (g_fail)

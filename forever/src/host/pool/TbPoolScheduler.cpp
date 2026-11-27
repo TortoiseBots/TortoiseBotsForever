@@ -379,7 +379,7 @@ void CancelSurplusDepartures(State& s, std::int64_t now)
             continue;
         if (bot.sessionEndsMs && now >= bot.sessionEndsMs)
             continue;                     // its session ended during the walk: it leaves either way
-        walkers.push_back(world::DayRhythmWalker{ guid, bot.departingSinceMs });
+        walkers.push_back(world::DayRhythmWalker{ guid, bot.departingSinceMs, bot.bound });
     }
     for (std::uint64_t const guid : world::DayRhythmCancelledDepartures(walkers, active, target))
     {
@@ -423,7 +423,7 @@ void TickDepartures(State& s, std::int64_t now)
                 bool const sessionEnded = bot.sessionEndsMs && now >= bot.sessionEndsMs;
                 // A walk that only left to lower the population ends inside the same 5 per second as the plan's own logouts.
                 // Out of budget, the walk stays ready: the next pass retries it, or cancels it if the target recovered.
-                if (track.departureFromTarget && !sessionEnded && !world::PoolLogoutAllowance(s.logouts, now))
+                if (world::DayRhythmWalkWaitsForBudget(track.departureFromTarget, world::PoolLogoutAllowance(s.logouts, now)))
                 {
                     Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG, "TortoiseBots: pool departure {} is ready but the logout budget is spent: retrying next pass", track.name);
                     break;

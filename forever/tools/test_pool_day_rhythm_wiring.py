@@ -126,6 +126,36 @@ class DayRhythmMutations(unittest.TestCase):
         self.assertNotEqual(out.returncode, 0, "the mutant was NOT caught:\n" + out.stdout)
         self.assertIn("FAIL", out.stdout)
 
+    def test_the_bound_skip_is_what_case_twelve_checks(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            baseline = build_and_run(POLICY, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+        self.assertIn("RESULT: PASS", baseline.stdout)
+        mutated = POLICY.replace("{ return w.bound; }", "{ return false; }")
+        self.assertNotEqual(mutated, POLICY, "the bound skip is gone from the policy")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            out = build_and_run(mutated, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertNotEqual(out.returncode, 0, "the mutant was NOT caught:\n" + out.stdout)
+        self.assertIn("FAIL", out.stdout)
+
+    def test_the_walk_budget_is_what_case_fourteen_checks(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            baseline = build_and_run(POLICY, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+        self.assertIn("RESULT: PASS", baseline.stdout)
+        mutated = POLICY.replace("return fromTarget && allowance == 0;", "return false;")
+        self.assertNotEqual(mutated, POLICY, "the walk budget rule is gone from the policy")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            out = build_and_run(mutated, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertNotEqual(out.returncode, 0, "the mutant was NOT caught:\n" + out.stdout)
+        self.assertIn("FAIL", out.stdout)
+
 
 class DayRhythmWiring(unittest.TestCase):
     def test_the_pause_gate_holds_a_walking_bot(self):
@@ -213,9 +243,15 @@ class DayRhythmWiring(unittest.TestCase):
                         pass_body.index("TickDepartures(s, now)"))
         self.assertIn("world::DayRhythmCancelledDepartures(", SCHED)
         self.assertIn("departureFromTarget", pass_body)
-        # A target-driven walk's end shares the pass's 5-per-second logout budget and stays ready when it is spent.
+        # A target-driven walk keeps its cancellation no-slot rule when a master takes it.
+        cancel = func(SCHED, "void CancelSurplusDepartures(")
+        self.assertIn("world::DayRhythmWalker{ guid, bot.departingSinceMs, bot.bound }", cancel)
+        # A target-driven walk's end shares the pass's 5-per-second logout budget, even when its session clock ran out while it
+        # walked, and stays ready when it is spent.
         tick = func(SCHED, "void TickDepartures(")
-        self.assertIn("world::PoolLogoutAllowance(s.logouts, now)", tick)
+        self.assertIn("world::DayRhythmWalkWaitsForBudget(track.departureFromTarget, world::PoolLogoutAllowance(s.logouts, now))",
+                      tick)
+        self.assertNotIn("!sessionEnded", tick)
         self.assertIn("retrying next pass", tick)
         refresh = func(SCHED, "void Refresh(")
         self.assertIn("dayrhythm::Forget(", refresh)
@@ -250,7 +286,7 @@ class DayRhythmWiring(unittest.TestCase):
         for name in ("ParseDayRhythmCurve", "DayRhythmPercent", "DayRhythmGoal", "DayRhythmRamp",
                      "DayRhythmStaggeredLengthMs", "ChooseDeparture", "StepDeparture", "ArrivalAllowed",
                      "PickHidePoint", "kDayRhythmDefaultCurve", "kDayRhythmStaggerWindowMs",
-                     "MayStartDeparture", "DayRhythmCancelledDepartures"):
+                     "MayStartDeparture", "DayRhythmCancelledDepartures", "DayRhythmWalkWaitsForBudget"):
             self.assertIn(name, POLICY, name)
         self.assertIn('#include "PoolSchedulePolicy.h"', POLICY)
         self.assertIn("PoolLogoutAllowance(recentLogouts, in.nowMs)", plan)

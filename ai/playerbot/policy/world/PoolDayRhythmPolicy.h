@@ -146,16 +146,20 @@ struct DayRhythmWalker
 {
     std::uint64_t guid = 0;
     std::int64_t startedMs = 0;
+    bool bound = false;                // a master took it: the binding aborts the walk, it never uses a cancellation slot
 };
 
 // The walks to cancel, newest first: a walking bot's slot is already given up, so the target only recovers for it when the
-// bots that are not walking fall short of it, and then only by that shortfall. `active` counts the bots in the world that are
-// not walking. Ties keep their input order.
+// bots that are not walking fall short of it, and then only by that shortfall. A walker that took a master is no candidate:
+// the binding aborts its walk anyway, and letting it use a slot would cancel an unbound walk that still fills the target.
+// `active` counts the bots in the world that are not walking. Ties keep their input order.
 inline std::vector<std::uint64_t> DayRhythmCancelledDepartures(std::vector<DayRhythmWalker> walkers,
                                                                std::uint32_t active, std::uint32_t target)
 {
     std::uint32_t const shortfall = target > active ? target - active : 0;
     std::vector<std::uint64_t> cancelled;
+    walkers.erase(std::remove_if(walkers.begin(), walkers.end(), [](DayRhythmWalker const& w) { return w.bound; }),
+                  walkers.end());
     if (!shortfall || walkers.empty())
         return cancelled;
     std::stable_sort(walkers.begin(), walkers.end(),
@@ -165,6 +169,15 @@ inline std::vector<std::uint64_t> DayRhythmCancelledDepartures(std::vector<DayRh
     for (std::size_t i = walkers.size() - cancelCount; i < walkers.size(); ++i)
         cancelled.push_back(walkers[i].guid);
     return cancelled;
+}
+
+// The end of a target-driven walk shares the pass's five-per-second logout budget with every other pool logout, and when the
+// budget is spent the walk stays ready for the next pass. A session clock that ran out during the walk does not free it: the
+// walk began because the pool was above the day's target, so only a session's own end (a walk not started for the target) is
+// outside the budget.
+inline bool DayRhythmWalkWaitsForBudget(bool fromTarget, std::uint32_t allowance)
+{
+    return fromTarget && allowance == 0;
 }
 
 // Nobody watching: log out where it stands. Someone looking: into a tavern is fine as it is, else walk to an inn if one is
