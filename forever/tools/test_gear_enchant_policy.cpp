@@ -186,6 +186,9 @@ int main()
     CHECK(EnchantRequiredHireTier(13898) == 0, "Fiery Weapon requires tier 0");
     CHECK(EnchantRequiredHireTier(20034) == 0, "Crusader requires tier 0");
     CHECK(EnchantRequiredHireTier(22599) == 1, "Argent Dawn mantle requires tier 1 (Pre-raid)");
+    CHECK(EnchantRequiredHireTier(460963) == 1, "Forever Blessed Flame Mantle of the Dawn requires tier 1");
+    CHECK(EnchantRequiredHireTier(468373) == 2, "Forever copy of a ZG arcanum requires tier 2");
+    CHECK(EnchantRequiredHireTier(1219511) == 6, "Forever copy of a Scourge shoulder enchant requires tier 6");
     CHECK(EnchantRequiredHireTier(23802, 529) == 1, "Argent Dawn bracer requires tier 1 (Pre-raid)");
     CHECK(EnchantRequiredHireTier(24149) == 2, "ZG head/leg arcanum requires tier 2 (Zul'Gurub)");
     CHECK(EnchantRequiredHireTier(24421) == 2, "Zandalar Signet requires tier 2 (Zul'Gurub)");

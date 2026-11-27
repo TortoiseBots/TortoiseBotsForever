@@ -175,6 +175,7 @@ inline std::uint8_t EnchantRequiredHireTier(std::uint32_t spellId, std::uint32_t
         case 22599: // Chromatic Mantle of the Dawn
         case 23801: // Enchant Bracer - Mana Regeneration
         case 23802: // Enchant Bracer - Healing Power
+        case 460963: // Blessed Flame Mantle of the Dawn
             spellTier = 1;
             break;
 
@@ -193,6 +194,21 @@ inline std::uint8_t EnchantRequiredHireTier(std::uint32_t spellId, std::uint32_t
         case 24422:  // Zandalar Signet of Might
         case 28161:  // Savage Guard
         case 432190: // Wolfshead Trophy
+        case 468318: // Animist's Balance
+        case 468321: // Animist's Fury
+        case 468323: // Animist's Roar
+        case 468325: // Falcon's Call
+        case 468330: // Syncretist's Sigil
+        case 468332: // Syncretist's Crest
+        case 468339: // Syncretist's Emblem
+        case 468342: // Prophetic Aura
+        case 468347: // Death's Embrace
+        case 468354: // Vodouisant's Shroud
+        case 468359: // Vodouisant's Charm
+        case 468362: // Vodouisant's Vigilance
+        case 468365: // Hoodoo Hex
+        case 468373: // Presence of Might
+        case 468380: // Presence of Sight
             spellTier = 2;
             break;
 
@@ -242,6 +258,8 @@ inline std::uint8_t EnchantRequiredHireTier(std::uint32_t spellId, std::uint32_t
         case 29475:   // Resilience of the Scourge
         case 29480:   // Fortitude of the Scourge
         case 29483:   // Might of the Scourge
+        case 1219511: // Fortitude of the Scourge
+        case 1219512: // Might of the Scourge
         case 1231128: // Enchant Weapon - Grand Crusader
         case 1231139: // Enchant 2H Weapon - Grand Arcanist
         case 1231164: // Enchant Weapon - Grand Sorcerer
