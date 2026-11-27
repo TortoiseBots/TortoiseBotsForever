@@ -47,7 +47,9 @@ Whether an order may draw guild gold from the guild bank to pay for auction purc
 
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** no
 
-On, an auction purchase spends guild gold first, up to the order's `gold=<copper>` cap, and the bot's own gold only for the rest (still within that cap). The bot draws the gold at a guild banker within 80 yards of the auctioneer, one visit per purchase, and pays back whatever it did not spend on its next banker visit. The core's own rules apply: the bot rank must have the withdraw-gold right and stay inside its daily withdrawal limit; when the bank has nothing, the rank may not withdraw or the visit cannot be made, the purchase uses the bot's own gold. Off, orders spend only the bot's own gold.
+On, an auction purchase spends guild gold first, up to the order's `gold=<copper>` cap, and the bot's own gold only for the rest (still within that cap). The bot draws the gold at a guild banker within 80 yards of the auctioneer, one visit per purchase, and pays back whatever it did not spend on its next banker visit. Only an order whose giver held the guild's withdraw-gold rank right when the order was created may draw bank gold: giving an order needs the officer-notes right, which is not the same permission. Orders given before that right was recorded, or from the console, use the bot's own gold. The core's own rules still apply: the bot rank must have the withdraw-gold right and stay inside its daily withdrawal limit; when the bank has nothing, the rank may not withdraw or the visit cannot be made, the purchase uses the bot's own gold. Off, orders spend only the bot's own gold.
+
+Auction purchases also refuse a listing priced far above the item's reference: three times the auction houses' own unit value for the item, else four times its vendor buy price, else ten times its vendor sell price, else 10 silver. An order without `gold=<copper>` therefore has no cap, but it still never pays an absurd listing.
 
 Without `gold=<copper>` an order has no spending cap; `gold=0` lets an order spend nothing at all. See [guild orders](../../play/guild-orders.md#where-the-bot-gets-items).
 

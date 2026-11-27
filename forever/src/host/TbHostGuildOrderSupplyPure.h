@@ -60,6 +60,33 @@ inline bool GuildGoldTopUpAllowed(uint32_t auctionId, uint32_t triedAuctionId, u
     return bankGoldEnabled && wanted > 0 && auctionId != 0 && auctionId != triedAuctionId;
 }
 
+// Guild gold may fund only an order whose giver held the guild withdraw-gold
+// right when the order was created: giving orders needs officer notes, while
+// spending the bank's money is a separate rank right.
+inline bool GuildGoldFundsOrder(bool bankGoldEnabled, bool giverCanWithdraw)
+{
+    return bankGoldEnabled && giverCanWithdraw;
+}
+
+// Guild copper a banker visit could add for the order: zero unless the giver
+// held the right, the cap still has room and the bank has money.
+inline uint64_t GuildGoldDrawableAmount(bool giverCanWithdraw, uint32_t capRemaining, uint32_t guildHeld,
+    uint64_t bankMoney)
+{
+    if (!giverCanWithdraw)
+        return 0;
+    uint64_t const room = capRemaining > guildHeld ? capRemaining - guildHeld : 0;
+    return room < bankMoney ? room : bankMoney;
+}
+
+// Mail that may supply an order: not deleted and no cash on delivery. Taking
+// a COD attachment charges the bot the sender's price, so such a mail is never
+// the order's supply.
+inline bool MailOffersOrderItem(uint8_t mailState, uint32_t cod, uint32_t mailItemId, uint32_t orderItemId)
+{
+    return mailState != 2 && cod == 0 && mailItemId == orderItemId;
+}
+
 // A banker leg that moved nothing is left alone for a while: a refused rank
 // right, a spent daily limit or an empty bank does not change between two
 // ticks, and the next listing must not send the bot walking again.

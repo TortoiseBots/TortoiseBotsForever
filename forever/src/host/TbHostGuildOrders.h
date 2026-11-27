@@ -24,7 +24,16 @@ std::optional<TortoiseBots::GuildOrders::OrderRecord> FindOrder(uint32_t botGuid
 bool HasOpenOrder(uint32_t botGuidLow);
 std::vector<TortoiseBots::GuildOrders::OrderRecord> ListOrdersForGuild(uint32_t guildId);
 bool GiveOrder(TortoiseBots::GuildOrders::OrderRecord record);
+// Puts a row back exactly as it was before a failed multi-row move: no
+// replacement accounting and no refund ledger write.
+bool RestoreOrderRow(TortoiseBots::GuildOrders::OrderRecord const& record);
 bool CancelOrder(uint32_t botGuidLow);
+// True when the guild withdraw-gold right marks a giver: the right is read
+// when an order is created and stored on the row.
+bool GiverMayDrawGuildGold(uint32_t guildId, uint32_t giverGuidLow);
+// True when the characters database carries the refund ledger: a move that
+// may need it asks before writing its first row.
+bool OrderRefundStoreAvailable();
 
 // Guild gold the order drew from the bank for an auction visit, still in the
 // bot's purse: the refund pass returns whatever a purchase did not consume.

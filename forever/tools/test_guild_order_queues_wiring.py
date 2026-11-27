@@ -110,9 +110,11 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         self.assertIn("tortoise_bots_guild_order_refund", give_body)
         self.assertIn("return false;", give_body)
 
-        # Reassign must not copy targetRow's held gold onto the moved order.
+        # Reassign must not copy the target row's held gold onto the moved
+        # order (it may only read the row to check the refund ledger first).
         reassign = read("forever/src/host/TbHostGuildOrderReassign.cpp")
-        self.assertNotIn("targetRow->guildGoldHeld", reassign)
+        self.assertNotIn("= targetRow->guildGoldHeld", reassign)
+        self.assertNotIn("targetRow->guildGoldWithdrawn", reassign)
         self.assertIn("moved.guildGoldHeld = 0;", reassign)
 
         # Separate durable refund migration and pool reset cleanup.

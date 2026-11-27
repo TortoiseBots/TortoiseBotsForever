@@ -26,13 +26,17 @@ class TestW9GuildWiring(unittest.TestCase):
     def test_sql_matches_store_columns(self):
         sql = read("forever/sql/characters/2026_11_20_01_tb_guild_orders.sql")
         self.assertIn("CREATE TABLE IF NOT EXISTS `tortoise_bots_guild_order`", sql)
+        # Columns a later migration adds live beside the table in the same
+        # folder; the base CREATE stays as it was applied.
+        migrations = read("forever/sql/characters/2026_11_27_02_tb_guild_order_giver_withdraw.sql")
         cols_h = read("runtime/GuildOrderStoreColumns.h")
         m = re.search(r"kSelect\[\]\s*=\s*\{(.*?)\};", cols_h, re.S)
         self.assertIsNotNone(m)
         cols = re.findall(r'"([a-z0-9_]+)"', m.group(1))
-        self.assertEqual(len(cols), 44)
+        self.assertEqual(len(cols), 45)
         for col in cols:
-            self.assertIn(f"`{col}`", sql, f"missing column `{col}` in SQL")
+            self.assertTrue(f"`{col}`" in sql or f"`{col}`" in migrations,
+                            f"missing column `{col}` in the guild order schema")
 
     def test_host_guild_uses_core_handlers_items_deposit_only_no_mail_draft(self):
         guild_cpp = read("forever/src/host/TbHostGuild.cpp")

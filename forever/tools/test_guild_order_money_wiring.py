@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Wiring test for the guild-order money rules: guild bank gold follows the
+giver's withdraw-gold right (stored on the row at creation), auction buys carry
+a market/vendor price ceiling, COD mail is never an order's supply, and a
+failed reassign restores the source row without touching the refund ledger.
+
+Run:
+  python3 -m unittest forever/tools/test_guild_order_money_wiring.py
+  python3 forever/tools/test_guild_order_money_wiring.py --mutate   # must FAIL
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+MUTATE = False
+ORDERS = "forever/src/host/TbHostGuildOrders.cpp"
+REASSIGN = "forever/src/host/TbHostGuildOrderReassign.cpp"
+TOWN = "forever/src/host/TbHostTown.cpp"
+COLUMNS = "runtime/GuildOrderStoreColumns.h"
+MIGRATION = "forever/sql/characters/2026_11_27_02_tb_guild_order_giver_withdraw.sql"
+
+
+def read(rel):
+    with open(os.path.join(ROOT, rel), "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def body(text, signature):
+    start = text.index(signature)
+    end = text.index("\n}", start)
+    return text[start:end]
+
+
+def compile_and_run(test_source, extra_sources=(), includes=()):
+    gxx = shutil.which("g++")
+    if not gxx:
+        raise unittest.SkipTest("no g++")
+    with tempfile.TemporaryDirectory(prefix="guild-order-money-") as tmp:
+        exe = os.path.join(tmp, "check")
+        cmd = [gxx, "-std=c++17", "-O1", "-Wall", "-Wextra"]
+        for inc in includes:
+            cmd += ["-I", os.path.join(ROOT, inc)]
+        cmd += [os.path.join(ROOT, test_source)]
+        cmd += [os.path.join(ROOT, src) for src in extra_sources]
+        cmd += ["-o", exe]
+        built = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if built.returncode != 0:
+            return built.returncode, built.stdout + built.stderr
+        ran = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+        return ran.returncode, ran.stdout + ran.stderr
+
+
+class TestGuildOrderMoneyWiring(unittest.TestCase):
+    def test_pure_money_rules_behave(self):
+        code, out = compile_and_run("forever/tools/test_guild_order_money.cpp", includes=["."])
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS: test_guild_order_money", out)
+
+    def test_reassign_rollback_behaves(self):
+        code, out = compile_and_run(
+            "forever/tools/test_guild_order_reassign.cpp",
+            extra_sources=["forever/src/host/TbHostGuildOrderReassign.cpp"],
+            includes=["forever/tools/guild_order_reassign_fakes", "forever/src", "."],
+        )
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS: test_guild_order_reassign", out)
+
+    def test_giver_right_is_stored_when_the_order_is_created(self):
+        columns = read(COLUMNS)
+        self.assertIn('"giver_can_withdraw"', columns)
+        self.assertIn("ColGiverCanWithdraw", columns)
+        orders = read(ORDERS)
+        if MUTATE:
+            orders = orders.replace("GiverMayDrawGuildGold", "AlwaysAllowed")
+        self.assertIn("bool GiverMayDrawGuildGold(uint32_t guildId, uint32_t giverGuidLow)", orders)
+        self.assertIn("GR_RIGHT_WITHDRAW_GOLD", orders)
+        self.assertIn("fields[StoreColumns::ColGiverCanWithdraw].GetUInt32() != 0", orders)
+        self.assertIn("record.giverCanWithdrawGold ? 1u : 0u", orders)
+        # Chat `.tb guildorder create` and the addon order both record it.
+        self.assertGreaterEqual(orders.count("GiverMayDrawGuildGold(rec.guildId, rec.giverGuidLow)"), 1)
+        addon = read("forever/src/host/TbAddonOrders.cpp")
+        self.assertIn("GiverMayDrawGuildGold(record.guildId, record.giverGuidLow)", addon)
+        migration = read(MIGRATION)
+        self.assertIn("giver_can_withdraw", migration)
+        self.assertIn("information_schema.COLUMNS", migration)
+        self.assertIn("DEFAULT ''0''", migration)
+
+    def test_bank_gold_needs_the_stored_right(self):
+        orders = read(ORDERS)
+        drawable = body(orders, "uint64_t GuildGoldDrawable(uint32_t botGuidLow, Player* bot) const")
+        if MUTATE:
+            drawable = drawable.replace("!row->giverCanWithdrawGold", "false")
+        self.assertIn("row->giverCanWithdrawGold", drawable)
+        self.assertIn("GuildGoldDrawableAmount", drawable)
+        top_up = body(orders, "bool StepGuildGoldTopUp(")
+        self.assertIn("GuildGoldFundsOrder", top_up)
+        self.assertIn("row->giverCanWithdrawGold", top_up)
+
+    def test_auction_buy_carries_a_price_ceiling(self):
+        orders = read(ORDERS)
+        self.assertIn("static uint64_t PriceCeiling(uint32_t itemId)", orders)
+        self.assertIn("ai::AhComputeMaxUnitPrice(tbhost::ah::UnitValue(proto)", orders)
+        if MUTATE:
+            orders = orders.replace("in.maxUnitPrice = PriceCeiling(l.itemId);", "")
+        self.assertEqual(orders.count("in.maxUnitPrice = PriceCeiling(l.itemId);"), 2)
+
+    def test_cod_mail_is_never_an_orders_supply(self):
+        town_h = read("forever/src/host/TbHostTown.h")
+        self.assertIn("uint32_t cod = 0;", town_h)
+        town = read(TOWN)
+        self.assertIn("view.cod = m->COD;", town)
+        orders = read(ORDERS)
+        self.assertIn("MailOffersOrderItem", orders)
+        has_mail = body(orders, "static bool HasMailWithItem(")
+        collect = body(orders, "bool TryCollectMailItem(")
+        self.assertIn("MailOffersOrderItem", has_mail)
+        self.assertEqual(collect.count("MailOffersOrderItem"), 2)
+        self.assertNotIn("if (mv.state == 2)\n                continue;", has_mail)
+
+    def test_reassign_rollback_restores_the_source_row(self):
+        reassign = read(REASSIGN)
+        if MUTATE:
+            reassign = reassign.replace("RestoreOrderRow(original)", "GiveOrder(original)")
+        self.assertIn("RestoreOrderRow(original)", reassign)
+        self.assertNotIn("GiveOrder(original);", reassign)
+        self.assertIn("OrderRefundStoreAvailable()", reassign)
+        # The availability check runs before the first store write.
+        self.assertLess(reassign.index("OrderRefundStoreAvailable()"),
+                        reassign.index("GiveOrder(stub)"))
+
+    def test_docs_name_the_giver_right(self):
+        settings = read("docs/server/settings/guild-orders.md")
+        supply = read("docs/developers/guild-supply.md")
+        self.assertIn("withdraw-gold", settings)
+        self.assertRegex(settings, r"giver|gave the order")
+        self.assertIn("withdraw-gold", supply)
+
+
+if __name__ == "__main__":
+    if "--mutate" in sys.argv:
+        MUTATE = True
+        sys.argv.remove("--mutate")
+    unittest.main()

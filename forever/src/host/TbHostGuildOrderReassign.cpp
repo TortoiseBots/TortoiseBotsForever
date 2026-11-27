@@ -138,6 +138,16 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
         return false;
 
     OrderRecord const original = *source;
+    // The refund ledger must exist before the first write: the target may
+    // carry its own unrepaid debt, and a failed move leaves the source row
+    // exactly as it was.
+    if ((original.guildGoldHeld > 0 || (targetRow && targetRow->guildGoldHeld > 0)) &&
+        !OrderRefundStoreAvailable())
+    {
+        Refuse(outCode, outDetail, "store-write-failed",
+            "The guild gold refund ledger is missing; the order was left as it was.");
+        return false;
+    }
     OrderRecord moved = original;
     moved.botGuidLow = toBotGuidLow;
     // Unspent guild gold on either bot stays with the bot whose purse holds
@@ -184,7 +194,12 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
 
     if (!GiveOrder(moved))
     {
-        GiveOrder(original);
+        // The source row was parked as a stub (or removed); put it back
+        // exactly, without the store's replacement accounting, which would
+        // move its held gold into the refund ledger a second time.
+        if (!RestoreOrderRow(original))
+            TC_LOG_ERROR("tortoisebots", "[W9] reassign from={} to={}: the source row could not be restored",
+                fromBotGuidLow, toBotGuidLow);
         Refuse(outCode, outDetail, "store-write-failed", "The moved order could not be stored.");
         return false;
     }

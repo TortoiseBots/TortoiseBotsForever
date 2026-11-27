@@ -528,6 +528,7 @@ void HandleCreate(Player* requester, std::string_view tail)
     record.guildId = guildId;
     record.giverGuidLow = requester ? requester->GetGUID().GetCounter() : record.botGuidLow;
     record.rootGiverGuidLow = record.giverGuidLow;
+    record.giverCanWithdrawGold = tbhost::guild_orders::GiverMayDrawGuildGold(record.guildId, record.giverGuidLow);
     record.type = args.kind == "craft" ? OrderType::Craft : OrderType::Farm;
     record.itemId = args.itemId;
     record.amount = args.amount;

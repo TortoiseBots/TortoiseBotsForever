@@ -425,6 +425,7 @@ std::vector<MailView> GetMails(Player* bot)
         view.subject = m->subject;
         view.body = m->body;
         view.money = m->money;
+        view.cod = m->COD;
         view.hasItems = !m->items.empty();
         view.deliverTime = m->deliver_time;
         view.checked = m->checked;

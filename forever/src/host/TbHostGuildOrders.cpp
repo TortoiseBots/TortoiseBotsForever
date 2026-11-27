@@ -163,7 +163,7 @@ bool EnsureSchema(StoreState& s)
         if (!s.warned)
         {
             s.warned = true;
-            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing or lacks columns; guild orders are disabled. Apply forever/sql/characters/2026_11_20_01_tb_guild_orders.sql.", kOrderTable);
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing or lacks columns; guild orders are disabled. Apply forever/sql/characters/2026_11_20_01_tb_guild_orders.sql and 2026_11_27_02_tb_guild_order_giver_withdraw.sql.", kOrderTable);
         }
         return false;
     }
@@ -375,11 +375,9 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
             return false;
         for (tbhost::town::MailView const& mv : tbhost::town::GetMails(bot))
         {
-            if (mv.state == 2)
-                continue;
             for (auto const& [itemGuid, itemTemplate] : mv.items)
             {
-                if (itemTemplate == itemId)
+                if (guild_order_supply::MailOffersOrderItem(mv.state, mv.cod, itemTemplate, itemId))
                     return true;
             }
         }
@@ -406,16 +404,13 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
         bool anyDeliverable = false;
         for (tbhost::town::MailView const& mv : tbhost::town::GetMails(bot))
         {
-            if (mv.state == 2)
-                continue;
             for (auto const& [itemGuid, itemTemplate] : mv.items)
             {
-                if (itemTemplate == mailItemId)
-                {
-                    anyMatchingMail = true;
-                    if (now >= mv.deliverTime)
-                        anyDeliverable = true;
-                }
+                if (!guild_order_supply::MailOffersOrderItem(mv.state, mv.cod, itemTemplate, mailItemId))
+                    continue;
+                anyMatchingMail = true;
+                if (now >= mv.deliverTime)
+                    anyDeliverable = true;
             }
         }
         if (!anyMatchingMail)
@@ -450,15 +445,14 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
         bool tookAny = false;
         for (tbhost::town::MailView const& mv : tbhost::town::GetMails(bot))
         {
-            if (mv.state == 2 || now < mv.deliverTime)
+            if (now < mv.deliverTime)
                 continue;
             for (auto const& [itemGuid, itemTemplate] : mv.items)
             {
-                if (itemTemplate == mailItemId)
-                {
-                    if (tbhost::town::TakeMailItem(bot, mailbox->GetGUID(), mv.messageId, itemGuid))
-                        tookAny = true;
-                }
+                if (!guild_order_supply::MailOffersOrderItem(mv.state, mv.cod, itemTemplate, mailItemId))
+                    continue;
+                if (tbhost::town::TakeMailItem(bot, mailbox->GetGUID(), mv.messageId, itemGuid))
+                    tookAny = true;
             }
         }
         if (trackPending)
@@ -782,14 +776,15 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
         if (!sPlayerbotAIConfig.guildOrderBankGold)
             return 0;
         std::optional<OrderRecord> const row = FindOrder(botGuidLow);
-        if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId())
+        if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId() ||
+            !row->giverCanWithdrawGold)
             return 0;
         uint32_t const capLeft = guild_order_supply::OrderCapRemaining(row->hasGoldCap, row->goldCap,
             row->ahGoldSpent, row->guildGoldWithdrawn, row->guildGoldHeld);
-        uint64_t drawable = capLeft > row->guildGoldHeld ? capLeft - row->guildGoldHeld : 0;
         Guild* guild = sGuildMgr->GetGuildById(row->guildId);
         uint64_t const bankMoney = guild ? guild->GetBankMoney() : 0;
-        return std::min<uint64_t>(drawable, bankMoney);
+        return guild_order_supply::GuildGoldDrawableAmount(row->giverCanWithdrawGold, capLeft,
+            row->guildGoldHeld, bankMoney);
     }
 
     // What a listing may cost: the purse plus what a banker trip could add for
@@ -808,6 +803,16 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
         if (maxCopper > 0)
             spendable = std::min<uint64_t>(spendable, maxCopper);
         return spendable;
+    }
+
+    // The highest unit price the order will pay: the item's market/vendor
+    // reference, so an uncapped order never pays an absurd listing.
+    static uint64_t PriceCeiling(uint32_t itemId)
+    {
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+        if (!proto)
+            return 0;
+        return ai::AhComputeMaxUnitPrice(tbhost::ah::UnitValue(proto), proto->GetBuyPrice(), proto->GetSellPrice());
     }
 
 public:
@@ -836,6 +841,7 @@ public:
             in.buyoutOrUnitPrice = l.isCommodity ? l.unitPrice : l.buyoutPrice;
             in.isNeededMatOrExplicit = true;
             in.budgetCopper = budget;
+            in.maxUnitPrice = PriceCeiling(l.itemId);
             in.count = l.isCommodity ? ai::AhClampCommodityBuyQty(1, l.count, l.unitPrice, budget) : (l.count ? l.count : 1);
             if (ai::DecideAhBuy(in).shouldBuy)
                 return true;
@@ -910,6 +916,7 @@ public:
             in.buyoutOrUnitPrice = l.isCommodity ? l.unitPrice : l.buyoutPrice;
             in.isNeededMatOrExplicit = true;
             in.budgetCopper = budget;
+            in.maxUnitPrice = PriceCeiling(l.itemId);
             in.count = l.isCommodity
                 ? ai::AhClampCommodityBuyQty(std::max<uint32_t>(1, wantCount), l.count, l.unitPrice, budget)
                 : (l.count ? l.count : 1);
@@ -961,6 +968,11 @@ private:
             return false;
         std::optional<OrderRecord> const row = FindOrder(botGuidLow);
         if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId())
+            return false;
+        // Giving orders needs officer notes; spending the bank's gold needs the
+        // giver's withdraw-gold right, read when the order was created.
+        if (!guild_order_supply::GuildGoldFundsOrder(sPlayerbotAIConfig.guildOrderBankGold,
+                row->giverCanWithdrawGold))
             return false;
         uint32_t const capLeft = guild_order_supply::OrderCapRemaining(row->hasGoldCap, row->goldCap,
             row->ahGoldSpent, row->guildGoldWithdrawn, row->guildGoldHeld);
@@ -1335,6 +1347,7 @@ void LoadOrders()
         record.reportedCarry = fields[StoreColumns::ColCarried].GetUInt32();
         record.bringItems = ParseBringItemsToken(fields[StoreColumns::ColBring].GetString());
         record.given = ParseGivenItems(fields[StoreColumns::ColGiven].GetString());
+        record.giverCanWithdrawGold = fields[StoreColumns::ColGiverCanWithdraw].GetUInt32() != 0;
         record.ahGoldSpent = fields[StoreColumns::kCount].GetUInt32();
 
         if (record.botGuidLow && record.itemId && record.amount)
@@ -1382,6 +1395,34 @@ std::vector<OrderRecord> ListOrdersForGuild(uint32_t guildId)
     return out;
 }
 
+namespace
+{
+std::string OrderUpsertSql(OrderRecord const& record)
+{
+    return Trinity::StringFormat(
+        "REPLACE INTO `tortoise_bots_guild_order` ({}, `ah_gold_spent`) VALUES "
+        "({}, {}, {}, {}, {}, '{}', {}, {}, {}, {}, '{}', '{}', {}, {}, {}, {}, {}, "
+        "{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, '{}', '{}', {}, {}, {}, '{}', {}, '{}', {}, {}, {}, "
+        "{}, {}, {}, '{}', '{}', {}, {})",
+        StoreColumns::SelectList(),
+        record.botGuidLow, record.guildId, record.giverGuidLow, record.parentBotGuidLow, record.rootGiverGuidLow,
+        TypeToken(record.type), record.itemId, record.amount, record.hours, record.delivered,
+        StateToken(record.state), ReasonToken(record.reason),
+        record.farmZoneId, uint32_t(record.farmChance), record.farmItemId, record.zoneIndex, record.deathsInZone,
+        record.workedSinceNewItemSec, record.workedTotalSec, record.workedNoGainSec, record.reportedHave,
+        record.farmRest ? 1u : 0u, record.keep ? 1u : 0u, record.goldCap, record.hasGoldCap ? 1u : 0u,
+        record.guildGoldWithdrawn, record.guildGoldHeld, record.cancelled ? 1u : 0u,
+        SupplyStepToken(record.supplyStep), SupplyStepToken(record.supplyReturnStep),
+        record.supplyItemId, record.supplyCount, record.supplyGoldCount,
+        EscapeSql(NeedItemsToken(record.needItems)), record.needWhispered ? 1u : 0u,
+        EscapeSql(record.lastNeedWhisper), record.needBankDenied ? 1u : 0u,
+        record.stockTarget, record.lastBankCheckMs,
+        record.createdAt, record.updatedAt,
+        record.reportedCarry, EscapeSql(BringItemsToken(record.bringItems)), EscapeSql(GivenItemsToken(record.given)),
+        record.giverCanWithdrawGold ? 1u : 0u, record.ahGoldSpent);
+}
+} // namespace
+
 bool GiveOrder(OrderRecord record)
 {
     if (!record.botGuidLow || !record.itemId || !record.amount)
@@ -1420,27 +1461,7 @@ bool GiveOrder(OrderRecord record)
     if (IsFinished(record.state) && record.guildGoldHeld > 0)
         record.cancelled = true;
 
-    std::string const sql = Trinity::StringFormat(
-        "REPLACE INTO `tortoise_bots_guild_order` ({}, `ah_gold_spent`) VALUES "
-        "({}, {}, {}, {}, {}, '{}', {}, {}, {}, {}, '{}', '{}', {}, {}, {}, {}, {}, "
-        "{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, '{}', '{}', {}, {}, {}, '{}', {}, '{}', {}, {}, {}, "
-        "{}, {}, {}, '{}', '{}', {})",
-        StoreColumns::SelectList(),
-        record.botGuidLow, record.guildId, record.giverGuidLow, record.parentBotGuidLow, record.rootGiverGuidLow,
-        TypeToken(record.type), record.itemId, record.amount, record.hours, record.delivered,
-        StateToken(record.state), ReasonToken(record.reason),
-        record.farmZoneId, uint32_t(record.farmChance), record.farmItemId, record.zoneIndex, record.deathsInZone,
-        record.workedSinceNewItemSec, record.workedTotalSec, record.workedNoGainSec, record.reportedHave,
-        record.farmRest ? 1u : 0u, record.keep ? 1u : 0u, record.goldCap, record.hasGoldCap ? 1u : 0u,
-        record.guildGoldWithdrawn, record.guildGoldHeld, record.cancelled ? 1u : 0u,
-        SupplyStepToken(record.supplyStep), SupplyStepToken(record.supplyReturnStep),
-        record.supplyItemId, record.supplyCount, record.supplyGoldCount,
-        EscapeSql(NeedItemsToken(record.needItems)), record.needWhispered ? 1u : 0u,
-        EscapeSql(record.lastNeedWhisper), record.needBankDenied ? 1u : 0u,
-        record.stockTarget, record.lastBankCheckMs,
-        record.createdAt, record.updatedAt,
-        record.reportedCarry, EscapeSql(BringItemsToken(record.bringItems)), EscapeSql(GivenItemsToken(record.given)),
-        record.ahGoldSpent);
+    std::string const sql = OrderUpsertSql(record);
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     std::optional<RefundEntry> carryRefund;
@@ -1478,6 +1499,41 @@ bool GiveOrder(OrderRecord record)
 
     s.orders[record.botGuidLow] = std::move(record);
     return true;
+}
+
+bool RestoreOrderRow(OrderRecord const& record)
+{
+    if (!record.botGuidLow || !record.itemId || !record.amount)
+        return false;
+
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!EnsureSchema(s))
+        return false;
+
+    std::string const sql = OrderUpsertSql(record);
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    trans->Append(sql.c_str());
+    CharacterDatabase.CommitTransaction(trans);
+
+    TortoiseBots::h3::guild_read::NoteOrderHistory(record, false);
+    s.orders[record.botGuidLow] = record;
+    return true;
+}
+
+bool OrderRefundStoreAvailable()
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    return EnsureRefundSchema(s);
+}
+
+bool GiverMayDrawGuildGold(uint32_t guildId, uint32_t giverGuidLow)
+{
+    if (!guildId || !giverGuidLow)
+        return false;
+    return tbhost::guild::HasAnyRankRight(guildId,
+        ObjectGuid::Create<HighGuid::Player>(giverGuidLow), GR_RIGHT_WITHDRAW_GOLD);
 }
 
 bool CancelOrder(uint32_t botGuidLow)
@@ -2050,6 +2106,7 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
         rec.guildId = static_cast<uint32_t>(guildId);
         rec.giverGuidLow = sender ? sender->GetGUID().GetCounter() : rec.botGuidLow;
         rec.rootGiverGuidLow = rec.giverGuidLow;
+        rec.giverCanWithdrawGold = tbhost::guild_orders::GiverMayDrawGuildGold(rec.guildId, rec.giverGuidLow);
         rec.type = orderType;
         rec.itemId = itemId;
         rec.amount = amount;
