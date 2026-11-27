@@ -69,8 +69,15 @@ class LootViewRuleWiringTest(unittest.TestCase):
         wrapper = body(VALUES, "std::vector<LootItem*> LootAccess::GetLootContentFor(", "\n}\n")
         self.assertIn("return TortoiseBots::loot::LootContentFor(loot, player);", wrapper)
         fn = body(HOST, "inline std::vector<LootItem*> LootContentFor(", "\n}\n")
-        self.assertIn("Optional<LootSlotType> const uiType = item.GetUiTypeForPlayer(player, *loot);", fn)
-        self.assertIn("if (uiType && (*uiType == LOOT_SLOT_TYPE_ALLOW_LOOT || *uiType == LOOT_SLOT_TYPE_OWNER))", fn)
+        self.assertIn("for (LootItem const& item : loot->items)", fn)
+        # Exactly one add, and it is the single statement of the takeable test: move it out of that
+        # branch or invert the test and a reserved, locked or other player's slot enters the list.
+        self.assertEqual(fn.count("content.push_back("), 1)
+        self.assertRegex(fn,
+                         r"if \(uiType && \(\*uiType == LOOT_SLOT_TYPE_ALLOW_LOOT \|\| \*uiType == LOOT_SLOT_TYPE_OWNER\)\)\n"
+                         r"            content\.push_back\(const_cast<LootItem\*>\(&item\)\);")
+        self.assertNotIn("else", fn)
+        self.assertNotIn("!uiType", fn)
 
     def test_the_refusal_line_reports_the_reservation(self):
         fn = body(STACK, "void LootObject::Refresh(", "\n}\n")

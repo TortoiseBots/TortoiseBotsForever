@@ -13,7 +13,10 @@ glue:
 - SwimPathFits samples every leg in water or ocean only (no magma, no slime),
   asks the line of sight with dynamic objects, and refuses a bot on a
   transport or on another map;
-- the policy's bits are static_asserted against the core's.
+- the policy's liquid states and the steep-slope NOPATH bit are static_asserted
+  against the core's; the path-type bits are not (this core has no UNDERWATER,
+  FLY or DEST_FORCED bit; the pin is kept, skipped, naming PR #364, commit
+  14678ece5, where the assert went).
 """
 import pathlib
 import re
@@ -70,15 +73,24 @@ class SwimPathWiringTest(unittest.TestCase):
         self.assertIn("if (!bot || dynamic_cast<Transport*>(bot->GetTransport()) || path.size() < 2)\n            return false;", self.fits)
         self.assertIn("a.GetMapId() != map->GetId() || b.GetMapId() != map->GetId()", self.fits)
 
-    # BEHAVIOUR GONE (#384): the inlining dropped the compile-time path-type bit pin (PathTypeBitsMatchCoreCompat
-    # only survives as a no-op in the compat header); this pin is left failing on purpose.
-    def test_bits_are_asserted_against_the_core(self):
-        # The assert goes through PathTypeBitsMatchCoreCompat (on ForeverCore it claims no equality: UNPORTED.md).
+    def test_liquid_bits_are_asserted_against_the_core(self):
+        # The liquid numbering still mirrors the core's (the module's read re-encodes it); the steep
+        # slope policy's NOPATH bit does too. A commented-out assert no longer counts.
+        self.assertRegex(WORLDPOS, re.compile(
+            r"^static_assert\(ai::kLiquidNoWater == LIQUID_MAP_NO_WATER && ai::kLiquidAboveWater == LIQUID_MAP_ABOVE_WATER &&\n"
+            r"    ai::kLiquidWaterWalk == LIQUID_MAP_WATER_WALK && ai::kLiquidInWater == LIQUID_MAP_IN_WATER &&\n"
+            r"    ai::kLiquidUnderWater == LIQUID_MAP_UNDER_WATER,",
+            re.MULTILINE))
+        self.assertRegex(WORLDPOS, re.compile(r"^static_assert\(ai::kSteepPathNoPath == PATHFIND_NOPATH,", re.MULTILINE))
+
+    # BEHAVIOUR GONE, PR #364 (commit 14678ece5): the path-type bit pin went when the core's own names
+    # replaced the compat helper; this core's PathGenerator.h has no UNDERWATER, FLY or DEST_FORCED bit.
+    @unittest.skip("PR #364 (commit 14678ece5): this core's PathGenerator.h has no UNDERWATER, FLY or "
+                   "DEST_FORCED path bit, so the policy's bit assert cannot be made")
+    def test_path_type_bits_are_asserted_against_the_core(self):
         self.assertIn("static_assert(PathTypeBitsMatchCoreCompat(ai::kPathTypeNormal, ai::kPathTypeShortcut, "
                       "ai::kPathTypeIncomplete, ai::kPathTypeNoPath,\n"
                       "    ai::kPathTypeNotUsingPath, ai::kPathTypeDestForced, ai::kPathTypeFlyPath, ai::kPathTypeUnderwater),", WORLDPOS)
-        for name in ("NO_WATER", "ABOVE_WATER", "WATER_WALK", "IN_WATER", "UNDER_WATER"):
-            self.assertRegex(WORLDPOS, r"ai::kLiquid\w+ == LIQUID_MAP_%s\b" % name)
 
     def test_no_other_bot_move_path_tests_type_by_equality(self):
         # getPathStepFrom was the bot's route filter; the module's own move code

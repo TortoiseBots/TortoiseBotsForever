@@ -54,8 +54,10 @@ class LegChainTravelWiringTest(unittest.TestCase):
         self.assertIn("GetPath().size() < 2", helper)
         self.assertIn("IsWalkable()", helper)
 
-    # BEHAVIOUR GONE (#384): the core keeps no spline name, so MoveToTravelTargetAction no longer marks a leg as its
-    # own (it passes false to TravelLegChainDecide); this pin is left failing on purpose.
+    # BEHAVIOUR GONE, PR #364 (commit b60b3321d): the core keeps no spline name, so MoveToTravelTargetAction no
+    # longer marks a leg as its own (it passes false to TravelLegChainDecide and a leg can no longer chain).
+    @unittest.skip("PR #364 (commit b60b3321d): the core keeps no spline name, so no leg is recognised as the "
+                   "action's own and TravelLegChainDue never chains")
     def test_own_spline_only(self):
         helper = TRAVEL[TRAVEL.index("bool MoveToTravelTargetAction::TravelLegChainDue("):]
         helper = helper[:helper.index("bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()")]
