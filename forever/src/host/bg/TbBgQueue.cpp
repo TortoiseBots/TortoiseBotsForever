@@ -383,28 +383,60 @@ bool SendPort(Player* player, std::uint32_t listId, bool accept)
     return true;
 }
 
-// D5: the core's own pair, as BattleGroundHandler.cpp:575-582 does it. The queue is re-evaluated at once: the removed group must
-// not stay matched into a selection pool.
-void RemoveFromQueue(Player* player, Track& track)
+// D5: the core's own pair, as BattleGroundHandler.cpp:575-582 does it, on every slot the bot holds for `listId`. The queue is
+// re-evaluated at once: the removed group must not stay matched into a selection pool.
+bool RemoveQueueSlots(Player* player, std::uint32_t listId, std::uint32_t bracket)
 {
+    bool removed = false;
     for (std::uint8_t i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
     {
         BattlegroundQueueTypeId const queueId = player->GetBattlegroundQueueTypeId(i);
-        if (queueId == BATTLEGROUND_QUEUE_NONE || queueId.BattlemasterListId != track.listId)
+        if (queueId == BATTLEGROUND_QUEUE_NONE || queueId.BattlemasterListId != listId)
             continue;
         sBattlegroundMgr->GetBattlegroundQueue(queueId).RemovePlayer(player->GetGUID(), true);
         player->RemoveBattlegroundQueueId(queueId);
+        removed = true;
     }
-    track.leaving = true;
-    sBattlegroundMgr->ScheduleQueueUpdate(0,
-        BattlegroundMgr::BGQueueTypeId(uint16(track.listId), BattlegroundQueueIdType::Battleground, false, 0),
-        BattlegroundBracketId(track.bracket));
+    sBattlegroundMgr->ScheduleQueueUpdate(0, QueueIdOf(listId), BattlegroundBracketId(bracket));
+    return removed;
 }
 
-// A bucket the pool cannot bring to the core's minimum keeps no module reservation: the bots go back to the pool for a queue
-// that can still form. Only the fill's own waiting bots are taken back; an invited bot already has an instance that exists, and
-// a leftover whose humans are inside the running match stays for its free-slot fill, as the caps count treats it.
-void ReleaseBucketReservations(std::uint32_t listId, std::uint32_t bracket)
+void RemoveFromQueue(Player* player, Track& track)
+{
+    RemoveQueueSlots(player, track.listId, track.bracket);
+    track.leaving = true;
+}
+
+// The bot's own queue state for one map. A bot keeps up to PLAYER_MAX_BATTLEGROUND_QUEUES slots and its track remembers only the
+// last one, so a queue looked up from the tracked id alone would miss a slot an earlier group join left behind.
+bool HoldsQueueSlot(Player* player, std::uint32_t listId)
+{
+    return player->GetBattlegroundQueueIndex(QueueIdOf(listId)) < PLAYER_MAX_BATTLEGROUND_QUEUES;
+}
+
+// The queue record says an invitation for `listId` is in flight: the bot must decline it through the core instead of just
+// dropping the slot, or the core keeps offering an instance the round no longer plays.
+bool QueueInvited(Player* player, std::uint32_t listId)
+{
+    GroupQueueInfo info{};
+    return sBattlegroundMgr->GetBattlegroundQueue(QueueIdOf(listId)).GetPlayerGroupInfoData(player->GetGUID(), &info) &&
+        info.IsInvitedToBGInstanceGUID != 0;
+}
+
+// The bracket a bot's slot for `listId` sits in: its own level bracket on that map, or `fallback` when the map's data is not
+// loaded (there is no queue to re-evaluate then either).
+std::uint32_t BracketOfSlot(Player* player, std::uint32_t listId, std::uint32_t fallback)
+{
+    PVPDifficultyEntry const* bracket = BracketOf(BgMapByList(listId), player);
+    return bracket ? std::uint32_t(bracket->GetBracketId()) : fallback;
+}
+
+// A bucket the pool cannot bring to the core's minimum, or that the shared bot cap cannot pay for, keeps no module reservation:
+// the bots go back to the pool for a queue that can still form. Only the fill's own waiting bots are taken back; an invited bot
+// already has an instance that exists, and a leftover whose humans are inside the running match stays for its free-slot fill, as
+// the caps count treats it. A track whose queue entry is gone is dropped at once (TickBots would erase it on its next pass), so
+// the caps the rest of this fill pass reads no longer count a bot that holds nothing.
+void ReleaseBucketReservations(std::uint32_t listId, std::uint32_t bracket, char const* why)
 {
     std::vector<ObjectGuid> release;
     for (auto const& [guid, track] : S().bots)
@@ -418,47 +450,70 @@ void ReleaseBucketReservations(std::uint32_t listId, std::uint32_t bracket)
     for (ObjectGuid const guid : release)
     {
         Player* player = BotMgr::Instance().FindBot(guid);
-        auto const found = S().bots.find(guid.GetCounter());
+        auto found = S().bots.find(guid.GetCounter());
         if (!player || found == S().bots.end())
             continue;
         Track& track = found->second;
-        RemoveFromQueue(player, track);
-        LogEvent("leave", track, "unfillable", TeamWord(player->GetTeam()));
-        TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} leaves the {} queue (the pool cannot reach its minimum per side)",
-            player->GetName(), BgMapName(listId));
+        if (!RemoveQueueSlots(player, track.listId, track.bracket))
+            continue;
+        LogEvent("leave", track, why, TeamWord(player->GetTeam()));
+        TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} leaves the {} queue ({})", player->GetName(), BgMapName(listId), why);
+        S().bots.erase(found);
     }
 }
 
-// `Bg.Maps` lost a map on `.reload config`: its tracked entries are drained through the core's own calls instead of waiting for
-// a match, or taking an invitation, that the round would not answer once the map is off. A bot already inside keeps playing its
-// match; the leave rules end it as usual.
+// `Bg.Maps` lost a map on `.reload config`: every bot slot queued for it is drained through the core's own calls instead of
+// waiting for a match, or taking an invitation, that the round would not answer once the map is off. The bot's own queue slots
+// decide, never the single list id its track kept: a bot holds up to PLAYER_MAX_BATTLEGROUND_QUEUES slots and a later group join
+// overwrites the tracked one, so a bot a human queued for the dropped map and then for another still leaves the dropped map's
+// entry (and answers its invitation) while the other queue stays. Every bot is looked at, also one the module tracks not at all
+// (queued while the module was off); a bot already inside keeps playing its match.
 void DrainMap(std::uint32_t listId)
 {
-    std::vector<ObjectGuid> guids;
-    for (auto const& [guid, track] : S().bots)
-        if (!track.inside && track.listId == listId)
-            guids.push_back(PlayerGuidOf(guid));
-    for (ObjectGuid const guid : guids)
+    for (ObjectGuid const guid : BotMgr::Instance().BotGuids())
     {
         Player* player = BotMgr::Instance().FindBot(guid);
-        auto const found = S().bots.find(guid.GetCounter());
-        if (!player || found == S().bots.end())
+        if (!player || player->InBattleground())
             continue;
-        Track& track = found->second;
-        if (track.invited)
+        bool const invited = QueueInvited(player, listId);
+        if (!invited && !HoldsQueueSlot(player, listId))
+            continue;
+        auto const found = S().bots.find(guid.GetCounter());
+        // Only a track that follows this map owns the drained state; a slot kept under another map's track leaves that track and
+        // its queue alone.
+        bool const own = found != S().bots.end() && found->second.listId == listId;
+        std::uint32_t const bracket =
+            BracketOfSlot(player, listId, found == S().bots.end() ? 0 : found->second.bracket);
+        bool removed = false;
+        if (invited)
         {
             // The core's own decline removes the queue entry and re-schedules the queue; a missing slot leaves it to the pair.
             if (SendPort(player, listId, false))
-                track.leaving = true;
+                removed = true;
             else
-                RemoveFromQueue(player, track);
+                removed = RemoveQueueSlots(player, listId, bracket);
+        }
+        else
+            removed = RemoveQueueSlots(player, listId, bracket);
+        if (!removed)
+            continue;
+        if (own)
+        {
+            Track& track = found->second;
+            track.leaving = true;
             track.invited = false;
             track.inviteDeadlineMs = 0;
             track.invitedAtMs = 0;
         }
+        // The event names the map that was left, not the one another slot of the same bot may still wait in.
+        Track left;
+        if (found != S().bots.end())
+            left = found->second;
         else
-            RemoveFromQueue(player, track);
-        LogEvent("leave", track, "map-off", TeamWord(player->GetTeam()));
+            left.name = player->GetName();
+        left.listId = listId;
+        left.instance = 0;
+        LogEvent("leave", left, "map-off", TeamWord(player->GetTeam()));
         TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} leaves the {} queue (Bg.Maps no longer lists it)", player->GetName(),
             BgMapName(listId));
     }
@@ -1182,14 +1237,22 @@ void FillHumanQueues(std::uint32_t now)
 
         // The core starts a map only once both sides reach its own minimum (Alterac Valley: ten a side). A pool that can never
         // bring this bucket that far must not reserve bots: they would wait for a match that cannot start while a WSG or AB
-        // queue in the same level range goes without them. Reservations already made go back to the pool the same way.
+        // queue in the same level range goes without them. The same holds for the shared Bg.MaxBots cap: both sides' shortfall to
+        // that minimum must fit the bots the cap still allows, or the bucket would spend the cap on one side and still not start.
+        // Reservations already made go back to the pool the same way.
         BattlegroundTemplate const* templ = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(demand.listId));
         std::uint32_t const coreMin =
             templ ? std::min<std::uint32_t>(templ->GetMinPlayersPerTeam(), templ->GetMaxPlayersPerTeam()) : 0;
         bool const canMatch = BgBucketCanMatch(coreMin, BgSideHeld(bucket, 0), available[0], BgSideHeld(bucket, 1), available[1]);
-        if (!canMatch)
+        std::uint32_t const budget = bucketCaps.maxBots > bucketCaps.botsInBattlegrounds
+            ? bucketCaps.maxBots - bucketCaps.botsInBattlegrounds : 0;
+        BgFillPlan plan = BgPlanFill(bucket, coreMin, budget);
+        bool const fillable = canMatch && plan.fit;
+        if (!fillable)
         {
-            ReleaseBucketReservations(demand.listId, demand.bracket);
+            ReleaseBucketReservations(demand.listId, demand.bracket, canMatch ? "max-bots" : "unfillable");
+            // The released bots are back in the pool and hold none of the cap: a later demand in this pass reads the fresh view.
+            tracks = TrackFacts();
             bucket = BucketFacts(demand.listId, demand.bracket, now);
             for (std::uint32_t side = 0; side < 2; ++side)
                 need[side] = BgSideNeed(bucket, side);
@@ -1201,11 +1264,13 @@ void FillHumanQueues(std::uint32_t now)
         {
             std::uint64_t const key = DeficitKey(demand.listId, demand.bracket, side);
             std::uint32_t queued = 0;
-            if (need[side] && !pairMissing && canMatch)
+            // The plan pays both core minimums before the margin, so a tight cap never queues one side alone.
+            std::uint32_t const want = std::min(need[side], plan.side[side]);
+            if (want && !pairMissing && fillable)
             {
                 for (ObjectGuid const guid : guids)
                 {
-                    if (!HumanBgSideWantsBot(need[side] - queued, queued))
+                    if (queued >= want || !HumanBgSideWantsBot(want - queued, queued))
                         break;
                     Player* player = BotMgr::Instance().FindBot(guid);
                     if (!player || TeamIndex(player->GetTeam()) != side)

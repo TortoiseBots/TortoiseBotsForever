@@ -251,6 +251,41 @@ inline bool BgBucketCanMatch(std::uint32_t coreMin, std::uint32_t held0, std::ui
     return held0 + available0 >= coreMin && held1 + available1 >= coreMin;
 }
 
+// What one pass may still queue for one bucket, under the shared bot budget (Bg.MaxBots minus every bot the module already
+// holds). The core will not start a match until each side reaches its own minimum, so both sides' shortfall to that minimum is
+// paid first and only what the budget leaves goes to the target's margin: a bucket that spent the last of the cap on one side
+// waits for a match that cannot start while a WSG or AB queue in the same level range goes without bots. When the core
+// shortfalls alone do not fit, `fit` is false and the caller releases the bucket's own reservations instead of filling it.
+struct BgFillPlan
+{
+    bool fit = false;               // both core minimums fit the budget: the bucket may reserve bots
+    std::uint32_t side[2] = {};     // bots this pass may still queue per side (0 = alliance, 1 = horde)
+};
+
+inline BgFillPlan BgPlanFill(BgBucketFacts const& facts, std::uint32_t coreMin, std::uint32_t budget)
+{
+    BgFillPlan plan;
+    std::uint32_t coreNeed[2] = { 0, 0 };
+    for (std::uint32_t side = 0; side < 2; ++side)
+    {
+        std::uint32_t const held = BgSideHeld(facts, side);
+        coreNeed[side] = held >= coreMin ? 0 : coreMin - held;
+    }
+    if (coreNeed[0] + coreNeed[1] > budget)
+        return plan;
+    plan.fit = true;
+    std::uint32_t left = budget - coreNeed[0] - coreNeed[1];
+    for (std::uint32_t side = 0; side < 2; ++side)
+    {
+        std::uint32_t const need = BgSideNeed(facts, side);
+        std::uint32_t const margin = need > coreNeed[side] ? need - coreNeed[side] : 0;
+        std::uint32_t const extra = std::min(margin, left);
+        left -= extra;
+        plan.side[side] = std::min(need, coreNeed[side] + extra);
+    }
+    return plan;
+}
+
 // True while the core must not create an instance for this bucket: a human waits and the fill can still reach the target, or
 // nobody but the module's bots is queued (D4.3 bot-only matches are off). A bucket whose pool cannot fill it is released after
 // the deficit window, so an empty pool never blocks a real queue forever.

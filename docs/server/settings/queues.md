@@ -72,7 +72,7 @@ With it off no bot queues for a battleground, no invitation is answered and noth
 Which battlegrounds the round plays.
 **Default:** `"wsg,ab"` · **Values:** a comma-separated list of `wsg`, `ab`, `av` · **Restart:** not needed (`.reload config` re-reads it)
 
-Warsong Gulch, Arathi Basin and Alterac Valley are the supported maps; any other word is refused with a warning. Alterac Valley stays off until you add `av`: it needs ten players a side, so it is the most expensive map for the pool. A map whose start data is missing at boot is turned off with one error line. A map is filled only while both sides can reach its own minimum from the pool the server has; a pool too small for it keeps its bots free for the other maps. Removing a map and reloading the config empties that map's bot queues (a match already running finishes).
+Warsong Gulch, Arathi Basin and Alterac Valley are the supported maps; any other word is refused with a warning. Alterac Valley stays off until you add `av`: it needs ten players a side, so it is the most expensive map for the pool. A map whose start data is missing at boot is turned off with one error line. A map is filled only while both sides can reach its own minimum from the pool the server has; a pool too small for it keeps its bots free for the other maps. Removing a map and reloading the config empties that map's bot queues, also for a bot queued for several maps at once (its other queues stay), and a match already running finishes.
 
 If the server also runs Karrz's Playerbot module, leave this fill off there (`TortoiseBots.Bg.Enable = 0`) and let that module run its own Alterac Valley fill. Two fills queue the same pool bots against each other, and the core's AV minimum key belongs to that other module.
 
@@ -105,6 +105,8 @@ How many bots the module holds for battlegrounds server-wide.
 **Default:** `50` · **Values:** 0 to 2000 · **Restart:** not needed (`.reload config` re-reads it)
 
 Queued, invited and inside bots all count. `0` turns the fill off.
+
+A queue is filled only when both sides' shortfall to the map's own minimum fits under this cap: a cap below a map's minimum per side (ten a side for Alterac Valley) never holds bots for a match that cannot start, and leaves them for a queue that can.
 
 ### `TortoiseBots.Bg.MaxMinutes`
 Longest stay of one bot in one instance.

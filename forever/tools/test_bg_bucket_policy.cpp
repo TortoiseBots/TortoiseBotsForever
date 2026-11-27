@@ -104,6 +104,39 @@ int main()
     CHECK(bg::BgBucketCanMatch(0, 0, 0, 0, 0));       // no core minimum: never a reason to hold back
     CHECK(!bg::BgBucketCanMatch(1, 0, 0, 0, 1));      // and a side nobody can fill still stops it
 
+    // R2: the fill also counts the shared Bg.MaxBots budget. One Alliance human, ten a side needed by the core (AV) and a cap of
+    // ten leaves nineteen bots needed against ten allowed: nothing is reserved (they would spend the cap on a side that still
+    // cannot start) and a WSG or AB queue keeps them.
+    bg::BgBucketFacts oneHuman = Bucket();
+    oneHuman.target = 11;
+    oneHuman.waiting[0] = 1;
+    CHECK(!bg::BgPlanFill(oneHuman, 10, 10).fit);
+    CHECK(!bg::BgPlanFill(oneHuman, 10, 18).fit);      // 9 + 10 core bots do not fit eighteen either
+    // With nineteen the core minimums fit exactly, and the margin waits for a later pass.
+    bg::BgFillPlan tight = bg::BgPlanFill(oneHuman, 10, 19);
+    CHECK(tight.fit);
+    CHECK(tight.side[0] == 9 && tight.side[1] == 10);
+    // The margin goes last, and only when the budget leaves room for it.
+    CHECK(bg::BgPlanFill(oneHuman, 10, 21).side[0] == 10 && bg::BgPlanFill(oneHuman, 10, 21).side[1] == 11);
+    CHECK(bg::BgPlanFill(oneHuman, 10, 2000).side[0] == 10 && bg::BgPlanFill(oneHuman, 10, 2000).side[1] == 11);
+    // A side already at its target wants no more, and a bucket whose every side is held needs no budget at all.
+    bg::BgBucketFacts half = oneHuman;
+    half.waiting[0] = 11;
+    CHECK(!bg::BgPlanFill(half, 10, 0).fit);           // Horde still needs its ten
+    CHECK(bg::BgPlanFill(half, 10, 10).fit);
+    CHECK(bg::BgPlanFill(half, 10, 10).side[0] == 0);
+    CHECK(bg::BgPlanFill(half, 10, 10).side[1] == 10);
+    bg::BgBucketFacts held = half;
+    held.waiting[1] = 11;
+    CHECK(bg::BgPlanFill(held, 10, 0).fit);
+    CHECK(bg::BgPlanFill(held, 10, 0).side[0] == 0 && bg::BgPlanFill(held, 10, 0).side[1] == 0);
+    // WSG/AB: the core starts at one a side, so a ten-bot budget pays both minimums and then the margin side by side (6 + 4).
+    bg::BgBucketFacts wsg = Bucket();
+    wsg.target = 6;
+    CHECK(bg::BgPlanFill(wsg, 1, 10).fit);
+    CHECK(bg::BgPlanFill(wsg, 1, 10).side[0] == 6 && bg::BgPlanFill(wsg, 1, 10).side[1] == 4);
+    CHECK(!bg::BgPlanFill(wsg, 1, 1).fit);             // one bot cannot cover both minimums
+
     // Orphan and timeout: a module bot leaves a bucket that lost its human after the grace, and leaves any queue on the hard
     // timeout; neither fires before its own time.
     CHECK(bg::kOrphanQueueGraceMs == 10000);

@@ -954,7 +954,8 @@ location is missing in the core's data; a disabled map gets no fill, and a map t
 The ring of the last 1024 events, oldest first. `since=` asks for the events above a seq (a watchdog keeps `last=` and sees that nothing
 new arrived); a `since` below `oldest=` means the ring dropped events instead of there being a gap. Kinds: `queue`, `join`, `leave` (with
 `why=`: `match-over`, `max-minutes`, `master-gone`, `declined`, `ineligible` (`bound`/`run`/`left-pool`), `no-human`, `queue-timeout`,
-`unfillable` (the pool cannot reach the map's minimum per side), `map-off` (the map was removed from the config and its queues
+`unfillable` (the pool cannot reach the map's minimum per side), `max-bots` (the whole shortfall does not fit under
+`TortoiseBots.Bg.MaxBots`), `map-off` (the map was removed from the config and its queue slots
 drained), `logout`, `out`, `queue-end`, `port-failed:N`),
 and the later rounds' `role`, `objective`, `flag-pick|drop|return|capture`, `node assault|defend|occupied`, `fallback`.
 ```

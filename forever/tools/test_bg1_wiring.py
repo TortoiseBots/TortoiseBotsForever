@@ -44,6 +44,12 @@ The core calls cannot run without a server, so these pin them in the source; eac
      cannot start
  29 R1: dropping a map from Bg.Maps on `.reload config` drains its tracked queue entries through the core's own calls (a waiting
      bot leaves by RemovePlayer + RemoveBattlegroundQueueId, an invited one declines), and a bot already inside keeps its match
+ 30 R2: the fill also pays the shared Bg.MaxBots cap. Both sides' shortfall to the core minimum must fit the bots the cap still
+     allows (BgPlanFill), and the margin is queued only after them; a bucket that does not fit releases its bots with the reason
+     and the pass re-reads the cap without them
+ 31 R2: the reload drain goes by the bot's own queue slots and the core's queue record, not by the single map its track kept: a
+     bot a human queued for the dropped map and then for another leaves the dropped entry (declining an invitation) and keeps the
+     other queue
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -319,8 +325,8 @@ def check_av_data(src):
 
 
 def check_fill_minimum(src):
-    """R1 fix: the fill reserves bots only for a bucket both sides can bring to the core's own minimum, and takes its own
-    reservations back when the pool no longer can."""
+    """R1/R2: the fill reserves bots only for a bucket both sides can bring to the core's own minimum within the shared bot cap,
+    and takes its own reservations back when either no longer holds."""
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
     fill = text[text.index("void FillHumanQueues("):]
     fill = fill[:fill.index("\n// `.tb bg status`")]
@@ -329,25 +335,46 @@ def check_fill_minimum(src):
     assert "templ->GetMinPlayersPerTeam()" in fill, "the core's minimum per side is the floor a match needs"
     assert "BgBucketCanMatch(coreMin, BgSideHeld(bucket, 0), available[0], BgSideHeld(bucket, 1), available[1])" in fill, \
         "the fill checks both sides can reach the minimum with what the bucket holds and the pool offers"
-    assert "if (!canMatch)" in fill and "ReleaseBucketReservations(demand.listId, demand.bracket);" in fill, \
-        "a bucket that lost that capacity releases its reservations"
-    assert "if (need[side] && !pairMissing && canMatch)" in fill, "no bot is queued for a bucket that cannot form"
+    # R2: the whole shortfall to the core minimum, both sides together, is paid from what Bg.MaxBots leaves after every held bot.
+    assert "bucketCaps.maxBots > bucketCaps.botsInBattlegrounds" in fill and \
+        "bucketCaps.maxBots - bucketCaps.botsInBattlegrounds" in fill, \
+        "the budget is the cap minus the bots the module already holds"
+    assert "BgFillPlan plan = BgPlanFill(bucket, coreMin, budget);" in fill, "the per-side limits come from the budget plan"
+    assert "bool const fillable = canMatch && plan.fit;" in fill, \
+        "a bucket is filled only when the pool can match it AND the cap can pay for it"
+    assert 'ReleaseBucketReservations(demand.listId, demand.bracket, canMatch ? "max-bots" : "unfillable");' in fill, \
+        "a bucket that lost either capacity releases its reservations with the reason"
+    assert "\n            tracks = TrackFacts();" in fill, \
+        "released reservations give their cap back for the rest of the pass"
+    assert "if (want && !pairMissing && fillable)" in fill, "no bot is queued for a bucket that cannot form or fit"
+    assert "std::uint32_t const want = std::min(need[side], plan.side[side]);" in fill, \
+        "each side queues no more than the plan allows"
     release = text[text.index("void ReleaseBucketReservations("):]
     release = release[:release.index("\n}")]
+    assert "void ReleaseBucketReservations(std::uint32_t listId, std::uint32_t bracket, char const* why)" in release, \
+        "the release carries the reason it happened"
     assert "if (track.inside || track.invited || !track.ours || !track.weQueued)" in release, \
         "only the fill's own waiting bots are released"
     assert "DemandInInstance(track.serves, listId)" in release, \
         "a leftover of a match already running stays for its free-slot fill"
-    assert "RemoveFromQueue(player, track);" in release and '"unfillable"' in release, \
-        "a released bot leaves through the core's pair and says why"
+    assert "if (!RemoveQueueSlots(player, track.listId, track.bracket))" in release and \
+        "S().bots.erase(found);" in release, \
+        "a released bot leaves through the core's pair and its track goes with the entry, so the pass's caps stop counting it"
+    assert "LogEvent(\"leave\", track, why," in release, "the release says why"
     policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
     assert "inline bool BgBucketCanMatch(" in policy, "the capacity rule is pure"
     assert "held0 + available0 >= coreMin && held1 + available1 >= coreMin" in policy, \
         "both sides must reach the core minimum"
+    assert "inline BgFillPlan BgPlanFill(" in policy, "the bot-budget rule is pure"
+    assert "coreNeed[0] + coreNeed[1] > budget" in policy, \
+        "both sides' shortfall to the core minimum must fit the budget"
+    assert "plan.side[side] = std::min(need, coreNeed[side] + extra);" in policy, \
+        "the margin comes after both core minimums, and never past the side's own need"
 
 
 def check_map_reload_drain(src):
-    """R1 fix: dropping a map from Bg.Maps on `.reload config` drains its tracked queue entries, declining an invitation."""
+    """R1/R2: dropping a map from Bg.Maps on `.reload config` drains every slot queued for it, whatever map the bot's track
+    names, declining an invitation and leaving the bot's other queues alone."""
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
     load = text[text.index("void LoadConfig()"):]
     load = load[:load.index("\nbool Enabled()")]
@@ -359,10 +386,25 @@ def check_map_reload_drain(src):
         "a map dropped from Bg.Maps is drained"
     drain = text[text.index("void DrainMap("):]
     drain = drain[:drain.index("\n}")]
-    assert "if (!track.inside && track.listId == listId)" in drain, "a bot already inside keeps its match"
+    assert "for (ObjectGuid const guid : BotMgr::Instance().BotGuids())" in drain, \
+        "every bot is looked at, also one the module tracks not at all"
+    assert "if (!player || player->InBattleground())" in drain, "a bot already inside keeps its match"
+    assert "bool const invited = QueueInvited(player, listId);" in drain, \
+        "the invitation state is read from the core's own queue record for that map"
+    assert "if (!invited && !HoldsQueueSlot(player, listId))" in drain, \
+        "the bot's own queue slots decide, not the single map its track kept"
+    assert "bool const own = found != S().bots.end() && found->second.listId == listId;" in drain, \
+        "a slot kept under another map's track leaves that track alone"
     assert "SendPort(player, listId, false)" in drain, "an invited bot declines through the core"
-    assert "RemoveFromQueue(player, track);" in drain, "a waiting bot leaves through the core's pair"
+    assert "RemoveQueueSlots(player, listId, bracket);" in drain, \
+        "a waiting bot leaves through the core's pair"
+    assert "BracketOfSlot(player, listId, found == S().bots.end() ? 0 : found->second.bracket)" in drain, \
+        "the dropped map's own bracket comes from the bot's level, also for a bot with no track"
     assert '"map-off"' in drain, "the leave says why"
+    holds = text[text.index("bool HoldsQueueSlot("):]
+    holds = holds[:holds.index("\n}")]
+    assert "GetBattlegroundQueueIndex(QueueIdOf(listId))" in holds, "the slot is looked up by the queue id for that map"
+    assert "track" not in holds, "the slot test never reads a track"
 
 
 def check_disabled_is_inert(src, conf):
@@ -460,9 +502,13 @@ def check_schedule_updates(src):
     assert "if (!track.inside && !track.invited)" in schedule, \
         "a bot still waiting is scheduled even after its human entered, and a bound bot's too"
     assert "ScheduleQueueUpdate(" in schedule
-    remove = text[text.index("void RemoveFromQueue("):]
+    remove = text[text.index("bool RemoveQueueSlots("):]
     remove = remove[:remove.index("\n}")]
     assert "ScheduleQueueUpdate(" in remove, "a removed queue entry must be re-evaluated at once"
+    delegate = text[text.index("void RemoveFromQueue("):]
+    delegate = delegate[:delegate.index("\n}")]
+    assert "RemoveQueueSlots(player, track.listId, track.bracket);" in delegate, \
+        "a track's own removal goes through the same slot pair"
 
 
 def check_queue_drop(src):
@@ -979,11 +1025,11 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_fill_gate_mutation(self):
         self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            "if (need[side] && !pairMissing && canMatch)", "if (need[side] && !pairMissing)"))
+            "if (want && !pairMissing && fillable)", "if (want && !pairMissing)"))
 
     def test_fill_release_mutation(self):
         self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            "            ReleaseBucketReservations(demand.listId, demand.bracket);\n", ""))
+            "            ReleaseBucketReservations(demand.listId, demand.bracket, canMatch ? \"max-bots\" : \"unfillable\");\n", ""))
 
     def test_fill_both_sides_mutation(self):
         mutated = sources()
@@ -993,6 +1039,25 @@ class Bg1Mutations(unittest.TestCase):
             "held0 + available0 >= coreMin || held1 + available1 >= coreMin")
         self.assertFails(check_fill_minimum, mutated)
 
+    def test_fill_budget_mutation(self):
+        self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "bool const fillable = canMatch && plan.fit;", "bool const fillable = canMatch;"))
+
+    def test_fill_budget_rule_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgQueuePolicy.h"
+        mutated[rel] = mutated[rel].replace("coreNeed[0] + coreNeed[1] > budget",
+                                            "coreNeed[0] + coreNeed[1] >= budget")
+        self.assertFails(check_fill_minimum, mutated)
+
+    def test_fill_release_accounting_mutation(self):
+        self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "            tracks = TrackFacts();\n", ""))
+
+    def test_fill_release_track_mutation(self):
+        self.assertFails(check_fill_minimum, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "        S().bots.erase(found);\n", ""))
+
     def test_map_drain_mutation(self):
         self.assertFails(check_map_reload_drain, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
             "        if (wasOn[slot] && !s.mapOn[slot])\n            DrainMap(listIds[slot]);\n", ""))
@@ -1000,6 +1065,19 @@ class Bg1Mutations(unittest.TestCase):
     def test_map_drain_decline_mutation(self):
         self.assertFails(check_map_reload_drain, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
             "if (SendPort(player, listId, false))", "if (false)"))
+
+    def test_map_drain_slots_mutation(self):
+        self.assertFails(check_map_reload_drain, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "if (!invited && !HoldsQueueSlot(player, listId))", "if (!invited)"))
+
+    def test_map_drain_tracked_only_mutation(self):
+        self.assertFails(check_map_reload_drain, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "for (ObjectGuid const guid : BotMgr::Instance().BotGuids())", "for (auto const& [guid, track] : S().bots)"))
+
+    def test_map_drain_bracket_mutation(self):
+        self.assertFails(check_map_reload_drain, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "            BracketOfSlot(player, listId, found == S().bots.end() ? 0 : found->second.bracket);",
+            "            found == S().bots.end() ? 0 : found->second.bracket;"))
 
 
 if __name__ == "__main__":

@@ -58,7 +58,8 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
   bucket is a separate reservation, so a match running in the same bracket does not pay for a new queue; a leftover entry whose
   humans are already inside reserves nothing, and only the fill's own bucket is exempt), `BgBoundQueueHeld` with
   `BgHumanInTrackMatch` (only the human's entry into this track's own battleground and instance holds the queue), `BgQueuedDrop`
-  (orphan grace and hard timeout) and `kBgDeficitMs`.
+  (orphan grace and hard timeout), `kBgDeficitMs`, and `BgSideMin` with `BgBucketCanMatch` and `BgPlanFill` (the floor the core
+  starts at, and what the shared bot cap can pay for).
 - `BgJoinLeavePolicy.h` — the accept and leave rolls, `BgHumanEntryInviteAnswer` (a free bot needs a human inside its instance, a
   bound bot its own human; no "invited" input), `BgInviteDeadlinePassed` and `BgMasterLeave` with `kBoundMasterGraceMs`.
 - `BgLimits.h` — the only float constants.
@@ -67,19 +68,20 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
 
 ```
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_queue_policy.cpp       # 59 checks
-g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 84 checks: need/veto/drop/accept/caps/leftovers/follow/AV target/capacity
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 99 checks: need/veto/drop/accept/caps/leftovers/follow/AV target/capacity/bot budget
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_join_leave_policy.cpp  # 8234 checks: rolls, invites, MaxMinutes, master grace
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_schedule_policy.cpp  # the BG hold and the stop skip
 g++ -std=c++17 -O1 -Wall -Wextra tools/test_human_bg_demand_policy.cpp              # the min-5 case (reuses the shared policy)
 python3 -m unittest forever.tools.test_bg1_wiring                                   # the wiring pins (29 tests; the core-text pins skip without a checkout)
-BG_MUTATE=1 python3 -m unittest forever.tools.test_bg1_wiring                       # each pin fails on its own mutation (52)
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg1_wiring                       # each pin fails on its own mutation (59)
 python3 forever/tools/slice_gen_context.py --check                                  # clean
 ```
 
 The pure cases are the ones that can fail before their code exists; the host paths (demand bracket, caps snapshot and own bucket,
 orphan drop and bound follow including the human's own battleground, veto wiring, bound-master enter and leave, the presence rule
-for invitations, the managed-map join gate, the pool-capacity gate and the reload drain, map off reason) are pinned on the source
-text, and `BG_MUTATE=1` reverts each guarantee in turn and requires the suite to fail (52 mutations). The
+for invitations, the managed-map join gate, the pool-capacity and bot-budget gates, the slot-based reload drain, map off
+reason) are pinned on the source
+text, and `BG_MUTATE=1` reverts each guarantee in turn and requires the suite to fail (59 mutations). The
 `test_human_bg_demand_policy.cpp` case exercises the shared `HumanBgDemandPolicy.h` that BG1 reuses rather than new code.
 
 Gates: module ON and OFF (`-DTORTOISEBOTS_SLICE1=ON|OFF`), the full `worldserver` link, and `tbf-premerge`. The audit note
@@ -110,18 +112,20 @@ AV is the third map of the same round and needs no new mechanism: `BgMapKind::Av
   is filled only while both sides can reach the core's own minimum from what the queue already holds and what the pool offers.
   AV's ten a side is the floor the core starts at, so a queue that can never reach it takes no bots (and gives back the ones it
   holds, `why=unfillable`): a WSG or AB queue in the same level range keeps those candidates instead of waiting behind a match
-  that cannot start.
-- **Reload** (`host/bg/TbBgQueue.cpp` `DrainMap`): dropping a map from `Bg.Maps` on `.reload config` drains its tracked entries
-  (`why=map-off`): a waiting bot leaves through the core's pair, an invited one declines through the port handler, and a bot
-  already inside keeps playing its match.
+  that cannot start. R2 adds the bot cap to the same answer (`why=max-bots`).
+- **Reload** (`host/bg/TbBgQueue.cpp` `DrainMap`): dropping a map from `Bg.Maps` on `.reload config` drains that map's
+  queue slots (`why=map-off`): a waiting bot leaves through the core's pair, an invited one declines through the port handler, and
+  a bot already inside keeps playing its match. R2 makes the drain read the bot's own queue slots, so a bot tracked under another
+  map leaves too.
 - **Living with another bot module**: on a server that also runs Karrz's Playerbot module, keep `Bg.Enable = 0` and let that
   module run its own AV fill; the core's `Playerbot.Bg.Av.MinPlayersPerTeam` key is that module's, and the module never sets it.
 - **Not in this round:** AV tactics (BG/R2: node assaults, defends, generals) and the random queue (R3). An AV bot fights what
   attacks it and follows the normal queue, join, leave and death paths.
 
 Tests: the AV target and pool-capacity cases in `test_bg_bucket_policy.cpp`, `AvNodeOfSpawnGroup` in `test_bg_queue_policy.cpp`,
-and `test_bg1_wiring.py` tests 26-29 (core-text pins for the id set and the banner SQL, `av` parse and default, `BgSideMin` in the
-bucket, the 15-node/general off rules, the capacity gate with its release, the reload drain) with their mutations.
+and `test_bg1_wiring.py` tests 26-31 (core-text pins for the id set and the banner SQL, `av` parse and default, `BgSideMin` in the
+bucket, the 15-node/general off rules, the capacity and bot-budget gates with their releases, the slot-based reload drain) with
+their mutations.
 
 Live rows owed (test server, `Bg.Enable = 1`, `Bg.Maps = "wsg,ab,av"`, at least 11 pool bots per faction at level 51-60):
 
@@ -130,6 +134,32 @@ Live rows owed (test server, `Bg.Enable = 1`, `Bg.Maps = "wsg,ab,av"`, at least 
 3. the bots enter after the human, and `.tb bg status` shows the instance with humans and bots per side;
 4. a killed bot releases and comes back on the spirit wave;
 5. at the end, or at `MaxMinutes`, every bot is out within 30 s without Deserter.
+
+There was no live run in this round.
+
+## R2: bot cap and reload drain (issue #303, round 2)
+
+Two fixes on top of R1; the fill's live behaviour is unchanged (AV still fills ten-plus a side, `av` off leaves WSG/AB alone).
+
+- **Shared bot budget** (`policy/bg/BgQueuePolicy.h` `BgPlanFill`, `host/bg/TbBgQueue.cpp` `FillHumanQueues`): the fill pays the
+  D9 caps into the same feasibility answer as the core minimum. `Bg.MaxBots` minus the bots the module already holds is the budget
+  one bucket may spend; both sides' shortfall to the core's minimum (ten a side on AV) must fit it, and each side is then filled
+  up to its target need with the margin last. A bucket that does not fit reserves nothing (or gives back what it holds,
+  `why=max-bots`), so a cap of ten can no longer be spent on one AV side that still cannot start and leave a WSG or AB queue in
+  the same level range without bots. The release drops each released bot's track with its queue entry, so the pass's cap
+  view (`tracks = TrackFacts()`) stops counting it and the demands after it read the freed capacity instead of an exhausted cap.
+- **Reload finds every slot** (`host/bg/TbBgQueue.cpp` `DrainMap`, `HoldsQueueSlot`, `QueueInvited`): the drain used to select
+  bots by the single map their track kept. The core holds up to `PLAYER_MAX_BATTLEGROUND_QUEUES` slots per player and a later
+  group join overwrites the tracked one, so a human who queued his group for AV and then for AB left the bot with a live AV slot
+  under an AB track: dropping AV missed it, and the AV invitation the module now ignores went unanswered. The drain now looks at
+  every tracked bot's own slots and the core's queue record for the dropped map, declines an invitation there, removes a waiting
+  entry through the pair with that slot's own bracket, and leaves the bot's other queues (and a track that follows another map)
+  untouched.
+
+Tests: `BgPlanFill` cases in `test_bg_bucket_policy.cpp` (the cap-of-ten AV, both core minimums before the margin, a tight and an
+ample budget, a side already at target), and `test_bg1_wiring.py` tests 30-31 with `test_fill_budget_mutation`,
+`test_fill_budget_rule_mutation`, `test_fill_release_accounting_mutation`, `test_map_drain_slots_mutation`,
+`test_map_drain_tracked_only_mutation` and `test_map_drain_bracket_mutation`.
 
 There was no live run in this round.
 
