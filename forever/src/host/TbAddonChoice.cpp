@@ -1,6 +1,6 @@
 // The `choice` addon verb (TBF #133 piece c-choice): mirrors TB's `.bot choice`
 // (TortoiseBots/commands/Choice.cpp) over the TBM addon channel.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbAddonChoice.h"
 #include "host/TbAddonChoicePure.h"
 

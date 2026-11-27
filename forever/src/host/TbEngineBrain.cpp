@@ -7,7 +7,7 @@
 //   Tick    = PlayerbotAIAdapter::Update           (runtime/PlayerbotAIAdapter.cpp:64-77), called as BotManager.cpp:2431
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
 #include "host/TbH3.h"

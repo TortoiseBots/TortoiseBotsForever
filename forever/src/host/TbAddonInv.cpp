@@ -9,7 +9,7 @@
 // (Inventory.cpp:560-600, "pending" reply, addon retries on TRADE_SHOW),
 // which headless bots cannot see; the direct move is Forever's acceptance
 // path and i-trade owns the real trade window (`item <bot> trade`).
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbAddonInv.h"
 #include "host/TbAddonInvPure.h"
 

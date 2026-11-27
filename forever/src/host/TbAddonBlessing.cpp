@@ -2,7 +2,7 @@
 // per-player paladin blessing orders, `auto` reset, and `status` (`TBM:BLESSING`),
 // gated by `TbPlayerAuthPure.h` (`Tier::Owner` for changes, `Tier::Tactical` for
 // status) and persisted via `manual saved string` + `sPlayerbotDbStore.Save(ai)`.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbAddonBlessing.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

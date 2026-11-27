@@ -3,7 +3,7 @@
 #include <array>
 #include <string>
 #include <unordered_set>
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "TbCompat_Config.h"
 #include "Talentspec.h"
 #include "ActionLogPolicy.h"

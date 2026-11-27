@@ -1,7 +1,7 @@
 // Commander port, packages P1 (the binding card) and P2 (binding lifecycle and persistence): see TbCmdBinding.h. The decisions are in
 // TbCmdBindingLifePure.h and TbCmdBindingPure.h and are tested standalone; this file reads the live objects, runs the lifecycle hooks and writes the
 // replies.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/cmd/TbCmdCombat.h"
 

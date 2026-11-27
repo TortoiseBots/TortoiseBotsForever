@@ -1,4 +1,4 @@
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbOnyxiaGround.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

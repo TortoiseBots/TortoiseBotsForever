@@ -8,7 +8,7 @@
 // and the AI reset, so the order also drops the bot's target. The hold is kept here so a bot that lost its slot (combat dragged it past the engine's stay
 // reach, a knockback) is walked back without being told again; every row that ends releases the bot (`follow` while it is still this commander's,
 // the placement's own stay cleared when it changed commander).
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/cmd/TbPlace.h"
 
 #include "Chat.h"

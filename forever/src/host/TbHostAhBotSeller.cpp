@@ -1,6 +1,6 @@
 // The offline seller's account and characters (TBF #304, ported from TB runtime/AhBotSellerAccount.cpp, itself
 // ported from mod-ah-bot-plus AuctionHouseBot.cpp@f6858329). World thread only.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbHostAhBotSeller.h"
 
 

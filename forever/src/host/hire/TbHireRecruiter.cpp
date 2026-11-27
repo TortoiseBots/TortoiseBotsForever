@@ -3,7 +3,7 @@
 // click back as a menu id and an order index, so OnGossipSelect reads the pair off the clicked item. Sender
 // names the page, action packs the choice(s) made so far; every page re-validates the packed selection
 // because a menu can outlive a level, a config reload or an unlock change.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/hire/TbHireRecruiter.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

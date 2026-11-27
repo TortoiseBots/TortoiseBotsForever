@@ -2,7 +2,7 @@
 // round 2). The pure rules are host/player/TbChoiceCmdPure.h and the class policies it reads (tested standalone by
 // forever/tools/test_choice_cmd.cpp); the bot lookup, the pure ownership decision and the reply channel are TbPlayerCmd.cpp's,
 // shared through TbPlayerCmd.h. Values live until logout: persistence is #135.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbChoiceCmdPure.h"
 #include "host/player/TbPlayerCmd.h"

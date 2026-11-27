@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include "Map.h"
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "compat/TbCompat_Unit.h"
 
 namespace TortoiseBots

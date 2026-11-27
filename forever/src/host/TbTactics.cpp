@@ -1,6 +1,6 @@
 // Tactical orders M1: see TbTactics.h. The command surfaces and the order queue call Preflight when the order is typed and Run on the bot's
 // next tick; nothing here runs on a command's own tick.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbTactics.h"
 #include "host/TbH3.h"
 #include "host/TbTacticsPure.h"

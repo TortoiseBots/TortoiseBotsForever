@@ -1,6 +1,6 @@
 // Piece P135-C (TBF #135): `.tb ai <bot> save|load|list|reset [preset]`,
 // `.tb cs <bot> [<name> ? | <name> <idx> [line]]`, and addon verb `ai` (Owner tier).
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbAddonAi.h"
 #include "slice/SliceCustomStrategyPure.h"
 

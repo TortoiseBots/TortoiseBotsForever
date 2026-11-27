@@ -3,7 +3,7 @@
 // this file only sees the core's own headers, so the AreaTrigger entity can be named here.
 
 #include "AreaTrigger.h"
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "compat/TbCompat_V.h"
 // The shim above renames GetCasterGuid to GetCasterGUID (the aura spelling);
 // AreaTrigger itself spells it GetCasterGuid, so that rename is undone here.

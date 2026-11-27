@@ -7,7 +7,7 @@
 // Compiled with and without TORTOISEBOTS_SLICE1: the config, the entry index, the holds and `Holding` answer in both
 // builds (the auto-equip gate asks `Holding`), while the tank/pin questions need the engine's role rules and are
 // asked only in the engine build.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbResistGear.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

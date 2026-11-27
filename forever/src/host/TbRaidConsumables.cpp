@@ -6,7 +6,7 @@
 //
 // Nothing here creates, buys or mails an item: mode 1 only names an item the bags already hold, and mode 2 only casts the
 // row's spell (the core's spell groups decide the stacking, never this file).
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbRaidConsumables.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

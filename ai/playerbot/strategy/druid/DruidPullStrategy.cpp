@@ -6,7 +6,7 @@
  * or (at your option) any later version.
  */
 
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "DruidPullStrategy.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"

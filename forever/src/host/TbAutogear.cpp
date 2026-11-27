@@ -1,4 +1,4 @@
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbAutogear.h"
 #include "host/TbAutogearPure.h"
 #include "host/player/TbPlayerAuthPure.h"

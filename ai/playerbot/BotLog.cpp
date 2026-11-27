@@ -1,5 +1,5 @@
 #include "BotLog.h"
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 
 #include <chrono>
 #include <cstdarg>

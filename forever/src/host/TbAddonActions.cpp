@@ -8,7 +8,7 @@
 // Permission is the player tier Tactical per target bot
 // (host/player/TbPlayerAuthPure.h); the queue, not this verb, decides what
 // each bot does on its tick.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbAddonActions.h"
 #include "host/TbAddonActionsPure.h"
 

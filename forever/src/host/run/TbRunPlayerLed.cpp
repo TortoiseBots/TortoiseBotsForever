@@ -2,7 +2,7 @@
 //
 // Every read is the core's public API on the world thread, plain data out: the anchor and the engaged list are what the Turtle glue reads
 // (commands/Commander.cpp ReadPlayerLedAnchor / ReadPlayerLedEngaged / the pick's path check), spelled for ForeverCore.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/run/TbRunPlayerLed.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

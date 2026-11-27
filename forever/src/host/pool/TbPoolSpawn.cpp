@@ -1,5 +1,5 @@
 // Pool bot spawn (owner's design, Oct 2026): the start level and the one-time gear kit of a fresh pool bot.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/pool/TbPoolSpawn.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

@@ -2,7 +2,7 @@
 // already standing at a faction auctioneer pages the house, asks its own item-usage value about the affordable
 // weapon/armour candidates and buys a real upgrade through the existing `ah bid` action. It never teleports, walks
 // or creates an item; own and same-account listings are skipped.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/TbHostAhMarketBuy.h"
 #include "host/TbHostAhMarketBuyPure.h"
 

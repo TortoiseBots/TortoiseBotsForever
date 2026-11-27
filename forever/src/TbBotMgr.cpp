@@ -1,4 +1,4 @@
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "TbBotMgr.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"

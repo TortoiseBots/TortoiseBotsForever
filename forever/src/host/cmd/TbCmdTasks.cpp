@@ -1,6 +1,6 @@
 // Commander P6: task orders (objects, loot windows, gossip, lootmethod, state).
 // Calls `run::tasks::BeginCommander`, `run::tasks::SetLootMethodForParty` and `run::tasks::BotStatesOf` so `.tb cmd` and `.tb run` share one task engine.
-#include "forever-compat-shim.h"
+#include "compat/forever-compat-shim.h"
 #include "host/cmd/TbCmdTasks.h"
 
 #include "Chat.h"
