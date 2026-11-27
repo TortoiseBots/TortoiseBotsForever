@@ -53,7 +53,7 @@ namespace ai
             else
                 ai->TellPlayerNoFacing(requester, "Meet me at the graveyard", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
-            sLog.outDetail("Bot #%d %s:%d <%s> released", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+            sLog.outDetail("Bot #%llu %s:%d <%s> released", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
 
             // The core's own release handler: false when it did nothing (not dead, already a ghost, a teleport under way), so the
             // action never reports a release that did not happen.
@@ -163,12 +163,12 @@ namespace ai
         virtual bool Execute(Event& event) override
         {
             TortoiseBots::ResetDeathReleasePause(deathPause_);
-            sLog.outDetail("Bot #%d %s:%d <%s> auto released", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+            sLog.outDetail("Bot #%llu %s:%d <%s> auto released", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
             // Diagnosis: a dungeon crew member that releases costs its party a corpse run
             // from the instance entrance. Name what the predicates read when it happened.
             if (bot->FindMap() && bot->FindMap()->IsDungeon())
                 sLog.outDetail("[AUTO-RELEASE] %s map=%u lease=%s group=%d livingRezzer=%d crewInCombat=%d",
-                    (bot->GetName()), bot->GetMapId(),
+                    (bot->GetName().c_str()), bot->GetMapId(),
                     TortoiseBots::BotActivityName(TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter())),
                     bot->GetGroup() ? 1 : 0, DungeonCrewHasLivingResurrecter() ? 1 : 0, DungeonCrewInCombat() ? 1 : 0);
 
@@ -282,7 +282,7 @@ namespace ai
             }
 
             SET_AI_VALUE(bool, "corpse run", true);
-            sLog.outString("[BOT CORPSE] %s: corpse run command received - overriding wait-for-master, running to corpse", (bot->GetName()));
+            sLog.outString("[BOT CORPSE] %s: corpse run command received - overriding wait-for-master, running to corpse", (bot->GetName().c_str()));
             ai->TellPlayerNoFacing(requester, "Running to my corpse", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return true;
         }
@@ -298,7 +298,7 @@ namespace ai
         {
             Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
-            sLog.outDetail("Repop bot #%d %s:%d <%s>", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+            sLog.outDetail("Repop bot #%llu %s:%d <%s>", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
 
             SET_AI_VALUE(uint32, "death count", 0);
 
@@ -316,7 +316,7 @@ namespace ai
             {
                 if (Group* group = bot->GetGroup())
                 {
-                    sLog.outDetail("Repop: Removing bot #%d %s:%d <%s> from group", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+                    sLog.outDetail("Repop: Removing bot #%llu %s:%d <%s> from group", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
                     group->RemoveMember(bot->GetGUID(), GROUP_REMOVEMETHOD_DEFAULT);
                 }
             }
@@ -362,27 +362,27 @@ namespace ai
                     // send it to spawn/homebind below instead.
                     if (graveDist > 30.0f && IsUsableGraveyardTarget(true, graveMapId == bot->GetMapId(), graveDist))
                     {
-                        sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to the nearest graveyard", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+                        sLog.outDetail("Repop: Teleporting bot #%llu %s:%d <%s> to the nearest graveyard", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
                         bot->TeleportTo(graveMapId, gravePos.getX(), gravePos.getY(), gravePos.getZ(), bot->GetOrientation());
                         sPlayerbotAIConfig.logEvent(ai, "RepopAction", "graveyard");
                         return true;
                     }
-                    sLog.outDetail("Repop: nearest graveyard for bot #%d %s:%d <%s> is off-map/far (map %u), using spawn/homebind instead",
-                        bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()), graveMapId);
+                    sLog.outDetail("Repop: nearest graveyard for bot #%llu %s:%d <%s> is off-map/far (map %u), using spawn/homebind instead",
+                        (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()), graveMapId);
                 }
             }
 
             PlayerInfo const* defaultPlayerInfo = sObjectMgr->GetPlayerInfo(bot->GetRace(), bot->GetClass());
             if (defaultPlayerInfo)
             {
-                sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to spawn", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+                sLog.outDetail("Repop: Teleporting bot #%llu %s:%d <%s> to spawn", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
                 //teleport bot to spawn
                 WorldPosition const spawnPos(defaultPlayerInfo);
                 bot->TeleportTo(spawnPos.getMapId(), spawnPos.getX(), spawnPos.getY(), spawnPos.getZ(), spawnPos.getO());
             }
             else
             {
-                sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to homebind", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+                sLog.outDetail("Repop: Teleporting bot #%llu %s:%d <%s> to homebind", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
                 //teleport bot to homebind
                 bot->TeleportTo(bot->m_homebind);
             }

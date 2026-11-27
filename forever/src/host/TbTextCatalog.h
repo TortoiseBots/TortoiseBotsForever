@@ -65,6 +65,14 @@ inline constexpr TextRow kTextRows[] = {
     // R2: host/TbHostAddonHint.cpp
     { "tb_addon_hint", { "TortoiseBots: this server's bots have a control panel, the TortoiseBotsForeverManager add-on. Get it at {1} (shown once).", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_addon_hint_no_url", { "TortoiseBots: this server's bots have a control panel, the TortoiseBotsForeverManager add-on. (shown once).", "", "", "", "", "", "", "", "", "", "", "" } },
+
+    // R3: host/TbHostRaidChat.cpp
+    { "tb_rc_bomb", { "{1} on me! Keep away from me.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_charmed", { "I'm mind controlled! Crowd-control me, don't kill me.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_cc", { "{1} on {2}{3}. Don't break it.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_cc_broke", { "{1} on {2}{3} broke!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_boss_down", { "{1} down.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_wipe", { "Wipe. Release and run back.", "", "", "", "", "", "", "", "", "", "", "" } },
 };
 
 } // namespace tbtext

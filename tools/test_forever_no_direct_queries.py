@@ -46,6 +46,11 @@ REALM_COUNT_CALLS = 1
 # generation (CREATE TABLE IF NOT EXISTS, only with AiPlayerbot.GenerateTravelNodes on). The pair is forever/src/host/TbTravelNodeHelpers.h.
 TRAVEL_SAVE_FILE = "forever/src/host/TbTravelNodeHelpers.h"
 TRAVEL_SAVE_CALLS = 2
+# The same node store in its native home (`forever/src/host/travel/TbTravelNodeCore.h`), which the loader and the saver call: the three reads go
+# through NodeQuery (WorldQueryCompat), and the two raw calls are the same guarded pair as the compat twin above, the saver's write statement
+# (NodeExecute, only reached after the passing WorldSchemaHasCompat probe of NodeStoreWritable) and the first-start CREATE TABLE IF NOT EXISTS.
+TRAVEL_NODE_FILE = "forever/src/host/travel/TbTravelNodeCore.h"
+TRAVEL_NODE_CALLS = 2
 
 
 def strip_comments(text: str) -> str:
@@ -84,6 +89,7 @@ class NoDirectQueries(unittest.TestCase):
         allowed[CHAR_GUARD_FILE] = CHAR_GUARD_CALLS
         allowed[REALM_COUNT_FILE] = REALM_COUNT_CALLS
         allowed[TRAVEL_SAVE_FILE] = TRAVEL_SAVE_CALLS
+        allowed[TRAVEL_NODE_FILE] = TRAVEL_NODE_CALLS
         for name, lines in sorted(found.items()):
             self.assertIn(name, allowed, f"{name}:{lines}: a direct database query: route it through WorldQueryCompat (the schema guard)")
             self.assertEqual(len(lines), allowed[name], f"{name}: {len(lines)} direct calls at lines {lines}, expected {allowed[name]}")

@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""The aotc.gg PvP pass: convert.py's PvP files and the PvP talent diff.
+
+  python3 forever/tools/test_aotc_pvp.py      (no server, no scraped data)
+
+A small synthetic fixture stands in for recv.py's dumps: one default talent dump and two PvP dumps (US PvP and
+EU PvP) whose pick rates differ per ruleset and per level group, plus PvP gear and enchant dumps. The checks prove
+that the default files stay as they were (no ruleset column, no PvP rows), that PvP rows carry their ruleset, that
+the diff compares level 60 (not all levels) and weights the rulesets by eligible characters rather than averaging
+their rates, that the threshold is configurable in both directions, and that a PvP dump is skipped instead of being
+filed as PvP when its ruleset field is missing, names a Normal or Roleplay realm, or its file name carries another
+ruleset. A receiver session writes into its own run folder, so a failed refresh cannot leave an old dump for a later
+convert to mix in: the checks prove that a convert of one run folder reads only that folder's dumps, that every pass
+declaration's missing PvP captures are listed, and that a name with a pipe stays one Markdown cell. Every file the
+test writes lives in a temporary directory, so a read-only checkout is enough to run it.
+"""
+import sys
+
+sys.dont_write_bytecode = True  # a read-only checkout must work: nothing is written next to the sources
+
+import csv
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONVERT = os.path.join(ROOT, 'tools', 'aotc', 'convert.py')
+RECV = os.path.join(ROOT, 'tools', 'aotc', 'recv.py')
+
+failures = []
+checks = 0
+
+
+def check(cond, what):
+    global checks
+    checks += 1
+    if not cond:
+        failures.append(what)
+        print('FAIL: %s' % what)
+
+
+def load_convert():
+    spec = importlib.util.spec_from_file_location('aotc_convert', CONVERT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_recv():
+    spec = importlib.util.spec_from_file_location('aotc_recv', RECV)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def talent(name, spell, row, col, pct, chars, elig, mx, tree='Arms'):
+    return [name, spell, row, col, pct, chars, elig, 1, mx]
+
+
+def talent_dump(cls, spec, all_levels, level_60, chars_60, ruleset=None):
+    dump = {'url': f'/forever/talents/{cls}/{spec}', 'cls': cls, 'spec': spec, 'cols': 'name,spell,row,col,pct,chars,eligible,usualRank,maxRank',
+            'brackets': {
+                '60': {'trees': [{'avg': f'Average 51.0 points in Arms over {chars_60} characters', 't': level_60}],
+                       'splits': [['31/20/0', 62.5, 125]]},
+                'All levels': {'trees': [{'avg': 'Average 40.0 points in Arms over 1000 characters', 't': all_levels}], 'splits': []},
+            }}
+    if ruleset:
+        dump['ruleset'] = ruleset
+    return dump
+
+
+def write_json(directory, name, data):
+    with open(os.path.join(directory, name), 'w', encoding='utf-8') as f:
+        json.dump(data, f)
+
+
+def read_csv(path):
+    with open(path, encoding='utf-8', newline='') as f:
+        return list(csv.DictReader(f))
+
+
+def header_of(path):
+    with open(path, encoding='utf-8', newline='') as f:
+        return next(csv.reader(f))
+
+
+def build_fixture(raw):
+    trees = os.path.join(raw, '..', 'talent-trees.csv')
+    with open(trees, 'w', encoding='utf-8') as f:
+        f.write('# synthetic talent trees\n')
+        f.write('class,tree,tab,row,gate,node,talent_id,max_rank,parents,name\n')
+        f.write('warrior,1117,0,0,0,105958,124,3,,Improved Heroic Strike\n')
+        f.write('warrior,1117,0,1,0,105967,12294,1,,Mortal Strike\n')
+        f.write('warrior,1117,0,2,0,105949,12289,3,,Improved Hamstring\n')
+        f.write('warrior,1117,0,3,0,105958,12323,1,,Piercing Howl\n')
+        f.write('warrior,1117,0,4,0,105961,5308,1,,Execute\n')
+
+    # all realms at 60: Mortal Strike 90%, Improved Hamstring 40%, Sweeping Strikes 70%, Piercing Howl 15%
+    write_json(raw, 'talents_warrior_arms.json', talent_dump(
+        'warrior', 'arms',
+        [talent('Mortal Strike', 12294, 0, 0, 80.0, 800, 1000, 1),
+         talent('Piercing Howl', 12323, 0, 1, 50.0, 500, 1000, 1)],
+        [talent('Mortal Strike', 12294, 0, 0, 90.0, 180, 200, 1),
+         talent('Improved Hamstring', 12289, 0, 1, 40.0, 80, 200, 3),
+         talent('Sweeping Strikes', 12292, 0, 2, 70.0, 140, 200, 3),
+         talent('Piercing Howl', 12323, 0, 3, 15.0, 30, 200, 1),
+         talent('Execute', 5308, 0, 4, 50.0, 100, 200, 1)], 200))
+
+    # US PvP: Mortal Strike 95 of 100, Improved Hamstring 100 of 200, Sweeping Strikes 20 of 100, Piercing Howl 90 of 100
+    write_json(raw, 'talents_pvp_warrior_arms_us-pvp.json', talent_dump(
+        'warrior', 'arms',
+        [talent('Mortal Strike', 12294, 0, 0, 55.0, 550, 1000, 1),
+         talent('Piercing Howl', 12323, 0, 1, 55.0, 550, 1000, 1)],
+        [talent('Mortal Strike', 12294, 0, 0, 95.0, 95, 100, 1),
+         talent('Improved Hamstring', 12289, 0, 1, 50.0, 100, 200, 3),
+         talent('Sweeping Strikes', 12292, 0, 2, 20.0, 20, 100, 3),
+         talent('Piercing Howl', 12323, 0, 3, 90.0, 90, 100, 1),
+         talent('Execute', 5308, 0, 4, 65.0, 65, 100, 1)], 100, 'US PvP'))
+    # EU PvP: a small realm (20 eligible for Improved Hamstring), Piercing Howl at 100%
+    write_json(raw, 'talents_pvp_warrior_arms_eu-pvp.json', talent_dump(
+        'warrior', 'arms',
+        [talent('Mortal Strike', 12294, 0, 0, 55.0, 550, 1000, 1),
+         talent('Piercing Howl', 12323, 0, 1, 55.0, 550, 1000, 1)],
+        [talent('Mortal Strike', 12294, 0, 0, 90.0, 90, 100, 1),
+         talent('Improved Hamstring', 12289, 0, 1, 100.0, 20, 20, 3),
+         talent('Sweeping Strikes', 12292, 0, 2, 30.0, 30, 100, 3),
+         talent('Piercing Howl', 12323, 0, 3, 100.0, 100, 100, 1)], 100, 'EU PvP'))
+
+    write_json(raw, 'gear_warrior_arms.json', {'cls': 'warrior', 'spec': 'arms', 'kind': 'gear',
+                                               'pops': {'all_60': [['Head', 'Lionheart Helm', 'item=12640', 37.5, 75, 200]]}})
+    write_json(raw, 'gear_pvp_warrior_arms_us-pvp.json', {'cls': 'warrior', 'spec': 'arms', 'kind': 'gear', 'ruleset': 'US PvP',
+                                                          'pops': {'all_60': [['Head', 'Lionheart Helm', 'item=12640', 95.0, 95, 100]]}})
+    write_json(raw, 'enchants_pvp_warrior_arms_us-pvp.json', {'cls': 'warrior', 'spec': 'arms', 'kind': 'enchants', 'ruleset': 'US PvP',
+                                                              'pops': {'all_60': [['Head', 'Lesser Arcanum', 'ench=1234', 99.0, 99, 100]]}})
+    return trees
+
+
+def run_convert(convert, raw, out, trees, threshold=15.0, levels='60'):
+    convert.convert(raw, out, trees, threshold, levels)
+
+
+def main():
+    convert = load_convert()
+    base = tempfile.mkdtemp(prefix='aotc-pvp-test-')
+    try:
+        raw = os.path.join(base, 'raw')
+        os.makedirs(raw)
+        trees = build_fixture(raw)
+        out = os.path.join(base, 'out')
+        run_convert(convert, raw, out, trees)
+
+        # the default files: exactly as before, no ruleset column, no PvP rows
+        check(header_of(os.path.join(out, 'talent-picks.csv')) == convert.PICKS_HEADER, 'talent-picks.csv keeps its header')
+        check('ruleset' not in header_of(os.path.join(out, 'talent-picks.csv')), 'talent-picks.csv has no ruleset column')
+        picks = read_csv(os.path.join(out, 'talent-picks.csv'))
+        check(len(picks) == 7, f'talent-picks.csv holds only the default dump (5 at 60 + 2 at all levels, got {len(picks)})')
+        check(all(r['levels'] in ('60', 'all') for r in picks), 'default picks carry both level groups')
+        check(len(read_csv(os.path.join(out, 'talent-splits-60.csv'))) == 1, 'splits come from the default dump once')
+        check(len(read_csv(os.path.join(out, 'talent-tree-points.csv'))) == 2, 'tree points from the default dump')
+        check(header_of(os.path.join(out, 'gear-60.csv')) == convert.GEAR_HEADER, 'gear-60.csv keeps its header')
+        gear = read_csv(os.path.join(out, 'gear-60.csv'))
+        check(len(gear) == 1 and gear[0]['pct'] == '37.5', 'gear-60.csv holds the default dump only')
+        check(not os.path.exists(os.path.join(out, 'enchants-60.csv')), 'no default enchant dump, no enchants-60.csv')
+
+        # PvP rows: a ruleset column, one row per ruleset, matched to our trees as well
+        pvp_path = os.path.join(out, 'talent-picks-pvp.csv')
+        check(os.path.exists(pvp_path), 'talent-picks-pvp.csv written')
+        check(header_of(pvp_path) == convert.PVP_PICKS_HEADER, 'talent-picks-pvp.csv header has ruleset after spec')
+        pvp = read_csv(pvp_path)
+        check(len(pvp) == 13, f'5 talents in US PvP and 4 in EU at 60 + 2 talents x 2 at all levels (13 rows, got {len(pvp)})')
+        check(sorted(set(r['ruleset'] for r in pvp)) == ['EU PvP', 'US PvP'], 'each row names its ruleset')
+        ms = [r for r in pvp if r['talent'] == 'Mortal Strike' and r['levels'] == '60']
+        check(len(ms) == 2 and sorted(r['pick_pct'] for r in ms) == ['90.0', '95.0'], 'PvP rows keep their own percentages')
+        check(all(r['our_trait_node'] == '105967' for r in ms), 'PvP talents are matched to our trees too')
+        check(ms[0]['levels'] == '60' and ms[0]['spec'] == 'arms', 'PvP rows keep class, spec and level group')
+        unmatched = read_csv(os.path.join(out, 'talent-unmatched.csv'))
+        check([r['talent'] for r in unmatched] == ['Sweeping Strikes'], 'a PvP-only unmatched talent is listed once')
+
+        check(header_of(os.path.join(out, 'gear-pvp.csv')) == convert.PVP_GEAR_HEADER, 'gear-pvp.csv has a ruleset column')
+        gear_pvp = read_csv(os.path.join(out, 'gear-pvp.csv'))
+        check(len(gear_pvp) == 1 and gear_pvp[0]['ruleset'] == 'US PvP' and gear_pvp[0]['pct'] == '95.0', 'gear-pvp.csv row')
+        check(header_of(os.path.join(out, 'enchants-pvp.csv')) == convert.PVP_GEAR_HEADER, 'enchants-pvp.csv has a ruleset column')
+        check(read_csv(os.path.join(out, 'enchants-pvp.csv'))[0]['name'] == 'Lesser Arcanum', 'enchant PvP row')
+
+        # the diff: level 60, weighted by eligible characters, threshold 15 points
+        md_path = os.path.join(out, 'pvp-talent-diff.md')
+        check(os.path.exists(md_path), 'pvp-talent-diff.md written')
+        md = open(md_path, encoding='utf-8').read()
+        check('## Warrior — arms' in md, 'the diff has a table per spec')
+        check('| Piercing Howl | 15.0% | 95.0% | +80.0 | 200 | 2 |' in md, 'Piercing Howl: weighted PvP 95% vs 15%, +80 points')
+        check('| Sweeping Strikes | 70.0% | 25.0% | -45.0 | 200 | 2 |' in md, 'Sweeping Strikes: 25% vs 70%, -45 points')
+        check('Improved Hamstring' not in md,
+              'Improved Hamstring is 54.5% weighted (not the 75% mean of the two rulesets): 14.5 points is below 15')
+        check('Mortal Strike' not in md, 'a 2.5-point difference stays out of the diff')
+        check('Execute' not in md, 'a difference of exactly 15.0 points is not more than the 15-point threshold')
+        check(md.index('Piercing Howl') < md.index('Sweeping Strikes'), 'the largest difference comes first')
+        check('2 talents' in md, 'the header counts the talents above the threshold')
+
+        # threshold is configurable, and the level group too
+        out50 = os.path.join(base, 'out50')
+        run_convert(convert, raw, out50, trees, threshold=50.0)
+        md50 = open(os.path.join(out50, 'pvp-talent-diff.md'), encoding='utf-8').read()
+        check('Piercing Howl' in md50 and 'Sweeping Strikes' not in md50, 'a 50-point threshold keeps only +80')
+        check('1 talent' in md50, 'the 50-point run counts one talent')
+        check('15.0% | 95.0% | +80.0' in md50, 'the 50-point threshold does not change the numbers')
+        out10 = os.path.join(base, 'out10')
+        run_convert(convert, raw, out10, trees, threshold=10.0)
+        md10 = open(os.path.join(out10, 'pvp-talent-diff.md'), encoding='utf-8').read()
+        check('Improved Hamstring' in md10 and 'Execute' in md10 and '4 talents' in md10,
+              'a 10-point threshold adds the 14.5-point and 15.0-point talents')
+        out_all = os.path.join(base, 'out-all')
+        run_convert(convert, raw, out_all, trees, levels='all')
+        md_all = open(os.path.join(out_all, 'pvp-talent-diff.md'), encoding='utf-8').read()
+        check('Mortal Strike' in md_all and 'Piercing Howl' not in md_all,
+              'the compare uses the chosen level group: at all levels Mortal Strike is the one that differs')
+
+        # a PvP talent dump without its ruleset is skipped, not filed as PvP
+        raw2 = os.path.join(base, 'raw2')
+        os.makedirs(raw2)
+        trees2 = build_fixture(raw2)
+        for other in ('talents_pvp_warrior_arms_eu-pvp.json', 'gear_pvp_warrior_arms_us-pvp.json',
+                      'enchants_pvp_warrior_arms_us-pvp.json'):
+            os.remove(os.path.join(raw2, other))
+        dump = json.load(open(os.path.join(raw2, 'talents_pvp_warrior_arms_us-pvp.json'), encoding='utf-8'))
+        del dump['ruleset']
+        write_json(raw2, 'talents_pvp_warrior_arms_us-pvp.json', dump)
+        out2 = os.path.join(base, 'out2')
+        run_convert(convert, raw2, out2, trees2)
+        check(not os.path.exists(os.path.join(out2, 'talent-picks-pvp.csv')), 'an unruleset PvP dump writes no PvP file')
+        check(not os.path.exists(os.path.join(out2, 'pvp-talent-diff.md')), 'and no diff')
+
+        # a PvP-only raw directory keeps the all-realm files the out directory already has
+        raw3 = os.path.join(base, 'raw3')
+        os.makedirs(raw3)
+        for name in ('talents_pvp_warrior_arms_us-pvp.json', 'talents_pvp_warrior_arms_eu-pvp.json'):
+            shutil.copy(os.path.join(raw, name), os.path.join(raw3, name))
+        out4 = os.path.join(base, 'out4')
+        shutil.copytree(out, out4)
+        before = open(os.path.join(out4, 'talent-picks.csv'), encoding='utf-8').read()
+        run_convert(convert, raw3, out4, trees)
+        check(open(os.path.join(out4, 'talent-picks.csv'), encoding='utf-8').read() == before,
+              'a PvP-only raw directory leaves the existing all-realm CSV alone')
+        check('Piercing Howl' in open(os.path.join(out4, 'pvp-talent-diff.md'), encoding='utf-8').read(),
+              'and the diff compares against that existing file')
+
+        # only the four PvP rulesets are accepted, and a dump's name must carry its ruleset
+        raw5 = os.path.join(base, 'raw5')
+        shutil.copytree(raw, raw5)
+        for name in ('talents_pvp_warrior_arms_us-pvp.json', 'talents_pvp_warrior_arms_eu-pvp.json',
+                     'gear_pvp_warrior_arms_us-pvp.json', 'enchants_pvp_warrior_arms_us-pvp.json'):
+            os.remove(os.path.join(raw5, name))
+        write_json(raw5, 'talents_pvp_warrior_arms_us-normal.json',
+                   dict(json.load(open(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), encoding='utf-8')), ruleset='US Normal'))
+        write_json(raw5, 'talents_pvp_warrior_arms_eu-roleplay.json',
+                   dict(json.load(open(os.path.join(raw, 'talents_pvp_warrior_arms_eu-pvp.json'), encoding='utf-8')), ruleset='EU Roleplay'))
+        out5 = os.path.join(base, 'out5')
+        run = subprocess.run([sys.executable, CONVERT, raw5, out5, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with Normal and Roleplay dumps does not fail')
+        check(not os.path.exists(os.path.join(out5, 'talent-picks-pvp.csv')),
+              'Normal and Roleplay dumps write no PvP rows')
+        check('is not one of US PvP, EU PvP, KR PvP, TW PvP' in run.stdout, 'the run says why a Normal dump was skipped')
+        check(not os.path.exists(os.path.join(out5, 'pvp-talent-diff.md')), 'and no diff')
+
+        # a dump whose file name names another ruleset is refused too
+        raw6 = os.path.join(base, 'raw6')
+        shutil.copytree(raw, raw6)
+        for name in ('talents_pvp_warrior_arms_us-pvp.json', 'talents_pvp_warrior_arms_eu-pvp.json',
+                     'gear_pvp_warrior_arms_us-pvp.json', 'enchants_pvp_warrior_arms_us-pvp.json'):
+            os.remove(os.path.join(raw6, name))
+        write_json(raw6, 'talents_pvp_warrior_arms_kr-pvp.json',
+                   dict(json.load(open(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), encoding='utf-8')), ruleset='US PvP'))
+        out6 = os.path.join(base, 'out6')
+        run = subprocess.run([sys.executable, CONVERT, raw6, out6, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with a mismatched dump name does not fail')
+        check(not os.path.exists(os.path.join(out6, 'talent-picks-pvp.csv')), 'a dump named for another ruleset is skipped')
+        check('file name does not end with the ruleset us-pvp' in run.stdout, 'the run names the file-name mismatch')
+
+        # an accepted dump's label is written in its canonical form
+        raw7 = os.path.join(base, 'raw7')
+        shutil.copytree(raw, raw7)
+        for name in ('talents_pvp_warrior_arms_us-pvp.json', 'talents_pvp_warrior_arms_eu-pvp.json',
+                     'gear_pvp_warrior_arms_us-pvp.json', 'enchants_pvp_warrior_arms_us-pvp.json'):
+            os.remove(os.path.join(raw7, name))
+        write_json(raw7, 'talents_pvp_warrior_arms_tw-pvp.json',
+                   dict(json.load(open(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), encoding='utf-8')), ruleset='tw pvp'))
+        out7 = os.path.join(base, 'out7')
+        run_convert(convert, raw7, out7, trees)
+        rows7 = read_csv(os.path.join(out7, 'talent-picks-pvp.csv'))
+        check(rows7 and set(r['ruleset'] for r in rows7) == {'TW PvP'}, 'a lower-case ruleset is written canonically')
+
+        # the command line the README gives
+        out3 = os.path.join(base, 'out3')
+        run = subprocess.run([sys.executable, CONVERT, raw, out3, trees, '--pvp-threshold', '50'],
+                             capture_output=True, text=True)
+        check(run.returncode == 0, 'convert.py runs from the command line (%s)' % run.returncode)
+        check(run.returncode == 0 and '1 talent' in open(os.path.join(out3, 'pvp-talent-diff.md'), encoding='utf-8').read(),
+              '--pvp-threshold reaches the diff')
+        check('missing PvP captures' not in run.stdout,
+              'a raw directory without run.json reports no missing captures')
+
+        # each receiver session gets a fresh run folder: a refused capture leaves nothing for a later convert
+        recv = load_recv()
+        runs = os.path.join(base, 'recv-runs')
+        first = recv.run_dir(runs, '20260101-120000')
+        second = recv.run_dir(runs, '20260101-120000')
+        check(os.path.isdir(first) and os.path.isdir(second) and first != second,
+              'each receiver session gets its own run folder')
+        check(os.path.basename(second) == 'run-20260101-120000-2',
+              'a second session in the same second gets its own folder (%s)' % os.path.basename(second))
+
+        # converting one run folder reads only that run's dumps
+        old = os.path.join(runs, 'run-20260101-100000')
+        new = os.path.join(runs, 'run-20260101-110000')
+        os.makedirs(old)
+        os.makedirs(new)
+        shutil.copy(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), old)
+        shutil.copy(os.path.join(raw, 'talents_pvp_warrior_arms_eu-pvp.json'), new)
+        out8 = os.path.join(base, 'out8')
+        run_convert(convert, new, out8, trees)
+        rows8 = read_csv(os.path.join(out8, 'talent-picks-pvp.csv'))
+        check(rows8 and set(r['ruleset'] for r in rows8) == {'EU PvP'},
+              'a convert of one run folder holds only that run\'s dumps, never the earlier run\'s')
+
+        # the declarations of every pass started in the folder together name the captures it does not hold
+        declared = os.path.join(runs, 'run-20260101-130000')
+        os.makedirs(declared)
+        shutil.copy(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), declared)
+        write_json(declared, 'run-20260101t130000000z.json',
+                   {'pvp': True, 'started': '2026-01-01T13:00:00Z', 'rulesets': ['US PvP'], 'kinds': ['talents'],
+                    'pairs': [['warrior', 'arms']]})
+        write_json(declared, 'run-20260101t131000000z.json',
+                   {'pvp': True, 'started': '2026-01-01T13:10:00Z', 'rulesets': ['KR PvP'], 'kinds': ['talents'],
+                    'pairs': [['warrior', 'arms']]})
+        out9 = os.path.join(base, 'out9')
+        run = subprocess.run([sys.executable, CONVERT, declared, out9, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with a missing capture still converts')
+        check('missing PvP captures (1): talents_pvp_warrior_arms_kr-pvp.json' in run.stdout,
+              'the run names the declared capture it does not hold, from any of its passes')
+        check('PvP rulesets with dumps in this run: US PvP' in run.stdout,
+              'the run names the rulesets its dumps cover')
+
+        # a talent name with a pipe stays one Markdown cell
+        md_pipe = convert.pvp_diff_markdown({('warrior', 'arms'): [('A | B', 10.0, 50.0, 40.0, 12, 2)]}, 15.0, '60', 1)
+        check('| A \\| B | 10.0% | 50.0% | +40.0 | 12 | 2 |' in md_pipe,
+              'a talent name with a pipe is escaped, not left to split the table row')
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+    print('test_aotc_pvp: %d checks, %d failed' % (checks, len(failures)))
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

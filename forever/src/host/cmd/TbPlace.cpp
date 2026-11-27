@@ -1318,7 +1318,7 @@ void Update()
                     if (WalkGiveUp(row.walkFails))
                     {
                         sLog.outString("TortoiseBots place: giving up %s's slot after %u failed walk-backs (%s)",
-                            bot->GetName(), row.walkFails, PathVerdictWord(verdict));
+                            bot->GetName().c_str(), row.walkFails, PathVerdictWord(verdict));
                         ended.emplace_back(row, RowEnd::Unreachable);
                         continue;
                     }

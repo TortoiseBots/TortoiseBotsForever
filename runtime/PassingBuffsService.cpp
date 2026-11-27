@@ -219,7 +219,7 @@ bool PassingBuffsService::TryHeal(Player* bot, Player* player, time_t now)
     if (bot->CastSpell(player, healId, false) != SPELL_CAST_OK)
         return false;
     m_healCooldowns[key] = now;
-    TB_LOG_BASIC("TortoiseBots: passing heal %s -> %s (%s)", bot->GetName(), player->GetName(), heal);
+    TB_LOG_BASIC("TortoiseBots: passing heal %s -> %s (%s)", bot->GetName().c_str(), player->GetName().c_str(), heal);
     return true;
 }
 
@@ -288,7 +288,7 @@ bool PassingBuffsService::TryBuff(Player* bot, Player* player, time_t now)
     if (bot->CastSpell(player, spellId, false) != SPELL_CAST_OK)
         return false;
     m_buffCooldowns[key] = now;
-    TB_LOG_BASIC("TortoiseBots: passing buff %s -> %s (%s)", bot->GetName(), player->GetName(), buff);
+    TB_LOG_BASIC("TortoiseBots: passing buff %s -> %s (%s)", bot->GetName().c_str(), player->GetName().c_str(), buff);
     return true;
 }
 

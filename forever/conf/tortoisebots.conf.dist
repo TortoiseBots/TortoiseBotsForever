@@ -1051,3 +1051,54 @@ TortoiseBots.RaidConsumables.FreeForOwned = 0
 #
 
 TortoiseBots.Texts.Localize = 0
+
+#
+#    --- Raid chat ---
+#
+#    TortoiseBots.RaidChat.Enable
+#        Description: Bots call out six group-useful mechanics in party or raid chat: a bomb debuff on the bot, the bot
+#                     charmed by a creature, crowd control the bot applied, that crowd control breaking early, a dungeon
+#                     or world boss killed, and a wipe inside an instance. Only a party or raid with at least one real
+#                     player in the world hears anything (a bots-only group is silent), the line goes only to the real
+#                     players in the group who have not opted out, and it is never sent on a battleground or arena map.
+#                     Limits: 1 line per bot per 8 s, the same event and subject once per 30 s, a 3 s gap and at most
+#                     6 lines per minute per group, the same event and subject from any bot once per 10 s (a bomb per
+#                     carrier), and a wipe once per 120 s per group. A dropped line is never queued. Bomb and charmed
+#                     calls skip the 3 s group gap. A player can also stop the lines reaching them with `.bot raidchat
+#                     off`.
+#                     Off by default: with it at 0 the hooks do nothing and no packet is sent.
+#        Default:     0
+#
+
+TortoiseBots.RaidChat.Enable = 0
+
+#
+#    TortoiseBots.RaidChat.Bombs
+#    TortoiseBots.RaidChat.Charm
+#    TortoiseBots.RaidChat.CrowdControl
+#    TortoiseBots.RaidChat.Boss
+#        Description: Per trigger switch, read at load and on `.reload config`. Bombs: a bomb debuff (Living Bomb, Burning
+#                     Adrenaline, Mutating Injection, Emerald Rot, Detonate Mana) appears on the bot. Charm: a creature
+#                     charms the bot. CrowdControl: the bot applied a polymorph, banish, shackle undead, sap or sleep,
+#                     and whether it broke early. Boss: a dungeon or world boss died and a wipe inside an instance.
+#        Default:     1 / 1 / 1 / 1
+#
+
+TortoiseBots.RaidChat.Bombs = 1
+TortoiseBots.RaidChat.Charm = 1
+TortoiseBots.RaidChat.CrowdControl = 1
+TortoiseBots.RaidChat.Boss = 1
+
+#
+#    TortoiseBots.RaidChat.BotCooldownSeconds
+#    TortoiseBots.RaidChat.GroupGapSeconds
+#    TortoiseBots.RaidChat.GroupPerMinute
+#        Description: BotCooldownSeconds (2-120): how long one bot waits between two lines of any kind. GroupGapSeconds
+#                     (1-30): the shortest gap between two lines in one group, except bomb and charmed calls. GroupPerMinute
+#                     (1-30): the most lines one group hears in any 60 s. Read at load and on `.reload config`.
+#        Default:     8 / 3 / 6
+#
+
+TortoiseBots.RaidChat.BotCooldownSeconds = 8
+TortoiseBots.RaidChat.GroupGapSeconds = 3
+TortoiseBots.RaidChat.GroupPerMinute = 6

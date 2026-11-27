@@ -30,6 +30,7 @@
 #include "host/TbUnported.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostAddonHint.h"
+#include "host/TbHostRaidChat.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -299,6 +300,9 @@ public:
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
         TortoiseBots::player::LoadConfig();        // R1: the `.bot` keys (TortoiseBots.Player.Commands, MaxBots)
         TortoiseBots::tbtext::LoadConfig();        // #43: TortoiseBots.Texts.Localize
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        TortoiseBots::raidchat::LoadConfig();      // the raid chat switch, its triggers and its limits (off by default)
+#endif
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
         TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
     }
@@ -383,6 +387,11 @@ public:
         TortoiseBots::spells::Init();
         // The spell-school tables (#48): the names resolve in the core's spell data, which is loaded by now.
         TortoiseBots::school::BuildIndex();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The bomb ids resolve against the core's spell store, which is loaded by now. The cold start's config load
+        // ran before it, so this second read is what makes the calls work without a `.reload config`.
+        TortoiseBots::raidchat::LoadConfig();
+#endif
         // #22: the raid-consumable table, every row checked against the core's item and spell data.
         TortoiseBots::raidcons::LoadConfig();
         TortoiseBots::raidcons::BuildIndex();
@@ -863,6 +872,7 @@ public:
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "link",   TortoiseBots::chatlink::HandleLink, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S1-R1: `.tb link <text> [#token]` (host/TbChatLinkCmd.cpp, both builds)
             { "text",   HandleText, rbac::RBAC_PERM_COMMAND_GM, Console::No },
+            { "raidchat", HandleRaidChat, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // `.tb raidchat status` (host/TbHostRaidChat.cpp)
             { "hear",   TortoiseBots::chatin::HandleHear, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },     // S1-R2: `.tb hear <bot> <sender> whisper|party <text> [#token]` (host/chat/TbChatCmd.cpp, engine build)
             { "pushback", HandlePushback, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "knock",  TortoiseBots::kb::HandleKnock, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S3: `.tb knock <bot> <speedXY> <speedZ>`
@@ -926,6 +936,21 @@ public:
         handler->SendSysMessage("TortoiseBots: addonhint: the engine is not built in (this build has no add-on channel).");
         handler->SetSentErrorMessage(true);
         return false;
+#endif
+    }
+
+    // .tb raidchat status: the raid chat switches, the bomb ids this core knows and the sent/dropped counters (host/TbHostRaidChat.cpp).
+    static bool HandleRaidChat(ChatHandler* handler, Trinity::ChatCommands::Tail args)
+    {
+        std::vector<std::string> const words = WordsOf(args);
+        if (words.size() != 1 || Lower(words[0]) != "status")
+            return Fail(handler, "usage: `.tb raidchat status`.");
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        handler->PSendSysMessage("TortoiseBots: %s", TortoiseBots::raidchat::StatusLine().c_str());
+        return true;
+#else
+        handler->SendSysMessage("TortoiseBots: raidchat: off (the bot engine is not built in).");
+        return true;
 #endif
     }
 
@@ -2191,6 +2216,7 @@ void AddSC_tortoisebots()
     TortoiseBots::losq::AddScripts();       // PlayerScript::OnCommand -> a non-GM player's `.tb los` (host/TbLosQuery.cpp)
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
+    TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
 #endif
     TortoiseBots::addon::AddScripts();      // #130: PlayerScript::OnAddonMessageSent -> the TBM addon channel (host/TbAddonChannel.cpp)
     TortoiseBots::addoninfo::RegisterAddonVerbsInfo(); // #130 f-info: the "features" and "run" verbs (host/TbAddonInfo.cpp)
