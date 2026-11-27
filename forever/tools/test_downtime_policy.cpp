@@ -53,15 +53,17 @@ int main()
         ++passed;
     }
 
-    // 4. Start gate: a dead bot is refused before anything else; only an owned alt gets through, and only
-    //    while its owner stands with it.
+    // 4. Start gate: whose bot it is comes first (a dead non-owned party bot is refused for ownership,
+    //    not for its health); only an owned alt gets through, and only while its owner stands with it.
     {
-        assert(CheckStart(false, false, true, true, true, true) == StartRefusal::Dead);
         assert(CheckStart(true, false, false, false, true, true) == StartRefusal::NotOwnedAlt);   // not an owned alt
+        assert(CheckStart(false, false, false, false, false, true) == StartRefusal::NotOwnedAlt); // dead and not the caller's
         assert(CheckStart(true, false, true, false, false, true) == StartRefusal::NotOwnedAlt);   // hired
         assert(CheckStart(true, false, false, true, false, true) == StartRefusal::NotOwnedAlt);   // pool
         assert(CheckStart(true, true, false, false, true, true) == StartRefusal::Autonomous);
+        assert(CheckStart(false, true, false, false, false, true) == StartRefusal::Dead);         // its own dead alt
         assert(CheckStart(true, true, false, false, false, false) == StartRefusal::NotTogether);
+        assert(CheckStart(false, true, false, false, false, false) == StartRefusal::Dead);        // death before place
         assert(CheckStart(true, true, false, false, false, true) == StartRefusal::None);
         ++passed;
     }

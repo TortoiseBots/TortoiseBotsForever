@@ -69,12 +69,14 @@ inline constexpr char const* kNoteGaveUp = "gave up on the rest of its errands";
 
 inline StartRefusal CheckStart(bool alive, bool ownedAlt, bool hired, bool randomPool, bool autonomous, bool together)
 {
-    if (!alive)
-        return StartRefusal::Dead;
+    // Whose bot it is comes first: a dead bot the caller may not send anywhere is refused for ownership,
+    // not for its health (a party bot that is not the caller's own alt).
     if (!ownedAlt || hired || randomPool)
         return StartRefusal::NotOwnedAlt;
     if (autonomous)
         return StartRefusal::Autonomous;
+    if (!alive)
+        return StartRefusal::Dead;
     if (!together)
         return StartRefusal::NotTogether;
     return StartRefusal::None;
