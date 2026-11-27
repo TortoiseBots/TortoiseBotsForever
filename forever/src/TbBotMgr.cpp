@@ -1211,6 +1211,18 @@ void BotMgr::FailEntry(Bot& bot, std::string code, std::string text)
     bot.blockText = std::move(text);
 }
 
+void BotMgr::UndoEntryLanding(Bot& bot, Player* me, std::string text)
+{
+    Entry const entry = bot.entry;
+    WorldLocation const back(entry.sourceMap, entry.sourceX, entry.sourceY, entry.sourceZ, entry.sourceO);
+    // The entry ends either way (the transfer cannot be honoured), but the state says what really happened: a refused return
+    // leaves the bot in the copy it landed in, and the block says so instead of claiming it was sent back.
+    bool const sent = !me->IsBeingTeleported() && me->TeleportTo(back);
+    if (!sent)
+        text += " (the way back was refused: the bot stays in that copy)";
+    FailEntry(bot, "other-instance", std::move(text));
+}
+
 BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, ObjectGuid leader, bool direct)
 {
     auto itr = _bots.find(botGuid);
@@ -1246,10 +1258,12 @@ BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, Obje
     entry.safeLocId = target->ID;
     entry.leader = leader == botGuid ? ObjectGuid::Empty : leader;
     entry.group = me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty;
-    entry.sourceMap = at->ContinentID;
-    entry.sourceX = at->Pos.X;
-    entry.sourceY = at->Pos.Y;
-    entry.sourceZ = at->Pos.Z;
+    WorldLocation const here = me->GetWorldLocation();
+    entry.sourceMap = here.GetMapId();
+    entry.sourceX = here.GetPositionX();
+    entry.sourceY = here.GetPositionY();
+    entry.sourceZ = here.GetPositionZ();
+    entry.sourceO = here.GetOrientation();
     entry.direct = direct;
     entry.phase = "walking";
     bot.entry = entry;
@@ -1299,8 +1313,8 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
     entry.safeLocId = safeLocId;
     entry.leader = leader == botGuid ? ObjectGuid::Empty : leader;
     entry.group = me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty;
-    // The way back out of a landing in another copy: the spot the bot was ordered from. The spawn's own point would sit
-    // inside the spawn shape, and the core's next tick would send the bot straight back into the dungeon.
+    // The way back out of a landing in another copy: the spot the bot was ordered from, which is where the party stood for
+    // the entrance. The spawn's own point would sit inside the spawn shape, and the core's next tick would send it in again.
     WorldLocation const here = me->GetWorldLocation();
     entry.sourceMap = here.GetMapId();
     entry.sourceX = here.GetPositionX();
@@ -1331,12 +1345,21 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         // landing is undone instead of leaving the bot in a copy its leader is not in.
         if (e.instanceId && me->GetInstanceId() != e.instanceId)
         {
-            WorldLocation const back(e.sourceMap, e.sourceX, e.sourceY, e.sourceZ, e.sourceO);
-            uint32 const landed = me->GetInstanceId();
-            FailEntry(bot, "other-instance", Trinity::StringFormat("the bot landed in instance {} of map {}, not the leader's {}: it is sent back to where it was ordered from", landed, e.targetMap, e.instanceId));
-            if (!me->IsBeingTeleported())
-                me->TeleportTo(back);
+            UndoEntryLanding(bot, me, Trinity::StringFormat("the bot landed in instance {} of map {}, not the leader's {}", me->GetInstanceId(), e.targetMap, e.instanceId));
             return;
+        }
+        // A follower standing on the target map before its entry was released was taken there by something else - the core's
+        // own entrance trigger acts on any player inside it - so there is no released copy to compare. The leader's live copy
+        // is the one the order names: an arrival anywhere else is the same mismatched landing, and is undone the same way.
+        if (!e.leader.IsEmpty() && !e.released)
+        {
+            Player* leader = ObjectAccessor::FindPlayer(e.leader);
+            if (leader && leader->IsInWorld() && !leader->IsBeingTeleported() && leader->GetMapId() == e.targetMap
+                && me->GetMap() && me->GetMap()->Instanceable() && me->GetInstanceId() != leader->GetInstanceId())
+            {
+                UndoEntryLanding(bot, me, Trinity::StringFormat("the bot arrived in instance {} of map {} before its entry was released, and its leader stands in {}", me->GetInstanceId(), e.targetMap, leader->GetInstanceId()));
+                return;
+            }
         }
         if (!engine::InFlight(bot.brain.get()))
         {
@@ -1421,6 +1444,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
                 break;
             case enterpure::Follow::Ready:
                 e.instanceId = state.leaderInstance;   // the copy the landing is checked against (0: not an instance)
+                e.released = true;
                 break;
         }
     }

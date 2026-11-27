@@ -60,6 +60,7 @@ HANDLE_ENTER = r"bool HandleEnter\(ChatHandler\* handler, Trinity::ChatCommands:
 START_ENTRY = r"BotMgr::EntryStart BotMgr::StartEntry\([^)]*\)\s*\{"
 START_ENTRY_AT = r"BotMgr::EntryStart BotMgr::StartEntryAt\([^)]*\)\s*\{"
 UPDATE_ENTRY = r"void BotMgr::UpdateEntry\(Bot& bot, Player\* me, uint32 diff\)\s*\{"
+UNDO_LANDING = r"void BotMgr::UndoEntryLanding\(Bot& bot, Player\* me, std::string text\)\s*\{"
 SERVER_AT_GATE = r"AtGateAnswer ServerAtGate\(Player\* bot, uint32 spawnId\)\s*\{"
 FIND_SERVER_AT = r"WorldSafeLocsEntry const\* FindServerAtEntry\(uint32 mapId, uint32& spawnId\)\s*\{"
 RESOLVE_SERVER_AT = r"bool ResolveServerAtEntry\(uint32 mapId, uint32& spawnId, uint32& safeLocId\)\s*\{"
@@ -208,20 +209,30 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("GetRecentInstanceId(e.targetMap)", update,
                          "the admission still trusts the party's recent instance instead of the core's selection")
         self.assertIn('"group-changed"', update, "a follower of another party is not cancelled")
-        self.assertIn('"other-instance"', update)
+        self.assertIn("e.released = true;", update, "the admitted landing is not marked as the job's own transfer")
         teleport = update.index("me->TeleportTo(destination->Loc")
         self.assertLess(core, teleport, "the core's selection is read after the bot is already sent")
         landing = update[:update.index("e.ageMs += diff")]
         self.assertIn("me->GetInstanceId() != e.instanceId", landing,
                       "the landing is not checked against the instance the follower was released into")
-        mismatch = landing.index('FailEntry(bot, "other-instance"')
-        self.assertIn("TeleportTo(", landing[mismatch:],
+        self.assertIn('UndoEntryLanding(bot, me,', landing,
                       "a landing in another copy is reported but the bot is left there")
+        # A follower the core's own trigger takes in before the admission: no released copy exists, so the leader's live copy
+        # is the one compared, and a different one is undone the same way.
+        self.assertIn("!e.leader.IsEmpty() && !e.released", landing,
+                      "an arrival before the admission is accepted without looking at the leader's copy")
+        self.assertIn("me->GetInstanceId() != leader->GetInstanceId()", landing)
+        undo = function_body(read(MGR), UNDO_LANDING)
+        self.assertIn("me->TeleportTo(back)", undo, "the way back out of the wrong copy is never teleported")
+        self.assertIn("way back was refused", undo,
+                      "a refused return is reported as if the bot had been sent back")
         for signature in (START_ENTRY, START_ENTRY_AT):
             start = function_body(read(MGR), signature)
             self.assertIn("entry.group = me->GetGroup()", start,
                           "the entry does not record the party it was ordered with")
             self.assertIn("entry.sourceMap =", start, "the entry does not record the way back out of a wrong copy")
+            self.assertIn("me->GetWorldLocation()", start,
+                          "the way back is not the spot the bot was ordered from")
 
     # ---- leader first ----
 
@@ -280,7 +291,8 @@ class Wiring(unittest.TestCase):
         for code in ("out-of-range", "phase", "group-changed", "other-instance"):
             self.assertIn(code, doc, f"the command doc does not name the {code} refusal")
         self.assertIn("radius", doc, "the command doc does not say the bot must stand inside the trigger")
-        self.assertIn("instance that party names", doc, "the command doc does not say the member waits for the leader's instance")
+        self.assertIn("a copy the core would also select for them", doc,
+                      "the command doc does not say the member waits for the instance the core selects")
 
 
 if __name__ == "__main__":

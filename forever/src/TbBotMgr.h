@@ -281,6 +281,7 @@ private:
         ObjectGuid leader;             // empty = this bot is the leader (no gate)
         ObjectGuid group;              // the party it was ordered with: a follower whose party changed is cancelled
         uint32 instanceId = 0;         // the instance its leader was released into (0 = none to check on arrival)
+        bool released = false;         // the follower rule admitted this bot: a landing before it is not this job's transfer
         uint32 sourceMap = 0;          // where the bot stood when the entry was ordered (the way back out of a landing in another copy)
         float sourceX = 0.0f;
         float sourceY = 0.0f;
@@ -373,6 +374,9 @@ private:
     // H4 private steps
     void UpdateEntry(Bot& bot, Player* me, uint32 diff);
     void FailEntry(Bot& bot, std::string code, std::string text);
+    // A landing in another copy than the leader's is undone: the bot goes back to where its entry was ordered from, and the
+    // message says whether the core took the return teleport.
+    void UndoEntryLanding(Bot& bot, Player* me, std::string text);
     void TrackLife(Bot& bot, Player* me);
     void FreeThink(Bot& bot, Player* me);
     void GhostRescue(Bot& bot, Player* me);
