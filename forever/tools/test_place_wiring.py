@@ -125,13 +125,16 @@ class Wiring(unittest.TestCase):
     def test_cursor_ping_is_read_only(self):
         host = strip_comments(self.place)
         self.assertIn("CMSG_MINIMAP_PING", host)
-        self.assertIn("ParseMinimapPing(packet.data(), packet.size()", host)
+        # The hook's packet still holds the 4-byte opcode the socket read (data()/size() include it, the body starts at
+        # rpos()): the Nov 27 live bug passed data()/size() straight to ParseMinimapPing and every ping timed out.
+        self.assertIn("ParseMinimapPingPacket(packet.data(), packet.size(), packet.rpos(), point)", host)
+        self.assertNotIn("ParseMinimapPing(packet.data(), packet.size()", host)
         for mutation in ("SetOpcode", "packet.put", "packet >>", "packet.Clear", "packet <<", "packet.append"):
             self.assertNotIn(mutation, host, f"the ping packet must never be changed ({mutation})")
         self.assertIn("kCursorWaitSeconds", host)
         self.assertIn("Memory().pendings", host)
         # A malformed ping never eats the waiting request: the pending is taken only after the packet is valid.
-        self.assertRegex(host, r'ParseMinimapPing\(packet\.data\(\), packet\.size\(\), point\)[\s\S]*?Memory\(\)\.pendings\.erase')
+        self.assertRegex(host, r'ParseMinimapPingPacket\(packet\.data\(\), packet\.size\(\), packet\.rpos\(\), point\)[\s\S]*?Memory\(\)\.pendings\.erase')
 
     def test_walk_back_and_fall_back_ends(self):
         host = strip_comments(self.place)
@@ -425,6 +428,12 @@ def ping_pin(src):
     return "packet.Clear" not in strip_comments(src)
 
 
+def ping_body_pin(src):
+    host = strip_comments(src)
+    return ("ParseMinimapPingPacket(packet.data(), packet.size(), packet.rpos(), point)" in host
+            and "ParseMinimapPing(packet.data(), packet.size()" not in host)
+
+
 def walk_back_seq_pin(src):
     return re.search(r"AfterWalkBack\(HoldRow& row, uint32_t seq, uint32_t now\)\s*\{\s*row\.walkMs = now;\s*row\.walkFails = 0;\s*row\.seq = seq;",
                      strip_comments(src)) is not None
@@ -546,7 +555,10 @@ MUTANTS = [
     ("place verbs fall through to the judge", CMD / "TbCmdOrders.cpp",
      "if (place::Handle(handler, args))", "if (false)", route_pin),
     ("ping packet written instead of read", CMD / "TbPlace.cpp",
-     "ParseMinimapPing(packet.data(), packet.size()", "packet.Clear(), ParseMinimapPing(packet.data(), packet.size()", ping_pin),
+     "ParseMinimapPingPacket(packet.data(), packet.size()", "packet.Clear(), ParseMinimapPingPacket(packet.data(), packet.size()", ping_pin),
+    ("ping body read from the opcode bytes (the Nov 27 bug)", CMD / "TbPlace.cpp",
+     "ParseMinimapPingPacket(packet.data(), packet.size(), packet.rpos(), point)", "ParseMinimapPing(packet.data(), packet.size(), point)",
+     ping_body_pin),
     ("walk back leaves the row's order number stale", CMD / "TbPlacePlan.h",
      "    row.seq = seq;", "", walk_back_seq_pin),
     ("dropped row follows past a newer order", CMD / "TbPlace.cpp",
