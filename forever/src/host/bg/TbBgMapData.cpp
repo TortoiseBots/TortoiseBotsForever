@@ -1,8 +1,10 @@
-// BG1 (BATTLEGROUNDS-SPEC.md, decision D3), see host/bg/TbBgMapData.h. Boot only: one pass over the game object spawn store.
+// BG1 (BATTLEGROUNDS-SPEC.md, decision D3), see host/bg/TbBgMapData.h. Boot only: one pass over the game object spawn store
+// (and one over the creature store for AV's two generals).
 #include "host/bg/TbBgMapData.h"
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <string>
 
 #include "BattlegroundMgr.h"
@@ -19,9 +21,9 @@ namespace bg
 namespace
 {
 
-std::array<BgMapInfo, 2>& Store()
+std::array<BgMapInfo, 3>& Store()
 {
-    static std::array<BgMapInfo, 2> maps{};
+    static std::array<BgMapInfo, 3> maps{};
     return maps;
 }
 
@@ -63,11 +65,16 @@ void LoadBgMapData()
     maps[1].mapId = kAbMapId;
     maps[1].listId = kAbListId;
     maps[1].name = "ab";
+    maps[2].kind = BgMapKind::Av;
+    maps[2].mapId = kAvMapId;
+    maps[2].listId = kAvListId;
+    maps[2].name = "av";
 
     // One pass over the spawn store: the smallest spawn id per wanted (map, entry) wins, so a duplicated row resolves the same way
     // on every boot.
     std::array<std::uint64_t, 2> flagSpawn{};
     std::array<std::uint64_t, 5> nodeSpawn{};
+    std::array<std::uint64_t, kAvNodeCount> avNodeSpawn{};
     for (auto const& [spawnId, data] : sObjectMgr->GetAllGameObjectData())
     {
         if (data.mapId == kWsgMapId)
@@ -94,10 +101,37 @@ void LoadBgMapData()
                 break;
             }
         }
+        else if (data.mapId == kAvMapId)
+        {
+            // A banner's node is its spawn group's, decoded the core's way (`GetSpawnEvent`); the tournament variants share a node
+            // with the graveyard banner, so the smallest spawn id picks one point per node the same way on every boot.
+            int const node = std::find(std::begin(kAvBanners), std::end(kAvBanners), data.id) != std::end(kAvBanners)
+                && data.spawnGroupData ? AvNodeOfSpawnGroup(data.spawnGroupData->groupId) : -1;
+            if (node < 0 || node >= int(kAvNodeCount) || (avNodeSpawn[node] && spawnId >= avNodeSpawn[node]))
+                continue;
+            avNodeSpawn[node] = spawnId;
+            PointFrom(data.spawnPoint, maps[2].avNodes[node]);
+        }
     }
     for (std::uint64_t const spawn : nodeSpawn)
         if (spawn)
             ++maps[1].nodesLoaded;
+    for (std::uint64_t const spawn : avNodeSpawn)
+        if (spawn)
+            ++maps[2].avNodesLoaded;
+
+    // The two generals are creatures, not objects: one pass over the creature store, smallest spawn id per entry.
+    std::array<std::uint64_t, 2> generalSpawn{};
+    for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+    {
+        if (data.mapId != kAvMapId)
+            continue;
+        int const general = data.id == kAvVanndar ? 0 : (data.id == kAvDrekThar ? 1 : -1);
+        if (general < 0 || (generalSpawn[general] && spawnId >= generalSpawn[general]))
+            continue;
+        generalSpawn[general] = spawnId;
+        PointFrom(data.spawnPoint, maps[2].generals[general]);
+    }
 
     for (BgMapInfo& map : maps)
     {
@@ -118,6 +152,14 @@ void LoadBgMapData()
         {
             map.offWhy = "a node banner spawn is missing on map 529";
         }
+        else if (map.offWhy.empty() && map.kind == BgMapKind::Av && map.avNodesLoaded != kAvNodeCount)
+        {
+            map.offWhy = "av node banner spawn is missing on map 30";
+        }
+        else if (map.offWhy.empty() && map.kind == BgMapKind::Av && (!generalSpawn[0] || !generalSpawn[1]))
+        {
+            map.offWhy = "a general spawn is missing on map 30";
+        }
 
         map.enabled = map.offWhy.empty();
         if (map.enabled)
@@ -125,8 +167,10 @@ void LoadBgMapData()
             if (map.kind == BgMapKind::Wsg)
                 TC_LOG_INFO("tortoisebots", "TortoiseBots bg: map {} (489, list 2) ready: stands {:.1f},{:.1f},{:.1f} and {:.1f},{:.1f},{:.1f}",
                     map.name, map.flags[0].x, map.flags[0].y, map.flags[0].z, map.flags[1].x, map.flags[1].y, map.flags[1].z);
-            else
+            else if (map.kind == BgMapKind::Ab)
                 TC_LOG_INFO("tortoisebots", "TortoiseBots bg: map {} (529, list 3) ready: {} node banners", map.name, map.nodesLoaded);
+            else
+                TC_LOG_INFO("tortoisebots", "TortoiseBots bg: map {} (30, list 1) ready: {} nodes", map.name, map.avNodesLoaded);
         }
         else
             TC_LOG_ERROR("tortoisebots", "TortoiseBots bg: map {} off: {}", map.name, map.offWhy);

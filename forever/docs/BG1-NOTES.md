@@ -66,8 +66,8 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
 ## Tests
 
 ```
-g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_queue_policy.cpp       # 53 checks
-g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 70 checks: need/veto/drop/accept/caps/leftovers/follow
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_queue_policy.cpp       # 59 checks
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 76 checks: need/veto/drop/accept/caps/leftovers/follow/AV target
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_join_leave_policy.cpp  # 8234 checks: rolls, invites, MaxMinutes, master grace
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_schedule_policy.cpp  # the BG hold and the stop skip
 g++ -std=c++17 -O1 -Wall -Wextra tools/test_human_bg_demand_policy.cpp              # the min-5 case (reuses the shared policy)
@@ -84,6 +84,45 @@ guarantee in turn and requires the suite to fail (37 mutations). The `test_human
 
 Gates: module ON and OFF (`-DTORTOISEBOTS_SLICE1=ON|OFF`), the full `worldserver` link, and `tbf-premerge`. The audit note
 The round's audit note carries the R0 facts used and the live checks the lead's queue still owes (L-Q).
+There was no live run in this round.
+
+## R1: Alterac Valley fill (issue #303, round 1)
+
+AV is the third map of the same round and needs no new mechanism: `BgMapKind::Av`, a third entry in the map switches and
+`policy/bg/BgIds.h` ids (map 30, list 1, the nine classic banner entries, `300000 + node*10 + state`, Drek'Thar 11946 / Vanndar
+11948, scores 3127/3128) are enough. It is **off** in the shipped `Bg.Maps` (`"wsg,ab"`); an operator adds `av`.
+
+- **Data** (`host/bg/TbBgMapData`): one pass over the game object store takes the smallest spawn id per node among the banner
+  entries, decoding the node from `spawnGroupData->groupId` with the core's own rule (`GetSpawnEvent`:
+  `(groupId - 300000) / 10`); one pass over the creature store finds both generals. Fewer than 15 nodes or a missing general
+  turns the map off with one error line, like a missing flag stand.
+- **Only when listed** (`host/bg/TbBgQueue.cpp` `PlayedMap`): the join, invite and bound-bot pick-up paths now require the map to
+  be listed in `Bg.Maps`, not merely loaded. AV's data loads at boot on every server, so the old `map->enabled` test would have
+  answered AV invitations and tracked bots on an AV queue the operator never asked for.
+- **Minimum** (`policy/bg/BgQueuePolicy.h` `BgSideMin`, `host/bg/TbBgQueue.cpp`): the bucket target is now the module minimum
+  raised to the core's own match minimum and capped at the team size. AV's row asks for 10 a side, so it is filled to 11 (10 plus
+  the one-bot margin) even when `Bg.MinPlayersPerTeam` is 5; WSG and AB keep their existing target (their row says 1).
+  `TortoiseBots.Bg.Av.MinPlayersPerTeam` (default 10, 0-40) is AV's own module minimum. `MaxBots` stays 50: a 10 v 10 AV holds
+  22 bots for the fill.
+- **Status**: `.tb bg status` prints `av_min_per_team=` and the `av map=30 list=1 ... nodes=15` line, and an AV instance's score
+  comes from world states 3127/3128.
+- **Living with another bot module**: on a server that also runs Karrz's Playerbot module, keep `Bg.Enable = 0` and let that
+  module run its own AV fill; the core's `Playerbot.Bg.Av.MinPlayersPerTeam` key is that module's, and the module never sets it.
+- **Not in this round:** AV tactics (BG/R2: node assaults, defends, generals) and the random queue (R3). An AV bot fights what
+  attacks it and follows the normal queue, join, leave and death paths.
+
+Tests: the AV target cases in `test_bg_bucket_policy.cpp`, `AvNodeOfSpawnGroup` in `test_bg_queue_policy.cpp`, and
+`test_bg1_wiring.py` tests 26/27 (core-text pins for the id set and the banner SQL, `av` parse and default, `BgSideMin` in the
+bucket, the 15-node/general off rules) with their mutations.
+
+Live rows owed (test server, `Bg.Enable = 1`, `Bg.Maps = "wsg,ab,av"`, at least 11 pool bots per faction at level 51-60):
+
+1. the boot log shows `map av (30, list 1) ready: 15 nodes`;
+2. a level-60 human queues AV: within 60 s each side holds at least 10 queued players and the match is created;
+3. the bots enter after the human, and `.tb bg status` shows the instance with humans and bots per side;
+4. a killed bot releases and comes back on the spirit wave;
+5. at the end, or at `MaxMinutes`, every bot is out within 30 s without Deserter.
+
 There was no live run in this round.
 
 ## Open item: D4.2 short pool

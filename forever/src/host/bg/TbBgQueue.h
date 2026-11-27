@@ -2,8 +2,9 @@
 // battleground. World thread only, right after the bot manager's and the pool scheduler's tick (TbScripts.cpp).
 //
 // What it does, all through the core's own paths (the module never touches a queue structure):
-//  - fills a human's queue: every 5 s while a non-bot session waits in a WSG/AB queue, free pool bots of that bracket and faction
-//    are queued with WorldSession::JoinBattlegroundQueue up to the module's minimum per team plus one (HumanBgDemandPolicy.h);
+//  - fills a human's queue: every 5 s while a non-bot session waits in a queue of a map it plays (WSG/AB, or AV when Bg.Maps
+//    lists it), free pool bots of that bracket and faction are queued with WorldSession::JoinBattlegroundQueue up to the
+//    module's minimum per team plus one (HumanBgDemandPolicy.h), never below the core's own match minimum (BgSideMin);
 //  - accepts a free bot's invitation after 2-8 s through HandleBattleFieldPortOpcode (declines it when the bot became ineligible),
 //    once a human is inside or still invited to the instance (a short bound covers the accept-to-world-port-ack second);
 //  - a bound bot accepts only after its human has entered the instance, and follows its human out of the queue when the human

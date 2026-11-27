@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <deque>
+#include <iterator>
 #include <list>
 #include <map>
 #include <set>
@@ -141,10 +142,11 @@ struct State
 {
     bool configured = false;
     bool enabled = false;
-    bool mapOn[2] = { true, true };      // index 0 = WSG, 1 = AB (BgMapKind - 1)
+    bool mapOn[3] = { true, true, false };   // index 0 = WSG, 1 = AB, 2 = AV (BgMapKind - 1); AV only when Bg.Maps lists it
     bool fillHumanQueues = true;
     bool autonomous = false;
     std::uint32_t minPerTeam = 5;
+    std::uint32_t avMinPerTeam = 10;
     std::uint32_t maxInstances = 2;
     std::uint32_t maxBots = 50;
     std::uint32_t maxMinutes = 45;
@@ -160,6 +162,19 @@ State& S()
 {
     static State state;
     return state;
+}
+
+// A map this round plays: its data loaded AND Bg.Maps lists it. Every map's data loads at boot, so `enabled` alone would queue
+// AV and answer its invitations on a server that never listed it.
+BgMapInfo const* PlayedMap(std::uint32_t listId)
+{
+    BgMapInfo const* map = BgMapByList(listId);
+    if (!map || !map->enabled || map->kind == BgMapKind::None)
+        return nullptr;
+    int const slot = int(map->kind) - 1;
+    if (slot < 0 || slot >= int(std::size(S().mapOn)) || !S().mapOn[slot])
+        return nullptr;
+    return map;
 }
 
 std::uint64_t DeficitKey(std::uint32_t listId, std::uint32_t bracket, std::uint32_t side)
@@ -794,8 +809,8 @@ void TrackQueuedBots()
             BattlegroundQueueTypeId const queueId = player->GetBattlegroundQueueTypeId(i);
             if (queueId == BATTLEGROUND_QUEUE_NONE)
                 continue;
-            BgMapInfo const* map = BgMapByList(queueId.BattlemasterListId);
-            if (!map || !map->enabled || !map->mapId)
+            BgMapInfo const* map = PlayedMap(queueId.BattlemasterListId);
+            if (!map || !map->mapId)
                 continue;
             PVPDifficultyEntry const* own = DB2Manager::GetBattlegroundBracketByLevel(map->mapId, player->GetLevel());
             if (!own)
@@ -888,7 +903,10 @@ BgBucketFacts BucketFacts(std::uint32_t listId, std::uint32_t bracket, std::uint
     if (!map || !map->mapId || !templ)
         return facts;
     std::uint32_t const maxPerTeam = templ->GetMaxPlayersPerTeam();
-    std::uint32_t const minPerTeam = std::min(S().minPerTeam, maxPerTeam);
+    // The module's own minimum, but never below the core's match minimum for this map (Alterac Valley's row asks for 10 a side;
+    // ignoring it filled a 5-bot side the core then refused to start).
+    std::uint32_t const moduleMin = map->kind == BgMapKind::Av ? S().avMinPerTeam : S().minPerTeam;
+    std::uint32_t const minPerTeam = BgSideMin(moduleMin, templ->GetMinPlayersPerTeam(), maxPerTeam);
     facts.target = HumanBgSideTarget(minPerTeam, maxPerTeam);
     facts.autonomous = S().autonomous;
     BattlegroundQueueTypeId const queueId =
@@ -949,9 +967,8 @@ bool CanCreate(std::uint32_t listId, std::uint8_t bracketId)
     // A cap of 0 turns the fill off on purpose: holding humans for bots that may never be queued is not this hook's business.
     if (!s.enabled || !s.fillHumanQueues || !s.maxBots || !s.maxInstances)
         return true;
-    BgMapInfo const* map = BgMapByList(listId);
-    // A map this round does not manage (config Bg.Maps, arena, random) is never held back: the module has no bots for it.
-    if (!map || !map->enabled || map->kind == BgMapKind::None || !s.mapOn[int(map->kind) - 1])
+    // A map this round does not play (config Bg.Maps, arena, random) is never held back: the module has no bots for it.
+    if (!PlayedMap(listId))
         return true;
     bool const veto = BgVetoCreate(BucketFacts(listId, bracketId, NowMs()));
     if (veto)
@@ -1013,8 +1030,8 @@ void FillHumanQueues(std::uint32_t now)
             BattlegroundQueueTypeId const queueId = player->GetBattlegroundQueueTypeId(i);
             if (queueId == BATTLEGROUND_QUEUE_NONE)
                 continue;
-            BgMapInfo const* map = BgMapByList(queueId.BattlemasterListId);
-            if (!map || !map->enabled || int(map->kind) - 1 < 0 || !s.mapOn[int(map->kind) - 1])
+            BgMapInfo const* map = PlayedMap(queueId.BattlemasterListId);
+            if (!map)
                 continue;
             BattlegroundTemplate const* templ =
                 sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(map->listId));
@@ -1216,11 +1233,12 @@ void LoadConfig()
     s.fillHumanQueues = sConfigMgr->GetIntDefault("TortoiseBots.Bg.FillHumanQueues", 1) != 0;
     s.autonomous = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Autonomous", 0) != 0;
     s.minPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MinPlayersPerTeam", 5), 0, 40));
+    s.avMinPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 10), 0, 40));
     s.maxInstances = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxInstancesWithBots", 2), 0, 50));
     s.maxBots = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxBots", 50), 0, 2000));
     s.maxMinutes = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxMinutes", 45), 1, 240));
 
-    bool maps[2] = { false, false };
+    bool maps[3] = { false, false, false };
     std::string const spec = sConfigMgr->GetStringDefault("TortoiseBots.Bg.Maps", "wsg,ab");
     std::string token;
     auto apply = [&](std::string const& word)
@@ -1229,8 +1247,10 @@ void LoadConfig()
             maps[0] = true;
         else if (word == "ab")
             maps[1] = true;
+        else if (word == "av")
+            maps[2] = true;
         else if (!word.empty())
-            TC_LOG_WARN("tortoisebots", "TortoiseBots bg: unknown map '{}' in TortoiseBots.Bg.Maps (wsg, ab)", word);
+            TC_LOG_WARN("tortoisebots", "TortoiseBots bg: unknown map '{}' in TortoiseBots.Bg.Maps (wsg, ab, av)", word);
     };
     for (char const c : spec)
     {
@@ -1245,6 +1265,7 @@ void LoadConfig()
     apply(token);
     s.mapOn[0] = maps[0];
     s.mapOn[1] = maps[1];
+    s.mapOn[2] = maps[2];
 }
 
 bool Enabled()
@@ -1293,10 +1314,10 @@ public:
         // group leader) is not a human demand.
         if (BotMgr::Instance().IsBot(player->GetGUID()))
             return;
-        // Bg.Enable stays inert for a map the round does not manage (AV, random): the fill has nothing to queue there, and the
-        // tracking below would only take the bots out of a queue whose invitations are never answered.
-        BgMapInfo const* map = BgMapByList(bgTypeId);
-        if (!map || !map->enabled)
+        // Bg.Enable stays inert for a map the round does not play (AV unless Bg.Maps lists it, random): the fill has nothing to
+        // queue there, and the tracking below would only take the bots out of a queue whose invitations are never answered.
+        BgMapInfo const* map = PlayedMap(bgTypeId);
+        if (!map)
             return;
         State& s = S();
         s.fillAccMs = kHumanBgDemandIntervalMs;
@@ -1335,8 +1356,8 @@ public:
     {
         if (!Enabled() || !player || !BotMgr::Instance().IsBot(player->GetGUID()))
             return;
-        BgMapInfo const* map = BgMapByList(bgTypeId);
-        if (!map || !map->enabled)
+        BgMapInfo const* map = PlayedMap(bgTypeId);
+        if (!map)
             return;
         State& s = S();
         ObjectGuid const guid = player->GetGUID();
@@ -1419,32 +1440,36 @@ std::vector<std::string> Status()
             ++queued;
     }
     std::string maps;
-    for (int i = 0; i < 2; ++i)
+    char const* const mapNames[3] = { "wsg", "ab", "av" };
+    for (int i = 0; i < 3; ++i)
     {
         if (!s.mapOn[i])
             continue;
-        maps += (maps.empty() ? "" : ",") + std::string(i == 0 ? "wsg" : "ab");
+        maps += (maps.empty() ? "" : ",") + std::string(mapNames[i]);
     }
     lines.push_back(Trinity::StringFormat(
-        "bg: enabled={} maps={} fill={} autonomous={} min_per_team={} max_instances={} max_bots={} max_minutes={} queued={} inside={} events={}",
+        "bg: enabled={} maps={} fill={} autonomous={} min_per_team={} av_min_per_team={} max_instances={} max_bots={} max_minutes={} queued={} inside={} events={}",
         s.enabled ? 1 : 0, maps.empty() ? "-" : maps, s.fillHumanQueues ? 1 : 0, s.autonomous ? 1 : 0, s.minPerTeam,
-        s.maxInstances, s.maxBots, s.maxMinutes, queued, inside, s.events.size()));
+        s.avMinPerTeam, s.maxInstances, s.maxBots, s.maxMinutes, queued, inside, s.events.size()));
 
     if (!BgMapDataLoaded())
         lines.push_back("bg maps: not loaded yet (the world is still starting)");
     else
     {
         std::string mapLine = "bg maps:";
-        for (std::uint32_t listId : { kWsgListId, kAbListId })
+        for (std::uint32_t listId : { kWsgListId, kAbListId, kAvListId })
         {
             BgMapInfo const* map = BgMapByList(listId);
             if (!map)
                 continue;
             if (map->kind == BgMapKind::Wsg)
                 mapLine += Trinity::StringFormat(" wsg map=489 list=2 enabled={} stands=2", map->enabled ? 1 : 0);
-            else
+            else if (map->kind == BgMapKind::Ab)
                 mapLine += Trinity::StringFormat(" ab map=529 list=3 enabled={} nodes={}", map->enabled ? 1 : 0,
                     map->nodesLoaded);
+            else if (map->kind == BgMapKind::Av)
+                mapLine += Trinity::StringFormat(" av map=30 list=1 enabled={} nodes={}", map->enabled ? 1 : 0,
+                    map->avNodesLoaded);
         }
         lines.push_back(std::move(mapLine));
     }
@@ -1481,6 +1506,13 @@ std::vector<std::string> Status()
             {
                 int32 const alliance = map ? WorldStateMgr::GetValue(kAbResourcesAlliance, map) : 0;
                 int32 const horde = map ? WorldStateMgr::GetValue(kAbResourcesHorde, map) : 0;
+                view.scoreAlliance = std::uint32_t(alliance > 0 ? alliance : 0);
+                view.scoreHorde = std::uint32_t(horde > 0 ? horde : 0);
+            }
+            else if (info && info->kind == BgMapKind::Av)
+            {
+                int32 const alliance = map ? WorldStateMgr::GetValue(kAvScoreAlliance, map) : 0;
+                int32 const horde = map ? WorldStateMgr::GetValue(kAvScoreHorde, map) : 0;
                 view.scoreAlliance = std::uint32_t(alliance > 0 ? alliance : 0);
                 view.scoreHorde = std::uint32_t(horde > 0 ? horde : 0);
             }

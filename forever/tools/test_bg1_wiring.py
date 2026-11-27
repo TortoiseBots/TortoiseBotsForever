@@ -34,6 +34,11 @@ The core calls cannot run without a server, so these pin them in the source; eac
  23 a queue entry never keeps a bound bot online after its master's grace (TbBotMgr holds only a running match)
  24 a bound bot queued before the module looked is picked up and follows its human (TrackQueuedBots)
  25 a human's join only touches maps the round manages (Bg.Enable stays inert for AV and random queues)
+ 26 R1: the Alterac Valley ids are the core's (map 30, list 1, the nine banner entries of the SQL, 300000 + node*10, the two
+     generals, the two scores, 15 nodes), and the node decode is the core's own (AvNodeOfSpawnGroup)
+ 27 R1: av is a map only when Bg.Maps lists it (the default does not), the AV bucket target never fills below the template's
+     own minimum (BgSideMin), and the AV points come from the core's spawn store: fewer than 15 nodes or a missing general
+     turns the map off
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -128,6 +133,23 @@ def core_text(relative):
     return None
 
 
+def core_sql(pattern):
+    """The lines `git grep` finds under the core's sql/custom/world at the pin (the AV banner entries live there, not in src)."""
+    candidates = []
+    if os.environ.get("FOREVER_CORE"):
+        candidates.append(pathlib.Path(os.environ["FOREVER_CORE"]))
+    candidates.append(pathlib.Path.home() / "ForeverCore")
+    candidates.append(pathlib.Path.home() / f"ForeverCore-{PIN[:9]}")
+    for core in candidates:
+        if not (core / ".git").exists() and not (core / "src").exists():
+            continue
+        run = subprocess.run(["git", "-C", str(core), "grep", "-n", "-F", pattern, PIN, "--", "sql/custom/world"],
+                             capture_output=True, text=True)
+        if run.returncode in (0, 1):
+            return run.stdout
+    return None
+
+
 def check_ids(src):
     ids = src["ai/playerbot/policy/bg/BgIds.h"]
     wanted = {
@@ -180,6 +202,115 @@ def check_ids(src):
         assert len(values) == 5, f"{array} must hold five ids"
         for value in values:
             assert re.search(rf"(?<![\w]){re.escape(value)}(?![\w])", ab_script), f"{array}: {value} is not in the AB script"
+
+
+def number_of(ids, name):
+    match = re.search(rf"{name}\s*=\s*(\d+)", ids)
+    assert match, f"{name} is not a plain number in BgIds.h"
+    return match.group(1)
+
+
+def check_av_ids(src):
+    """R1: the Alterac Valley ids in BgIds.h are the pinned core's own numbers."""
+    ids = src["ai/playerbot/policy/bg/BgIds.h"]
+    script = core_text("scripts/Battlegrounds/AlteracValley/battleground_alterac_valley.cpp")
+    defines = core_text("game/Miscellaneous/SharedDefines.h")
+    sql = core_sql("go_classic_av_banner")
+    if script is None or defines is None or sql is None:
+        raise unittest.SkipTest(f"no core checkout at the pin {PIN[:9]} (set FOREVER_CORE)")
+    # map 30, bound to the classic script only (the table row is on map 30, the retail script also registers it)
+    assert number_of(ids, "kAvMapId") == "30", "kAvMapId is not 30"
+    assert "RegisterBattlegroundMapScript(battleground_classic_alterac_valley, 30)" in script, \
+        "the core does not register the classic AV script on map 30"
+    assert number_of(ids, "kAvListId") == "1", "kAvListId is not 1"
+    assert re.search(r"BATTLEGROUND_AV\s*=\s*1", defines), "BATTLEGROUND_AV is not 1 in the core"
+    # the node decode is the core's: GroupBase 300000, `(groupId - GroupBase) / 10`, 15 nodes
+    assert number_of(ids, "kAvGroupBase") == "300000", "kAvGroupBase is not 300000"
+    assert re.search(r"GroupBase\s*=\s*300000", script), "the core's AV GroupBase is not 300000"
+    assert number_of(ids, "kAvNodeCount") == "15", "kAvNodeCount is not the core's NodesMax"
+    assert re.search(r"NodesMax\s*=\s*15", script), "the core's AV NodesMax is not 15"
+    node = ids[ids.index("AvNodeOfSpawnGroup"):]
+    node = node[:node.index("\n}")]
+    assert "kAvGroupBase + kAvNodeCount * 10" in node and "(group - kAvGroupBase) / 10" in node, \
+        "the node decode must be the core's (groupId - GroupBase) / 10, bounded to the 15 nodes"
+    # the two generals and the two scores the status line reads
+    for name, core_name in (("kAvDrekThar", "BG_AV_CREATURE_DREKTHAR"), ("kAvVanndar", "BG_AV_CREATURE_VANNDAR")):
+        theirs = re.search(rf"{core_name}\s*=\s*(\d+)", script)
+        assert theirs, f"{core_name} missing from the core's AV script"
+        assert number_of(ids, name) == theirs.group(1), f"{name} does not match the core's {core_name}"
+    for name, core_name in (("kAvScoreAlliance", "CAV_WS_SCORE_ALLIANCE"), ("kAvScoreHorde", "CAV_WS_SCORE_HORDE")):
+        theirs = re.search(rf"{core_name}\s*=\s*(\d+)", script)
+        assert theirs, f"{core_name} missing from the core's AV script"
+        assert number_of(ids, name) == theirs.group(1), f"{name} does not match the core's {core_name}"
+    # the banner entries are the ones the core puts go_classic_av_banner on, and only those
+    banner_line = next((line for line in sql.splitlines() if "go_classic_av_banner" in line), "")
+    assert banner_line, "the core SQL does not set go_classic_av_banner on any entry"
+    match = re.search(r"kAvBanners\[[^\]]*\]\s*=\s*\{([^}]*)\}", ids)
+    assert match, "kAvBanners is missing"
+    values = [v.strip() for v in match.group(1).split(",") if v.strip()]
+    assert len(values) == 9, f"kAvBanners must hold the core's nine banner entries: {values}"
+    for value in values:
+        assert re.search(rf"(?<![\w]){value}(?![\w])", banner_line), f"banner {value} is not in the core's SQL"
+    in_sql = set(re.findall(r"\d{6}", banner_line.split("IN (", 1)[1] if "IN (" in banner_line else ""))
+    assert set(values) == in_sql, f"kAvBanners {sorted(values)} != the core's IN list {sorted(in_sql)}"
+
+
+def check_av_maps(src, conf):
+    """R1: AV is a map the round can play, and only when an operator lists it; the bucket target respects the core's minimum."""
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    assert "bool mapOn[3]" in text, "the maps switch must hold the AV slot"
+    assert 'word == "av"' in text, "TortoiseBots.Bg.Maps must accept av"
+    assert "s.mapOn[2] = maps[2];" in text, "the AV slot must be set from the parse"
+    assert "std::uint32_t avMinPerTeam" in text, "the AV minimum needs its own state"
+    assert re.search(r'GetIntDefault\("TortoiseBots\.Bg\.Av\.MinPlayersPerTeam", 10\)', text), \
+        "Bg.Av.MinPlayersPerTeam defaults to 10"
+    assert re.search(r'GetStringDefault\("TortoiseBots\.Bg\.Maps", "wsg,ab"\)', text), \
+        "the code default of Bg.Maps must not list av"
+    assert re.search(r'^TortoiseBots\.Bg\.Maps = "wsg,ab"$', conf, re.M), "the template must ship Bg.Maps without av"
+    assert re.search(r"^TortoiseBots\.Bg\.Av\.MinPlayersPerTeam = 10$", conf, re.M), \
+        "the template must ship the AV minimum at 10"
+    facts = text[text.index("BgBucketFacts BucketFacts("):]
+    facts = facts[:facts.index("\n}")]
+    assert "BgSideMin(" in facts and "templ->GetMinPlayersPerTeam()" in facts, \
+        "the bucket target must never fill below the template's own minimum"
+    assert "avMinPerTeam" in facts, "the AV bucket reads its own minimum"
+    assert "kAvScoreAlliance" in text and "kAvScoreHorde" in text, ".tb bg status must print the AV scores"
+    assert "av map=30 list=1" in text, ".tb bg status must name the AV map"
+    # the queue paths may not act on a map whose data loaded but whose operator never listed it: AV is loaded on every server
+    played = text[text.index("BgMapInfo const* PlayedMap("):]
+    played = played[:played.index("\n}")]
+    assert "!map->enabled" in played and "!S().mapOn[slot]" in played, \
+        "a played map is one that is loaded AND listed in Bg.Maps"
+    for hook, end in (("void OnBattlegroundQueueJoin(", "void OnBattlegroundInvite("),
+                      ("void OnBattlegroundInvite(", "void OnBattlegroundPortFailed(")):
+        body = text[text.index(hook):text.index(end)]
+        assert "PlayedMap(bgTypeId)" in body, f"{hook} must not act on a map Bg.Maps does not list"
+    pickup = text[text.index("void TrackQueuedBots()"):]
+    pickup = pickup[:pickup.index("\n}")]
+    assert "PlayedMap(" in pickup, "a bound bot queued on an unlisted map is not picked up"
+    for list_id in ("kWsgListId", "kAbListId", "kAvListId"):
+        assert list_id in text[text.index("std::string mapLine = \"bg maps:\""):][:600], \
+            f"the map line must loop over {list_id}"
+    status = text[text.index("std::vector<std::string> Status()"):]
+    assert "for (std::uint32_t listId : { kWsgListId, kAbListId, kAvListId })" in status
+
+
+def check_av_data(src):
+    """R1: the AV node and general points come from the core's spawn store, and a missing one turns the map off."""
+    header = src["forever/src/host/bg/TbBgMapData.h"]
+    data = src["forever/src/host/bg/TbBgMapData.cpp"]
+    assert "Av = 3" in header, "BgMapKind needs the AV kind"
+    assert "avNodes" in header and "avNodesLoaded" in header and "generals" in header
+    assert "AvNodeOfSpawnGroup(" in data, "the node must be decoded by the core's own rule"
+    assert "spawnGroupData" in data, "the node comes from the spawn group, as the core's GetSpawnEvent reads it"
+    assert "kAvBanners" in data and "kAvDrekThar" in data and "kAvVanndar" in data
+    assert "avNodesLoaded != kAvNodeCount" in data, "fewer than 15 nodes must turn the map off"
+    assert "(group - kAvGroupBase) / 10" not in data, "the node is decoded once, in BgIds.h"
+    body = data[data.index("void LoadBgMapData()"):]
+    assert "offWhy.empty() && map.kind == BgMapKind::Av" in body, "the AV off checks must run"
+    assert "av node banner spawn is missing on map 30" in body, "the missing-node line must name map 30"
+    assert "a general spawn is missing on map 30" in body, "a missing general must turn the map off"
+    assert "(!generalSpawn[0] || !generalSpawn[1])" in body, "the general check must look at both spawns"
 
 
 def check_disabled_is_inert(src, conf):
@@ -261,7 +392,7 @@ def check_create_veto(src):
     assert "if (!s.enabled || !s.fillHumanQueues || !s.maxBots || !s.maxInstances)" in body and "return true;" in body, \
         "a disabled module (or fill, or a zero cap) must never veto"
     assert "bool const veto = BgVetoCreate(BucketFacts(" in body, "the veto reads the same bucket view as the fill"
-    assert "!s.mapOn[int(map->kind) - 1]" in body, "a map this round does not manage is never held back"
+    assert "if (!PlayedMap(listId))" in body, "a map this round does not play is never held back"
 
 
 def check_schedule_updates(src):
@@ -354,8 +485,8 @@ def check_bound_follows_human(src):
     assert "group->GetMembers()" in join and "track.follower = player->GetGUID();" in join, \
         "the group join tracks every bot member under its human"
     assert "track.masterAtQueue = BotMgr::Instance().MasterOf(" in join
-    assert "BgMapInfo const* map = BgMapByList(bgTypeId);" in join and "if (!map || !map->enabled)" in join, \
-        "a human joining a map the round does not manage (AV, random) is left alone"
+    assert "BgMapInfo const* map = PlayedMap(bgTypeId);" in join and "if (!map)" in join, \
+        "a human joining a map the round does not play (AV unless listed, random) is left alone"
     tick = text[text.index("void TickBots("):text.index("\nstruct Demand")]
     assert "TrackQueuedBots();" in tick, "a bound bot queued before the module looked is picked up too"
     pickup = text[text.index("void TrackQueuedBots()"):]
@@ -453,6 +584,15 @@ class Bg1Wiring(unittest.TestCase):
 
     def test_ids_match_the_pinned_core(self):
         check_ids(sources())
+
+    def test_av_ids_match_the_pinned_core(self):
+        check_av_ids(sources())
+
+    def test_av_is_an_opt_in_map(self):
+        check_av_maps(sources(), CONF.read_text())
+
+    def test_av_points_come_from_the_core_data(self):
+        check_av_data(sources())
 
     def test_disabled_does_no_hook_work(self):
         check_disabled_is_inert(sources(), CONF.read_text())
@@ -680,10 +820,10 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_join_gate_mutation(self):
         self.assertFails(check_bound_follows_human, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            """        // Bg.Enable stays inert for a map the round does not manage (AV, random): the fill has nothing to queue there, and the
-        // tracking below would only take the bots out of a queue whose invitations are never answered.
-        BgMapInfo const* map = BgMapByList(bgTypeId);
-        if (!map || !map->enabled)
+            """        // Bg.Enable stays inert for a map the round does not play (AV unless Bg.Maps lists it, random): the fill has nothing to
+        // queue there, and the tracking below would only take the bots out of a queue whose invitations are never answered.
+        BgMapInfo const* map = PlayedMap(bgTypeId);
+        if (!map)
             return;
 """, ""))
 
@@ -732,6 +872,52 @@ class Bg1Mutations(unittest.TestCase):
             "facts.inBg = player->InBattleground();",
             "facts.inBg = player->InBattleground() || player->InBattlegroundQueue();")
         self.assertFails(check_pool_hold, sched, SCHED_POLICY.read_text())
+
+    def test_av_node_decode_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgIds.h"
+        mutated[rel] = mutated[rel].replace("(group - kAvGroupBase) / 10", "(group - kAvGroupBase) % 10")
+        self.assertFails(check_av_ids, mutated)
+
+    def test_av_banner_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgIds.h"
+        mutated[rel] = mutated[rel].replace("180418", "180419")
+        self.assertFails(check_av_ids, mutated)
+
+    def test_av_parse_mutation(self):
+        self.assertFails(check_av_maps, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            'word == "av"', 'word == "avx"'), CONF.read_text())
+
+    def test_av_default_mutation(self):
+        self.assertFails(check_av_maps, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            'GetStringDefault("TortoiseBots.Bg.Maps", "wsg,ab")', 'GetStringDefault("TortoiseBots.Bg.Maps", "wsg,ab,av")'),
+            CONF.read_text())
+
+    def test_av_template_min_mutation(self):
+        self.assertFails(check_av_maps, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "templ->GetMinPlayersPerTeam()", "1"), CONF.read_text())
+
+    def test_av_avmin_mutation(self):
+        self.assertFails(check_av_maps, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            'GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 10)',
+            'GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 0)'), CONF.read_text())
+
+    def test_av_node_count_mutation(self):
+        self.assertFails(check_av_data, self.mutate("forever/src/host/bg/TbBgMapData.cpp",
+            "avNodesLoaded != kAvNodeCount", "avNodesLoaded != 14"))
+
+    def test_av_general_mutation(self):
+        self.assertFails(check_av_data, self.mutate("forever/src/host/bg/TbBgMapData.cpp",
+            "a general spawn is missing on map 30", "a general spawn is missing"))
+
+    def test_av_general_condition_mutation(self):
+        self.assertFails(check_av_data, self.mutate("forever/src/host/bg/TbBgMapData.cpp",
+            "(!generalSpawn[0] || !generalSpawn[1])", "(false)"))
+
+    def test_av_unlisted_map_mutation(self):
+        self.assertFails(check_av_maps, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "|| !S().mapOn[slot]", "|| false"), CONF.read_text())
 
 
 if __name__ == "__main__":

@@ -175,9 +175,10 @@ These are the party orders both the `.tb order` console command and the addon's 
 | :--- | :---: | :--- | :--- |
 | `.bot lfg join <dungeon id> <tank\|healer\|dps>` fills your group with free bots | Yes | `AiPlayerbot.RandomBotLftEnabled = 1` | [Dungeon fill](../world/queues.md) |
 | Bots keep the role they have; no borrowing a role | Yes | `AiPlayerbot.RandomBotLftAllowRoleBorrow = 0` | [Dungeon fill](../world/queues.md) |
-| Battleground fill for human WSG and AB queues | No | `TortoiseBots.Bg.Enable = 0` | [Battlegrounds](../world/queues.md) |
+| Battleground fill for human WSG, AB and (opt-in) AV queues | No | `TortoiseBots.Bg.Enable = 0` | [Battlegrounds](../world/queues.md) |
 | Bot-only battleground matches | No | `TortoiseBots.Bg.Autonomous = 0` | [Battlegrounds](../world/queues.md) |
-| Alterac Valley, arenas and the random queue | No | `TortoiseBots.Bg.Maps = "wsg,ab"` | [Battlegrounds](../world/queues.md) |
+| Alterac Valley fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `av`) | [Battlegrounds](../world/queues.md) |
+| Arenas and the random queue | No | `TortoiseBots.Bg.Maps` | [Battlegrounds](../world/queues.md) |
 
 ## Server & Monitoring
 
@@ -202,6 +203,6 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Camp spots.**
 - **The offline auction-house buyer.** The seller stocks the houses; no separate account bids on other listings.
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
-- **`Enemy player` battleground roles and AV.** Only WSG and AB are wired.
+- **`Enemy player` battleground roles and AV tactics.** WSG, AB and (opt-in) AV can be filled; only WSG and AB have objective roles.
 
 For the full technical reason and the exact list of `not ported yet` features, see [Known limitations](known-limitations.md).

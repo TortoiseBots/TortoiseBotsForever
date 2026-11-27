@@ -34,7 +34,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 | Camp spots and Traveler's Tents | None. The camp tables are not loaded. |
 | The offline auction-house buyer (`AiPlayerbot.AhBot.Buyer.*`) | The seller stocks the houses; no separate account bids on other listings. The organic bot buyer still runs when `TortoiseBots.World.Auction = 1` and `AiPlayerbot.AhMarketBuyer = 1`. |
 | Adopting old bot accounts | The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. (Its level 60s do roll level-1 lineage alts.) |
-| Alterac Valley, arenas and the random queue | Battleground fill covers Warsong Gulch and Arathi Basin only, and only when `TortoiseBots.Bg.Enable = 1`. |
+| Alterac Valley tactics, arenas and the random queue | Battleground fill covers Warsong Gulch and Arathi Basin, and Alterac Valley when `av` is added to `TortoiseBots.Bg.Maps`; it all runs only when `TortoiseBots.Bg.Enable = 1`. AV bots fight but do not run the map's objectives. |
 | Herbs and ore looted by the bot brain | The host gathers them when `TortoiseBots.World.Professions = 1` (off by default). |
 | Engines that use game objects through the old use packet, item casts without an owned item, and the old taxi/transport model | The host provides its own flight, ride, fishing, lockbox, profession errands and multi-user object use where it needs them. |
 
@@ -58,4 +58,4 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
 - Chat with players on their own. They answer orders and the questions the engine knows; there is no conversation model.
 - Hold a raid together without a player or a GameMaster: the run leader is a GameMaster command, and the boss rules it would need are not ported.
-- Play on the opposite faction's side of a battleground queue, or fill Alterac Valley.
+- Play on the opposite faction's side of a battleground queue, or run Alterac Valley's objectives (the map can be filled).

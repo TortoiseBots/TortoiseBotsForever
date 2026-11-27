@@ -13,6 +13,7 @@
 // both count), whether the core may create an instance yet (BgVetoCreate), which refusals still hold when an invitation comes due
 // (BgAcceptEligible), and when a module-queued bot gives up its queue entry (BgQueuedDrop).
 
+#include <algorithm>
 #include <cstdint>
 #include <set>
 #include <utility>
@@ -192,6 +193,14 @@ inline bool BgHumanInTrackMatch(std::uint32_t humanListId, std::uint32_t humanIn
 inline bool BgBoundQueueHeld(bool hasHuman, bool humanConnected, bool humanInQueue, bool humanInBattleground)
 {
     return hasHuman && humanConnected && (humanInQueue || humanInBattleground);
+}
+
+// The module's own per-side minimum, never below the core's match minimum for that map and never above a full side. A map whose
+// BattlemasterList row asks for more than the module does (Alterac Valley: 10 a side) keeps its own floor; a map whose row asks
+// for less (WSG/AB: 1) is filled from the module's minimum. The fill's target is this plus its margin (HumanBgSideTarget).
+inline std::uint32_t BgSideMin(std::uint32_t moduleMin, std::uint32_t templateMin, std::uint32_t templateMax)
+{
+    return std::min(std::max(moduleMin, templateMin), templateMax);
 }
 
 // D5: a bot that became ineligible while it waited (it got a master, or a run took it) leaves the queue at the next check.

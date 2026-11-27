@@ -7,6 +7,7 @@
 // fighting invitee still accepts, the caps refuse only once a limit dropped below the bots already held, and a leftover queue
 // entry of a running match is not a second instance.
 #include "ai/playerbot/policy/bg/BgQueuePolicy.h"
+#include "runtime/policy/pvp/HumanBgDemandPolicy.h"
 
 #include <cstdio>
 #include <string>
@@ -81,6 +82,15 @@ int main()
     botsOnly.autonomous = false;
     botsOnly.moduleBots = false;                     // a human's own premade leftovers: not the module's to hold
     CHECK(!bg::BgVetoCreate(botsOnly));
+
+    // R1: a map whose core minimum is above the module's own (AV: 10 per side in BattlemasterList) must never be filled below
+    // it, and never above the template's team size. The fill's target is still this plus its one-bot margin.
+    CHECK(bg::BgSideMin(5, 10, 40) == 10);           // AV with the module minimum at 5: the core's 10 wins
+    CHECK(bg::BgSideMin(5, 1, 10) == 5);             // WSG/AB: the module minimum stands
+    CHECK(bg::BgSideMin(50, 10, 40) == 40);          // never above a full side
+    CHECK(TortoiseBots::HumanBgSideTarget(bg::BgSideMin(10, 10, 40), 40) == 11);  // AV, module 10: target 11
+    CHECK(TortoiseBots::HumanBgSideTarget(bg::BgSideMin(5, 1, 10), 10) == 6);     // WSG unchanged
+    CHECK(TortoiseBots::HumanBgSideTarget(bg::BgSideMin(0, 10, 40), 40) == 11);   // 0 uses the core's minimum
 
     // Orphan and timeout: a module bot leaves a bucket that lost its human after the grace, and leaves any queue on the hard
     // timeout; neither fires before its own time.

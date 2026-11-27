@@ -165,7 +165,7 @@ nodes:
   - id: world-queues
     path: world/queues.md
     category: world
-    summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch and Arathi Basin.
+    summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch, Arathi Basin and Alterac Valley.
   - id: world-economy
     path: world/economy.md
     category: world
@@ -219,7 +219,7 @@ nodes:
   - id: server-settings-queues
     path: server/settings/queues.md
     category: server
-    summary: Settings for the module's dungeon-party fill and the Warsong Gulch / Arathi Basin bot round.
+    summary: Settings for the module's dungeon-party fill and the Warsong Gulch, Arathi Basin and Alterac Valley bot round.
   - id: server-settings-performance
     path: server/settings/performance.md
     category: server
