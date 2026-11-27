@@ -1,8 +1,9 @@
 #pragma once
 
 // Travel destinations read from this world's data (issue #302): what a creature template can be visited for, and the bot's
-// need for a trainer trip. Written against ForeverCore (ObjectMgr trainers, creature templates). The compat travel functions
-// (forever/src/compat/TbCompat_WL4.cpp) only forward here.
+// need for a trainer trip. Written against ForeverCore (ObjectMgr trainers, creature templates). Read by the native travel
+// map (host/travel/TbTravelCore.cpp, which TravelMgr::LoadLocations walks), the travel value ShouldTravelNamedValue and the
+// chooser. The pure trip rule is host/travel/TbTrainerTripPlan.h.
 
 #include <cstdint>
 #include <string>
@@ -22,15 +23,16 @@ namespace travel
 uint32_t CreaturePurposes(CreatureTemplate const& info);
 
 // The creature entries whose class trainer teaches this bot at least one spell it can learn now (not known, its class and
-// race, its level, the skill and ability prerequisites), the price left out. Ascending entry order.
-std::vector<int32_t> AvailableClassTrainers(Player const* bot);
+// race, its level, the skill and ability prerequisites) at a price `spendable` covers (TrainerSpendableMoney). Ascending
+// entry order.
+std::vector<int32_t> AvailableClassTrainers(Player const* bot, uint32_t spendable);
 
 // The class spells those trainers teach this bot now, counted once per spell id.
 uint32_t LearnableClassSpells(Player const* bot);
 
-// The named travel need ("should travel named::<qualifier>"). "trainer class": a bot with no real player master, not parked
-// by its last trainer visit (the "no travel purpose until::trainer class" stamp TrainerAction sets), with a class trainer
-// above that teaches it a spell its money pays for. Every other qualifier: false (not ported on this core yet).
+// The named travel need ("should travel named::<qualifier>"). "trainer class": a free pool bot (sRandomBotFacade.IsFreeBot)
+// with no real player master, not parked by its last trainer visit (the "no travel purpose until::trainer class" stamp TrainerAction sets), with a class trainer
+// above that teaches it a spell the money its visit may spend pays for. Every other qualifier: false (not ported on this core yet).
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier);
 
 } // namespace travel

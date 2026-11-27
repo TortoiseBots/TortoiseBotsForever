@@ -2,6 +2,7 @@
 #include "TravelValues.h"
 #include "playerbot/TravelMgr.h"
 #include "host/TbTravelHelpers.h"
+#include "host/TbHostTravelPurposes.h"
 
 // The value bodies live in the both-core pair (TbCompatWL4.h + ai/cmangos-compat-wl4.h): their Turtle answers read the
 // guild-order, alt/hire and trainer services of the full build, their ForeverCore answers the reduced data this core
@@ -25,6 +26,10 @@ bool NeedTravelPurposeValue::Calculate()
 
 bool ShouldTravelNamedValue::Calculate()
 {
+    // #302: the trainer trip is answered by the native host (tbhost::travel); the compat pair still answers every other
+    // named purpose (none is served on this core yet).
+    if (tbhost::travel::NamedPurposeNeeded(ai, bot, getQualifier()))
+        return true;
     return TravelNamedPurposeCompat(ai, bot, chat, getQualifier(), activeTrainerProbe);
 }
 

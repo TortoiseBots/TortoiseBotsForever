@@ -1,5 +1,6 @@
 #include "host/ModuleLog.h"
 #include "host/TbHostTravelPurposes.h"
+#include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/LootObjectStack.h"
@@ -3101,11 +3102,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         if (travelName == "trainer pet")
             type = TRAINER_TYPE_PETS;
 
-        // #302: a class trainer list from this world's trainer data (tbhost::travel); this build has no `available trainers` or
-        // `trainable spells` value, and the named need only answers "trainer class".
+        // #302: a class trainer list from this world's trainer data (tbhost::travel), only trainers with a rank the visit can
+        // pay for (TrainerSpendableMoney, as TrainerAction::Learn); this build has no `available trainers` or `trainable spells`
+        // value, and the named need only answers "trainer class".
         if (type != TRAINER_TYPE_CLASS)
             return false;
-        std::vector<int32> trainerEntries = tbhost::travel::AvailableClassTrainers(bot);
+        std::vector<int32> trainerEntries = tbhost::travel::AvailableClassTrainers(bot, TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS));
 
         if (trainerEntries.empty())
         {

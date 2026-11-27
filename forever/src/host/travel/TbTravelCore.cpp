@@ -1,5 +1,6 @@
 #include "host/TbCoreGlue.h"
 #include "host/travel/TbTravelCore.h"
+#include "host/TbHostTravelPurposes.h"
 
 #include <memory>
 #include <mutex>
@@ -274,6 +275,9 @@ namespace
                         break;
                     }
                 }
+
+                // A trainer with its own trainer data (#302): the destinations TravelMgr::LoadLocations builds from this map.
+                purpose |= tbhost::travel::CreaturePurposes(info);
 
                 if (npcFlags & UNIT_NPC_FLAG_REPAIR)
                     purpose |= uint32(TravelDestinationPurpose::Repair);

@@ -1,9 +1,12 @@
 #include "host/TbHostTravelPurposes.h"
+#include "host/travel/TbTrainerTripPlan.h"
 
 #include "compat/botpch_forever.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/RandomBotFacade.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/TravelValues.h"
+#include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/policy/town/TownErrandPolicy.h"
 
 #include "CreatureData.h"
@@ -87,10 +90,14 @@ uint32_t CreaturePurposes(CreatureTemplate const& info)
     return trainerId && ObjectMgr::instance()->GetTrainer(trainerId) ? kTrainerPurpose : 0;
 }
 
-std::vector<int32_t> AvailableClassTrainers(Player const* bot)
+std::vector<int32_t> AvailableClassTrainers(Player const* bot, uint32_t spendable)
 {
     std::set<int32_t> entries;
-    ForEachLearnableClassSpell(bot, [&](uint32_t entry, Trainer::Spell const&) { entries.insert(int32_t(entry)); });
+    ForEachLearnableClassSpell(bot, [&](uint32_t entry, Trainer::Spell const& spell)
+    {
+        if (RankFitsPurse(spell.MoneyCost, spendable))
+            entries.insert(int32_t(entry));
+    });
     return std::vector<int32_t>(entries.begin(), entries.end());
 }
 
@@ -103,19 +110,29 @@ uint32_t LearnableClassSpells(Player const* bot)
 
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier)
 {
-    if (qualifier != "trainer class" || !ai || !bot || ai->HasRealPlayerMaster())
+    if (qualifier != "trainer class" || !ai || !bot)
         return false;
+
+    TrainerTripFacts facts;
+    facts.freeBot = sRandomBotFacade.IsFreeBot(bot);
+    facts.realPlayerMaster = ai->HasRealPlayerMaster();
 
     // The park TrainerAction sets after a visit that taught nothing or could not pay (10 minutes, or until a level-up).
     if (ai::AiObjectContext* context = ai->GetAiObjectContext())
         if (ai::Value<time_t>* park = context->GetValue<time_t>("manual time", "no travel purpose until::" + qualifier))
-            if (park->Get() > time(nullptr))
-                return false;
+            facts.parked = park->Get() > time(nullptr);
 
-    // Travel only when the cheapest learnable rank fits the purse (TrainerAction skips the ones it cannot pay once there).
+    if (!facts.freeBot || facts.realPlayerMaster || facts.parked)
+        return false;
+
+    // The cheapest learnable rank against the money the visit may spend (TrainerAction::Learn checks the same
+    // TrainerSpendableMoney, `free money for::spells`), not the whole purse.
     uint32_t cheapest = std::numeric_limits<uint32_t>::max();
     ForEachLearnableClassSpell(bot, [&](uint32_t, Trainer::Spell const& spell) { cheapest = std::min(cheapest, spell.MoneyCost); });
-    return cheapest != std::numeric_limits<uint32_t>::max() && uint64_t(cheapest) <= bot->GetMoney();
+    facts.anyLearnable = cheapest != std::numeric_limits<uint32_t>::max();
+    facts.cheapestRank = cheapest;
+    facts.spendable = ai::TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS);
+    return TrainerTripNeeded(facts);
 }
 
 } // namespace travel
