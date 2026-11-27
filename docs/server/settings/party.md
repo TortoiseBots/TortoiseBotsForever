@@ -35,6 +35,9 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 | [`AiPlayerbot.CompanionRegearCooldown`](#aiplayerbotcompanionregearcooldown) | `300` | Seconds before the same companion may be re-geared again. |
 | [`AiPlayerbot.PlayerAutogearForAll`](#aiplayerbotplayerautogearforall) | `0` | Lets every player run `.autogear` on themselves instead of GMs only. |
 | [`AiPlayerbot.OwnedBotSummonCooldown`](#aiplayerbotownedbotsummoncooldown) | `300` | Seconds between two `.bot summon` uses for one bot. |
+| [`AiPlayerbot.PlayerGotoOwnBot`](#aiplayerbotplayergotoownbot) | `0` | Enables `.bot goto`. |
+| [`AiPlayerbot.PlayerGotoOwnBotCooldown`](#aiplayerbotplayergotoownbotcooldown) | `0` | Seconds between two `.bot goto` trips by one character. |
+| [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
 | [`AiPlayerbot.RollBadItemsWithPlayer`](#aiplayerbotrollbaditemswithplayer) | `0` | Lets bots need-roll filler equipment instead of greeding it. |
 | [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Completes your copy of a quest when your bot turns it in. |
 | [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Completes a bot's quest when you turn it in. |
@@ -239,6 +242,48 @@ On ForeverCore this key is read from `worldserver.conf` or `worldserver.conf.d/t
 <summary>How it works in detail</summary>
 
 `.bot summon <bot>` brings a bot to the caller. The caller must own that bot (a character on the same Battle.net account) or be the player who hired it; it need not be in the caller's party or raid, and a GameMaster may summon any bot. After a use the same bot cannot be summoned again for this many seconds, so it cannot be used in a loop. `.bot revive` counts the same number of seconds per bot on its own stamp.
+
+</details>
+
+### `AiPlayerbot.PlayerGotoOwnBot`
+Enables `.bot goto <bot>`, which takes you to one of your own bots.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+`.bot goto <CharacterName>` is the reverse of `.bot summon`: you travel to the bot through the same shared teleport, so the map,
+instance and entry rules and the refusal codes are the same. Going into a dungeon or raid needs the bot to be in your group and the
+instance's own entry rule to pass. Only your own bots may be named (the same ownership `.bot summon` uses, plus a hire whose
+recorded master you are), and a bot inside a running dungeon run is refused. The caller must be alive, out of combat, not on a taxi and not being
+teleported, and the trip is never into or out of a battleground. Off by default because some servers see it as a free teleport.
+
+</details>
+
+### `AiPlayerbot.PlayerGotoOwnBotCooldown`
+Seconds between two `.bot goto` trips by the same character.
+**Default:** `0` · **Values:** seconds (`0` to `3600`; `0` no wait) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A trip stamps the caller only when it lands on its destination, so a refused trip costs no wait, and so does a trip the destination
+turns away at the map load (the instance filled up or its encounter started in transit, and the server sends the caller to their home
+bind instead). A GameMaster is not held by the wait. The wait is per character and lives in memory; a server restart forgets it.
+
+</details>
+
+### `AiPlayerbot.PlayerGotoOwnBotCostCopper`
+Copper charged for one `.bot goto` trip.
+**Default:** `0` · **Values:** copper (`0` to `1000000000`; `0` free, `10000` = one gold) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The fee is taken when the trip starts, before the teleport is asked for, so the landing always keeps exactly the amount the caller was
+told: a balance that changes in between cannot shorten it. A landing the destination turns away at the map load returns exactly that
+fee, by mail when the purse is too full to take the credit (the money cap). A caller who cannot pay is refused `poor` before anything
+is taken. A second trip cannot start while the first is still in the air (`trip-pending`). A GameMaster pays nothing.
 
 </details>
 

@@ -50,8 +50,9 @@ Claimed guild bots from the Turtle WoW build are not on ForeverCore: a guild inv
 - `.bot stats` shows the fleet in one line; `.bot stats <Name>` shows one bot's level, class, health, mana, money, zone and whether it follows, stays or is free.
 - A summoned bot arrives next to you only when neither of you is in combat, the bot is alive, neither of you is on a taxi or being teleported, and neither of you is in a battleground; the same bot has a short wait between summons (`AiPlayerbot.OwnedBotSummonCooldown`, 300 seconds by default).
 - A dead bot is raised where it fell with `.bot revive <Name>` (or `.bot revive all`); with the word `here` it is raised and brought to you. You must be alive and out of combat, both of you, and the same short wait applies.
+- To travel the other way, `.bot goto <Name>` takes you to one of your own bots when the server enables `AiPlayerbot.PlayerGotoOwnBot` (off by default), with its own wait and fee and the same instance rules. See [Go to](commands/roster-and-hiring.md#go-to).
 
-`.bot help` prints the commands your server allows. The player `.bot` verbs are: `add`, `logout`, `who`, `stats`, `summon`, `revive`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `autogear`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`.
+`.bot help` prints the commands your server allows. The player `.bot` verbs are: `add`, `logout`, `who`, `stats`, `summon`, `revive`, `goto`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `autogear`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`.
 
 ## Ordering bots in the field
 

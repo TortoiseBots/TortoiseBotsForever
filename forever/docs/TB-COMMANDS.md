@@ -65,6 +65,7 @@ The player `.bot` surface (rounds R1-R3 in `forever/docs/PC-R1-NOTES.md` .. `PC-
 | `.bot offers on\|off\|status` | the pool bots' quest-group offers (`TortoiseBots.World.QuestGroupOffer`): `off` stops every bot offering you a group for your quest mob, for your Battle.net account, until the server restarts; `on` restores them; `status` (or no word) shows your setting and the server switch. Answers even when `TortoiseBots.Player.Commands = 0`. A declined or ignored invite already ends the offers for that login session |
 | `.bot summon <bot>` | brings the bot to the caller's side through the `.tb tele` path. Owner (a character on the caller's Battle.net account), the recorded hirer of a hired companion, or a GM; the bot needs no place in the caller's party or raid and no master binding (a GM needs neither). Refused `teleporting`/`in-flight` while the caller or the bot is being teleported or rides a taxi, `in-battleground` on either side, and `on-cooldown` inside the per-bot wait; a dead bot is refused `dead` with the revive hint |
 | `.bot revive <bot\|all> [here]` | raises one dead bot of the caller (or a hire the caller made), or every dead bot the caller may raise (`all`: its own and its hires, at most 40; a GM's `all` is the bots bound to it), where its body or ghost stands: `Player::ResurrectPlayer(1.0f, false)` then the body is converted on the map it lies on, in every loaded copy of that map (also when the released ghost stands elsewhere, and an instance included), and its saved row goes with it, so full health and mana, no resurrection sickness and no corpse; no party, raid or master binding is needed, and where the bot stands is no rule; `here` then brings it over through the summon path. Refused `revive-off` (`TortoiseBots.Player.Revive = 0`, GMs exempt), `not-dead`, `hardcore` (everyone), `in-battleground` (the bot stands in one, everyone), `teleporting`, `requester-dead`, `in-combat` (the last two and the per-bot wait are lifted for a non-GM by `TortoiseBots.Player.ReviveTestMode = 1`). The raise marks the bot `practice` until its next combat ends; the `all` reply is the aggregate `ok <n> raised, <m> refused` line then one `revive-row` per bot |
+| `.bot goto <bot>` | takes the caller to one of its own bots through the same `.tb tele` path, with the source and destination swapped. Owner or GM, and a hire whose recorded master is the caller; a running dungeon run still refuses it. Off unless `AiPlayerbot.PlayerGotoOwnBot = 1` (default 0); the caller's own state, the battleground rule, the wait and the fee are described below |
 | `.bot maintenance <bot>` | refresh one owned bot's kit (reagents, bandages, hunter ammo), repair it for free, save it. Owner tier only (the caller owns the bot, or a GameMaster); pool bots are refused. Off unless `AiPlayerbot.OwnedBotMaintenanceEnabled = 1` (default 0, in `forever/conf/aiplayerbot.conf.dist`); potions, food, paid consumables and thrown top-ups are not ported |
 | `.bot totem <bot\|party> <earth\|fire\|water\|air> <totem\|auto\|none>`, `set <earth>,<fire>,<water>,<air>`, `mode <auto\|prepull\|manual>`, `status` | a shaman's per-slot totem orders, read by the totem triggers (`ShamanTotemCommandPolicy.h`): `auto` keeps the subgroup pick, `none` leaves the slot empty, a totem name holds that totem (short names work: `mana spring`). `set` sets all four at once. Shamans only (`not-shaman`); a totem the bot never trained is refused `not-known`, and a `set` is validated for every slot before any slot of that bot changes. Owner tier; `status` is tactical. Values live until logout (#135 adds persistence) |
 | `.bot behavior <bot\|party> <toggle> <on\|off>`, `status` | the old TB behaviour toggles (`loot`, `aoe` = "no aoe", `autocc`, `savemana` = "conserve mana", `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps`): `ChangeStrategy` on the toggle's state, read back with `HasStrategy`. Off-spec toggles (`offheal`, `offdps`) need paladin, priest, shaman or druid (`class`); a strategy this build does not register is `not-in-build`; a change that does not hold is `failed`. Owner tier; `status` is tactical and lists the toggles the class has. Values live until logout (#135 adds persistence) |
@@ -90,11 +91,31 @@ not read here. The refusal `not-a-bot`/`not-found` names no such online bot, `no
 verb that names a bot inside a running dungeon run (GMs included; `.tb run pause` is the
 GM's way).
 
+Go-to rules (issue #31): `.bot goto <bot>` swaps the same `TeleportBotNextTo` source and destination, so every map, instance, party and
+entry rule is that function's, and the core's entry question for a dungeon or raid is asked exactly as `.tb tele` asks it. Who may go
+to which bot is the owner rule `.bot summon` uses (the caller's Battle.net account, or a GM), widened by a hire whose recorded master is the
+caller; a bot in a running run is refused to everyone. After the ownership rule, the switch is checked, then the caller's own state in
+this order: `disabled` (unless `AiPlayerbot.PlayerGotoOwnBot = 1`; default 0 means off), `in-combat`, `dead`, `in-flight`,
+`teleporting`, `trip-pending` (a trip this character started has not landed yet), then `battleground` (never into or out of one,
+whichever side stands in it), `on-cooldown` (`AiPlayerbot.PlayerGotoOwnBotCooldown`, default 0 = no wait, capped at 3600, per
+character; GMs are not held by it) and `poor` (`AiPlayerbot.PlayerGotoOwnBotCostCopper`, default 0 = free, in copper; GMs pay
+nothing). The exact fee is taken when the teleport starts, before it is asked for, so a landing can never collect less than the
+advertised amount. A started trip stays recorded: a far teleport answers started before the client loads the map, and the map-load
+answer can still refuse the instance and send the caller to its bind, so the world tick that sees the caller land keeps the fee on the
+destination map and instance and stamps the wait once (a near trip inside one map counts the same way), while a landing anywhere else
+answers `arrival-refused` and returns exactly that fee. The map that admits the caller is recorded as the arrival, so a logout after a
+successful entry keeps the fee and the wait even when the same logout then sends the character to a graveyard (a raid's pending bind
+does). A purse that cannot take the returned fee (the money cap) gets it by mail instead; the reply says which happened. The character
+save settles a trip before the character is written, so a logout mid-trip can neither save a free trip nor charge for one that was
+refused. The shared teleport's own refusals pass through unchanged
+(`dead`, `in-combat`, `in-flight`, `teleporting`, `already-on-map`, `not-in-group`, `teleport-refused`, entry codes, ...). The addon's
+"Go to" menu entry is not part of this round.
+
 Replies: `TortoiseBots: help: <row>`, `TortoiseBots: who: <n> bot(s)`, `TortoiseBots: who: <Name> level <n> <class> map <id> <move> <brain>`,
 `TortoiseBots: stats <Bot>: ok level <n> <class>, <hp>% hp, <mana>% mana, <g>g <s>s <c>c, zone <id> <Name>, <alive|dead>, <move>`, and
 `TortoiseBots: <verb> <Bot>: ok <text>` or `TortoiseBots: <verb>: refused <code>: <text>` with the codes `usage`, `unknown-verb`,
 `players-off`, `not-found`, `not-a-bot`, `not-yours`, `in-run`, `not-leader`, `already-online`, `too-many`, `takeback-refused`, `no-selection`,
-`in-flight`, `on-cooldown`, `no-account` (`.bot offers` on a session without a Battle.net account), and for `revive`
+`in-flight`, `on-cooldown`, `disabled`, `battleground`, `poor`, `trip-pending`, `arrival-refused`, `no-account` (`.bot offers` on a session without a Battle.net account), and for `revive`
 `revive-off`, `not-dead`, `hardcore`, `in-battleground`, `teleporting`, `requester-dead`, `in-combat`, `other`,
 `no-dead-bots`/`none-raised` (an `all` with nothing to raise, or nothing it could raise). A refusal never
 names an account.
