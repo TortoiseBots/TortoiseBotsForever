@@ -111,9 +111,11 @@ Player* BotArg(ChatHandler* handler, Words const& args, char const* cmd)
     return bot;
 }
 
-// TB-1: the character `.tb learn`/`.tb equip` change: a host bot, or the sender's own character, never another real player. A first word that is already
-// the command's own id means no name was given, and then the command means the sender's character.
-Player* TargetArg(ChatHandler* handler, Words const& args, char const* cmd, size_t& start)
+// TB-1: the character `.tb learn`/`.tb equip`/`.tb removeitem`/`.tb unequip` change: a host bot, or the sender's own character, never another
+// real player. A first word that is already the command's own leading argument (`IsIdWord` by default, or `noNameFirst` on lower-cased text when
+// given) means no name was given, and then the command means the sender's character.
+Player* TargetArg(ChatHandler* handler, Words const& args, char const* cmd, size_t& start,
+                  bool (*noNameFirst)(std::string_view) = nullptr)
 {
     start = 1;
     if (args.w.empty())
@@ -121,7 +123,8 @@ Player* TargetArg(ChatHandler* handler, Words const& args, char const* cmd, size
         Fail(handler, args, cmd, "missing-bot", "name a host bot, or give an id with no name to act on your own character");
         return nullptr;
     }
-    if (target::IsIdWord(args.w[0]))
+    std::string const lower = noNameFirst ? Lower(args.w[0]) : std::string();
+    if (noNameFirst ? noNameFirst(lower) : target::IsIdWord(args.w[0]))
         start = 0;
     std::string code, detail;
     Player* player = ResolveTestTarget(handler, start == 0 ? std::string_view() : std::string_view(args.w[0]), code, detail);
@@ -465,7 +468,7 @@ bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     return true;
 }
 
-// ---- `.tb unequip <character> guid <guid> [#token]` ----
+// ---- `.tb unequip [<character>] guid <guid> [#token]` ----
 // Takes exactly one worn instance off the body into the bags, named by the GUID low part `.tb additem` answers in created= (decimal), or by
 // the 32-hex GUID text. The calls are the ones `.bot item ... unequip` makes (TbAddonInv.cpp): Player::CanUnequipItem, Player::CanStoreItem,
 // then Player::RemoveItem and Player::StoreItem, so the core's own bag rules apply (the piece may merge into an equal stack in the bags, and
@@ -479,11 +482,11 @@ bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!RequireBuilt(handler, args, "unequip"))
         return false;
     size_t start = 1;
-    Player* bot = TargetArg(handler, args, "unequip", start);
+    Player* bot = TargetArg(handler, args, "unequip", start, target::IsUnequipWord);
     if (!bot)
         return false;
     if (args.w.size() <= start || Lower(args.w[start]) != "guid" || args.w.size() <= start + 1)
-        return Fail(handler, args, "unequip", "missing-argument", ".tb unequip <character> guid <item guid>");
+        return Fail(handler, args, "unequip", "missing-argument", ".tb unequip [<character>] guid <item guid>");
     if (args.w.size() > start + 2)
         return Fail(handler, args, "unequip", "unexpected-argument", args.w[start + 2]);
     std::string const& word = args.w[start + 1];

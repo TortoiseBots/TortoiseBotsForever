@@ -44,6 +44,11 @@ int main()
         CHECK(tg::IsPowerWord(word));
     CHECK(!tg::IsPowerWord("tank"));
     CHECK(!tg::IsPowerWord("Mtank"));
+    CHECK(tg::IsUnequipWord("guid"));
+    CHECK(!tg::IsUnequipWord("GUID"));
+    CHECK(!tg::IsUnequipWord("Mtank"));
+    CHECK(!tg::IsUnequipWord("123"));
+    CHECK(!tg::IsUnequipWord(""));
     for (char const* word : { "1", "1234", "999999999" })
         CHECK(tg::IsIdWord(word));
     CHECK(!tg::IsIdWord("0"));

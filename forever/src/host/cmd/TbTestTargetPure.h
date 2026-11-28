@@ -48,6 +48,12 @@ inline bool IsPowerWord(std::string_view word)
     return word == "mana" || word == "rage" || word == "energy";
 }
 
+// `.tb unequip`'s leading keyword (lower case).
+inline bool IsUnequipWord(std::string_view word)
+{
+    return word == "guid";
+}
+
 // A positive id of at most 9 digits (the range ParseId takes in TbTestKit.cpp). "0" is no id.
 inline bool IsIdWord(std::string_view word)
 {

@@ -11,7 +11,10 @@ Run:
 """
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -60,8 +63,9 @@ def check(scripts=SCRIPTS, items=ITEMS, docs=DOCS):
         raise AssertionError("HeldInstances must not walk the bank: additem never stores there")
     if ".GetCounter()" not in items:
         raise AssertionError("created= carries the GUID low parts (GetCounter())")
-    if "return {};" not in items:
-        raise AssertionError("a grant that stored nothing must return no created instance")
+    grant = function(items, "inline std::vector<uint64> Grant(")
+    if "if (!stored)" in grant or "return {};" in grant:
+        raise AssertionError("items::Grant must diff HeldInstances even when stored is false (partial equip before full bags)")
     if "value += ';';" not in items:
         raise AssertionError("created= separates the low parts with ';'")
     if "value += std::to_string(counter);" not in items:
@@ -94,6 +98,118 @@ class AddItemCreatedWiring(unittest.TestCase):
             check(docs=DOCS.replace("created=<guid;guid;...>", "created=<count>"))
         with self.assertRaises(AssertionError):
             check(scripts=SCRIPTS.replace('(bags full?). created=%s', '(bags full?).'))
+        with self.assertRaises(AssertionError):
+            check(items=ITEMS.replace("std::vector<uint64> created;", "if (!stored)\n        return {};\n    std::vector<uint64> created;"))
+
+    def test_grant_reports_partial_equip_when_bags_full(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("no g++ on PATH")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "Item.h").write_text(
+                "#pragma once\n"
+                "#include <cstdint>\n"
+                "using uint32 = std::uint32_t;\n"
+                "using uint64 = std::uint64_t;\n"
+                "enum class ItemContext : std::uint8_t { NONE = 0 };\n"
+                "enum class ItemSearchLocation : std::uint32_t { Equipment = 1, Inventory = 2, ReagentBank = 4 };\n"
+                "inline ItemSearchLocation operator|(ItemSearchLocation a, ItemSearchLocation b) {\n"
+                "    return ItemSearchLocation(std::uint32_t(a) | std::uint32_t(b));\n"
+                "}\n"
+                "enum class ItemSearchCallbackResult { Continue, Stop };\n"
+                "struct ObjectGuid { uint64 counter; uint64 GetCounter() const { return counter; } };\n"
+                "struct Item {\n"
+                "    uint32 entry = 0;\n"
+                "    uint64 guid = 0;\n"
+                "    uint32 GetEntry() const { return entry; }\n"
+                "    ObjectGuid GetGUID() const { return {guid}; }\n"
+                "};\n"
+            )
+            (root / "Player.h").write_text(
+                "#pragma once\n"
+                "#include \"Item.h\"\n"
+                "#include <functional>\n"
+                "#include <vector>\n"
+                "struct Player {\n"
+                "    std::vector<Item> items;\n"
+                "    std::function<bool(uint32, uint32, ItemContext)> onStore;\n"
+                "    template <typename Fn>\n"
+                "    void ForEachItem(ItemSearchLocation, Fn fn) const {\n"
+                "        for (auto const& it : items) {\n"
+                "            Item copy = it;\n"
+                "            if (fn(&copy) == ItemSearchCallbackResult::Stop) break;\n"
+                "        }\n"
+                "    }\n"
+                "    bool StoreNewItemInBestSlots(uint32 entry, uint32 amount, ItemContext ctx) {\n"
+                "        return onStore(entry, amount, ctx);\n"
+                "    }\n"
+                "};\n"
+            )
+            driver = root / "test_grant.cpp"
+            driver.write_text(
+                "#include \"host/TbTestKitItems.h\"\n"
+                "#include <cassert>\n"
+                "#include <cstdio>\n"
+                "namespace items = TortoiseBots::h3::items;\n"
+                "int main() {\n"
+                "    // 1. Equipped 1 instance onto the body, then bags refused the rest (stored == false).\n"
+                "    {\n"
+                "        Player p;\n"
+                "        p.items = {{100, 5001}};\n"
+                "        p.onStore = [&](uint32 entry, uint32, ItemContext) {\n"
+                "            p.items.insert(p.items.begin(), {entry, 9001});\n"
+                "            return false;\n"
+                "        };\n"
+                "        bool stored = true;\n"
+                "        auto created = items::Grant(&p, 100, 2, ItemContext::NONE, stored);\n"
+                "        if (stored || created != std::vector<uint64>{9001} || items::CreatedValue(created) != \"9001\") {\n"
+                "            std::fprintf(stderr, \"FAIL partial-equip-bags-full: stored=%d created_size=%zu val=%s\\n\",\n"
+                "                         int(stored), created.size(), items::CreatedValue(created).c_str());\n"
+                "            return 1;\n"
+                "        }\n"
+                "    }\n"
+                "    // 2. Nothing created when bags are full and nothing equipped.\n"
+                "    {\n"
+                "        Player p;\n"
+                "        p.onStore = [&](uint32, uint32, ItemContext) { return false; };\n"
+                "        bool stored = true;\n"
+                "        auto created = items::Grant(&p, 100, 1, ItemContext::NONE, stored);\n"
+                "        assert(!stored && created.empty() && items::CreatedValue(created).empty());\n"
+                "    }\n"
+                "    // 3. Merged into existing stack (stored == true, no new GUID).\n"
+                "    {\n"
+                "        Player p;\n"
+                "        p.items = {{100, 5001}};\n"
+                "        p.onStore = [&](uint32, uint32, ItemContext) { return true; };\n"
+                "        bool stored = false;\n"
+                "        auto created = items::Grant(&p, 100, 3, ItemContext::NONE, stored);\n"
+                "        assert(stored && created.empty());\n"
+                "    }\n"
+                "    // 4. Normal grant creating two new instances.\n"
+                "    {\n"
+                "        Player p;\n"
+                "        p.onStore = [&](uint32 entry, uint32, ItemContext) {\n"
+                "            p.items.push_back({entry, 9002});\n"
+                "            p.items.push_back({entry, 9003});\n"
+                "            return true;\n"
+                "        };\n"
+                "        bool stored = false;\n"
+                "        auto created = items::Grant(&p, 100, 2, ItemContext::NONE, stored);\n"
+                "        assert(stored && created == (std::vector<uint64>{9002, 9003}) && items::CreatedValue(created) == \"9002;9003\");\n"
+                "    }\n"
+                "    return 0;\n"
+                "}\n"
+            )
+            exe = root / "test_grant"
+            built = subprocess.run(
+                [cxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(root),
+                 "-I", str(ROOT / "forever" / "src"), str(driver), "-o", str(exe)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
 
 if __name__ == "__main__":

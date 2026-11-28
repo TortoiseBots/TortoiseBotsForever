@@ -9,7 +9,10 @@ Run:
 """
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -38,9 +41,12 @@ def check(scripts=SCRIPTS, hdr=H3_HDR, off=H3_OFF, kit=KIT, pure=PURE, docs=DOCS
         raise AssertionError("TbH3Off.cpp missing the NotBuilt stub")
 
     fn = function(kit, "bool HandleUnequip(")
-    # The test kit's target rule and its reply grammar.
-    if 'TargetArg(handler, args, "unequip", start)' not in fn:
-        raise AssertionError("unequip must resolve its target through TargetArg (host bot or sender)")
+    # The test kit's target rule and its reply grammar: `.tb unequip guid <guid>` omits the name and targets the sender.
+    if 'TargetArg(handler, args, "unequip", start, target::IsUnequipWord)' not in fn:
+        raise AssertionError("unequip must resolve its target through TargetArg(..., target::IsUnequipWord) so `.tb unequip guid <guid>` targets sender")
+    targ = function(kit, "Player* TargetArg(")
+    if "noNameFirst(lower)" not in targ or "Lower(args.w[0])" not in targ:
+        raise AssertionError("TargetArg must check noNameFirst(Lower(args.w[0])) so keyword-leading commands switch to start = 0")
     if "RequireBuilt(handler, args, \"unequip\")" not in fn:
         raise AssertionError("unequip must answer engine-not-built in a build without the engine")
     # The instance is found by GUID, never by entry, count or slot.
@@ -68,6 +74,8 @@ def check(scripts=SCRIPTS, hdr=H3_HDR, off=H3_OFF, kit=KIT, pure=PURE, docs=DOCS
 
     if "bool ParseGuidCounterWord(" not in pure:
         raise AssertionError("TbTestTargetPure.h missing the decimal low-part parser ParseGuidCounterWord")
+    if "bool IsUnequipWord(" not in pure or 'word == "guid"' not in pure:
+        raise AssertionError("TbTestTargetPure.h missing IsUnequipWord for the no-name `guid` keyword")
 
     line = next((l for l in docs.splitlines() if l.startswith("* `.tb unequip ")), "")
     if not line:
@@ -90,6 +98,8 @@ class UnequipWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check(kit=KIT.replace('TargetArg(handler, args, "unequip"', 'BotArg(handler, args, "unequip"'))
         with self.assertRaises(AssertionError):
+            check(kit=KIT.replace(", target::IsUnequipWord)", ")"))
+        with self.assertRaises(AssertionError):
             check(kit=KIT.replace("bot->CanUnequipItem(", "bot->CanEquipItem("))
         with self.assertRaises(AssertionError):
             check(kit=KIT.replace("bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, worn, false)", "bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, worn, true)"))
@@ -99,6 +109,21 @@ class UnequipWiring(unittest.TestCase):
             check(kit=KIT.replace('"bags-full"', '"full"'))
         with self.assertRaises(AssertionError):
             check(docs=DOCS.replace("not-worn", "unworn"))
+
+    def test_self_target_cpp(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("no g++ on PATH")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "test_tb_self_target"
+            built = subprocess.run(
+                [cxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                 str(ROOT / "forever/tools/test_tb_self_target.cpp"), "-o", str(exe)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
 
 if __name__ == "__main__":
