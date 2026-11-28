@@ -185,10 +185,12 @@ void ItemPool::Load()
     auto const started = std::chrono::steady_clock::now();
 
     std::unordered_set<uint32_t> obtainableItems;
+    std::unordered_set<uint32_t> vendorItems;
     std::unordered_set<uint32_t> unlimitedVendorItems;
     std::unordered_set<uint32_t> craftedItems;
     CollectLootItems(obtainableItems);
-    CollectVendorItems(obtainableItems, unlimitedVendorItems);
+    CollectVendorItems(vendorItems, unlimitedVendorItems);
+    obtainableItems.insert(vendorItems.begin(), vendorItems.end());
     CollectQuestRewards(obtainableItems);
     CollectCraftedItems(obtainableItems, craftedItems);
 
@@ -235,6 +237,7 @@ void ItemPool::Load()
     nextTable.BuildProportions(sPlayerbotAIConfig.ahBotListProportions, multipliedItemIds);
 
     m_table = std::move(nextTable);
+    m_vendorItems = std::move(vendorItems);
     m_loaded = true;
 
     auto const elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(

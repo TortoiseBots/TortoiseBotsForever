@@ -65,7 +65,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot rally [here\|clear\|at:<x>,<y>]` / `.bot fallback [rally\|last\|here\|at:<x>,<y>]` | Sets the rally point; every bot drops its target and forms up there. | `forever/docs/TB-COMMANDS.md` section 20 |
 | `.bot resume` | Ends a fall back or a placement: the bots follow again. | `forever/docs/TB-COMMANDS.md` section 20 |
 | `.bot pullback` | The party tank opens from range and returns to you. | [Party Actions](party-actions.md) |
-| `.bot repair` / `.bot sell` / `.bot rest` (also `drink`, `eat`) | The camp chores on the scoped bots: repair at a vendor, sell the grey junk, sit and eat and drink. | [Party Actions](party-actions.md) |
+| `.bot repair` / `.bot sell` / `.bot rest` (also `drink`, `eat`) | The camp chores on the scoped bots: repair or sell the junk at any repair npc or vendor in reach (a summoned field repair bot counts), sit and eat and drink. | [Party Actions](party-actions.md) |
 | `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | Sets the party formation, or that one bot's. | [Party Actions](party-actions.md) |
 | `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies (all states), or restores their kit. | [Party Actions](party-actions.md) |
 | `.bot use [bot]` | The nearest usable object to you (a door, lever, chest, quest object) is used by the best scoped bot, which walks to it. | [Party Actions](party-actions.md) |
@@ -73,7 +73,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot downtime [bot]` | Sends the scoped owned alt on its town errand: class trainer, grey junk at a vendor, gear repair, then back to you. Off by default (`TortoiseBots.World.Downtime`). | [Party Actions](party-actions.md) |
 | `.bot stats [<bot>]` | One line about your fleet, or about one bot. | [Bot Panel](bot-panel.md) |
 | `.bot armory [<bot>]` | The gear readiness of the bots you may order: spec and role, hit and defense against an opponent three levels up, the stats sheet and the equipped slots with their missing enchants. | [Bot Panel](bot-panel.md) |
-| `.bot ah <status\|reload\|empty\|update>` (also `.bot ahbot`) | GameMasters: the offline auction-house seller's status, config/item-pool reload, empty or forced cycle. | [Admin commands](../../server/admin-commands.md#the-auction-house-seller) |
+| `.bot ah <status\|reload\|empty\|update>` (also `.bot ahbot`) | GameMasters: the offline auction-house seller and buyer's status, config/item-pool reload, empty or forced cycle. | [Admin commands](../../server/admin-commands.md#the-auction-house-seller) |
 | `.bot maintenance <bot>` | Refreshes the bot's kit and repairs it, when upkeep is enabled. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot regear <bot\|all>` | Re-rolls a companion's gear within the same strength (with `AiPlayerbot.VariedCompanionGear`). | [Roster and Hiring](roster-and-hiring.md) |
@@ -110,7 +110,7 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 | Commander bonds | `.tb commander status [<commander>]`, `.tb cmd ...`, `.tb master ...`, `.tb party ...` |
 | Orders, gear and talents | `.tb order`, `.tb craftorder`, `.tb guildorder`, `.tb gear`, `.tb equip`, `.tb spec`, `.tb talents` |
 | Diagnostics | `.tb perf`, `.tb state`, `.tb snapshot`, `.tb threat`, `.tb trace`, `.tb why`, `.tb los <a> <b>`, `.tb unported`, `.tb onyxia` |
-| Test helpers | `.tb level`, `.tb train`, `.tb mount`, `.tb cast`, `.tb additem`, `.tb setskill`, `.tb knock`, `.tb speed` |
+| Test helpers | `.tb level`, `.tb train`, `.tb mount`, `.tb cast`, `.tb additem`, `.tb unequip`, `.tb setskill`, `.tb knock`, `.tb speed` |
 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 

@@ -24,6 +24,7 @@
 #include "host/TbAddonAi.h"
 #include "host/hire/TbHireRecruiter.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/TbTestKitItems.h"
 #ifdef TORTOISEBOTS_SLICE1      // the engine's unported-feature counters exist only in the build that has the engine (R9)
 #include "host/TbPetFactory.h"
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
@@ -62,6 +63,7 @@
 #include "host/TbLuaBots.h"
 #endif
 #endif
+#include "host/gear/TbGearMode.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
 #include "AccountMgr.h"
@@ -441,6 +443,7 @@ public:
                 TortoiseBots::hire::AdvertiseAddonCaps();   // TBM:CAPS after the engine config, not at script registration
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised
                 TortoiseBots::gear::InitGearIndex();
+                TortoiseBots::gear::LoadGearModes();
                 TortoiseBots::gear::InitGearSourceIndex();
                 TortoiseBots::enchant::LoadSpecEnchants();   // the level-60 enchant choice, one world table read
                 TortoiseBots::hire::LoadAtStartup();   // P4: the contract gear sets (a missing table leaves tier sets off)
@@ -640,6 +643,14 @@ class tortoisebots_player : public PlayerScript
 {
 public:
     tortoisebots_player() : PlayerScript("tortoisebots_player") { }
+
+    // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
+    // inherit the old one's remembered gear mode.
+    void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
+    {
+        if (!guid.IsEmpty() && guid.IsPlayer())
+            TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+    }
 
     void OnCreatureKill(Player* killer, Creature* killed) override
     {
@@ -882,6 +893,7 @@ public:
             { "power",  HandlePower,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "additem", HandleAddItem, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "removeitem", TortoiseBots::h3::HandleRemoveItem, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "unequip", TortoiseBots::h3::HandleUnequip, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "use",    HandleUse,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "castlog", HandleCastLog, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "order",  TortoiseBots::h3::HandleOrder,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -1692,9 +1704,12 @@ public:
         return true;
     }
 
-    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1627). The id is looked up
-    // with `.tb item <id>` first: no id is known from memory. The answer is GetItemCount(entry, false): the bot's worn pieces and everything
-    // in its bags, never bank storage, the same number `.tb itemscan` reads back as inv=.
+    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1627, through
+    // host/TbTestKitItems.h). The id is looked up with `.tb item <id>` first: no id is known from memory. The answer is
+    // GetItemCount(entry, false): the bot's worn pieces and everything in its bags, never bank storage, the same number `.tb itemscan`
+    // reads back as inv=; it also names the instances the grant created (created=<guid low part;...>, empty when the store merged into a
+    // stack the bot already had), so a test bench can take back exactly what it gave. A refused store still names what the core put on
+    // the body before the bags refused (StoreNewItemInBestSlots equips first).
     static bool HandleAddItem(ChatHandler* handler, std::string name, uint32 entry, Optional<uint32> count)
     {
         if (!RequireEngine(handler))
@@ -1705,9 +1720,18 @@ public:
         if (!sObjectMgr->GetItemTemplate(entry))
             return Fail(handler, "item " + std::to_string(entry) + " does not exist.");
         uint32 const n = std::max<uint32>(1u, count.value_or(1u));
-        if (!bot->StoreNewItemInBestSlots(entry, n, ItemContext::NONE))
-            return Fail(handler, name + ": the item was not stored (bags full?).");
-        handler->PSendSysMessage("TortoiseBots: %s now has %u of item %u.", name.c_str(), bot->GetItemCount(entry, false), entry);
+        bool stored = false;
+        std::vector<uint64> const created = TortoiseBots::h3::items::Grant(bot, entry, n, ItemContext::NONE, stored);
+        std::string const createdValue = TortoiseBots::h3::items::CreatedValue(created);
+        if (!stored)
+        {
+            // The core can put pieces on the body before the bags refuse the rest: name them too, or the caller cannot take them back.
+            handler->PSendSysMessage("TortoiseBots: %s: the item was not stored (bags full?). created=%s", name.c_str(), createdValue.c_str());
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+        handler->PSendSysMessage("TortoiseBots: %s now has %u of item %u. created=%s", name.c_str(), bot->GetItemCount(entry, false), entry,
+            createdValue.c_str());
         return true;
     }
 
