@@ -10,6 +10,9 @@ Run: python3 -m unittest forever/tools/test_dashboard_autostart_wiring.py
 """
 import pathlib
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -195,6 +198,23 @@ class DashboardAutostartWiring(unittest.TestCase):
                     "TortoiseBots.Dashboard.DataDir", "TortoiseBots.Dashboard.ArtDir",
                     "TortoiseBots.Dashboard.Ui3D"):
             self.assertIn(key, doc)
+
+    def test_cpp_tests_build_and_pass(self):
+        # The pure rules and the socket probe are separate binaries; run them here so a change that breaks either
+        # fails the test suite, not only a manual command.
+        if shutil.which("g++") is None:
+            self.skipTest("no g++")
+        build = pathlib.Path(tempfile.mkdtemp(prefix="dashboard-autostart-"))
+        for source in (ROOT / "forever/tools/test_dashboard_autostart_policy.cpp",
+                       ROOT / "forever/tools/test_dashboard_port_probe.cpp"):
+            binary = build / source.stem
+            built = subprocess.run(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-pthread",
+                                    "-I", str(ROOT), str(source), "-o", str(binary)],
+                                   capture_output=True, text=True, timeout=180)
+            self.assertEqual(built.returncode, 0, "%s did not compile:\n%s%s" % (source.name, built.stdout, built.stderr))
+            ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
+            self.assertEqual(ran.returncode, 0, "%s failed:\n%s%s" % (source.name, ran.stdout, ran.stderr))
+            self.assertIn("checks passed", ran.stdout)
 
     def test_built_in_both_builds(self):
         # The CMake glob takes every forever/src file; only files named TbHost* (and the listed slice-only ones) are filtered.
