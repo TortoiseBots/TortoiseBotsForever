@@ -202,16 +202,22 @@ bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool approachB
     return Distance2d(state->target, target) > tol;
 }
 
-// There is no walk to this objective for now. Whatever walk the bot is on belonged to the objective this one replaces, and the
-// tick has just published this target as the leash: stop that walk while the record still names the spline, take the target off
-// the leash, and keep it off until a route exists instead of searching again on every tick.
+// There is no walk to this objective for now: remember the failure so the next ticks back off instead of running the same path
+// search once a second. A walk this layer started to another point is still the bot's way to an objective it can reach, so it
+// keeps that walk and its leash. A walk to this point belonged to the objective this step replaces: it is stopped while the
+// record still names the spline, and the leash goes.
 void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& target, std::uint32_t now)
 {
-    StopObjectiveWalk(bot, state);
+    if (BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, state), state.target, target))
+        WriteObjective(bot, state.target);
+    else
+    {
+        StopObjectiveWalk(bot, state);
+        ClearLeash(bot);
+    }
     state.routeFailed = true;
     state.failedTarget = target;
     state.failedAtMs = now;
-    ClearLeash(bot);
 }
 
 // Launches the walk only on a route the core's path search completed on the terrain. A point move's own path fallback is a
@@ -346,13 +352,20 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     ObjectiveState const* state = FindObjectiveState(bot);
     bool const refused = wantsMove && state && RouteBackedOff(*state, moveTarget, now);
 
-    // The leash is the step's point only while the layer has a walk to it or the bot already stands there: an objective with no
-    // walkable route keeps none, and the walk to the objective it replaced is stopped, so neither steers the bot any more.
+    // The leash is the step's point only while the layer has a walk to it or the bot already stands there: a target with no
+    // walkable route keeps none, and a walk to another point keeps its own leash.
     if (refused)
     {
-        if (ObjectiveState* refusedState = FindObjectiveState(bot))
-            StopObjectiveWalk(bot, *refusedState);
-        ClearLeash(bot);
+        // A backed-off target does not take a walk to another point away either: that walk is the way to an objective the bot can
+        // reach, and the selector takes that objective again on the next tick.
+        if (state && BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, *state), state->target, moveTarget))
+            WriteObjective(bot, state->target);
+        else
+        {
+            if (ObjectiveState* refusedState = FindObjectiveState(bot))
+                StopObjectiveWalk(bot, *refusedState);
+            ClearLeash(bot);
+        }
     }
     else
         WriteObjective(bot, step.point);

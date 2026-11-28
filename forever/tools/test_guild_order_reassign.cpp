@@ -47,6 +47,7 @@ struct FakeStore
     int gives = 0;
     int moves = 0;
     int deletes = 0;
+    int forgets = 0;
 
     void Reset()
     {
@@ -57,7 +58,7 @@ struct FakeStore
         failNextGive = 0;
         failNextMove = 0;
         loseNextMove = 0;
-        gives = moves = deletes = 0;
+        gives = moves = deletes = forgets = 0;
     }
 };
 
@@ -142,41 +143,54 @@ bool GiveOrder(OrderRecord record)
     return WriteOrder(record);
 }
 
-bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sourceStub,
+MoveRowResult MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sourceStub,
     uint32_t sourceBotGuidLow, std::vector<OrderRecord> const& children)
 {
     ++Store().moves;
     if (Store().failNextMove == destination.botGuidLow)
     {
         Store().failNextMove = 0;
-        return false;
+        return MoveRowResult::Refused;
     }
     // The real store writes the destination, the children that follow it and
     // the refund carry (a replaced target row's unspent gold) in one
     // transaction with the source's stub or its removal; the fake keeps the
     // same replacement accounting.
     if (!WriteOrder(destination))
-        return false;
+        return MoveRowResult::Refused;
     for (OrderRecord const& child : children)
         if (!WriteOrder(child))
-            return false;
+            return MoveRowResult::Refused;
     if (sourceStub)
     {
         if (!WriteOrder(*sourceStub))
-            return false;
+            return MoveRowResult::Refused;
     }
     else
     {
         ++Store().deletes;
         Store().orders.erase(sourceBotGuidLow);
     }
-    // A lost read-back: every row landed, the store reconciled from the table.
+    // A lost read-back: every row landed, but the store cannot confirm them.
     if (Store().loseNextMove == destination.botGuidLow)
     {
         Store().loseNextMove = 0;
-        return false;
+        return MoveRowResult::Unresolved;
     }
-    return true;
+    return MoveRowResult::Moved;
+}
+
+void ForgetUnconfirmedMove(uint32_t destinationBotGuidLow, uint32_t sourceBotGuidLow,
+    std::vector<OrderRecord> const& children)
+{
+    ++Store().forgets;
+    Store().orders.erase(destinationBotGuidLow);
+    Store().orders.erase(sourceBotGuidLow);
+    for (OrderRecord const& child : children)
+        Store().orders.erase(child.botGuidLow);
+    // The real store re-reads the ledger; the fake has no table behind it, so
+    // an unreadable ledger leaves it empty, which is the safe direction.
+    Store().refunds.clear();
 }
 
 std::vector<OrderRecord> ListOrdersForGuild(uint32_t guildId)
@@ -374,9 +388,10 @@ void TestMoveWithoutHeldGoldRemovesTheSource()
     }
 }
 
-// The rows landed but the store could not read them back: it reports failure
-// and reloads. The move is still exactly one order, never two.
-void TestUnconfirmedMoveLandsExactlyOnce()
+// The rows may have landed but the store could not confirm them: every row the
+// move touched is dropped and the ledger is re-read. The next load is the only
+// authority on which of the two layouts the table holds.
+void TestUnconfirmedMoveDropsTheRowsItTouched()
 {
     Store().Reset();
     SetupTarget();
@@ -387,17 +402,25 @@ void TestUnconfirmedMoveLandsExactlyOnce()
     std::string code, detail;
     CHECK(!ReassignOrder(100, 200, code, detail));
     CHECK(code == "store-write-failed");
-    CHECK(Store().orders.count(200) == 1);
-    CHECK(Store().orders.count(100) == 0);
     CHECK(Store().deletes == 1);
+    CHECK(Store().forgets == 1);
+    CHECK(Store().orders.count(200) == 0);
+    CHECK(Store().orders.count(100) == 0);
+    CHECK(Store().refunds.empty());
 }
 
-// The same with held gold: the source keeps a refund stub in the same write,
-// so the debt is neither lost nor paid twice.
-void TestUnconfirmedMoveWithHeldGoldKeepsOneDebt()
+// The same with held gold on both bots. The table now holds a source stub and
+// a carried target debt; memory keeps neither, so nothing pays the source's
+// held gold in this session and pays the carried stub again after a restart.
+void TestUnconfirmedMoveWithHeldGoldLeavesNoStaleStubPayable()
 {
     Store().Reset();
     SetupTarget();
+    OrderRecord targetOld = SourceOrder();
+    targetOld.botGuidLow = 200;
+    targetOld.cancelled = true;
+    targetOld.guildGoldHeld = 250;
+    Store().orders[200] = targetOld;
     OrderRecord source = SourceOrder();
     source.guildGoldHeld = 500;
     source.guildGoldWithdrawn = 800;
@@ -407,21 +430,10 @@ void TestUnconfirmedMoveWithHeldGoldKeepsOneDebt()
     std::string code, detail;
     CHECK(!ReassignOrder(100, 200, code, detail));
     CHECK(code == "store-write-failed");
+    CHECK(Store().forgets == 1);
+    CHECK(Store().orders.count(100) == 0);
+    CHECK(Store().orders.count(200) == 0);
     CHECK(Store().refunds.empty());
-    CHECK(Store().orders.count(100) == 1);
-    if (Store().orders.count(100))
-    {
-        OrderRecord const& stub = Store().orders[100];
-        CHECK(stub.cancelled);
-        CHECK(stub.guildGoldHeld == 500);
-    }
-    CHECK(Store().orders.count(200) == 1);
-    if (Store().orders.count(200))
-    {
-        OrderRecord const& moved = Store().orders[200];
-        CHECK(moved.guildGoldHeld == 0);
-        CHECK(moved.guildGoldWithdrawn == 300);
-    }
 }
 
 // A target row holding unspent gold loses it to the refund ledger in the same
@@ -486,8 +498,8 @@ int main()
     TestRefusedMoveLeavesBothRowsAlone();
     TestChildLinksMoveWithTheOrder();
     TestMoveWithoutHeldGoldRemovesTheSource();
-    TestUnconfirmedMoveLandsExactlyOnce();
-    TestUnconfirmedMoveWithHeldGoldKeepsOneDebt();
+    TestUnconfirmedMoveDropsTheRowsItTouched();
+    TestUnconfirmedMoveWithHeldGoldLeavesNoStaleStubPayable();
     TestTargetDebtMovesIntoTheLedgerOnce();
     TestMissingRefundSchemaWritesNothing();
 

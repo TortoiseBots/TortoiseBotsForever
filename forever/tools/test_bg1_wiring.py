@@ -27,7 +27,10 @@ The core calls cannot run without a server, so these pin them in the source; eac
     the human out of the queue when the human cancels, logs out, unbinds it or went into another battleground (BgBoundQueueHeld,
     BgHumanInTrackMatch)
  19 a map turns off when a spawn is missing (offWhy is a std::string, checked with empty())
- 20 release and spirit-healer waits read the core's own state, not a cached flag
+ 20 release and spirit-healer waits read the core's own state, not a cached flag: a bot queues only at an area spirit
+    healer of its own team (the core's wave never assists the other team), the wait clock starts on the core's stored GUID,
+    and the host completes a wave the core did not deliver only after the core's own 30 s interval; a ghost no usable
+    guide serves gets the same spirit heal at its graveyard after that interval (BgHealerPolicy)
  21 a bot mid-teleport keeps its track (only a real logout erases it)
  22 an invitation is answered on human presence only: a free bot needs a human inside its instance and a bound bot its own
     human, declined at the core's window (BgHumanEntryInviteAnswer) — an invited human is not presence
@@ -60,7 +63,9 @@ BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 import os
 import pathlib
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -709,8 +714,24 @@ def check_spirit_state(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
     assert "track.released = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);" in text, \
         "a release is only done when the core set the ghost flag"
-    assert "player->GetSpiritHealerGUID().IsEmpty()" in text, "the healer queue state is the core's own"
-    assert "healerQueued" not in text, "a cached queue flag hid a refused healer request"
+    assert "ObjectGuid const queued = player->GetSpiritHealerGUID();" in text, "the healer queue state is the core's own"
+    assert "player->GetSpiritHealerGUID() == healer->GetGUID()" in text, \
+        "a queue entry counts only when the core stored THIS healer's GUID"
+    assert "player->IsHostileTo(creature)" in text, \
+        "never queue at the other team's guide: the core's wave only assists its own team (and neutrals)"
+    assert "player->SetAreaSpiritHealer(nullptr);" in text, \
+        "a stale queue (another, despawned or other-team healer) is dropped before asking again"
+    accepted = ("if (player->GetSpiritHealerGUID() == healer->GetGUID())\n"
+                "                {\n"
+                "                    track.healerWaitSinceMs = now;")
+    assert accepted in text, "the wait clock starts only on a request the core accepted"
+    assert "CompleteSpiritHeal(player);" in text, "a wave the core did not deliver is completed on the host"
+    assert "player->ResurrectPlayer(1);" in text, "the host revival is the core's area spirit heal, not a plain raise"
+    assert "kSpiritHealerWaveMs" in text, "the host waits the core's own wave interval before completing it"
+    assert "track.ghostSinceMs" in text, "the graveyard fallback waits a full wave as a ghost"
+    assert "BgHealerStep::ReviveHere" in text, "a ghost no usable healer serves is revived where the core put it"
+    assert '"no-healer"' in text, "the fallback says why it revived away from a guide"
+    assert "healerQueued" not in text, "no cached boolean stands in for the core's queue state"
 
 
 def check_teleport_track(src):
@@ -803,6 +824,20 @@ class Bg1Wiring(unittest.TestCase):
 
     def test_death_state_comes_from_the_core(self):
         check_spirit_state(sources())
+
+    def test_healer_step_rules(self):
+        if shutil.which("g++") is None:
+            self.skipTest("no g++")
+        source = ROOT / "forever/tools/test_bg_healer_policy.cpp"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "test_bg_healer_policy"
+            build = subprocess.run(
+                ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(source), "-o", str(exe)],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("0 failed", run.stdout)
 
     def test_a_bot_mid_teleport_keeps_its_track(self):
         check_teleport_track(sources())
@@ -1019,6 +1054,18 @@ class Bg1Mutations(unittest.TestCase):
     def test_release_mutation(self):
         self.assertFails(check_spirit_state, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
             "track.released = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);", "track.released = true;"))
+
+    def test_other_team_healer_mutation(self):
+        self.assertFails(check_spirit_state, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "player->IsHostileTo(creature)", "false"))
+
+    def test_healer_wait_mutation(self):
+        self.assertFails(check_spirit_state, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "if (player->GetSpiritHealerGUID() == healer->GetGUID())", "if (true)"))
+
+    def test_no_healer_fallback_mutation(self):
+        self.assertFails(check_spirit_state, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "case BgHealerStep::ReviveHere:", "case BgHealerStep::None: //"))
 
     def test_teleport_mutation(self):
         self.assertFails(check_teleport_track, self.mutate("forever/src/host/bg/TbBgQueue.cpp",

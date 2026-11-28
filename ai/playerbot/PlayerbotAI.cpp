@@ -1895,8 +1895,18 @@ void PlayerbotAI::RefreshPublicNote()
 
 void PlayerbotAI::NoteDamager(Unit* damager)
 {
-    if (!damager || damager == bot)
+    if (!damager)
         return;
+    if (damager == bot)
+    {
+        // Falling, lava, drowning and fatigue all reach DealDamage as self-damage.
+        // Clear the remembered attacker so a later death the hook reports with no
+        // killer is not credited to whichever unit hit the bot before the fall.
+        lastDamager_ = LastKillerInfo();
+        lastDamager_.isEnvironment = true;
+        lastDamager_.time = WorldTimer::getMSTime();
+        return;
+    }
     lastDamager_.name = damager->GetName();
     lastDamager_.level = damager->GetLevel();
     lastDamager_.isEnvironment = false;
@@ -1908,13 +1918,11 @@ void PlayerbotAI::NoteDamager(Unit* damager)
 void PlayerbotAI::SetLastKiller(Unit* killer)
 {
     lastKiller_.time = WorldTimer::getMSTime();
-    // Spirit of Redemption saves the priest as a spirit (aura 27827) instead
-    // of killing it, then self-kills when the aura expires - so a death hook
-    // with killer == bot while that aura is active needs the remembered recent
-    // damager. Any other self/null killer (falling, lava, drowning, fatigue) is
-    // environmental and must not credit a prior attacker.
-    if ((!killer || killer == bot) && bot && bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION) &&
-        !lastDamager_.name.empty() &&
+    // A periodic tick whose caster left the map reaches Unit::Kill with no
+    // attacker, so the death hook names nobody: credit the last unit that hit
+    // the bot within 30 s. Environmental self-damage clears that memory in
+    // NoteDamager, so a fall or lava bath keeps the Environment label.
+    if (!killer && !lastDamager_.name.empty() && !lastDamager_.isEnvironment &&
         WorldTimer::getMSTimeDiff(lastDamager_.time, lastKiller_.time) <= 30000)
     {
         lastKiller_ = lastDamager_;
