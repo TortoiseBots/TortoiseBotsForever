@@ -22,15 +22,12 @@
 #include "playerbot/BossTacticsStand.h"
 #include "playerbot/BotAreaTriggers.h"
 #include "playerbot/CastCancelLog.h"
-#include "playerbot/ChatFilter.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/FankrissGauntletPolicy.h"
 #include "playerbot/GuildOrderEnchants.h"
 #include "playerbot/GuildOrderSources.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotFactory.h"
-#include "playerbot/PlayerbotHelpMgr.h"
-#include "playerbot/PlayerbotTextMgr.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/Talentspec.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
@@ -86,11 +83,9 @@ inline void NoteBoss()
         tbcompat::Unported(tbcompat::Feature::BossTactics);
 }
 inline void NoteItems()     { tbcompat::Unported(tbcompat::Feature::RandomItems); }
-inline void NoteTexts()     { tbcompat::Unported(tbcompat::Feature::BotTexts); }
 inline void NoteSpecs()     { tbcompat::Unported(tbcompat::Feature::TalentSpecs); }
 inline void NotePool()      { tbcompat::Unported(tbcompat::Feature::PoolServices); }
 inline void NoteFactory()   { tbcompat::Unported(tbcompat::Feature::BotFactory); }
-inline void NoteFilters()   { tbcompat::Unported(tbcompat::Feature::ChatFilters); }
 inline void NoteMisc()      { tbcompat::Unported(tbcompat::Feature::MiscLegacyServices); }
 }
 
@@ -233,27 +228,6 @@ BotCheatMask CheatAction::GetCheatMask(std::string) { NoteMisc(); return BotChea
 bool SummonAction::FindSpotBeside(Player*, Player*, float, float, float&, float&, float&) { NoteMisc(); return false; }
 // ItemUsageValue.cpp: the reagent and vendor tables are not built.
 
-// ChatFilter.cpp: the base filter is the real body (ChatFilter.cpp:11, it strips the "@..." prefix). The chain of role, class, race, rti, level and group filters
-// is not ported, so a line that opens with "@" (a command for a role or a group the bot cannot check) is refused (R9): the empty text means "not for this bot".
-// Any other line is returned as it comes, as the real chain does for a line no filter touches.
-std::string ChatFilter::Filter(std::string message, std::string filter)
-{
-    NoteFilters();
-    if (message.find("@") == std::string::npos)
-        return message;
-    if (filter.empty())
-        return message.substr(message.find(" ") + 1);
-    return message.substr(message.find(filter) + filter.size() + 1);
-}
-CompositeChatFilter::CompositeChatFilter(PlayerbotAI* ai) : ChatFilter(ai) {}
-CompositeChatFilter::~CompositeChatFilter() {}
-std::string CompositeChatFilter::Filter(std::string message)
-{
-    NoteFilters();
-    return !message.empty() && message[0] == '@' ? std::string() : message;
-}
-
-
 // LootObjectStack.cpp (slice 2): the real file is in the slice now; its seven stand-ins and the `loot object stack` row are gone (R3).
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
@@ -323,8 +297,8 @@ void RandomBotFacade::PrintTeleportCache() { NotePool(); }
 bool ai::QueryItemUsageAction::Execute(Event&) { NoteMisc(); return false; }
 
 // =====================================================================================================================
-// Managers with tables (owner files: ai/playerbot/RandomItemMgr.cpp, PlayerbotTextMgr.cpp, PlayerbotHelpMgr.cpp,
-// Talentspec.cpp, PlayerbotFactory.cpp, PlayerbotDbStore.cpp, RandomBotFacade loaders in runtime/PlayerbotRuntimeFacade.cpp).
+// Managers with tables (owner files: ai/playerbot/RandomItemMgr.cpp, PlayerbotTextMgr.cpp, Talentspec.cpp,
+// PlayerbotFactory.cpp, PlayerbotDbStore.cpp, RandomBotFacade loaders in runtime/PlayerbotRuntimeFacade.cpp).
 // =====================================================================================================================
 RandomItemMgr::RandomItemMgr() {}
 RandomItemMgr::~RandomItemMgr() {}
@@ -339,21 +313,8 @@ uint8 RandomItemMgr::GetSourceFlags(uint32) { NoteItems(); return ITEM_SOURCE_FL
 // PlayerbotTextMgr is real (slice/SliceBotTexts.cpp, host/text/TbBotTexts.*): it answers the rows of `ai_playerbot_texts`
 // when TortoiseBots.BotTexts.Enable = 1 and the stand-in's empty text when it is 0.
 
-PlayerbotHelpMgr::PlayerbotHelpMgr() {}
-PlayerbotHelpMgr::~PlayerbotHelpMgr() {}
-void PlayerbotHelpMgr::LoadBotHelpTexts() { NoteTexts(); }
-
-// S1-R2 (chat commands in): the text side of the "help" chat command (HelpAction.cpp is in the build now). The texts are the "bot texts and help"
-// row (ai_playerbot_texts and help topics are not ported, R6B), so every lookup answers what the real manager answers with no rows: no text,
-// no topic, and the format helpers are unreachable (HelpAction calls them only for a text that came back). LESS: `help` whispers the command
-// and strategy lists, never the text topics.
-void PlayerbotHelpMgr::replace(std::string&, const std::string, const std::string) { NoteTexts(); }
-std::string PlayerbotHelpMgr::makeList(std::vector<std::string> const, std::string, uint32) { NoteTexts(); return std::string(); }
-void PlayerbotHelpMgr::FormatHelpTopic(std::string&) { NoteTexts(); }
-void PlayerbotHelpMgr::FormatHelpTopics() { NoteTexts(); }
-std::string PlayerbotHelpMgr::GetBotText(std::string) { NoteTexts(); return std::string(); }
-bool PlayerbotHelpMgr::GetBotText(std::string, std::string&) { NoteTexts(); return false; }
-std::vector<std::string> PlayerbotHelpMgr::FindBotText(std::string) { NoteTexts(); return {}; }
+// PlayerbotHelpMgr is real (slice/SliceHelpTexts.cpp, host/text/TbHelpTexts.*): it answers the topics of
+// `ai_playerbot_help_texts`, formatted into clickable chat links.
 
 // Talentspec.cpp: no spec is read, no spec checks pass or fail (the premade spec config is not loaded).
 void TalentSpec::GetTalents(uint32) { NoteSpecs(); }
