@@ -326,6 +326,33 @@ int main()
         CHECK(!pending.DropCategory(1), "an empty queue retires nothing");
     }
 
+    // 16. A core check's answer is for the initiator the core named, and a manual order's is for the player who gave
+    //     it, not for the bot's AI master: a group leader may order a party member's bot, and that bot's report and
+    //     distance check must follow the leader's order. The master is only the fallback when the order names no
+    //     player, and a bot is never its own requester.
+    {
+        struct Stub
+        {
+            int id;
+        };
+        Stub bot{ 1 };
+        Stub master{ 2 };
+        Stub leader{ 3 };
+        Stub starter{ 4 };
+        Stub* const none = nullptr;
+        CHECK(RequesterOf(true, &starter, &leader, &master, &bot) == &starter,
+            "a core check reports to the initiator the core named, not the orderer or the master");
+        CHECK(RequesterOf(true, none, &leader, &master, &bot) == nullptr,
+            "a core check whose initiator is gone reports to nobody, not to the master");
+        CHECK(RequesterOf(false, none, &leader, &master, &bot) == &leader,
+            "the player who ordered the bot receives the report, not the bot's master");
+        CHECK(RequesterOf(false, none, none, &master, &bot) == &master,
+            "an order that names no player falls back to the master");
+        CHECK(RequesterOf(false, none, none, none, &bot) == nullptr, "no orderer and no master: nobody is told");
+        CHECK(RequesterOf(false, none, &bot, &master, &bot) == nullptr, "a bot ordering itself is no requester");
+        CHECK(RequesterOf(true, &bot, &leader, &master, &bot) == nullptr, "a check the bot started itself is no requester");
+    }
+
     if (g_failures == 0)
         std::printf("PASS: ready check answer (%d checks)\n", g_checks);
     return g_failures == 0 ? 0 : 1;

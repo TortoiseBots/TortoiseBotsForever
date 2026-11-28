@@ -60,7 +60,7 @@ struct Check
 };
 
 // The bot answers now: judges its readiness, whispers TB's report line to the requester (the player who started the
-// check, or the master for a manual order) and sends the response into the ready check running in its party. An
+// check, or the player who gave a manual order) and sends the response into the ready check running in its party. An
 // incoming check is answered only in the party and run it was sent for, and only once (its session start is consumed
 // here); a stale event whose check ended, was replaced or whose party the bot left is dropped with nothing reported
 // and nothing answered. With no check running the report still goes out and `answered` stays false (the core drops a

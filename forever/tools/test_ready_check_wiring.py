@@ -70,6 +70,7 @@ class ReadyCheckWiring(unittest.TestCase):
             "kManaPotion",
             "ColourOf",
             "ReportLine",
+            "RequesterOf",
             "AnswerPayload",
         ):
             self.assertIn(token, self.pure, f"TbReadyCheckPure.h missing {token}")
@@ -165,7 +166,10 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn("packet >> check.partyIndex >> check.party >> check.initiator", self.action)
         self.assertIn("check.serial", self.action)
         self.assertIn("ObjectAccessor::FindConnectedPlayer(check.initiator)", self.action)
-        self.assertNotIn("event.GetOwner()", self.action)
+        # A manual order is answered for the player who gave it, not the bot's AI master: the event's owner first, the
+        # master only as the fallback (a group leader may order a party member's bot); a core check keeps the
+        # initiator the packet named.
+        self.assertIn("RequesterOf(fromCore, initiator, event.GetOwner(), GetMaster(), bot)", self.action)
         # The answer refuses a stale event: the exact start must still be held, the party must be the one the check
         # was sent for and the check must still be running, or nothing is reported and nothing is answered.
         self.assertIn("ConsumeReadyCheckStart(check.serial)", self.impl)
@@ -245,6 +249,8 @@ class ReadyCheckWiring(unittest.TestCase):
             "the left party's start is dropped",
             "the automatic response queued for that same",
             "group category is retired with it",
+            "the player who ordered the bot receives the report",
+            "a core check whose initiator is gone reports to nobody",
         ):
             self.assertIn(case, unit, f"missing case {case}")
 

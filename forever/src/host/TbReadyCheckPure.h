@@ -53,7 +53,7 @@ struct Facts
     uint32_t healthPct = 0;
     bool hasMana = false;            // TB's `has mana` of the bot's own power type
     uint32_t manaPct = 0;
-    bool requesterKnown = false;     // a real requester to measure to; a manual order has none
+    bool requesterKnown = false;     // a real requester to measure to (the check's starter, or the player whose order it was)
     bool requesterSameMap = true;    // the requester is on the bot's map (GetDistance2d ignores maps)
     float requesterYards = 0.0f;
     bool hunter = false;
@@ -64,6 +64,18 @@ struct Facts
     uint32_t healingPotions = 0;
     uint32_t manaPotions = 0;
 };
+
+// Which player a check's answer is for. A core check names its initiator in the packet, so that player is the
+// requester. A manual order (`.bot action ready`, the addon's button) is for the player who gave it (the engine
+// event's owner), never the bot's AI master by default: a group leader may order a party member's bot, whose master is
+// someone else, and the report must then go to the leader and the distance be judged from the leader. The master is
+// only the fallback for an order that names no player. A bot is never its own requester: it has nobody to report to.
+template <class PlayerT>
+inline PlayerT* RequesterOf(bool fromCore, PlayerT* initiator, PlayerT* orderer, PlayerT* master, PlayerT* bot)
+{
+    PlayerT* requester = fromCore ? initiator : (orderer ? orderer : master);
+    return requester == bot ? nullptr : requester;
+}
 
 struct Verdict
 {
