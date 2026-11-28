@@ -1383,21 +1383,25 @@ uint32 RandomItemMgr::CalculateRandomPropertyWeight(uint8 /*playerclass*/, uint8
     return 0;
 }
 
-uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier)
+uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier, PlayerbotAI* facade)
 {
+    // One spec read for the base item and its enchant/random property: the
+    // sort paths score thousands of items per pass. The caller's own AI keeps
+    // the read off the global AI registry.
+    uint32 const specId = GetPlayerSpecId(player, facade);
     ItemSpecType itSpec;
-    uint32 weight = CalculateStatWeight(player->GetClass(), GetPlayerSpecId(player), sObjectMgr->GetItemTemplate(qualifier.GetId()), itSpec);
+    uint32 weight = CalculateStatWeight(player->GetClass(), specId, sObjectMgr->GetItemTemplate(qualifier.GetId()), itSpec);
     if(qualifier.GetEnchantId())
-        weight += CalculateEnchantWeight(player->GetClass(), GetPlayerSpecId(player), qualifier.GetEnchantId());
+        weight += CalculateEnchantWeight(player->GetClass(), specId, qualifier.GetEnchantId());
     if (qualifier.GetRandomPropertyId())
-        weight += CalculateRandomPropertyWeight(player->GetClass(), GetPlayerSpecId(player), qualifier.GetRandomPropertyId());
+        weight += CalculateRandomPropertyWeight(player->GetClass(), specId, qualifier.GetRandomPropertyId());
     return weight;
 }
 
-uint32 RandomItemMgr::ItemStatWeight(Player* player, Item* item)
+uint32 RandomItemMgr::ItemStatWeight(Player* player, Item* item, PlayerbotAI* facade)
 {
     ItemQualifier itemQualifier(item);
-    return ItemStatWeight(player, itemQualifier);
+    return ItemStatWeight(player, itemQualifier, facade);
 }
 
 uint32 RandomItemMgr::CalculateSingleStatWeight(uint8 playerclass, uint8 spec, std::string stat, int32 value)
@@ -1423,10 +1427,13 @@ uint32 RandomItemMgr::CalculateSingleStatWeight(uint8 playerclass, uint8 spec, s
     return statWeight;
 }
 
-std::string RandomItemMgr::GetPlayerSpecName(Player* player)
+std::string RandomItemMgr::GetPlayerSpecName(Player* player, PlayerbotAI* facade)
 {
     std::string specName;
-    int tab = AiFactory::GetKitSpecTab(player);
+    // The one gear spec read: spent talents corrected by the bot's forced
+    // role. Every scoring and gear-generation path goes through here, so a
+    // role change re-targets stat weights without a respec.
+    int tab = AiFactory::GetKitSpecTab(player, facade);
     switch (player->GetClass())
     {
     case CLASS_PRIEST:
@@ -1520,9 +1527,9 @@ std::string RandomItemMgr::GetPlayerSpecName(Player* player)
     return specName;
 }
 
-uint32 RandomItemMgr::GetPlayerSpecId(Player* player)
+uint32 RandomItemMgr::GetPlayerSpecId(Player* player, PlayerbotAI* facade)
 {
-    std::string specName = GetPlayerSpecName(player);
+    std::string specName = GetPlayerSpecName(player, facade);
     if (specName.empty())
         return 0;
 

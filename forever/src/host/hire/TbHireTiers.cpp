@@ -40,7 +40,6 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
-#include "PlayerbotAIStorage.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -546,19 +545,17 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
     auto own = [&ownedSlots](uint8 slot) { ownedSlots |= uint32(1) << slot; };
     uint8 const classId = bot->GetClass();
 
-    // The set's spec key: the menu row the hire asked for, else the bot's own spec tab (P2 sets it before the gear
-    // pass), else the role's first menu row. The first key with rows at this tier wins.
+    // The set's spec key: the menu row the hire asked for, else the one spec
+    // read (talents plus a forced role) the levelled kit and item scoring
+    // use, else the role's first menu row. The first key with rows at this
+    // tier wins.
     char const* key = specIndex >= 0 ? HireGearSpecKey(classId, specIndex) : nullptr;
     if (!key || !HasSet(classId, key, tier))
     {
-        int8 const forcedTab = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(bot->GetGUID());
         uint8 const role = uint8(AiFactory::GetPlayerRoles(bot));
-        if (forcedTab >= 0 && forcedTab <= 2)
-        {
-            char const* tabKey = TierSpecKeyForTab(classId, forcedTab, role);
-            if (tabKey && HasSet(classId, tabKey, tier))
-                key = tabKey;
-        }
+        char const* tabKey = TierSpecKeyForTab(classId, AiFactory::GetKitSpecTab(bot), role);
+        if (tabKey && HasSet(classId, tabKey, tier))
+            key = tabKey;
         if (!key || !HasSet(classId, key, tier))
         {
             char const* roleKey = HireGearRoleFallbackKey(classId, role);

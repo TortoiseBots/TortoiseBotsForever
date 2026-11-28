@@ -819,12 +819,13 @@ char const* UsageName(ai::ItemUsage usage)
 void AppendItemScanEngine(Player* bot, uint32 itemId, Rec& rec)
 {
     ai::ItemQualifier qual(itemId);
-    if (PlayerbotAIStorage::Instance().GetAI(bot))
-        rec.S("usage", UsageName(ai::ItemUsageValue::QueryItemUsageForEquip(qual, bot)));
-    rec.N("w", sRandomItemMgr.ItemStatWeight(bot, qual));
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (ai)
+        rec.S("usage", UsageName(ai::ItemUsageValue::QueryItemUsageForEquip(qual, bot, ai)));
+    rec.N("w", sRandomItemMgr.ItemStatWeight(bot, qual, ai));
     ItemTemplate const* botProto = sObjectMgr->GetItemTemplate(itemId);
     if (Item* worn = botProto ? ai::ItemUsageValue::CurrentItemInSlot(botProto, bot) : nullptr)
-        rec.N("worn", worn->GetEntry()).N("wornw", sRandomItemMgr.ItemStatWeight(bot, worn));
+        rec.N("worn", worn->GetEntry()).N("wornw", sRandomItemMgr.ItemStatWeight(bot, worn, ai));
 }
 
 // ---- `.tb gear <bot|party [leader]> upgrade [#token]` | `.tb gear <who> set [spec] [level] [quality] [#token]` | `.tb gear audit [level] [#token]` ----
@@ -1090,8 +1091,10 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
         {
             // Explicit order: allow commanded bots through MayAutoEquipUpgradesCompat for this call only.
+            // The sender is the event owner, so a pass that equips nothing can say why.
             tbs_w6::ScopedExplicitEquipOrder explicitOrder;
-            ai->DoSpecificAction("equip upgrades", Event("tb gear", std::string(), bot), true);
+            Player* sender = SenderPlayer(handler);
+            ai->DoSpecificAction("equip upgrades", Event("tb gear", std::string(), sender ? sender : bot), true);
         }
 
         uint32 botChanged = 0;
