@@ -5,6 +5,8 @@
 // `react` is named by every reaction engine (AiFactory::AddDefaultReactionStrategies) and had no creator, so the
 // engine skipped the unknown name silently and none of these rows existed (issue #1589). AiPlayerbot.RaidReactions
 // turns them on; with the key off the list is empty, so every engine's trigger list is what it was with no strategy.
+// Every trigger and action named below is registered by forever/src/host/TbRaidReactions.cpp;
+// tools/test_raid_reactions_wiring.py fails when a row names an object no host installer creates.
 //
 // No core includes: tools/test_reaction_rows_policy.cpp reads this list without the server.
 
