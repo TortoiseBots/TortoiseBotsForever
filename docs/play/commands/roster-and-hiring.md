@@ -192,7 +192,7 @@ It tops up the class reagent table, First Aid bandages and hunter ammo, repairs 
 .bot autogear <CharacterName> [quality|ilvl]
 ```
 
-Dresses one of your own bots (or any bot, for a GameMaster) in better gear. Set `AiPlayerbot.OwnedBotAutogearEnabled = 1` first; off by default, and the answer says so. Pool bots, dead bots and bots inside a running dungeon run are refused. The option is a quality word (`poor`/`gray`, `white`, `green`, `blue`, `purple`, `legendary` and their synonyms) or an item-level number; the caps default to `AiPlayerbot.OwnedBotAutogearQualityCap` and `AiPlayerbot.OwnedBotAutogearIlvlCap`. Ranged weapons follow the ammo in the bot's bags; autogear hands out no ammo.
+Dresses one of your own bots (or any bot, for a GameMaster) in better gear. Set `AiPlayerbot.OwnedBotAutogearEnabled = 1` first; off by default, and the answer says so. Pool bots, dead bots and bots inside a running dungeon run are refused. The option is a quality word (`poor`/`gray`, `white`, `green`, `blue`, `purple`, `legendary` and their synonyms) or an item-level number; the caps default to `AiPlayerbot.OwnedBotAutogearQualityCap` and `AiPlayerbot.OwnedBotAutogearIlvlCap`. Ranged weapons follow the ammo in the bot's bags; autogear hands out no ammo. A replaced piece goes to the bot's bags, or to its own mailbox when the bags are full (the mail keeps 30 days); nothing it wore is destroyed.
 
 ### `.bot regear`
 
@@ -205,7 +205,7 @@ Re-rolls the gear of a companion you hired (or of an owned bot, with `AiPlayerbo
 - Who: the hirer of a hire, the owner of an owned bot, or a GameMaster for any bot. Pool bots are refused and keep progressing organically.
 - Refused while the bot is dead, in combat, or inside an active dungeon run.
 - The wait is `AiPlayerbot.CompanionRegearCooldown` (default 300 s, `0` = no wait, capped at 86400); GameMasters are exempt and only a run that actually checked the kit counts against it.
-- A hire's contract kit is replaced and the old pieces are destroyed (they are the kit it was hired with, not loot); a piece is only destroyed once the new one is known to fit, so a refused slot keeps its worn piece. An owned bot's replaced pieces go to its bags; when the bags are full that slot keeps the worn piece and the reply says how many.
+- A replaced piece is kept: a hire's old contract and levelled pieces and an owned bot's piece go to the bot's bags, or to its own mailbox when the bags are full (the mail keeps 30 days). A piece is only released once the new one is known to fit, so a refused slot keeps its worn piece.
 - A worn piece that is better than anything the set offers stays on: only an obsolete piece is swapped. A contract slot wearing its tier item is redrawn from the tier's other pieces, and a slot the contract set does not fill (no row for it, or an item the server's level rules refuse) is redrawn from the levelled pieces; a slot with no other candidate keeps its piece. The average item level moves within one item level of the unvaried kit. Every re-roll draws from a fresh salt, so two regears in the same second still differ.
 - The reply names the changed slots and the old and new average item level, for example `Re-geared Alty: 4 slot(s) changed, average item level 61.2 (was 61.0).`
 
@@ -215,7 +215,7 @@ Re-rolls the gear of a companion you hired (or of an owned bot, with `AiPlayerbo
 .autogear [player name] <spec> [ilvl]
 ```
 
-Gears a real player (or yourself when no name is given): upgrades only, replaced pieces to the bags (or mailed when the bags are full), and nothing destroyed. The target must be online, alive and out of combat; a druid must leave its shapeshift form. With `AiPlayerbot.PlayerAutogearForAll = 0` (default) it is GameMaster-only; with `1` every player may gear only themselves. Challenge-mode characters stay GameMaster-only.
+Gears a real player (or yourself when no name is given): upgrades only, replaced pieces to the bags (or mailed when the bags are full; the mail keeps 30 days), and nothing destroyed. The target must be online, alive and out of combat; a druid must leave its shapeshift form. With `AiPlayerbot.PlayerAutogearForAll = 0` (default) it is GameMaster-only; with `1` every player may gear only themselves. Challenge-mode characters stay GameMaster-only.
 
 | Class | Spec words (aliases) |
 | :--- | :--- |
@@ -240,7 +240,7 @@ The default ceiling is what a spawned bot of that level gets (rare at most); `il
 ```
 
 - `upgrade` runs the bot's own equip-upgrades pass and reports the slots it changed. It needs a logged-in host bot with a running engine and no combat. When it equips nothing it says why: no bag item scores as an upgrade for the bot's current spec, or the slot, the bags, the gear cap or the source rule held a candidate back.
-- `set` builds a fresh gear set for the level and quality (default: the bot's level and the level's quality cap). The spec word is optional; without one the bot's current spec is used. It also accepts your own character as the target.
+- `set` builds a fresh gear set for the level and quality (default: the bot's level and the level's quality cap). The spec word is optional; without one the bot's current spec is used. It also accepts your own character as the target. A worn piece the set replaces goes to the bot's bags, or to its own mailbox when the bags are full (the mail keeps 30 days); a displaced off hand is kept the same way, and only a masterless pool bot's piece is cleared.
 - `audit` reports the generated gear index for the level (defaults: 10, 30 and 60).
 
 ## Roles and Specs

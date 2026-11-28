@@ -18,6 +18,7 @@
 #include "host/TbTalents.h"
 
 #include "runtime/HireLifecycle.h"
+#include "runtime/ReplacedGear.h"
 #include "runtime/policy/hire/HirePvpPolicy.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "runtime/BotNameService.h"
@@ -236,7 +237,10 @@ void Provision(Player* bot, Pending const& pending)
     // points on it; this pass is the idempotent catch-up.
     talents::Sync(bot, "hire");
     std::string const specArg = GearSpecWord(bot->GetClass(), pending.specTab, pending.role);
-    gear::VarietyContext const variety{ sPlayerbotAIConfig.variedCompanionGear, 0, false, false };
+    // A just-created character has no player history behind it: the outfit it arrived in and the levelled kit this
+    // pass generates are both throwaway, so the tier kit below does not file them in its bags.
+    TortoiseBots::ThrowawayGearScope throwawayGear(bot, true);
+    gear::VarietyContext const variety{ sPlayerbotAIConfig.variedCompanionGear, 0, false };
     gear::SetGearForTarget(bot, specArg, pending.level, -1, variety);
     if (pending.gearTier > 0 && !EquipTierSet(bot, pending.gearTier, pending.specIndex, variety))
         LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: no tier {} set for {} ({}); the levelled kit stays",

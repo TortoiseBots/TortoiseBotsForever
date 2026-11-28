@@ -71,7 +71,8 @@ def check_config(config_cpp, config_h):
 def check_provision(src):
     provision = body(src, "void Provision(Player* bot, Pending const& pending)", "\nvoid SendIntro(")
     for needle in (
-        "gear::VarietyContext const variety{ sPlayerbotAIConfig.variedCompanionGear, 0, false, false };",
+        "TortoiseBots::ThrowawayGearScope throwawayGear(bot, true);",
+        "gear::VarietyContext const variety{ sPlayerbotAIConfig.variedCompanionGear, 0, false };",
         "gear::SetGearForTarget(bot, specArg, pending.level, -1, variety)",
         "EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)",
     ):
@@ -122,7 +123,7 @@ def check_tier_offhand(src):
     for needle in (
         "equipOne(equipId, chosenProto, !havePick)",
         "equipOne(equipId, proto, true)",
-        "if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&",
+        "mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&",
     ):
         if needle not in src:
             raise AssertionError("TbHireTiers.cpp missing: %s" % needle)
@@ -250,19 +251,25 @@ def check_tier_main_hand_before_offhand(src):
     equip = body(src, "bool EquipTierSet(", "std::string TierName(")
     fn = body(equip, "auto equipOne = [&]", "};")
     check_at = fn.find("bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr)")
-    clear_at = fn.find("DestroyItem(offhand->GetBagSlot()")
-    if check_at < 0 or clear_at < 0 or clear_at < check_at:
-        raise AssertionError("equipOne must check the main hand before clearing the off hand")
+    clear_at = fn.find("ReleaseReplacedItem(bot, offhand)")
+    released_at = fn.find("ReleaseReplacedItem(bot, oldItem)")
+    if check_at < 0 or clear_at < check_at or released_at < check_at:
+        raise AssertionError("equipOne must check the new main hand before releasing the off hand or the worn piece")
 
 
 def check_equip_replaces_after_check(src):
     fn = body(src, "bool EquipCandidateInSlot(", "\n} // namespace")
-    check_at = fn.find("target->CanEquipNewItem(slot, dest, itemId, true)")
-    destroy_at = fn.find("target->DestroyItem(existing->GetBagSlot()")
-    if "if (existing && destroyReplaced)" not in fn:
-        raise AssertionError("EquipCandidateInSlot must keep the destroyReplaced branch")
-    if check_at < 0 or destroy_at < 0 or destroy_at < check_at:
-        raise AssertionError("EquipCandidateInSlot must check the equip before destroying the worn piece")
+    check_at = fn.find("target->CanEquipNewItem(slot, dest, itemId, existing != nullptr)")
+    offhand_at = fn.find("ReleaseReplacedItem(target, off)")
+    release_at = fn.find("ReleaseReplacedItem(target, existing)")
+    if check_at < 0:
+        raise AssertionError("EquipCandidateInSlot must check the equip with the worn piece in place")
+    if offhand_at < check_at:
+        raise AssertionError("EquipCandidateInSlot must not free the off hand before the check")
+    if release_at < check_at:
+        raise AssertionError("EquipCandidateInSlot must check the equip before releasing the worn piece")
+    if "target->DestroyItem(existing->GetBagSlot()" in fn:
+        raise AssertionError("EquipCandidateInSlot must never destroy worn gear")
 
 
 class GearVarietyWiring(unittest.TestCase):
@@ -299,7 +306,7 @@ class GearVarietyWiring(unittest.TestCase):
     def test_the_tier_slot_check_gets_the_canonical_spec(self):
         check_tier_canonical_spec(TIERS)
 
-    def test_a_replaced_piece_is_checked_before_it_is_destroyed(self):
+    def test_a_replaced_piece_is_checked_before_it_is_released(self):
         check_equip_replaces_after_check(GEARGEN)
 
     def test_a_hire_regear_redraws_the_set_and_the_slots_it_cannot_fill(self):
@@ -378,26 +385,16 @@ if __name__ == "__main__":
              (TIERS.replace("        own(slot);\n", ""),)),
             ("tier off-hand cleared first", check_tier_main_hand_before_offhand,
              (TIERS.replace(
-                 """            uint16 dest = 0;
-            // Check the new main hand first: the core reserves bag space for the worn off hand here, so a refusal must
-            // not have cleared it.
-            if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
-                return false;
-            if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
-                idProto->GetInventoryType() == INVTYPE_2HWEAPON)
-                if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                    bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);""",
-                 """            if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
-                idProto->GetInventoryType() == INVTYPE_2HWEAPON)
-                if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                    bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);
-            uint16 dest = 0;
-            if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
-                return false;"""),)),
-            ("destroy before check", check_equip_replaces_after_check,
+                 "            InventoryResult res = bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr);",
+                 "            if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND)\n"
+                 "                if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))\n"
+                 "                    TortoiseBots::ReleaseReplacedItem(bot, offhand);\n"
+                 "            InventoryResult res = bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr);"),)),
+            ("release before check", check_equip_replaces_after_check,
              (GEARGEN.replace(
-                 "    if (existing && destroyReplaced)\n    {\n        if (target->CanEquipNewItem(slot, dest, itemId, true) != EQUIP_ERR_OK)\n        {\n            outStatus = \"refused\";\n            outCode = \"core-refused\";\n            return false;\n        }\n        target->DestroyItem(existing->GetBagSlot(), existing->GetSlot(), true);\n        existing = nullptr;\n    }",
-                 "    if (existing && destroyReplaced)\n    {\n        target->DestroyItem(existing->GetBagSlot(), existing->GetSlot(), true);\n        existing = nullptr;\n    }"),)),
+                 "    uint16 dest = 0;\n    InventoryResult res = target->CanEquipNewItem(slot, dest, itemId, existing != nullptr);",
+                 "    if (existing)\n        TortoiseBots::ReleaseReplacedItem(target, existing);\n"
+                 "    uint16 dest = 0;\n    InventoryResult res = target->CanEquipNewItem(slot, dest, itemId, existing != nullptr);"),)),
         ]
         for name, fn, sources in mutations:
             try:
