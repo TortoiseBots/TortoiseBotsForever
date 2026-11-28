@@ -149,10 +149,47 @@ namespace ai
     constexpr const char* kFourHorsemenFromKey = "four horsemen rotate from";
     constexpr const char* kFourHorsemenToKey = "four horsemen rotate to";
 
-    // How close another tank (bot or player) must be to the corner a tank
-    // bot leaves before it rotates: without relief walking off drags the
-    // horseman through the raid with no one to pick it up (see the action).
-    constexpr float kFourHorsemenHandoverYd = 30.0f;
+    // Live aggro facts on the horseman a tank would leave: handoff is only
+    // confirmed once that horseman's live victim on the same map is another
+    // living group tank. Proximity or a stored destination without aggro
+    // does not count as relief.
+    struct HorsemanHandoverFacts
+    {
+        bool horsemanAlive = false;
+        bool victimAlive = false;
+        bool victimSameMap = false;
+        bool victimIsSelf = false;
+        bool victimIsGroupTank = false;
+    };
+
+    inline bool FourHorsemenHandoverConfirmed(HorsemanHandoverFacts const& in)
+    {
+        return in.horsemanAlive && in.victimAlive && in.victimSameMap &&
+            !in.victimIsSelf && in.victimIsGroupTank;
+    }
+
+    // A tank leaving its current horseman (`currentIdx != nextIdx`) holds
+    // until another living group tank takes aggro on that horseman.
+    inline bool FourHorsemenMustWaitForHandover(bool botIsTank, int currentIdx, int nextIdx,
+        HorsemanHandoverFacts const& handover)
+    {
+        return botIsTank && currentIdx >= 0 && currentIdx != nextIdx &&
+            handover.horsemanAlive && !FourHorsemenHandoverConfirmed(handover);
+    }
+
+    // Commit the stored destination only after arriving at the corner or
+    // starting a valid move: a failed move must not stick as a destination.
+    inline bool FourHorsemenShouldCommitChoice(bool arrived, bool moveSucceeded)
+    {
+        return arrived || moveSucceeded;
+    }
+
+    // Once an incoming tank arrives at its target corner, it taunts off the
+    // outgoing tank while that horseman is not already targeting it.
+    inline bool FourHorsemenIncomingShouldTaunt(bool botIsTank, bool arrived, bool nextVictimIsSelf)
+    {
+        return botIsTank && arrived && !nextVictimIsSelf;
+    }
 
     // While a stored choice holds, the bot keeps walking to that corner
     // (the nearest horseman mid-walk does not take over) and its dps/tank

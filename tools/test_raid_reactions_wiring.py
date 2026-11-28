@@ -124,6 +124,22 @@ class RaidReactionListenersTest(unittest.TestCase):
         self.assertIn("DragonFlankEligible", action_block.group(0))
         self.assertEqual(2, action_block.group(0).count("DragonFlankEligible"))
 
+    def test_four_horsemen_handover_requires_live_victim_and_taunts_on_arrival(self):
+        action_block = re.search(
+            r"class FourHorsemenRotateAction[\s\S]*?\n\};\n", self.source)
+        self.assertIsNotNone(action_block)
+        body = action_block.group(0)
+        self.assertIn("FourHorsemenMustWaitForHandover", body)
+        self.assertIn("GetVictim()", body)
+        self.assertNotIn("kFourHorsemenHandoverYd", body)
+        self.assertNotIn("memberTo == currentIdx", body)
+        self.assertIn("FourHorsemenShouldCommitChoice", body)
+        self.assertIn("FourHorsemenIncomingShouldTaunt", body)
+        self.assertIn("TryFourHorsemenTaunt", self.source)
+        move_pos = body.index("MoveTo(")
+        commit_pos = body.index("kFourHorsemenToKey, nextIdx + 1")
+        self.assertLess(move_pos, commit_pos, "move must succeed before writing kFourHorsemenToKey")
+
     def test_the_hazard_row_reuses_the_generic_sensor(self):
         # The module's always-on hazard step-out already owns the sensor; the
         # raid row registers the Turtle name on top of it instead of a second

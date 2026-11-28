@@ -167,6 +167,62 @@ int main()
     CHECK(FourHorsemenArrived(true, 22.0f, kFourHorsemenRangedOffsetYd));
     std::cout << "  [PASS] arrival stops the move\n";
 
+    // Outgoing tank handover: only confirmed once the horseman's live victim
+    // on the same map is another living group tank. A nearby tank (or one
+    // with a stored destination) that has not taken aggro yet does not count.
+    {
+        HorsemanHandoverFacts stillOnSelf;
+        stillOnSelf.horsemanAlive = true;
+        stillOnSelf.victimAlive = true;
+        stillOnSelf.victimSameMap = true;
+        stillOnSelf.victimIsSelf = true;
+        stillOnSelf.victimIsGroupTank = true;
+        CHECK(!FourHorsemenHandoverConfirmed(stillOnSelf));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, stillOnSelf));
+        CHECK(!FourHorsemenMustWaitForHandover(false, 0, 3, stillOnSelf));
+        CHECK(!FourHorsemenMustWaitForHandover(true, 0, 0, stillOnSelf));
+
+        HorsemanHandoverFacts noVictim;
+        noVictim.horsemanAlive = true;
+        CHECK(!FourHorsemenHandoverConfirmed(noVictim));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, noVictim));
+
+        HorsemanHandoverFacts onDps = stillOnSelf;
+        onDps.victimIsSelf = false;
+        onDps.victimIsGroupTank = false;
+        CHECK(!FourHorsemenHandoverConfirmed(onDps));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, onDps));
+
+        HorsemanHandoverFacts deadRelief = stillOnSelf;
+        deadRelief.victimIsSelf = false;
+        deadRelief.victimAlive = false;
+        CHECK(!FourHorsemenHandoverConfirmed(deadRelief));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, deadRelief));
+
+        HorsemanHandoverFacts offMapRelief = stillOnSelf;
+        offMapRelief.victimIsSelf = false;
+        offMapRelief.victimSameMap = false;
+        CHECK(!FourHorsemenHandoverConfirmed(offMapRelief));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, offMapRelief));
+
+        HorsemanHandoverFacts reliefHolding = stillOnSelf;
+        reliefHolding.victimIsSelf = false;
+        CHECK(FourHorsemenHandoverConfirmed(reliefHolding));
+        CHECK(!FourHorsemenMustWaitForHandover(true, 0, 3, reliefHolding));
+    }
+    std::cout << "  [PASS] handover requires live relief tank victim\n";
+
+    // Failed incoming movement never commits a stored destination; arrived or
+    // successful move commits, and an arrived tank taunts until it holds aggro.
+    CHECK(!FourHorsemenShouldCommitChoice(false, false));
+    CHECK(FourHorsemenShouldCommitChoice(false, true));
+    CHECK(FourHorsemenShouldCommitChoice(true, false));
+    CHECK(!FourHorsemenIncomingShouldTaunt(false, true, false));
+    CHECK(!FourHorsemenIncomingShouldTaunt(true, false, false));
+    CHECK(!FourHorsemenIncomingShouldTaunt(true, true, true));
+    CHECK(FourHorsemenIncomingShouldTaunt(true, true, false));
+    std::cout << "  [PASS] failed move does not commit and arrived tank taunts\n";
+
     std::cout << "All Four Horsemen rotation policy tests passed.\n";
     return 0;
 }

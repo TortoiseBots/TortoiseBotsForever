@@ -11,7 +11,6 @@
 #include "Group.h"
 #include "Map.h"
 #include "Player.h"
-#include "PlayerbotAIStorage.h"
 #include "Timer.h"
 #include "playerbot/BombRunoutPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
@@ -217,6 +216,51 @@ public:
     }
 };
 
+namespace
+{
+bool TryFourHorsemenTaunt(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!ai || !bot || !target || !target->IsAlive() || target->GetVictim() == bot)
+        return false;
+    char const* spell = nullptr;
+    switch (bot->GetClass())
+    {
+    case CLASS_WARRIOR:
+        if (!ai->HasAura("defensive stance", bot) &&
+            ai->CanCastSpell("defensive stance", bot, 0, nullptr, true, true, true) &&
+            ai->CastSpell("defensive stance", bot))
+            return true;
+        spell = "taunt";
+        break;
+    case CLASS_DRUID:
+        if (!ai->HasAnyAuraOf(bot, "bear form", "dire bear form", NULL))
+        {
+            if (ai->CanCastSpell("dire bear form", bot, 0, nullptr, true, true, true) &&
+                ai->CastSpell("dire bear form", bot))
+                return true;
+            if (ai->CanCastSpell("bear form", bot, 0, nullptr, true, true, true) &&
+                ai->CastSpell("bear form", bot))
+                return true;
+        }
+        spell = "growl";
+        break;
+    case CLASS_PALADIN:
+        spell = "hand of reckoning";
+        break;
+    case CLASS_SHAMAN:
+        spell = "earthshaker slam";
+        break;
+    default:
+        break;
+    }
+    if (!spell)
+        return false;
+    if (!ai->CanCastSpell(spell, target, 0, nullptr, false, true, true))
+        return false;
+    return ai->CastSpell(spell, target);
+}
+}
+
 class FourHorsemenRotateAction : public ai::MovementAction
 {
 public:
@@ -279,60 +323,84 @@ public:
         int const nextIdx = ai::FourHorsemenNextIndex(spots, stackingIdx, keepChoice ? storedTo : currentIdx);
         if (nextIdx < 0)
             return false;
-        // A tank only leaves a corner another tank already covers: walking off with nobody to pick the horseman up
-        // drags it through the raid.
-        if (ai->IsTank(bot) && currentIdx >= 0 && currentIdx != nextIdx && horsemen[currentIdx])
+        bool const isTank = ai->IsTank(bot);
+        ai::HorsemanHandoverFacts handover;
+        if (currentIdx >= 0 && horsemen[currentIdx])
         {
-            bool handedOver = false;
-            if (Group* group = bot->GetGroup())
+            Unit* current = horsemen[currentIdx];
+            handover.horsemanAlive = current->IsAlive();
+            if (Unit* victim = current->GetVictim())
             {
-                for (Player* member : LiveGroupMembers(group))
+                handover.victimAlive = victim->IsAlive();
+                handover.victimSameMap = victim->GetMapId() == bot->GetMapId();
+                handover.victimIsSelf = victim == bot;
+                if (Group* group = bot->GetGroup())
                 {
-                    if (!member || member == bot || !member->IsAlive())
-                        continue;
-                    if (member->GetMapId() != bot->GetMapId() || !PlayerbotAI::IsTank(member))
-                        continue;
-                    if (member->GetDistance2d(horsemen[currentIdx]) <= ai::kFourHorsemenHandoverYd)
+                    for (Player* member : LiveGroupMembers(group))
                     {
-                        handedOver = true;
-                        break;
-                    }
-                    if (PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member))
-                    {
-                        int const memberTo = memberAi->GetAiObjectContext()->GetValue<int32>(
-                            "manual int", ai::kFourHorsemenToKey)->Get() - 1;
-                        if (memberTo == currentIdx)
+                        if (!member || member == bot || !member->IsAlive())
+                            continue;
+                        if (member->GetMapId() != bot->GetMapId() || !PlayerbotAI::IsTank(member))
+                            continue;
+                        if (member == victim)
                         {
-                            handedOver = true;
+                            handover.victimIsGroupTank = true;
                             break;
                         }
                     }
                 }
             }
-            if (!handedOver)
-                return false;
         }
-        // Remember the choice; the target values read it so assists keep the bot on this horseman.
+        // A tank only leaves a corner once the horseman's live victim is another living group tank: walking off
+        // before relief takes aggro drags the horseman through the raid.
+        if (ai::FourHorsemenMustWaitForHandover(isTank, currentIdx, nextIdx, handover))
+        {
+            if (storedFrom >= 0 || storedTo >= 0)
+            {
+                SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey, 0);
+                SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey, 0);
+            }
+            return false;
+        }
+        Unit* next = horsemen[nextIdx];
+        bool const healer = ai->IsHeal(bot);
+        bool const standOff = healer || (!isTank && ai->IsRanged(bot));
+        float const offset = standOff ? ai::kFourHorsemenRangedOffsetYd : ai::kFourHorsemenMeleeOffsetYd;
+        bool const arrived = ai::FourHorsemenArrived(currentIdx == nextIdx, bot->GetDistance2d(next), offset);
+        bool moved = false;
+        if (!arrived)
+        {
+            float x = 0.0f, y = 0.0f;
+            ai::FourHorsemenCornerSpot(spots, nextIdx, offset, x, y);
+            WorldPosition point(bot->GetMapId(), x, y, next->GetPositionZ());
+            point.setZ(point.GetHeight());
+            moved = MoveTo(bot->GetMapId(), point.getX(), point.getY(), point.getZ(), false, IsReaction(), false, true,
+                "horsemen_rotate");
+        }
+        if (!ai::FourHorsemenShouldCommitChoice(arrived, moved))
+        {
+            if (storedFrom >= 0 || storedTo >= 0)
+            {
+                SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey, 0);
+                SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey, 0);
+            }
+            return false;
+        }
+        // Commit the destination only after arrival or a successful move, so a failed move cannot leave a stored
+        // target override behind.
         if (!keepChoice || nextIdx != storedTo)
         {
             SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey, stackingIdx + 1);
             SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey, nextIdx + 1);
         }
-        Unit* next = horsemen[nextIdx];
-        bool const healer = ai->IsHeal(bot);
         // Tanks pick the horseman up, DPS hit the one they now stand at; healers keep their heal target.
         if (!healer && AI_VALUE(Unit*, "current target") != next)
             SET_AI_VALUE(Unit*, "current target", next);
-        bool const standOff = healer || (!ai->IsTank(bot) && ai->IsRanged(bot));
-        float const offset = standOff ? ai::kFourHorsemenRangedOffsetYd : ai::kFourHorsemenMeleeOffsetYd;
-        if (ai::FourHorsemenArrived(currentIdx == nextIdx, bot->GetDistance2d(next), offset))
-            return false;
-        float x = 0.0f, y = 0.0f;
-        ai::FourHorsemenCornerSpot(spots, nextIdx, offset, x, y);
-        WorldPosition point(bot->GetMapId(), x, y, next->GetPositionZ());
-        point.setZ(point.GetHeight());
-        return MoveTo(bot->GetMapId(), point.getX(), point.getY(), point.getZ(), false, IsReaction(), false, true,
-            "horsemen_rotate");
+        if (!arrived)
+            return moved;
+        if (ai::FourHorsemenIncomingShouldTaunt(isTank, arrived, next->GetVictim() == bot))
+            return TryFourHorsemenTaunt(ai, bot, next);
+        return false;
     }
 };
 
