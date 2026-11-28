@@ -68,7 +68,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `order` | Guild orders: list, search, preview, steps and the guild-bot rank report. |
 | `ai` | Saved strategy presets. |
 | `features` | The server's player-facing switches; `features all <text>` searches the module's settings. |
-| `run` | Run status, the nearest plan (`run here`) and the plan list. |
+| `run` | Run status, the nearest plan (`run here`) and the plan list; `run start [<plan>] ...`, `run pause`, `run resume`, `run stop [reason]` and `run events [since=<seq>]` drive the player commander's run (`.bot run`) and answer its lines plus the one `TBM:ACTION_ACK`/`TBM:ACTION_ERR`. |
 | `commander bind <LeadBot> [<Bot> ...] [inparty]` / `commander unbind` / `commander status` | The player's binding of its own bots (`AiPlayerbot.RemoteCommander`/`AiPlayerbot.DungeonSelfClear`): the same handler and the same human lines as `.bot commander`, sent as addon lines plus the one `TBM:ACTION_ACK`/`TBM:ACTION_ERR` with the intent `commander bind`, `commander unbind` or `commander status`. Advertised as `commander`, `commander:bind`, `commander:unbind`, `commander:status`; `commander:view` arrives with the perception feed. |
 | `cmd <order> [arguments]` | The player's orders over that binding: the same handler and the same lines as `.bot cmd <order>` (the `.tb cmd` order set), sent as addon lines plus the one `TBM:ACTION_ACK\|cmd <order>\|<scope>\|<n>\|<result>` or `TBM:ACTION_ERR\|cmd <order>\|<code>\|<text>`. Advertised as `cmd`. |
 

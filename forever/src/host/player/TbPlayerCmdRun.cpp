@@ -1,0 +1,500 @@
+// The player commander's run surface (TBF #300 round R3): `.bot run <start|stop|pause|resume|status|events>`. The binding
+// names the lead bot, so the caller never types the GameMaster surface's `<leader>` word; the run is started, paused and stopped
+// through the same engine entry points `.tb run` uses (PreflightStart/StartRun/StartPlayerLedRun, PreflightRunControl and
+// StopRun/PauseRun/ResumeRun). Who may touch the run is the shared ownership rule (CheckRunObserverAccess on the lead bot), so a
+// player reaches only its own bots, and a GameMaster's own run stays theirs.
+#include "host/player/TbPlayerCommander.h"
+#include "host/player/TbPlayerCommanderPure.h"
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+
+#include "Chat.h"
+#include "GameTime.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
+
+#include "ai/playerbot/DungeonPlanMgr.h"
+#include "host/TbH3.h"
+#include "host/cmd/TbCmdBinding.h"
+#include "host/run/TbRun.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace player
+{
+namespace cmdr
+{
+namespace
+{
+std::string UsageText()
+{
+    return ".bot run start [<plan>] [from step <N> | from leg <leg>] [lead=player [tank <Bot>]] | stop [reason] | pause | "
+           "resume | status | events [since=<seq>] - the verbs: " + PlayerRunVerbList();
+}
+
+std::string JoinWords(std::vector<std::string> const& words, std::size_t from = 0)
+{
+    std::string joined;
+    for (std::size_t i = from; i < words.size(); ++i)
+        joined += (joined.empty() ? "" : " ") + words[i];
+    return joined;
+}
+
+// The engine's refusals are written for the GameMaster surface in a few places (a start's `.tb run stop` hint). A player reads the
+// same sentence with the surface they can type.
+std::string PlayerWords(std::string text)
+{
+    std::string const from = ".tb run";
+    std::string const to = ".bot run";
+    for (std::size_t pos = text.find(from); pos != std::string::npos; pos = text.find(from, pos + to.size()))
+        text.replace(pos, from.size(), to);
+    return text;
+}
+
+void RefuseRun(Player* player, std::string const& intent, std::string code, std::string text)
+{
+    Emit(player, Refused(intent, std::move(code), PlayerWords(std::move(text))));
+}
+
+std::string StepText(run::RunRec const& rec)
+{
+    ai::DungeonPlan const* plan = rec.run.plan;
+    std::size_t const steps = plan ? plan->steps.size() : 0;
+    std::string out = "step " + std::to_string(steps && rec.run.step < steps ? rec.run.step + 1 : std::min(rec.run.step, steps)) +
+        "/" + std::to_string(steps);
+    if (plan && rec.run.step < steps)
+    {
+        ai::PlanStep const& step = plan->steps[rec.run.step];
+        out += " (" + std::string(ai::PlanStepKindName(step.kind));
+        std::string const& leg = plan->LegName(step.leg);
+        if (!leg.empty())
+            out += " " + leg;
+        out += ")";
+    }
+    return out;
+}
+
+std::string RunText(run::RunRec const& rec)
+{
+    std::string const state = run::StateName(rec);
+    std::string line = "TortoiseBots: run " + rec.leaderName + ": " + rec.planName + " " + state;
+    if (run::IsPlayerLed(rec))
+        line += " (player-led)";
+    line += ", " + StepText(rec);
+    std::string const why = state == "stopped" ? rec.stopReason : state == "paused" ? rec.run.note : std::string();
+    if (!why.empty())
+        line += " - " + why;
+    return PlayerWords(std::move(line));
+}
+
+std::string EventText(run::RunRec const& rec, run::RunEvent const& event)
+{
+    std::string line = "TortoiseBots: run " + rec.leaderName + " #" + std::to_string(event.seq) + " +" +
+        std::to_string(event.tMs / 1000u) + "s " + event.kind;
+    if (event.step >= 0)
+        line += " step=" + std::to_string(event.step);
+    if (event.leg >= 0)
+        line += " leg=" + std::to_string(event.leg);
+    if (event.unit >= 0)
+        line += " unit=" + std::to_string(event.unit);
+    if (!event.why.empty())
+        line += " " + event.why;
+    return line;
+}
+
+// The run the caller may read or drive: the binding lead's bot-led run, else the caller's own player-led run. A run another
+// commander started on the same lead bot is reached through that commander, never here.
+run::RunRec* FindRun(Player* player, ObjectGuid lead)
+{
+    // The caller's own player-led run first: it is keyed by the tank, which need not be the binding's lead.
+    run::RunRec* ended = nullptr;
+    for (run::RunRec* rec : run::All())
+        if (rec->commander == player->GetGUID())
+        {
+            if (!run::Ended(*rec))
+                return rec;
+            ended = ended ? ended : rec;
+        }
+    if (run::RunRec* rec = run::Find(lead))
+        if (rec->commander.IsEmpty())
+            return rec;
+    return ended;
+}
+
+// The plan the start names, or the one plan of the map when it names none.
+bool ResolvePlan(ai::DungeonPlanTable& table, std::string const& typed, std::uint32_t map,
+    ai::DungeonPlan const*& plan, std::string& code, std::string& detail)
+{
+    if (!table.Sealed())
+    {
+        code = "not-loaded";
+        detail = "the dungeon plans are not loaded";
+        return false;
+    }
+    if (!typed.empty())
+    {
+        plan = run::FindPlan(table, typed);
+        if (!plan)
+        {
+            code = "no-plan";
+            detail = typed + " is not a loaded dungeon plan";
+            return false;
+        }
+        return true;
+    }
+    std::vector<std::string> const names = table.PlansOnMap(map);
+    if (names.empty())
+    {
+        code = "no-plan";
+        detail = "no dungeon plan is loaded for this map";
+        return false;
+    }
+    if (names.size() > 1)
+    {
+        code = "no-plan";
+        detail = "several plans fit this map: name one (" + JoinWords(names) + ")";
+        return false;
+    }
+    plan = table.Find(names.front());
+    if (!plan)
+    {
+        code = "no-plan";
+        detail = "the dungeon plan table changed: try again";
+        return false;
+    }
+    return true;
+}
+
+struct StartWords
+{
+    bool ok = true;
+    std::string code;
+    std::string text;
+    std::string plan;
+    std::vector<std::string> fromWords;
+    bool playerLed = false;
+    std::string tankName;
+};
+
+// `start [<plan>] [from ...] [lead=player [tank <Bot>]]`: the two modifiers are taken out wherever they stand, the plan is the
+// first word that is not `from`, and the placed-start words are what remains.
+StartWords ReadStartWords(std::vector<std::string> const& words)
+{
+    StartWords out;
+    bool haveLead = false;
+    for (std::size_t i = 1; i < words.size(); ++i)
+    {
+        std::string const lower = LowerWord(words[i]);
+        if (lower.compare(0, 5, "lead=") == 0 || lower == "player")
+        {
+            if (haveLead || (lower != "lead=player" && lower != "lead=bot" && lower != "player"))
+            {
+                out.ok = false;
+                out.code = "usage";
+                out.text = "lead= takes player or bot once: .bot run start [<plan>] [lead=player [tank <Bot>]]";
+                return out;
+            }
+            haveLead = true;
+            out.playerLed = lower != "lead=bot";
+            continue;
+        }
+        if (lower == "tank")
+        {
+            if (i + 1 >= words.size() || !out.tankName.empty())
+            {
+                out.ok = false;
+                out.code = "usage";
+                out.text = "tank names one bot of your party: .bot run start [<plan>] lead=player [tank <Bot>]";
+                return out;
+            }
+            out.tankName = words[++i];
+            continue;
+        }
+        out.fromWords.push_back(words[i]);
+    }
+    if (!out.playerLed && !out.tankName.empty())
+    {
+        out.ok = false;
+        out.code = "usage";
+        out.text = "tank is for a player-led run: add lead=player, or leave the tank out";
+        return out;
+    }
+    if (!out.fromWords.empty() && LowerWord(out.fromWords.front()) != "from")
+    {
+        out.plan = out.fromWords.front();
+        out.fromWords.erase(out.fromWords.begin());
+    }
+    if (out.playerLed && !out.fromWords.empty())
+    {
+        out.ok = false;
+        out.code = "unsupported";
+        out.text = "a player-led run follows you: from is not part of it";
+        return out;
+    }
+    return out;
+}
+
+// The one start: the same plan lookup, placed-start parse and preflight `.tb run start` makes, with the binding's lead (or the
+// named tank) as the leader.
+void StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> const& words)
+{
+    StartWords const start = ReadStartWords(words);
+    if (!start.ok)
+    {
+        RefuseRun(player, "run start", start.code, start.text);
+        return;
+    }
+
+    Player* lead = ObjectAccessor::FindPlayer(leadGuid);
+    if (!lead || !lead->IsInWorld())
+    {
+        RefuseRun(player, "run start", "lead-unavailable", "the lead bot of your binding is not in the world");
+        return;
+    }
+
+    Player* tank = lead;
+    if (start.playerLed && !start.tankName.empty())
+    {
+        tank = h3::FindOnline(start.tankName);
+        if (!tank)
+        {
+            RefuseRun(player, "run start", "no-bot", start.tankName + " is not an online bot");
+            return;
+        }
+    }
+
+    ai::DungeonPlanTable& table = ai::GetDungeonPlans();
+    ai::DungeonPlan const* plan = nullptr;
+    std::string code, detail;
+    std::uint32_t const planMap = start.playerLed ? player->GetMapId() : lead->GetMapId();
+    if (!ResolvePlan(table, start.plan, planMap, plan, code, detail))
+    {
+        RefuseRun(player, "run start", code, detail);
+        return;
+    }
+
+    DungeonRun::StartFrom from = DungeonRun::StartFrom::Beginning;
+    std::string fromValue;
+    if (!start.fromWords.empty())
+    {
+        std::string joined = plan->name;
+        for (std::string const& word : start.fromWords)
+            joined += " " + LowerWord(word);
+        DungeonRun::StartArgs const parsed = DungeonRun::ParseStartArgs(joined);
+        if (!parsed.ok || parsed.from == DungeonRun::StartFrom::Beginning ||
+            LowerWord(parsed.plan) != LowerWord(plan->name))
+        {
+            RefuseRun(player, "run start", "unexpected-argument", start.fromWords.front());
+            return;
+        }
+        from = parsed.from;
+        fromValue = parsed.value;
+    }
+
+    ChatHandler handler(player->GetSession());
+    std::string const leaderName = tank->GetName();
+    run::StartPreflight const check = run::PreflightStart(&handler, tank, leaderName, plan->name, from, fromValue);
+    if (!check.code.empty())
+    {
+        RefuseRun(player, "run start", check.code, check.detail);
+        return;
+    }
+
+    std::uint32_t const nowMs = GameTime::GetGameTimeMS();
+    run::StartOutcome const started = start.playerLed
+        ? run::StartPlayerLedRun(player, tank, check.plan, nowMs)
+        : run::StartRun(lead, check.plan, nowMs, check.fromStep);
+    if (!started.code.empty())
+    {
+        RefuseRun(player, "run start", started.code, started.detail);
+        return;
+    }
+
+    Outcome outcome;
+    outcome.intent = "run start";
+    outcome.scope = "party";
+    outcome.count = started.rec ? static_cast<std::uint32_t>(started.rec->bound.size() + 1) : 0;
+    outcome.detail = started.rec ? started.rec->planName : check.plan->name;
+    if (started.rec)
+        outcome.lines.push_back(RunText(*started.rec));
+    Emit(player, outcome);
+}
+
+void ControlRun(Player* player, ObjectGuid leadGuid, std::string const& verb, std::vector<std::string> const& words)
+{
+    std::string const intent = "run " + verb;
+    run::RunRec* rec = FindRun(player, leadGuid);
+    if (!rec)
+    {
+        RefuseRun(player, intent, "no-run", "no run is going; start one with .bot run start [<plan>]");
+        return;
+    }
+
+    ChatHandler handler(player->GetSession());
+    std::string code, detail;
+    if (!run::PreflightRunControl(&handler, rec, rec->leaderName, code, detail))
+    {
+        RefuseRun(player, intent, code, detail);
+        return;
+    }
+
+    std::uint32_t const nowMs = GameTime::GetGameTimeMS();
+    Outcome outcome;
+    outcome.intent = intent;
+    outcome.scope = "party";
+    if (verb == "stop")
+    {
+        std::string reason = JoinWords(words, 1);
+        run::StopOutcome const stopped = run::StopRun(*rec, nowMs, reason.empty() ? std::string("by .bot run stop") : reason);
+        if (!stopped.code.empty())
+        {
+            RefuseRun(player, intent, stopped.code, stopped.detail);
+            return;
+        }
+        outcome.lines.push_back(stopped.pending
+            ? "TortoiseBots: run stop: pending - the party is in a fight; the run ends when it does"
+            : RunText(*rec));
+    }
+    else if (verb == "pause")
+    {
+        run::StateOutcome const paused = run::PauseRun(*rec, nowMs);
+        if (!paused.code.empty())
+        {
+            RefuseRun(player, intent, paused.code, paused.detail);
+            return;
+        }
+        outcome.lines.push_back(RunText(*rec));
+    }
+    else if (verb == "resume")
+    {
+        run::StateOutcome const resumed = run::ResumeRun(*rec, nowMs);
+        if (!resumed.code.empty())
+        {
+            RefuseRun(player, intent, resumed.code, resumed.detail);
+            return;
+        }
+        outcome.lines.push_back(RunText(*rec));
+    }
+    else if (verb == "status")
+    {
+        outcome.lines.push_back(RunText(*rec));
+    }
+    else if (verb == "events")
+    {
+        std::uint32_t since = 0;
+        for (std::size_t i = 1; i < words.size(); ++i)
+        {
+            std::string const word = LowerWord(words[i]);
+            if (word.compare(0, 6, "since=") != 0)
+            {
+                RefuseRun(player, intent, "unexpected-argument", words[i]);
+                return;
+            }
+            std::string const value = word.substr(6);
+            bool digits = !value.empty() && value.size() <= 9;
+            for (char c : value)
+                if (!std::isdigit(static_cast<unsigned char>(c)))
+                    digits = false;
+            if (!digits)
+            {
+                RefuseRun(player, intent, "bad-argument", "since= takes the number of an event");
+                return;
+            }
+            since = static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
+        }
+        for (run::RunEvent const& event : rec->events)
+        {
+            if (event.seq <= since)
+                continue;
+            outcome.lines.push_back(EventText(*rec, event));
+            ++outcome.count;
+        }
+        if (outcome.lines.empty())
+            outcome.lines.push_back("TortoiseBots: run " + rec->leaderName + ": no events" + (since ? " after that number" : " yet"));
+    }
+    Emit(player, outcome);
+}
+} // namespace
+
+bool HandleRunCommand(Player* player, std::string_view tail)
+{
+    if (!player)
+        return false;
+
+    h3::Words const args = h3::Split(tail);
+    bool const hasToken = OrderHasToken(args.w) || args.badToken || !args.token.empty();
+    if (hasToken)
+    {
+        Emit(player, Refused("run", "usage", "tokens are for .tb"));
+        return true;
+    }
+    if (args.w.empty())
+    {
+        Emit(player, Refused("run", "usage", UsageText()));
+        return true;
+    }
+
+    std::string const verb = LowerWord(args.w[0]);
+    if (!IsPlayerRunVerb(verb))
+    {
+        Emit(player, IsNonPlayerRunWord(verb)
+            ? Refused("run " + verb, "unsupported", verb + " is not part of .bot run; .bot help lists the run verbs")
+            : Refused("run " + verb, "unknown-verb", verb + " is not a .bot run verb; try .bot help"));
+        return true;
+    }
+
+    RunFacts facts;
+    facts.gates = Gates();
+    facts.verb = verb;
+    ObjectGuid lead;
+    std::vector<ObjectGuid> members;
+    if (cmd::ResolveBinding(player->GetGUID(), lead, members))
+    {
+        RC::BindingKind kind = RC::BindingKind::Remote;
+        if (cmd::BindingKindOf(player->GetGUID(), kind))
+        {
+            facts.bound = true;
+            facts.kind = kind;
+        }
+    }
+
+    RunDecision const decision = JudgeRun(facts);
+    if (decision.refusal != RunRefusal::None)
+    {
+        RefuseRun(player, "run " + verb, decision.code, decision.text);
+        return true;
+    }
+
+    if (verb == "start")
+        StartRun(player, lead, args.w);
+    else
+        ControlRun(player, lead, verb, args.w);
+    return true;
+}
+}
+}
+}
+
+#else   // no engine: `.bot` stays the core's, and the run surface answers nothing
+
+namespace TortoiseBots
+{
+namespace player
+{
+namespace cmdr
+{
+bool HandleRunCommand(Player*, std::string_view) { return false; }
+}
+}
+}
+
+#endif
