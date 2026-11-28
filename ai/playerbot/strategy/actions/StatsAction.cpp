@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "StatsAction.h"
 #include "RestMgr.h"
 #include "playerbot/RandomItemMgr.h"
@@ -80,15 +81,15 @@ void StatsAction::ListPower(std::ostringstream& out)
 
 void StatsAction::ListBagSlots(std::ostringstream &out)
 {
-    uint32 totalused = 0, total = 16;
+    uint32 totalused = 0, total = bot->GetInventorySlotCount();
     // list out items in main backpack
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); slot++)
     {
         const Item* const pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
         if (pItem)
             totalused++;
     }
-    uint32 totalfree = 16 - totalused;
+    uint32 totalfree = total - totalused;
     // list out items in other removable backpacks
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
@@ -134,7 +135,7 @@ void StatsAction::ListRepairCost(std::ostringstream &out)
     uint32 totalCost = 0;
     double repairPercent = 0;
     double repairCount = 0;
-    for(int i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for(uint8 i = EQUIPMENT_SLOT_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         uint16 pos = ( (INVENTORY_SLOT_BAG_0 << 8) | i );
         totalCost += EstRepair(pos);

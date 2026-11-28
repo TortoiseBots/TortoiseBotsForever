@@ -1045,7 +1045,8 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
         return 0;
 
     // check for caster item
-    if (isCasterItem || hasInt || spellHeal || spellPower || isSpellDamageItem || isHealingItem)
+    bool const itemHasCasterStat = isCasterItem || hasInt || spellHeal || spellPower || isSpellDamageItem || isHealingItem;
+    if (itemHasCasterStat)
     {
         if (!isWhitelist && (!hasMana || (noCaster && !(spec == 6 || spec == 30 || spec == 32 || spec == 21))) && (spellHeal || isHealingItem || isSpellDamageItem || spellPower))
             return 0;
@@ -1078,10 +1079,10 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
             return 0;
     }
 
-    // check for caster item
+    // check for attacker item
     if (isAttackItem)
     {
-        if (!isWhitelist && hasMana && !noCaster && !(hasInt || spellPower || spellHeal || isHealingItem || isSpellDamageItem))
+        if (!isWhitelist && hasMana && !noCaster && !itemHasCasterStat)
             return 0;
 
         bool playerAttacker = false;
@@ -1093,7 +1094,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
             }
         }
 
-        if (!isWhitelist && !playerAttacker)
+        if (!isWhitelist && ai::AttackStatGateDropsItem(itemHasCasterStat, playerAttacker))
             return 0;
     }
 

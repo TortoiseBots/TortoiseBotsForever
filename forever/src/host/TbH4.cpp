@@ -1,5 +1,6 @@
 // Slice 4, host package H4: see TbH4.h. Core headers only (no legacy header), so this file builds with and without TORTOISEBOTS_SLICE1.
 #include "host/TbH4.h"
+#include "host/TbEnterPure.h"
 #include "host/TbH3.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
@@ -13,6 +14,10 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "AreaTriggerDataStore.h"
+#include "AreaTriggerTemplate.h"
+#include "ConditionMgr.h"
+#include "Config.h"
 #include "Creature.h"
 #include "CreatureData.h"
 #include "DB2Stores.h"
@@ -25,11 +30,15 @@
 #include "MapManager.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "PhasingHandler.h"
 #include "StringFormat.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <set>
+#include <string_view>
+#include <variant>
 #include <vector>
 
 namespace TortoiseBots
@@ -80,6 +89,133 @@ uint32 TriggerIdOf(AreaTriggerTeleport const* entry)
     return 0;
 }
 
+// The destination-map index of the server-side entrances: one entry per map, ids only (a reload of areatrigger_template
+// replaces the template store, so a template or spawn pointer kept here would dangle). Built once at load; the scan is
+// never repeated per request.
+std::unordered_map<uint32, enterpure::AtCandidate> g_serverAtIndex;
+bool g_serverAtIndexBuilt = false;
+
+void CollectServerAtCandidates(std::vector<enterpure::AtCandidate>& candidates)
+{
+    sAreaTriggerDataStore->ForEachAreaTriggerSpawn([&](AreaTriggerSpawn const& spawn)
+    {
+        if (spawn.spawnId > std::numeric_limits<uint32>::max())
+            return;
+        AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn.Id);
+        if (!properties || !properties->Template)
+            return;
+        for (AreaTriggerAction const& action : properties->Template->Actions)
+        {
+            if (action.ActionType != AREATRIGGER_ACTION_TELEPORT)
+                continue;
+            if (WorldSafeLocsEntry const* safeLoc = sObjectMgr->GetWorldSafeLoc(action.Param))
+                candidates.push_back({ uint32(spawn.spawnId), uint32(action.ActionType), action.Param, safeLoc->Loc.GetMapId() });
+        }
+    });
+}
+
+// The entrance to `map` from the index. The build normally happens at world start; the fallback covers a module that
+// loads later, and a request after it never scans (the index is rebuilt only when the store itself is).
+WorldSafeLocsEntry const* FindServerAtEntry(uint32 mapId, uint32& spawnId)
+{
+    uint32 safeLocId = 0;
+    if (!ResolveServerAtEntry(mapId, spawnId, safeLocId))
+        return nullptr;
+    return sObjectMgr->GetWorldSafeLoc(safeLocId);
+}
+
+char const* ServerAtGateText(std::string_view code)
+{
+    if (code == "other-map")
+        return "the bot is not on the map the entrance spawn is on";
+    if (code == "phase")
+        return "the bot is not in the entrance's phase: the spawn would not see it";
+    if (code == "shape")
+        return "the entrance trigger's shape is one the bot cannot be walked into";
+    if (code == "caster-only")
+        return "the trigger acts only for its caster: a static spawn has none";
+    if (code == "party-only")
+        return "the trigger acts only for its caster's party: a static spawn has no caster";
+    if (code == "dead")
+        return "a dead bot does not enter";
+    if (code == "interactible")
+        return "the character is uninteractible and the trigger does not allow that";
+    if (code == "condition")
+        return "the trigger's own conditions refuse this bot";
+    return "the trigger does not act on this bot";
+}
+
+// A static spawn's real shape in the core's own terms (AreaTriggerShapeInfo): the base values, which are what a static
+// spawn with duration -1 runs with (its shape progress is 0), and the world rotation the core builds from the spawn's
+// orientation plus the create properties' roll/pitch/yaw (AreaTrigger.cpp:1381-1410, 1687-1701). A polygon's vertices are
+// rotated here the way UpdatePolygonVertices does it (AreaTrigger.cpp:1211-1224), so the 2D test needs no rotation.
+bool BuildServerAtShape(AreaTriggerSpawn const& spawn, enterpure::AtShape& shape)
+{
+    AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn.Id);
+    if (!properties)
+        return false;
+    shape = enterpure::AtShape{};
+    shape.origin = { spawn.spawnPoint.GetPositionX(), spawn.spawnPoint.GetPositionY(), spawn.spawnPoint.GetPositionZ() };
+    // The stationary orientation: the facing curve at progress 0, plus the spawn's own orientation unless the shape is
+    // absolute (CalculateLocalStationaryPositionAndRotation), plus the create properties' roll/pitch/yaw offsets.
+    float facing = properties->FacingCurveId ? sDB2Manager.GetCurveValueAt(properties->FacingCurveId, 0.0f) : 0.0f;
+    if (!properties->Flags.HasFlag(AreaTriggerCreatePropertiesFlag::AbsoluteOrientation))
+        facing += spawn.spawnPoint.GetOrientation();
+    shape.rotation = enterpure::QuatFromYpr(
+        facing + properties->RollPitchYaw.Pos.GetPositionZ(),
+        properties->RollPitchYaw.Pos.GetPositionY(),
+        properties->RollPitchYaw.Pos.GetPositionX());
+
+    AreaTriggerShapeInfo const& info = properties->Shape;
+    if (auto const* sphere = std::get_if<AreaTriggerShapeInfo::Sphere>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Sphere;
+        shape.radius = sphere->Radius;
+        return true;
+    }
+    if (auto const* box = std::get_if<AreaTriggerShapeInfo::Box>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Box;
+        shape.extentsX = box->Extents.Pos.GetPositionX();
+        shape.extentsY = box->Extents.Pos.GetPositionY();
+        shape.extentsZ = box->Extents.Pos.GetPositionZ();
+        return true;
+    }
+    if (auto const* cylinder = std::get_if<AreaTriggerShapeInfo::Cylinder>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Cylinder;
+        shape.radius = cylinder->Radius;
+        shape.height = cylinder->Height;
+        shape.zOffset = cylinder->LocationZOffset;
+        return true;
+    }
+    if (auto const* disk = std::get_if<AreaTriggerShapeInfo::Disk>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Disk;
+        shape.innerRadius = disk->InnerRadius;
+        shape.radius = disk->OuterRadius;
+        shape.height = disk->Height;
+        shape.zOffset = disk->LocationZOffset;
+        return true;
+    }
+    if (auto const* polygon = std::get_if<AreaTriggerShapeInfo::Polygon>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Polygon;
+        shape.polygonHalfHeight = polygon->Height;
+        shape.vertices.reserve(polygon->PolygonVertices.size());
+        for (TaggedPosition<Position::XY> const& vertex : polygon->PolygonVertices)
+        {
+            enterpure::AtPoint const rotated = enterpure::RotateShape(shape.rotation,
+                { vertex.Pos.GetPositionX(), vertex.Pos.GetPositionY(), 0.0f });
+            shape.vertices.push_back(rotated);
+        }
+        return true;
+    }
+    // A bounded plane admits a unit within its combat reach of a rectangle, not at a point the host can walk to and
+    // check: it is refused rather than guessed at.
+    return false;
+}
+
 char const* ShapeName(AreaTriggerEntry const* at)
 {
     switch (at->GetShapeType())
@@ -91,6 +227,96 @@ char const* ShapeName(AreaTriggerEntry const* at)
 }
 
 }
+
+void BuildServerAtIndex()
+{
+    std::vector<enterpure::AtCandidate> candidates;
+    CollectServerAtCandidates(candidates);
+    g_serverAtIndex = enterpure::BuildServerAtIndex(candidates);
+    g_serverAtIndexBuilt = true;
+}
+
+bool ResolveServerAtEntry(uint32 mapId, uint32& spawnId, uint32& safeLocId)
+{
+    if (!g_serverAtIndexBuilt)
+        BuildServerAtIndex();
+    enterpure::AtCandidate const* const picked = enterpure::IndexedServerAtEntry(g_serverAtIndex, mapId);
+    spawnId = picked ? picked->spawnId : 0;
+    safeLocId = picked ? picked->safeLocId : 0;
+    return picked != nullptr;
+}
+
+AtGateAnswer ServerAtGate(Player* bot, uint32 spawnId)
+{
+    if (!bot)
+        return { "other", "the character is not in the world" };
+    AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+    if (!spawn)
+        return { "no-trigger", "the server-side area trigger is gone" };
+    AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn->Id);
+    if (!properties || !properties->Template)
+        return { "no-trigger", "the server-side area trigger has no template" };
+    // Where the bot stands: the core's static spawn only searches its own map and its own phase, so the trigger would never
+    // have visited a bot anywhere else (AreaTrigger::SearchUnits, AreaTrigger.cpp:764-768; GridNotifiers.h:415). The
+    // distance is not a gate: the bot walks into the real shape and the core's own tick does the rest (ServerAtShape).
+    enterpure::AtSource const source{
+        spawn->mapId,
+        bot->GetMapId(),
+        PhasingHandler::InDbPhaseShift(bot, spawn->phaseUseFlags, uint16(spawn->phaseId), spawn->phaseGroup),
+    };
+    if (std::string_view const refused = enterpure::SourceSpawnRefusal(source); !refused.empty())
+    {
+        if (refused == "other-map")
+            return { std::string(refused), Trinity::StringFormat("{} is on map {}, the entrance spawn is on map {}", bot->GetName(), bot->GetMapId(), uint32(spawn->mapId)) };
+        return { std::string(refused), ServerAtGateText(refused) };
+    }
+    AreaTriggerTemplate const* tmpl = properties->Template;
+    enterpure::AtGate const gate{
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::OnlyTriggeredByCaster),
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::CreatorsPartyOnly),
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::AllowWhileGhost),
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::AllowWhileDead),
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::CanAffectUninteractible),
+    };
+    DeathState const death = bot->getDeathState();
+    enterpure::AtUnit const unit{ bot->IsAlive(), death == DEAD, death == CORPSE, bot->IsUninteractible() };
+    bool meetsConditions = true;
+    if (ConditionContainer const* conditions = sConditionMgr->GetConditionsForAreaTrigger(tmpl->Id.Id, tmpl->Id.IsCustom))
+        meetsConditions = sConditionMgr->IsObjectMeetToConditions(bot, *conditions);
+    std::string_view const code = enterpure::StaticSpawnRefusal(gate, unit, meetsConditions);
+    if (code.empty())
+        return {};
+    return { std::string(code), ServerAtGateText(code) };
+}
+
+AtShapeAnswer ServerAtShape(Player* bot, uint32 spawnId)
+{
+    if (!bot)
+        return { "other", "the character is not in the world" };
+    AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+    if (!spawn)
+        return { "no-trigger", "the server-side area trigger is gone" };
+    enterpure::AtShape shape;
+    if (!BuildServerAtShape(*spawn, shape))
+        return { "shape", ServerAtGateText("shape") };
+    enterpure::AtPoint const here{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+    enterpure::AtPoint inside;
+    if (!enterpure::ShapeInsidePoint(shape, inside))
+        return { "shape", ServerAtGateText("shape") };
+    enterpure::AtPoint outside;
+    if (!enterpure::ShapeOutsidePoint(shape, here, 5.0f, outside))
+        return { "shape", ServerAtGateText("shape") };
+    AtShapeAnswer answer;
+    answer.inside = enterpure::ShapeContains(shape, here);
+    answer.walkX = inside.x;
+    answer.walkY = inside.y;
+    answer.walkZ = inside.z;
+    answer.outsideX = outside.x;
+    answer.outsideY = outside.y;
+    answer.outsideZ = outside.z;
+    return answer;
+}
+
 
 // ---- `.tb grammar selftest`: one example of every record kind and key of this package (fixed values, built with the same encoder calls as the real writers) ----
 void SelfTestRecords(Reply& reply)
@@ -168,6 +394,8 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
     uint32 triggerId = 0, mapId = 0;
     bool direct = false, haveTrigger = false, haveMap = false;
+    WorldSafeLocsEntry const* serverAt = nullptr;
+    uint32 serverAtSpawn = 0;
     while (pos < args.w.size())
     {
         std::string const option = Lower(args.w[pos++]);
@@ -209,7 +437,15 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         AreaTriggerTeleport const* entry = sObjectMgr->GetMapEntranceTrigger(mapId);
         triggerId = TriggerIdOf(entry);
         if (!triggerId)
-            return Fail(handler, args, "enter", "no-trigger", "no area trigger leads into that map");
+        {
+            // Ruins of Lordaeron and Hall of Thanes are entered through a server-side trigger spawn, not an
+            // areatrigger_teleport row. Off by default; the old answer stands whatever the spawns say.
+            if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.EnterServerAreaTriggers", false))
+                return Fail(handler, args, "enter", "no-trigger", "no area trigger leads into that map");
+            serverAt = FindServerAtEntry(mapId, serverAtSpawn);
+            if (!serverAt)
+                return Fail(handler, args, "enter", "no-trigger", "no area trigger leads into that map");
+        }
     }
     else if (!haveTrigger)
     {
@@ -228,6 +464,52 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (!triggerId)
             return Fail(handler, args, "enter", "no-trigger", anchor->GetName() + " stands in no area trigger that leads to another map: name one (`trigger <id>`, `map <id>`)");
     }
+    // A server-side trigger: no AreaTrigger.db2 row and no areatrigger_teleport row, but an `areatrigger` spawn whose
+    // own shape the core tests every tick. The bots go through the entry job (BotMgr::StartEntryAt): each walks into the
+    // spawn's real shape and the core's trigger teleports it, after the trigger's own gate (conditions, template flags)
+    // and the entry rule pass. The party leader is ordered first and its acceptance gates the rest; a member waits
+    // outside the shape until the core would select its leader's instance for it, so nothing is taken in early.
+    if (serverAt)
+    {
+        uint32 const targetMap = serverAt->Loc.GetMapId();
+        Reply reply(handler, args, "enter");
+        reply.Begin();
+        uint32 started = 0, refused = 0;
+        bool leaderRefused = false;
+        std::vector<Player*> order = who.bots;
+        if (leaderBot)
+            std::stable_partition(order.begin(), order.end(), [leaderBot](Player* p) { return p == leaderBot; });
+        for (Player* bot : order)
+        {
+            Rec rec("enter");
+            rec.S("bot", bot->GetName()).N("spawn", serverAtSpawn).N("safeloc", serverAt->ID).N("map", targetMap).S("via", "server-at");
+            if (leaderBot && bot != leaderBot)
+                rec.S("leader", leaderBot->GetName());
+            BotMgr::EntryStart result;
+            if (leaderRefused && bot != leaderBot)
+                result = { "leader-refused", "the party leader was refused: nobody enters before it" };
+            else
+                result = BotMgr::Instance().StartEntryAt(bot->GetGUID(), serverAtSpawn, serverAt->ID, targetMap, leaderBot && bot != leaderBot ? leaderBot->GetGUID() : ObjectGuid::Empty);
+            if (result.code.empty())
+            {
+                ++started;
+                rec.S("status", "started");
+            }
+            else
+            {
+                ++refused;
+                if (bot == leaderBot)
+                    leaderRefused = true;
+                rec.S("status", "refused").S("code", result.code).T("msg", result.text);
+            }
+            reply.Line(rec);
+        }
+        Rec end("enter");
+        end.N("spawn", serverAtSpawn).N("safeloc", serverAt->ID).N("map", targetMap).S("via", "server-at").P("target", LabelParts(who.label)).N("bots", who.bots.size()).N("started", started).N("refused", refused);
+        reply.End(end);
+        return true;
+    }
+
     AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(triggerId);
     uint32 const targetMap = target ? target->Loc.GetMapId() : 0;
 
@@ -938,6 +1220,23 @@ bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { re
 bool HandleRevive(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { return NotBuilt(handler, args, "revive"); }
 bool HandleKill(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { return NotBuilt(handler, args, "kill"); }
 bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args)       { return NotBuilt(handler, args, "gm"); }
+// This build has no entry job that walks or teleports (the command above answers engine-not-built): nothing to index, and
+// the gate refuses, so the always-compiled BotMgr::StartEntryAt cannot start a teleport either.
+void BuildServerAtIndex() { }
+bool ResolveServerAtEntry(uint32, uint32& spawnId, uint32& safeLocId)
+{
+    spawnId = 0;
+    safeLocId = 0;
+    return false;
+}
+AtGateAnswer ServerAtGate(Player*, uint32)
+{
+    return { "no-trigger", "the engine is not built in (this build has no server-side entrances)" };
+}
+AtShapeAnswer ServerAtShape(Player*, uint32)
+{
+    return { "no-trigger", "the engine is not built in (this build has no server-side entrances)" };
+}
 }
 }
 

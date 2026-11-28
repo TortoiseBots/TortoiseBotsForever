@@ -50,15 +50,21 @@ public:
     std::vector<std::string> lines;
 };
 
-constexpr char const* kUsage =
-    ".bot cmd <order> [arguments] - the .tb cmd orders (move, walk, attack, pull, pullback, focus, cc, rest, revive, stay, follow, "
-    "hold, stop, flee, guard, stance, engage, rebuff, interrupt, aoe, autocc, sap, corpserun, loot, open, use, gossip, lootmethod, "
-    "state, place, rally, fallback, back, resume)";
+// Short refusals: the order list is a help line of its own, so a refusal stays one readable line and points at it.
+std::string UsageText()
+{
+    return ".bot cmd <order> [arguments] - the orders: " + PlayerCmdVerbList();
+}
 
-constexpr char const* kUnknownVerb =
-    " not a player order; the orders are: move, walk, attack, pull, pullback, focus, cc, rest, revive, stay, follow, hold, stop, "
-    "flee, guard, stance, engage, rebuff, interrupt, aoe, autocc, sap, corpserun, loot, open, use, gossip, lootmethod, state, "
-    "place, rally, fallback, back, resume";
+std::string NotAnOrderText(std::string const& verb)
+{
+    return verb + " is not a .bot cmd order; .bot help lists the orders";
+}
+
+std::string NotAPlayerOrderText(std::string const& verb)
+{
+    return verb + " is not a player order; .bot help lists the orders";
+}
 
 std::string OrderText(std::vector<std::string> const& words)
 {
@@ -86,6 +92,30 @@ std::uint64_t NowOrderMs()
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+// The per-player ingress bucket, read once the word is known to be an order (the per-commander tick budget is read later, after
+// the permission checks). Both transports come through RunOrder, so chat and the addon share the one bucket.
+bool RateAllowsOrder(Player* player, std::string const& verb)
+{
+    std::uint64_t const nowMs = NowOrderMs();
+    std::uint64_t const key = player->GetGUID().GetCounter();
+    auto& buckets = OrderBuckets();
+    for (auto it = buckets.begin(); it != buckets.end();)
+    {
+        if (it->first != key && it->second.Idle(nowMs))
+            it = buckets.erase(it);
+        else
+            ++it;
+    }
+    bool const rateOk = buckets[key].Take(nowMs);
+    OrderBudgetVerdict const verdict = JudgeOrderBudget(rateOk, true);
+    if (!verdict.allowed)
+    {
+        Emit(player, Refused("cmd " + verb, verdict.code, verdict.text));
+        return false;
+    }
+    return true;
+}
+
 void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
 {
     h3::Words const args = h3::Split(tail);
@@ -99,12 +129,15 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
     std::string const verb = CmdVerbOf(args.w);
     if (verb.empty())
     {
-        Emit(player, Refused("cmd", "usage", kUsage));
+        Emit(player, Refused("cmd", "usage", UsageText()));
         return;
     }
     if (!IsPlayerCmdVerb(verb))
     {
-        Emit(player, Refused("cmd", "unknown-verb", verb + kUnknownVerb));
+        // A word of the GameMaster's or the run leader's surface answers `unsupported`; a made-up word `unknown-verb`. Both
+        // answer, and both answer before the rate bucket: a refused word runs nothing, so it can never be dropped by it.
+        Emit(player, IsNonPlayerCmdWord(verb) ? Refused("cmd", "unsupported", NotAPlayerOrderText(verb))
+                                             : Refused("cmd", "unknown-verb", NotAnOrderText(verb)));
         return;
     }
     if (CmdNamesCursor(args.w, verb))
@@ -113,6 +146,9 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
             "the cursor anchor is not part of .bot cmd; place with here, target, tank or at:<x>,<y>[,<z>]"));
         return;
     }
+    // The bucket is read once the word is a real order: a refused word sends its one line whatever the bucket says.
+    if (!RateAllowsOrder(player, verb))
+        return;
 
     OrderFacts facts;
     facts.gates = Gates();
@@ -199,31 +235,6 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
 }
 } // namespace
 
-bool AllowOrderDispatch(Player* player, std::string_view tail)
-{
-    if (!player)
-        return false;
-    std::uint64_t const nowMs = NowOrderMs();
-    std::uint64_t const key = player->GetGUID().GetCounter();
-    auto& buckets = OrderBuckets();
-    for (auto it = buckets.begin(); it != buckets.end();)
-    {
-        if (it->first != key && it->second.Idle(nowMs))
-            it = buckets.erase(it);
-        else
-            ++it;
-    }
-    bool const rateOk = buckets[key].Take(nowMs);
-    OrderBudgetVerdict const verdict = JudgeOrderBudget(rateOk, true);
-    if (!verdict.allowed)
-    {
-        std::string const verb = CmdVerbOf(h3::Split(tail).w);
-        Emit(player, Refused(verb.empty() ? std::string("cmd") : "cmd " + verb, verdict.code, verdict.text));
-        return false;
-    }
-    return true;
-}
-
 void ResetOrderTickBudget()
 {
     TickBudgets().Reset();
@@ -254,7 +265,6 @@ namespace player
 {
 namespace cmdr
 {
-bool AllowOrderDispatch(Player*, std::string_view) { return false; }
 void ResetOrderTickBudget() { }
 void ForgetOrderBudget(std::uint64_t) { }
 bool HandleCmdOrder(Player*, Caller const&, OwnerScope const&, std::string_view) { return false; }

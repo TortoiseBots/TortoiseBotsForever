@@ -523,7 +523,8 @@ int main()
     }
 
     // The allowlist is `.tb cmd`'s player-safe set (after the two-word folds) and nothing else: a future GameMaster-only verb
-    // never leaks to players, and a `#` word is refused before anything runs.
+    // never leaks to players, and a `#` word is refused before anything runs. A word the GameMaster's or the run leader's
+    // surface owns answers `unsupported`, a made-up word `unknown-verb` (issue #462: both answer, neither is silent).
     // case: cmd_allowlist_rejects_unknown_and_token
     {
         for (char const* verb : { "move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay",
@@ -533,6 +534,19 @@ int main()
             CHECK(c::IsPlayerCmdVerb(verb));
         for (char const* verb : { "", "tele", "summon", "ritual", "scout", "enter", "skip", "mode", "lfg", "system", "#p1" })
             CHECK(!c::IsPlayerCmdVerb(verb));
+        for (char const* verb : { "tele", "summon", "enter", "ritual", "scout", "master", "layout", "plan", "run" })
+        {
+            CHECK(c::IsNonPlayerCmdWord(verb));
+            CHECK(!c::IsPlayerCmdVerb(verb));
+        }
+        for (char const* verb : { "", "frob", "teleportt", "MOVES", "#p1", "raid" })
+            CHECK(!c::IsNonPlayerCmdWord(verb));
+        // The help line and the allowlist are one list: every printed word passes, and the count matches.
+        CHECK(c::PlayerCmdVerbs().size() == 34);
+        CHECK(c::PlayerCmdVerbList() ==
+              "move, walk, attack, pull, pullback, focus, cc, rest, revive, stay, follow, hold, stop, flee, guard, stance, "
+              "engage, rebuff, interrupt, aoe, autocc, sap, corpserun, loot, open, use, gossip, lootmethod, state, place, "
+              "rally, fallback, back, resume");
         CHECK(c::CmdVerbOf({ "move", "1", "2", "3" }) == "move");
         CHECK(c::CmdVerbOf({ "MOVE" }) == "move");
         CHECK(c::CmdVerbOf({ "auto", "cc" }) == "autocc");
