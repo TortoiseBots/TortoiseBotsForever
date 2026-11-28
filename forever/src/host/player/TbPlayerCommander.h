@@ -32,10 +32,10 @@ bool SurfaceOn();
 // `.bot commander <bind|unbind|status> ...`; false only when the module or the engine is off (Dispatch then answers as it
 // does for any unknown verb).
 bool HandleCommander(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail);
-// `.bot cmd <order>`: the `.tb cmd` body over a session-bound capture, read back by the pure ReadCmdReply.
+// `.bot cmd <order>`: the `.tb cmd` body over a session-bound capture, read back by the pure ReadCmdReply. The per-player
+// ingress bucket and the per-commander tick budget both run inside this handler (the first once the word is a known order,
+// the second after the permission checks), so chat and the addon channel share them.
 bool HandleCmdOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail);
-// Per-player ingress rate limit enforced before dispatch for chat and addon `.bot cmd` orders (the per-commander tick budget runs inside HandleCmdOrder after binding and permission checks pass).
-bool AllowOrderDispatch(Player* player, std::string_view tail);
 void ResetOrderTickBudget();
 void ForgetOrderBudget(std::uint64_t guidCounter);
 // The addon channel's dedicated verbs (host/player/TbPlayerCommanderAddon.cpp): the same handlers with the reply sink set,

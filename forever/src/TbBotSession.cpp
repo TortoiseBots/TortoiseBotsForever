@@ -4,6 +4,7 @@
 #include "ClientBuildInfo.h"
 #include "CombatLogPacketsCommon.h"
 #include "DatabaseEnv.h"
+#include "Group.h"
 #include "Log.h"
 #include "LoginQueryHolder.h"
 #include "MovementPackets.h"
@@ -83,19 +84,108 @@ void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
         CaptureQuestShareOffer(*packet);
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // Everything is dropped except the packets that tell the bot about its own cast bar. The opcode test comes first and costs
-    // a few compares for every other packet; only a matching packet is copied and read.
-    if (packet && _castResultSink.load(std::memory_order_relaxed))
+    // Everything is dropped except the packets that tell the bot about its own cast bar, the ready check its party was
+    // sent, and the core ending its group membership. The opcode test comes first and costs a few compares for every
+    // other packet; only a matching packet is copied and read.
+    if (packet)
     {
         uint32 const opcode = packet->GetOpcode();
-        if (opcode == SMSG_SPELL_DELAYED)
-            CaptureSpellDelay(*packet);
-        else if (opcode == SMSG_SPELL_FAILURE || opcode == SMSG_CAST_FAILED)
-            CaptureCastResult(*packet);
+        if (_castResultSink.load(std::memory_order_relaxed))
+        {
+            if (opcode == SMSG_SPELL_DELAYED)
+                CaptureSpellDelay(*packet);
+            else if (opcode == SMSG_SPELL_FAILURE || opcode == SMSG_CAST_FAILED)
+                CaptureCastResult(*packet);
+        }
+        if (opcode == SMSG_READY_CHECK_STARTED)
+            CaptureReadyCheckStart(*packet);
+        else if (opcode == SMSG_PARTY_UPDATE)
+            CapturePartyUpdate(*packet);
     }
 #else
     (void)packet;
 #endif
+}
+
+void BotSession::CaptureReadyCheckStart(WorldPacket const& packet)
+{
+    // PartyPackets.cpp:423-431 writes PartyIndex (int8), PartyGUID, InitiatorGUID, then Duration, whose writer sends the
+    // underlying int64 (PacketUtilities.h:340-344; the field is WorldPackets::Duration<Milliseconds> with the default
+    // int64 underlying type). Read in that order; the party index is the group category the answer must name.
+    ReadyCheckStart start;
+    try
+    {
+        WorldPacket in(packet);
+        in.rpos(0);
+        in >> start.partyIndex >> start.party >> start.initiator >> start.durationMs;
+    }
+    catch (ByteBufferException const&)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    _readyCheckStarts.Add(start);
+    _hasReadyCheckStart.store(true, std::memory_order_relaxed);
+}
+
+void BotSession::CapturePartyUpdate(WorldPacket const& packet)
+{
+    // PartyUpdate::Write (ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:584-590) writes uint16 PartyFlags,
+    // uint8 PartyIndex, uint8 PartyType, int32 MyIndex, ObjectGuid PartyGUID, then the rest. Only the flags and the party
+    // are read. GROUP_FLAG_DESTROYED is the core's own word that this player is no longer in that group: Group::RemoveMember
+    // and Group::Disband send it through SendUpdateDestroyGroupToPlayer (Group.cpp:961-973, called at 695 and 786). A
+    // ready-check start that party raised can never be answered once the bot has left it — the core does not replay a
+    // check's start to a member who joins later — so the starts are dropped here, even if the bot rejoins the same
+    // surviving group before the next poll.
+    uint16 flags = 0;
+    ObjectGuid party;
+    try
+    {
+        WorldPacket in(packet);
+        in.rpos(0);
+        uint8 partyIndex = 0;
+        uint8 partyType = 0;
+        int32 myIndex = 0;
+        in >> flags >> partyIndex >> partyType >> myIndex >> party;
+    }
+    catch (ByteBufferException const&)
+    {
+        return;
+    }
+    if (!(flags & GROUP_FLAG_DESTROYED))
+        return;
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    if (_readyCheckStarts.DropWhere([&party](ReadyCheckStart const& start) { return start.party == party; }))
+        _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
+}
+
+bool BotSession::PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    return _readyCheckStarts.Peek(out, serial);
+}
+
+bool BotSession::ConsumeReadyCheckStart(uint64_t serial)
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    bool const dropped = _readyCheckStarts.Drop(serial);
+    if (dropped)
+        _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
+    return dropped;
+}
+
+bool BotSession::ConsumeReadyCheckCategory(uint8_t category)
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    bool const dropped = _readyCheckStarts.DropCategory(int8_t(category));
+    if (dropped)
+        _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
+    return dropped;
+}
+
+bool BotSession::HasReadyCheckStart() const
+{
+    return _hasReadyCheckStart.load(std::memory_order_relaxed);
 }
 
 void BotSession::CaptureCastResult(WorldPacket const& packet)

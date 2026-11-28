@@ -278,19 +278,49 @@ inline BindRefusal DecideBind(BindFacts const& facts)
 // ---- R2: the order surface (`.bot cmd <order>`) ----
 
 // The order words the player surface takes: `.tb cmd`'s player-safe set and nothing more, after the two-word folds below.
-// Anything else is `unknown-verb`, so a future GameMaster-only `.tb cmd` verb never leaks to players (`#` words are refused
-// before this by the caller).
-inline bool IsPlayerCmdVerb(std::string const& verb)
+// Anything else is refused, so a future GameMaster-only `.tb cmd` verb never leaks to players (`#` words are refused
+// before this by the caller). The list is the one `.bot help` prints, so the two cannot drift apart.
+inline std::vector<std::string> const& PlayerCmdVerbs()
 {
-    static char const* const kPlayerCmdVerbs[] = {
+    static std::vector<std::string> const kVerbs = {
         "move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay", "follow", "hold", "stop",
         "flee", "guard", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc", "sap", "corpserun", "loot", "open",
         "use", "gossip", "lootmethod", "state", "place", "rally", "fallback", "back", "resume",
     };
-    for (char const* known : kPlayerCmdVerbs)
+    return kVerbs;
+}
+
+inline bool IsPlayerCmdVerb(std::string const& verb)
+{
+    for (std::string const& known : PlayerCmdVerbs())
         if (verb == known)
             return true;
     return false;
+}
+
+// The words that are not player orders but are not made up either: the GameMaster's own `.tb` words a player may have read
+// about, and the run leader's in-game words of a dungeon run. They answer `unsupported` (the word exists, this surface does
+// not run it); any other word answers `unknown-verb`.
+inline bool IsNonPlayerCmdWord(std::string const& verb)
+{
+    static char const* const kWords[] = { "tele", "summon", "enter", "ritual", "scout", "master", "layout", "plan", "run" };
+    for (char const* known : kWords)
+        if (verb == known)
+            return true;
+    return false;
+}
+
+// "move, walk, attack, ..." for one help line; empty-safe.
+inline std::string PlayerCmdVerbList()
+{
+    std::string list;
+    for (std::string const& verb : PlayerCmdVerbs())
+    {
+        if (!list.empty())
+            list += ", ";
+        list += verb;
+    }
+    return list;
 }
 
 // The verb of an order as typed, lower case, with the two-word forms folded so the allowlist sees one word: `auto cc` ->
