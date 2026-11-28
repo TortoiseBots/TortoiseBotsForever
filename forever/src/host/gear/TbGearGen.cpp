@@ -797,6 +797,14 @@ void ApplyBotGearEnchant(Player* target, Item* item, uint8 slot)
     ApplySpecEnchant(target, item, specId, canonicalSpec, slot);
 }
 
+std::uint32_t GearEnchantSlotMask()
+{
+    std::uint32_t mask = 0;
+    for (GearEnchantCandidate const& entry : GearEnchantCatalogue())
+        mask |= entry.slotMask;
+    return mask;
+}
+
 GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
 {
     GearSetOutcome outcome;

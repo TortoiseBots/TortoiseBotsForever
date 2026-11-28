@@ -46,6 +46,7 @@
 #include "World.h"
 #include "WorldSession.h"
 #include "host/TbAddonInfo.h"
+#include "host/TbArmory.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbText.h"
 #include "host/TbHostRaidChat.h"
@@ -247,6 +248,7 @@ bool HandleHelp(Player* player, Caller const& caller)
 {
     Say(player, "TortoiseBots: help: .bot help - this list");
     Say(player, "TortoiseBots: help: .bot who [all] - the bots you may order, one line each");
+    Say(player, "TortoiseBots: help: .bot armory [botName] - spec, hit and defense progress and the equipped slots of your bots");
     if (caller.gm)
     {
         Say(player, "TortoiseBots: help: .bot who all - every bot in the world (GameMasters)");
@@ -1638,6 +1640,21 @@ void LoadConfig()
     s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300), 0, 3600));
 }
 
+bool VisibleToCaller(Player* requester, Player* bot)
+{
+    if (!requester || !bot)
+        return false;
+    WorldSession* session = requester->GetSession();
+    if (!session)
+        return false;
+    OwnerScope const scope = ScopeOf(requester);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return Visible(caller, FactsOf(requester, bot, scope));
+}
+
 bool Dispatch(Player* player, std::string_view rest)
 {
     if (!player)
@@ -1735,6 +1752,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleGoto(player, caller, scope, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "armory")
+        return armory::HandleArmory(player, AfterFirstWord(rest));
     if (verb == "ah" || verb == "ahbot")
         return HandleAhBot(player, caller, AfterFirstWord(rest));
     if (verb == "hire")
