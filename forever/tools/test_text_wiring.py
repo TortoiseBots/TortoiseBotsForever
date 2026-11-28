@@ -153,13 +153,13 @@ def check_commands_registered(scripts_cpp, player_cmd_cpp):
 
 
 def check_engine_untouched(stubs_cpp):
-    # #305 R1 moved every PlayerbotTextMgr member to slice/SliceBotTexts.cpp; the stub file keeps only the unported help
-    # manager. The text table's own pins live in forever/tools/test_bot_texts_sql.py.
+    # #305 R1 moved every PlayerbotTextMgr member to slice/SliceBotTexts.cpp, and R2 moved the help manager to
+    # slice/SliceHelpTexts.cpp. Their own pins live in test_bot_texts_sql.py and test_help_filters_wiring.py.
     clean = strip_comments(stubs_cpp)
     if re.search(r"PlayerbotTextMgr::", clean):
         raise AssertionError("SliceLinkStubs.cpp must not define PlayerbotTextMgr members (they moved to SliceBotTexts.cpp)")
-    if "PlayerbotHelpMgr::GetBotText" not in clean:
-        raise AssertionError("SliceLinkStubs.cpp must keep the unported PlayerbotHelpMgr stand-ins")
+    if re.search(r"PlayerbotHelpMgr::", clean):
+        raise AssertionError("SliceLinkStubs.cpp must not define PlayerbotHelpMgr members (they moved to SliceHelpTexts.cpp)")
 
 
 def check_bot_texts_wiring(slice_texts, host_texts, conf_text):
@@ -481,7 +481,7 @@ class TextWiring(unittest.TestCase):
     def test_commands_and_config_registered(self):
         check_commands_registered(self.scripts_cpp, self.player_cmd_cpp)
 
-    def test_engine_bot_text_stub_untouched(self):
+    def test_engine_text_stubs_gone(self):
         check_engine_untouched(self.stubs_cpp)
 
     def test_bot_texts_wiring(self):
