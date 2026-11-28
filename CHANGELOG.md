@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Old per-bot action log files are cleaned up once at server start: before any bot logs in, files untouched for three days are removed, at most 500 per start. `AiPlayerbot.ActionLogMaxAgeDays` sets the age (`3` by default, `0` keeps every file). Nothing is deleted while the world runs or during shutdown, and Windows does not delete automatically, so there a scheduled task should clean the folder.
 - The dashboard serves a bounded, read-only feed for a 3D map of the bots: `GET /api/v1/map/positions` gives one map's units (or one instance copy) with their place, facing, health, target and state, capped at 500 rows and read from the roster the server already sends. It needs the same GM login and adds no work to the game server.
 - Bots in a battleground no longer stay dead at the spirit healer: a bot waits only at a healer of its own side, and is brought back at most half a minute after it died there, even when the server's wave misses it because the guide was replaced or despawned, the bot still held an older guide's queue, or its graveyard has no usable guide at all.
 - Bots answer a party or raid ready check and whisper their readiness to the player who started it (health, mana, distance, a hunter's pet and the bag stocks, using the existing health, mana and sight settings, so a bot short of mana or supplies shows as not ready); `.bot action ready` and the addon's ready button run the same check on demand.

@@ -449,6 +449,11 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+                // Old action log files: one bounded pass now, before any bot
+                // logs in, and never again this run (no timer, no thread,
+                // nothing at shutdown).
+                if (TortoiseBots::engine::ConfigReady())
+                    ai::botdiag::BotActionLog::RunStartupRetention();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                 // The alt level-zone spots, after the engine's config read has loaded the world's area levels: each
                 // row's zone is rated by that same data, and its point is checked against the core's terrain.
