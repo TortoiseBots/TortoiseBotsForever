@@ -54,6 +54,9 @@ The core calls cannot run without a server, so these pin them in the source; eac
  32 R3: a cap lowered under reservations already made is charged to the bucket holding them (BgChargeBucket): below the map's
      minimum the whole queue goes, above it only the margin over each side's minimum, side by side. The reload drain keeps only
      the slot of the match a bot is inside (BgDrainKeepsActiveMatch), so a bot playing another map loses the dropped map's entry
+ 33 a graveyard's spirit guide that despawned (Alterac Valley changes hands) leaves the core's queue entry naming a creature that
+     is gone; the module looks it up and cancels the entry through Player::SetAreaSpiritHealer(nullptr) instead of waiting out
+     the match, and walks back to a live healer that is merely out of reach (BgSpiritHealerPolicy.h, SpiritHealerQueueStale)
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -713,6 +716,24 @@ def check_spirit_state(src):
     assert "healerQueued" not in text, "a cached queue flag hid a refused healer request"
 
 
+def check_spirit_healer_stale(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    assert "ai/playerbot/policy/bg/BgSpiritHealerPolicy.h" in text, "the death rule comes from the pure header"
+    assert "ObjectAccessor::GetCreature(*player, queuedGuid)" in text, \
+        "a queued healer is looked up before its GUID is trusted"
+    assert "SpiritHealerQueueStale(facts)" in text, \
+        "a despawned healer's queue entry must be cancelled, not waited on"
+    assert "player->SetAreaSpiritHealer(nullptr);" in text, \
+        "the stale entry is cancelled through the core's own setter"
+    assert 'LogEvent("healer", track, "gone")' in text, "the re-queue event says why the old entry was dropped"
+    assert "SpiritHealerWalksToQueued(facts)" in text, \
+        "a live queued healer out of reach is walked back to, not replaced"
+    queue_body = text[text.index("void SpiritHealer("):]
+    queue_body = queue_body[:queue_body.index("\n}\n")]
+    assert queue_body.index("SpiritHealerQueueStale(facts)") < queue_body.index("HandleAreaSpiritHealerQueueOpcode"), \
+        "the stale entry is checked before another queue request is sent"
+
+
 def check_teleport_track(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
     bots = text[text.index("void TickBots("):]
@@ -803,6 +824,9 @@ class Bg1Wiring(unittest.TestCase):
 
     def test_death_state_comes_from_the_core(self):
         check_spirit_state(sources())
+
+    def test_a_despawned_spirit_healer_is_replaced(self):
+        check_spirit_healer_stale(sources())
 
     def test_a_bot_mid_teleport_keeps_its_track(self):
         check_teleport_track(sources())
@@ -1019,6 +1043,14 @@ class Bg1Mutations(unittest.TestCase):
     def test_release_mutation(self):
         self.assertFails(check_spirit_state, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
             "track.released = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);", "track.released = true;"))
+
+    def test_stale_healer_mutation(self):
+        self.assertFails(check_spirit_healer_stale, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "if (SpiritHealerQueueStale(facts))", "if (false)"))
+
+    def test_healer_lookup_mutation(self):
+        self.assertFails(check_spirit_healer_stale, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "queuedHealer = ObjectAccessor::GetCreature(*player, queuedGuid);", "queuedHealer = nullptr;"))
 
     def test_teleport_mutation(self):
         self.assertFails(check_teleport_track, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
