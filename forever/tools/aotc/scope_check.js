@@ -312,14 +312,19 @@ function makeTalentPage(o = {}) {
   const groups = o.groups || ALL_GROUPS;
   const initial = o.initial || "All levels";
   const withPressed = o.withPressed !== false;
+  const treeCount = o.treeCount || 1;
+  const withSplits = !!o.withSplits;
   const delay = o.delay || {};
+  const stageDelay = o.stageDelay || {};
   const freezeOn = o.freezeOn || {};
+  const stageFreezeOn = o.stageFreezeOn || {};
   const emptyOn = o.emptyOn || {};
   const rulesetOn = o.rulesetOn || {};
   const stayUnpressed = o.stayUnpressed || {};
   let clock = 0;
   let active = initial;
   let rendered = initial;
+  let prevRendered = initial;
   let pending = null;
 
   const pctFor = group => ({
@@ -327,29 +332,77 @@ function makeTalentPage(o = {}) {
     "40\u201349": 40, "50\u201359": 50, "60": 95, "All levels": 80,
   }[group] || 50);
 
+  const TREE_SPECS = [
+    ["Arms", "Mortal Strike", 12294],
+    ["Fury", "Bloodthirst", 23881],
+    ["Protection", "Shield Slam", 23922],
+  ];
+
+  function groupForSection(section, idx) {
+    if (!pending) return rendered;
+    const g = pending.group;
+    const sf = stageFreezeOn[g] || {};
+    if (sf[section] || (Array.isArray(sf.trees) && sf.trees[idx])) return prevRendered;
+    const sd = stageDelay[g] || {};
+    let at = pending.at;
+    if (section === "tree" && Array.isArray(sd.trees) && sd.trees[idx] !== undefined) at = pending.started + sd.trees[idx];
+    else if (section === "avg" && Array.isArray(sd.avgs) && sd.avgs[idx] !== undefined) at = pending.started + sd.avgs[idx];
+    else if (section === "avg" && typeof sd.avgs === "number") at = pending.started + sd.avgs;
+    else if (section === "splits" && typeof sd.splits === "number") at = pending.started + sd.splits;
+    return clock >= at ? g : prevRendered;
+  }
+
   function gridNodesFor(group) {
     if (emptyOn[group]) return [];
-    const pct = pctFor(group);
-    const cell = el("div");
-    cell.appendChild(el("a", {
-      attrs: {
-        "data-wowhead": "spell=12294",
-        href: "/spell=12294",
-        "aria-label": "Mortal Strike: " + pct + ".0%: " + pct + " of 100 characters with enough points, usual rank 1 of 1",
-      },
-      text: "1/1",
-    }));
-    const grid = el("div", {attrs: {class: "grid grid-cols-4"}});
-    grid.appendChild(cell);
-    const avg = el("div", {attrs: {"aria-label": "Average 51.0 points in Arms over " + (pct * 10) + " characters"}});
-    return [avg, grid];
+    const nodes = [];
+    for (let ti = 0; ti < treeCount; ti++) {
+      const [treeName, spellName, spellId] = TREE_SPECS[ti] || ["Tree" + ti, "Talent" + ti, 12294 + ti];
+      const cellGroup = groupForSection("tree", ti);
+      const avgGroup = groupForSection("avg", ti);
+      const cellPct = pctFor(cellGroup);
+      const avgPct = pctFor(avgGroup);
+      const cell = el("div");
+      cell.appendChild(el("a", {
+        attrs: {
+          "data-wowhead": "spell=" + spellId,
+          href: "/spell=" + spellId,
+          "aria-label": spellName + ": " + cellPct + ".0%: " + cellPct + " of 100 characters with enough points, usual rank 1 of 1",
+        },
+        text: "1/1",
+      }));
+      const grid = el("div", {attrs: {class: "grid grid-cols-4"}});
+      grid.appendChild(cell);
+      const avg = el("div", {attrs: {"aria-label": "Average 51.0 points in " + treeName + " over " + (avgPct * 10) + " characters"}});
+      nodes.push(avg, grid);
+    }
+    if (withSplits) {
+      const splitGroup = groupForSection("splits", 0);
+      const splitPct = pctFor(splitGroup);
+      nodes.push(el("button", {
+        attrs: {"aria-label": "31/20/0: " + splitPct + ".0%, " + (splitPct * 5) + " of " + (splitPct * 10) + " characters. Show its most common build"},
+        text: "31/20/0",
+      }));
+    }
+    return nodes;
   }
 
   let doc;
   function refresh() {
-    if (pending && clock >= pending.at) {
-      rendered = pending.group;
-      pending = null;
+    if (pending) {
+      const g = pending.group;
+      const sd = stageDelay[g] || {};
+      const sf = stageFreezeOn[g] || {};
+      const hasFreeze = sf.avg || sf.splits || (Array.isArray(sf.trees) && sf.trees.some(Boolean));
+      const maxStageAt = Math.max(
+        pending.at,
+        ...(Array.isArray(sd.trees) ? sd.trees.map(ms => pending.started + ms) : [0]),
+        ...(Array.isArray(sd.avgs) ? sd.avgs.map(ms => pending.started + ms) : [typeof sd.avgs === "number" ? pending.started + sd.avgs : 0]),
+        typeof sd.splits === "number" ? pending.started + sd.splits : 0
+      );
+      if (!hasFreeze && clock >= maxStageAt) {
+        rendered = g;
+        pending = null;
+      }
     }
     const children = [];
     const filterBtn = el("button", {
@@ -366,8 +419,11 @@ function makeTalentPage(o = {}) {
         if (!stayUnpressed[g]) active = g;
         if (freezeOn[g]) return;
         const ms = delay[g] || 0;
-        if (ms > 0) pending = {group: g, at: clock + ms};
-        else { pending = null; rendered = g; }
+        const hasStage = !!stageDelay[g] || !!stageFreezeOn[g];
+        if (ms > 0 || hasStage) {
+          prevRendered = rendered;
+          pending = {group: g, started: clock, at: clock + ms};
+        } else { pending = null; rendered = g; }
       };
       levelGroup.appendChild(btn);
     }
@@ -407,7 +463,7 @@ function makeTalentPage(o = {}) {
 // Enhance fake DOM matcher for class/attribute/descendant selectors needed by grabTalents and level group lookup.
 const origMatches = matches;
 function matchesSingle(node, part) {
-  const m = part.match(/^([a-z0-9]+)?((?:\.[a-z0-9_-]+)*)((?:\[(?:[^\]"']+|"[^"]*"|'[^']*')\])*)(:checked)?$/i);
+  const m = part.match(/^([a-z0-9]+)?((?:\.[a-z0-9_-]+)*)((?:\[(?:[^\]"']|"[^"]*"|'[^']*')+\])*)(:checked)?$/i);
   if (!m) return origMatches(node, part);
   if (m[1] && node.tagName !== m[1].toUpperCase()) return false;
   if (m[4] && !(node.tagName === "INPUT" && node.checked)) return false;
@@ -537,6 +593,65 @@ async function checkAsync(what, fn) {
 
   await checkAsync("a level-60 button that never activates rejects with a group-specific error", async () => {
     const mock = makeTalentPage({stayUnpressed: {"60": true}});
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"60"/.test(err.message), "expected error naming level group 60, got: " + (err && err.message));
+  });
+
+  await checkAsync("a staged level-60 render waits for every tree, average label and split button before accepting", async () => {
+    const mock = makeTalentPage({
+      treeCount: 3,
+      withSplits: true,
+      stageDelay: {"60": {trees: [500, 1500, 2000], avgs: [500, 2500, 2500], splits: 3000}},
+    });
+    const out = await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+      {sleep: mock.sleep, pollMs: 500, waitMs: 10000});
+    assert.strictEqual(out.brackets["60"].trees.length, 3);
+    assert.deepStrictEqual(out.brackets["60"].trees.map(tr => tr.t[0][4]), [95, 95, 95]);
+    assert.ok(out.brackets["60"].trees.every(tr => /950 characters/.test(tr.avg)));
+    assert.deepStrictEqual(out.brackets["60"].splits, [["31/20/0", 95, 475]]);
+  });
+
+  await checkAsync("when one tree updates early and another tree stays stale, the capture rejects", async () => {
+    const mock = makeTalentPage({
+      treeCount: 3,
+      withSplits: true,
+      stageDelay: {"60": {trees: [500, 0, 500], avgs: 500, splits: 500}},
+      stageFreezeOn: {"60": {trees: [false, true, false]}},
+    });
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"60"/.test(err.message), "expected error naming level group 60, got: " + (err && err.message));
+  });
+
+  await checkAsync("when all trees update early and averages stay stale, the capture rejects", async () => {
+    const mock = makeTalentPage({
+      treeCount: 3,
+      withSplits: true,
+      stageDelay: {"60": {trees: [500, 500, 500], splits: 500}},
+      stageFreezeOn: {"60": {avg: true}},
+    });
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"60"/.test(err.message), "expected error naming level group 60, got: " + (err && err.message));
+  });
+
+  await checkAsync("when trees and averages update early and splits stay stale, the capture rejects", async () => {
+    const mock = makeTalentPage({
+      treeCount: 3,
+      withSplits: true,
+      stageDelay: {"60": {trees: [500, 500, 500], avgs: 500}},
+      stageFreezeOn: {"60": {splits: true}},
+    });
     let err = null;
     try {
       await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",

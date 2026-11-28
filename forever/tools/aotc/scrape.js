@@ -28,6 +28,7 @@ const TALENT_COLS = 'name,spell,row,col,pct,chars,eligible,usualRank,maxRank';
 const TALENT_GROUPS = ['10\u201319', '20\u201329', '30\u201339', '40\u201349', '50\u201359', '60', 'All levels'];
 const LEVEL_POLL_MS = 500;
 const LEVEL_WAIT_MS = 10000;
+const SPLIT_RE = /^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+) of(?: ([\d,]+))?/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const post = (n, o) => fetch('http://127.0.0.1:8799/' + n, {method: 'POST', body: JSON.stringify(o)});
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -59,7 +60,7 @@ function grabTalents(doc) {
     return {avg: avgs[ti] || null, t: tal};
   });
   const splits = [...doc.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.textContent).trim())
-    .map(t => t.match(/^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+) of/)).filter(Boolean).map(m => [m[1], +m[2], +m[3].replace(/,/g, '')]);
+    .map(t => t.match(SPLIT_RE)).filter(Boolean).map(m => [m[1], +m[2], +m[3].replace(/,/g, '')]);
   return {trees, splits};
 }
 function buttonActive(b) {
@@ -86,15 +87,60 @@ function hasTalents(data) {
   return Array.isArray(data && data.trees) && data.trees.length > 0 &&
     data.trees.every(tr => Array.isArray(tr.t) && tr.t.length > 0);
 }
-function cellsSignature(data) {
-  return JSON.stringify(((data && data.trees) || []).map(tr => tr.t));
+function treeCellsSignature(tree) {
+  return JSON.stringify((tree && tree.t) || []);
+}
+function splitLabelsOf(doc) {
+  return [...doc.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.textContent).trim())
+    .filter(t => SPLIT_RE.test(t));
+}
+function avgCountOf(label) {
+  const m = String(label || '').match(/\bover ([\d,]+) characters\b/);
+  return m ? m[1].replace(/,/g, '') : null;
+}
+function splitTotalOf(label) {
+  const m = String(label || '').match(SPLIT_RE);
+  return m && m[4] ? m[4].replace(/,/g, '') : null;
+}
+function uniqueCountMatches(counts) {
+  const present = counts.filter(Boolean);
+  return new Set(present).size <= 1;
+}
+function grabSnapshot(doc) {
+  const data = grabTalents(doc);
+  const avgNodes = doc.querySelectorAll('[aria-label^="Average "]').length;
+  const splitLabels = splitLabelsOf(doc);
+  return {data, avgNodes, splitLabels};
+}
+function sectionsComplete(snap, minTrees = 1) {
+  const data = snap.data;
+  if (!hasTalents(data) || data.trees.length < minTrees) return false;
+  if (snap.avgNodes > 0 && (snap.avgNodes !== data.trees.length || data.trees.some(tr => tr.avg == null))) return false;
+  if (!uniqueCountMatches(data.trees.map(tr => avgCountOf(tr.avg)))) return false;
+  if (!uniqueCountMatches(snap.splitLabels.map(splitTotalOf))) return false;
+  return true;
+}
+function allSectionsRefreshed(before, now) {
+  if (!sectionsComplete(now, before.data.trees.length)) return false;
+  const prevTrees = before.data.trees;
+  const curTrees = now.data.trees;
+  for (let i = 0; i < prevTrees.length; i++) {
+    if (curTrees[i].t.length < prevTrees[i].t.length) return false;
+    if (treeCellsSignature(curTrees[i]) === treeCellsSignature(prevTrees[i])) return false;
+    if (prevTrees[i].avg != null && (curTrees[i].avg == null || curTrees[i].avg === prevTrees[i].avg)) return false;
+  }
+  if (before.splitLabels.length > 0) {
+    if (!now.splitLabels.length) return false;
+    if (JSON.stringify(now.splitLabels) === JSON.stringify(before.splitLabels)) return false;
+  }
+  return true;
 }
 function levelButtons(doc) {
   return [...doc.querySelectorAll('[role=group][aria-label="Talent level"] button')];
 }
 // One talent dump: every expected level group of the page. Clicking a level button polls until the button
-// selection holds, the rendered talent grid is non-empty and differs from the previous group (unless that group
-// was already active on load), and any ruleset guard still holds; a missing, empty or stuck group drops the page.
+// selection holds, every tree, average-point label and split list has refreshed (unless that group was already
+// active on load), and any ruleset guard still holds; a missing, empty or stuck group drops the page.
 async function talentData(f, path, cls, spec, ruleset, opts = {}) {
   const wait = opts.sleep || sleep;
   const pollMs = opts.pollMs || LEVEL_POLL_MS;
@@ -118,13 +164,16 @@ async function talentData(f, path, cls, spec, ruleset, opts = {}) {
       if (!byGroup.has(group)) throw new Error('level group "' + group + '" is missing');
     }
     // Wait for the initial grid before clicking away so a late first render is never filed under the next group.
-    let initial = grabTalents(doc);
-    for (let waited = 0; !hasTalents(initial) && waited < waitMs; waited += pollMs) {
+    let initialBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+    let initial = grabSnapshot(doc);
+    for (let waited = 0; (initialBusy || !sectionsComplete(initial)) && waited < waitMs; waited += pollMs) {
       await wait(pollMs);
       doc = f.contentDocument;
-      initial = grabTalents(doc);
+      initialBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+      initial = grabSnapshot(doc);
     }
-    if (!hasTalents(initial)) throw new Error('level group "' + TALENT_GROUPS[0] + '" rendered an empty talent grid');
+    if (initialBusy) throw new Error('level group "' + TALENT_GROUPS[0] + '" did not finish loading');
+    if (!sectionsComplete(initial)) throw new Error('level group "' + TALENT_GROUPS[0] + '" rendered an empty talent grid');
 
     const ordered = [...TALENT_GROUPS].sort((a, b) => {
       const aa = buttonActive(byGroup.get(a)) === true ? 0 : 1;
@@ -143,9 +192,7 @@ async function talentData(f, path, cls, spec, ruleset, opts = {}) {
 
       const wasActive = buttonActive(b);
       const alreadyActive = wasActive === true && levelSelectionOk(buttons, b);
-      const before = grabTalents(doc);
-      const beforeCells = cellsSignature(before);
-      const beforeTrees = before.trees.length;
+      const before = grabSnapshot(doc);
       if (!alreadyActive) b.click();
 
       let accepted = null;
@@ -161,11 +208,11 @@ async function talentData(f, path, cls, spec, ruleset, opts = {}) {
         lastBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
         lastSelection = levelSelectionOk(buttons, curBtn);
         lastScope = ruleset ? pageScope({want: ruleset, title: doc.title, filter: visibleFilterText(doc)}) : {ok: true};
-        const now = grabTalents(doc);
-        lastNonEmpty = hasTalents(now) && now.trees.length >= beforeTrees;
-        const changed = alreadyActive || cellsSignature(now) !== beforeCells;
+        const now = grabSnapshot(doc);
+        lastNonEmpty = sectionsComplete(now, before.data.trees.length);
+        const changed = alreadyActive || allSectionsRefreshed(before, now);
         if (!lastBusy && lastSelection && lastScope.ok && lastNonEmpty && changed) {
-          accepted = now;
+          accepted = now.data;
           break;
         }
         if (waited >= waitMs) break;
