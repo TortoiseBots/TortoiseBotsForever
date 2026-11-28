@@ -134,19 +134,19 @@ inline std::uint32_t HunterRangedSkill(std::uint32_t rangedWeaponSkill)
     }
 }
 
-// The same class thresholds the legacy factory applies for Dual Wield: warrior and rogue
-// at 10, hunter at 20. SkillRaceClassInfo id 131 says rogue 10 and id 132 says 20 for the
-// warrior/hunter row, but the owner's rule (and the trainer data, npc_trainer for the
-// teaching spell 1424) puts a warrior at 10, so the threshold cannot come from the store.
+// The class thresholds the live 1.60 trainer data teaches Dual Wield (spell 674) at:
+// rogue trainers 10, warrior and hunter trainers 20 (world.trainer_spell). The
+// store's SkillRaceClassInfo rows differ for the warrior/hunter row, so the
+// trainer requirement is the rule.
 inline std::uint32_t DualWieldLevelForClass(std::uint8_t playerClass)
 {
     switch (playerClass)
     {
     case std::uint8_t(PlayerClass::Warrior):
-    case std::uint8_t(PlayerClass::Rogue):
-        return 10;
     case std::uint8_t(PlayerClass::Hunter):
         return 20;
+    case std::uint8_t(PlayerClass::Rogue):
+        return 10;
     default:
         return 0;   // the class cannot train Dual Wield at all
     }

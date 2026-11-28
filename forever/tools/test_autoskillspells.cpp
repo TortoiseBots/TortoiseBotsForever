@@ -31,7 +31,7 @@ static void TestClassLevels()
 {
     char const* const c = "case 1 (Dual Wield class thresholds)";
     BeginCase(c);
-    CHECK(c, S::DualWieldLevelForClass(std::uint8_t(S::PlayerClass::Warrior)) == 10);
+    CHECK(c, S::DualWieldLevelForClass(std::uint8_t(S::PlayerClass::Warrior)) == 20);
     CHECK(c, S::DualWieldLevelForClass(std::uint8_t(S::PlayerClass::Rogue)) == 10);
     CHECK(c, S::DualWieldLevelForClass(std::uint8_t(S::PlayerClass::Hunter)) == 20);
     // paladin, priest, shaman, mage, warlock, druid: no Dual Wield in this game
@@ -43,8 +43,8 @@ static void TestOwedAtLevel()
 {
     char const* const c = "case 2 (Dual Wield owed only at the class level)";
     BeginCase(c);
-    CHECK(c, !S::DualWieldOwed(std::uint8_t(S::PlayerClass::Warrior), 9));
-    CHECK(c, S::DualWieldOwed(std::uint8_t(S::PlayerClass::Warrior), 10));
+    CHECK(c, !S::DualWieldOwed(std::uint8_t(S::PlayerClass::Warrior), 19));
+    CHECK(c, S::DualWieldOwed(std::uint8_t(S::PlayerClass::Warrior), 20));
     CHECK(c, !S::DualWieldOwed(std::uint8_t(S::PlayerClass::Rogue), 9));
     CHECK(c, S::DualWieldOwed(std::uint8_t(S::PlayerClass::Rogue), 10));
     CHECK(c, S::DualWieldOwed(std::uint8_t(S::PlayerClass::Rogue), 60));

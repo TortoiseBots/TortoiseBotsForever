@@ -210,15 +210,49 @@ int main()
         assert(shaOh.size() == 1);
         assert(shaOh[0].itemId == 13375);
 
-        // Regression: fury warrior still dual-wields; holy paladin still accepts holdables and shields.
+        // Fury's off hand is a second one-hander, never a shield or a frill; holy paladin still accepts both.
         auto furyOh = ai::RankCandidatesForSlot(ohPool, 1, "fury", 60, 16, 3, true, false);
-        assert(furyOh.size() == 4);
+        assert(furyOh.size() == 2);
         assert(furyOh[0].itemId == 13182);
+        assert(furyOh[1].itemId == 18392);
         auto holyOh = ai::RankCandidatesForSlot(ohPool, 2, "holy", 60, 16, 3, false, false);
         assert(holyOh.size() == 2);
         assert(holyOh[0].itemId == 18523);
     }
 
-    std::cout << "PASS: test_gear_set_policy (11 checks, 0 failed)\n";
+    // 12. Dual-wield spec weapon set: fury seeds a 1H main hand plus 1H off hand once Dual Wield is learned, and
+    //     keeps the 2H stand-in before that; arms still takes a 2H.
+    {
+        std::vector<ai::GearItemCandidate> mhPool = {
+            MakeItem(13044, 0, 3, 60, 55, 17, 2, 8, 9999), // 2H sword
+            MakeItem(13182, 0, 3, 60, 55, 13, 2, 7, 520),  // 1H sword
+            MakeItem(18376, 0, 3, 60, 55, 13, 2, 4, 450),  // 1H mace
+            MakeItem(18392, 0, 3, 60, 55, 21, 2, 15, 500), // main-hand dagger
+        };
+        auto furyDw = ai::RankCandidatesForSlot(mhPool, 1, "fury", 60, 15, 3, true, false);
+        assert(furyDw.size() == 3);
+        assert(furyDw[0].itemId == 13182); // the 2H is gone even though it scores highest
+        auto furyNoDw = ai::RankCandidatesForSlot(mhPool, 1, "fury", 60, 15, 3, false, false);
+        assert(furyNoDw.size() == 4);
+        assert(furyNoDw[0].itemId == 13044); // stand-in before Dual Wield
+        auto arms = ai::RankCandidatesForSlot(mhPool, 1, "arms", 60, 15, 3, true, false);
+        assert(arms.size() == 4);
+        assert(arms[0].itemId == 13044);
+
+        std::vector<ai::GearItemCandidate> ohPool = {
+            MakeItem(13182, 0, 3, 60, 55, 13, 2, 7, 9999), // 1H sword
+            MakeItem(18392, 0, 3, 60, 55, 22, 2, 15, 9500), // off-hand dagger
+            MakeItem(18523, 0, 3, 60, 55, 23, 4, 0, 9000), // holdable frill
+            MakeItem(13375, 0, 3, 60, 55, 14, 4, 6, 400),  // shield
+        };
+        auto furyOhDw = ai::RankCandidatesForSlot(ohPool, 1, "fury", 60, 16, 3, true, false);
+        assert(furyOhDw.size() == 2);
+        assert(furyOhDw[0].itemId == 13182);
+        assert(furyOhDw[1].itemId == 18392);
+        auto furyOhNoDw = ai::RankCandidatesForSlot(ohPool, 1, "fury", 60, 16, 3, false, false);
+        assert(furyOhNoDw.empty());
+    }
+
+    std::cout << "PASS: test_gear_set_policy (12 checks, 0 failed)\n";
     return 0;
 }
