@@ -14,8 +14,20 @@
 #include "../../../../runtime/GuildOrderStore.h"
 #include "../../../../runtime/GuildOrderProtectedItems.h"
 #include "playerbot/GuildOrderCraft.h"
+#include "TbBotMgr.h"
 
 using namespace ai;
+
+// A player's own character playing on its own: an alt-bot session, or an
+// owned bot outside that service (an always-online alt). Pool bots and hires
+// are neither: their characters live on managed pool accounts.
+static bool IsPlayerAlt(Player* bot, bool autonomous)
+{
+    if (autonomous)
+        return true;
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    return manager.IsOwnedBot(bot->GetGUID()) && !manager.IsPoolBot(bot->GetGUID());
+}
 
 class SellItemsVisitor : public IterateItemsVisitor
 {
@@ -73,9 +85,15 @@ bool SellAction::Execute(Event& event)
     bool const allOrNothing = event.getSource() == "rpg action" && ShouldSellValue::CantAffordNextSpell(ai);
 
     bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
-    // Issue #872: an autonomous alt vendors only greys and unneeded whites
-    // (B10), never soulbound or equipped items.
-    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+    // A player's own character selling on its own vendors only greys and
+    // unneeded whites (B10), never soulbound, equipped or trade goods. An
+    // autonomous alt obeys that on every sale; an owned alt outside the alt
+    // service only on its automatic sale, so an explicit `.bot sell` on one
+    // that is not playing on its own is left alone. Pool bots and hires keep
+    // the ordinary vendor filter.
+    bool const autonomous = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+    bool const isAltBot = TortoiseBots::AltBotSaleFilterApplies(IsPlayerAlt(bot, autonomous), autonomous,
+        event.getSource() == "rpg action");
 
     for (std::list<Item*>::iterator i = items.begin(); i != items.end(); ++i)
     {
@@ -99,7 +117,8 @@ bool SellAction::Execute(Event& event)
                     equipped = true;
                     break;
                 }
-            if (!TortoiseBots::AltBotMayVendorItem(quality, item && item->IsSoulBound(), equipped))
+            if (!TortoiseBots::AltBotMayVendorItem(quality, item && item->IsSoulBound(), equipped,
+                    proto && proto->GetClass() == ITEM_CLASS_TRADE_GOODS))
                 continue;
         }
 
@@ -211,8 +230,11 @@ std::list<Item*> SellAction::VendorSaleStock(PlayerbotAI* ai, bool includeAH)
     std::list<Item*> stock = visitor.GetResult();
 
     // Sell() skips an item without a sell price, and an autonomous sale skips
-    // what a claimed bot may not vendor: neither is stock.
+    // what a claimed bot may not vendor: neither is stock. A player alt's
+    // errand counts only what B10 lets its sale take, trade goods excluded, so
+    // an alt holding nothing but trade goods is not sent to a vendor.
     bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
+    bool const playerAlt = IsPlayerAlt(bot, TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()));
     stock.remove_if([&](Item* item)
     {
         ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
@@ -220,11 +242,9 @@ std::list<Item*> SellAction::VendorSaleStock(PlayerbotAI* ai, bool includeAH)
             return true;
         if (!TortoiseBots::MayClaimedBotAutoVendor(bot->GetLevel(), proto->GetQuality(), isClaimed))
             return true;
-        // An autonomous alt sells only greys and unneeded whites, never a
-        // soulbound or equipped piece (AltBotPolicy): not stock either.
         return !TortoiseBots::AltBotItemCountsForVendorNeed(
-            TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()),
-            proto->GetQuality(), item->IsSoulBound(), item->IsEquipped());
+            playerAlt, proto->GetQuality(), item->IsSoulBound(), item->IsEquipped(),
+            proto->GetClass() == ITEM_CLASS_TRADE_GOODS);
     });
 
     return stock;
