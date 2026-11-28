@@ -24,6 +24,16 @@ Bots acknowledge a passing player with the `hello` text emote:
 - **Switch:** the greet row is enabled by [`AiPlayerbot.EnableGreet`](../server/settings/world-population.md#aiplayerbotenablegreet).
 - Bots also emote on their own now and then while idle, unless a real player is their master.
 
+<a id="battle-calls"></a>
+## Battle calls
+
+With [`TortoiseBots.Chat.Say`](../server/configuration.md) on (off by default), a bot calls out a combat condition in `/say`, so the players around it can answer:
+
+- **When:** critically low health, low health, low mana, three or more attackers on the bot, or (for a hunter in a party) fewer than 100 rounds carried. The line is the bot's own remark, not a command.
+- **How often:** at most one line per bot per 30 seconds; each condition has three English lines and the bot picks one.
+- **Who hears it:** `/say` reaches the players near the bot, as a player's own `/say` would; it is not sent to party or raid chat. A bot that has a real player as its master keeps following that player's orders while it talks.
+- **Why off:** bots used to chatter constantly, so the default is quiet; this switch brings back only the short calls listed above. Suggestions, channel posts and AI conversations are not part of it.
+
 ## Passing buffs
 
 A pool bot passing a real player casts a class buff on them and keeps going, like a friendly player running past. Only instant casts: the bot never stops, turns around or leaves its travel.

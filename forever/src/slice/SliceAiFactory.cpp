@@ -55,6 +55,7 @@
 // kits' "cc" (Scare Beast, Freezing Trap through Feign Death, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
 #include "playerbot/playerbot.h"
 #include "host/TbUnitHelpers.h"
+#include "host/TbBotSay.h"
 #include "host/TbResistHelpers.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -428,6 +429,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });
     if (!player)
         return;
+    // TBF #335: the generic say rows are a player's opt-in (TortoiseBots.Chat.Say, off by default); the action checks
+    // the same key again, so a strategy edit (or the hunter ammo rows) cannot turn the lines on while the key is off.
+    if (tbhost::botsay::Enabled())
+        combatEngine->addStrategy("say");
     combatEngine->addStrategy("dungeon");
     combatEngine->addStrategy("racials");
     // TB gives every bot `pvp` (AiFactory.cpp:664-671). Outside a battleground its `enemy player near` row only sees

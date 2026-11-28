@@ -527,6 +527,19 @@ EMOTE_KEYS = {
     "trigger": "",
     "value": "last emote, talk target",
 }
+# TBF #335 (say rows): the four generic say rows of the Turtle build (generic/SayStrategy.cpp) -- critical health,
+# low health, low mana and ranged medium aoe -- with one line per bot per 30 s. `SayAction` (actions/SayAction.cpp)
+# asks the host for the text (host/TbBotSay.cpp) and says it through PlayerbotAI::Say; the host switch
+# TortoiseBots.Chat.Say (0 by default) gates both the strategy in the slice factory and the action. The three triggers
+# (critical health, low health, low mana) are registered since slices 1/8/10; `ranged medium aoe` since slice 1.
+# `last said` is the per-bot repeat stamp the action reads and writes. The hunter's two ammo rows (`low ammo`
+# and `no ammo`) use the same action and are registered by the hunter context, so they need no key here.
+SAY_KEYS = {
+    "strategy": "say",
+    "action": "say",
+    "trigger": "",
+    "value": "last said",
+}
 # Duels: TB's duel strategy (strategy/generic/DuelStrategy.cpp, strategy/generic/DuelStrategy.h): the bot takes
 # its duel opponent as the target (`attack duel opponent` reads `duel target`, registered since slice 1) and the class kit
 # rotates on it. `duel requested` is registered so the row exists, but the Forever bot session receives no duel packet
@@ -588,7 +601,7 @@ RESIST_KEYS = {
     "trigger": "resist gear due, resist gear release",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")

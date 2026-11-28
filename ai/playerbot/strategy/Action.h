@@ -87,6 +87,8 @@ namespace ai
         bool IsPossible() { return isPossible(); }
         bool IsUseful() { return isUseful(); }
         virtual bool isUsefulWhenStunned() { return false; }
+        // Side-effect-only actions (automatic chat calls) leave the tick's action budget and update delay untouched.
+        virtual bool ConsumesTurn() const { return true; }
         // Appended to the action log's "FAILED" line (Engine.cpp): why Execute
         // returned false, when the action knows (MovementAction: MoveFailNotePolicy.h).
         virtual std::string GetFailNote() { return std::string(); }
