@@ -140,6 +140,7 @@
 #include "host/TbTextCatalog.h"
 #include "host/TbTextPure.h"
 #include "host/TbBotSay.h"
+#include "host/TbBotChat.h"
 #include "host/TbHostLfgFill.h"
 #include "host/chat/TbChatCmd.h"
 #include "host/chat/TbChatIn.h"
@@ -318,6 +319,7 @@ public:
         TortoiseBots::player::LoadConfig();        // R1: the `.bot` keys (TortoiseBots.Player.Commands, MaxBots)
         TortoiseBots::tbtext::LoadConfig();        // #43: TortoiseBots.Texts.Localize
         tbhost::botsay::LoadConfig();              // the /say switch (off by default), cached for the per-tick checks
+        tbhost::botchat::LoadConfig();             // the suggestion and role-play switches (both off by default), cached the same way
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::raidchat::LoadConfig();      // the raid chat switch, its triggers and its limits (off by default)
         tbhost::altlevelzone::LoadConfig();        // TortoiseBots.AltBots.LevelZone
