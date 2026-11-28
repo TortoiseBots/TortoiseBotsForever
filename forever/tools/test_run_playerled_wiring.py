@@ -68,10 +68,21 @@ class PlayerLedTick(unittest.TestCase):
         self.assertLess(self.tick.index("anchor = PlayerLedPick(rec, lead);"), self.tick.index("ReadFacts(rec, nowMs, facts)"))
         self.assertIn("playerLed ? PlayerLed::Tick(run, rec.pl, facts, anchor, dt) : DungeonRun::Tick(run, facts, dt)", self.tick)
 
+    def test_a_dropped_member_gets_its_role_back(self):
+        roster = func(RUN_CPP, "void SyncPlayerLedRoster(")
+        self.assertIn("RetireStartRole(rec, guid, why);", roster)
+        self.assertLess(roster.index("RetireStartRole(rec, guid, why);"), roster.index("rec.bound.erase(guid);"))
+
     def test_one_live_run_per_party(self):
         body = func(RUN_CPP, "StartOutcome StartPlayerLedRun(")
         self.assertIn("IsPlayerLed(*other) && other->commander == commander->GetGUID()", body)
-        self.assertIn("other->leader == bot->GetGUID() || other->bound.count(bot->GetGUID())", body)
+        # The same holds a bot-led start reads (LiveHolds: leader, bound bots, pending role restores), so a bot whose role another run still has to put
+        # back cannot be taken up by this one.
+        self.assertIn("LiveHolds(live, liveNames);", body)
+        self.assertIn("PartyConflict(live, party)", body)
+        holds = func(RUN_CPP, "void LiveHolds(")
+        for token in ("other->leader", "other->bound", "other->roleChanges"):
+            self.assertIn(token, holds)
 
     def test_the_tank_is_not_held_from_following(self):
         body = func(RUN_CPP, "StartOutcome StartPlayerLedRun(")

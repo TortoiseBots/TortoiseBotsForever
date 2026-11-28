@@ -431,6 +431,62 @@ int main()
         CHECK(runBoot(true, true) == ai::TravelGenPersistNotice::None);
     }
 
+    // First-boot build working set: the tile key packs the map and both grid indices, so two tiles never collide; the
+    // cache is oldest-first, refreshes on touch, never grows past its limit, hands back the oldest key to unload, and can
+    // drop one map's tiles while keeping another's.
+    CHECK(ai::TravelGenTileKey(0, 0, 0) != ai::TravelGenTileKey(0, 0, 1));
+    CHECK(ai::TravelGenTileKey(0, 1, 0) != ai::TravelGenTileKey(0, 0, 1));
+    CHECK(ai::TravelGenTileKey(1, 0, 0) != ai::TravelGenTileKey(0, 0, 0));
+    {
+        ai::TravelGenTile const tile = ai::TravelGenUnpackTile(ai::TravelGenTileKey(571, 13, 29));
+        CHECK(tile.mapId == 571);
+        CHECK(tile.gridX == 13);
+        CHECK(tile.gridY == 29);
+    }
+    {
+        ai::TravelGenTileCache cache(3);
+        CHECK(cache.Size() == 0);
+        CHECK(!cache.Insert(ai::TravelGenTileKey(0, 1, 1)));   // room: nothing to unload
+        CHECK(!cache.Insert(ai::TravelGenTileKey(0, 1, 2)));
+        CHECK(!cache.Insert(ai::TravelGenTileKey(0, 1, 3)));
+        CHECK(cache.Size() == 3);
+
+        // Re-inserting a held tile only refreshes it: it is not the next eviction.
+        CHECK(!cache.Insert(ai::TravelGenTileKey(0, 1, 1)));
+        CHECK(cache.Size() == 3);
+
+        // A fourth tile evicts the oldest surviving one (1,2), not the refreshed (1,1).
+        std::optional<std::uint64_t> evicted = cache.Insert(ai::TravelGenTileKey(0, 1, 4));
+        CHECK(evicted.has_value());
+        CHECK(*evicted == ai::TravelGenTileKey(0, 1, 2));
+        CHECK(cache.Size() == 3);
+
+        // TakeMap hands back one map's keys and keeps the other maps' tiles.
+        std::optional<std::uint64_t> const full = cache.Insert(ai::TravelGenTileKey(1, 0, 0));
+        CHECK(full.has_value());
+        CHECK(*full == ai::TravelGenTileKey(0, 1, 3));
+        CHECK(cache.Size() == 3);
+        std::vector<std::uint64_t> const gone = cache.TakeMap(0);
+        CHECK(gone.size() == 2);   // (0,1,1) and (0,1,4)
+        CHECK(cache.Size() == 1);
+        for (std::uint64_t key : gone)
+            CHECK(ai::TravelGenUnpackTile(key).mapId == 0);
+        std::vector<std::uint64_t> const rest = cache.TakeAll();
+        CHECK(rest.size() == 1);
+        CHECK(rest[0] == ai::TravelGenTileKey(1, 0, 0));
+        CHECK(cache.Size() == 0);
+    }
+
+    // The build's pace knob: one pause per 50 finished nodes, never on node 0 (before any work was done) and never when
+    // the knob is 0 (the caller checks that separately).
+    CHECK(!ai::TravelGenPauseDue(0));
+    CHECK(!ai::TravelGenPauseDue(1));
+    CHECK(!ai::TravelGenPauseDue(49));
+    CHECK(ai::TravelGenPauseDue(50));
+    CHECK(!ai::TravelGenPauseDue(51));
+    CHECK(ai::TravelGenPauseDue(100));
+    CHECK(ai::TravelGenPauseDue(ai::kTravelGenPauseEveryNodes * 7));
+
     std::cout << "travel graph gen policy: OK\n";
     return 0;
 }

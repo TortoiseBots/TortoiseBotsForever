@@ -106,4 +106,15 @@ inline char const* ClassicItemStatSpellPowerWeightName(uint32_t statType,
     return "splpwr";
 }
 
+// The attack-side gate of RandomItemMgr::CalculateStatWeight: a scale that
+// prices no physical stat drops a physical item. An item that also carries a
+// caster stat is left to the score instead, because Forever mixes the two on
+// one piece - the Lightforge chest is intellect and spirit next to strength
+// and physical crit - and gating it there hid every intellect plate from holy
+// paladins. Pure physical items still drop for such a spec.
+inline bool AttackStatGateDropsItem(bool itemHasCasterStat, bool scalePricesAttackStat)
+{
+    return !itemHasCasterStat && !scalePricesAttackStat;
+}
+
 } // namespace ai

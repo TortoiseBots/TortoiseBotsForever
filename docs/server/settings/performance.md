@@ -36,6 +36,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
 | [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Spreads travel destination searches over background work. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
+| [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
 | [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Milliseconds a move may take before it is given up. |
 | [`AiPlayerbot.FailedActionRetryBase`](#aiplayerbotfailedactionretrybase) | `250` | First retry delay after an action fails, in milliseconds. |
@@ -203,7 +204,22 @@ Builds the bot travel network once, when the travel tables are empty.
 
 On a fresh database the travel-node tables are empty. With this on, the module builds the network during server startup, before bots log in: nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats, zeppelins, zone centres and portals, linked by pathfinding over the extracted navigation mesh, with unreachable clusters pruned. The build takes minutes: the server prints a notice not to stop the server while building, logs progress by finished node with the pairs it tried and an estimate of the time left, and once a non-empty graph is saved confirms that later starts just load it (or reports an empty result if nothing survived pruning so the next start will build again).
 
+The one-time build is the heaviest thing the module ever does, and it runs on a single thread on purpose: it reads navigation-mesh and terrain data for every map with a node, which on a small server is minutes of disk work. To keep the box usable meanwhile it runs at idle CPU and disk priority, and it holds only a bounded working set of that data (a map's tiles are released when the map is finished), so the server's memory does not grow with the number of maps. A first run on a 4-core machine with a spinning disk can still take a while; later starts only load the saved graph in seconds. The network itself is not saved until the build ends, so stopping the server midway discards it and the next start builds again.
+
 `0` skips the build: bots use the saved tables if they exist, or move directly when they are empty too.
+
+</details>
+
+### `AiPlayerbot.TravelGraphBuildPause`
+Milliseconds slept every 50 finished nodes of the one-time travel-graph build.
+**Default:** `5` · **Values:** milliseconds (`0` to `1000`; `0` disables the pause) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+Only the first-boot build (`GenerateTravelNodes`, when the travel tables are empty) reads this. It sleeps this long after every 50 finished start nodes, letting a very small or shared server answer other work between chunks of pathfinding. The build already runs at idle CPU and disk priority and releases each map's map data when it moves on, so the pause is a manual extra on top, not the thing that keeps the server alive.
+
+`0` makes the build run without pausing. A larger value (for example `50` on a 2-core VPS with other services) stretches the one-time build but leaves the box responsive. Later starts, which only load the saved graph, ignore it.
 
 </details>
 

@@ -61,6 +61,7 @@
 #include "playerbot/strategy/actions/RaidConsumableAction.h"
 #include "playerbot/strategy/actions/RangeAction.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
+#include "playerbot/strategy/actions/ReadyCheckAction.h"
 #include "playerbot/strategy/actions/ReleaseSpiritAction.h"
 #include "playerbot/strategy/actions/RepairAllAction.h"
 #include "playerbot/strategy/actions/ResetAiAction.h"
@@ -78,6 +79,7 @@
 #include "playerbot/strategy/actions/SpreadDistanceAction.h"
 #include "playerbot/strategy/actions/StatsAction.h"
 #include "playerbot/strategy/actions/StayActions.h"
+#include "playerbot/strategy/actions/SuggestAction.h"
 #include "playerbot/strategy/actions/TalkToQuestGiverAction.h"
 #include "playerbot/strategy/actions/TameAction.h"
 #include "playerbot/strategy/actions/TellCastFailedAction.h"
@@ -387,7 +389,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (143 of its keys)
+    // the registry of ActionContext (146 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -524,6 +526,9 @@ namespace slice
             creators["emote"] = [](PlayerbotAI* ai) { return new EmoteAction(ai); };
             creators["mount anim"] = [](PlayerbotAI* ai) { return new MountAnimAction(ai); };
             creators["say"] = [](PlayerbotAI* ai) { return new SayAction(ai); };
+            creators["suggest what to do"] = [](PlayerbotAI* ai) { return new SuggestWhatToDoAction(ai); };
+            creators["suggest trade"] = [](PlayerbotAI* ai) { return new SuggestTradeAction(ai); };
+            creators["rpg ai chat"] = [](PlayerbotAI* ai) { return new RpgAIChatAction(ai); };
             creators["attack duel opponent"] = [](PlayerbotAI* ai) { return new AttackDuelOpponentAction(ai); };
             creators["resist gear on"] = [](PlayerbotAI* ai) { return new ResistGearOnAction(ai); };
             creators["resist gear off"] = [](PlayerbotAI* ai) { return new ResistGearOffAction(ai); };
@@ -618,7 +623,7 @@ namespace slice
         }
     };
 
-    // the registry of WorldPacketActionContext (14 of its keys)
+    // the registry of WorldPacketActionContext (15 of its keys)
     class SliceWorldPacketActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -638,10 +643,11 @@ namespace slice
             creators["accept all quests"] = [](PlayerbotAI* ai) { return new AcceptAllQuestsAction(ai); };
             creators["accept quest share"] = [](PlayerbotAI* ai) { return new AcceptQuestShareAction(ai); };
             creators["check mount state"] = [](PlayerbotAI* ai) { return new CheckMountStateAction(ai); };
+            creators["ready check"] = [](PlayerbotAI* ai) { return new ReadyCheckAction(ai); };
         }
     };
 
-    // the registry of TriggerContext (170 of its keys)
+    // the registry of TriggerContext (171 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -805,6 +811,7 @@ namespace slice
             creators["rpg quest use"] = [](PlayerbotAI* ai) { return new RpgQuestUseTrigger(ai); };
             creators["quest log nearly full"] = [](PlayerbotAI* ai) { return new QuestLogNearlyFullTrigger(ai); };
             creators["new player nearby"] = [](PlayerbotAI* ai) { return new NewPlayerNearbyTrigger(ai); };
+            creators["rpg ai chat"] = [](PlayerbotAI* ai) { return new RpgAIChatTrigger(ai); };
             creators["no attackers"] = [](PlayerbotAI* ai) { return new NoAttackersTrigger(ai); };
             creators["resist gear due"] = [](PlayerbotAI* ai) { return new ResistGearDueTrigger(ai); };
             creators["resist gear release"] = [](PlayerbotAI* ai) { return new ResistGearReleaseTrigger(ai); };
@@ -901,7 +908,7 @@ namespace slice
         }
     };
 
-    // the registry of WorldPacketTriggerContext (9 of its keys)
+    // the registry of WorldPacketTriggerContext (10 of its keys)
     class SliceWorldPacketTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -916,6 +923,7 @@ namespace slice
             creators["quest share"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "quest share"); };
             creators["check mount state"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "check mount state"); };
             creators["duel requested"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "duel requested"); };
+            creators["ready check"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "ready check"); };
         }
     };
 
@@ -1206,7 +1214,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 90, kActions = 227, kTriggers = 251, kValues = 277;
+    constexpr unsigned kStrategies = 90, kActions = 231, kTriggers = 253, kValues = 277;
 }
 }
 

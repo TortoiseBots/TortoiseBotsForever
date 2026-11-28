@@ -145,7 +145,15 @@ namespace
 
         MMAP::LoadResult const result = MMAP::MMapManager::instance()->loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y);
         if (result == MMAP::LoadResult::Success || result == MMAP::LoadResult::AlreadyLoaded)
+        {
+            // The first-boot build keeps a bounded working set of the tiles it loads (GenTileScope): no grid owns a tile
+            // it asked for, so nothing else would ever unload it. Outside the build both calls do nothing.
+            if (result == MMAP::LoadResult::Success)
+                tbhost::travel::GenTileOpened(mapId, x, y);
+            else
+                tbhost::travel::GenTileTouched(mapId, x, y);
             return true;
+        }
 
         if (result == MMAP::LoadResult::FileNotFound || result == MMAP::LoadResult::VersionMismatch || result == MMAP::LoadResult::ReadFromFileFailed)
         {
@@ -1516,8 +1524,9 @@ void WorldPosition::loadMapAndVMaps(const WorldPosition& secondPos, uint32 insta
 
 void WorldPosition::unloadMapAndVMaps(uint32 mapId)
 {
-    //TerrainInfoAccess* terrain = reinterpret_cast<TerrainInfoAccess*>(const_cast<TerrainInfo*>(sTerrainMgr.LoadTerrain(mapId)));
-    //terrain->UnLoadUnused();
+    // The first-boot build loaded a map's navmesh tiles itself, so it is the one that has to give them back: a tile the
+    // build asked for has no owning grid, and the core's grid collector never frees it.
+    tbhost::travel::GenTilesReleaseMap(mapId);
 }
 
 bool WorldPosition::loadVMap(uint32 mapId, int x, int y)

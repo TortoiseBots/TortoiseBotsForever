@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Wiring pins for the per-bot action log's LogsDir location and its blocked-destination brake.
+"""Wiring pins for the per-bot action log's LogsDir location, its blocked-destination brake, and its startup-only retention.
 
 The world tick and shutdown cannot run here (no server), so these tests pin:
-1. There is no automatic retention: no retention header, worker, sweep or timer,
-   and the world tick does not schedule one.
+1. Retention is one pass at world initialisation, before any bot logs in: no
+   thread, timer or world-tick work, and no cleanup at shutdown.
 2. Bot saves run first at shutdown, and the log does no I/O and starts no thread
    there, so the exit cannot wait on a stalled log volume.
 3. The configured folder is created with its parents, and a blocked destination
@@ -48,42 +48,77 @@ def function_body(source, signature_regex):
     raise AssertionError("unbalanced braces")
 
 
-class NoRetention(unittest.TestCase):
+class StartupRetention(unittest.TestCase):
     def setUp(self):
         self.cpp = text(AI / "BotActionLog.cpp")
         self.cpp_code = code(self.cpp)
         self.header = code(text(AI / "BotActionLog.h"))
         self.policy = code(text(AI / "ActionLogPolicy.h"))
         self.scripts = text(SRC / "TbScripts.cpp")
+        self.scripts_code = code(self.scripts)
 
-    def test_no_retention_thread_is_started(self):
-        # #416 only places the files where LogsDir points; automatic retention
-        # is designed separately (issue #467). A worker, a sweep or a timer
-        # coming back here means that design landed in the wrong change.
+    def test_no_retention_thread_timer_or_tick_work(self):
+        # #467: the pass is one bounded batch at startup. A worker, a sweep
+        # interval or a world-tick hook coming back means the dropped design
+        # landed here again.
         self.assertFalse((AI / "ActionLogRetention.h").exists(),
-                         "the retention header is back")
+                         "the background retention header is back")
         for name, source in (("BotActionLog.cpp", self.cpp_code),
                              ("BotActionLog.h", self.header),
                              ("ActionLogPolicy.h", self.policy)):
-            for token in ("std::thread", "<thread>", "ActionLogRetention", "SweepBotLogDir",
-                          "PickActionLogDeletions", "ActionLogSweepDue", "sRetentionWorker",
-                          "kActionLogSweepIntervalSec"):
+            for token in ("std::thread", "<thread>",
+                          "sRetentionWorker", "kActionLogSweepIntervalSec"):
                 self.assertNotIn(token, source,
-                                 f"{name} still starts or schedules retention ({token})")
-        body = function_body(code(self.scripts), r"void\s+OnBeforeMapsUpdate\s*\(")
-        self.assertNotIn("BotActionLog::", body,
-                         "the world tick still schedules action log retention")
+                                 f"{name} starts or schedules a retention worker ({token})")
+        for hook in (r"void\s+OnBeforeMapsUpdate\s*\(",
+                     r"void\s+OnConfigLoad\s*\("):
+            body = function_body(self.scripts_code, hook)
+            self.assertNotIn("RunStartupRetention", body,
+                             "retention is scheduled outside the world initialisation")
+            self.assertNotIn("BotActionLog::", body,
+                             "the world tick or a config reload touches the action log")
 
-    def test_retention_config_and_its_docs_are_gone(self):
+    def test_retention_runs_once_at_world_init_before_bots_login(self):
+        body = function_body(self.scripts_code, r"void\s+OnWorldInitialized\s*\(")
+        self.assertIn("BotActionLog::RunStartupRetention()", body,
+                      "the startup cleanup is not called")
+        self.assertEqual(body.count("RunStartupRetention"), 1,
+                         "the startup cleanup is called more than once")
+        # The key comes from the engine's own config file, which is read first.
+        self.assertLess(body.index("LoadEngineConfig()"), body.index("RunStartupRetention"),
+                        "retention reads its key before the config load")
+        self.assertIn("ConfigReady()", body,
+                      "retention runs without the config that holds its key")
+
+    def test_retention_deletes_anchored_and_skips_windows(self):
+        # Windows cannot anchor a path-based delete to the folder it listed, so
+        # the pass must do nothing there (#424's decision).
+        body = function_body(self.cpp_code, r"void\s+BotActionLog::RunStartupRetention\s*\(")
+        self.assertIn("#ifdef _WIN32", body)
+        win = body[body.index("#ifdef _WIN32"):body.index("#else", body.index("#ifdef _WIN32"))]
+        self.assertNotIn("unlink", win, "Windows still deletes by path")
+        self.assertIn("scheduled task", win)
+        # POSIX opens the folder itself (no-follow) and deletes through its fd.
+        sweep = function_body(self.cpp_code, r"bool\s+SweepActionLogDir\s*\(")
+        for token in ("O_NOFOLLOW", "fdopendir", "AT_SYMLINK_NOFOLLOW", "unlinkat"):
+            self.assertIn(token, sweep, f"the POSIX pass is not anchored ({token})")
+        self.assertIn("ActionLogEntryDeletable", sweep,
+                      "the pass can delete an entry that is not a regular log file")
+        self.assertIn("PickActionLogDeletions", sweep)
+        self.assertIn("kActionLogRetentionMaxDeletes", self.policy)
+
+    def test_retention_config_and_docs_name_it(self):
         config = code(text(AI / "PlayerbotAIConfig.h")) + code(text(AI / "PlayerbotAIConfig.cpp"))
-        for token in ("ActionLogMaxAgeDays", "ActionLogMaxTotalMB",
-                      "actionLogMaxAgeDays", "actionLogMaxTotalMB"):
-            self.assertNotIn(token, config, f"{token} is still read or stored")
+        self.assertIn("ActionLogMaxAgeDays", config, "the age key is not read or stored")
+        self.assertIn('GetIntDefault("AiPlayerbot.ActionLogMaxAgeDays", 3)', config,
+                      "the key's code fallback is not the shipped 3 days")
         logging = text(ROOT / "docs" / "server" / "settings" / "logging.md")
-        self.assertIn("no automatic retention", logging.lower(),
-                      "the logging manual does not say that retention is absent")
-        self.assertIn("issues/467", logging,
-                      "the logging manual does not point retention at its issue")
+        self.assertIn("AiPlayerbot.ActionLogMaxAgeDays", logging,
+                      "the logging manual does not document the age key")
+        self.assertIn("scheduled task", logging.lower(),
+                      "the logging manual has no external-cleanup alternative")
+        self.assertNotIn("ActionLogMaxTotalMB", code(text(AI / "PlayerbotAIConfig.cpp")),
+                         "the dropped size key is read again")
 
 
 class Shutdown(unittest.TestCase):
@@ -147,7 +182,8 @@ class Shutdown(unittest.TestCase):
         # must sit inside the slice guard, or the module-only build stops.
         lines = self.scripts.splitlines()
         for marker in ('#include "ai/playerbot/BotActionLog.h"',
-                       "BotActionLog::BeginShutdown()"):
+                       "BotActionLog::BeginShutdown()",
+                       "BotActionLog::RunStartupRetention()"):
             index = next((i for i, line in enumerate(lines) if marker in line), None)
             self.assertIsNotNone(index, f"TbScripts.cpp no longer names {marker}")
             stack = []

@@ -13,6 +13,8 @@
 #include "../../../runtime/DowntimeService.h"
 #include "host/TbTownActionHelpers.h"
 #include "host/TbHostTown.h"
+#include "host/TbBotChat.h"
+#include "host/TbBotChatPure.h"
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/CampMgr.h"
 #include "playerbot/policy/rpg/CampPolicy.h"
@@ -628,6 +630,24 @@ bool RpgQuestUseTrigger::IsActive()
     }
 
     return false;
+}
+
+bool RpgAIChatTrigger::IsActive()
+{
+    if (!tbhost::botchat::RpgEnabled())
+        return false;
+    if (!RpgTrigger::IsActive())
+        return false;
+    if (FarFromRpgTargetTrigger::IsActive())
+        return false;
+    // The action spaces bots five minutes apart; checking the stamp here keeps the nearby-player scan off the cooldown.
+    if (!TortoiseBots::botchat::pure::MaySay(AI_VALUE2(time_t, "last said", "rpg ai chat"), time(nullptr),
+            TortoiseBots::botchat::pure::kRpgRepeatSeconds))
+        return false;
+    if (!ai->HasPlayerNearby(sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_SAY)))
+        return false;
+
+    return true;
 }
 
 

@@ -6,8 +6,11 @@
 #include <string>
 #include <vector>
 
+using TortoiseBots::run::BindJoiner;
 using TortoiseBots::run::BindingEntry;
 using TortoiseBots::run::BindingSync;
+using TortoiseBots::run::LiveRunHold;
+using TortoiseBots::run::PartyConflict;
 using TortoiseBots::run::RepairBinding;
 using TortoiseBots::run::SyncBindingAction;
 
@@ -68,6 +71,29 @@ int main()
     Check(SyncBindingAction(false, false, false, BindingEntry::Lead) == BindingSync::Keep, "not bound by the run: never bind here");
     Check(SyncBindingAction(false, false, true, BindingEntry::Missing) == BindingSync::Keep, "not bound by the run, no entry: never bind here");
     Check(SyncBindingAction(false, false, true, BindingEntry::Lead) == BindingSync::Keep, "not bound by the run, already the lead's: keep");
+
+    // A bot that joins the party mid-run: bind it only when it is commanded and no other live run holds it. A bot another run holds
+    // keeps that run's orders and the role it set; taking it here would put two runs over one bot (#442).
+    Check(BindJoiner(true, false), "a commanded joiner no other run holds: bind it");
+    Check(!BindJoiner(true, true), "a commanded joiner another live run holds: leave it to that run");
+    Check(!BindJoiner(false, false), "a joiner with no commander: never bind it (no kit rebuild)");
+    Check(!BindJoiner(false, true), "a joiner with no commander that another run holds: never bind it");
+    // One live run per party: a start takes no bot another live run holds, whichever way that run holds it.
+    {
+        LiveRunHold first;
+        first.leader = 100;
+        first.bots = { 11, 12 };                        // the bots the run bound, and the bots whose role it still has to put back
+        LiveRunHold second;
+        second.leader = 200;
+        second.bots = { 21 };
+        std::vector<LiveRunHold> const live{ first, second };
+        Check(PartyConflict(live, { 11 }) == 0, "a bot the first run holds blocks a start");
+        Check(PartyConflict(live, { 12, 21 }) == 0, "the first holding run is the one the refusal names");
+        Check(PartyConflict(live, { 200 }) == 1, "a live run's leader blocks a start that would take it as a member");
+        Check(PartyConflict(live, { 100, 11 }) == 0, "a party holding a bot and a run's leader names that run");
+        Check(PartyConflict(live, { 31, 32 }) == live.size(), "a party no live run holds starts");
+        Check(PartyConflict({}, { 31 }) == 0, "with no live run nothing conflicts");
+    }
 
     // The repair's order: the host bind first, the commander entry only after a bind the host accepted.
     {
