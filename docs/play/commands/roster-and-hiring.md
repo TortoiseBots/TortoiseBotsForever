@@ -239,7 +239,7 @@ The default ceiling is what a spawned bot of that level gets (rare at most); `il
 .tb gear audit [level]
 ```
 
-- `upgrade` runs the bot's own equip-upgrades pass and reports the slots it changed. It needs a logged-in host bot with a running engine and no combat.
+- `upgrade` runs the bot's own equip-upgrades pass and reports the slots it changed. It needs a logged-in host bot with a running engine and no combat. When it equips nothing it says why: no bag item scores as an upgrade for the bot's current spec, or the slot, the bags, the gear cap or the source rule held a candidate back.
 - `set` builds a fresh gear set for the level and quality (default: the bot's level and the level's quality cap). The spec word is optional; without one the bot's current spec is used. It also accepts your own character as the target.
 - `audit` reports the generated gear index for the level (defaults: 10, 30 and 60).
 
@@ -251,9 +251,9 @@ The default ceiling is what a spawned bot of that level gets (rare at most); `il
 .tb talents <bot>
 ```
 
-`.tb role` sets the forced role and rebuilds the kit. `tank` needs a class with a tank kit: warrior, bear druid, or a protection paladin (recorded only); a shaman, priest, mage or rogue is refused `no-tank-kit`. `none` restores automatic role inference.
+`.tb role` sets the forced role and rebuilds the kit. `tank` needs a class with a tank kit: warrior, bear druid, or a protection paladin (recorded only); a shaman, priest, mage or rogue is refused `no-tank-kit`. `none` restores automatic role inference. The role also decides which spec the bot's gear is scored against, so a retribution paladin moved to `healer` equips intellect upgrades at once without a respec; on a class with one tree for that role, the role alone names it (holy paladin, restoration druid or shaman, holy priest from shadow points, retribution or shadow for damage).
 
-`.tb spec` chooses the talent spec the kit is built from (`none` = automatic). `.tb talents <bot>` shows and applies the talent build (the spec's preset, built from the level-60 picks of Forever players); see [Configuration](../../server/configuration.md).
+`.tb spec` chooses the talent spec the kit is built from (`none` = automatic) and takes precedence over the role's tree. `.tb talents <bot>` shows and applies the talent build (the spec's preset, built from the level-60 picks of Forever players); see [Configuration](../../server/configuration.md).
 
 ## Guild Orders
 

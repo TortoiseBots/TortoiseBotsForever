@@ -324,7 +324,8 @@ int AiFactory::GetKitSpecTab(const Player* player, PlayerbotAI* const facade)
     int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetGUID());
     std::map<uint32, int32> const tabs = GetPlayerSpecTabs(player);
     // Use explicit forced/ordered role only, not group-inferred tank signals (such as a starter shield on a low-level warrior).
-    uint8 const ordered = facade ? OrderedRole(player, facade) : OrderedRoleNoFacade(player);
+    // A facade that belongs to another player must not lend its role (the loot roll reads every member's AI in turn).
+    uint8 const ordered = facade && facade->GetBot() == player ? OrderedRole(player, facade) : OrderedRoleNoFacade(player);
     return TortoiseBots::slice::spec::ResolveKitSpecTab(
         unsigned(player->GetClass()),
         player->GetLevel(),
