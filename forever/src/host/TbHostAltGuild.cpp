@@ -170,19 +170,7 @@ void OnPacket(WorldSession* session, WorldPacket const& packet)
 
     ObjectGuid item;
     ObjectGuid target;
-    try
-    {
-        WorldPacket in(packet);
-        in.rpos(0);
-        in >> item >> target;
-    }
-    catch (ByteBufferException const&)
-    {
-        detail::LogMalformedOnce("charter-offer");
-        return;
-    }
-
-    if (item.IsEmpty() || target.IsEmpty())
+    if (!detail::ParseClientOffer(packet, item, target))
         return;
 
     // Only an owned alt has a slot and a tick; any other target is none of this service's business.

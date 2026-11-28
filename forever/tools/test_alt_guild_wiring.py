@@ -16,6 +16,8 @@ the source text:
   9 the two owner whisper keys are in the text catalog
  10 the unported "incoming: guild and petition" row is gone
  11 the user-facing docs name the switch and the alt behaviour
+ 12 the offer the player sends is read at the queued client packet's read position (the live packet order), and the
+    offered charter's two guids come out of that packet
 
 Run:
   python3 -m unittest forever/tools/test_alt_guild_wiring.py
@@ -37,6 +39,8 @@ PURE_H = ROOT / "forever/src/host/TbHostAltGuildPure.h"
 HOST_H = ROOT / "forever/src/host/TbHostAltGuild.h"
 HOST_CPP = ROOT / "forever/src/host/TbHostAltGuild.cpp"
 PURE_TEST = ROOT / "forever/tools/test_alt_guild_pure.cpp"
+OFFER_TEST = ROOT / "forever/tools/test_alt_guild_offer.cpp"
+OFFER_FAKES = ROOT / "forever/tools/alt_guild_fakes"
 SESSION_H = ROOT / "forever/src/TbBotSession.h"
 SESSION_CPP = ROOT / "forever/src/TbBotSession.cpp"
 SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
@@ -298,7 +302,24 @@ def check(src):
     if len(re.findall(r"slots\.proofs\.erase\(key\);", code_host_cpp)) != 1:
         raise AssertionError("a logout must forget the alt's offer proof too")
 
-    # ---- 7c: a core invite with no queue behind it is cleared, never left blocking the owner ----
+    # ---- 7c: the offer is read where the core's own Read() reads it ----
+    # CMSG_OFFER_PETITION is a queued client packet: the four opcode bytes are still the buffer's first bytes and
+    # the read position already sits past them (WorldSocket::ReadDataHandler), so the hook must not rewind the copy
+    # to byte 0 — there the opcode reads as a guid mask without a type byte and the offer is silently dropped.
+    if "ParseClientOffer(packet, item, target)" not in code_host_cpp:
+        raise AssertionError("OnPacket must read the offer with the queued packet's read position")
+    client_offer = code_host_h.split("inline bool ParseClientOffer", 1)
+    if len(client_offer) != 2:
+        raise AssertionError("the host must parse the client offer")
+    client_offer_body = client_offer[1].split("inline bool ParseGuildInvite", 1)[0]
+    if "rpos(0)" in client_offer_body:
+        raise AssertionError("the client offer is read at the packet's read position, never rewound to byte 0")
+    if "in.rpos() == 0" not in client_offer_body or "in.rpos() >= in.size()" not in client_offer_body:
+        raise AssertionError("a packet whose payload position was never set must be refused")
+    if "catch (ByteBufferException const&)" not in client_offer_body:
+        raise AssertionError("a malformed offer packet must be caught")
+
+    # ---- 7d: a core invite with no queue behind it is cleared, never left blocking the owner ----
     if "StrandedInvite(" not in code_host_cpp or "ClearStrandedInvite(" not in code_host_cpp:
         raise AssertionError("the tick must clear a stranded core invite")
     if "\n    ClearStrandedInvite(bot, haveInvite);" not in code_host_cpp:
@@ -353,6 +374,18 @@ class AltGuildWiring(unittest.TestCase):
             ran = subprocess.run([str(exe)], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(ran.returncode, 0, ran.stderr)
 
+    def test_offer_packet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "test_alt_guild_offer"
+            build = subprocess.run(
+                ["g++", "-std=c++17", "-I" + str(OFFER_FAKES.relative_to(ROOT)), "-Iforever/src", "-I.",
+                 str(OFFER_TEST.relative_to(ROOT)), "-o", str(exe)],
+                cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            ran = subprocess.run([str(exe)], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            self.assertIn("offer packet: PASS", ran.stdout)
+
     def test_wiring_intact(self):
         check(self.src)
 
@@ -385,6 +418,8 @@ class AltGuildWiring(unittest.TestCase):
             ("host_cpp", self.src["host_cpp"].replace("CharterProofFresh(nowMs, proof.atMs)", "true")),
             ("host_cpp", self.src["host_cpp"].replace("if (ReplacesProof(owner, storedAuthorized))", "if (true)")),
             ("host_cpp", self.src["host_cpp"].replace("\n    ClearStrandedInvite(bot, haveInvite);", "")),
+            ("host_h", self.src["host_h"].replace("in >> item >> target;", "in.rpos(0);\n        in >> item >> target;")),
+            ("host_h", self.src["host_h"].replace("in.rpos() == 0 || in.rpos() >= in.size()", "false")),
             ("host_h", self.src["host_h"].replace("ReadBits(6)", "ReadBits(5)")),
             ("catalog", self.src["catalog"].replace('"tb_alt_charter_signed"', '"tb_alt_charter_signed_x"')),
             ("unported_md", self.src["unported_md"] + "\n| incoming: guild and petition | guild invite and petition signature packets |\n"),

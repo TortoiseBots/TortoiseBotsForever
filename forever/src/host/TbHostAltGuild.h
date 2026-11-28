@@ -9,7 +9,9 @@
 // slots are therefore header code without engine dependencies; LoadConfig/Tick live in the .cpp.
 //
 // The offer packets are read on a copy, in the order the core's own Write wrote them, inside a try/catch: a
-// malformed packet drops the offer and logs once.
+// malformed packet drops the offer and logs once. The two the bot receives are server packets, whose payload starts
+// at byte 0; the offer the player sends is a queued client packet, which still carries its four opcode bytes at the
+// front, so it is read at the packet's own read position (ParseClientOffer).
 //
 // A guild invite names its inviter, so the tick resolves that player and checks the guild and the account. The
 // signature-list packet a petition offer becomes names no sender at all, and the core relays an offer for any
@@ -97,6 +99,29 @@ inline void LogMalformedOnce(char const* kind)
     static std::atomic<bool> logged{ false };
     if (!logged.exchange(true, std::memory_order_relaxed))
         TC_LOG_WARN("tortoisebots", "[W9] alt-guild malformed-packet kind={}", kind);
+}
+
+// CMSG_OFFER_PETITION's payload (PetitionPackets.cpp OfferPetition::Read): the charter item's guid, then the target
+// player's. The hook is handed the packet as the socket queued it: its four opcode bytes are still the buffer's
+// first bytes and the read position already sits past them (WorldSocket::ReadDataHandler reads the opcode there),
+// which is where the core's own Read() begins. The copy is therefore read from that position and never rewound to
+// byte 0: at byte 0 the opcode's first two bytes read as a guid mask whose top byte bit is clear, so the guid comes
+// out empty and the offer is dropped without a trace. `data()` and `size()` include the opcode for the same reason.
+inline bool ParseClientOffer(WorldPacket const& packet, ObjectGuid& item, ObjectGuid& target)
+{
+    try
+    {
+        WorldPacket in(packet);
+        if (in.rpos() == 0 || in.rpos() >= in.size())
+            return false;
+        in >> item >> target;
+        return !item.IsEmpty() && !target.IsEmpty();
+    }
+    catch (ByteBufferException const&)
+    {
+        LogMalformedOnce("charter-offer");
+        return false;
+    }
 }
 
 // GuildInvite::Write (Server/Packets/GuildPackets.cpp): name bits (6), surname bits (9), guild bits (7), old guild
