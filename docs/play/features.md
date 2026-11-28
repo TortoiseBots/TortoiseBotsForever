@@ -169,6 +169,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | A dedicated crafting order with a status board | Yes | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
 | Mail an item to a guild enchanter with the subject `disenchant` and get the materials back | Yes | `TortoiseBots.World.GuildMail = 1` | [Guild orders](guild-orders.md) |
 | Give the guild's bots one shared rank so they can open a bank tab | Yes | `TortoiseBots.World.GuildOrderBotRank = 1` | [Guild orders](guild-orders.md) |
+| Invite a wandering pool bot into your guild to make it a guild bot: you and your guild's officers command, invite, trade and equip it, it keeps its gear and the pool logs it in first and never resets it | Always | — | [Guild bots](commands/roster-and-hiring.md#guild-bots) |
 
 ## Economy (Auction House)
 
@@ -207,7 +208,6 @@ These are the party orders both the `.tb order` console command and the addon's 
 These are part of the Turtle WoW build that this page used to describe, or of old TortoiseBots releases. None of them is built into the Forever module; none has a setting here.
 
 - **Raid and contract hiring.** Raid hiring (`.bot hire raid`, whole compositions), the recruiter gear-tier contracts and the capital recruiters' world buffs are not built; ordinary companion hiring is.
-- **Claimed guild bots.** A pool bot cannot be claimed as your own by a guild invite.
 - **Boss and raid tactics.** No per-boss interrupt, positioning or add rules, and the boss-tactic tables are not loaded. The universal reactions (bomb runout, dragon flank, raid spread, Four Horsemen rotation, hazard step-out) work behind `AiPlayerbot.RaidReactions`, which is off by default.
 - **Turtle custom raids and dungeons.**
 - **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs, a class trainer and leaving an outgrown zone; an auction house, mailbox, boss or gathering node is not a travel destination.

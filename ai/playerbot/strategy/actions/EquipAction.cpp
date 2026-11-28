@@ -72,7 +72,7 @@ bool EquipAction::PinPlayerEquippedItemIfClaimed(PlayerbotAI* ai, Player* reques
     bool const isOwnedOrHired = !sRandomBotFacade.IsRandomBot(bot) ||
         TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     bool const isOwner = (requester == ai->GetMaster()) ||
-        TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUID().GetCounter(), requester->GetGUID().GetCounter());
+        TortoiseBots::ClaimLifecycle::Instance().MayControl(bot->GetGUID().GetCounter(), requester);
     if (!TortoiseBots::ShouldPinPlayerEquippedItem(isClaimed, isOwner, isOwnedOrHired))
         return false;
     if (!SetForceItemUsageIfChanged(ai, item, ForceItemUsage::FORCE_USAGE_EQUIP, false))
@@ -672,7 +672,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
         tbs_poolgear::IsPoolBot(bot),
         tbs_poolgear::IsHired(bot),
-        false,
+        TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
         ai->HasRealPlayerMaster());
 
     for (auto& item : items)

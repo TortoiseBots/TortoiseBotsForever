@@ -2,6 +2,7 @@
 #include "PoolGearTopUpAction.h"
 #include "playerbot/ServerFacade.h"
 #include "host/TbPoolGearHost.h"
+#include "../../../../runtime/ClaimLifecycle.h"
 #include "../../../../runtime/PoolGearTopUpPolicy.h"
 
 using namespace ai;
@@ -11,7 +12,7 @@ bool PoolGearTopUpAction::isUseful()
     if (!TortoiseBots::PoolGearTopUpEligible(sPlayerbotAIConfig.poolGearTopUpOnLevel,
             tbs_poolgear::IsPoolBot(bot),
             tbs_poolgear::IsHired(bot),
-            false,
+            TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
             ai->HasRealPlayerMaster()))
         return false;
 

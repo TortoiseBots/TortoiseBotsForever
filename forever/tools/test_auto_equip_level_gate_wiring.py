@@ -48,7 +48,7 @@ def check_gate(action_src):
         "sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel",
         "tbs_poolgear::IsPoolBot(bot)",
         "tbs_poolgear::IsHired(bot)",
-        "false,",
+        "TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),",
         "ai->HasRealPlayerMaster()",
         "ItemTemplate const* proto = item->GetTemplate();",
         "proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR",

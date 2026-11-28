@@ -51,6 +51,7 @@ void HandleAdd(Player* requester, std::string_view args) { RunVerb("add", reques
 void HandleLogout(Player* requester, std::string_view args) { RunVerb("logout", requester, args); }
 void HandleRemove(Player* requester, std::string_view args) { RunVerb("remove", requester, args); }
 void HandleSummon(Player* requester, std::string_view args) { RunVerb("summon", requester, args); }
+void HandleInvite(Player* requester, std::string_view args) { RunVerb("invite", requester, args); }
 void HandleRevive(Player* requester, std::string_view args) { RunVerb("revive", requester, args); }
 void HandleStats(Player* requester, std::string_view args) { RunVerb("stats", requester, args); }
 void HandleWho(Player* requester, std::string_view args) { RunVerb("who", requester, args); }
@@ -70,6 +71,7 @@ void RegisterAddonVerbsPassthrough()
     addon::RegisterVerb("logout", &HandleLogout);
     addon::RegisterVerb("remove", &HandleRemove);
     addon::RegisterVerb("summon", &HandleSummon);
+    addon::RegisterVerb("invite", &HandleInvite);
     addon::RegisterVerb("revive", &HandleRevive);
     addon::RegisterVerb("stats", &HandleStats);
     addon::RegisterVerb("who", &HandleWho);

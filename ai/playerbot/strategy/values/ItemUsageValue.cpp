@@ -21,6 +21,7 @@
 #include "host/TbAltBotHelpers.h"
 #include "playerbot/ChatLinkScan.h"
 #include "runtime/GearEffectiveLevelPolicy.h"
+#include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolGearTopUpPolicy.h"
 #include "AuctionHouseMgr.h"
@@ -881,7 +882,8 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     if ((itemProto->GetClass() == ITEM_CLASS_WEAPON || itemProto->GetClass() == ITEM_CLASS_ARMOR) &&
         TortoiseBots::PoolGearTopUpEligible(sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
             bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID()),
-            bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()), false,
+            bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
+            bot && TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
             ai->HasRealPlayerMaster()) &&
         TortoiseBots::GearEffectiveRequiredLevel(tbhost::GetItemRequiredLevel(itemProto), itemProto->GetBaseItemLevel()) > bot->GetLevel())
         return ItemUsage::ITEM_USAGE_NONE;

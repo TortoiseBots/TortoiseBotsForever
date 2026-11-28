@@ -15,6 +15,7 @@
 #ifdef TORTOISEBOTS_SLICE1
 
 #include "host/pool/TbPoolCreate.h"
+#include "runtime/ClaimLifecycle.h"
 #include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolScheduler.h"
@@ -221,7 +222,7 @@ bool Roll(int64_t now, PoolScheduler::LadderSettings const& ladder, std::vector<
     std::vector<LineageParentOption> options;
     for (PoolBot const& bot : bots)
     {
-        if (bot.level < ladder.maxLevel || bot.bound)
+        if (bot.level < ladder.maxLevel || bot.bound || ClaimLifecycle::Instance().IsClaimed(bot.guid))
             continue;
         options.push_back({ bot.guid, store::LineageSize(store::FounderOf(bot.guid)) });
     }

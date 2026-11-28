@@ -26,14 +26,14 @@ int main()
     // Exactly the verbs the player layer answers ride natively; everything else stays unsupported (f-chan).
     // case: registered_verbs_are_the_player_layer_verbs
     {
-        for (char const* verb : {"add", "logout", "remove", "summon", "revive", "stats", "who", "maintenance", "autogear",
-                                 "hire", "formation", "strategy", "downtime", "armory"})
+        for (char const* verb : {"add", "logout", "remove", "summon", "invite", "revive", "stats", "who", "maintenance",
+                                 "autogear", "hire", "formation", "strategy", "downtime", "armory"})
             CHECK(v::IsPassthroughVerb(verb));
-        for (char const* verb : {"roster", "list", "alts", "action", "invite", "uninvite", "role",
+        for (char const* verb : {"roster", "list", "alts", "action", "uninvite", "role",
                                  "command", "cc", "run", "features", "config", "help",
                                  "follow", "stay", "attack", "flee"})
             CHECK(!v::IsPassthroughVerb(verb));
-        CHECK(v::PassthroughVerbs().size() == 14);
+        CHECK(v::PassthroughVerbs().size() == 15);
     }
 
     // A revive of one bot acks that bot; the `all` aggregate line acks the party and counts the bots it raised, and the

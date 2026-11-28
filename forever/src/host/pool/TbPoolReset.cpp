@@ -21,6 +21,7 @@
 #include "host/pool/TbPoolCreate.h"
 #include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
+#include "runtime/ClaimLifecycle.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/world/PoolResetSafetyPolicy.h"
@@ -717,7 +718,7 @@ void PlanAtStartup(std::string const& configuredValue)
     std::set<std::uint32_t> accountIds;
     for (Character const& character : Characters())
     {
-        if (character.state != world::PoolRowState::Ready)
+        if (character.state != world::PoolRowState::Ready || ClaimLifecycle::Instance().IsClaimed(std::uint32_t(character.guid)))
             continue;
         if (!character.guid || !character.accountId || character.name.empty())
         {
@@ -738,7 +739,7 @@ void PlanAtStartup(std::string const& configuredValue)
     // resetting the pool. Fail closed: nothing is deleted and the next start plans again.
     std::size_t readyRows = 0;
     for (Character const& row : ReadRows().characters)
-        if (row.state == world::PoolRowState::Ready)
+        if (row.state == world::PoolRowState::Ready && !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(row.guid)))
             ++readyRows;
     if (readyRows != s.targets.size())
     {

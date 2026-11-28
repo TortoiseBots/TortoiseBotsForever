@@ -32,6 +32,7 @@
 #include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
+#include "runtime/ClaimLifecycle.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -373,6 +374,22 @@ void TestAnOldCharacterTableGetsTheClaimColumns()
 
 } // namespace
 
+void TestAGuildBotSurvivesTheReset()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    TortoiseBots::fakeClaimedBots = { 102 };
+
+    pool::Reset::PlanAtStartup("once:t-guild");
+    CHECK(pool::Reset::StatusLine().find("targets=1") != std::string::npos);
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=complete") != std::string::npos);
+    CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 101);
+    CHECK(!HasCoreCharacter(101));
+    CHECK(HasCoreCharacter(102));                 // the guild bot stays
+    TortoiseBots::fakeClaimedBots.clear();
+}
+
 int main()
 {
     TestRealPlayerGuildRefusesBeforeAnyDeletion();
@@ -382,6 +399,7 @@ int main()
     TestHumanSessionRefuses();
     TestMovedAccountRefuses();
     TestOnceResetRunsOnceAndKeepsUntrackedCharacters();
+    TestAGuildBotSurvivesTheReset();
     TestAnEmptyPoolStillRecordsTheGeneration();
     TestAReconciledLineageClaimRecordsItsLineageRow();
     TestAnOldCharacterTableGetsTheClaimColumns();

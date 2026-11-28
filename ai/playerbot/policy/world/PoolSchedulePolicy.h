@@ -103,6 +103,7 @@ struct PoolBotState
     PoolPhase phase = PoolPhase::Offline;
     bool accountOnline = false;        // the world's session or another bot of the module on the account (the pool's own are in `bots`)
     bool bound = false;                // got a master: out of the count, never logged out, never logged in again
+    bool guild = false;                // a player's guild bot: logged in first, its session never ends on the schedule
     bool alive = true;
     bool inCombat = false;             // a living bot in a fight is not logged out (stop is the exception)
     bool inBg = false;                 // BG: inside a match; its session is held (nothing logs it out)
@@ -663,7 +664,7 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
 
     for (PoolBotState const& bot : bots)
     {
-        if (bot.bound || bot.phase != PoolPhase::Online || bot.inBg || bot.departingSinceMs || !bot.sessionEndsMs
+        if (bot.bound || bot.guild || bot.phase != PoolPhase::Online || bot.inBg || bot.departingSinceMs || !bot.sessionEndsMs
             || in.nowMs < bot.sessionEndsMs)
             continue;
         if (settings.dayRhythm && bot.busy)
@@ -692,7 +693,7 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
         std::vector<PoolBotState const*> live;
         for (PoolBotState const& bot : bots)
         {
-            if (bot.bound || bot.departingSinceMs || (bot.phase != PoolPhase::Online && bot.phase != PoolPhase::Loading))
+            if (bot.bound || bot.guild || bot.departingSinceMs || (bot.phase != PoolPhase::Online && bot.phase != PoolPhase::Loading))
                 continue;
             if (!bot.alive || bot.inCombat || bot.inBg)
                 continue;                     // a corpse, a fight and a match are left alone; a later pass takes them
@@ -745,6 +746,10 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
     for (std::uint32_t i = 0; i < allowed; ++i)
     {
         PoolBotState const* best = nullptr;
+        for (PoolBotState const& bot : bots)
+            if (!best && bot.guild && PoolDueOffline(bot, in.nowMs, occupiedAccounts) &&
+                std::find(taken.begin(), taken.end(), bot.guid) == taken.end())
+                best = &bot;
         for (int round = 0; round < 2 && !best; ++round)
         {
             PoolFaction const faction = round == 0 ? out.nextFaction : OtherFaction(out.nextFaction);
