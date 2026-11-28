@@ -434,6 +434,10 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     GameObject* gameObjectTarget = nullptr;
 
     uint8 successCasts = 0;
+    // The remaining-count reply needs what the bags held before this use: a cast with a cast time takes the item when the bar
+    // lands, so the count after the loop still holds the one being used.
+    bool const countStack = itemUsed && tbhost::GetItemStackable(proto) > 1;
+    uint32 const countBeforeUse = countStack ? bot->GetItemCount(itemId) : 0;
     for (ItemEffectEntry const* effect : proto->Effects)
     {
         // No spell
@@ -534,12 +538,15 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
                 replyStr << " " << BOT_TEXT("command_target_self");
             }
 
-            if (itemUsed && tbhost::GetItemStackable(proto) > 1)
+            if (countStack)
             {
-                uint32 count = (bot)->GetItemCount(itemId);
-                if (count > 1)
+                // What is left after this use, not the raw bag count: an instant use already took its item, a cast still in
+                // the air has not, so one less than before is the honest answer there. Only zero left is "the last one".
+                uint32 const countAfterUse = bot->GetItemCount(itemId);
+                uint32 const remaining = countAfterUse < countBeforeUse ? countAfterUse : (countBeforeUse > 0 ? countBeforeUse - 1 : 0);
+                if (remaining > 0)
                 {
-                    replyArgs["%amount"] = std::to_string(count);
+                    replyArgs["%amount"] = std::to_string(remaining);
                     replyStr << " " << BOT_TEXT("use_command_remaining");
                 }
                 else
