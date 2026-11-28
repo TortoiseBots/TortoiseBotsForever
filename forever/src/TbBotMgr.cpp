@@ -93,6 +93,10 @@ constexpr uint32 FollowRetryMs = 30000;
 constexpr uint32 CatchUpCooldownMs = 30000;
 // H4: an entry (a walk to the area trigger, the leader's wait, the teleport) that has not ended after this long is refused with `block=timeout`.
 constexpr uint32 EntryTimeoutMs = 120000;
+// H4: a bot inside a server-side trigger's shape waits for the core's own static spawn to teleport it. The trigger runs on
+// every map tick, so a teleport the core refused (Player::TeleportTo returned false) leaves the bot standing there: after
+// this long the entry says `teleport-refused` instead of running into the 120 s timeout.
+constexpr uint32 ServerAtEnteringGraceMs = 5000;
 // N2/N3: a commanded bot's body that has lain this long (TortoiseBots.Slice.DeadBackstopSeconds, 180 s) in a dungeon releases itself (at the entrance, the normal rule) whatever holds it: no rezzer able to
 // resurrect, a commander on another map or a hold that never ends must not strand it (and keep the instance from resetting).
 constexpr uint32 DeadBackstopDefaultMs = 180000;   // TortoiseBots.Slice.DeadBackstopSeconds
@@ -1393,6 +1397,15 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         FailEntry(bot, "teleport-refused", "the teleport ended and the bot is not in the dungeon (the core ported it to its homebind; see the server log, category network)");
         return;
     }
+    if (e.phase == "entering")
+    {
+        e.enteringMs += diff;
+        if (e.enteringMs > ServerAtEnteringGraceMs)
+        {
+            FailEntry(bot, "teleport-refused", Trinity::StringFormat("the core's entrance trigger {} did not move the bot into the dungeon after {:.1f} s inside its shape (Player::TeleportTo refused it, or the core ported it elsewhere: see the server log, category maps)", e.spawnId, float(ServerAtEnteringGraceMs) / 1000.0f));
+            return;
+        }
+    }
     if (e.ageMs > EntryTimeoutMs)
     {
         FailEntry(bot, "timeout", "the entry did not finish in 120 s");
@@ -1478,13 +1491,19 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         if (!leaderIn)
         {
             // A waiting follower is held outside the shape: inside it, the core's own spawn would take it in before the
-            // leader's copy is known. The hold point is checked outside with the same containment test, and a bot that was
-            // already walking in (its leader left the map again) turns around instead of finishing that walk.
+            // leader's copy is known. The hold point is checked outside with the same containment test. A bot that was
+            // already walking in (its leader left the map again) is sent back to that point even when it is not inside
+            // yet: its current point move targets the inside point and would otherwise finish the walk.
             bool const wasWalking = e.phase == "walking";
+            if (e.phase != "waiting-leader")
+                e.enteringMs = 0;
             e.phase = "waiting-leader";
-            if (shape.inside && !engine::InFlight(bot.brain.get())
-                && (wasWalking || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE))
+            if (!engine::InFlight(bot.brain.get())
+                && (wasWalking || (shape.inside && me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)))
+            {
+                me->GetMotionMaster()->Clear();
                 me->GetMotionMaster()->MovePoint(1, shape.outsideX, shape.outsideY, shape.outsideZ);
+            }
             return;
         }
         // The trigger's own gate and the entry rule again, right before the walk: a member may have waited for its leader,
@@ -1508,6 +1527,8 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
                 me->GetMotionMaster()->Clear();
                 me->StopMoving();
             }
+            if (e.phase != "entering")
+                e.enteringMs = 0;
             e.phase = "entering";
             return;
         }

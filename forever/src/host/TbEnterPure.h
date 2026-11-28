@@ -228,6 +228,14 @@ struct AtShape
     float polygonHalfHeight = 0.0f;  // polygon: the core spans +-Height around the spawn's z
 };
 
+// A scale or morph curve changes a static spawn's shape: the core's SearchUnitIn* blends the base value with its target
+// by the morph progress, then multiplies the radius/extents by CalcCurrentScale. A static spawn's progress stays 0, so the
+// curve values at 0 are the ones that run; one rule for every shape keeps the walk point and the core's test in step.
+inline float ShapeValueAt(float base, float target, float progress, float scale = 1.0f)
+{
+    return (base + (target - base) * progress) * scale;
+}
+
 // The farthest a point of the shape can be from its origin on the horizontal plane: the distance at which an outside
 // point is guaranteed to be outside, whatever the direction.
 inline float ShapeFootprintRadius(AtShape const& shape)
@@ -251,8 +259,19 @@ inline float ShapeFootprintRadius(AtShape const& shape)
     return 0.0f;
 }
 
-// The core's own containment test for each shape, on the unit's feet position.
-inline bool ShapeContains(AtShape const& shape, AtPoint const& point)
+// The squared distance from a point in shape space to the cylinder's axis segment: G3D's Cylinder::contains, which the
+// core uses for cylinders and disks, measures to the segment, so the ends are round caps rather than flat ones.
+inline float SquaredDistanceToAxis(AtPoint const& local, float zOffset, float height)
+{
+    float const low = std::min(zOffset, zOffset + height);
+    float const high = std::max(zOffset, zOffset + height);
+    float const dz = local.z < low ? low - local.z : (local.z > high ? local.z - high : 0.0f);
+    return local.x * local.x + local.y * local.y + dz * dz;
+}
+
+// The core's own containment test for each shape, on the unit's feet position. `reach` is the unit's combat reach, which
+// the core's sphere test adds to the radius (WorldObject::IsWithinDist); box, polygon, cylinder and disk tests do not.
+inline bool ShapeContains(AtShape const& shape, AtPoint const& point, float reach = 0.0f)
 {
     switch (shape.kind)
     {
@@ -261,7 +280,8 @@ inline bool ShapeContains(AtShape const& shape, AtPoint const& point)
             float const dx = point.x - shape.origin.x;
             float const dy = point.y - shape.origin.y;
             float const dz = point.z - shape.origin.z;
-            return dx * dx + dy * dy + dz * dz <= shape.radius * shape.radius;
+            float const radius = shape.radius + (reach > 0.0f ? reach : 0.0f);
+            return dx * dx + dy * dy + dz * dz <= radius * radius;
         }
         case AtShapeKind::Box:
         {
@@ -271,15 +291,13 @@ inline bool ShapeContains(AtShape const& shape, AtPoint const& point)
         case AtShapeKind::Cylinder:
         {
             AtPoint const local = UnrotateShape(shape.rotation, AtPoint{ point.x - shape.origin.x, point.y - shape.origin.y, point.z - shape.origin.z });
-            return local.z >= shape.zOffset && local.z <= shape.zOffset + shape.height
-                && local.x * local.x + local.y * local.y <= shape.radius * shape.radius;
+            return SquaredDistanceToAxis(local, shape.zOffset, shape.height) <= shape.radius * shape.radius;
         }
         case AtShapeKind::Disk:
         {
             AtPoint const local = UnrotateShape(shape.rotation, AtPoint{ point.x - shape.origin.x, point.y - shape.origin.y, point.z - shape.origin.z });
-            float const distance2 = local.x * local.x + local.y * local.y;
-            return local.z >= shape.zOffset && local.z <= shape.zOffset + shape.height
-                && distance2 <= shape.radius * shape.radius && distance2 > shape.innerRadius * shape.innerRadius;
+            float const distance2 = SquaredDistanceToAxis(local, shape.zOffset, shape.height);
+            return distance2 <= shape.radius * shape.radius && distance2 > shape.innerRadius * shape.innerRadius;
         }
         case AtShapeKind::Polygon:
         {
@@ -364,10 +382,11 @@ inline bool ShapeInsidePoint(AtShape const& shape, AtPoint& inside)
 }
 
 // A point checked to be OUTSIDE the shape: the given point itself when it already is, else the same direction at
-// beyond the shape's footprint. The margin keeps a waiting follower clear of a shape whose own unit test has reach.
+// beyond the shape's footprint. The margin keeps a waiting follower clear of a shape whose own unit test has reach: it is
+// applied to the given point too, so a spot the core's test would still take in is moved out rather than kept.
 inline bool ShapeOutsidePoint(AtShape const& shape, AtPoint const& from, float margin, AtPoint& outside)
 {
-    if (!ShapeContains(shape, from))
+    if (!ShapeContains(shape, from, margin))
     {
         outside = from;
         return true;
