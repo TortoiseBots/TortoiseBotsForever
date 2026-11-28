@@ -25,6 +25,7 @@
 #include "Player.h"
 #include "WorldPacket.h"
 
+#include "host/TbLootInspect.h"
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollWon.h"
 #include "ai/playerbot/policy/loot/SkinningLootPolicy.h"
@@ -461,6 +462,30 @@ inline bool SlotFacts(Player* bot, Loot* loot, uint8 itemindex, bool& allowedFor
     isBlocked = *uiType == LOOT_SLOT_TYPE_ROLL_ONGOING;
     sharedAllowed = *uiType == LOOT_SLOT_TYPE_ALLOW_LOOT || *uiType == LOOT_SLOT_TYPE_OWNER;
     return true;
+}
+
+// The item a resolved group roll left on its source for this winner: the core keeps the slot for the roll's winner
+// (LootItem::rollWinnerGUID, Player::StoreLootItem refuses anyone else) when the winner's bags could not hold it, and
+// GetUiTypeForPlayer then reports it as the winner's own. nullptr when the loot is gone, the slot is taken or the win
+// was somebody else's.
+inline LootItem const* WonLootSlot(Loot const* loot, Player* bot, uint32_t slot)
+{
+    if (!loot || !bot)
+        return nullptr;
+    LootItem const* item = loot->GetItemInSlot(slot);
+    if (!item || item->is_looted || item->is_blocked || item->rollWinnerGUID.IsEmpty() ||
+        item->rollWinnerGUID != bot->GetGUID())
+        return nullptr;
+    return item;
+}
+
+// The same test on the loot a corpse or chest carries on the map, so it works with no window open (a winner whose
+// bags were full has none, and the corpse may never have been opened at all).
+inline LootItem const* WonLootOnSource(Player* bot, ObjectGuid const& owner, uint32_t slot)
+{
+    if (!bot)
+        return nullptr;
+    return WonLootSlot(::TortoiseBots::loot::LootOfGuid(bot, owner), bot, slot);
 }
 
 // Take one item of the window through HandleAutostoreLootItemOpcode: the request names the Loot's own guid (the key of the

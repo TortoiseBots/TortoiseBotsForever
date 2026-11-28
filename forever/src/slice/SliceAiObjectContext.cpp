@@ -916,7 +916,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (275 of its keys)
+    // the registry of ValueContext (276 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1107,6 +1107,7 @@ namespace slice
             creators["active spell"] = [](PlayerbotAI* ai) { return new ActiveSpellValue(ai); };
             creators["active rolls"] = [](PlayerbotAI* ai) { return new ActiveRolls(ai); };
             creators["seen need rolls"] = [](PlayerbotAI* ai) { return new SeenNeedRolls(ai); };
+            creators["pending won loot"] = [](PlayerbotAI* ai) { return new PendingWonLoot(ai); };
             creators["item usage"] = [](PlayerbotAI* ai) { return new ItemUsageValue(ai); };
             creators["skip go loot list"] = [](PlayerbotAI* ai) { return new AlwaysLootListValue(ai, "skip go loot list"); };
             creators["grind target"] = [](PlayerbotAI* ai) { return new GrindTargetValue(ai); };
@@ -1201,7 +1202,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 89, kActions = 226, kTriggers = 251, kValues = 275;
+    constexpr unsigned kStrategies = 89, kActions = 226, kTriggers = 251, kValues = 276;
 }
 }
 
