@@ -23,6 +23,7 @@ HELPERS = (ROOT / "forever/src/host/TbQuestHelpers.h").read_text()
 ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptQuestAction.cpp").read_text()
 SESSION_H = (ROOT / "forever/src/TbBotSession.h").read_text()
 SESSION_CPP = (ROOT / "forever/src/TbBotSession.cpp").read_text()
+PURE = (ROOT / "forever/src/host/TbQuestShareOfferPure.h").read_text()
 
 HELPER_SIGNATURE = "inline ShareConfirm ConfirmPartyAccept(Player* bot, uint32 questId, Quest const* quest, bool allowAccept = true)"
 ACTION_SIGNATURE = "bool ConfirmQuestAction::Execute(Event& event)"
@@ -143,12 +144,12 @@ def check_bot_session_records_the_offer(session_h, session_cpp):
     if "SMSG_QUEST_CONFIRM_ACCEPT || packet->GetOpcode() == SMSG_QUEST_GIVER_QUEST_DETAILS" not in session_cpp:
         raise AssertionError("SendPacket must record both share offers")
     capture = body(session_cpp, "void BotSession::CaptureQuestShareOffer(WorldPacket const& packet)")
-    if "inform.IsEmpty()" not in capture:
+    if "share_packet::Parse(" not in capture:
+        raise AssertionError("the session must use the shared wire parser")
+    if "emptyInform" not in PURE and "inform.IsEmpty" not in capture:
         raise AssertionError("a quest giver's own details page (no sharing player) must not count as a share")
-    if capture.index("if (inform.IsEmpty() || id <= 0)") > capture.index("_questShareOfferOpcode = opcode;"):
-        raise AssertionError("the details check must come before the offer is recorded")
-    if "if (opcode == SMSG_QUEST_CONFIRM_ACCEPT)" not in capture:
-        raise AssertionError("the core's automatic party offer must keep its own kind")
+    if "_questShareOfferOpcode = opcode;" not in capture:
+        raise AssertionError("the parsed offer must be recorded")
 
 
 def check_share_action_uses_the_entry(text):

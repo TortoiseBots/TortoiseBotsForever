@@ -49,11 +49,13 @@ def check(session_cpp=SESSION_CPP, action=ACTION, helpers=HELPERS):
         raise AssertionError("the share capture must run before the slice-only cast queue")
 
     capture = body(session_cpp, "void BotSession::CaptureQuestShareOffer(WorldPacket const& packet)")
-    if "in >> questId" not in capture:
-        raise AssertionError("the party-confirm body starts with its uint32 quest id")
-    if not re.search(r"in >> inform;\s*(?://[^\n]*\n\s*)?in >> inform >> id;", capture):
-        raise AssertionError("the details body reads QuestGiverGUID then InformUnit/QuestID")
-    if capture.index("if (inform.IsEmpty() || id <= 0)") > capture.index("_questShareOfferOpcode = opcode;"):
+    if "share_packet::Parse(" not in capture:
+        raise AssertionError("the session must use the shared byte parser that the pure packet test drives")
+    if "packet.data(), packet.size()" not in capture:
+        raise AssertionError("the parser must receive the native packet bytes")
+    if "SMSG_QUEST_GIVER_QUEST_DETAILS" not in capture:
+        raise AssertionError("the session must select the details layout by the native opcode")
+    if "Offer::None" not in capture:
         raise AssertionError("a giver's own details page must be rejected before recording a share")
     if "_questShareOfferQuestId == questId ? _questShareOfferOpcode : 0" not in session_cpp:
         raise AssertionError("the recorded offer must be matched to its quest")

@@ -1,4 +1,5 @@
 #include "TbBotSession.h"
+#include "host/TbQuestShareOfferPure.h"
 #include "BattlenetAccountMgr.h"
 #include "ByteBuffer.h"
 #include "ClientBuildInfo.h"
@@ -286,27 +287,10 @@ void BotSession::CaptureQuestShareOffer(WorldPacket const& packet)
 {
     uint32 const opcode = packet.GetOpcode();
     uint32 questId = 0;
-    try
-    {
-        WorldPacket in(packet);
-        in.rpos(0);
-        if (opcode == SMSG_QUEST_CONFIRM_ACCEPT)
-            in >> questId;
-        else
-        {
-            ObjectGuid inform;
-            int32 id = 0;
-            in >> inform;                       // QuestGiverGUID: not needed
-            in >> inform >> id;                 // InformUnit, then QuestID
-            if (inform.IsEmpty() || id <= 0)
-                return;
-            questId = uint32(id);
-        }
-    }
-    catch (ByteBufferException const&)
-    {
+    tbhost::quest::share_packet::Offer const offer = tbhost::quest::share_packet::Parse(
+        opcode == SMSG_QUEST_GIVER_QUEST_DETAILS, packet.data(), packet.size(), questId);
+    if (offer == tbhost::quest::share_packet::Offer::None)
         return;
-    }
     std::lock_guard<std::mutex> lock(_questShareOfferLock);
     _questShareOfferOpcode = opcode;
     _questShareOfferQuestId = questId;
