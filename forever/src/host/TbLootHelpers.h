@@ -26,6 +26,7 @@
 #include "WorldPacket.h"
 
 #include "host/TbLootInspect.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollWon.h"
 #include "ai/playerbot/policy/loot/SkinningLootPolicy.h"
@@ -100,7 +101,7 @@ inline void PollItemPush(Player* bot, BotLootMemo& memo, TriggerType& trigger)
         if (memo.bagInit && !memo.bagItems.count(guid))
             added.push_back(item);
     };
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         visit(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {

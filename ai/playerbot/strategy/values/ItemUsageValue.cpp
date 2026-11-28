@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/AmmoBagPolicy.h"
 #include "ItemUsageValue.h"
@@ -848,7 +849,7 @@ static bool IsBestOwnedShield(Player* bot, Item* myself, ItemTemplate const* pro
     };
 
     consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND));
-    for (uint8 slotPos = INVENTORY_SLOT_ITEM_START; slotPos < INVENTORY_SLOT_ITEM_END; ++slotPos)
+    for (uint8 slotPos = INVENTORY_SLOT_ITEM_START; slotPos < TortoiseBots::BackpackSlotEnd(bot); ++slotPos)
         consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slotPos));
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {

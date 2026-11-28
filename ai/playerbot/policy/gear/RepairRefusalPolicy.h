@@ -32,6 +32,12 @@ namespace ai
         return "no repair npc nearby";
     }
 
+    // The core refuses a repair silently when the bot cannot pay for all of it.
+    inline std::string RepairNoMoneyReason(std::string const& needed)
+    {
+        return "not enough money (the repair costs " + needed + ")";
+    }
+
     // "No bot repaired anything: nothing to repair; no repair npc in reach
     // (the nearest is 12 yards away)." Each distinct reason appears once, in
     // first-seen order.
