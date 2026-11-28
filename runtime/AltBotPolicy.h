@@ -333,21 +333,34 @@ inline bool AltBotMayUseEconomy(bool isAutonomous)
 }
 
 // B10: vendoring sells only greys (poor) and unneeded whites (common), NEVER
-// soulbound or equipped items. Gate in SellAction: the parse resolves to a
-// quality-filtered list and Sell() vetoes soulbound/equipped pieces.
+// soulbound or equipped items. Trade goods stay too: the player may have
+// gathered or handed over cloth, ore, bars or crafted parts to keep.
+// Gate in SellAction: the parse resolves to a filtered list and Sell()
+// vetoes soulbound/equipped pieces.
 // Qualities: 0 poor, 1 common, 2 uncommon, 3 rare, 4 epic, 5 legendary.
-inline bool AltBotMayVendorItem(uint32_t quality, bool isSoulbound, bool isEquipped)
+inline bool AltBotMayVendorItem(uint32_t quality, bool isSoulbound, bool isEquipped, bool isTradeGoods)
 {
-    if (isSoulbound || isEquipped)
+    if (isSoulbound || isEquipped || isTradeGoods)
         return false;
     return quality <= 1;
 }
 
-// The vendor-trip need counts only stock the sale would actually take, so an
-// autonomous alt holding greens is never sent to a vendor that sells nothing.
-inline bool AltBotItemCountsForVendorNeed(bool isAutonomous, uint32_t quality, bool isSoulbound, bool isEquipped)
+// B10 covers a player's own character selling on its own: every sale of an
+// autonomous alt, and the automatic (rpg action) sale of an owned alt outside
+// the alt service, an always-online alt. Pool bots and hires keep the ordinary
+// vendor filter, and so does an explicit sale on an alt that is not playing on
+// its own.
+inline bool AltBotSaleFilterApplies(bool isPlayerAlt, bool isAutonomous, bool isRpgSale)
 {
-    return !isAutonomous || AltBotMayVendorItem(quality, isSoulbound, isEquipped);
+    return isPlayerAlt && (isAutonomous || isRpgSale);
+}
+
+// The vendor-trip need counts only stock the sale would actually take, so a
+// player's alt holding greens or trade goods is never sent to a vendor that
+// sells nothing.
+inline bool AltBotItemCountsForVendorNeed(bool isPlayerAlt, uint32_t quality, bool isSoulbound, bool isEquipped, bool isTradeGoods)
+{
+    return !isPlayerAlt || AltBotMayVendorItem(quality, isSoulbound, isEquipped, isTradeGoods);
 }
 
 // B10 second half: repairs from its own gold. The repair path is

@@ -214,5 +214,13 @@ ListingPrice Pricing::PriceFor(ItemTemplate const* proto, uint32_t count) const
     return { pair.bid, pair.buyout };
 }
 
+uint64_t Pricing::BuyerFairValuePerUnit(ItemTemplate const* proto) const
+{
+    if (!proto)
+        return 0;
+    EnsureLoaded();
+    return ai::CalculateBuyerFairValuePerUnit(MakeItemSpec(proto), m_config, RandRange);
+}
+
 } // namespace ahbot
 } // namespace tbhost
