@@ -15,7 +15,7 @@ botKeysForPlayers	1592	no	skipped	2	not read by an RFC run (config copy (aiplaye
 total	1594	A	filled	6	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
 alive	1594	A	filled	5	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
 dead	1594	A	filled	22	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
-raid	1595	A	forced	52	raid.on stays false: a bot-led party is no raid binding (DungeonRunRaid not read)
+raid	1595	A	filled	52	a raid run only (Rec::raid and the group still a raid): RollUpRaid sets raid.on, the tank/healer totals, the raid rest floor and the near-wipe stop; every other raid sub-rule is forced off
 linkedDeath	1598	A	config	2	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 nearWipeStopCount	1601	A	config	2	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 nearWipeStopWindowMs	1602	A	config	4	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
