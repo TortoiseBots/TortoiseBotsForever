@@ -655,9 +655,14 @@ void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid cas
 // stall the world thread. The sweep opens the bots directory without following
 // symlinks and anchors enumeration and deletion to that directory handle.
 // ---------------------------------------------------------------------------
-static void RunSweep(ActionLogSweepConfig const& cfg, std::atomic<bool> const& cancel)
+static void RunSweep(
+    ActionLogSweepConfig const& cfg,
+    std::shared_ptr<ActionLogActiveRegistry::State> const& activeState,
+    std::atomic<bool> const& cancel)
 {
-    ActionLogSweepResult const res = SweepBotLogDir(cfg, sActiveLogs, cancel);
+    ActionLogSweepResult const res = SweepBotLogDir(cfg, activeState, cancel);
+    if (cancel.load(std::memory_order_acquire))
+        return;
     if (res.rejectedSymlink)
     {
         sLog.outError("BotActionLog: refusing retention cleanup on symlinked log folder %s",
@@ -703,8 +708,9 @@ void BotActionLog::Maintain()
     cfg.maxTotalMB = sPlayerbotAIConfig.actionLogMaxTotalMB;
     cfg.nowSec = nowSec;
 
-    if (sRetentionWorker.TrySchedule([cfg](std::atomic<bool> const& cancel) {
-            RunSweep(cfg, cancel);
+    std::shared_ptr<ActionLogActiveRegistry::State> activeState = sActiveLogs.ShareState();
+    if (sRetentionWorker.TrySchedule([cfg, activeState](std::atomic<bool> const& cancel) {
+            RunSweep(cfg, activeState, cancel);
         }))
     {
         everSwept = true;
@@ -715,7 +721,9 @@ void BotActionLog::Maintain()
 
 void BotActionLog::Shutdown()
 {
-    sRetentionWorker.Shutdown();
+    if (!sRetentionWorker.Shutdown())
+        sLog.outError("BotActionLog: retention sweep did not stop within %d ms at shutdown; detaching stalled worker",
+                      int(ActionLogRetentionWorker::kDefaultShutdownTimeout.count()));
 }
 
 }}  // namespace ai::botdiag

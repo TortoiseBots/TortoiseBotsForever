@@ -275,7 +275,7 @@ int main()
         CHECK(worker.WaitIdleForTests(std::chrono::seconds(2)));
         CHECK(runs.load() == 2);
 
-        worker.Shutdown();
+        CHECK(worker.Shutdown());
         CHECK(!worker.TrySchedule([&](std::atomic<bool> const&) { ++runs; }));
         CHECK(runs.load() == 2);
     }
@@ -493,6 +493,106 @@ int main()
         CHECK(res.removed == 1);
         CHECK(!fs::exists(victim));
         worker.Shutdown();
+    }
+
+    // 10. Shutdown while a retention delete is stalled must return within its
+    //     deadline without waiting for the stalled unlink, and the detached
+    //     worker must finish cleanly even after worker and registry are gone.
+    {
+        TempDir tmp("action-log-shutdown-stall");
+        fs::path botsDir = tmp.path / "logs" / "bots";
+        fs::create_directories(botsDir);
+
+        fs::path victim = botsDir / "Stuck_acc9_20261017-031500.log";
+        WriteOldLogFile(victim, 2048, oldTime);
+
+        struct SharedStall
+        {
+            std::mutex m;
+            std::condition_variable cv;
+            bool enteredUnlink = false;
+            bool allowUnlink = false;
+            bool taskExited = false;
+            ActionLogSweepResult res;
+        };
+        auto stall = std::make_shared<SharedStall>();
+
+        ActionLogSweepConfig cfg;
+        cfg.configuredDir = botsDir.string();
+        cfg.maxAgeDays = 3;
+        cfg.maxTotalMB = 2048;
+        cfg.nowSec = now;
+
+        auto shutdownDone = std::make_shared<std::atomic<bool>>(false);
+        auto shutdownJoined = std::make_shared<std::atomic<bool>>(true);
+        std::thread shutdownThread;
+        {
+            ActionLogActiveRegistry registry;
+            ActionLogRetentionWorker worker;
+            auto hooks = std::make_shared<ActionLogSweepHooks>();
+            hooks->duringUnlink = [stall](std::string const&) {
+                {
+                    std::lock_guard<std::mutex> g(stall->m);
+                    stall->enteredUnlink = true;
+                }
+                stall->cv.notify_all();
+                std::unique_lock<std::mutex> g(stall->m);
+                stall->cv.wait_for(g, std::chrono::seconds(5), [&]() { return stall->allowUnlink; });
+            };
+
+            CHECK(worker.TrySchedule([cfg, &registry, stall, hooks](std::atomic<bool> const& cancel) {
+                stall->res = SweepBotLogDir(cfg, registry, cancel, hooks.get());
+                {
+                    std::lock_guard<std::mutex> g(stall->m);
+                    stall->taskExited = true;
+                }
+                stall->cv.notify_all();
+            }));
+
+            {
+                std::unique_lock<std::mutex> g(stall->m);
+                CHECK(stall->cv.wait_for(g, std::chrono::seconds(2), [&]() { return stall->enteredUnlink; }));
+            }
+
+            auto started = std::chrono::steady_clock::now();
+            shutdownThread = std::thread([&worker, shutdownDone, shutdownJoined]() {
+                shutdownJoined->store(worker.Shutdown(), std::memory_order_release);
+                shutdownDone->store(true, std::memory_order_release);
+            });
+
+            auto deadline = started + std::chrono::milliseconds(2000);
+            while (!shutdownDone->load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+            CHECK(shutdownDone->load(std::memory_order_acquire));
+            if (!shutdownDone->load(std::memory_order_acquire))
+            {
+                {
+                    std::lock_guard<std::mutex> g(stall->m);
+                    stall->allowUnlink = true;
+                }
+                stall->cv.notify_all();
+                shutdownThread.join();
+            }
+            else
+            {
+                shutdownThread.join();
+                CHECK(!shutdownJoined->load(std::memory_order_acquire));
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> g(stall->m);
+            stall->allowUnlink = true;
+        }
+        stall->cv.notify_all();
+
+        {
+            std::unique_lock<std::mutex> g(stall->m);
+            CHECK(stall->cv.wait_for(g, std::chrono::seconds(2), [&]() { return stall->taskExited; }));
+        }
+        CHECK(stall->res.removed == 1);
+        CHECK(stall->res.cancelled);
     }
 
     if (g_failed)

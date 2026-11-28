@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <ctime>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -81,84 +82,123 @@ inline bool SplitActionLogDirParent(std::string const& dirPath, std::string& par
 // the background sweep cannot unlink a file that became active mid-scan.
 // Filenames reserved for deletion stay out of the mutex during unlink I/O so
 // slow volumes cannot block foreground opens or closes on other files.
+// State is shared via shared_ptr so a detached sweep worker outliving the
+// registry cannot touch destroyed mutexes or maps.
 class ActionLogActiveRegistry
 {
 public:
+    struct State
+    {
+        mutable std::mutex mu;
+        std::unordered_map<std::string, uint32_t> counts;
+        std::unordered_set<std::string> deleting;
+    };
+
+    ActionLogActiveRegistry()
+        : state_(std::make_shared<State>())
+    {}
+
+    std::shared_ptr<State> ShareState() const
+    {
+        return state_;
+    }
+
     [[nodiscard]] bool TryAcquire(std::string const& pathOrName)
     {
-        std::string const leaf = ActionLogLeafName(pathOrName);
-        if (leaf.empty())
-            return false;
-        std::lock_guard<std::mutex> g(mu_);
-        if (deleting_.count(leaf) != 0)
-            return false;
-        ++counts_[leaf];
-        return true;
+        return TryAcquire(*state_, pathOrName);
     }
 
     void Release(std::string const& pathOrName)
     {
-        std::string const leaf = ActionLogLeafName(pathOrName);
-        if (leaf.empty())
-            return;
-        std::lock_guard<std::mutex> g(mu_);
-        auto it = counts_.find(leaf);
-        if (it == counts_.end())
-            return;
-        if (it->second <= 1)
-            counts_.erase(it);
-        else
-            --it->second;
+        Release(*state_, pathOrName);
     }
 
     std::unordered_set<std::string> Snapshot() const
     {
-        std::lock_guard<std::mutex> g(mu_);
-        std::unordered_set<std::string> out;
-        out.reserve(counts_.size());
-        for (auto const& kv : counts_)
-            out.insert(kv.first);
-        return out;
+        return Snapshot(*state_);
     }
 
     template <typename Fn>
     bool RunIfInactive(std::string const& pathOrName, Fn&& fn)
     {
+        return RunIfInactive(state_, pathOrName, std::forward<Fn>(fn));
+    }
+
+    [[nodiscard]] static bool TryAcquire(State& state, std::string const& pathOrName)
+    {
+        std::string const leaf = ActionLogLeafName(pathOrName);
+        if (leaf.empty())
+            return false;
+        std::lock_guard<std::mutex> g(state.mu);
+        if (state.deleting.count(leaf) != 0)
+            return false;
+        ++state.counts[leaf];
+        return true;
+    }
+
+    static void Release(State& state, std::string const& pathOrName)
+    {
+        std::string const leaf = ActionLogLeafName(pathOrName);
+        if (leaf.empty())
+            return;
+        std::lock_guard<std::mutex> g(state.mu);
+        auto it = state.counts.find(leaf);
+        if (it == state.counts.end())
+            return;
+        if (it->second <= 1)
+            state.counts.erase(it);
+        else
+            --it->second;
+    }
+
+    static std::unordered_set<std::string> Snapshot(State const& state)
+    {
+        std::lock_guard<std::mutex> g(state.mu);
+        std::unordered_set<std::string> out;
+        out.reserve(state.counts.size());
+        for (auto const& kv : state.counts)
+            out.insert(kv.first);
+        return out;
+    }
+
+    template <typename Fn>
+    static bool RunIfInactive(std::shared_ptr<State> state, std::string const& pathOrName, Fn&& fn)
+    {
+        if (!state)
+            return false;
         std::string const leaf = ActionLogLeafName(pathOrName);
         if (leaf.empty())
             return false;
         {
-            std::lock_guard<std::mutex> g(mu_);
-            if (counts_.find(leaf) != counts_.end() || deleting_.count(leaf) != 0)
+            std::lock_guard<std::mutex> g(state->mu);
+            if (state->counts.find(leaf) != state->counts.end() || state->deleting.count(leaf) != 0)
                 return false;
-            deleting_.insert(leaf);
+            state->deleting.insert(leaf);
         }
 
         struct ReservationGuard
         {
-            ActionLogActiveRegistry& reg;
+            std::shared_ptr<State> state;
             std::string const& leaf;
             ~ReservationGuard()
             {
-                std::lock_guard<std::mutex> g(reg.mu_);
-                reg.deleting_.erase(leaf);
+                std::lock_guard<std::mutex> g(state->mu);
+                state->deleting.erase(leaf);
             }
-        } guard{*this, leaf};
+        } guard{std::move(state), leaf};
 
         return fn();
     }
 
 private:
-    mutable std::mutex mu_;
-    std::unordered_map<std::string, uint32_t> counts_;
-    std::unordered_set<std::string> deleting_;
+    std::shared_ptr<State> state_;
 };
 
 class ActionLogActiveGuard
 {
 public:
     explicit ActionLogActiveGuard(ActionLogActiveRegistry& reg)
-        : reg_(reg) {}
+        : state_(reg.ShareState()) {}
 
     ~ActionLogActiveGuard()
     {
@@ -172,7 +212,7 @@ public:
     {
         Release();
         std::string const leaf = ActionLogLeafName(pathOrName);
-        if (leaf.empty() || !reg_.TryAcquire(leaf))
+        if (leaf.empty() || !ActionLogActiveRegistry::TryAcquire(*state_, leaf))
             return false;
         leaf_ = std::move(leaf);
         armed_ = true;
@@ -183,7 +223,7 @@ public:
     {
         if (armed_)
         {
-            reg_.Release(leaf_);
+            ActionLogActiveRegistry::Release(*state_, leaf_);
             armed_ = false;
             leaf_.clear();
         }
@@ -196,7 +236,7 @@ public:
     }
 
 private:
-    ActionLogActiveRegistry& reg_;
+    std::shared_ptr<ActionLogActiveRegistry::State> state_;
     std::string leaf_;
     bool armed_ = false;
 };
@@ -281,11 +321,13 @@ inline DIR* OpenBotLogDirHandle(ActionLogSweepConfig const& cfg, bool& rejectedS
 
 inline ActionLogSweepResult SweepBotLogDir(
     ActionLogSweepConfig const& cfg,
-    ActionLogActiveRegistry& active,
+    std::shared_ptr<ActionLogActiveRegistry::State> const& activeState,
     std::atomic<bool> const& cancel,
     ActionLogSweepHooks const* hooks = nullptr)
 {
     ActionLogSweepResult result;
+    if (!activeState)
+        return result;
     DIR* d = OpenBotLogDirHandle(cfg, result.rejectedSymlink);
     if (!d)
         return result;
@@ -325,7 +367,7 @@ inline ActionLogSweepResult SweepBotLogDir(
 
     if (!result.cancelled)
     {
-        std::unordered_set<std::string> const liveNames = active.Snapshot();
+        std::unordered_set<std::string> const liveNames = ActionLogActiveRegistry::Snapshot(*activeState);
         for (ActionLogFile& f : files)
             f.live = liveNames.count(f.name) != 0;
 
@@ -342,7 +384,7 @@ inline ActionLogSweepResult SweepBotLogDir(
             if (hooks && hooks->beforeUnlink)
                 hooks->beforeUnlink(files[i].name);
 
-            bool const deleted = active.RunIfInactive(files[i].name, [&]() {
+            bool const deleted = ActionLogActiveRegistry::RunIfInactive(activeState, files[i].name, [&]() {
                 if (hooks && hooks->duringUnlink)
                     hooks->duringUnlink(files[i].name);
                 return ::unlinkat(dfd, files[i].name.c_str(), 0) == 0;
@@ -353,6 +395,8 @@ inline ActionLogSweepResult SweepBotLogDir(
                 ++result.removed;
             }
         }
+        if (cancel.load(std::memory_order_acquire))
+            result.cancelled = true;
     }
 
     ::closedir(d);
@@ -376,7 +420,7 @@ inline ActionLogSweepResult SweepBotLogDir(
 // sweep (GetFileAttributesW/fs::remove re-resolves by path).
 inline ActionLogSweepResult SweepBotLogDir(
     ActionLogSweepConfig const& /*cfg*/,
-    ActionLogActiveRegistry& /*active*/,
+    std::shared_ptr<ActionLogActiveRegistry::State> const& /*activeState*/,
     std::atomic<bool> const& /*cancel*/,
     ActionLogSweepHooks const* /*hooks*/ = nullptr)
 {
@@ -385,13 +429,41 @@ inline ActionLogSweepResult SweepBotLogDir(
 
 #endif  // _WIN32
 
+inline ActionLogSweepResult SweepBotLogDir(
+    ActionLogSweepConfig const& cfg,
+    ActionLogActiveRegistry& active,
+    std::atomic<bool> const& cancel,
+    ActionLogSweepHooks const* hooks = nullptr)
+{
+    return SweepBotLogDir(cfg, active.ShareState(), cancel, hooks);
+}
+
 // Runs at most one retention sweep at a time on a dedicated background thread.
+// Shared state lives in a heap allocation held by both the worker handle and
+// the thread, so a bounded shutdown can detach a stalled sweep safely.
 class ActionLogRetentionWorker
 {
 public:
     using Task = std::function<void(std::atomic<bool> const& cancel)>;
+    static constexpr std::chrono::milliseconds kDefaultShutdownTimeout{1000};
 
-    ActionLogRetentionWorker() = default;
+    struct State
+    {
+        mutable std::mutex mu;
+        std::condition_variable cv;
+        std::condition_variable doneCv;
+        Task pendingTask;
+        bool hasWork = false;
+        bool stopping = false;
+        bool exited = false;
+        std::atomic<bool> inFlight{false};
+        std::atomic<bool> cancel{false};
+    };
+
+    ActionLogRetentionWorker()
+        : state_(std::make_shared<State>())
+    {}
+
     ~ActionLogRetentionWorker()
     {
         Shutdown();
@@ -402,88 +474,106 @@ public:
 
     bool IsInFlight() const
     {
-        return inFlight_.load(std::memory_order_acquire);
+        return state_->inFlight.load(std::memory_order_acquire);
     }
 
     bool TrySchedule(Task task)
     {
-        std::lock_guard<std::mutex> lock(mu_);
-        if (stopping_ || inFlight_.load(std::memory_order_relaxed))
+        std::lock_guard<std::mutex> lock(state_->mu);
+        if (state_->stopping || state_->inFlight.load(std::memory_order_relaxed))
             return false;
         if (!worker_.joinable())
-            worker_ = std::thread(&ActionLogRetentionWorker::Run, this);
-        pendingTask_ = std::move(task);
-        hasWork_ = true;
-        inFlight_.store(true, std::memory_order_release);
-        cv_.notify_one();
+        {
+            state_->exited = false;
+            worker_ = std::thread(&ActionLogRetentionWorker::Run, state_);
+        }
+        state_->pendingTask = std::move(task);
+        state_->hasWork = true;
+        state_->inFlight.store(true, std::memory_order_release);
+        state_->cv.notify_one();
         return true;
     }
 
-    void Shutdown()
+    bool Shutdown(std::chrono::milliseconds timeout = kDefaultShutdownTimeout)
     {
         std::thread toJoin;
+        std::thread toDetach;
+        bool alreadyDetached = false;
         {
-            std::lock_guard<std::mutex> lock(mu_);
-            stopping_ = true;
-            cancel_.store(true, std::memory_order_release);
-            hasWork_ = false;
-            pendingTask_ = nullptr;
-            cv_.notify_all();
+            std::unique_lock<std::mutex> lock(state_->mu);
+            state_->stopping = true;
+            state_->cancel.store(true, std::memory_order_release);
+            state_->hasWork = false;
+            state_->pendingTask = nullptr;
+            state_->cv.notify_all();
             if (worker_.joinable())
-                toJoin = std::move(worker_);
+            {
+                if (state_->doneCv.wait_for(lock, timeout, [this]() { return state_->exited; }))
+                    toJoin = std::move(worker_);
+                else
+                {
+                    toDetach = std::move(worker_);
+                    detached_ = true;
+                }
+            }
+            alreadyDetached = detached_;
         }
         if (toJoin.joinable())
+        {
             toJoin.join();
-        inFlight_.store(false, std::memory_order_release);
+            state_->inFlight.store(false, std::memory_order_release);
+            return true;
+        }
+        if (toDetach.joinable())
+        {
+            toDetach.detach();
+            return false;
+        }
+        return !alreadyDetached;
     }
 
     template <typename Rep, typename Period>
     bool WaitIdleForTests(std::chrono::duration<Rep, Period> timeout)
     {
-        std::unique_lock<std::mutex> lock(mu_);
-        return doneCv_.wait_for(lock, timeout, [this]() {
-            return !inFlight_.load(std::memory_order_acquire) && !hasWork_;
+        std::unique_lock<std::mutex> lock(state_->mu);
+        return state_->doneCv.wait_for(lock, timeout, [this]() {
+            return !state_->inFlight.load(std::memory_order_acquire) && !state_->hasWork;
         });
     }
 
 private:
-    void Run()
+    static void Run(std::shared_ptr<State> state)
     {
         while (true)
         {
             Task task;
             {
-                std::unique_lock<std::mutex> lock(mu_);
-                cv_.wait(lock, [this]() { return stopping_ || hasWork_; });
-                if (stopping_)
+                std::unique_lock<std::mutex> lock(state->mu);
+                state->cv.wait(lock, [&state]() { return state->stopping || state->hasWork; });
+                if (state->stopping)
                 {
-                    hasWork_ = false;
-                    inFlight_.store(false, std::memory_order_release);
-                    doneCv_.notify_all();
+                    state->hasWork = false;
+                    state->inFlight.store(false, std::memory_order_release);
+                    state->exited = true;
+                    state->doneCv.notify_all();
                     break;
                 }
-                task = std::move(pendingTask_);
-                hasWork_ = false;
+                task = std::move(state->pendingTask);
+                state->hasWork = false;
             }
             if (task)
-                task(cancel_);
+                task(state->cancel);
             {
-                std::lock_guard<std::mutex> lock(mu_);
-                inFlight_.store(false, std::memory_order_release);
+                std::lock_guard<std::mutex> lock(state->mu);
+                state->inFlight.store(false, std::memory_order_release);
             }
-            doneCv_.notify_all();
+            state->doneCv.notify_all();
         }
     }
 
-    mutable std::mutex mu_;
-    std::condition_variable cv_;
-    std::condition_variable doneCv_;
+    std::shared_ptr<State> state_;
     std::thread worker_;
-    Task pendingTask_;
-    bool hasWork_ = false;
-    bool stopping_ = false;
-    std::atomic<bool> inFlight_{false};
-    std::atomic<bool> cancel_{false};
+    bool detached_ = false;
 };
 
 }}  // namespace ai::botdiag

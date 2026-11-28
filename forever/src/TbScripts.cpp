@@ -559,12 +559,14 @@ public:
         TortoiseBots::RunTraceService::Instance().Shutdown();
         TortoiseBots::WhyTraceService::Instance().Shutdown();
         TortoiseBots::DecisionCaptureService::Instance().Shutdown();
-        ai::botdiag::BotActionLog::Shutdown();
 #endif
         TortoiseBots::pool::Reset::Shutdown();
         // Save and remove every bot while the world is still up.
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
+#ifdef TORTOISEBOTS_SLICE1
+        ai::botdiag::BotActionLog::Shutdown();
+#endif
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         // TBF-B1 third review finding 8: only now, AFTER every bot is logged out and its last events are in the run table/flush buffer,
         // does the provider answer available() == false (the engine empties its snapshot; nothing of the shutdown is lost).

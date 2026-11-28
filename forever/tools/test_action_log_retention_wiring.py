@@ -68,6 +68,27 @@ class Retention(unittest.TestCase):
         self.assertIn('#include "ai/playerbot/BotActionLog.h"', self.scripts,
                       "TbScripts.cpp does not include the action log it maintains")
 
+    def test_shutdown_saves_and_logs_out_bots_before_waiting_on_retention(self):
+        # Bot saves and logouts must complete before waiting on retention so a
+        # stalled log volume cannot skip bot saves at shutdown.
+        shutdown = function_body(self.scripts_code, r"void\s+OnShutdown\s*\(")
+        logout_pos = shutdown.index("BotMgr::Instance().LogoutAll(")
+        update_pos = shutdown.index("BotMgr::Instance().Update(0)")
+        retention_pos = shutdown.index("BotActionLog::Shutdown()")
+        self.assertLess(logout_pos, update_pos)
+        self.assertLess(update_pos, retention_pos,
+                        "BotActionLog::Shutdown() must run after LogoutAll() and Update(0)")
+
+    def test_worker_shutdown_is_bounded_and_state_is_shared(self):
+        retention = code(text(AI / "ActionLogRetention.h"))
+        shutdown_body = function_body(retention, r"bool\s+Shutdown\s*\(")
+        self.assertIn("wait_for", shutdown_body,
+                      "ActionLogRetentionWorker::Shutdown() must wait with a bounded deadline")
+        self.assertIn("detach()", shutdown_body,
+                      "ActionLogRetentionWorker::Shutdown() must detach a stalled worker at deadline")
+        self.assertIn("std::shared_ptr<State>", retention,
+                      "ActionLogRetentionWorker/ActiveRegistry must isolate worker state behind shared ownership")
+
     def test_maintenance_and_shutdown_stay_out_of_the_module_only_build(self):
         # BotActionLog.cpp is compiled only with the engine, and only that build
         # has ai/playerbot on its include path: the include and both calls must

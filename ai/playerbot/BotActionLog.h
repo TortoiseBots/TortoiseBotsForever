@@ -69,7 +69,8 @@ public:
     // so files left by an earlier run are still trimmed.
     static void Maintain();
 
-    // Stops and joins the background retention worker on server shutdown.
+    // Signals the background retention worker to stop, waits briefly for it to
+    // exit, and detaches it if a filesystem call is stalled on shutdown.
     static void Shutdown();
 
     // Lower-level write: timestamped, tag-prefixed, fflush'd. Format
