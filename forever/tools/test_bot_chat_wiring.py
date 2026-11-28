@@ -41,6 +41,7 @@ TRIGGER_CONTEXT = ROOT / "ai/playerbot/strategy/triggers/TriggerContext.h"
 GENERATOR = ROOT / "forever/tools/slice_gen_context.py"
 GENERATED = ROOT / "forever/src/slice/SliceAiObjectContext.cpp"
 SLICE_LIST = ROOT / "forever/SLICE-W4.txt"
+SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
 CONF = ROOT / "forever/conf/tortoisebots.conf.dist"
 DOC_CONFIG = ROOT / "docs/server/configuration.md"
 DOC_SOCIAL = ROOT / "docs/world/social.md"
@@ -137,10 +138,28 @@ class TestBotChatWiring(unittest.TestCase):
         self.assertIn("RpgTrigger::IsActive()", trigger)
         self.assertIn("CONFIG_LISTEN_RANGE_SAY", trigger)
 
-    def test_switches_default_off(self):
+    def test_switches_default_off_and_are_read_once(self):
         host = read(HOST_CPP)
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Chat.Suggest", false)', host)
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Chat.Rpg", false)', host)
+        host_h = read(HOST_H)
+        # One config read per key, in LoadConfig; the per-trigger checks serve the cached value, so a key missing from
+        # an old live file is reported once at load instead of on every check.
+        for key, cache in (("TortoiseBots.Chat.Suggest", "g_suggestEnabled"), ("TortoiseBots.Chat.Rpg", "g_rpgEnabled")):
+            self.assertEqual(host.count(f'GetBoolDefault("{key}"'), 1, f"{key} is read outside LoadConfig")
+        load = re.search(r"void LoadConfig\(\)\s*\{(.*?)\n\}", host, re.S)
+        self.assertIsNotNone(load, "the chat switches are not read by a LoadConfig")
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Suggest", false)', load.group(1))
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Rpg", false)', load.group(1))
+        for fn, cache in (("SuggestEnabled", "g_suggestEnabled"), ("RpgEnabled", "g_rpgEnabled")):
+            body = re.search(fn + r"\(\)\s*\{(.*?)\n\}", host, re.S)
+            self.assertIsNotNone(body, f"the host has no {fn}()")
+            self.assertNotIn("sConfigMgr", body.group(1), f"{fn}() still reads the config manager")
+            self.assertIn(f"{cache}.load", body.group(1))
+        self.assertIn("void LoadConfig();", host_h)
+        self.assertNotIn("sConfigMgr", host_h)
+        # The read runs when the config loads, so `.reload config` applies it.
+        scripts = read(SCRIPTS)
+        config_load = scripts[scripts.index("void OnConfigLoad("):scripts.index("void OnAfterReload(")]
+        self.assertIn("tbhost::botchat::LoadConfig();", config_load)
         conf = read(CONF)
         self.assertRegex(conf, r"(?m)^TortoiseBots\.Chat\.Suggest = 0$")
         self.assertRegex(conf, r"(?m)^TortoiseBots\.Chat\.Rpg = 0$")
