@@ -40,6 +40,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
+#include "runtime/ReplacedGear.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -598,7 +599,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
         {
             // A row with item 0 clears the slot (a two-handed set's off hand).
             if (oldItem)
-                bot->DestroyItem(oldItem->GetBagSlot(), oldItem->GetSlot(), true);
+                TortoiseBots::ReleaseReplacedItem(bot, oldItem);
             own(slot);
             continue;
         }
@@ -730,18 +731,24 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
         // alternative cannot cost the bot its off hand.
         auto equipOne = [&](uint32 id, ItemTemplate const* idProto, bool mayClearOffhand) -> bool
         {
+            bool const twoHanderInMainHand = mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
+                idProto->GetInventoryType() == INVTYPE_2HWEAPON;
             uint16 dest = 0;
-            // Check the new main hand first: the core reserves bag space for the worn off hand here, so a refusal must
-            // not have cleared it.
-            if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
-                return false;
-            if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
-                idProto->GetInventoryType() == INVTYPE_2HWEAPON)
+            // Check the new piece first: the core reserves bag space for the off hand a main-hand two-hander displaces,
+            // so a refusal must not have spent anything. That one failure is the displaced off hand itself: the piece
+            // is kept (bags, then mailbox) and the check retried.
+            InventoryResult res = bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr);
+            if (res == EQUIP_ERR_CANT_SWAP && twoHanderInMainHand)
+            {
                 if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                    bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);
+                    TortoiseBots::ReleaseReplacedItem(bot, offhand);
+                res = bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr);
+            }
+            if (res != EQUIP_ERR_OK)
+                return false;
             if (oldItem)
             {
-                bot->DestroyItem(oldItem->GetBagSlot(), oldItem->GetSlot(), true);
+                TortoiseBots::ReleaseReplacedItem(bot, oldItem);
                 oldItem = nullptr;
             }
             bot->EquipNewItem(dest, id, ItemContext::NONE, true);
