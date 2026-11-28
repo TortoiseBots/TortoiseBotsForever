@@ -77,7 +77,7 @@
     const rows = ((run && run.members) || []).map((m) => {
       const pw = powerOf(m);
       return {
-        name: m.name, guid: m.guid || 0, player: !!m.player, dead: !!m.dead,
+        name: m.name, surname: m.surname || "", guid: m.guid || 0, player: !!m.player, dead: !!m.dead,
         role: roleKey(m), roleLabel: roleLabel(m), cls: pretty(m.class), level: m.level || 0,
         hp: Math.round(pct(m.hp, m.max_hp)), hpText: m.hp + " / " + m.max_hp,
         hasPower: !!pw, power: pw ? pw.power : 0,

@@ -739,6 +739,14 @@ LadderSettings LadderConfig()
     return out;
 }
 
+std::uint32_t StartupTargetOnline()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    return s.settings.targetOnline;
+}
+
 void StartAtStartup()
 {
     State& s = Get();
@@ -1067,6 +1075,11 @@ namespace PoolScheduler
 void LoadConfig() {}
 
 void StartAtStartup() {}
+
+std::uint32_t StartupTargetOnline()
+{
+    return 0;
+}
 
 bool Update(std::uint32_t /*diff*/)
 {

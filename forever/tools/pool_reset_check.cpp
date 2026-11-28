@@ -372,6 +372,118 @@ void TestAnOldCharacterTableGetsTheClaimColumns()
     CHECK(std::find(fakePoolEvents.begin(), fakePoolEvents.end(), std::string("ALTER tb_pool_character")) != fakePoolEvents.end());
 }
 
+// The pool's own names for a refill job; the fake core answers them in order.
+void RefillNames(int count)
+{
+    TortoiseBots::fakeBotNames.clear();
+    for (int i = 0; i < count; ++i)
+        TortoiseBots::fakeBotNames.push_back("Refill" + std::to_string(i));
+    TortoiseBots::fakeBotNameIndex = 0;
+}
+
+void RunCreation()
+{
+    for (int i = 0; i < 40 && pool::Creating(); ++i)
+        pool::CreateUpdate(1000000);
+}
+
+// A restart in the middle of the reset's refill: the generation is recorded, so no reset runs, but the pool is short of
+// the online target. The startup refill starts the same cap-filling job the reset's rebuild would have.
+void TestStartupRefillResumesAShortPool()
+{
+    Reset();
+    SeedTwoPoolCharacters();                 // 2 present, cap 6
+    pool::Reset::PlanAtStartup("off");
+    RefillNames(8);
+
+    pool::CreateStart const start = pool::RefillAtStartup(4);
+    CHECK(start.started);
+    CHECK(pool::Creating());
+    CHECK(start.message.find("the 4 that fit") != std::string::npos);   // the reset's sizing: ask for the cap, clamp to what fits
+
+    RunCreation();
+    CHECK(!pool::Creating());
+    CHECK(pool::PoolCharacters() == 6);
+}
+
+void TestStartupRefillLeavesAnEnoughPoolAlone()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    pool::Reset::PlanAtStartup("off");
+
+    pool::CreateStart const start = pool::RefillAtStartup(2);
+    CHECK(!start.started);
+    CHECK(start.message.empty());
+    CHECK(!pool::Creating());
+}
+
+// The target may exceed the cap: the pool grows to the cap, never past it, and a pool at the cap asks for nothing.
+void TestStartupRefillRespectsTheCap()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 3;
+    pool::LoadConfig();
+    pool::LoadConfig();
+    pool::Reset::PlanAtStartup("off");
+    RefillNames(4);
+
+    pool::CreateStart const start = pool::RefillAtStartup(10);
+    CHECK(start.started);
+    RunCreation();
+    CHECK(pool::PoolCharacters() == 3);
+
+    pool::CreateStart const again = pool::RefillAtStartup(10);
+    CHECK(!again.started);
+    CHECK(again.message.empty());
+}
+
+void TestStartupRefillWaitsForTheReset()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    pool::Reset::PlanAtStartup("once:t-refill");
+    CHECK(pool::Reset::Active());
+    CHECK(!pool::Reset::PoolAvailable());
+
+    pool::CreateStart const start = pool::RefillAtStartup(6);
+    CHECK(!start.started);
+    CHECK(start.message.empty());
+    CHECK(!pool::Creating());
+}
+
+void TestStartupRefillWaitsForAFailedReset()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    pool::Reset::PlanAtStartup("once:t-refill-fail");
+    CHECK(pool::Reset::Active());
+    fakeSessions[1] = WorldSession(false);   // a human session appears after the plan: the drain fails
+    pool::Reset::Update(1000);
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(!pool::Reset::PoolAvailable());
+
+    pool::CreateStart const start = pool::RefillAtStartup(6);
+    CHECK(!start.started);
+    CHECK(start.message.empty());
+    CHECK(!pool::Creating());
+}
+
+void TestStartupRefillIsOffWhenCreationIsOff()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    fakeConfig.ints["TortoiseBots.Pool.CreatePerMinute"] = 0;
+    pool::LoadConfig();
+    pool::LoadConfig();
+    pool::Reset::PlanAtStartup("off");
+
+    pool::CreateStart const start = pool::RefillAtStartup(6);
+    CHECK(!start.started);
+    CHECK(!pool::Creating());
+}
+
 } // namespace
 
 void TestAGuildBotSurvivesTheReset()
@@ -392,6 +504,13 @@ void TestAGuildBotSurvivesTheReset()
 
 int main()
 {
+    TestStartupRefillResumesAShortPool();
+    TestStartupRefillLeavesAnEnoughPoolAlone();
+    TestStartupRefillRespectsTheCap();
+    TestStartupRefillWaitsForTheReset();
+    TestStartupRefillWaitsForAFailedReset();
+    TestStartupRefillIsOffWhenCreationIsOff();
+
     TestRealPlayerGuildRefusesBeforeAnyDeletion();
     TestDanglingGuildMemberRefuses();
     TestAnUnprovenReadyRowRefuses();

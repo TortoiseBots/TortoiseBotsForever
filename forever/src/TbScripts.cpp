@@ -123,6 +123,7 @@
 #include "host/TbTalents.h"
 #include "host/TbAutoProfs.h"
 #include "host/TbAutoTools.h"
+#include "host/TbPoolBags.h"
 #include "host/TbAutoHunterPet.h"
 #include "host/TbAutoFood.h"
 #include "host/TbRaidConsumables.h"
@@ -140,6 +141,7 @@
 #include "host/TbTextCatalog.h"
 #include "host/TbTextPure.h"
 #include "host/TbBotSay.h"
+#include "host/TbBotChat.h"
 #include "host/TbHostLfgFill.h"
 #include "host/chat/TbChatCmd.h"
 #include "host/chat/TbChatIn.h"
@@ -318,6 +320,7 @@ public:
         TortoiseBots::player::LoadConfig();        // R1: the `.bot` keys (TortoiseBots.Player.Commands, MaxBots)
         TortoiseBots::tbtext::LoadConfig();        // #43: TortoiseBots.Texts.Localize
         tbhost::botsay::LoadConfig();              // the /say switch (off by default), cached for the per-tick checks
+        tbhost::botchat::LoadConfig();             // the suggestion and role-play switches (both off by default), cached the same way
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::raidchat::LoadConfig();      // the raid chat switch, its triggers and its limits (off by default)
         tbhost::altlevelzone::LoadConfig();        // TortoiseBots.AltBots.LevelZone
@@ -408,6 +411,12 @@ public:
         TortoiseBots::claim::LoadAtStartup();  // the guild bots: the reset keeps them, the pool logs them in first
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
+        // A restart in the middle of a reset's refill lost the creation job: resume it from the pool's size now that the
+        // reset has planned. A running or failed reset skips this; its own rebuild fills the pool.
+        TortoiseBots::pool::CreateStart const refill =
+            TortoiseBots::pool::RefillAtStartup(TortoiseBots::pool::PoolScheduler::StartupTargetOnline());
+        if (!refill.started && !refill.message.empty())
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: the pool startup refill did not start: {}", refill.message);
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
         TortoiseBots::Dashboard::WriteItemsFile();
         // After the tables: the dashboard reads them when it comes up.
@@ -473,6 +482,7 @@ public:
                 TortoiseBots::gear::InitGearIndex();
                 TortoiseBots::gear::LoadGearModes();
                 TortoiseBots::gear::InitGearSourceIndex();
+                TortoiseBots::poolbags::BuildCatalog();   // pool/hire bag ladder, one pass over the item store
                 TortoiseBots::enchant::LoadSpecEnchants();   // the level-60 enchant choice, one world table read
                 TortoiseBots::hire::LoadAtStartup();   // P4: the contract gear sets (a missing table leaves tier sets off)
                 TortoiseBots::run::LoadPlans();     // S5 (H5): the dungeon plan tables and the step unit rows
@@ -779,6 +789,8 @@ public:
             TortoiseBots::poolspawn::SeedSpawnKit(player);
             // A kit bow or gun comes with no ammo, and the kit runs after the login ammo pass: match it here, not at the resync.
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
+            // Four bag slots (16-slot baseline), a hunter's matching quiver/pouch and the level's bag tier.
+            TortoiseBots::poolbags::Sync(player, "login");
 #endif
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
@@ -823,6 +835,7 @@ public:
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
             TortoiseBots::autofood::Sync(player, "level");
+            TortoiseBots::poolbags::Sync(player, "level");
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
             TortoiseBots::luabots::Invalidate(player->GetGUID());   // TBF-B1: the level's talents change the cached spec/role
 #endif

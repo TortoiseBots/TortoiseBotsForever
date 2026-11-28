@@ -21,9 +21,9 @@ function grab(name) {
   const end = src.indexOf("\n  }\n", m.index);
   return src.slice(m.index, end + 4);
 }
-const names = ["cmdIcon", "cmdBotLink", "cmdBarHtml", "cmdDoingHtml", "cmdPartyHtml"];
+const names = ["charName", "cmdIcon", "cmdBotLink", "cmdBarHtml", "cmdDoingHtml", "cmdPartyHtml"];
 const rows = [
-  { guid: 1, name: "Rikaric", cls: "Warrior", level: 46, role: "tank", roleLabel: "Tank", alive: true, lead: true, hp: 77, hpText: "1/2", hasPower: true, power: 12, powerKind: "rage", powerText: "12", dist: 0, far: false },
+  { guid: 1, name: "Rikaric", surname: "Stone", cls: "Warrior", level: 46, role: "tank", roleLabel: "Tank", alive: true, lead: true, hp: 77, hpText: "1/2", hasPower: true, power: 12, powerKind: "rage", powerText: "12", dist: 0, far: false },
   { guid: 2, name: "Leltidre", cls: "Priest", level: 46, role: "healer", roleLabel: "Healer", alive: true, hp: 81, hpText: "1/2", hasPower: true, power: 27, powerKind: "mana", powerText: "27", dist: 5, far: false },
   { guid: 3, name: "Dead", cls: "Mage", level: 46, role: "dps", roleLabel: "DPS", alive: false, hp: 0, hpText: "0", dist: 9 },
   { guid: 4, name: "Away", cls: "Hunter", level: 46, role: "dps", roleLabel: "DPS", alive: true, otherMap: true, hp: 50, hpText: "1/2", hasPower: false },
@@ -54,3 +54,7 @@ assert.strictEqual(counts.length, rows.length + 1, "a header and one row per cha
 const head = counts[0];
 assert.ok(head >= 5);
 counts.forEach((c, i) => assert.strictEqual(c, head, `row ${i} has ${c} cells, the header has ${head}`));
+
+// A surname is drawn after the name, and a row without one keeps the plain name.
+assert.ok(/Rikaric Stone/.test(ctx.out), "the party row shows Name Surname");
+assert.ok(/Leltidre</.test(ctx.out), "a row without a surname keeps the plain name");

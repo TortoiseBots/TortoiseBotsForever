@@ -20,7 +20,7 @@ Rules that keep its state honest:
 
 ## Telemetry surface (protocol v12)
 
-Each `BOT_BATCH` bot entry carries: `name, guid, player, alt, kind, group, guild, class, role, level, xp, next_xp, hp/max_hp, power/max_power, power_type, map, zone, instance, subgroup, raid, x/y/z/o, target, target_level, strategy, state, last_action, last_trigger, travel_purpose, travel_to, travel_status, travel_dist, ai_visits, ai_age_ms`. `kind` is the dashboard kind label (issue #872): pool, hired, claimed, alt (autonomous owned alt-bot), companion (owned alt following its player), player. A pre-v11 module sends no kind and the daemon backfills pool/player/alt from the flags. Pool KPIs (grinding rollup, level bands, level timeline) exclude player and alt rows like before. `guild` is the guild name read from the in-memory guild manager on the snapshot (no database reads, which would stall the game server); it is additive, so an older module omits it and the row reads guildless. The Bots tab shows it as the **Guild** column (sortable, filterable via `guild:name`) and in the bot detail view, with a dash when the bot is in no guild.
+Each `BOT_BATCH` bot entry carries: `name, surname, guid, player, alt, kind, group, guild, class, role, level, xp, next_xp, hp/max_hp, power/max_power, power_type, map, zone, instance, subgroup, raid, x/y/z/o, target, target_level, strategy, state, last_action, last_trigger, travel_purpose, travel_to, travel_status, travel_dist, ai_visits, ai_age_ms`. `kind` is the dashboard kind label (issue #872): pool, hired, claimed, alt (autonomous owned alt-bot), companion (owned alt following its player), player. A pre-v11 module sends no kind and the daemon backfills pool/player/alt from the flags. Pool KPIs (grinding rollup, level bands, level timeline) exclude player and alt rows like before. `guild` is the guild name read from the in-memory guild manager on the snapshot (no database reads, which would stall the game server); it is additive, so an older module omits it and the row reads guildless. The Bots tab shows it as the **Guild** column (sortable, filterable via `guild:name`) and in the bot detail view, with a dash when the bot is in no guild. `surname` is the character's surname from the core's name cache (empty when it has none, the character is a real player without one, or `Classic.CharacterSurnames` is off). It is additive too: the page draws `Name Surname` on the roster, profile and party lists, while `name` stays the identity the fight and commander datagrams carry.
 
 `raid` (D7) marks a unit standing on a raid map (the core's `Map::IsRaid()`); `GET /api/v1/dungeons` then leaves the copy out and `GET /api/v1/raids` carries it. Additive: an older module omits it and reads non-raid, falling back to the `DUNGEON_MOBS` `raid` flag or, with neither, today's Dungeons behaviour.
 
@@ -198,6 +198,10 @@ switches from the top-bar button (`UI v2` / `UI v1`); the choice is kept in that
   viewer only after the operator clicks `Show 3D`, proxies only the modelviewer asset paths behind the
   GM session, and caches them in `<user cache>/tbdash-model3d`. Gear needs the `display_id` field the
   module writes into `tortoisebots-items.json`; without it the character still renders, without armour.
+  Weapons are sent with their own inventory type so the viewer draws a shield on the off-hand
+  forearm and the weapon in the right hand; the ranged slot is left out for every class but a
+  hunter, whose bow, gun or thrown weapon is the one it holds (the viewer has one item per hand,
+  and a ranged-right weapon would otherwise take the main hand from the sword).
   A dead CDN shows one short line in the stage and leaves the profile usable (no retry loop).
   Nothing from the game is shipped: models and textures are fetched on demand from Wowhead's public
   CDN. Meant for a dashboard used locally or on a LAN, not one exposed to the internet.
