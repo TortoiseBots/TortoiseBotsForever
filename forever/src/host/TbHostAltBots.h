@@ -41,6 +41,9 @@ uint32_t PoolSlotCount();
 // The alt session's owner: the Battle.net account that logged it in as its alt (falls back to the character's own).
 uint32_t OwnerBnetOf(uint32_t guidLow);
 
+// System message to the alt's online owner. Unknown alts and offline owners are silent.
+void TellOwner(uint32_t guidLow, std::string const& text);
+
 // Names / away-summary lines of the account's autonomous alts, for `.bot alts` and the addon ALTBOTS/ALTSUM streams.
 std::vector<std::string> Names(uint32_t ownerBnet);
 std::vector<std::pair<std::string, std::string>> AwayLines(uint32_t ownerBnet);

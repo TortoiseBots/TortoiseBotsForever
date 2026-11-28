@@ -55,7 +55,7 @@ class FixtureTable(unittest.TestCase):
     def test_server_at_entry_is_not_client_at(self):
         rol = row(self.rows, 2999)
         self.assertEqual(rol["entry"], "server-at")
-        self.assertEqual(rol["enter_cmd"], "no")
+        self.assertEqual(rol["enter_cmd"], "yes")  # R2: `.tb enter` sends the bots to the trigger's safe loc
 
     def test_action_that_is_not_a_teleport_is_ignored(self):
         kroldok = row(self.rows, 3039)
@@ -181,8 +181,8 @@ class FixtureTable(unittest.TestCase):
             )
             rol = row(rows, 2999)  # server-at entrance, plan and mmap present
             self.assertEqual(rol["plan"], "ruins_of_lordaeron")
-            self.assertEqual(rol["enter_cmd"], "no")
-            self.assertEqual(rol["verdict"], "no")
+            self.assertEqual(rol["enter_cmd"], "yes")
+            self.assertEqual(rol["verdict"], "untested")
         finally:
             shutil.rmtree(plans, ignore_errors=True)
 

@@ -60,7 +60,7 @@ const botTrailCap = 40
 // trailEvents maps the forwarded events the guild orders view shows to a
 // short kind.
 var trailEvents = map[string]string{
-	"StoreLootAction": "loot", "RollWon": "roll", "GatherLoot": "gather",
+	"StoreLootAction": "loot", "RollWon": "roll", "RollWonPending": "roll pending", "GatherLoot": "gather",
 	"BuyAction": "vendor buy", "SellAction": "vendor sell",
 	"AhBidAction": "AH buy", "AhMarketBuy": "AH buy", "GuildAhBuy": "AH buy",
 	"AhAction": "AH list", "AhMarket": "AH list", "BotDeath": "died",

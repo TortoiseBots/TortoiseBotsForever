@@ -2,6 +2,7 @@
 // piece taken off a bot is stowed, mailed or destroyed, so every gear path
 // answers the same question. Slice OFF: not compiled.
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "runtime/ReplacedGear.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -75,7 +76,7 @@ void CollectOwnedItemGuids(Player* bot, std::set<uint32_t>& out)
     for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             out.insert(item->GetGUID().GetCounter());
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             out.insert(item->GetGUID().GetCounter());
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)

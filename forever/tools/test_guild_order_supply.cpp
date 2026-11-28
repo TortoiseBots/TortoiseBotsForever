@@ -24,7 +24,28 @@ int main()
         ++passed;
     }
 
-    // 2. The order's remaining spend: own gold spent plus guild gold spent
+    // 2. Only a spawned vendor's gold-priced, unconditioned row makes an item
+    //    a shop item: currency rows, gated rows and non-item rows do not.
+    {
+        assert(VendorRowSellsForGold(true, 0, 0));
+        assert(!VendorRowSellsForGold(true, 35, 0));   // currency-only shelf
+        assert(!VendorRowSellsForGold(true, 0, 42));   // reputation/class gated
+        assert(!VendorRowSellsForGold(true, 35, 42));
+        assert(!VendorRowSellsForGold(false, 0, 0));   // not an item row
+        ++passed;
+    }
+
+    // 3. A farm order defers to mail only when the attachment has arrived and
+    //    a mailbox is in reach; mail in transit must not park the order.
+    {
+        assert(FarmDefersToMail(true, true));
+        assert(!FarmDefersToMail(false, true));  // still in transit: gather instead
+        assert(!FarmDefersToMail(true, false));  // arrived but no mailbox in reach
+        assert(!FarmDefersToMail(false, false));
+        ++passed;
+    }
+
+    // 4. The order's remaining spend: own gold spent plus guild gold spent
     //    (withdrawn and no longer in hand), never negative.
     {
         assert(OrderCapRemaining(false, 0, 500, 300, 100) == std::numeric_limits<uint32_t>::max());
@@ -36,7 +57,7 @@ int main()
         ++passed;
     }
 
-    // 3. Guild gold pays first: the price up to what the bot holds, own gold the rest.
+    // 5. Guild gold pays first: the price up to what the bot holds, own gold the rest.
     {
         assert(GuildGoldShare(100, 0) == 0);
         assert(GuildGoldShare(100, 40) == 40);
@@ -44,7 +65,7 @@ int main()
         ++passed;
     }
 
-    // 4. What to withdraw before a planned buy: the gap between the price and
+    // 6. What to withdraw before a planned buy: the gap between the price and
     //    the guild gold in hand, never past what the cap could still consume.
     {
         assert(GuildGoldWithdrawPlan(500, 100, 1000) == 400);
@@ -57,7 +78,7 @@ int main()
         ++passed;
     }
 
-    // 5. One top-up per listing: a failed one is not retried until another
+    // 7. One top-up per listing: a failed one is not retried until another
     //    listing shows, and the switch off means the bot's own gold only.
     {
         assert(GuildGoldTopUpAllowed(7, 0, 400, true));
@@ -69,7 +90,7 @@ int main()
         ++passed;
     }
 
-    // 6. A banker leg that moved nothing waits out the cooldown instead of
+    // 8. A banker leg that moved nothing waits out the cooldown instead of
     //    walking again on the next listing.
     {
         assert(!BankTopUpCoolingDown(1000, 0));
@@ -79,7 +100,7 @@ int main()
         ++passed;
     }
 
-    // 7. Purchases and refunds stay distinct in the cap ledger: refunding
+    // 9. Purchases and refunds stay distinct in the cap ledger: refunding
     //    unspent guild gold reduces both held and withdrawn without counting as
     //    purchase spending.
     {
@@ -103,7 +124,7 @@ int main()
         ++passed;
     }
 
-    // 8. Active pending-buy reservation blocks early refund; released,
+    // 10. Active pending-buy reservation blocks early refund; released,
     //    finished, or cancelled rows allow it, and available refund cash
     //    never dips into reserved held gold.
     {
@@ -119,7 +140,7 @@ int main()
         ++passed;
     }
 
-    // 9. Replacement detection distinguishes in-place updates from new orders
+    // 11. Replacement detection distinguishes in-place updates from new orders
     //    or clearing a cancelled stub.
     {
         assert(!IsOrderReplacement(100, 2840, 1, 7, false, 100, 2840, 1, 7, false));
@@ -131,7 +152,7 @@ int main()
         ++passed;
     }
 
-    // 10. A banker leg is bounded: after a few trips that moved nothing the
+    // 12. A banker leg is bounded: after a few trips that moved nothing the
     //     listing is refused the bank instead of walking banker -> auction
     //     forever, and a walk that outruns its budget counts as a failed trip.
     {

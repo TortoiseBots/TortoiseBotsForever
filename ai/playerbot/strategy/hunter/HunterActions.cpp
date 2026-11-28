@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "Pet.h"
 #include "ThreatManager.h"
 #include "playerbot/strategy/actions/GenericActions.h"
@@ -214,9 +215,9 @@ bool HunterEquipAmmoAction::Execute(Event& event)
                 bestAmmoProto = proto;
     };
 
-    // Main 16-slot backpack (bag 0, slots 23..38): InitAmmo stores fresh
-    // stacks here, so ignoring it left the action blind (Issue #219).
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    // The backpack (bag 0's item slots): InitAmmo stores fresh stacks here,
+    // so ignoring it left the action blind.
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         checkAmmo(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
 
     // Equipped bags (slots 19..22)

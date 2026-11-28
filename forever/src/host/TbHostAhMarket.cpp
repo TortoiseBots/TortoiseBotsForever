@@ -3,6 +3,7 @@
 // own zone, then post through the priced seller action (`ah vendor`, AhSellPolicy). No item is created and no
 // auction is written directly: the existing host seam and the core handlers do the work.
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbHostAhMarket.h"
 #include "host/TbHostAhMarketBuy.h"
 
@@ -79,7 +80,7 @@ SweepCycle& Cycle()
 template <typename Fn>
 void ForEachBagItem(Player* bot, Fn&& fn)
 {
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
     {
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             fn(item);
