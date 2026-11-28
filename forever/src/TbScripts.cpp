@@ -31,6 +31,7 @@
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
 #include "host/TbUnported.h"
 #include "host/TbHostGuildOrders.h"
+#include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
 #include "host/TbHostAhBot.h"
@@ -160,6 +161,7 @@
 #include "host/TbAddonOrders.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/TbAutogear.h"
+#include "host/claim/TbClaim.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbHostAltLevelZone.h"
 #endif
@@ -402,6 +404,7 @@ public:
             TortoiseBots::pool::BackfillSurnames();
             TortoiseBots::pool::lineage::Load();   // the lineage table, once: the rows are a few per hour and kept in memory
         }
+        TortoiseBots::claim::LoadAtStartup();  // the guild bots: the reset keeps them, the pool logs them in first
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
@@ -914,6 +917,9 @@ public:
             { "login",  HandleLogin,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "group",  HandleGroup,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ungroup", HandleUngroup, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+#ifdef TORTOISEBOTS_SLICE1
+            { "guildinvite", HandleGuildInvite, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+#endif
             { "logout", HandleLogout, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "cast",   HandleCast,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "go",     HandleGo,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -1348,6 +1354,23 @@ public:
         handler->PSendSysMessage("TortoiseBots: %s left its party.", name.c_str());
         return true;
     }
+
+#ifdef TORTOISEBOTS_SLICE1
+    // .tb guildinvite <inviter> <target>: the online inviter sends its guild's invite to the target, as the client's
+    // /ginvite does (a test helper for clients that cannot send it).
+    static bool HandleGuildInvite(ChatHandler* handler, std::string inviterName, std::string targetName)
+    {
+        Player* inviter = ObjectAccessor::FindPlayer(GuidByName(inviterName));
+        if (!inviter)
+            return Fail(handler, inviterName + " is not online.");
+        std::string why;
+        tbhost::guild::InviteOutcome const outcome = tbhost::guild::InviteByName(inviter, targetName, &why);
+        if (!tbhost::guild::InviteSucceeded(outcome))
+            return Fail(handler, "invite refused: " + std::string(tbhost::guild::InviteOutcomeCode(outcome)) + (why.empty() ? "" : " (" + why + ")") + ".");
+        handler->PSendSysMessage("TortoiseBots: %s invited %s to the guild.", inviterName.c_str(), targetName.c_str());
+        return true;
+    }
+#endif
 
     // .tb go <character> <dx> <dy>: the bot walks that many yards east/north of where it stands (no master only).
     static bool HandleGo(ChatHandler* handler, std::string name, float dx, float dy)
@@ -2382,6 +2405,7 @@ void AddSC_tortoisebots()
     TortoiseBots::cmd::combat::RegisterScripts();   // P5: the damage, heal, death and cast hooks of the fight monitor
     TortoiseBots::bg::RegisterScripts();            // BG1: the battleground queue join, invite and port-failed hooks (inert while off)
     TortoiseBots::lfg::RegisterScripts();           // #160: the dungeon-finder fill tick (inert while off)
+    TortoiseBots::claim::AddScripts();              // guild bots: who invited a bot, a member leaving, a guild disbanding
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::worldbuffs::AddScripts();   // world-buff aura/kill credit and the raid-entry rule (engine build only)
     TortoiseBots::hire::RegisterScripts();          // P4: the contract kill credit (boss kills, kill-store load/drop)

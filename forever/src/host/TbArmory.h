@@ -1,8 +1,6 @@
 // `.bot armory [botName]`: the gear readiness snapshot of the bots the caller
 // may order (the set `.bot who` lists), as TBM:ARMORY rows plus one equipment
-// strip per bot. TB's command (TortoiseBots/commands/Armory.cpp) reads the
-// claimed-guild snapshot and the party bots; ForeverCore has no claimed store
-// (ClaimLifecycle is a stub), so the caller's visible bots are the set. The
+// strip per bot: the caller's visible bots. The
 // addon's `armory` verb reaches the same handler through the player entry
 // (host/TbAddonVerbs.cpp), so chat and addon answers never drift.
 #pragma once

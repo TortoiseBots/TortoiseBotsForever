@@ -87,6 +87,7 @@ struct BotFacts
     bool leaderIsBot = false;
     bool inRun = false;
     std::uint64_t hirer = 0;   // the recorded hirer of a hired companion (HireLifecycle::GetMaster), 0 = not a hire
+    bool guildControl = false; // a guild bot the caller claimed, or one of the caller's guild when the caller's rank may edit officer notes
 };
 
 enum class Verdict
@@ -115,7 +116,7 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
     if (caller.gm)
         return Verdict::Allowed;
     // The bot's own Battle.net account. Account 0 is "unknown", never a match between two characters without one.
-    if (OwnsBnet(caller.account, bot.account))
+    if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
         return Verdict::Allowed;
     if (tier == Tier::Tactical)
     {
@@ -134,7 +135,7 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
 // "unknown", never a match; a GameMaster's way in is Decide's, and `.bot revive all` asks `boundToCaller` for a GM instead.
 inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
 {
-    if (OwnsBnet(caller.account, bot.account))
+    if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
         return true;
     return bot.hirer != 0 && bot.hirer == caller.guid;
 }

@@ -1,4 +1,5 @@
 // The `trade` addon verb and headless trade-window driver (TBF #134 piece P134-C).
+#include "runtime/ClaimLifecycle.h"
 #include "host/TbAddonTrade.h"
 #include "host/TbAddonTradePure.h"
 
@@ -69,6 +70,7 @@ player::BotFacts FactsFor(Player* requester, Player* bot, std::uint32_t bnet)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     return facts;
 }
 

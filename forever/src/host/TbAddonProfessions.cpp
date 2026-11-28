@@ -1,5 +1,6 @@
 // The `professions` addon verb (TBF #134 piece P134-D): mirrors TB's `.bot professions <bot>`
 // (TortoiseBots/commands/Professions.cpp) over the TBM addon channel.
+#include "runtime/ClaimLifecycle.h"
 #include "host/TbAddonProfessions.h"
 #include "host/TbAddonProfessionsPure.h"
 
@@ -83,6 +84,7 @@ player::BotFacts FactsFor(Player* requester, Player* bot, std::uint32_t bnet)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     return facts;
 }
 

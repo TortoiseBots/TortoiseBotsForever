@@ -25,6 +25,7 @@
 
 #include "ai/playerbot/policy/world/PoolSchedulePolicy.h"
 #include "runtime/AltBotPolicy.h"
+#include "runtime/ClaimLifecycle.h"
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
 // core's `sLog`, so the lines below log through Log::instance() as TbCompat_W2.h does.
@@ -240,6 +241,7 @@ std::vector<world::PoolBotState> StatesOf(State const& s)
     for (auto const& [guid, bot] : s.bots)
     {
         world::PoolBotState state = bot.state;
+        state.guild = ClaimLifecycle::Instance().IsClaimed(std::uint32_t(state.guid));
         state.accountOnline = state.accountId
             && (sWorld->FindSession(state.accountId) != nullptr
                 || std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId));

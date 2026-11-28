@@ -3,6 +3,7 @@
 // the core and calls the guild host seams (host/TbHostGuild.h).
 #include "host/TbHostGuildJoin.h"
 #include "host/TbHostGuild.h"
+#include "host/claim/TbClaim.h"
 #include "host/TbHostGuildJoinPure.h"
 #include "host/TbHostGuildRequestPure.h"
 #include "host/TbText.h"
@@ -160,6 +161,7 @@ void AcceptOrDecline(Player* bot)
     }
     timers.acceptRetryMs = 0;
     TC_LOG_INFO("tortoisebots", "[W9] guild-accept bot={} guild={} name={}", bot->GetName(), invited, guild->GetName());
+    TortoiseBots::claim::NoteGuildJoined(bot, invited);
 }
 
 // The stay leg: a free bot does not outlive the member limit in a guild, so the rank never takes the seats a
