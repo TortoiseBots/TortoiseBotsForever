@@ -275,6 +275,26 @@ func TestRollWonCountsAsLootWithRollSource(t *testing.T) {
 	}
 }
 
+// A win whose bags were full stays on the corpse or chest until the bot makes room and
+// picks it up. It is not loot yet: the module reports it as RollWonPending, and only the
+// pickup's StoreLootAction may count it (#446).
+func TestRollWonPendingIsNotLoot(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+
+	s.ApplyBotEvents(events(1,
+		model.BotEvent{Event: "RollWonPending", Info1: "Gold-flecked Gloves", Info2: "5195", Bot: "Vaezel", GUID: 11, Class: "priest", Level: 20, ItemID: 5195, Quality: 2, Sell: 100, Money: 500},
+	))
+
+	act := s.Activity()
+	if act.Summary.Counters.LootItems != 0 {
+		t.Fatalf("RollWonPending counted as loot: %+v", act.Summary.Counters)
+	}
+	if feed := s.LootFeed(LootFilter{}); len(feed) != 0 {
+		t.Fatalf("RollWonPending entered the loot feed: %+v", feed)
+	}
+}
+
 // The module's own quest-complete signal is QuestCompleted (OnQuestComplete).
 // QuestUpdateCompleteAction is packet-driven and never reaches a headless bot
 // session, so without this mapping the completed/open-quest numbers were

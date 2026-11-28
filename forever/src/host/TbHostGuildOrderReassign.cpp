@@ -199,7 +199,19 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
         children.push_back(std::move(child));
     }
 
-    if (!MoveOrderRow(moved, sourceStub, fromBotGuidLow, children))
+    MoveRowResult const movedResult = MoveOrderRow(moved, sourceStub, fromBotGuidLow, children);
+    if (movedResult == MoveRowResult::Unresolved)
+    {
+        // The write may have landed, but memory cannot confirm which rows are
+        // where. Dropping them stops either bot from paying held guild gold
+        // the table now records elsewhere; the next load reads the truth.
+        ForgetUnconfirmedMove(toBotGuidLow, fromBotGuidLow, children);
+        SetOrderWorking(fromBotGuidLow, false);
+        SetOrderWorking(toBotGuidLow, false);
+        Refuse(outCode, outDetail, "store-write-failed", "The moved order could not be confirmed and is paused.");
+        return false;
+    }
+    if (movedResult != MoveRowResult::Moved)
     {
         Refuse(outCode, outDetail, "store-write-failed", "The moved order could not be stored.");
         return false;

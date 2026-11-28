@@ -8,9 +8,11 @@
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
 
+#include <chrono>
 #include <iomanip>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <unordered_map>
 #include <regex>
 
@@ -3011,6 +3013,11 @@ void TravelNodeMap::generateWalkPathMapSync(uint32 mapId, uint32& doneNodes, uin
         startNode->setLinked(true);
         ++doneNodes;
 
+        // Optional pace: the owner's knob lets a small box breathe between finished nodes (0 turns it off). It is not what
+        // keeps memory bounded; the tile working set and the per-map release in generatePaths are.
+        if (sPlayerbotAIConfig.travelGraphBuildPause && ai::TravelGenPauseDue(doneNodes))
+            std::this_thread::sleep_for(std::chrono::milliseconds(sPlayerbotAIConfig.travelGraphBuildPause));
+
         // Progress only moves with a finished node: failed attempts are aggregated into the pair counter, so a node that
         // cannot link keeps trying and still logs at most once.
         if (!ai::TravelGenProgressDue(doneNodes, totalNodes, loggedNodes))
@@ -3417,23 +3424,35 @@ void TravelNodeMap::calculatePathCosts()
 
     uint32 calculated = 0;
 
-    for (auto& startNode : sTravelNodeMap.GetNodes())
+    // The cost pass reads liquids (terrain and vmap tiles) along every stored path. It runs per map so the tiles of one map
+    // are opened once, and the map's terrain is given back before the next map starts: the world's grid collector does not
+    // run while the graph is built, so nothing else would free it.
+    std::map<uint32, bool> nodeMaps;
+    for (auto& startNode : GetNodes())
+        nodeMaps[startNode->GetMapId()] = true;
+
+    for (auto const& mapEntry : nodeMaps)
     {
-        bar.step();
-
-        for (auto& path : *startNode->GetLinks())
+        for (auto& startNode : GetNodes(WorldPosition(mapEntry.first, 1, 1)))
         {
-            TravelNodePath* nodePath = path.second;
+            bar.step();
 
-            if (path.second->getPathType() != TravelNodePathType::walk)
-                continue;
+            for (auto& path : *startNode->GetLinks())
+            {
+                TravelNodePath* nodePath = path.second;
 
-            if (nodePath->GetCalculated())
-                continue;
+                if (path.second->getPathType() != TravelNodePathType::walk)
+                    continue;
 
-            nodePath->calculateCost();
-            ++calculated;
+                if (nodePath->GetCalculated())
+                    continue;
+
+                nodePath->calculateCost();
+                ++calculated;
+            }
         }
+
+        tbhost::travel::GenCollectTerrain();
     }
 
     sLog.outString(">> Calculated cost for %u paths.", calculated);
@@ -3463,9 +3482,14 @@ void TravelNodeMap::generatePaths(bool helpers)
         mapIds.push_back(entry.first);
     std::sort(mapIds.begin(), mapIds.end());
 
-    // Single-threaded: navmesh tile loading is not thread-safe.
+    // Single-threaded: navmesh tile loading is not thread-safe. Each finished map gives back the navmesh tiles the build
+    // loaded for it and the terrain/vmaps its reads opened, so memory does not grow with the number of maps.
     for (uint32 mapId : mapIds)
+    {
         generateWalkPathMapSync(mapId, doneNodes, totalNodes, donePairs, linkedPairs, loggedNodes, startMs);
+        WorldPosition::unloadMapAndVMaps(mapId);
+        tbhost::travel::GenCollectTerrain();
+    }
 
     sLog.outString("TortoiseBots: travel walk links done: %u of %u nodes, %u pairs tried, %u linked (%us).",
         doneNodes, totalNodes, donePairs, linkedPairs, (WorldTimer::getMSTime() - startMs) / 1000);
@@ -3511,6 +3535,9 @@ void TravelNodeMap::generateAll()
         sLog.outString("TortoiseBots: do not stop the server; if you do, nothing is saved and the next start begins again.");
         sLog.outString("-Generating nodes");
         generateNodes();
+        // The seeding pass read zone names, heights and liquids all over every map. The world's grid collector is not
+        // running yet, so give that terrain and those vmaps back before the walk pass asks for its own.
+        tbhost::travel::GenCollectTerrain();
         hasToFullGen = true;
         hasToGen = true;
         hasToSave = true;

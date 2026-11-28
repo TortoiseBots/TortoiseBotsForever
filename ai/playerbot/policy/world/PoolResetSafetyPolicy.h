@@ -38,6 +38,7 @@ struct PoolResetTargetFacts
     bool guidExists = false;       // the characters table answered a row for the guid
     bool humanSession = false;     // a session that is not headless holds the target's account
     bool ownsAuctions = false;     // the character owns an `auctionhouse` listing
+    bool hasGuildGoldDebt = false; // a guild-order row or refund stub still holds guild gold
     bool inWorld = false;          // a Player object for the guid is in the world
     bool botRegistered = false;    // BotMgr still holds the guid
 };
@@ -55,6 +56,13 @@ inline PoolResetTargetAction DecidePoolResetTarget(PoolResetTargetFacts const& f
     // The core's DeleteFromDB leaves `auctionhouse` rows behind; deleting the character would orphan them unrefunded.
     if (facts.ownsAuctions)
         return PoolResetTargetAction::Refuse;
+    // The deletion takes the character's purse, which carries the guild's gold
+    // until the refund pass returns it; the module rows that record the debt
+    // go with the recycled guid, so deleting now loses the guild's money. A
+    // live bot gets the reset's bounded drain window to repay at a banker.
+    if (facts.hasGuildGoldDebt)
+        return (facts.inWorld || facts.botRegistered) ? PoolResetTargetAction::Wait
+                                                      : PoolResetTargetAction::Refuse;
     if (facts.inWorld || facts.botRegistered)
         return PoolResetTargetAction::Wait;
     return PoolResetTargetAction::Delete;

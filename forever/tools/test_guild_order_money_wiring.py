@@ -90,16 +90,23 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertIn("information_schema.COLUMNS", migration)
         self.assertIn("DEFAULT ''0''", migration)
 
-    def test_bank_gold_needs_the_stored_right(self):
+    def test_bank_gold_needs_the_stored_right_a_live_right_and_a_cap(self):
         orders = read(ORDERS)
         drawable = body(orders, "uint64_t GuildGoldDrawable(uint32_t botGuidLow, Player* bot) const")
         if MUTATE:
-            drawable = drawable.replace("!row->giverCanWithdrawGold", "false")
+            drawable = drawable.replace("!row->hasGoldCap", "false")
         self.assertIn("row->giverCanWithdrawGold", drawable)
+        self.assertIn("GiverStillMayDraw(*row)", drawable)
+        self.assertIn("!row->hasGoldCap", drawable)
         self.assertIn("GuildGoldDrawableAmount", drawable)
         top_up = body(orders, "bool StepGuildGoldTopUp(")
         self.assertIn("GuildGoldFundsOrder", top_up)
         self.assertIn("row->giverCanWithdrawGold", top_up)
+        self.assertIn("GiverStillMayDraw(*row)", top_up)
+        self.assertIn("row->hasGoldCap", top_up)
+        # The right is checked live at the banker step too, not only as stored.
+        self.assertIn("bool GiverStillMayDraw(OrderRecord const& row)", orders)
+        self.assertIn("GiverMayDrawGuildGold(row.guildId, row.giverGuidLow)", orders)
 
     def test_auction_buy_carries_a_price_ceiling(self):
         orders = read(ORDERS)
@@ -126,7 +133,7 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         reassign = read(REASSIGN)
         orders = read(ORDERS)
         if MUTATE:
-            reassign = reassign.replace("if (!MoveOrderRow(", "if (false)")
+            reassign = reassign.replace("ForgetUnconfirmedMove(toBotGuidLow, fromBotGuidLow, children);", "")
         self.assertIn("OrderRefundStoreAvailable()", reassign)
         # The move is a single store call: the source's stub (when it holds
         # gold) and the destination land together, so a lost write cannot
@@ -140,7 +147,7 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         # One transaction writes the destination, the children and the
         # source's stub or delete, and only those keys are reconciled when the
         # read-back cannot answer.
-        move_start = orders.index("bool MoveOrderRow(")
+        move_start = orders.index("MoveRowResult MoveOrderRow(")
         move = orders[move_start:orders.index("bool OrderRefundStoreAvailable()", move_start)]
         self.assertIn("TbCharStore::Transaction(statements)", move)
         self.assertIn("OrderUpsertSql(destination)", move)
@@ -148,7 +155,12 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertIn("OrderUpsertSql(*sourceStub)", move)
         self.assertIn("OrderDeleteSql(sourceBotGuidLow)", move)
         self.assertIn("ReconcileMoveRowsLocked(", move)
+        self.assertIn("MoveRowResult::Unresolved", move)
         self.assertNotIn("LoadOrders();", move)
+        # An unresolved move forgets the rows it touched and re-reads the
+        # ledger, so no stale stub stays payable beside the table's copy.
+        self.assertIn("ForgetUnconfirmedMove(toBotGuidLow, fromBotGuidLow, children);", reassign)
+        self.assertIn("MoveRowResult::Unresolved", reassign)
 
     def test_order_rows_are_written_synchronously(self):
         orders = read(ORDERS)
@@ -189,14 +201,11 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         settings = read("docs/server/settings/guild-orders.md")
         self.assertRegex(
             settings,
-            r"(?m)^\| \[`AiPlayerbot\.GuildOrderBankGold`\]\(#aiplayerbotguildorderbankgold\) \| `0` \|.*Off by default until https://github\.com/TortoiseBots/TortoiseBotsForever/issues/459 is fixed\.",
+            r"(?m)^\| \[`AiPlayerbot\.GuildOrderBankGold`\]\(#aiplayerbotguildorderbankgold\) \| `0` \|.*Off by default; turn it on after your own live check\.",
         )
         section = settings[settings.index("### `AiPlayerbot.GuildOrderBankGold`"):]
         self.assertIn("**Default:** `0`", section)
-        self.assertIn(
-            "Off by default until https://github.com/TortoiseBots/TortoiseBotsForever/issues/459 is fixed.",
-            section,
-        )
+        self.assertIn("Off by default; turn it on after your own live check.", section)
 
 
 if __name__ == "__main__":

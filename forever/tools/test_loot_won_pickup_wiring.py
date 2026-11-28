@@ -91,6 +91,11 @@ class LootWonPickup(unittest.TestCase):
     def test_the_win_event_records_the_pending_pickup(self):
         action = body(LOOT_ROLL, "bool RollWonLogAction::Execute(")
         self.assertIn("tbhost::loot::WonLootOnSource(bot, lootGuid, slot)", action)
+        # The win is logged where it stands: a RollWon row means the item reached the bags,
+        # a bags-full win stays RollWonPending until its pickup.
+        self.assertIn('wonItem ? "RollWonPending" : "RollWon"', action)
+        self.assertLess(action.index("tbhost::loot::WonLootOnSource(bot, lootGuid, slot)"),
+                        action.index('wonItem ? "RollWonPending" : "RollWon"'))
         self.assertIn('SET_AI_VALUE(PendingWonLootList, "pending won loot", pending);', action)
         self.assertIn("ai::ServicePendingWonLoot(ai, false);", action)
         # A stale slot from an earlier resolution must not duplicate the entry.
@@ -120,8 +125,16 @@ class LootWonPickup(unittest.TestCase):
         self.assertIn("refuseAutonomousAlt", make_room)
         self.assertIn("TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID())", make_room)
         self.assertLess(make_room.index("IsAutonomous("), make_room.index("bot->DestroyItem("))
-        # A unique/MaxCount refusal is not "no room": no bag item may pay for it.
-        self.assertIn("StoreFailureIsNoRoom(first)", make_room)
+        # A unique/MaxCount refusal is not "no room": no bag item may pay for it. The check
+        # runs before the loop and on every iteration, because the core reports the partial
+        # refusal only once a freed slot lets the storable part fit.
+        self.assertIn("if (!StoreFailureIsNoRoom(storeResult))", make_room)
+        self.assertGreaterEqual(make_room.count("StoreFailureIsNoRoom(storeResult)"), 2)
+        self.assertLess(make_room.index("while (!canStore(storeResult))"),
+                        make_room.index("bot->DestroyItem("))
+        self.assertLess(make_room.index("if (!StoreFailureIsNoRoom(storeResult))",
+                                        make_room.index("while (!canStore(storeResult))")),
+                        make_room.index("bot->DestroyItem("))
         won = body(LOOT_ROLL, "bool ai::MakeRoomForWonLoot(")
         self.assertIn("MakeRoomForItem(ai, bot, itemId, count, true)", won)
         order = body(LOOT_ROLL, "bool ai::MakeRoomForGuildOrderLoot(")

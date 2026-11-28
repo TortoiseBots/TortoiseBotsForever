@@ -28,4 +28,15 @@ namespace ai
             return true;
         return !facts.onlyCommonLoot;
     }
+
+    // A chest keeps GO_ACTIVATED while any of its items is still unlooted: DoLootRelease
+    // only leaves that state once the loot is fully taken. So an activated chest is not
+    // necessarily spent, but the only case a bot may open it again is a resolved roll
+    // whose item the core kept there for the winner (LootItem::rollWinnerGUID, set when
+    // the bags were full). Every other activated object is another player's open window
+    // or a spent node and stays refused.
+    inline bool AllowActivatedChestLoot(bool isChest, bool activated, bool holdsWonLootForBot)
+    {
+        return activated && isChest && holdsWonLootForBot;
+    }
 }

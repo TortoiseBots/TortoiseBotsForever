@@ -13,7 +13,8 @@
 //   won, item in bags -> announce now;
 //   won, item still on the corpse or chest (the bags were full and the core kept the slot for the winner) ->
 //     announce now as well: the engine makes room and re-loots it, so the win is reported where the item is,
-//     not whenever a bag happens to free up;
+//     not whenever a bag happens to free up. The announcement is the win, not the loot: RollWonLogAction
+//     names this case RollWonPending, and only the pickup's StoreLootAction says the item reached the bags;
 //   anything else (someone else won, all passed, timed out) -> drop silently.
 #pragma once
 
