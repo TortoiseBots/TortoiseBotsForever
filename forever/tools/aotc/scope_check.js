@@ -293,15 +293,21 @@ check("a split whose count names the spec and total still parses", () => assert.
   S.splitRow("12/8/31: 64.9%, 2,747 of 4,232 Retribution Paladin characters. Show its most common build"),
   ["12/8/31", 64.9, 2747, 4232]));
 check("a line without a split is not a split row", () => assert.strictEqual(S.splitRow("Most common"), null));
-check("a build capture with splits and gear is accepted", () =>
-  assert.deepStrictEqual(S.buildDataOk({splits: [["31/20/0", 50, 5, null]], gear: [["Head", "Helm", 1, 1, 2]]}), {ok: true}));
+check("a build capture with splits, stat priority and gear is accepted", () =>
+  assert.deepStrictEqual(S.buildDataOk({splits: [["31/20/0", 50, 5, null]], stat_tokens: ["Strength", "100"],
+    gear: [["Head", "Helm", 1, 1, 2]]}), {ok: true}));
 check("a build capture without any talent split is refused", () => {
-  const got = S.buildDataOk({splits: [], gear: [["Head", "Helm", 1, 1, 2]]});
+  const got = S.buildDataOk({splits: [], stat_tokens: ["Strength", "100"], gear: [["Head", "Helm", 1, 1, 2]]});
   assert.strictEqual(got.ok, false);
   assert.ok(/no talent point splits/.test(got.why), got.why);
 });
+check("a build capture without stat priority is refused", () => {
+  const got = S.buildDataOk({splits: [["31/20/0", 50, 5, null]], stat_tokens: [], gear: [["Head", "Helm", 1, 1, 2]]});
+  assert.strictEqual(got.ok, false);
+  assert.ok(/no stat priority/.test(got.why), got.why);
+});
 check("a build capture without gear is refused", () => {
-  const got = S.buildDataOk({splits: [["31/20/0", 50, 5, null]], gear: []});
+  const got = S.buildDataOk({splits: [["31/20/0", 50, 5, null]], stat_tokens: ["Strength", "100"], gear: []});
   assert.strictEqual(got.ok, false);
   assert.ok(/no gear/.test(got.why), got.why);
 });
@@ -327,7 +333,7 @@ function makeTalentPage(o = {}) {
   let prevRendered = initial;
   let pending = null;
 
-  const pctFor = group => ({
+  const pctFor = group => (o.pct && o.pct[group] !== undefined) ? o.pct[group] : ({
     "10\u201319": 10, "20\u201329": 20, "30\u201339": 30,
     "40\u201349": 40, "50\u201359": 50, "60": 95, "All levels": 80,
   }[group] || 50);
@@ -405,6 +411,7 @@ function makeTalentPage(o = {}) {
       }
     }
     const children = [];
+    if (o.busy && pending) children.push(el("div", {attrs: {"aria-busy": "true"}}));
     const filterBtn = el("button", {
       attrs: {"aria-label": "Region and ruleset"},
       text: rulesetOn[active] || o.ruleset || "US PvP",
@@ -658,6 +665,26 @@ async function checkAsync(what, fn) {
         {sleep: mock.sleep, pollMs: 500, waitMs: 4000});
     } catch (e) { err = e; }
     assert.ok(err && /"60"/.test(err.message), "expected error naming level group 60, got: " + (err && err.message));
+  });
+
+  await checkAsync("a bracket whose talent values match the previous bracket is accepted once the page stops loading", async () => {
+    const mock = makeTalentPage({delay: {"20\u201329": 2000}, busy: true, pct: {"20\u201329": 10}});
+    const out = await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+      {sleep: mock.sleep, pollMs: 500, waitMs: 6000});
+    assert.strictEqual(out.brackets["20\u201329"].trees[0].t[0][4], 10);
+    assert.strictEqual(out.brackets["60"].trees[0].t[0][4], 95);
+    assert.strictEqual(mock.isRemoved(), true);
+  });
+
+  await checkAsync("identical values with no loading signal still reject instead of filing unproven rows", async () => {
+    const mock = makeTalentPage({delay: {"20\u201329": 2000}, pct: {"20\u201329": 10}});
+    let err = null;
+    try {
+      await S.talentData(mock.frame, "/forever/talents/warrior/arms/us/pvp", "warrior", "arms", "US PvP",
+        {sleep: mock.sleep, pollMs: 500, waitMs: 3000});
+    } catch (e) { err = e; }
+    assert.ok(err && /"20\u201329"/.test(err.message),
+      "expected error naming level group 20\u201329, got: " + (err && err.message));
   });
 
   console.log("scope_check: " + checks + " checks, " + failures.length + " failed");
