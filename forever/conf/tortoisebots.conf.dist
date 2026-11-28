@@ -1255,8 +1255,8 @@ TortoiseBots.Texts.Localize = 0
 #                     in forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql): the quest answers, the equip, loot
 #                     and use replies, the stay, grind and attack lines and the travel waits. The rows are English; a
 #                     name with several rows answers one at random. With 0 the table is not read: every lookup answers
-#                     the empty text, the placeholder lookup included (an internal key is never whispered), so those
-#                     reply lines are not sent. Read when the bot engine loads its configuration (a restart applies a
+#                     the empty text, so those reply lines are not sent; a placeholder lookup still answers the
+#                     engine's literal English lines, never an internal key. Read when the bot engine loads its configuration (a restart applies a
 #                     change).
 #        Default:     0
 #
