@@ -145,6 +145,9 @@ public:
     CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(); }
     void DirectCommitTransaction(CharacterDatabaseTransaction) {}
 
+    // The real worker queues it; the fake applies it at once, which is what the queue does by the next read.
+    void Execute(char const* text) { DirectExecute(text); }
+
     bool DirectExecute(char const* text)
     {
         std::string const sql(text ? text : "");
