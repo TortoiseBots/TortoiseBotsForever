@@ -9,7 +9,7 @@
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "host/chat/TbChatFilterPure.h"
 
-#include "Guild/GuildMgr.h"
+#include "GuildMgr.h"
 #include "Group.h"
 #include "Map.h"
 
