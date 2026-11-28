@@ -156,6 +156,19 @@ class RaidReactionListenersTest(unittest.TestCase):
         self.assertLess(coord_pos, wait_pos, "relief coordination must run before the handover wait check")
         self.assertIn("FourHorsemenInCornerReach", action_body)
 
+    def test_four_horsemen_state_reads_the_fight_not_the_focused_attackers(self):
+        # "focus rti targets" collapses the bot's "attackers" value to the raid
+        # mark; with only that corner visible the tank swap has no destination
+        # and stalls. The state must come from the units attacking the live
+        # group members instead.
+        block = re.search(r"void CollectFourHorsemenState\([\s\S]*?\n\}\n", self.source)
+        self.assertIsNotNone(block)
+        body = block.group(0)
+        self.assertIn("LiveGroupMembers", body)
+        self.assertIn("getAttackers()", body)
+        self.assertNotIn('GetValue<std::list<ObjectGuid>>("attackers")', body)
+        self.assertNotIn('AI_VALUE(std::list<ObjectGuid>, "attackers")', body)
+
     def test_the_hazard_row_reuses_the_generic_sensor(self):
         # The module's always-on hazard step-out already owns the sensor; the
         # raid row registers the Turtle name on top of it instead of a second

@@ -10,6 +10,7 @@
 #include "SpellAuras.h"
 #include "Group.h"
 #include "Map.h"
+#include "Pet.h"
 #include "Player.h"
 #include "PlayerbotAIStorage.h"
 #include "Timer.h"
@@ -198,6 +199,19 @@ public:
 
 namespace
 {
+void AddFourHorsemanFrom(uint32 mapId, Unit* unit, ai::HorsemanSpot* spots, Unit** horsemen)
+{
+    if (!unit || !unit->IsAlive() || unit->GetMapId() != mapId)
+        return;
+    int const idx = ai::FourHorsemenIndexForEntry(unit->GetEntry());
+    if (idx < 0 || horsemen[idx])
+        return;
+    horsemen[idx] = unit;
+    spots[idx].alive = true;
+    spots[idx].x = unit->GetPositionX();
+    spots[idx].y = unit->GetPositionY();
+}
+
 void CollectFourHorsemenState(PlayerbotAI* ai, Player* bot, ai::HorsemanSpot* spots, Unit** horsemen)
 {
     for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
@@ -207,21 +221,25 @@ void CollectFourHorsemenState(PlayerbotAI* ai, Player* bot, ai::HorsemanSpot* sp
         if (Aura* aura = ai->GetAura(ai::kFourHorsemenMarks[i], bot))
             spots[i].stacks = aura->GetStackAmount();
     }
-    if (!ai || !ai->GetAiObjectContext())
-        return;
-    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    // The bot's "attackers" value collapses to the raid mark under "focus rti targets", which hides the other
+    // corners and stalls the tank swap. Take the fight's own units instead: whoever attacks a live group member.
+    uint32 const mapId = bot->GetMapId();
+    if (Group* group = bot->GetGroup())
     {
-        Unit* unit = ai->GetUnit(guid);
-        if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
-            continue;
-        int const idx = ai::FourHorsemenIndexForEntry(unit->GetEntry());
-        if (idx < 0 || horsemen[idx])
-            continue;
-        horsemen[idx] = unit;
-        spots[idx].alive = true;
-        spots[idx].x = unit->GetPositionX();
-        spots[idx].y = unit->GetPositionY();
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member || !member->IsAlive() || member->GetMapId() != mapId)
+                continue;
+            for (Unit* attacker : member->getAttackers())
+                AddFourHorsemanFrom(mapId, attacker, spots, horsemen);
+            if (Pet* pet = member->GetPet())
+                for (Unit* attacker : pet->getAttackers())
+                    AddFourHorsemanFrom(mapId, attacker, spots, horsemen);
+        }
+        return;
     }
+    for (Unit* attacker : bot->getAttackers())
+        AddFourHorsemanFrom(mapId, attacker, spots, horsemen);
 }
 
 int NearestLivingHorseman(Player* bot, Unit* const* horsemen)
