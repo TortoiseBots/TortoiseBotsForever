@@ -76,6 +76,9 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
 // Applies a level- and quality-fitting permanent enchant (green+ only, bots >= minEnchantingBotLevel)
 // to an unenchanted equipped item.
 void ApplyBotGearEnchant(Player* target, Item* item, uint8 slot);
+// One bit per EquipmentSlots id the permanent-enchant catalogue has a row for:
+// the slots the Armory strip expects an enchant on.
+std::uint32_t GearEnchantSlotMask();
 
 } // namespace gear
 } // namespace TortoiseBots

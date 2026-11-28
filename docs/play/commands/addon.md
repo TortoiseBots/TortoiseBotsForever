@@ -38,6 +38,7 @@ The window groups the work the way a party does it. Fight, Camp, Party, Guild, R
 | **Camp** | Between pulls: rest, loot, repair, sell, the camp and ready orders. |
 | **Party** | Who does what: roles, follow and stay, formation, buffs and blessings. |
 | **Roster** | Who is logged in: your owned characters, their state and the login, logout, invite and summon actions. |
+| **Armory** | Gear readiness: the spec and role each of your bots plays, hit and tank defense against an opponent three levels up, and a strip of equipped slots marking empty slots and missing permanent enchants. Shown when the server advertises `armory`. |
 | **Guild** | The claimed guild bots and their guild orders. |
 | **Raid** | The raid layout and raid-only orders; shown only while you are in a raid. |
 | **Dungeon** | The dungeon run status and plans; shown only when the server advertises the `dungeon-run` capability. The Forever build does not, so this tab stays hidden. |
@@ -57,6 +58,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `downtime` | The same town errand as `.bot downtime`: the panel gets the ok line or the refusal code. |
 | `roster` / `list` | The roster snapshot, the handshake trailer and the party's movement states. |
 | `who`, `stats`, `add`, `logout`, `remove`, `summon`, `revive`, `maintenance`, `autogear`, `hire` | The same words as the `.bot` commands of those names (`hire` is the fast path and needs `AiPlayerbot.HireAnywhere`). `revive` answers the same `TBM:ACTION_ACK\|revive\|<scope>\|<count>\|<detail>` line: `bot:<Name>` with count 1 for one bot, and `party` with the number raised for `revive all` (its `revive-row` lines are sent as data before it). |
+| `armory [<botName>]` | The gear readiness snapshot of the bots you may order (the `.bot armory` command): `TBM:ARMORY_BEGIN`, one `TBM:ARMORY` plus its `TBM:ARMORY_EQ` strip per bot, `TBM:ARMORY_END`, then the `TBM:ACTION_ACK\|armory\|roster\|<count>\|-` line. Advertised as the `armory` capability. |
 | `alts` | One line per owned bot playing on its own (free mode). |
 | `inv` / `inventory` / `item` | The inventory snapshot, and item moves into and out of a bot's bags. |
 | `trade` | Drives a trade window with a bot. |
@@ -74,7 +76,7 @@ A verb the server cannot run answers one `TBM:ACTION_ERR|<verb>|<code>|<text>` l
 
 ### Capabilities
 
-The handshake sends `TBM:CAPS` with the features this server really has. Always: `claimed-roster`, `inventory`, `professions`, `loot-log`, `behavior`, `service`, `totem`, `blessing`, `blessing-player`, `choice`, `ai`, `pull-seconds`, `flee`, `engage`, `guild-orders`, `guild-order-steps`, `guild-order-nobuy`. For a GameMaster: `tb-gm`. When companion hiring is on: `hiring`; when `.bot hire` works away from a recruiter: `hire-anywhere`. The addon only lights a button whose capability is on the line.
+The handshake sends `TBM:CAPS` with the features this server really has. Always: `claimed-roster`, `inventory`, `professions`, `loot-log`, `behavior`, `service`, `totem`, `blessing`, `blessing-player`, `choice`, `ai`, `pull-seconds`, `flee`, `engage`, `armory`, `guild-orders`, `guild-order-steps`, `guild-order-nobuy`. For a GameMaster: `tb-gm`. When companion hiring is on: `hiring`; when `.bot hire` works away from a recruiter: `hire-anywhere`. The addon only lights a button whose capability is on the line.
 
 ## Transport
 
@@ -97,6 +99,7 @@ Every structured line starts with `TBM:`. The ones the Forever server sends:
 | `CC_ASSIGN_BEGIN`, `CC_ASSIGN`, `CC_ASSIGN_END` | The party bots holding a crowd-control mark. |
 | `CLAIMED_BEGIN`, `CLAIMED_END` | The claimed guild-bot snapshot. The Forever build keeps no guild-bot store, so the pair is always empty. |
 | `BOTSTATE_BEGIN`, `BOTSTATE`, `BOTSTATE_END` | The party bots' movement and behaviour state (`move=follow\|stay\|free\|...`, `sap=<on|off>`, class toggles and active specs). |
+| `ARMORY_BEGIN`, `ARMORY`, `ARMORY_EQ`, `ARMORY_END` | The gear readiness snapshot from `.bot armory`/the `armory` verb: spec, role, hit and defense against an opponent three levels up, stats, and one `slot:itemId:enchantId:miss:quality` strip per bot. A strip longer than one message arrives in numbered `part/parts` lines. The shapes are on the [Bot Panel](bot-panel.md#bot-armory) page. |
 | `INV_BEGIN`, `INV_EQ`, `INV_ITEM`, `INV_END` | One bot's inventory snapshot: money, equipped items with durability, carried items, free and total slots. |
 | `PROF_BEGIN`, `PROF`, `RECIPE`, `RECIPE_MISSING`, `PROF_END` | A bot's professions, known recipes (with their skill steps and order verdict) and learnable recipes. |
 | `TOTEM`, `BLESSING`, `CHOICE`, `SERVICE` | The shaman totem loadout, paladin blessings, class choices, and what a bot can conjure or portal. |

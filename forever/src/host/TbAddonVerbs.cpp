@@ -1,9 +1,9 @@
-// The passthrough `.bot` verbs over the addon channel (TBF #130 piece f-verbs): the eight verbs the player layer answers
-// (add/logout/remove/summon/stats/who/maintenance/autogear) run through player::Dispatch with the reply sink set, so no
+// The passthrough `.bot` verbs over the addon channel (TBF #130 piece f-verbs): the verbs the player layer answers
+// (add/logout/remove/summon/stats/who/maintenance/autogear/armory) run through player::Dispatch with the reply sink set, so no
 // command text changes; the captured lines are mirrored verbatim and folded into one Ack/Err. `remove` keeps its sent word
-// as the intent while the layer prints `logout` lines; `who` acks the roster scope with its row count; `add` joins the
-// party, so its Ack is party-scoped. A declined Dispatch sends nothing (the engine is off: the core answers over chat);
-// a Dispatch with no terminal line is an `unknown` Err so the addon status line always resolves.
+// as the intent while the layer prints `logout` lines; `who` and `armory` ack the roster scope with their row count; `add`
+// joins the party, so its Ack is party-scoped. A declined Dispatch sends nothing (the engine is off: the core answers over
+// chat); a Dispatch with no terminal line is an `unknown` Err so the addon status line always resolves.
 #include "host/TbAddonVerbs.h"
 #include "host/TbAddonVerbsPure.h"
 
@@ -60,6 +60,7 @@ void HandleHire(Player* requester, std::string_view args) { RunVerb("hire", requ
 void HandleFormation(Player* requester, std::string_view args) { RunVerb("formation", requester, args); }
 void HandleStrategy(Player* requester, std::string_view args) { RunVerb("strategy", requester, args); }
 void HandleDowntime(Player* requester, std::string_view args) { RunVerb("downtime", requester, args); }
+void HandleArmory(Player* requester, std::string_view args) { RunVerb("armory", requester, args); }
 
 } // namespace
 
@@ -78,6 +79,9 @@ void RegisterAddonVerbsPassthrough()
     addon::RegisterVerb("formation", &HandleFormation);
     addon::RegisterVerb("strategy", &HandleStrategy);
     addon::RegisterVerb("downtime", &HandleDowntime);
+    addon::RegisterVerb("armory", &HandleArmory);
+    // The Armory tab lights once this server answers its verb (host/TbArmory.cpp).
+    addon::AdvertiseCap("armory");
 }
 
 } // namespace addonverbs
