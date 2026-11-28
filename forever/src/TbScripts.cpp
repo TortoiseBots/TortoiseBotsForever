@@ -647,7 +647,7 @@ public:
     // inherit the old one's remembered gear mode.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
-        if (guid && guid.IsPlayer())
+        if (!guid.IsEmpty() && guid.IsPlayer())
             TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
     }
 
