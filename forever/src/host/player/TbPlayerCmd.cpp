@@ -304,6 +304,8 @@ bool HandleHelp(Player* player, Caller const& caller)
         Say(player, "TortoiseBots: help: .bot commander status - the group you command");
         Say(player, "TortoiseBots: help: .bot cmd <order> [arguments] - order the group you command (tokens and cursor are for .tb)");
         Say(player, "TortoiseBots: help: .bot cmd orders: " + cmdr::PlayerCmdVerbList());
+        Say(player, "TortoiseBots: help: .bot run start [<plan>] [from step <N> | from leg <leg>] [lead=player [tank <Bot>]] - lead the group you command through a dungeon plan");
+        Say(player, "TortoiseBots: help: .bot run pause|resume|stop [reason]|status|events [since=<seq>] - pause, go on, end or read the run");
     }
     return true;
 }
@@ -1764,6 +1766,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return cmdr::HandleCommander(player, caller, scope, AfterFirstWord(rest));
     if (verb == "cmd")
         return cmdr::HandleCmdOrder(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "run")
+        return cmdr::HandleRunCommand(player, AfterFirstWord(rest));
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;

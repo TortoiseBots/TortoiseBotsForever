@@ -229,7 +229,8 @@ void NoteEnchantReplaceConfirmed(uint32_t /*botGuidLow*/)
 }
 }
 
-// ---- BotCommands (commands/Commander.cpp, commands/BotCommands.cpp): the remote commander and `.bot run` are not ported. ----
+// ---- BotCommands (commands/Commander.cpp, commands/BotCommands.cpp): the player commander lives in host/player; these are the
+// engine questions its binding, order and run executors ask the host. ----
 namespace BotCommands
 {
 // The bot stands in a group a commander bound. (Findings: the host's masters are plain players.)
