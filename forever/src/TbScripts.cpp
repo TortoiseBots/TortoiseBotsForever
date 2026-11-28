@@ -562,6 +562,11 @@ public:
 #endif
         TortoiseBots::pool::Reset::Shutdown();
         // Save and remove every bot while the world is still up.
+#ifdef TORTOISEBOTS_SLICE1
+        // From here the action log writes nothing new and closes files on its
+        // own worker, so a stalled log volume cannot stop the saves below.
+        ai::botdiag::BotActionLog::BeginShutdown();
+#endif
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
 #ifdef TORTOISEBOTS_SLICE1

@@ -42,6 +42,12 @@ public:
     // Close every open file (config turned off, shutdown). World thread.
     static void CloseAll();
 
+    // First step of server shutdown: from here on no new lines or files are
+    // written, and Close() hands the footer write, flush and close to a
+    // background worker, so a stalled log volume cannot hold up bot saves.
+    // World thread, before the bots are logged out.
+    static void BeginShutdown();
+
     // Guid-keyed close for logout/shutdown, where the Player object is
     // already gone but the low guid was recorded at login.
     static void Close(uint32 botGuidLow);
@@ -69,8 +75,10 @@ public:
     // so files left by an earlier run are still trimmed.
     static void Maintain();
 
-    // Signals the background retention worker to stop, waits briefly for it to
-    // exit, and detaches it if a filesystem call is stalled on shutdown.
+    // Last step of server shutdown, after the bots are saved: stops the
+    // retention worker, closes whatever is still open on the close worker, and
+    // waits for both with a hard deadline. A stalled sweep or close is
+    // abandoned and reported once instead of holding the shutdown.
     static void Shutdown();
 
     // Lower-level write: timestamped, tag-prefixed, fflush'd. Format

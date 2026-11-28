@@ -59,6 +59,14 @@ static std::atomic<uint64> sWrittenSinceSweep{0};
 static ActionLogActiveRegistry sActiveLogs;
 static ActionLogRetentionWorker sRetentionWorker;
 
+// Declared after the registry and the retention worker so static destruction
+// runs this first: a detached close task then still releases into live state.
+static ActionLogCloseWorker sCloseWorker;
+
+// Set by BeginShutdown: log closes leave the world thread, and no new line or
+// file is written, so saving bots never waits on the log volume.
+static std::atomic<bool> sShuttingDown{false};
+
 // A destination that failed to open is left alone until this brake runs out,
 // and the first failure of an outage is the only one reported. GetHandle()
 // reaches Open() from every eligible event, so a persistent bad folder would
@@ -70,6 +78,30 @@ static int64 NowMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Writes one file's footer, flushes and closes it, then frees its name for the
+// retention sweep. During shutdown the work goes to the close worker: a
+// stalled log volume must not hold up the thread that saves the bots.
+static void DisposeHandle(std::FILE* handle, std::string const& path, char const* footer)
+{
+    if (!handle)
+        return;
+    std::shared_ptr<ActionLogActiveRegistry::State> active = sActiveLogs.ShareState();
+    auto closeFile = [handle, path, active, footer]() {
+        fprintf(handle, "%s", footer);
+        fflush(handle);
+        fclose(handle);
+        ActionLogActiveRegistry::Release(*active, path);
+    };
+    // A refused enqueue means the shutdown deadline already passed and the
+    // process is exiting, which reaps the descriptor.
+    if (sShuttingDown.load(std::memory_order_relaxed))
+    {
+        sCloseWorker.Enqueue(std::move(closeFile));
+        return;
+    }
+    closeFile();
 }
 
 static int MakeDirIdempotent(const char* path)
@@ -211,12 +243,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
         }
     }
     if (toClose)
-    {
-        fprintf(toClose, "# end-of-log (bot left the action log scope)\n");
-        fflush(toClose);
-        fclose(toClose);
-        sActiveLogs.Release(toClosePath);
-    }
+        DisposeHandle(toClose, toClosePath, "# end-of-log (bot left the action log scope)\n");
 }
 
 std::FILE* BotActionLog::Open(PlayerbotAI* ai)
@@ -224,6 +251,8 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     // Gate: when AiPlayerbot.EnableActionLog is off, never open log files.
     // All Write* methods route through Open and become silent no-ops.
     if (!ai::botdiag::IsActionLogEnabled()) return nullptr;
+    // Shutdown: bot saves come first, so no new file is created now.
+    if (sShuttingDown.load(std::memory_order_relaxed)) return nullptr;
     if (!ai) return nullptr;
     Player* bot = ai->GetBot();
     if (!bot) return nullptr;
@@ -404,12 +433,7 @@ void BotActionLog::Close(uint32 guid)
         sFiles.erase(it);
     }
     if (handle)
-    {
-        fprintf(handle, "# end-of-log (Close called)\n");
-        fflush(handle);
-        fclose(handle);
-        sActiveLogs.Release(handlePath);
-    }
+        DisposeHandle(handle, handlePath, "# end-of-log (Close called)\n");
 }
 
 void BotActionLog::CloseAll()
@@ -426,12 +450,7 @@ void BotActionLog::CloseAll()
         sFiles.clear();
     }
     for (auto const& entry : handles)
-    {
-        fprintf(entry.first, "# end-of-log (CloseAll called)\n");
-        fflush(entry.first);
-        fclose(entry.first);
-        sActiveLogs.Release(entry.second);
-    }
+        DisposeHandle(entry.first, entry.second, "# end-of-log (CloseAll called)\n");
 }
 
 std::FILE* BotActionLog::GetHandle(PlayerbotAI* ai)
@@ -498,6 +517,9 @@ void BotActionLog::Write(PlayerbotAI* ai, const char* tag, const char* fmt, ...)
 // closed with a note and the line starts the next file.
 void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
 {
+    // Shutdown saves bots first: a stalled write must not hold up the pass,
+    // so no new line is written once BeginShutdown ran.
+    if (sShuttingDown.load(std::memory_order_relaxed)) return;
     Player* bot = ai->GetBot();
     if (!bot) return;
     uint32 const guid = bot->GetGUID().GetCounter();
@@ -719,11 +741,20 @@ void BotActionLog::Maintain()
     }
 }
 
+void BotActionLog::BeginShutdown()
+{
+    sShuttingDown.store(true, std::memory_order_relaxed);
+}
+
 void BotActionLog::Shutdown()
 {
     if (!sRetentionWorker.Shutdown())
         sLog.outError("BotActionLog: retention sweep did not stop within %d ms at shutdown; detaching stalled worker",
                       int(ActionLogRetentionWorker::kDefaultShutdownTimeout.count()));
+    CloseAll();
+    if (!sCloseWorker.Drain())
+        sLog.outError("BotActionLog: log close did not finish within %d ms at shutdown; abandoning the stalled write",
+                      int(ActionLogCloseWorker::kDefaultDrainTimeout.count()));
 }
 
 }}  // namespace ai::botdiag

@@ -595,6 +595,85 @@ int main()
         CHECK(stall->res.cancelled);
     }
 
+    // 11. A stalled log close must not hold the thread that saves bots: the
+    //     enqueues return at once, Drain gives up at its deadline instead of
+    //     following the stall, and the abandoned worker still finishes the
+    //     queued closes after the queue itself is gone.
+    {
+        struct SharedStall
+        {
+            std::mutex m;
+            std::condition_variable cv;
+            bool entered = false;
+            bool release = false;
+            std::atomic<int> finished{0};
+        };
+        auto stall = std::make_shared<SharedStall>();
+
+        auto enqueueMs = std::make_shared<std::atomic<long long>>(-1);
+        auto drainReturned = std::make_shared<std::atomic<int>>(-1);
+        auto drainMs = std::make_shared<std::atomic<long long>>(-1);
+        {
+            ActionLogCloseWorker closer;
+
+            auto const startEnqueue = std::chrono::steady_clock::now();
+            for (int i = 0; i < 3; ++i)
+            {
+                // Each close touches the stalled "volume" and must still return
+                // immediately, as the logout save loop needs.
+                CHECK(closer.Enqueue([stall]() {
+                    {
+                        std::unique_lock<std::mutex> lock(stall->m);
+                        stall->entered = true;
+                        stall->cv.notify_all();
+                        stall->cv.wait(lock, [&stall]() { return stall->release; });
+                    }
+                    ++stall->finished;
+                }));
+            }
+            enqueueMs->store(std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - startEnqueue).count());
+
+            {
+                std::unique_lock<std::mutex> lock(stall->m);
+                CHECK(stall->cv.wait_for(lock, std::chrono::seconds(2), [&stall]() { return stall->entered; }));
+            }
+
+            auto const startDrain = std::chrono::steady_clock::now();
+            bool const drained = closer.Drain(std::chrono::milliseconds(100));
+            drainMs->store(std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - startDrain).count());
+            drainReturned->store(drained ? 1 : 0);
+            CHECK(!drained);
+            CHECK(!closer.Enqueue([]() {}));
+        }
+        CHECK(*enqueueMs < 100);
+        CHECK(*drainMs < 2000);
+
+        // The queue is gone; the abandoned worker must still finish and exit.
+        {
+            std::lock_guard<std::mutex> lock(stall->m);
+            stall->release = true;
+        }
+        stall->cv.notify_all();
+        for (int i = 0; i < 200 && stall->finished.load() < 3; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+        CHECK(drainReturned->load() == 0);
+        CHECK(stall->finished.load() == 3);
+    }
+
+    // 12. A queue whose closes finish runs every one of them before Drain
+    //     returns, and reports success.
+    {
+        ActionLogCloseWorker closer;
+        std::atomic<int> closed{0};
+        for (int i = 0; i < 4; ++i)
+            CHECK(closer.Enqueue([&closed]() { ++closed; }));
+        CHECK(closer.Drain(std::chrono::seconds(2)));
+        CHECK(closed.load() == 4);
+    }
+
     if (g_failed)
     {
         std::fprintf(stderr, "%d check(s) failed\n", g_failed);
