@@ -200,7 +200,7 @@ A GameMaster with a standing binding gives the party-wide versions through `.tb 
 .tb cmd state [bot]
 ```
 
-`loot`, `open`, `use` (on a game object) and `gossip` walk the bot to the target and act through the bot's own interaction rules. Using an item (`.tb cmd use <itemId>` or `item:<id>`) is refused as `unsupported`. `lootmethod` sets the party's method on the lead bot's group. `state` reads each bot's current task.
+`loot`, `open`, `use` (on a game object) and `gossip` walk the bot to the target and act through the bot's own interaction rules. Using an item (`.tb cmd use <itemId>` or `item:<id>`) is refused as `unsupported`. `lootmethod` sets the lead bot's group's method through its leader: the lead bot when it leads, the player who gave the order when the player leads (an `inparty` binding); a party led by someone else answers `lead-unavailable`. `state` reads each bot's current task.
 
 ## Strategies
 

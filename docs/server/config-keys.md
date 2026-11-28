@@ -20,7 +20,7 @@ relates_to:
 
 | Key | Default | Type | Wired | Consumed by |
 | :--- | :--- | :--- | :--- | :--- |
-| `AiPlayerbot.DungeonSelfClear` | `1` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbOrders.cpp`, `runtime/RemoteCommanderPolicy.h` |
+| `AiPlayerbot.DungeonSelfClear` | `1` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbOrders.cpp`, `forever/src/host/player/TbPlayerCommanderPure.h` +1 more |
 | `AiPlayerbot.DungeonRunRaid` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunRaidBossRules` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RaidHealerSeatsByClass` | `0` | bool | yes | `forever/src/host/TbRaidLayout.cpp` |

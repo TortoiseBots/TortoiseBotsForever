@@ -60,6 +60,23 @@ c::BindFacts InParty()
     return f;
 }
 
+// A valid `.bot cmd` order: a Remote card of four owned bots, the caller outside it, a peaceful battleground-free world.
+c::OrderFacts Order()
+{
+    c::OrderFacts f;
+    f.gates.remoteCommander = true;
+    f.bound = true;
+    f.kind = c::RC::BindingKind::Remote;
+    f.verb = "stay";
+    f.members = {
+        { "Mtank", Owned, false, false, false, "" },
+        { "Mheal", Owned, false, false, false, "" },
+        { "Mdps1", Owned, false, false, false, "" },
+        { "Mdps2", Owned, false, false, false, "" },
+    };
+    return f;
+}
+
 bool Refused(c::BindFacts const& f, c::BindRefusal expected, char const* code)
 {
     c::BindDecision const decision = c::JudgeBind(f);
@@ -476,6 +493,415 @@ int main()
         }
     }
 
+    // ---- R2: the order surface (`.bot cmd <order>`) ----
+
+    // THE FAILING CASE (the round's mutation target): the card's second member is another account's bot. The order-time
+    // check walks every member, the lead included, and the first refusal is the answer; no order runs.
+    // case: cmd_refuses_unowned_bound_bot
+    {
+        c::OrderFacts f = Order();
+        f.members[1].verdict = Pool;
+        c::OrderDecision const decision = c::JudgeOrder(f);
+        CHECK(decision.refusal == c::OrderRefusal::NotOwned);
+        CHECK(decision.code == "not-yours");
+        CHECK(decision.name == "Mheal");
+        CHECK(decision.text.find("Mheal") != std::string::npos);
+        CHECK(decision.text.find("not one of your characters") != std::string::npos);
+        // The lead is members[0] and is checked too.
+        f = Order();
+        f.members[0].verdict = Pool;
+        CHECK(c::JudgeOrder(f).name == "Mtank");
+    }
+
+    // An owned card of a switched-on shape accepts the order.
+    // case: valid_order_accepted
+    {
+        CHECK(c::JudgeOrder(Order()).refusal == c::OrderRefusal::None);
+        c::OrderFacts inparty = Order();
+        inparty.kind = c::RC::BindingKind::InParty;
+        CHECK(c::JudgeOrder(inparty).refusal == c::OrderRefusal::None);    // RemoteCommander on: the in-party card may order
+    }
+
+    // The allowlist is `.tb cmd`'s player-safe set (after the two-word folds) and nothing else: a future GameMaster-only verb
+    // never leaks to players, and a `#` word is refused before anything runs.
+    // case: cmd_allowlist_rejects_unknown_and_token
+    {
+        for (char const* verb : { "move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay",
+                                  "follow", "hold", "stop", "flee", "guard", "stance", "engage", "rebuff", "interrupt",
+                                  "aoe", "autocc", "sap", "corpserun", "loot", "open", "use", "gossip", "lootmethod",
+                                  "state", "place", "rally", "fallback", "back", "resume" })
+            CHECK(c::IsPlayerCmdVerb(verb));
+        for (char const* verb : { "", "tele", "summon", "ritual", "scout", "enter", "skip", "mode", "lfg", "system", "#p1" })
+            CHECK(!c::IsPlayerCmdVerb(verb));
+        CHECK(c::CmdVerbOf({ "move", "1", "2", "3" }) == "move");
+        CHECK(c::CmdVerbOf({ "MOVE" }) == "move");
+        CHECK(c::CmdVerbOf({ "auto", "cc" }) == "autocc");
+        CHECK(c::CmdVerbOf({ "corpse", "run" }) == "corpserun");
+        CHECK(c::CmdVerbOf({ "fall", "back" }) == "fallback");
+        CHECK(c::CmdVerbOf({}).empty());
+        CHECK(c::OrderHasToken({ "move", "#p1" }));
+        CHECK(c::OrderHasToken({ "#p1" }));
+        CHECK(!c::OrderHasToken({ "move", "1" }));
+    }
+
+    // The cursor anchor is `.tb`'s own pending request (it needs the GM surface's minimap ping); a player places with
+    // `here|target|tank|at:`. Only a `place` naming `cursor` is refused; another verb's `cursor` word is that verb's business.
+    // case: cmd_place_cursor_refused
+    {
+        CHECK(c::CmdNamesCursor({ "place", "line", "cursor" }, "place"));
+        CHECK(c::CmdNamesCursor({ "place", "circle", "cursor" }, "place"));
+        CHECK(!c::CmdNamesCursor({ "place", "line", "here" }, "place"));
+        CHECK(!c::CmdNamesCursor({ "rally", "cursor" }, "rally"));
+    }
+
+    // An InParty card with AiPlayerbot.RemoteCommander = 0 gets no orders: the run leader's own words would be needed.
+    // case: order_off_inparty_when_remote_0
+    {
+        c::OrderFacts f = Order();
+        f.gates.remoteCommander = false;
+        f.gates.dungeonSelfClear = true;
+        f.kind = c::RC::BindingKind::InParty;
+        c::OrderDecision const decision = c::JudgeOrder(f);
+        CHECK(decision.refusal == c::OrderRefusal::Disabled);
+        CHECK(decision.code == "disabled");
+        CHECK(decision.text.find("AiPlayerbot.RemoteCommander = 0") != std::string::npos);
+        // The player's text never promises the run leader's in-game words (`enter`, `summon`): this surface refuses them as
+        // unknown words, so the shared OrderOffText sentence would be a false instruction.
+        CHECK(decision.text.find("enter") == std::string::npos);
+        CHECK(decision.text.find("summon") == std::string::npos);
+        // A player-led run's card is the same branch of the shared rule: without the remote commander only the run leader's
+        // own in-game words would pass, and the player order set has neither.
+        f.kind = c::RC::BindingKind::PlayerLed;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::Disabled);
+        CHECK(c::JudgeOrder(f).text.find("AiPlayerbot.RemoteCommander = 0") != std::string::npos);
+        CHECK(c::JudgeOrder(f).text.find("enter") == std::string::npos);
+        // ...and its own switch is the self-clear key, named as such: with the remote commander on and the self-clear off,
+        // saying "RemoteCommander = 0" would be false.
+        f.gates.remoteCommander = true;
+        f.gates.dungeonSelfClear = false;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::Disabled);
+        CHECK(c::JudgeOrder(f).text.find("AiPlayerbot.DungeonSelfClear = 0") != std::string::npos);
+        CHECK(c::JudgeOrder(f).text.find("RemoteCommander = 0") == std::string::npos);
+        // A player-led card with both switches on is allowed its orders (and the shared rule's in-game word too).
+        f.gates.dungeonSelfClear = true;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::None);
+        f.verb = "enter";
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::None);
+    }
+
+    // The order is refused before the card is read when the whole surface is off, and a caller with no card is `not-bound`.
+    // case: order_needs_the_surface_and_a_card
+    {
+        c::OrderFacts off = Order();
+        off.gates.remoteCommander = false;
+        off.gates.dungeonSelfClear = false;                // the surface is off with both keys
+        off.bound = false;
+        c::OrderDecision const decision = c::JudgeOrder(off);
+        CHECK(decision.refusal == c::OrderRefusal::Disabled);
+        CHECK(decision.text.find("AiPlayerbot.RemoteCommander = 0") != std::string::npos);
+        CHECK(decision.text.find("AiPlayerbot.DungeonSelfClear = 0") != std::string::npos);
+
+        c::OrderFacts unbound = Order();
+        unbound.bound = false;
+        CHECK(c::JudgeOrder(unbound).refusal == c::OrderRefusal::NotBound);
+        CHECK(c::JudgeOrder(unbound).code == "not-bound");
+    }
+
+    // The card's switch is read before the world: an off shape answers `disabled` even in a battleground.
+    // case: battleground_refused_after_the_switch
+    {
+        c::OrderFacts f = Order();
+        f.callerInBg = true;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::Battleground);
+        CHECK(c::JudgeOrder(f).code == "battleground");
+        c::OrderFacts off = f;
+        off.gates.remoteCommander = false;
+        CHECK(c::JudgeOrder(off).refusal == c::OrderRefusal::Disabled);
+    }
+
+    // A bound bot inside a running run refuses the order with the player's own recovery word (`.bot run pause`), never the
+    // GameMaster's `.tb run pause`.
+    // case: cmd_refuses_in_run_member
+    {
+        c::OrderFacts f = Order();
+        f.members[2].verdict = p::Verdict::InRun;
+        c::OrderDecision const decision = c::JudgeOrder(f);
+        CHECK(decision.refusal == c::OrderRefusal::NotOwned);
+        CHECK(decision.code == "in-run");
+        CHECK(decision.name == "Mdps1");
+        CHECK(decision.text.find(".bot run pause") != std::string::npos);
+    }
+
+    // A hire the caller hired passes the order check as it passes the bind (R1b): only the not-yours row is covered.
+    // case: cmd_accepts_the_callers_hire
+    {
+        c::OrderFacts f = Order();
+        f.members[1].verdict = Pool;
+        f.members[1].hireOfCaller = true;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::None);
+        f.members[1].verdict = p::Verdict::InRun;           // an in-run hire keeps Decide's code
+        CHECK(c::JudgeOrder(f).code == "in-run");
+    }
+
+    // The accepted record of the real `.tb cmd` reply (`stance`, `engage`): the head names the scope and count, the decoded
+    // result is the wire detail, and the markers and token never reach the player.
+    // case: read_cmd_reply_stance_and_engage
+    {
+        c::CmdOutcome const stance = c::ReadCmdReply({
+            "cmd-begin #c1",
+            "cmd verb=stance status=accepted bots=5 result=party%205 stance=behind #c1",
+            "cmd-end count=1 records=1 verb=stance lead=Mtank bots=5 ok=5 refused=0 #c1" });
+        CHECK(stance.ok);
+        CHECK(stance.verb == "stance");
+        CHECK(stance.scope == "party");
+        CHECK(stance.count == 5);
+        CHECK(stance.result == "party 5");
+        CHECK(stance.lines.empty());
+
+        c::CmdOutcome const engage = c::ReadCmdReply({
+            "cmd-begin #c2",
+            "cmd verb=engage status=accepted bots=5 result=party%205 seconds=5 #c2",
+            "cmd-end count=1 records=1 verb=engage lead=Mtank bots=5 ok=5 refused=0 #c2" });
+        CHECK(engage.ok);
+        CHECK(engage.verb == "engage");
+        CHECK(engage.scope == "party");
+        CHECK(engage.count == 5);
+        CHECK(engage.result == "party 5");
+    }
+
+    // A bot-scoped answer carries its own scope: `result=bot:<Name> 1`.
+    // case: read_cmd_reply_bot_scope
+    {
+        c::CmdOutcome const one = c::ReadCmdReply({
+            "cmd-begin #c3",
+            "cmd verb=stop status=accepted bots=1 result=bot%3AMtank%201 #c3",
+            "cmd-end count=1 records=1 verb=stop lead=Mtank bots=1 ok=1 refused=0 #c3" });
+        CHECK(one.ok);
+        CHECK(one.scope == "bot:Mtank");
+        CHECK(one.count == 1);
+        CHECK(one.result == "bot:Mtank 1");
+    }
+
+    // The one-line `error` reply is a refusal with its decoded message; it is never read as an ok.
+    // case: read_cmd_reply_error
+    {
+        c::CmdOutcome const refusal = c::ReadCmdReply({
+            "error code=unreachable cmd=cmd msg=no%20walkable%20path%20to%20the%20point%3A%20nothing%20was%20moved #e1" });
+        CHECK(!refusal.ok);
+        CHECK(refusal.code == "unreachable");
+        CHECK(refusal.message == "no walkable path to the point: nothing was moved");
+        CHECK(refusal.lines.empty());
+    }
+
+    // Place rows: the accepted head is the answer, and each slot row (queued, nudged or refused) becomes one bounded human
+    // line with its values decoded and the token dropped.
+    // case: read_cmd_reply_place_rows
+    {
+        c::CmdOutcome const place = c::ReadCmdReply({
+            "cmd-begin #p1",
+            "cmd verb=place status=accepted bots=4 shape=circle gap=5.0 anchor=tank anchor_bot=Mtank radius=6.5 slots=4 #p1",
+            "cmd bot=Mrogue verb=place role=melee slot=0 pos=-16.10,-45.02,-21.85 seq=42 #p1",
+            "cmd bot=Mage verb=place role=ranged slot=1 pos=-14.50,-48.10,-21.85 seq=43 nudged=2.0 #p1",
+            "cmd bot=Mhunter verb=place role=ranged slot=2 status=refused code=liquid msg=the%20slot%20is%20in%20water%20or%20lava #p1",
+            "cmd-end count=5 records=5 verb=place lead=Mtank bots=4 placed=3 refused=1 #p1" });
+        CHECK(place.ok);
+        CHECK(place.verb == "place");
+        CHECK(place.scope == "party");
+        CHECK(place.count == 3);           // the end record's `placed=`: the head's `bots=4` counts the refused slot
+        CHECK(place.refused == 1);
+        CHECK(place.lines.size() == 3);
+        CHECK(place.lines[0].find("TortoiseBots: cmd place:") == 0);
+        CHECK(place.lines[0].find("bot=Mrogue") != std::string::npos);
+        CHECK(place.lines[2].find("status=refused") != std::string::npos);
+        CHECK(place.lines[2].find("msg=the slot is in water or lava") != std::string::npos);
+        for (std::string const& line : place.lines)
+            CHECK(line.find("#p1") == std::string::npos);
+    }
+
+    // A `place ... cursor` reply that is still waiting is the same head shape, read as an ok with no result.
+    // case: read_cmd_reply_waiting_head
+    {
+        c::CmdOutcome const waiting = c::ReadCmdReply({
+            "cmd-begin #p2",
+            "cmd verb=place status=waiting anchor=cursor shape=circle gap=4.0 wait=30 #p2",
+            "cmd-end count=1 records=1 verb=place pending=yes #p2" });
+        CHECK(waiting.ok);
+        CHECK(waiting.verb == "place");
+        CHECK(waiting.count == 0);
+        CHECK(waiting.lines.empty());
+    }
+
+    // Task verbs answer with a bot-scoped accepted record; `.tb cmd state` answers with `task` rows only, still an ok read.
+    // case: read_cmd_reply_tasks
+    {
+        c::CmdOutcome const loot = c::ReadCmdReply({
+            "cmd-begin #l1",
+            "cmd verb=loot bot=Mage status=accepted target=0000000000000000F130002C4A000001 #l1",
+            "cmd-end count=1 records=1 verb=loot ok=1 refused=0 #l1" });
+        CHECK(loot.ok);
+        CHECK(loot.verb == "loot");
+        CHECK(loot.scope == "bot:Mage");
+        CHECK(loot.count == 1);
+
+        c::CmdOutcome const state = c::ReadCmdReply({
+            "cmd-begin #s1",
+            "task bot=Mtank busy=no status=none #s1",
+            "task bot=Mage busy=yes status=running verb=loot entry=1234 #s1",
+            "cmd-end count=2 records=2 verb=state #s1" });
+        CHECK(state.ok);
+        CHECK(state.count == 2);
+        CHECK(state.lines.size() == 2);
+        CHECK(state.lines[1].find("bot=Mage") != std::string::npos);
+        CHECK(state.lines[1].find("status=running") != std::string::npos);
+    }
+
+    // At most 12 record lines reach the player, then one count: a party order can answer one row per bot.
+    // case: read_cmd_reply_is_bounded
+    {
+        std::vector<std::string> lines = {
+            "cmd-begin #b1",
+            "cmd verb=rebuff status=accepted bots=15 result=party%2015 #b1" };
+        for (int i = 0; i < 15; ++i)
+            lines.push_back("cmd bot=M" + std::to_string(i) + " verb=rebuff status=refused code=in-combat msg=a%20bot%20in%20a%20fight #b1");
+        lines.push_back("cmd-end count=16 records=16 verb=rebuff lead=Mtank bots=15 ok=0 refused=15 #b1");
+        c::CmdOutcome const bounded = c::ReadCmdReply(lines);
+        CHECK(!bounded.ok);
+        CHECK(bounded.code == "in-combat");
+        CHECK(bounded.message == "a bot in a fight");
+        CHECK(bounded.count == 0);         // the end record's `ok=0`: not one bot took the order
+        CHECK(bounded.refused == 15);
+        CHECK(bounded.lines.size() == 13);
+        CHECK(bounded.lines.back().find("3 more") != std::string::npos);
+    }
+
+    // The ack counts what the executor confirmed, not what the head addressed: a tactical order that one bot took and two
+    // refused answers `ok 1 bot (2 refused)`, and the wire ACK carries that same 1. The head alone (`bots=3`) said 3.
+    // case: read_cmd_reply_confirmed_count_is_what_took_the_order
+    {
+        c::CmdOutcome const aoe = c::ReadCmdReply({
+            "cmd-begin #a1",
+            "cmd verb=aoe status=accepted bots=3 result=party%203 state=on #a1",
+            "cmd bot=Mdps1 verb=aoe status=refused code=no-target msg=nothing%20to%20hit #a1",
+            "cmd bot=Mdps2 verb=aoe status=refused code=no-target msg=nothing%20to%20hit #a1",
+            "cmd-end count=3 records=3 verb=aoe lead=Mtank bots=3 ok=1 refused=2 #a1" });
+        CHECK(aoe.ok);
+        CHECK(aoe.count == 1);
+        CHECK(aoe.refused == 2);
+        CHECK(c::CmdOkLine("aoe", aoe) == "TortoiseBots: cmd aoe: ok 1 bot (2 refused) - party 3");
+    }
+
+    // A placement (or fallback) that put nobody in its slot with refusals is an error, never an ACK: the refusal rows
+    // stay preserved, and the error carries the first refusal's code and message.
+    // case: read_cmd_reply_place_with_nothing_placed
+    {
+        c::CmdOutcome const place = c::ReadCmdReply({
+            "cmd-begin #p3",
+            "cmd verb=place status=accepted bots=4 shape=line gap=2.0 anchor=here slots=4 #p3",
+            "cmd bot=Mrogue verb=place role=melee slot=0 status=refused code=no-room msg=no%20free%20slot #p3",
+            "cmd bot=Mheal verb=place role=healer slot=1 status=refused code=no-room msg=no%20free%20slot #p3",
+            "cmd bot=Mdps1 verb=place role=melee slot=2 status=refused code=no-room msg=no%20free%20slot #p3",
+            "cmd bot=Mdps2 verb=place role=ranged slot=3 status=refused code=no-room msg=no%20free%20slot #p3",
+            "cmd-end count=5 records=5 verb=place lead=Mtank bots=4 placed=0 refused=4 #p3" });
+        CHECK(!place.ok);
+        CHECK(place.code == "no-room");
+        CHECK(place.message == "no free slot");
+        CHECK(place.count == 0);
+        CHECK(place.refused == 4);
+        CHECK(place.lines.size() == 4);
+        CHECK(place.lines[0].find("bot=Mrogue") != std::string::npos);
+
+        c::CmdOutcome const fb = c::ReadCmdReply({
+            "cmd-begin #f1",
+            "cmd verb=fallback status=accepted bots=2 gap=normal from=here rally=1.0,2.0,3.0 slots=2 #f1",
+            "cmd bot=Mtank verb=fallback role=tank slot=0 status=refused code=queue-full msg=the%20bot%27s%20engine%20is%20not%20ticking%3A%2016%20orders%20wait #f1",
+            "cmd bot=Mheal verb=fallback role=healer slot=1 status=refused code=queue-full msg=the%20bot%27s%20engine%20is%20not%20ticking%3A%2016%20orders%20wait #f1",
+            "cmd-end count=3 records=3 verb=fallback lead=Mtank bots=2 placed=0 refused=2 #f1" });
+        CHECK(!fb.ok);
+        CHECK(fb.code == "queue-full");
+        CHECK(fb.count == 0);
+        CHECK(fb.refused == 2);
+        CHECK(fb.lines.size() == 2);
+    }
+
+    // An end record that carries no count of its own (a read, a waiting placement) leaves the head's number alone.
+    // case: read_cmd_reply_end_without_a_count_keeps_the_head
+    {
+        c::CmdOutcome const status = c::ReadCmdReply({
+            "cmd-begin #t2",
+            "cmd verb=aoe status=read bots=4 state=off #t2",
+            "cmd-end count=1 records=1 verb=aoe #t2" });
+        CHECK(status.count == 4);
+        CHECK(status.refused == 0);
+        CHECK(c::CmdOkLine("aoe", status) == "TortoiseBots: cmd aoe: ok 4 bots");
+    }
+
+    // Nothing at all is no answer, never a silent ok.
+    // case: read_cmd_reply_no_reply
+    {
+        c::CmdOutcome const none = c::ReadCmdReply({});
+        CHECK(!none.ok);
+        CHECK(none.code == "no-reply");
+    }
+
+    // `cmd::HandleCmd` first answers a pending cursor placement's cancellation with one `error` line, then runs the order.
+    // The order's own head is the answer: a stray error before it never turns an executed order into a refusal.
+    // case: read_cmd_reply_error_before_a_head_is_not_the_answer
+    {
+        c::CmdOutcome const cancelled = c::ReadCmdReply({
+            "error code=cancelled cmd=cmd msg=a%20later%20command%20from%20the%20commander%20replaced%20this%20cursor%20request #c1",
+            "cmd-begin #c1",
+            "cmd verb=stay status=accepted bots=4 result=party%204 #c1",
+            "cmd-end count=1 records=1 verb=stay lead=Mtank bots=4 ok=4 refused=0 #c1" });
+        CHECK(cancelled.ok);
+        CHECK(cancelled.verb == "stay");
+        CHECK(cancelled.count == 4);
+        CHECK(cancelled.scope == "party");
+    }
+
+    // A result may carry words after its scope (`cc` answers `bot:<Name> 1 family=<f>`): the scope is its first word.
+    // case: read_cmd_reply_result_words_after_the_scope
+    {
+        c::CmdOutcome const cc = c::ReadCmdReply({
+            "cmd-begin #c4",
+            "cmd verb=cc status=accepted bots=1 result=bot%3AMage%201%20family%3Dwolf #c4",
+            "cmd-end count=1 records=1 verb=cc lead=Mtank bots=1 ok=1 refused=0 #c4" });
+        CHECK(cc.ok);
+        CHECK(cc.scope == "bot:Mage");
+        CHECK(cc.count == 1);
+        CHECK(cc.result == "bot:Mage 1 family=wolf");
+    }
+
+    // A read answers in its head: `aoe status` (`state=`), a bare `rally` (`set=`/`pos=`/`map=`) and `lootmethod`
+    // (`method=`/`threshold=`) must print that payload, not only the ok line.
+    // case: read_cmd_reply_read_head_keeps_its_payload
+    {
+        c::CmdOutcome const status = c::ReadCmdReply({
+            "cmd-begin #t1",
+            "cmd verb=aoe status=read bots=4 state=on #t1",
+            "cmd-end count=1 records=1 verb=aoe #t1" });
+        CHECK(status.ok);
+        CHECK(status.lines.size() == 1);
+        CHECK(status.lines[0].find("state=on") != std::string::npos);
+
+        c::CmdOutcome const rally = c::ReadCmdReply({
+            "cmd-begin #r1",
+            "cmd verb=rally status=shown set=yes pos=-9100.80,-2005.30,132.90 map=1 inst=0 #r1",
+            "cmd-end count=1 records=1 verb=rally set=1 #r1" });
+        CHECK(rally.ok);
+        CHECK(rally.lines.size() == 1);
+        CHECK(rally.lines[0].find("set=yes") != std::string::npos);
+        CHECK(rally.lines[0].find("pos=-9100.80,-2005.30,132.90") != std::string::npos);
+
+        c::CmdOutcome const method = c::ReadCmdReply({
+            "cmd-begin #m1",
+            "cmd verb=lootmethod status=ok method=ffa threshold=2 #m1",
+            "cmd-end count=1 records=1 verb=lootmethod #m1" });
+        CHECK(method.ok);
+        CHECK(method.lines.size() == 1);
+        CHECK(method.lines[0].find("method=ffa") != std::string::npos);
+        CHECK(method.lines[0].find("threshold=2") != std::string::npos);
+    }
+
     // The unbind's answer says what really happened: a hold that was refused is not reported as a group that holds, and the
     // player is given the command that still works (the binding is gone, so a second unbind retries nothing).
     // case: unbind_reports_the_hold_that_really_happened
@@ -546,6 +972,72 @@ int main()
         CHECK(lines[0].find("no hold order") != std::string::npos);
         CHECK(lines[0].find("holds where it stands") == std::string::npos);
         CHECK(lines[0].find(".bot stay") == std::string::npos);
+    }
+
+    // Per-player rate bucket and per-world-tick execution budget for `.bot cmd` (shared by chat and addon).
+    // case: cmd_rate_limit_and_tick_budget
+    {
+        c::OrderRateBucket bucket;
+        std::uint64_t t = 1000;
+        for (std::uint32_t i = 0; i < c::OrderRateBucket::kCapacity; ++i)
+            CHECK(bucket.Take(t));
+        CHECK(!bucket.Take(t));
+        CHECK(!bucket.Take(t - 50));      // clock moving backwards refills nothing
+        CHECK(!bucket.Take(t + c::OrderRateBucket::kRefillMs - 1));
+        CHECK(bucket.Take(t + c::OrderRateBucket::kRefillMs));
+        CHECK(!bucket.Take(t + c::OrderRateBucket::kRefillMs));
+        CHECK(!bucket.Idle(t + c::OrderRateBucket::kRefillMs));
+        CHECK(bucket.Idle(t + c::OrderRateBucket::kRefillMs +
+            std::uint64_t(c::OrderRateBucket::kCapacity) * c::OrderRateBucket::kRefillMs + c::OrderRateBucket::kIdleMs));
+
+        c::OrderTickBudget tick;
+        for (std::uint32_t i = 0; i < c::OrderTickBudget::kMaxOrdersPerTick; ++i)
+            CHECK(tick.TryBegin());
+        CHECK(!tick.TryBegin());
+        tick.Reset();
+        CHECK(tick.TryBegin());
+        tick.RecordWork(c::OrderTickBudget::kMaxWorkUsPerTick);
+        CHECK(!tick.TryBegin());
+
+        c::OrderBudgetVerdict const rateRefusal = c::JudgeOrderBudget(false, true);
+        CHECK(!rateRefusal.allowed && rateRefusal.code == "rate-limited");
+        c::OrderBudgetVerdict const busyRefusal = c::JudgeOrderBudget(true, false);
+        CHECK(!busyRefusal.allowed && busyRefusal.code == "busy");
+        CHECK(c::JudgeOrderBudget(true, true).allowed);
+    }
+
+    // Per-commander tick budget: exhausting one commander's tick quota never starves another, and unbound or refused requests
+    // never enter or consume the tick quota.
+    // case: cmd_per_commander_tick_budget_isolates_commanders_and_ignores_refused
+    {
+        c::CommanderTickBudgets budgets;
+        std::uint64_t const cmdA = 101;
+        std::uint64_t const cmdB = 202;
+        std::uint64_t const cmdC = 303;
+        std::uint64_t const unbound = 404;
+
+        // Unbound or refused orders fail JudgeOrder before touching the tick quota.
+        c::OrderFacts unboundFacts = Order();
+        unboundFacts.bound = false;
+        CHECK(c::JudgeOrder(unboundFacts).refusal == c::OrderRefusal::NotBound);
+        CHECK(budgets.Find(unbound) == nullptr);
+
+        // Commander A fills its per-tick order count; A becomes busy while B and C remain completely unaffected.
+        for (std::uint32_t i = 0; i < c::OrderTickBudget::kMaxOrdersPerTick; ++i)
+            CHECK(budgets.TryBegin(cmdA));
+        CHECK(!budgets.TryBegin(cmdA));
+        CHECK(budgets.TryBegin(cmdB));
+        budgets.RecordWork(cmdB, c::OrderTickBudget::kMaxWorkUsPerTick);
+        CHECK(!budgets.TryBegin(cmdB));
+        CHECK(budgets.TryBegin(cmdC));
+
+        budgets.Forget(cmdB);
+        CHECK(budgets.Find(cmdB) == nullptr);
+        CHECK(budgets.Find(cmdC) != nullptr);
+
+        budgets.Reset();
+        CHECK(budgets.Find(cmdA) == nullptr);
+        CHECK(budgets.TryBegin(cmdA));
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
