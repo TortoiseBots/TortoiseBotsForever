@@ -8,9 +8,12 @@ The engine asks `PlayerbotTextMgr` for 46 text names; 44 of them have rows in th
 Checks:
   * forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql: an `INSERT ... SELECT` guarded by `NOT EXISTS` on
     (name, English text) of exactly 52 rows over 44 names, no fixed row id (so an existing id cannot hide a reply), the
-    CREATE in utf8mb4 with no `_chance` table, the item-use row carrying `%target`, the French quest cells `%quest`
-    (not `%quête`), and the file ends with a statement and one newline;
+    CREATE in utf8mb4 with no `_chance` table, the item-use row carrying `%target`, and the file ends with a statement
+    and one newline;
   * every name the engine asks for is either in the file or on the two-name allow list (mutation: drop a used row);
+  * every locale cell keeps exactly the English placeholders (`%quest`, `%item`, `%target`, ...), so no client sees a
+    raw key or a placeholder the engine never fills (mutation: the French `%quête` spelling, or a dropped `%quest`);
+  * the file is UTF-8 and no cell carries a raw tab, newline or NUL byte;
   * the generator reproduces the file byte for byte (`--check`; mutation: hand-edit the rows);
   * the loader is a guarded single-table query with the 20000-row cap (mutation: a direct WorldDatabase query, which
     ForeverCore aborts on a database without the table);
@@ -46,6 +49,7 @@ KEY_CALL = re.compile(r'(?:\bBOT_TEXT2?|\bGetBotText(?:OrDefault)?)\s*\(\s*"([^"
 KEY_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 ROW_LINE = re.compile(r"^\t(?:UNION ALL )?SELECT (.*)$", re.M)
 ALIAS = re.compile(r" AS `[^`]+`")
+PLACEHOLDER = re.compile(r"%[A-Za-z_]+")
 
 
 def read(path):
@@ -203,17 +207,22 @@ class BotTextsSql(unittest.TestCase):
             for cell in [text, *locales]:
                 self.assertNotIn("<target>", cell, "%s carries the seed's raw <target>" % name)
 
-    def test_french_quest_placeholder_is_respelled(self):
-        rows = parse_rows(self.sql)
-        by_name = {name: cells for name, *cells in rows}
-        for name in ("quest_error_completed", "quest_accepted", "quest_status_available"):
-            cells = [cell for cell in by_name[name] if isinstance(cell, str)]
-            self.assertTrue(any("%quest" in cell for cell in cells),
-                            "%s must fill %%quest in the French cell" % name)
-            for cell in cells:
-                self.assertNotIn("%quête", cell, "%s carries the seed's raw %%quête" % name)
-        # Only the placeholder is respelled; the French noun keeps its accent.
-        self.assertIn("quête", by_name["quest_error_talk"][4])
+    def test_every_locale_cell_keeps_the_english_placeholders(self):
+        for name, text, _say, _reply, *locales in parse_rows(self.sql):
+            english = set(PLACEHOLDER.findall(text))
+            for index, cell in enumerate(locales, 1):
+                if not cell:
+                    continue
+                self.assertEqual(set(PLACEHOLDER.findall(cell)), english,
+                                 "%s text_loc%d placeholders differ from English" % (name, index))
+
+    def test_cells_are_utf8_without_raw_control_characters(self):
+        text = SQL.read_bytes().decode("utf-8")
+        self.assertNotIn("\ufffd", text)
+        for name, english, _say, _reply, *locales in parse_rows(text):
+            for index, cell in enumerate([english, *locales]):
+                self.assertNotRegex(cell, r"[\t\r\n\x00]",
+                                    "%s cell %d carries a raw control character" % (name, index))
 
     def test_insert_is_idempotent_and_file_ends_with_one_newline(self):
         self.assertIn("INSERT INTO `ai_playerbot_texts`", self.sql)
@@ -244,13 +253,14 @@ class BotTextsSql(unittest.TestCase):
         self.assertIn("20000", loader)
         self.assertIn("playerbot texts loaded", loader)
 
-    def test_loader_normalizes_legacy_use_command_placeholder(self):
+    def test_loader_normalizes_legacy_placeholders(self):
         loader = strip_comments(read(LOADER))
         self.assertIn("NormalizeEntry(", loader,
-                      "TbBotTexts::Load must normalize legacy <target> placeholders on loaded entries")
+                      "TbBotTexts::Load must normalize legacy placeholders on loaded entries")
         pure = strip_comments(read(PURE_H))
         self.assertIn("void NormalizeEntry(", pure)
-        self.assertIn('name != "use_command"', pure)
+        self.assertIn('ReplaceAll(cell, "%quête", "%quest")', pure)
+        self.assertIn('name == "use_command"', pure)
 
         # Simulate applying the migration to a database that already holds the donor seed row ('Using <target>').
         # Both rows exist side-by-side because (name, text) differs; normalizing on load must make both render %target.
