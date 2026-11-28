@@ -188,7 +188,8 @@ inline void PollQuestShareCompat(Player* bot, TriggerType& trigger)
     trigger.ExternalEvent(event, nullptr);
 }
 
-inline bool AcceptQuestShareDirectCompat(Player* bot, Player* requester, uint32 questId, Quest const* qInfo)
+inline tbhost::quest::ShareConfirm AcceptQuestShareDirectCompat(Player* bot, Player* requester, uint32 questId, Quest const* qInfo,
+                                                               bool allowAccept = true)
 {
-    return tbhost::quest::AcceptShareDirect(bot, requester, questId, qInfo);
+    return tbhost::quest::AcceptShareDirect(bot, requester, questId, qInfo, allowAccept);
 }
