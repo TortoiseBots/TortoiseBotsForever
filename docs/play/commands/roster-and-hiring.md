@@ -24,6 +24,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
 | [`.bot summon`](#summon) | owner, hirer or GM | Brings a bot to your side. |
+| [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Puts an online bot into your party. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, bandages and ammo, repairs and saves. |
@@ -111,6 +112,16 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 ## Free Bots
 
 A free bot has no master and runs the free kit: grind, loot, corpse-run, gathering and the world services the `TortoiseBots.World.*` switches allow. `.bot who` shows it as `free`. It is a GameMaster or pool login, not one of your characters: alts that play on their own are [above](#alts-playing-on-their-own) and keep your gear, gold and guild.
+
+## Guild Bots
+
+Invite a wandering pool bot into your guild with the normal guild invite. When it accepts, it is remembered as your guild's bot until it leaves the guild or the guild disbands.
+
+- **Who controls it:** you, and every real player of the guild whose rank may edit officer notes (the rank that gives guild orders). They see it in the addon's Guild tab and command it like their own bot: `.bot` commands, `.bot invite <bot>` (the tab's Invite button), `.bot summon`, trade and equip. Lower ranks and other guilds do not.
+- **Protected:** it keeps its gear (no pool gear top-ups, replaced gear goes to its bags), a pool reset never deletes it, and the pool logs it in before other pool bots and never ends its session on the schedule.
+- **Release:** remove it from the guild (the Guild tab's Release does this) and it is an ordinary pool bot again.
+
+Your own alts are never guild bots: they stay yours only.
 
 ## Summon
 

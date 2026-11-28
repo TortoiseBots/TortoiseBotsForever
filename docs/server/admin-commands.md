@@ -68,6 +68,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb logout <character>` | Log a bot out. |
 | `.tb free <bot> on\|off` | Let a logged-in masterless bot play on its own, or make it stand still. |
 | `.tb group <bot> <leader>` / `.tb ungroup <bot>` | Put a bot in a group, or take it out. |
+| `.tb guildinvite <inviter> <target>` | The online inviter sends its guild's invite to the target, as `/ginvite` would (a test helper; a pool bot that accepts a real player's invite becomes a guild bot). |
 | `.tb master <bot\|party [leader]> <commander\|none>` | Bind a bot or a party to a commander. A run needs the party bound first. |
 | `.tb engine <bot> on\|off` | Turn the real bot engine on for one bot, or back to the spike's follow/assist behaviour. |
 

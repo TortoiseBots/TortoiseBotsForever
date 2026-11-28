@@ -97,7 +97,7 @@ Every structured line starts with `TBM:`. The ones the Forever server sends:
 | `ALTBOTS` | Comma-separated alts of yours playing on their own (`AiPlayerbot.AltBots`). |
 | `ALTSUM`, `ALTSUM_END` | One away-summary line per such alt (level, gold, quests, deaths, equipped upgrades, zone), then the count. |
 | `CC_ASSIGN_BEGIN`, `CC_ASSIGN`, `CC_ASSIGN_END` | The party bots holding a crowd-control mark. |
-| `CLAIMED_BEGIN`, `CLAIMED_END` | The claimed guild-bot snapshot. The Forever build keeps no guild-bot store, so the pair is always empty. |
+| `CLAIMED_BEGIN`, `CLAIMED`, `CLAIMED_END` | The Guild tab: one row per guild bot you control (`guid`, name, class id, level, state, grouped, location, gear lock, professions, alt flag, class name), then your own alts playing on their own in your guild (alt flag 1). Professions are `-` and the gear lock 0 on Forever. |
 | `BOTSTATE_BEGIN`, `BOTSTATE`, `BOTSTATE_END` | The party bots' movement and behaviour state (`move=follow\|stay\|free\|...`, `sap=<on|off>`, class toggles and active specs). |
 | `ARMORY_BEGIN`, `ARMORY`, `ARMORY_EQ`, `ARMORY_END` | The gear readiness snapshot from `.bot armory`/the `armory` verb: spec, role, hit and defense against an opponent three levels up, stats, and one `slot:itemId:enchantId:miss:quality` strip per bot. A strip longer than one message arrives in numbered `part/parts` lines. The shapes are on the [Bot Panel](bot-panel.md#bot-armory) page. |
 | `INV_BEGIN`, `INV_EQ`, `INV_ITEM`, `INV_END` | One bot's inventory snapshot: money, equipped items with durability, carried items, free and total slots. |

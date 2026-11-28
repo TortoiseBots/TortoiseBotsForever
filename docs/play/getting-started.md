@@ -32,7 +32,7 @@ The `.bot` command is for players only while `TortoiseBots.Player.Commands = 1` 
 | **Own alt** | A character on your own account, played by the server. | `.bot add <Name>` or the addon's roster. | `.bot logout <Name>` logs it out. |
 | **Hired companion** | A temporary character on a hire account, levelled and geared to your request. | `.bot hire <class> ...` at a recruiter, or anywhere with `AiPlayerbot.HireAnywhere = 1`. | `.bot logout <Name>` ends the hire and deletes it; no fee is returned. |
 
-Claimed guild bots from the Turtle WoW build are not on ForeverCore: a guild invite does not make a pool bot yours. See [What bots can do](features.md#not-on-forevercore-yet).
+A pool bot you invite into your guild becomes a **guild bot**: you and your guild's officers control it like your own. See [Guild bots](commands/roster-and-hiring.md#guild-bots).
 
 ## Your first party
 

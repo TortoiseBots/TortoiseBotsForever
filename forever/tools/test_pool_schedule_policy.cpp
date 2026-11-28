@@ -304,6 +304,31 @@ int main()
         CHECK(pass.eligible == 0);
     }
 
+    // (3b) a player's guild bot logs in before every other due bot, whatever its faction and last logout; online, it counts
+    // and the schedule never ends its session, not at its end and not on a lowered target.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 1;
+        sim.now = 100000;
+        sim.bots.push_back(OfflineBot(1, 1, 0));
+        w::PoolBotState guild = OfflineBot(2, 2, 50000);
+        guild.guild = true;
+        sim.bots.push_back(guild);
+        w::PoolPass pass = sim.Pass();
+        CHECK(pass.logins.size() == 1 && pass.logins[0] == 2);
+    }
+    {
+        Sim sim;
+        sim.settings.targetOnline = 0;
+        sim.now = 100000;
+        w::PoolBotState guild = OnlineBot(7, 1, 0, 1000);
+        guild.guild = true;
+        sim.bots.push_back(guild);
+        w::PoolPass pass = sim.Pass();
+        CHECK(pass.logouts.empty());
+        CHECK(pass.counted == 1);
+    }
+
     // (3a) a bind frees the pool's slot: the next pass logs another bot in (one login inside the 60 s window), on an account no
     // pool bot holds, and the bound bot is never logged out — not at its session's end, not on a lowered target, not on a stop.
     {

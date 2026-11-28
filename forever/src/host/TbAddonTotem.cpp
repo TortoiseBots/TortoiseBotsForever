@@ -8,6 +8,7 @@
 // compiled), so the next fight drops the loadout. Cross-session persistence
 // of those values is piece c-store's; until it lands, orders hold in
 // session (the missing value reads as "" = auto, never crashes).
+#include "runtime/ClaimLifecycle.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbAddonTotem.h"
 #include "host/TbAddonTotemPure.h"
@@ -85,6 +86,7 @@ player::BotFacts TotemFacts(Player* requester, Player* bot, std::uint32_t bnet)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     return facts;
 }
 
