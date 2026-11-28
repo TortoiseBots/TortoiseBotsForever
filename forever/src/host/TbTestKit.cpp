@@ -8,6 +8,7 @@
 #include "host/cmd/TbReplacePure.h"
 #include "host/cmd/TbStartOutfit.h"
 #include "host/cmd/TbTestTargetPure.h"
+#include "runtime/ReplacedGear.h"
 
 #include "DB2Stores.h"
 #include "Chat.h"
@@ -218,12 +219,12 @@ bool HandleLearn(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 }
 
 // ---- `.tb equip <bot> <item id> [replace] [#token]` ----
-// The core's own checks and calls: Player::CanEquipNewItem (Player.h:1604: class, level, skill, slot, two-hand rules, combat, stun), then
-// Player::EquipNewItem (:1621) into the slot it found. A slot that is taken refuses with the core's reason (EQUIP_ERR_NO_SLOT_AVAILABLE). With
-// `replace` the item goes to the bags and the core's own swap (Player::SwapItem, the call of a client's equip click) puts it on and the old piece
-// into the bags, after the same check with swap = true. A displaced piece the equipment makes disposable (start-outfit gear, or poor quality) is
-// destroyed instead of kept, only a single item (a stack stays in the bags, named in `note`), found again by GUID after the swap, only once the incoming piece is confirmed in the slot; a quest item is never destroyed (TbReplacePure.h). The log line
-// names a destroy and the record lists it.
+// The core's own checks and calls: Player::CanEquipNewItem (Player.h:1604: class, level, skill, slot, two-hand rules, combat, stun) with swap = true,
+// so a worn piece does not make the item read as unwearable, then Player::EquipNewItem (:1621) into the free slot it found. When every slot of the
+// item's type is taken, the item goes to the bags and the core's own swap (Player::SwapItem, the call of a client's equip click) puts it on and the
+// worn piece into the bags. With `replace` a displaced piece the equipment makes disposable (start-outfit gear, or poor quality) is destroyed
+// instead of kept, only a single item (a stack stays in the bags, named in `note`), found again by GUID after the swap, only once the incoming piece
+// is confirmed in the slot; a quest item is never destroyed (TbReplacePure.h). The log line names a destroy and the record lists it.
 
 bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
@@ -279,32 +280,37 @@ bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return true;
     }
 
+    // The core's own check, told that a worn piece does not stand in the way (swap = true, the same check `.tb itemscan` makes): it names the
+    // slot the item goes to (a free one first when its type has several) and the real refusal (class, level, skill, combat). With swap = false
+    // the core answers a taken single slot with EQUIP_ERR_NOT_EQUIPPABLE, not EQUIP_ERR_NO_SLOT_AVAILABLE: FindEquipSlot finds no free slot
+    // before CanEquipItem reaches its NO_SLOT_AVAILABLE branch, so every piece the character already wears in that slot read as unwearable.
     uint16 dest = 0;
-    InventoryResult result = bot->CanEquipNewItem(NULL_SLOT, dest, item, false);
-    if (result == EQUIP_ERR_OK)
+    InventoryResult result = bot->CanEquipNewItem(NULL_SLOT, dest, item, true);
+    if (result == EQUIP_ERR_CANT_SWAP && proto->GetInventoryType() == INVTYPE_2HWEAPON)
     {
-        Item* worn = bot->EquipNewItem(dest, item, ItemContext::NONE, true);
-        if (worn)
-            say("equipped", "", int(dest & 255));
-        else
-            say("refused", "core-returned-no-item");
-        return true;
+        // A main-hand two-hander makes the core reserve bag space for the off hand it displaces; that off hand is part of this swap, so it
+        // is released first (bags, then mailbox) and the check retried, as `.tb gear set` does.
+        if (Item* off = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+            ReleaseReplacedItem(bot, off);
+        result = bot->CanEquipNewItem(NULL_SLOT, dest, item, true);
     }
-    // With swap = false the core answers an occupied weapon / shield / ring slot with EQUIP_ERR_NO_SLOT_AVAILABLE (Player.cpp:11927) but FindEquipSlot returns
-    // NULL_SLOT and so EQUIP_ERR_NOT_EQUIPPABLE (:11821-11822) when every slot of the item's type is taken (live, M package: a one-hand weapon over a starter weapon).
-    // Both mean "the slot is taken": `replace` asks again with swap = true, which names the real refusal (proficiency, level, class...).
-    if (!replace || (result != EQUIP_ERR_NO_SLOT_AVAILABLE && result != EQUIP_ERR_NOT_EQUIPPABLE))
-    {
-        say("refused", ResultName(result), -1, int(result));
-        return true;
-    }
-
-    result = bot->CanEquipNewItem(NULL_SLOT, dest, item, true);
     if (result != EQUIP_ERR_OK)
     {
         say("refused", ResultName(result), -1, int(result));
         return true;
     }
+    uint8 const slot = uint8(dest & 255);
+    if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+    {
+        Item* worn = bot->EquipNewItem(dest, item, ItemContext::NONE, true);
+        if (worn)
+            say("equipped", "", int(slot));
+        else
+            say("refused", "core-returned-no-item");
+        return true;
+    }
+    // The slot is taken: the item goes to the bags and the core's own swap (the call of a client's equip click) puts it on and the worn piece
+    // into the bags.
     if (!bot->StoreNewItemInBestSlots(item, 1, ItemContext::NONE))
     {
         say("refused", "bags-full");
@@ -327,7 +333,7 @@ bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         : nullptr;
     ObjectGuid const displacedOffGuid = displacedOffItem ? displacedOffItem->GetGUID() : ObjectGuid::Empty;
     Player* const sender = SenderPlayer(handler);
-    bool const mayDestroy = replace::MayDestroyReplacedItem(IsHostBot(bot),
+    bool const mayDestroy = replace && replace::MayDestroyReplacedItem(IsHostBot(bot),
         !handler->GetSession() || handler->GetSession()->GetSecurity() >= SEC_GAMEMASTER, sender && (sender == bot));
     bot->SwapItem(fresh->GetPos(), swapDest);
     Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, uint8(swapDest & 255));

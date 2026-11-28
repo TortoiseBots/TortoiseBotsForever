@@ -255,8 +255,18 @@ inline bool DropBuyout(std::uint32_t auctionId)
     return true;
 }
 
+// The auction row of a sale that already paid something: a split committed a payout while the delete rolled back.
+// Undoing that sale would pay twice, so the row is deleted and the sale finished. Safe to repeat; `auctionhouse`
+// is a core table, so no column probe is owed.
+inline void DeleteAuctionRow(std::uint32_t auctionId)
+{
+    Execute("DELETE FROM `auctionhouse` WHERE `id` = " + std::to_string(auctionId));
+}
+
 // `nullopt` means the read did not answer; an empty vector means the journal holds no row. The count comes first
 // because this pool answers a zero-row SELECT with no result at all, which would otherwise be read as a failure.
+// The rows are ordered so the recovery pass can resume where the previous one stopped instead of always reading
+// the same first rows.
 inline std::optional<std::vector<BuyoutRecord>> LoadBuyouts()
 {
     QueryResult const count = Query("SELECT COUNT(*) FROM `tortoise_bots_ahbot_buyout`");
@@ -267,7 +277,7 @@ inline std::optional<std::vector<BuyoutRecord>> LoadBuyouts()
 
     QueryResult result = Query("SELECT `auction_id`, `house_id`, `seller_guid`, `buyer_guid`, `bidder_guid`, "
         "`refund`, `total`, `buyout_price`, `deposit`, `item_entry`, `item_count`, `pet_species`, `item_context`, "
-        "`bonus_ids`, `item_guids` FROM `tortoise_bots_ahbot_buyout`");
+        "`bonus_ids`, `item_guids` FROM `tortoise_bots_ahbot_buyout` ORDER BY `auction_id`");
     if (!result)
         return std::nullopt;
     std::vector<BuyoutRecord> rows;

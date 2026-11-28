@@ -15,7 +15,7 @@ namespace botai
 
 void NoteDamager(Unit* victim, Unit* attacker)
 {
-    if (!victim || !attacker || attacker == victim || !victim->IsPlayer())
+    if (!victim || !victim->IsPlayer())
         return;
     if (PlayerbotAI* ai = GET_PLAYERBOT_AI(victim->ToPlayer()))
         ai->NoteDamager(attacker);

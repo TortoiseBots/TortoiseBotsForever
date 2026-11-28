@@ -108,6 +108,7 @@ BankerLegTick Step(uint32_t botGuidLow, Player* bot, BankerLeg leg, uint32_t hel
     {
         tick.result = BankerLegResult::Withdrawn;
         tick.copper = moved;
+        tick.bankerGuid = banker->GetGUID();
         Legs().erase(botGuidLow);
         return tick;
     }
