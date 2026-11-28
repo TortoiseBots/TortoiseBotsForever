@@ -34,6 +34,7 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | [`AiPlayerbot.EnableActionLog`](#aiplayerbotenableactionlog) | `1` | Turns per-bot action log files on or off. |
 | [`AiPlayerbot.ActionLogScope`](#aiplayerbotactionlogscope) | `commanded` | Which bots get an action log file. |
 | [`AiPlayerbot.ActionLogMaxFileMB`](#aiplayerbotactionlogmaxfilemb) | `100` | Size at which one bot's log file is rotated. |
+| [`AiPlayerbot.ActionLogMaxAgeDays`](#aiplayerbotactionlogmaxagedays) | `3` | Age at which old action log files are removed at server start. |
 | [`AiPlayerbot.ActionCountsLog`](#aiplayerbotactioncountslog) | `0` | Writes cumulative action success/failure counts to CSV. |
 | [`AiPlayerbot.HealerDiagnostics`](#aiplayerbothealerdiagnostics) | `0` | Writes healer snapshots and failed heal checks to `bot_events.csv`. |
 | [`AiPlayerbot.RaidBossDiagnostics`](#aiplayerbotraidbossdiagnostics) | `0` | Writes boss threat samples, boss spell hits and cast cancels to `bot_events.csv`. |
@@ -115,7 +116,14 @@ The files go to the server's `bots` folder: `<LogsDir>/bots` when `worldserver.c
 
 When the server shuts down, every bot is saved first and the action log stops writing before that save pass starts. The log never waits for the disk at shutdown: it does not flush or close its open files, and the operating system reclaims them when the process exits. A stalled or full disk therefore cannot delay a bot save or the shutdown, at the cost of the last few lines (including the end-of-log line) in files that were still open.
 
-There is no automatic retention yet: the module never deletes these files, so remove old ones yourself. A bounded, non-blocking cleanup is designed separately in [#467](https://github.com/TortoiseBots/TortoiseBotsForever/issues/467).
+Old files are removed once per server start, not while the world runs: before any bot logs in, one pass deletes at most 500 files last written more than `ActionLogMaxAgeDays` days ago. There is no cleanup thread and no timer, and nothing is deleted after the world starts or during shutdown, so a slow or stalled log volume can delay that startup pass but never a bot save, the world tick or the exit. Only files named like the ones this log writes (`<botname>_acc<account>_<date>-<time>[-<n>].log`) are deleted; a folder, a link or any other file in `bots` is left alone. On Windows the pass deletes nothing (a path-based delete cannot be anchored to the folder it listed), so clean the folder with a scheduled task there. An external scheduled task (Linux `cron`, Windows Task Scheduler) is also the alternative when you want the folder cleaned while the server runs:
+
+```
+# daily: remove bot action logs untouched for 3 days
+find /srv/wow/logs/bots -maxdepth 1 -type f -name '*_acc*_*-*.log' -mtime +3 -delete
+```
+
+The cleanup log line names how many files matched, how many were removed and how much space that freed.
 
 Logging every bot at once produces gigabytes per day, so keep the scope narrow.
 
@@ -144,6 +152,21 @@ Size at which one bot's log file is rotated.
 <summary>How it works in detail</summary>
 
 When a file reaches this size it is closed cleanly and logging continues in a new numbered file for the same character.
+
+</details>
+
+### `AiPlayerbot.ActionLogMaxAgeDays`
+Age at which old action log files are removed at server start.
+**Default:** `3` · **Values:** days (`0` keeps every file) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+One bounded pass runs while the world starts, before any bot logs in: it deletes files in the action log folder whose last write is older than this many days, oldest first, up to 500 files per start. A folder that is further behind drains over the next starts. The pass only deletes regular files named like the ones this log writes, opened through the folder's own handle (a symlinked folder is refused), and it is not scheduled again during the run: there is no thread, no timer, and no deletion at shutdown. Files a bot has open are not special-cased because no bot has logged in yet.
+
+On Windows nothing is deleted; use Task Scheduler. An external cron job works on both platforms and can also clean while the server is running; see the `EnableActionLog` section for an example.
+
+`0` disables the cleanup and keeps every file. The value is read at startup, so a change takes effect at the next server start.
 
 </details>
 

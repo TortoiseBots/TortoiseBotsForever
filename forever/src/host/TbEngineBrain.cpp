@@ -21,6 +21,7 @@
 #include "host/TbHostTransport.h"
 #include "host/TbOnyxia.h"
 #include "host/TbOnyxiaGround.h"
+#include "host/TbRaidReactions.h"
 #include "slice/SliceDbStore.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -462,6 +463,7 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
         pai = new PlayerbotAI(bot);
         auto const constructedMs = lap();
         onyxia::InstallGround(pai);
+        raidreactions::InstallRaidReactions(pai);
         pai->SetMaster(master);
         // The crowd-control permissions the commander ordered (or the fear-denied default for a fresh bot): the cast
         // check reads the mask, so push the owner's setting before the first tick runs.

@@ -435,6 +435,225 @@ int main()
             }
     }
 
+    // What one read asks the settlement to do. The row still there is only undone when NO payout mail committed:
+    // a reconnect can commit the mail statement alone and then lose the delete, and restoring that listing would
+    // let the seller keep the item it was already paid for (review finding 1).
+    {
+        auto plan = [](bool listed, bool sold, bool refundDue, bool refundMail)
+        {
+            SettlementFacts facts;
+            facts.auctionListed = listed;
+            facts.soldMail = sold;
+            facts.refundDue = refundDue;
+            facts.refundMail = refundMail;
+            return PlanSettlement(facts);
+        };
+
+        // The row is gone: the payouts decide, and only both durable finishes the sale.
+        SettlementStep step = plan(false, false, true, false);
+        CHECK(!step.restore && !step.deleteRow && !step.finish && step.payout == PayoutAction::SendSold);
+        step = plan(false, true, true, false);
+        CHECK(!step.restore && !step.deleteRow && !step.finish && step.payout == PayoutAction::SendRefund);
+        step = plan(false, true, true, true);
+        CHECK(!step.restore && !step.deleteRow && step.finish && step.payout == PayoutAction::Done);
+        step = plan(false, true, false, false);
+        CHECK(step.finish);
+
+        // The row is there and nothing was paid: put the listing back.
+        step = plan(true, false, true, false);
+        CHECK(step.restore && !step.deleteRow && !step.finish && step.payout == PayoutAction::Done);
+        step = plan(true, false, false, false);
+        CHECK(step.restore);
+
+        // The row is there and a payout committed: finish the sale, never restore it.
+        step = plan(true, true, true, false);
+        CHECK(!step.restore && step.deleteRow && !step.finish && step.payout == PayoutAction::SendRefund);
+        step = plan(true, false, true, true);
+        CHECK(!step.restore && step.deleteRow && !step.finish && step.payout == PayoutAction::SendSold);
+        step = plan(true, true, true, true);
+        CHECK(!step.restore && step.deleteRow && !step.finish && step.payout == PayoutAction::Done);
+        step = plan(true, true, false, false);
+        CHECK(!step.restore && step.deleteRow && step.payout == PayoutAction::Done);
+
+        // Any payout mail is enough to finish rather than undo: a row edited by hand must not restore a sale
+        // whose refund already went out.
+        step = plan(true, false, false, true);
+        CHECK(!step.restore && step.deleteRow);
+
+        // Every listed case with any mail never restores, whatever the other mail says.
+        for (int mask = 1; mask < 4; ++mask)
+        {
+            bool const sold = (mask & 1) != 0;
+            bool const refund = (mask & 2) != 0;
+            step = plan(true, sold, true, refund);
+            CHECK(!step.restore && step.deleteRow);
+        }
+    }
+
+    // A payout whose receiver character no longer exists can never be written. The sale is finished without it
+    // instead of waiting forever (review finding 2: a row with a deleted seller or bidder never finished), which
+    // under-pays a character that is gone and never pays a live one twice.
+    {
+        SettlementFacts facts;
+        facts.auctionListed = false;
+        facts.refundDue = true;
+        facts.soldPayable = false;
+        facts.refundPayable = false;
+        SettlementStep step = PlanSettlement(facts);
+        CHECK(step.finish && step.payout == PayoutAction::Done);
+
+        facts.refundMail = true;
+        step = PlanSettlement(facts);
+        CHECK(step.finish);
+        CHECK(NextPayoutAction(false, true, false, false, false) == PayoutAction::Done);
+
+        // A payable refund is still owed when the sold mail cannot be paid.
+        facts.refundMail = false;
+        facts.refundPayable = true;
+        CHECK(PlanSettlement(facts).payout == PayoutAction::SendRefund);
+
+        // A listed row with a payout that cannot be paid is still finished, never restored.
+        facts.auctionListed = true;
+        facts.soldMail = true;
+        step = PlanSettlement(facts);
+        CHECK(!step.restore && step.deleteRow);
+    }
+
+    // The reconnect's split does not only roll back a tail: the statement that hits the lost connection is retried
+    // on a new autocommit connection and commits on its own, so a payout mail can be durable while the delete is
+    // not (the review's ER_DUP_ENTRY/deadlock re-run). Replaying the settlement from every such state must pay each
+    // side at most once, and must never put back a listing a payout already landed for.
+    {
+        enum class Stmt { Refund, SoldMail, DeleteAuction };
+        auto afterSplit = [](std::vector<Stmt> const& order, std::size_t split, bool refundDue, bool& listed,
+            bool& soldMail, bool& refundMail)
+        {
+            listed = true;
+            soldMail = false;
+            refundMail = false;
+            for (std::size_t i = 0; i < order.size(); ++i)
+            {
+                if (i < split)
+                    continue;  // rolled back with the head
+                if (i > split)
+                    continue;  // never ran after the failed transaction
+                switch (order[i])
+                {
+                    case Stmt::Refund: refundMail = refundDue; break;
+                    case Stmt::SoldMail: soldMail = true; break;
+                    case Stmt::DeleteAuction: listed = false; break;
+                }
+            }
+        };
+
+        for (bool refundDue : { false, true })
+        {
+            std::vector<Stmt> const order = refundDue
+                ? std::vector<Stmt>{ Stmt::Refund, Stmt::SoldMail, Stmt::DeleteAuction }
+                : std::vector<Stmt>{ Stmt::SoldMail, Stmt::DeleteAuction };
+            for (std::size_t split = 0; split < order.size(); ++split)
+            {
+                bool listed = true;
+                bool soldMail = false;
+                bool refundMail = false;
+                afterSplit(order, split, refundDue, listed, soldMail, refundMail);
+
+                int paidSold = 0;
+                int paidRefund = 0;
+                bool finished = false;
+                bool restored = false;
+                for (int pass = 0; pass < 8 && !finished && !restored; ++pass)
+                {
+                    SettlementFacts facts;
+                    facts.auctionListed = listed;
+                    facts.soldMail = soldMail;
+                    facts.refundDue = refundDue;
+                    facts.refundMail = refundMail;
+                    SettlementStep const step = PlanSettlement(facts);
+                    if (step.restore)
+                    {
+                        // Undo is only safe when nothing landed; the replay must not pay after this.
+                        CHECK(!soldMail && !refundMail);
+                        restored = true;
+                    }
+                    else if (step.deleteRow)
+                    {
+                        listed = false;  // the delete is written again and this time it lands
+                        if (step.payout == PayoutAction::SendSold)
+                        {
+                            ++paidSold;
+                            soldMail = true;
+                        }
+                        else if (step.payout == PayoutAction::SendRefund)
+                        {
+                            ++paidRefund;
+                            refundMail = true;
+                        }
+                    }
+                    else if (step.payout == PayoutAction::SendSold)
+                    {
+                        ++paidSold;
+                        soldMail = true;
+                    }
+                    else if (step.payout == PayoutAction::SendRefund)
+                    {
+                        ++paidRefund;
+                        refundMail = true;
+                    }
+                    else
+                        finished = step.finish;
+                }
+
+                CHECK(paidSold <= 1);
+                CHECK(paidRefund <= 1);
+                CHECK(finished || restored);
+                if (restored)
+                    CHECK(paidSold == 0 && paidRefund == 0);
+                else
+                    CHECK(!listed && soldMail);
+            }
+        }
+    }
+
+    // The journal rows a recovery pass reads: it starts after the row the last pass ended on and wraps, so a row
+    // that must wait cannot keep the rows behind it from ever being read (review finding 2).
+    {
+        std::vector<std::uint32_t> const ids{ 10, 20, 30, 40, 50 };
+        CHECK(RecoveryPass({}, 0, 8).empty());
+        CHECK(RecoveryPass(ids, 0, 0).empty());
+
+        std::vector<std::size_t> pass = RecoveryPass(ids, 0, 8);
+        CHECK(pass.size() == 5);
+        CHECK(pass[0] == 0 && pass[4] == 4);
+
+        // A cursor in the middle resumes after it and wraps to the rows before it.
+        pass = RecoveryPass(ids, 20, 8);
+        CHECK(pass.size() == 5);
+        CHECK(pass[0] == 2 && pass[1] == 3 && pass[2] == 4 && pass[3] == 0 && pass[4] == 1);
+
+        // A short budget reads a window that does not repeat the rows before the cursor.
+        pass = RecoveryPass(ids, 20, 2);
+        CHECK(pass.size() == 2 && pass[0] == 2 && pass[1] == 3);
+
+        // Every row is reached before any is read twice, from any cursor, with any window.
+        for (std::uint32_t after : { 0u, 10u, 20u, 30u, 40u, 50u, 99u })
+        {
+            std::vector<bool> seen(ids.size(), false);
+            std::uint32_t cursor = after;
+            for (int window = 0; window < static_cast<int>(ids.size()); ++window)
+            {
+                std::vector<std::size_t> const step = RecoveryPass(ids, cursor, 2);
+                CHECK(!step.empty());
+                for (std::size_t index : step)
+                    seen[index] = true;
+                cursor = ids[step.back()];
+                if (seen == std::vector<bool>(ids.size(), true))
+                    break;
+            }
+            CHECK(seen == std::vector<bool>(ids.size(), true));
+        }
+    }
+
     // A held auction that cannot be read back this tick must not hold up the ones behind it (review: a failed
     // read-back stranded every later resolved buyout out of the live house until the front one answered). Each
     // entry is independent; only the tick's read budget stops entries behind it.
@@ -462,35 +681,6 @@ int main()
         // A backed-off entry does not spend the budget either.
         plan = SettlementReadPlan({ slot(true, false), slot(true, true) }, 1);
         CHECK(!plan[0] && plan[1]);
-    }
-
-    // The split a reconnect makes (the pinned core retries a statement on a new autocommit connection): the
-    // statements before the loss roll back, the one that hit it and every later one commit on their own. With the
-    // auction delete LAST (the order StepBuyOne appends), an auction row still present after a true answer means
-    // no payout committed, so the Restore verdict can never pay twice. With the delete first (the old order) the
-    // same split leaves the row and a committed payout - the review's reconnect finding.
-    {
-        enum Stmt { Refund, SoldMail, DeleteAuction };
-        auto restoreIsSafe = [](std::vector<Stmt> const& order)
-        {
-            for (std::size_t split = 0; split <= order.size(); ++split)   // split == size: the COMMIT was lost
-            {
-                bool rowPresent = true;
-                bool paid = false;
-                for (std::size_t i = split; i < order.size(); ++i)       // the committed tail
-                {
-                    if (order[i] == DeleteAuction)
-                        rowPresent = false;
-                    else
-                        paid = true;
-                }
-                if (rowPresent && paid)
-                    return false;   // the read-back would restore a listing whose payout landed
-            }
-            return true;
-        };
-        CHECK(restoreIsSafe({ Refund, SoldMail, DeleteAuction }));
-        CHECK(!restoreIsSafe({ DeleteAuction, Refund, SoldMail }));
     }
 
     // The journal probe: never with the buyer off, and at most once per retry interval after a failed lookup.

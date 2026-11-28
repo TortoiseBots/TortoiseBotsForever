@@ -449,6 +449,11 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+                // Old action log files: one bounded pass now, before any bot
+                // logs in, and never again this run (no timer, no thread,
+                // nothing at shutdown).
+                if (TortoiseBots::engine::ConfigReady())
+                    ai::botdiag::BotActionLog::RunStartupRetention();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                 // The alt level-zone spots, after the engine's config read has loaded the world's area levels: each
                 // row's zone is rated by that same data, and its point is checked against the core's terrain.
@@ -601,7 +606,7 @@ public:
     void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo) override { TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo); }
     void OnHealOutcome(Unit* healer, Unit* /*target*/, uint32 /*spellId*/, uint32 raw, uint32 effective) override { TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective); }
     // The bot AI's death handling reads the killer it recorded (the deaths-by-cause panel, deaths.csv, the lethal-killer
-    // rule) and falls back to the last attacker for a Spirit of Redemption death; the slice host feeds both, so a death
+    // rule) and falls back to the last attacker when the death hook names no killer; the slice host feeds both, so a death
     // is classified from the blow that caused it.
     void OnDamage(Unit* attacker, Unit* victim, uint32& /*damage*/) override
     {

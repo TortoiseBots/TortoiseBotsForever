@@ -43,6 +43,26 @@ struct JournalProbeGate
     void Reset() { retryAtMs = 0; }
 };
 
+// The journal rows one recovery pass reads, in the order it reads them. `auctionIds` is the store's ordered list
+// (ORDER BY auction_id), so the pass starts after the row the last pass ended on and wraps once; a row that has to
+// wait for its mail or its database answer cannot keep the rows behind it from ever being read, and no row is
+// read twice before every row was read once.
+inline std::vector<std::size_t> RecoveryPass(std::vector<std::uint32_t> const& auctionIds, std::uint32_t afterId,
+    std::size_t limit)
+{
+    std::vector<std::size_t> pass;
+    if (auctionIds.empty() || limit == 0)
+        return pass;
+    std::size_t start = 0;
+    while (start < auctionIds.size() && auctionIds[start] <= afterId)
+        ++start;
+    if (start == auctionIds.size())
+        start = 0;
+    for (std::size_t n = 0; n < auctionIds.size() && pass.size() < limit; ++n)
+        pass.push_back((start + n) % auctionIds.size());
+    return pass;
+}
+
 // The scan's cursor over one house's id index. A sweep starts at a rotated position and wraps once, so every
 // listing is examined before the index is read again, and a sweep cut short by the tick budget or by the cap
 // resumes at the first listing it did not examine instead of skipping the rest of the window. The caller stops
@@ -131,13 +151,64 @@ enum class PayoutAction
     Done         // every payout is durable: the sale counts and the bought items go
 };
 
-inline PayoutAction NextPayoutAction(bool soldMail, bool refundDue, bool refundMail)
+// A payout whose receiver character no longer exists can never be written; the sale is finished without it
+// instead of waiting forever, which under-pays (the character is gone) and never pays twice.
+inline PayoutAction NextPayoutAction(bool soldMail, bool refundDue, bool refundMail, bool soldPayable = true,
+    bool refundPayable = true)
 {
-    if (!soldMail)
+    if (!soldMail && soldPayable)
         return PayoutAction::SendSold;
-    if (refundDue && !refundMail)
+    if (refundDue && !refundMail && refundPayable)
         return PayoutAction::SendRefund;
     return PayoutAction::Done;
+}
+
+// What one settlement's evidence read says (the auction row and both payout mails), plus whether each payout's
+// receiver still exists so its mail can ever be written.
+struct SettlementFacts
+{
+    bool auctionListed = false;
+    bool soldMail = false;
+    bool refundDue = false;
+    bool refundMail = false;
+    bool soldPayable = true;
+    bool refundPayable = true;
+};
+
+// What one evidence read asks a pass to do. The auction delete is the transaction's last statement, but the core
+// retries a statement on a new autocommit connection after a lost connection: a split can commit a payout and
+// leave the delete behind. A listed row is therefore only undone when NO payout mail exists; once any mail is
+// there the sale is finished (the row is deleted, the missing mail sent) because restoring it would pay the same
+// sale twice. `finish` is set only when the row is gone and every payout the sale owes is durable (or can never
+// be written), which is the only state that counts the sale and disposes of the bought items.
+struct SettlementStep
+{
+    bool restore = false;
+    bool deleteRow = false;
+    PayoutAction payout = PayoutAction::Done;
+    bool finish = false;
+};
+
+inline SettlementStep PlanSettlement(SettlementFacts const& facts)
+{
+    SettlementStep step;
+    step.payout = NextPayoutAction(facts.soldMail, facts.refundDue, facts.refundMail, facts.soldPayable,
+        facts.refundPayable);
+    if (!facts.auctionListed)
+    {
+        step.finish = step.payout == PayoutAction::Done;
+        return step;
+    }
+    if (!facts.soldMail && !facts.refundMail)
+    {
+        // The delete is last, so a split that committed a mail before it always leaves the mail behind: with no
+        // mail at all nothing was paid, and the listing goes back exactly as it was.
+        step.restore = true;
+        step.payout = PayoutAction::Done;
+        return step;
+    }
+    step.deleteRow = true;
+    return step;
 }
 
 // What one held settlement offers a pass: whether its transaction has answered, and whether its next read is due.

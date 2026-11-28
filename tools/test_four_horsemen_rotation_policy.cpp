@@ -167,6 +167,228 @@ int main()
     CHECK(FourHorsemenArrived(true, 22.0f, kFourHorsemenRangedOffsetYd));
     std::cout << "  [PASS] arrival stops the move\n";
 
+    // Outgoing tank handover: only confirmed once the horseman's live victim
+    // on the same map is another living group tank. A nearby tank (or one
+    // with a stored destination) that has not taken aggro yet does not count.
+    {
+        HorsemanHandoverFacts stillOnSelf;
+        stillOnSelf.horsemanAlive = true;
+        stillOnSelf.victimAlive = true;
+        stillOnSelf.victimSameMap = true;
+        stillOnSelf.victimIsSelf = true;
+        stillOnSelf.victimIsGroupTank = true;
+        CHECK(!FourHorsemenHandoverConfirmed(stillOnSelf));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, stillOnSelf));
+        CHECK(!FourHorsemenMustWaitForHandover(false, 0, 3, stillOnSelf));
+        CHECK(!FourHorsemenMustWaitForHandover(true, 0, 0, stillOnSelf));
+
+        HorsemanHandoverFacts noVictim;
+        noVictim.horsemanAlive = true;
+        CHECK(!FourHorsemenHandoverConfirmed(noVictim));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, noVictim));
+
+        HorsemanHandoverFacts onDps = stillOnSelf;
+        onDps.victimIsSelf = false;
+        onDps.victimIsGroupTank = false;
+        CHECK(!FourHorsemenHandoverConfirmed(onDps));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, onDps));
+
+        HorsemanHandoverFacts deadRelief = stillOnSelf;
+        deadRelief.victimIsSelf = false;
+        deadRelief.victimAlive = false;
+        CHECK(!FourHorsemenHandoverConfirmed(deadRelief));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, deadRelief));
+
+        HorsemanHandoverFacts offMapRelief = stillOnSelf;
+        offMapRelief.victimIsSelf = false;
+        offMapRelief.victimSameMap = false;
+        CHECK(!FourHorsemenHandoverConfirmed(offMapRelief));
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 3, offMapRelief));
+
+        HorsemanHandoverFacts reliefHolding = stillOnSelf;
+        reliefHolding.victimIsSelf = false;
+        CHECK(FourHorsemenHandoverConfirmed(reliefHolding));
+        CHECK(!FourHorsemenMustWaitForHandover(true, 0, 3, reliefHolding));
+    }
+    std::cout << "  [PASS] handover requires live relief tank victim\n";
+
+    // Failed incoming movement never commits a stored destination; arrived or
+    // successful move commits, and an arrived tank taunts until it holds aggro.
+    CHECK(!FourHorsemenShouldCommitChoice(false, false));
+    CHECK(FourHorsemenShouldCommitChoice(false, true));
+    CHECK(FourHorsemenShouldCommitChoice(true, false));
+    CHECK(!FourHorsemenIncomingShouldTaunt(false, true, false));
+    CHECK(!FourHorsemenIncomingShouldTaunt(true, false, false));
+    CHECK(!FourHorsemenIncomingShouldTaunt(true, true, true));
+    CHECK(FourHorsemenIncomingShouldTaunt(true, true, false));
+    std::cout << "  [PASS] failed move does not commit and arrived tank taunts\n";
+
+    // Two marked bot tanks both starting as their own boss's live victim:
+    // relief starts via staged swap while each outgoing tank still waits for
+    // confirmed live aggro before leaving its boss.
+    {
+        Square(s);
+        int holders[4] = { 0, -1, 1, -1 };
+        HorsemanTankFacts tanks[2];
+        tanks[0].id = 10;
+        tanks[0].isBot = true;
+        tanks[0].canMove = true;
+        tanks[0].currentIdx = 0;
+        tanks[0].stacks[0] = 3;
+
+        tanks[1].id = 20;
+        tanks[1].isBot = true;
+        tanks[1].canMove = true;
+        tanks[1].currentIdx = 2;
+        tanks[1].stacks[2] = 3;
+
+        auto planFor = [&](int idx) -> HorsemanReliefPlan
+        {
+            tanks[0].isSelf = (idx == 0);
+            tanks[1].isSelf = (idx == 1);
+            return FourHorsemenCoordinateRelief(s, holders, tanks, 2);
+        };
+
+        HorsemanReliefPlan p0 = planFor(0);
+        HorsemanReliefPlan p1 = planFor(1);
+        CHECK(p1.role == HorsemanReliefRole::Relieve && p1.targetIdx == 0);
+        CHECK(p0.role == HorsemanReliefRole::Wait);
+
+        // Tank 0 holds H0 and is not the initiator: must wait until H0's victim switches.
+        HorsemanHandoverFacts h0OnSelf;
+        h0OnSelf.horsemanAlive = true;
+        h0OnSelf.victimAlive = true;
+        h0OnSelf.victimSameMap = true;
+        h0OnSelf.victimIsSelf = true;
+        h0OnSelf.victimIsGroupTank = true;
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 2, h0OnSelf, p0.role == HorsemanReliefRole::Relieve));
+        CHECK(!FourHorsemenMustWaitForHandover(true, 2, p1.targetIdx, h0OnSelf, p1.role == HorsemanReliefRole::Relieve));
+
+        // While tank 1 is in transit (and even if it picks up another stack), tank 1 keeps
+        // its committed relief target and tank 0 continues waiting until aggro changes.
+        tanks[1].committedToIdx = 0;
+        tanks[1].stacks[2] = 4;
+        p0 = planFor(0);
+        p1 = planFor(1);
+        CHECK(p1.role == HorsemanReliefRole::Relieve && p1.targetIdx == 0);
+        CHECK(p0.role == HorsemanReliefRole::Wait);
+        CHECK(FourHorsemenMustWaitForHandover(true, 0, 2, h0OnSelf, p0.role == HorsemanReliefRole::Relieve));
+
+        // On arrival within corner reach, tank 1 taunts H0 even if chased H2 is nearer.
+        CHECK(FourHorsemenInCornerReach(5.0f, kFourHorsemenMeleeOffsetYd));
+        CHECK(FourHorsemenIncomingShouldTaunt(true, FourHorsemenInCornerReach(5.0f, kFourHorsemenMeleeOffsetYd), false));
+
+        // Once H0's live victim becomes tank 1, tank 0's handover is confirmed and tank 0
+        // becomes the free tank relieving H2 while tank 1 stays on H0.
+        HorsemanHandoverFacts h0OnTank1 = h0OnSelf;
+        h0OnTank1.victimIsSelf = false;
+        CHECK(!FourHorsemenMustWaitForHandover(true, 0, 2, h0OnTank1, false));
+        holders[0] = 1;
+        tanks[1].currentIdx = 0;
+        tanks[1].committedToIdx = -1;
+        p0 = planFor(0);
+        p1 = planFor(1);
+        CHECK(p0.role == HorsemanReliefRole::Relieve && p0.targetIdx == 2);
+        CHECK(p1.role == HorsemanReliefRole::Wait);
+
+        // Tank 0 taunts H2: both tanks hold new bosses with 0 stacks of their current boss.
+        holders[2] = 0;
+        tanks[0].currentIdx = 2;
+        p0 = planFor(0);
+        p1 = planFor(1);
+        CHECK(p0.role == HorsemanReliefRole::None);
+        CHECK(p1.role == HorsemanReliefRole::None);
+    }
+    std::cout << "  [PASS] two marked bot tanks swap without deadlock while waiting for live aggro\n";
+
+    // Free relief tank is preferred over a staged swap; both marked holding tanks wait.
+    {
+        Square(s);
+        int holders[4] = { 0, -1, 1, -1 };
+        HorsemanTankFacts tanks[3];
+        tanks[0].id = 10;
+        tanks[0].isBot = true;
+        tanks[0].canMove = true;
+        tanks[0].currentIdx = 0;
+        tanks[0].stacks[0] = 4;
+
+        tanks[1].id = 20;
+        tanks[1].isBot = true;
+        tanks[1].canMove = true;
+        tanks[1].currentIdx = 2;
+        tanks[1].stacks[2] = 3;
+
+        tanks[2].id = 30;
+        tanks[2].isBot = true;
+        tanks[2].canMove = true;
+        tanks[2].currentIdx = -1;
+
+        auto plan3 = [&](int idx) -> HorsemanReliefPlan
+        {
+            for (int i = 0; i < 3; ++i)
+                tanks[i].isSelf = (i == idx);
+            return FourHorsemenCoordinateRelief(s, holders, tanks, 3);
+        };
+
+        CHECK(plan3(0).role == HorsemanReliefRole::Wait);
+        CHECK(plan3(1).role == HorsemanReliefRole::Wait);
+        HorsemanReliefPlan freePlan = plan3(2);
+        CHECK(freePlan.role == HorsemanReliefRole::Relieve && freePlan.targetIdx == 0);
+    }
+    std::cout << "  [PASS] free relief tank relieves first while outgoing tanks wait\n";
+
+    // Solo, human-partner, and stay-parked partner never trigger early abandonment.
+    {
+        Square(s);
+        int holders[4] = { 0, -1, 1, -1 };
+        HorsemanTankFacts solo;
+        solo.id = 10;
+        solo.isSelf = true;
+        solo.isBot = true;
+        solo.canMove = true;
+        solo.currentIdx = 0;
+        solo.stacks[0] = 3;
+        CHECK(FourHorsemenCoordinateRelief(s, holders, &solo, 1).role == HorsemanReliefRole::Wait);
+
+        HorsemanTankFacts mixed[2];
+        mixed[0] = solo;
+        mixed[1].id = 20;
+        mixed[1].isBot = false;
+        mixed[1].canMove = true;
+        mixed[1].currentIdx = 2;
+        mixed[1].stacks[2] = 3;
+        CHECK(FourHorsemenCoordinateRelief(s, holders, mixed, 2).role == HorsemanReliefRole::Wait);
+
+        mixed[1].isBot = true;
+        mixed[1].canMove = false;
+        CHECK(FourHorsemenCoordinateRelief(s, holders, mixed, 2).role == HorsemanReliefRole::Wait);
+    }
+    std::cout << "  [PASS] solo, human-partner, and stay-parked partner stay put\n";
+
+    // Unmarked relief assignment (-1 -> target) holds until stacked or dead.
+    {
+        Square(s);
+        CHECK(FourHorsemenChoiceHolds(s, -1, 2));
+        s[2].stacks = 3;
+        CHECK(!FourHorsemenChoiceHolds(s, -1, 2));
+        s[2].stacks = 0;
+        uint32_t stacks[4] = { 0, 0, 0, 0 };
+        int live[4] = { 100, 101, 102, 103 };
+        auto getStacks = [&](uint32_t mark) -> uint32_t
+        {
+            for (int i = 0; i < 4; ++i)
+                if (kFourHorsemenMarks[i] == mark)
+                    return stacks[i];
+            return 0;
+        };
+        auto find = [&](int idx) -> int*
+        {
+            return (idx >= 0 && idx < 4 && live[idx] >= 0) ? &live[idx] : nullptr;
+        };
+        CHECK(FourHorsemenRotationTargetRaw<int>(-1, 2, getStacks, find, false) == &live[2]);
+    }
+    std::cout << "  [PASS] unmarked relief target holds until stacked or dead\n";
+
     std::cout << "All Four Horsemen rotation policy tests passed.\n";
     return 0;
 }

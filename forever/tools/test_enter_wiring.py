@@ -99,12 +99,18 @@ MUTATIONS = {
     "source-map-ignored": ("if (source.spawnMap != source.botMap)", "if (false)"),
     "phase-ignored": ("if (!source.samePhase)", "if (false)"),
     # the shape: a rotated box is not an unrotated one, a sphere and a box have their height, and the hold point is checked
-    "sphere-radius-ignored": ("return dx * dx + dy * dy + dz * dz <= shape.radius * shape.radius;", "return true;"),
+    "sphere-radius-ignored": ("return dx * dx + dy * dy + dz * dz <= radius * radius;", "return true;"),
+    "sphere-reach-ignored": ("float const radius = shape.radius + (reach > 0.0f ? reach : 0.0f);", "float const radius = shape.radius;"),
     "box-rotation-ignored": ("AtPoint const local = UnrotateShape(shape.rotation, AtPoint{ point.x - shape.origin.x, point.y - shape.origin.y, point.z - shape.origin.z });\n            return std::abs(local.x) <= shape.extentsX",
                              "AtPoint const local = AtPoint{ point.x - shape.origin.x, point.y - shape.origin.y, point.z - shape.origin.z };\n            return std::abs(local.x) <= shape.extentsX"),
     "box-height-ignored": ("std::abs(local.z) <= shape.extentsZ * 0.5f", "true"),
-    "cylinder-height-ignored": ("local.z >= shape.zOffset && local.z <= shape.zOffset + shape.height", "true"),
-    "outside-not-checked": ("if (!ShapeContains(shape, from))", "if (true)"),
+    "cylinder-caps-ignored": ("return SquaredDistanceToAxis(local, shape.zOffset, shape.height) <= shape.radius * shape.radius;",
+                             "return local.z >= shape.zOffset && local.z <= shape.zOffset + shape.height && local.x * local.x + local.y * local.y <= shape.radius * shape.radius;"),
+    "outside-not-checked": ("if (!ShapeContains(shape, from, margin))", "if (true)"),
+    "outside-margin-ignored": ("if (!ShapeContains(shape, from, margin))", "if (!ShapeContains(shape, from))"),
+    # a scale or morph curve changes the shape the core tests: its values must be applied, not the raw base values
+    "shape-morph-ignored": ("return (base + (target - base) * progress) * scale;", "return base;"),
+    "shape-scale-ignored": ("return (base + (target - base) * progress) * scale;", "return base + (target - base) * progress;"),
     # the follower wait: the ordered party and the copy the core selects for the follower
     "group-ignored": ("if (!sameGroup)", "if (false)"),
     "core-copy-ignored": ("leader.leaderInstance == leader.coreInstance", "true"),
@@ -131,7 +137,7 @@ class Wiring(unittest.TestCase):
         for name in ("struct AtCandidate", "struct AtGate", "struct AtUnit", "struct AtSource", "struct AtShape",
                      "struct AtLeader", "BuildServerAtIndex(", "IndexedServerAtEntry(", "StaticSpawnRefusal(",
                      "SourceSpawnRefusal(", "QuatFromYpr(", "ShapeContains(", "ShapeInsidePoint(", "ShapeOutsidePoint(",
-                     "FollowState(", "kTeleportAction = 2"):
+                     "SquaredDistanceToAxis(", "ShapeValueAt(", "FollowState(", "kTeleportAction = 2"):
             self.assertIn(name, self.pure)
 
     @unittest.skipUnless(os.environ.get("ENTER_MUTATE") == "1", "mutation run only (ENTER_MUTATE=1)")
@@ -201,14 +207,15 @@ class Wiring(unittest.TestCase):
 
     def test_the_shape_answers_the_walk_and_the_outside_points(self):
         """The spawn's real shape is read from the live spawn each step: an inside point for the walk, an outside point
-        for the hold and the way back, and whether the bot stands inside now."""
+        for the hold and the way back, and whether the bot stands inside now with the core's combat-reach margin."""
         shape = function_body(self.h4, SERVER_AT_SHAPE)
-        for token in ("BuildServerAtShape(", "ShapeInsidePoint(", "ShapeOutsidePoint(", "ShapeContains(", "ShapeOutsidePoint(shape, here, 5.0f"):
+        for token in ("BuildServerAtShape(", "ShapeInsidePoint(", "ShapeOutsidePoint(", "ShapeContains(",
+                      "ShapeContains(shape, here, bot->GetCombatReach())", "ShapeOutsidePoint(shape, here, 5.0f"):
             self.assertIn(token, shape, f"the shape answer is missing {token}")
         build = function_body(self.h4, BUILD_SHAPE)
         for token in ("QuatFromYpr(", "AreaTriggerShapeInfo::Sphere", "AreaTriggerShapeInfo::Box",
                       "AreaTriggerShapeInfo::Cylinder", "AreaTriggerShapeInfo::Disk", "AreaTriggerShapeInfo::Polygon",
-                      "RotateShape("):
+                      "RotateShape(", "ShapeValueAt(", "ScaleCurveId", "MorphCurveId", "TargetRollPitchYaw", "HeightIgnoresScale"):
             self.assertIn(token, build, f"the shape builder is missing {token}")
         # A bounded plane is refused: its test is a combat-reach distance to a rectangle, not a point to walk to.
         self.assertIn("return false;", build)
@@ -229,14 +236,35 @@ class Wiring(unittest.TestCase):
 
     def test_a_waiting_follower_is_held_outside_the_shape(self):
         """A member that is inside the shape while its leader is not in yet walks to a point checked outside it; the same
-        outside point is the way back out of a wrong copy, so the core's next tick cannot take it in again."""
+        outside point is the way back out of a wrong copy, so the core's next tick cannot take it in again. A member
+        already walking in is turned around wherever it stands: waiting for it to be inside is waiting for the core's own
+        teleport to take it in first."""
         update = function_body(read(MGR), UPDATE_ENTRY)
         branch = update[update.index("if (e.serverAt)"):update.index("    AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);")]
         wait = branch.index("if (!leaderIn)")
         hold = branch.index("MovePoint(1, shape.outsideX, shape.outsideY, shape.outsideZ)")
         self.assertLess(wait, hold, "the hold is outside the leader wait")
-        self.assertIn("shape.inside &&", branch[wait:hold + 120], "a waiting follower is moved out unconditionally")
-        self.assertIn("e.phase = \"waiting-leader\";", branch[wait:hold + 120])
+        guard = branch[wait:hold + 120]
+        self.assertIn("wasWalking ||", guard, "a bot already walking in is not turned around")
+        self.assertIn("me->GetMotionMaster()->Clear();", guard,
+                      "the old point move survives the turnaround and resumes after the hold point")
+        self.assertIn("e.phase = \"waiting-leader\";", guard)
+        self.assertNotIn("if (shape.inside && !engine::InFlight", guard,
+                         "the turnaround still waits for the bot to be inside the shape")
+
+    def test_a_refused_static_trigger_teleport_is_reported_as_refused(self):
+        """The core's static spawn does the teleport, so a Player::TeleportTo that returns false leaves the bot standing
+        in the shape. That is a refusal, not a slow entry: it must end as teleport-refused long before the 120 s timeout."""
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        entering = update.index('if (e.phase == "entering")')
+        refused = update.index('FailEntry(bot, "teleport-refused"', entering)
+        timeout = update.index('FailEntry(bot, "timeout"')
+        self.assertLess(refused, timeout, "a refused static-trigger teleport runs into the timeout")
+        self.assertIn("e.enteringMs > ServerAtEnteringGraceMs", update[entering:refused],
+                      "the refused teleport has no bounded wait")
+        self.assertIn("e.enteringMs = 0;", update, "the entering clock is never reset for the next shape")
+        enter = function_body(read(MGR), UPDATE_ENTRY)
+        self.assertIn('e.phase = "entering";', enter)
 
     def test_a_waiting_entry_resolves_the_route_again(self):
         """An areatrigger reload can drop or retarget the action an entry was queued with: right before it walks in the
