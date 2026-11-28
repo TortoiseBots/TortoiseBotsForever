@@ -366,19 +366,28 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
     std::unordered_map<uint32_t, PendingStep> _pending;
     std::unordered_map<uint32_t, uint32_t> _pendingAhMail;
 
-    static bool HasMailWithItem(Player* bot, uint32_t itemId)
+    static bool HasMailWithItem(Player* bot, uint32_t itemId, bool deliverableOnly = false)
     {
         if (!bot || !itemId)
             return false;
+        time_t const now = std::time(nullptr);
         for (tbhost::town::MailView const& mv : tbhost::town::GetMails(bot))
         {
             for (auto const& [itemGuid, itemTemplate] : mv.items)
             {
-                if (guild_order_supply::MailOffersOrderItem(mv.state, mv.cod, itemTemplate, itemId))
-                    return true;
+                if (!guild_order_supply::MailOffersOrderItem(mv.state, mv.cod, itemTemplate, itemId))
+                    continue;
+                if (deliverableOnly && now < mv.deliverTime)
+                    continue;
+                return true;
             }
         }
         return false;
+    }
+
+    static bool HasDeliverableMailWithItem(Player* bot, uint32_t itemId)
+    {
+        return HasMailWithItem(bot, itemId, true);
     }
 
     // Walk to a mailbox and take every attachment of `mailItemId`. Returns
@@ -660,10 +669,11 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
             return false;
-        // Mail counts only when a mailbox can be reached; otherwise the order
-        // would wait on a fetch it cannot make instead of ending its verdict.
-        if (HasMailWithItem(bot, itemId) &&
-            (tbhost::town::FindNearestMailbox(bot) || tbhost::town::FindNearestMailbox(bot, kW2MaxVisitDistYd)))
+        // Mail counts only once it can be taken and a mailbox can be reached;
+        // otherwise the order would wait on a fetch it cannot make instead of
+        // ending its verdict.
+        if (guild_order_supply::FarmDefersToMail(HasDeliverableMailWithItem(bot, itemId),
+                tbhost::town::FindNearestMailbox(bot) || tbhost::town::FindNearestMailbox(bot, kW2MaxVisitDistYd)))
             return true;
         return tbhost::prof::HasGatherableNodeInSight(bot, 150.0f, itemId) ||
             tbhost::fishing::CanFishOrder(bot, itemId);
@@ -694,7 +704,9 @@ private:
     bool StepFarmItem(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& outReason)
     {
         uint32_t const beforeCount = BagItemCount(bot, itemId);
-        if (HasMailWithItem(bot, itemId))
+        // Mail still in transit is not supply yet: waiting on it would park the
+        // order for up to an hour, so the farm leg gathers instead.
+        if (HasDeliverableMailWithItem(bot, itemId))
         {
             bool collected = false;
             std::string mailReason;
@@ -1253,9 +1265,11 @@ uint32_t BotBagItemCount(Player* bot, uint32_t itemId)
 
 namespace
 {
-// Every item a regular shop sells for gold, and the ones some vendor sells in
-// limited stock. Built once from the core's loaded vendor store: a farm order
-// has nothing to gather for an item only shops supply.
+// Every item a spawned shop sells for gold, and the ones some spawned shop
+// sells in limited stock. Built once from the core's loaded vendor store: a
+// farm order has nothing to gather for an item only shops supply. A template
+// with no spawn sells nothing, and a currency or condition-gated row is not
+// stock on every shop's shelf.
 struct ShopStock
 {
     std::unordered_set<uint32_t> sold;
@@ -1269,15 +1283,22 @@ ShopStock const& ShopStockIndex()
         ShopStock built;
         if (!sObjectMgr)
             return built;
-        for (auto const& [entry, tpl] : sObjectMgr->GetCreatureTemplates())
+
+        std::unordered_set<uint32_t> spawnedEntries;
+        for (auto const& entry : sObjectMgr->GetAllCreatureData())
+            spawnedEntries.insert(entry.second.id);
+
+        for (uint32_t entry : spawnedEntries)
         {
-            (void)tpl;
             VendorItemData const* items = sObjectMgr->GetNpcVendorItemList(entry);
             if (!items)
                 continue;
             for (VendorItem const& vendorItem : items->m_items)
             {
-                if (vendorItem.Type != ITEM_VENDOR_TYPE_ITEM || !vendorItem.item)
+                if (!vendorItem.item)
+                    continue;
+                if (!guild_order_supply::VendorRowSellsForGold(vendorItem.Type == ITEM_VENDOR_TYPE_ITEM,
+                        vendorItem.ExtendedCost, vendorItem.PlayerConditionId))
                     continue;
                 built.sold.insert(vendorItem.item);
                 if (vendorItem.maxcount > 0)
