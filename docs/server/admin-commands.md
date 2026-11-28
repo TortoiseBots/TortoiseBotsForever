@@ -52,12 +52,12 @@ The offline seller stocks the neutral, alliance and horde auction houses on its 
 
 | Command | What it does |
 | :--- | :--- |
-| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending work and the counters. |
+| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending sell and buy work, the seller counters, and the buyer's `Buyer=`/`Bought=`/`SkippedBid=`/`SkippedPrice=`/`Spent=` counters. |
 | `.tb ahbot reload` | Re-reads the `AiPlayerbot.AhBot.*` keys, rebuilds the item pool and prices, and re-reads the seller characters. |
 | `.tb ahbot empty` | Removes every seller listing across the houses; a listing with a bid mails the bidder his money back. |
-| `.tb ahbot update` | Runs the expiry sweep and one sell cycle now. |
+| `.tb ahbot update` | Runs the expiry sweep and one sell and buy cycle now. |
 
-The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings stay and expire on their own.
+The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings stay and expire on their own. The buyer is a separate switch, `AiPlayerbot.AhBot.Buyer.Enabled` (default 0), documented in [Economy & auction house settings](settings/economy.md#aiplayerbotahbotbuyerenabled).
 
 ## Test characters
 

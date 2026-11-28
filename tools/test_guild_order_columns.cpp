@@ -70,6 +70,7 @@ static char const* const kExpectedOrder[] = {
     "carried",
     "bring",
     "given",
+    "giver_can_withdraw",
 };
 
 static constexpr size_t kExpectedCount = sizeof(kExpectedOrder) / sizeof(kExpectedOrder[0]);
@@ -126,6 +127,7 @@ static FieldColumn const kFields[] = {
     { ColCarried, "carried" },
     { ColBring, "bring" },
     { ColGiven, "given" },
+    { ColGiverCanWithdraw, "giver_can_withdraw" },
 };
 
 static constexpr size_t kFieldCount = sizeof(kFields) / sizeof(kFields[0]);
@@ -158,12 +160,14 @@ int main()
     for (size_t i = 0; i < kCount; ++i)
         CHECK(used[i]);
 
-    // The bring and given columns are read once, last, so the columns added
-    // before them keep the indices they always had.
-    CHECK(std::strcmp(kSelect[kCount - 2], "bring") == 0);
-    CHECK(std::strcmp(kSelect[kCount - 1], "given") == 0);
-    CHECK(ColBring == kCount - 2);
-    CHECK(ColGiven == kCount - 1);
+    // Later columns append at the end, so the columns added before them keep
+    // the indices they always had.
+    CHECK(std::strcmp(kSelect[kCount - 3], "bring") == 0);
+    CHECK(std::strcmp(kSelect[kCount - 2], "given") == 0);
+    CHECK(std::strcmp(kSelect[kCount - 1], "giver_can_withdraw") == 0);
+    CHECK(ColBring == kCount - 3);
+    CHECK(ColGiven == kCount - 2);
+    CHECK(ColGiverCanWithdraw == kCount - 1);
     CHECK(std::strcmp(kSelect[ColReported], "reported") == 0);
     CHECK(std::strcmp(kSelect[ColFarmRest], "farm_rest") == 0);
     CHECK(std::strcmp(kSelect[ColGuildGoldWithdrawn], "guild_gold_withdrawn") == 0);

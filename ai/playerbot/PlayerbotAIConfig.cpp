@@ -349,6 +349,8 @@ void PlayerbotAIConfig::LoadAhBotServiceKeys()
     ahBotBuyerAlwaysBidMaxCalculatedPrice = config.GetBoolDefault("AiPlayerbot.AhBot.Buyer.AlwaysBidMaxCalculatedPrice", false);
     ahBotBuyerPreventOverpayingForVendorItems = config.GetBoolDefault("AiPlayerbot.AhBot.Buyer.PreventOverpayingForVendorItems", true);
     ahBotBuyerBidAgainstPlayers = config.GetBoolDefault("AiPlayerbot.AhBot.Buyer.BidAgainstPlayers", false);
+    ahBotBuyerIncludeBotListings = config.GetBoolDefault("AiPlayerbot.AhBot.Buyer.IncludeBotListings", false);
+    ahBotBuyerMinListingAgeSeconds = (uint32)std::clamp(config.GetIntDefault("AiPlayerbot.AhBot.Buyer.MinListingAgeSeconds", 300), 0, 86400);
     ahBotTickBudgetUs = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.TickBudgetUs", 2000);
     if (ahBotTickBudgetUs < 100)
         ahBotTickBudgetUs = 100;
