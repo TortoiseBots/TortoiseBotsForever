@@ -2,8 +2,11 @@
 #include "RepairAllAction.h"
 #include "ServiceNpcsInReach.h"
 #include "host/TbTownHelpers.h"
+#include "host/TbBackpackSlots.h"
 
 #include <cmath>
+#include <algorithm>
+#include <cstdint>
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/gear/RepairRefusalPolicy.h"
@@ -12,31 +15,45 @@ using namespace ai;
 
 namespace
 {
+    // Every item DurabilityRepairAll looks at: worn, backpack and bags.
+    template <typename Visit>
+    void ForEachRepairItem(Player* bot, Visit visit)
+    {
+        for (int i = EQUIPMENT_SLOT_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
+            if (Item* item = bot->GetItemByPos(uint16((INVENTORY_SLOT_BAG_0 << 8) | i)))
+                visit(item);
+
+        for (int bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+            for (int slot = 0; slot < MAX_BAG_SIZE; ++slot)
+                if (Item* item = bot->GetItemByPos(uint16((bag << 8) | slot)))
+                    visit(item);
+    }
+
     // Durability points missing from everything DurabilityRepairAll fixes, so a
     // repair that only touched a spare weapon in a bag still counts as done.
     uint64 MissingDurability(Player* bot)
     {
         uint64 missing = 0;
-
-        auto countItem = [&missing](Item* item)
+        ForEachRepairItem(bot, [&missing](Item* item)
         {
-            if (!item)
-                return;
-
             uint32 const maxDurability = *item->m_itemData->MaxDurability;
             uint32 const durability = *item->m_itemData->Durability;
             if (ItemNeedsRepair(maxDurability, durability))
                 missing += maxDurability - durability;
-        };
-
-        for (int i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; ++i)
-            countItem(bot->GetItemByPos(uint16((INVENTORY_SLOT_BAG_0 << 8) | i)));
-
-        for (int bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
-            for (int slot = 0; slot < MAX_BAG_SIZE; ++slot)
-                countItem(bot->GetItemByPos(uint16((bag << 8) | slot)));
-
+        });
         return missing;
+    }
+
+    // What the core charges for a full repair at this npc. It refuses the
+    // whole repair silently when the purse is short.
+    uint64 RepairCost(Player* bot, float discountMod)
+    {
+        uint64 cost = 0;
+        ForEachRepairItem(bot, [&cost, discountMod](Item* item)
+        {
+            cost += item->CalculateDurabilityRepairCost(discountMod);
+        });
+        return cost;
     }
 }
 
@@ -139,7 +156,12 @@ bool RepairAllAction::Execute(Event& event)
         RESET_AI_VALUE(uint8, "durability inventory");
 
         if (!repaired)
-            ai->TellPlayerNoFacing(requester, "Cannot repair: " + RefusalReason(ai));
+        {
+            uint64 const cost = RepairCost(bot, discountMod);
+            ai->TellPlayerNoFacing(requester, "Cannot repair: " + (cost > bot->GetMoney()
+                ? RepairNoMoneyReason(chat->formatMoney(uint32(std::min<uint64>(cost, UINT32_MAX))))
+                : RefusalReason(ai)));
+        }
 
         return repaired;
     }
