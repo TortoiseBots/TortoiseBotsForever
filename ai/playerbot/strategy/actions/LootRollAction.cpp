@@ -1013,9 +1013,14 @@ bool RollWonLogAction::Execute(Event& event)
         return false;
 
     ItemQualifier itemQualifier(itemId, (int32)randomPropertyId);
-    sPlayerbotAIConfig.logEvent(ai, "RollWon", proto->GetDefaultLocaleName(), std::to_string(itemId));
-
+    // The roll resolved with this bot as winner. The core stores the item at once unless the
+    // bags are full, and then keeps the slot on the corpse or chest for the winner until the
+    // pending pass makes room and re-loots it. Log the two apart: a RollWon row means the item
+    // reached the bags, the bags-full win stays RollWonPending until its pickup.
     LootItem const* wonItem = tbhost::loot::WonLootOnSource(bot, lootGuid, slot);
+    sPlayerbotAIConfig.logEvent(ai, wonItem ? "RollWonPending" : "RollWon",
+        proto->GetDefaultLocaleName(), std::to_string(itemId));
+
     if (wonItem)
     {
         PendingWonLootList pending = AI_VALUE(PendingWonLootList, "pending won loot");
@@ -1190,19 +1195,17 @@ namespace
         uint32 const wantCount = count ? count : 1;
         // A fresh dest each time: CanStoreNewItem appends to it, and a filled
         // dest makes the next check fail even after a slot was freed.
-        auto canStore = [&]()
+        auto canStore = [&](InventoryResult& result)
         {
             ItemPosCountVec dest;
-            return bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, wantCount) == EQUIP_ERR_OK;
+            result = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, wantCount);
+            return result == EQUIP_ERR_OK;
         };
-        {
-            ItemPosCountVec dest;
-            InventoryResult const first = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, wantCount);
-            if (first == EQUIP_ERR_OK)
-                return true;
-            if (!StoreFailureIsNoRoom(first))
-                return false;
-        }
+        InventoryResult storeResult = EQUIP_ERR_OK;
+        if (canStore(storeResult))
+            return true;
+        if (!StoreFailureIsNoRoom(storeResult))
+            return false;
         if (refuseAutonomousAlt && TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
             return false;
 
@@ -1210,8 +1213,15 @@ namespace
 
         // Grey or white junk only: green and better, quest items, tools, ammo,
         // reagents a spell uses, keys, the hearthstone and order stock stay.
-        while (!canStore())
+        while (!canStore(storeResult))
         {
+            // A MaxCount / item-limit refusal survives a free slot: the core reports it only
+            // after the storable part fits (CanStoreItem subtracts it and returns
+            // ITEM_MAX_COUNT last), so without this check the loop would destroy every
+            // eligible grey and white item and still fail. Only a genuine no-room may cost
+            // bag items.
+            if (!StoreFailureIsNoRoom(storeResult))
+                return false;
             std::vector<WonLootReliefCandidate> candidates;
             uint32 unusedPartialFit = 0;
             CollectWonLootReliefCandidates(ai, bot, itemId, candidates, unusedPartialFit, 1);

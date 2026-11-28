@@ -188,6 +188,12 @@ static bool IsCommonWorldProp(Player* bot, GameObject* go, bool playerOrder)
     return !ai::AllowGameObjectPickup(facts);
 }
 
+bool LootObject::HoldsWonLoot(Player* bot, GameObject* go)
+{
+    Loot const* loot = go ? go->GetLootForPlayer(bot) : nullptr;
+    return loot && ai::HasWonLootFor(*loot, bot);
+}
+
 void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
 {
     skillId = SKILL_NONE;
@@ -271,7 +277,9 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
     }
 
     GameObject* go = ai->GetGameObject(guid);
-    if (go && sServerFacade.isSpawned(go) && go->getLootState() == GO_READY && go->GetGoType() == GAMEOBJECT_TYPE_CHEST)
+    if (go && sServerFacade.isSpawned(go) && go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+        (go->getLootState() == GO_READY ||
+         ai::AllowActivatedChestLoot(true, go->getLootState() == GO_ACTIVATED, HoldsWonLoot(bot, go))))
     {
         bool isQuestItemOnly = false;
 
@@ -555,8 +563,13 @@ bool LootObject::IsLootPossible(Player* bot)
                 }
             }
 
-            //Ignore objects that are currently in use.
-            if (go->getLootState() != GO_READY || go->GetGoState() == GO_STATE_ACTIVE)
+            //Ignore objects that are currently in use. A chest stays activated while any
+            // item is still unlooted, so the won roll the core kept there is the one
+            // activated object this bot may still open (Refresh and DoLoot agree).
+            if ((go->getLootState() != GO_READY &&
+                 !ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,
+                     go->getLootState() == GO_ACTIVATED, holdsGoWonLoot)) ||
+                go->GetGoState() == GO_STATE_ACTIVE)
                 return false;
         }
     }
