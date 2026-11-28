@@ -1374,11 +1374,9 @@ public:
     // don't pay disk I/O / branch overhead.
     bool enableActionLog;
     // Which bots get a per-bot file while enableActionLog is on (all |
-    // commanded | none), and how much the files may hold. Cleanup runs at
-    // startup and hourly; see ActionLogPolicy.h. 0 switches a limit off.
+    // commanded | none), and the size at which one file rotates. See
+    // ActionLogPolicy.h. 0 switches the cap off.
     ai::botdiag::ActionLogScope actionLogScope;
-    uint32 actionLogMaxAgeDays;
-    uint32 actionLogMaxTotalMB;
     uint32 actionLogMaxFileMB;
     // Folder the per-bot action log files go to: "<LogsDir>/bots" when the
     // server sets LogsDir, "" when it does not (the files then go to logs/bots

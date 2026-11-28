@@ -1211,7 +1211,8 @@ void Engine::LogAction(const char* format, ...)
     sLog.outDetail( "%s %s", CStrCompat(bot->GetName()), buf);
 
     // BotActionLog tee: every PUSH/A/Tick line also lands in the bot's
-    // per-bot file under logs/bots/ when AiPlayerbot.EnableActionLog=1.
+    // per-bot file under <LogsDir>/bots (logs/bots when LogsDir is empty)
+    // when AiPlayerbot.EnableActionLog=1.
     // Tag heuristic extracts the first colon-prefix from `buf` so the
     // per-bot log gets useful tags (PUSH / A / T / etc.) instead of
     // a single "ACTION".

@@ -4,7 +4,6 @@
 
 #include "playerbot/playerbot.h"
 #include "BotActionLog.h"
-#include "ActionLogRetention.h"
 #include "PlayerbotAI.h"
 #include "BotDiagnostics.h"  // for SC_LOG + IsActionLogEnabled
 #include "PlayerbotAIConfig.h"
@@ -50,15 +49,6 @@ std::unordered_set<uint32> BotActionLog::sRetired;
 // engaged when AiPlayerbot.EnableActionLog=1; default-off path takes no lock.
 static std::mutex sFilesMutex;
 
-// Bytes the bots wrote since the last cleanup; Maintain() sweeps early when
-// the bots wrote a quarter of the size limit.
-static std::atomic<uint64> sWrittenSinceSweep{0};
-
-// Active/opening log filenames and background retention worker, kept out of
-// sFilesMutex so file writes never wait on directory scans or unlinks.
-static ActionLogActiveRegistry sActiveLogs;
-static ActionLogRetentionWorker sRetentionWorker;
-
 // Set by BeginShutdown: no new line or file is written, and an open file is
 // left to the OS instead of being flushed and closed, so saving bots never
 // waits on the log volume.
@@ -77,14 +67,17 @@ static int64 NowMs()
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// Writes one file's footer, flushes and closes it, then frees its name for the
-// retention sweep. At shutdown it does none of that: a stalled log volume must
-// not hold the thread that saves the bots, nor the process exit that flushes
-// the same stream, so the file is left open for the OS to reclaim.
-static void DisposeHandle(std::FILE* handle, std::string const& path, char const* footer)
+// Writes one file's footer, flushes and closes it. At shutdown it does none of
+// that: a stalled log volume must not hold the thread that saves the bots, nor
+// the process exit that flushes the same stream, so the file is left open for
+// the OS to reclaim.
+static void DisposeHandle(std::FILE* handle, char const* footer)
 {
-    CloseBotActionLogFile(handle, footer, sActiveLogs, path,
-                          sShuttingDown.load(std::memory_order_relaxed));
+    if (!handle || sShuttingDown.load(std::memory_order_relaxed))
+        return;
+    std::fputs(footer, handle);
+    std::fflush(handle);
+    std::fclose(handle);
 }
 
 static int MakeDirIdempotent(const char* path)
@@ -206,7 +199,6 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
     bool const allowed = ActionLogScopeAllows(ActionLogScope::Commanded, commanded, hired, traced);
 
     std::FILE* toClose = nullptr;
-    std::string toClosePath;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         ScopeState& st = sScope[guid];
@@ -214,19 +206,17 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
         st.nextCheckMs = now + kActionLogScopeRecheckMs;
         if (!allowed)
         {
-            // Left the scope: stop writing and let go of the file, which then
-            // counts for the retention cleanup like any other.
+            // Left the scope: stop writing and let go of the file.
             auto f = sFiles.find(guid);
             if (f != sFiles.end())
             {
                 toClose = f->second.file;
-                toClosePath = std::move(f->second.path);
                 sFiles.erase(f);
             }
         }
     }
     if (toClose)
-        DisposeHandle(toClose, toClosePath, "# end-of-log (bot left the action log scope)\n");
+        DisposeHandle(toClose, "# end-of-log (bot left the action log scope)\n");
 }
 
 std::FILE* BotActionLog::Open(PlayerbotAI* ai)
@@ -277,17 +267,11 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     FILE* f = nullptr;
     std::string path;
     bool const legacyLayout = sPlayerbotAIConfig.actionLogDir.empty();
-    ActionLogActiveGuard activeGuard(sActiveLogs);
     int lastOpenErr = 0;
     for (uint32 seq = 0; seq < 100 && !f; ++seq)
     {
         path = BuildPath(bot, seq);
         if (path.empty()) return nullptr;
-        if (!activeGuard.TryReset(path))
-        {
-            lastOpenErr = EBUSY;
-            continue;
-        }
         FILE* candidate = fopen(path.c_str(), "a");
         if (!candidate)
         {
@@ -319,7 +303,6 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     }
     if (!f)
     {
-        activeGuard.Release();
         int const error = lastOpenErr ? lastOpenErr : errno;
         sOpenRetryAtMs.store(now + kActionLogOpenRetryMs, std::memory_order_relaxed);
         if (!sOpenFailureReported.exchange(true))
@@ -347,16 +330,13 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
         {
             OpenFile& entry = sFiles[guid];
             entry.file = f;
-            entry.path = path;
             entry.bytes = 0;
             adopted = true;
-            activeGuard.Disarm();
         }
     }
     if (!adopted)
     {
         fclose(f);
-        activeGuard.Release();
         return existing;
     }
     SC_LOG("BotActionLog opened bot=%s path=%s", bot->GetName().c_str(), path.c_str());
@@ -378,7 +358,6 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
             fwrite(header, 1, len, f);
             fflush(f);
             it->second.bytes += len;
-            sWrittenSinceSweep += len;
         }
     }
 
@@ -403,7 +382,6 @@ void BotActionLog::NoteLogin(uint32 botGuidLow)
 void BotActionLog::Close(uint32 guid)
 {
     std::FILE* handle = nullptr;
-    std::string handlePath;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         sScope.erase(guid);
@@ -412,16 +390,15 @@ void BotActionLog::Close(uint32 guid)
         auto it = sFiles.find(guid);
         if (it == sFiles.end()) return;
         handle = it->second.file;
-        handlePath = std::move(it->second.path);
         sFiles.erase(it);
     }
     if (handle)
-        DisposeHandle(handle, handlePath, "# end-of-log (Close called)\n");
+        DisposeHandle(handle, "# end-of-log (Close called)\n");
 }
 
 void BotActionLog::CloseAll()
 {
-    std::vector<std::pair<std::FILE*, std::string>> handles;
+    std::vector<std::FILE*> handles;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         sScope.clear();
@@ -429,11 +406,11 @@ void BotActionLog::CloseAll()
         sRetired.clear();
         for (auto& kv : sFiles)
             if (kv.second.file)
-                handles.emplace_back(kv.second.file, std::move(kv.second.path));
+                handles.push_back(kv.second.file);
         sFiles.clear();
     }
-    for (auto const& entry : handles)
-        DisposeHandle(entry.first, entry.second, "# end-of-log (CloseAll called)\n");
+    for (std::FILE* handle : handles)
+        DisposeHandle(handle, "# end-of-log (CloseAll called)\n");
 }
 
 std::FILE* BotActionLog::GetHandle(PlayerbotAI* ai)
@@ -510,7 +487,6 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
     for (int attempt = 0; attempt < 2; ++attempt)
     {
         std::FILE* full = nullptr;
-        std::string fullPath;
         {
             std::lock_guard<std::mutex> g(sFilesMutex);
             auto it = sFiles.find(guid);
@@ -520,7 +496,6 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
             if (attempt == 0 && ActionLogFileFull(entry.bytes, len + 1, sPlayerbotAIConfig.actionLogMaxFileMB))
             {
                 full = entry.file;
-                fullPath = std::move(entry.path);
                 fprintf(full, "# file cap of %u MB reached; the log continues in a new file\n",
                         sPlayerbotAIConfig.actionLogMaxFileMB);
                 sFiles.erase(it);
@@ -531,13 +506,11 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
                 fputc('\n', entry.file);
                 fflush(entry.file);
                 entry.bytes += len + 1;
-                sWrittenSinceSweep += len + 1;
                 return;
             }
         }
         fflush(full);
         fclose(full);
-        sActiveLogs.Release(fullPath);
         if (!Open(ai))
             return;
     }
@@ -651,77 +624,6 @@ void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid cas
           "spell=%s(%u) caster=%s",
           spellName, spellId,
           casterGuid.ToString().c_str());
-}
-
-// ---------------------------------------------------------------------------
-// Retention. The action log folder holds one file per summoned bot; left on, a
-// busy realm wrote ~8 GB a day. Maintain() schedules SweepBotLogDir() on a
-// background worker at startup and then hourly so large/slow volumes cannot
-// stall the world thread. The sweep opens the bots directory without following
-// symlinks and anchors enumeration and deletion to that directory handle.
-// ---------------------------------------------------------------------------
-static void RunSweep(
-    ActionLogSweepConfig const& cfg,
-    std::shared_ptr<ActionLogActiveRegistry::State> const& activeState,
-    std::atomic<bool> const& cancel)
-{
-    ActionLogSweepResult const res = SweepBotLogDir(cfg, activeState, cancel);
-    if (cancel.load(std::memory_order_acquire))
-        return;
-    if (res.rejectedSymlink)
-    {
-        sLog.outError("BotActionLog: refusing retention cleanup on symlinked log folder %s",
-            cfg.configuredDir.empty() ? "logs/bots" : cfg.configuredDir.c_str());
-        return;
-    }
-    if (!res.opened || res.cancelled)
-        return;
-
-    sLog.outString("[BotActionLog] cleanup: %u of %zu files removed (%.1f MB), %zu files / %.1f MB kept (%u open), limits %u days / %u MB",
-        res.removed, res.totalFiles, double(res.freedBytes) / double(kActionLogMB),
-        res.totalFiles - res.removed, double(res.keptBytes) / double(kActionLogMB), res.liveFiles,
-        cfg.maxAgeDays, cfg.maxTotalMB);
-}
-
-void BotActionLog::Maintain()
-{
-    static bool everSwept = false;
-    static int64 lastSweepSec = 0;
-    static bool wasEnabled = false;
-    static ActionLogScope lastScope = ActionLogScope::Commanded;
-    static bool haveLastScope = false;
-
-    bool const enabled = ai::botdiag::IsActionLogEnabled();
-    ActionLogScope const scope = sPlayerbotAIConfig.actionLogScope;
-    if (ActionLogNeedsCloseAll(wasEnabled, enabled, lastScope, scope, haveLastScope))
-        CloseAll();
-    wasEnabled = enabled;
-    lastScope = scope;
-    haveLastScope = true;
-
-    if (sRetentionWorker.IsInFlight())
-        return;
-
-    int64 const nowSec = static_cast<int64>(std::time(nullptr));
-    if (!ActionLogSweepDue(everSwept, nowSec - lastSweepSec, sWrittenSinceSweep.load(std::memory_order_relaxed),
-                           sPlayerbotAIConfig.actionLogMaxTotalMB))
-        return;
-
-    ActionLogSweepConfig cfg;
-    cfg.configuredDir = sPlayerbotAIConfig.actionLogDir;
-    cfg.maxAgeDays = sPlayerbotAIConfig.actionLogMaxAgeDays;
-    cfg.maxTotalMB = sPlayerbotAIConfig.actionLogMaxTotalMB;
-    cfg.nowSec = nowSec;
-
-    std::shared_ptr<ActionLogActiveRegistry::State> activeState = sActiveLogs.ShareState();
-    if (sRetentionWorker.TrySchedule([cfg, activeState](std::atomic<bool> const& cancel) {
-            RunSweep(cfg, activeState, cancel);
-        }))
-    {
-        everSwept = true;
-        lastSweepSec = nowSec;
-        sWrittenSinceSweep.store(0, std::memory_order_relaxed);
-    }
 }
 
 void BotActionLog::BeginShutdown()

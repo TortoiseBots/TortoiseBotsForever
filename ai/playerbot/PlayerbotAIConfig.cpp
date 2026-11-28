@@ -1473,8 +1473,6 @@ bool PlayerbotAIConfig::Initialize()
         if (!scopeKnown)
             sLog.outError("AiPlayerbot.ActionLogScope must be all, commanded or none; using commanded");
     }
-    actionLogMaxAgeDays = static_cast<uint32>(std::max(0, config.GetIntDefault("AiPlayerbot.ActionLogMaxAgeDays", 3)));
-    actionLogMaxTotalMB = static_cast<uint32>(std::max(0, config.GetIntDefault("AiPlayerbot.ActionLogMaxTotalMB", 2048)));
     actionLogMaxFileMB = static_cast<uint32>(std::max(0, config.GetIntDefault("AiPlayerbot.ActionLogMaxFileMB", 100)));
     actionLogDir = ai::botdiag::ActionLogDir(logsDirPath());
     actionCountsLog = config.GetBoolDefault("AiPlayerbot.ActionCountsLog", false);

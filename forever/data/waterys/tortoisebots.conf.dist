@@ -1666,14 +1666,6 @@ AiPlayerbot.RandomBotFormGuild = 0
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.ActionLogScope = commanded
 
-# --- ActionLogMaxAgeDays ---
-# generic bot behaviour/timing/threshold; ports unchanged
-AiPlayerbot.ActionLogMaxAgeDays = 3
-
-# --- ActionLogMaxTotalMB ---
-# generic bot behaviour/timing/threshold; ports unchanged
-AiPlayerbot.ActionLogMaxTotalMB = 2048
-
 # --- ActionLogMaxFileMB ---
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.ActionLogMaxFileMB = 100

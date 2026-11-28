@@ -1,20 +1,16 @@
 #pragma once
 
 // Pure decisions for the per-bot action log (BotActionLog): which bots may
-// write a file, when a file is full, which old files a cleanup deletes. No
-// server types, so tools/test_action_log_policy.cpp builds it on its own.
+// write a file, where the files go, when a file is full, and when a blocked
+// folder is retried. No server types, so tools/test_action_log_policy.cpp
+// builds it on its own.
 //
 //   AiPlayerbot.ActionLogScope      all | commanded | none
-//   AiPlayerbot.ActionLogMaxAgeDays files older than this are deleted (0 = no age limit)
-//   AiPlayerbot.ActionLogMaxTotalMB the action log folder may hold this much (0 = no size limit)
 //   AiPlayerbot.ActionLogMaxFileMB  one bot file rotates at this size (0 = no cap)
 
-#include <algorithm>
 #include <cctype>
 #include <cstdint>
-#include <regex>
 #include <string>
-#include <vector>
 
 namespace ai { namespace botdiag {
 
@@ -93,90 +89,6 @@ inline bool ActionLogFileFull(uint64_t bytes, uint64_t addBytes, uint32_t maxFil
     return maxFileMB != 0 && bytes + addBytes > static_cast<uint64_t>(maxFileMB) * kActionLogMB;
 }
 
-// The cleanup only ever touches what BotActionLog::BuildPath writes:
-// <botname>_acc<id>_<YYYYMMDD-HHMMSS>[-<n>].log, directly inside the action log
-// folder (ActionLogDir). Any other name, a path, a symlink or a directory is
-// left alone, so a server that keeps its own files in that folder loses none of
-// them.
-inline bool IsActionLogFileName(std::string const& name)
-{
-    static std::regex const pattern("^[^/\\\\]+_acc[0-9]+_[0-9]{8}-[0-9]{6}(-[0-9]+)?\\.log$");
-    return name.find("..") == std::string::npos && std::regex_match(name, pattern);
-}
-
-inline bool ActionLogEntryDeletable(std::string const& name, bool isRegularFile, bool isSymlink)
-{
-    return isRegularFile && !isSymlink && IsActionLogFileName(name);
-}
-
-struct ActionLogFile
-{
-    std::string name;
-    uint64_t bytes = 0;
-    int64_t mtime = 0;   // seconds, last write
-    bool live = false;   // a bot holds it open right now
-};
-
-// Indexes into `files`, in the order they are deleted. Files past the age limit
-// go first; then, while the folder (live files included) is over the size limit,
-// the oldest remaining file goes. A live file is never picked, so the folder
-// can stay over the limit when live files alone exceed it.
-inline std::vector<size_t> PickActionLogDeletions(std::vector<ActionLogFile> const& files, int64_t now,
-                                                  uint32_t maxAgeDays, uint32_t maxTotalMB)
-{
-    std::vector<size_t> order(files.size());
-    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-        if (files[a].mtime != files[b].mtime) return files[a].mtime < files[b].mtime;
-        return files[a].name < files[b].name;
-    });
-
-    std::vector<size_t> picked;
-    std::vector<bool> gone(files.size(), false);
-    uint64_t total = 0;
-    for (ActionLogFile const& f : files) total += f.bytes;
-
-    if (maxAgeDays != 0)
-    {
-        int64_t const cutoff = now - static_cast<int64_t>(maxAgeDays) * 86400;
-        for (size_t i : order)
-        {
-            if (!files[i].live && files[i].mtime < cutoff)
-            {
-                picked.push_back(i);
-                gone[i] = true;
-                total -= files[i].bytes;
-            }
-        }
-    }
-
-    if (maxTotalMB != 0)
-    {
-        uint64_t const limit = static_cast<uint64_t>(maxTotalMB) * kActionLogMB;
-        for (size_t i : order)
-        {
-            if (total <= limit) break;
-            if (gone[i] || files[i].live) continue;
-            picked.push_back(i);
-            gone[i] = true;
-            total -= files[i].bytes;
-        }
-    }
-    return picked;
-}
-
-// Cleanup runs at startup (never swept yet), then every hour, and early when
-// the bots wrote a quarter of the size limit since the last one, so a busy
-// hour cannot run far past it.
-constexpr int64_t kActionLogSweepIntervalSec = 3600;
-
-inline bool ActionLogSweepDue(bool everSwept, int64_t secondsSinceSweep, uint64_t bytesSinceSweep, uint32_t maxTotalMB)
-{
-    if (!everSwept || secondsSinceSweep >= kActionLogSweepIntervalSec || secondsSinceSweep < 0)
-        return true;
-    return maxTotalMB != 0 && bytesSinceSweep >= static_cast<uint64_t>(maxTotalMB) * kActionLogMB / 4;
-}
-
 // A destination that cannot be opened (a file where the folder should be, a
 // full disk, a permission error) is tried again only after this pause, and the
 // first failure is reported once. Every eligible log event reaches the open
@@ -187,19 +99,6 @@ constexpr int64_t kActionLogOpenRetryMs = 300000;
 inline bool ActionLogOpenRetryDue(int64_t nowMs, int64_t retryAtMs)
 {
     return nowMs >= retryAtMs;
-}
-
-// Shutdown transition: the per-tick Maintain closes every open descriptor
-// when the log is switched off or the scope narrows to none, so logged-out
-// bots stop holding one fd each until the table fills.
-inline bool ActionLogNeedsCloseAll(bool wasEnabled, bool enabled,
-                                   ActionLogScope lastScope, ActionLogScope scope,
-                                   bool haveLastScope)
-{
-    if (!enabled && wasEnabled)
-        return true;
-    return enabled && haveLastScope && lastScope != ActionLogScope::None &&
-        scope == ActionLogScope::None;
 }
 
 }}  // namespace ai::botdiag

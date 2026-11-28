@@ -33,8 +33,6 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | [`AiPlayerbot.LogRetentionDays`](#aiplayerbotlogretentiondays) | `3` | Days to keep packed CSV history. |
 | [`AiPlayerbot.EnableActionLog`](#aiplayerbotenableactionlog) | `1` | Turns per-bot action log files on or off. |
 | [`AiPlayerbot.ActionLogScope`](#aiplayerbotactionlogscope) | `commanded` | Which bots get an action log file. |
-| [`AiPlayerbot.ActionLogMaxAgeDays`](#aiplayerbotactionlogmaxagedays) | `3` | Age limit for action log files. |
-| [`AiPlayerbot.ActionLogMaxTotalMB`](#aiplayerbotactionlogmaxtotalmb) | `2048` | Total size limit for the per-bot action log folder. |
 | [`AiPlayerbot.ActionLogMaxFileMB`](#aiplayerbotactionlogmaxfilemb) | `100` | Size at which one bot's log file is rotated. |
 | [`AiPlayerbot.ActionCountsLog`](#aiplayerbotactioncountslog) | `0` | Writes cumulative action success/failure counts to CSV. |
 | [`AiPlayerbot.HealerDiagnostics`](#aiplayerbothealerdiagnostics) | `0` | Writes healer snapshots and failed heal checks to `bot_events.csv`. |
@@ -111,11 +109,13 @@ Turns the per-bot action logs on or off.
 <details>
 <summary>How it works in detail</summary>
 
-With this on, eligible bots write a file named `<botname>_acc<account>_<timestamp>.log` with their decision, target and ability-evaluation lines. Which bots are eligible is set by `ActionLogScope`; the files are pruned by the three limits below.
+With this on, eligible bots write a file named `<botname>_acc<account>_<timestamp>.log` with their decision, target and ability-evaluation lines. Which bots are eligible is set by `ActionLogScope`; `ActionLogMaxFileMB` rotates one file when it grows past the cap.
 
 The files go to the server's `bots` folder: `<LogsDir>/bots` when `worldserver.conf` sets `LogsDir`, and `logs/bots` (next to the server binary, or one level up when it runs from `bin/`) when `LogsDir` is empty. The folder is created if it is missing, together with a missing `LogsDir`. If that folder cannot be created or a file in it cannot be opened (a file wearing the folder's name, a permission error, no space), the server log names the path and the reason once, and action logging pauses for five minutes before it tries again; a successful open ends the pause at once.
 
 When the server shuts down, every bot is saved first and the action log stops writing before that save pass starts. The log never waits for the disk at shutdown: it does not flush or close its open files, and the operating system reclaims them when the process exits. A stalled or full disk therefore cannot delay a bot save or the shutdown, at the cost of the last few lines (including the end-of-log line) in files that were still open.
+
+There is no automatic retention yet: the module never deletes these files, so remove old ones yourself. A bounded, non-blocking cleanup is designed separately in [#467](https://github.com/TortoiseBots/TortoiseBotsForever/issues/467).
 
 Logging every bot at once produces gigabytes per day, so keep the scope narrow.
 
@@ -133,28 +133,6 @@ Which bots get an action log file.
 - `none` writes none.
 
 An unknown word logs an error and uses `commanded`. The answer is re-checked every 15 seconds, so a bot that becomes commanded starts logging within that time and one that leaves closes its file.
-
-</details>
-
-### `AiPlayerbot.ActionLogMaxAgeDays`
-Delete action log files older than this.
-**Default:** `3` · **Values:** days (`0` no age limit) · **Restart:** needed
-
-<details>
-<summary>How it works in detail</summary>
-
-Files in the action log folder whose last write is older than this are deleted during the periodic cleanup. Only the module's own file names are touched.
-
-</details>
-
-### `AiPlayerbot.ActionLogMaxTotalMB`
-Size limit for the action log folder.
-**Default:** `2048` · **Values:** megabytes (`0` unlimited) · **Restart:** needed
-
-<details>
-<summary>How it works in detail</summary>
-
-When the folder is over the limit, the oldest files are deleted first until it fits. A file a bot is writing right now is never deleted, so the folder can stay over the limit if live files alone exceed it. Cleanup runs at server start, every hour, and early when the bots wrote a quarter of the limit since the last pass.
 
 </details>
 

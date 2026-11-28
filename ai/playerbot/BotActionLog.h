@@ -11,12 +11,11 @@
 // Disk safeguards (ActionLogPolicy.h): AiPlayerbot.ActionLogScope picks which
 // bots write a file (default: only commander-bound or hired ones, the
 // answer cached per bot and looked up again every 15 s on the world thread);
-// AiPlayerbot.ActionLogMaxFileMB rotates a file that grows past the cap;
-// AiPlayerbot.ActionLogMaxAgeDays / ActionLogMaxTotalMB delete the oldest
-// files at startup and hourly, never one a bot has open. At server shutdown
-// the log stops writing before the bots are saved and never flushes or closes
-// its open files, so a stalled log volume cannot delay a bot save or the
-// process exit; the OS reclaims those files.
+// AiPlayerbot.ActionLogMaxFileMB rotates a file that grows past the cap. There
+// is no automatic retention yet: files are never deleted by the module. At
+// server shutdown the log stops writing before the bots are saved and never
+// flushes or closes its open files, so a stalled log volume cannot delay a bot
+// save or the process exit; the OS reclaims those files.
 //
 
 #include "Common.h"
@@ -73,12 +72,6 @@ public:
     // ends. World thread.
     static void SetTraced(uint32 botGuidLow, bool traced);
 
-    // World thread, once per world update: schedules the retention cleanup off
-    // the world thread at startup, then hourly (or sooner after heavy writing),
-    // with at most one sweep in flight. Works even while EnableActionLog is off,
-    // so files left by an earlier run are still trimmed.
-    static void Maintain();
-
     // Lower-level write: timestamped, tag-prefixed, fflush'd. Format
     // follows printf semantics. Safe to call when log isn't open
     // (no-op).
@@ -109,7 +102,6 @@ private:
     struct OpenFile
     {
         std::FILE* file = nullptr;
-        std::string path;
         uint64 bytes = 0;  // size so far, for the per-file cap
     };
     // Map keyed by bot character GUID (low). Player* would be unsafe
