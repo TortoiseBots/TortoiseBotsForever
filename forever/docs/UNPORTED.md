@@ -10,7 +10,11 @@ its enum entry and its helpers.
 `.tb unported` on a running server prints which features the bots actually reached and how often. The player-facing view
 of what is missing is [Known limitations](../../docs/play/known-limitations.md).
 
-## Still answered "not ported yet" (48)
+Text is not an unported service: the engine's reply lines come from `ai_playerbot_texts` behind
+`TortoiseBots.BotTexts.Enable`, and the module's own whispers go through `tbtext::Whisper` and
+`forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1`.
+
+## Still answered "not ported yet" (46)
 
 | Feature | What it is |
 |---|---|
@@ -50,11 +54,9 @@ of what is missing is [Known limitations](../../docs/play/known-limitations.md).
 | spell data (icon ids) | the 1.12 spell icon index (paladin heal classification, icon comparison); ForeverCore keeps IconFileDataId, not that index. The item charges are real: ItemSpellChargesCompat maps the legacy slot index to the item's ItemEffectEntry |
 | boss and raid tactics | boss-specific hold, taunt, heal, position and spawn rules (BossTacticsActions, Fankriss, Patchwerk, Viscidus, Solnius, meet-and-heal holds, boss stands, boss tactics and dungeon plan tables); the link stand-ins answer: no boss rule applies (R6B) |
 | random item tables | RandomItemMgr food picks, reagent and vendor tables; gear generation is handled by W6b TbGearGen + GearSetPolicy |
-| help topics | PlayerbotHelpMgr (help topics); a whispered `help` lists the commands and strategies only. Bot texts are real since #305 R1 (`ai_playerbot_texts` behind `TortoiseBots.BotTexts.Enable`); module whispers use `tbtext::Whisper` and `forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1` |
 | talent spec tables | TalentSpec and ClassSpecs, the premade talent specs and their checks; no spec is read (R6B) |
 | pool and hire services | the random-bot pool tables (RandomBotFacade caches, RandomBotAccountRegistry, AhBotSellerAccount), HireLifecycle, ClaimLifecycle, BotGearService (pinned cap), the activity leases and the guild order store (TortoiseBots::GuildOrders); answers: not a pool bot, not hired, not claimed, no pinned cap, no order (R6B) |
 | bot factory (ammo, pets) | PlayerbotFactory ammo and hunter pet set-up and pet training; nothing is created (R6B) |
-| chat filter chain | CompositeChatFilter, the filters that rewrite a command line before the bot reads it; the line is used as it comes (R6B) |
 | camp spots table | CampMgr, the table of camp spots (ai_playerbot_camp) and the active camp list; empty (R6B) |
 | other legacy services | small out-of-slice helpers the slice links against: mount spell test, cheat mask parsing, emote variants, grind instance filter, meeting stone spot search, fishing session end, area trigger run, db store load, cast cancel log (R6B) |
 | loot: bot-only drop boost | the extra roll of green and blue drops for random (pool) bots (ApplyBotLootBonus); a host bot is never a random bot. Item loot itself (the window, the take through the autostore handler, quest and free-for-all copies) and the group-loot roll are real since slice 9 |

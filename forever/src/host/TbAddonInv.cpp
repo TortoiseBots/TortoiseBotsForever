@@ -9,6 +9,7 @@
 // (Inventory.cpp:560-600, "pending" reply, addon retries on TRADE_SHOW),
 // which headless bots cannot see; the direct move is Forever's acceptance
 // path and i-trade owns the real trade window (`item <bot> trade`).
+#include "runtime/ClaimLifecycle.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbAddonInv.h"
@@ -80,6 +81,7 @@ player::BotFacts InvFacts(Player* requester, Player* bot, std::uint32_t bnet)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     return facts;
 }
 

@@ -245,6 +245,24 @@ int main()
         CHECK(p::DecideOwnerOrHirer(noAccount, hireNoAccount) == p::Verdict::Allowed);
     }
 
+    // A guild bot the caller controls (its claimer, or an officer of its guild) is the caller's like an own bot; a run still
+    // refuses it.
+    // case: guild_bot_control_is_ownership
+    {
+        p::BotFacts guildBot;
+        guildBot.isBot = true;
+        guildBot.guildControl = true;
+        CHECK(p::Decide(Stranger, guildBot, p::Tier::Owner) == p::Verdict::Allowed);
+        CHECK(p::Decide(Stranger, guildBot, p::Tier::Tactical) == p::Verdict::Allowed);
+        CHECK(p::OwnsBot(Stranger, guildBot));
+        CHECK(p::DecideOwnerOrHirer(Stranger, guildBot) == p::Verdict::Allowed);
+        guildBot.inRun = true;
+        CHECK(p::DecideOwnerOrHirer(Stranger, guildBot) == p::Verdict::InRun);
+        p::BotFacts other;
+        other.isBot = true;
+        CHECK(p::Decide(Stranger, other, p::Tier::Owner) == p::Verdict::NotYours);
+    }
+
     // `revive` is an owner-tier word: it moves a bot's life, so a master or commander may not use it.
     // case: revive_is_owner_tier
     {

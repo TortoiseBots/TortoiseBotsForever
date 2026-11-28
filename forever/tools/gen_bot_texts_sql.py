@@ -42,8 +42,9 @@ KEY_CALL = re.compile(r'(?:\bBOT_TEXT2?|\bGetBotText(?:OrDefault)?)\s*\(\s*"([^"
 KEY_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 COLUMNS = ("id", "name", "text", "say_type", "reply_type",
            "text_loc1", "text_loc2", "text_loc3", "text_loc4", "text_loc5", "text_loc6", "text_loc7", "text_loc8")
-# The engine fills the item slot under `%target`; the seed's legacy row spells it `<target>`.
-PLACEHOLDER_FIXUPS = (("<target>", "%target"),)
+# The engine fills the item slot under `%target`; the seed's legacy row spells it `<target>`. The French cells spell
+# `%quest` as `%quête`, which the engine never fills, so they would print the placeholder literally.
+PLACEHOLDER_FIXUPS = (("<target>", "%target"), ("%quête", "%quest"))
 
 HEADER = """\
 -- The bot texts the engine asks for, from mod-playerbots (GPL-2.0).
@@ -171,8 +172,8 @@ def selected_rows():
 
 
 def fix_placeholders(row):
-    """The engine fills the item slot under `%target` (UseItemAction.cpp:510); the seed's legacy `use_command` row
-    spells it `<target>`, which the renderer would print raw. Deliver the key the engine fills."""
+    """Rewrite the seed's spellings of placeholders the engine never fills (`<target>`, `%quête`) to the keys it does
+    (`%target`, `%quest`), in every cell, so no locale prints a raw placeholder."""
     cells = list(row)
     for index in range(2, len(cells)):
         if isinstance(cells[index], str):

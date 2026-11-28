@@ -28,12 +28,17 @@
 #include <filesystem>
 #include <iomanip>
 #include <mutex>
+#include <utility>
 #include <vector>
 #include <sstream>
 #include <sys/stat.h>
 
 #ifdef _WIN32
 #include <direct.h>
+#else
+#include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace ai { namespace botdiag {
@@ -624,6 +629,148 @@ void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid cas
           "spell=%s(%u) caster=%s",
           spellName, spellId,
           casterGuid.ToString().c_str());
+}
+
+namespace {
+
+#ifndef _WIN32
+// "logs/bots" -> ("logs", "bots"). The last component is opened under its
+// parent with O_NOFOLLOW, so the fd names the folder itself and not a link
+// that replaced it.
+bool SplitDirForOpen(std::string const& dirPath, std::string& parent, std::string& leaf)
+{
+    size_t const pos = dirPath.find_last_of('/');
+    if (pos == std::string::npos)
+    {
+        parent = ".";
+        leaf = dirPath;
+    }
+    else if (pos == 0)
+    {
+        parent = "/";
+        leaf = dirPath.substr(1);
+    }
+    else
+    {
+        parent = dirPath.substr(0, pos);
+        leaf = dirPath.substr(pos + 1);
+    }
+    return !leaf.empty() && leaf != "." && leaf != "..";
+}
+
+struct RetentionPass
+{
+    uint32_t removed = 0;
+    uint64_t freed = 0;
+    size_t matched = 0;
+    size_t kept = 0;
+    uint32_t budget = ai::botdiag::kActionLogRetentionMaxDeletes;   // deletions left for this start
+};
+
+// Deletes this folder's stale files through one opened directory handle.
+// Returns false when the start's delete budget is spent.
+bool SweepActionLogDir(std::string const& dirPath, int64_t nowSec, uint32_t maxAgeDays, RetentionPass& pass)
+{
+    std::string parent, leaf;
+    if (!SplitDirForOpen(dirPath, parent, leaf))
+        return true;
+
+    int const parentFd = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (parentFd < 0)
+        return true;   // no folder yet (a fresh install): nothing to clean
+    int const dirFd = ::openat(parentFd, leaf.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int const openErr = errno;
+    ::close(parentFd);
+    if (dirFd < 0)
+    {
+        if (openErr == ELOOP || openErr == ENOTDIR)
+            sLog.outError("BotActionLog: %s is not a plain folder; startup retention skipped", dirPath.c_str());
+        return true;
+    }
+    DIR* const dir = ::fdopendir(dirFd);
+    if (!dir)
+    {
+        ::close(dirFd);
+        return true;
+    }
+    int const dirFdForNames = ::dirfd(dir);
+
+    std::vector<ActionLogFile> files;
+    while (struct dirent* entry = ::readdir(dir))
+    {
+        char const* const dname = entry->d_name;
+        if (dname[0] == '.' && (dname[1] == '\0' || (dname[1] == '.' && dname[2] == '\0')))
+            continue;
+        std::string name(dname);
+        if (!IsActionLogFileName(name))
+            continue;
+        struct stat st{};
+        if (::fstatat(dirFdForNames, dname, &st, AT_SYMLINK_NOFOLLOW) != 0)
+            continue;
+        if (!ActionLogEntryDeletable(name, S_ISREG(st.st_mode), S_ISLNK(st.st_mode)))
+            continue;   // a link or a folder wearing a log name is never deleted
+        ActionLogFile file;
+        file.name = std::move(name);
+        file.bytes = st.st_size > 0 ? static_cast<uint64_t>(st.st_size) : 0;
+        file.mtime = static_cast<int64_t>(st.st_mtime);
+        files.push_back(std::move(file));
+    }
+    pass.matched += files.size();
+
+    std::vector<size_t> const picked = PickActionLogDeletions(files, nowSec, maxAgeDays, pass.budget);
+    size_t removedHere = 0;
+    for (size_t const i : picked)
+    {
+        --pass.budget;   // an attempted delete counts against the cap, whatever its result
+        if (::unlinkat(dirFdForNames, files[i].name.c_str(), 0) != 0)
+            continue;
+        ++removedHere;
+        pass.freed += files[i].bytes;
+    }
+    pass.removed += static_cast<uint32_t>(removedHere);
+    pass.kept += files.size() - removedHere;
+    ::closedir(dir);
+    return pass.budget != 0;
+}
+#endif
+
+}  // namespace
+
+void BotActionLog::RunStartupRetention()
+{
+    uint32_t const maxAgeDays = sPlayerbotAIConfig.actionLogMaxAgeDays;
+    if (maxAgeDays == 0)
+        return;
+
+#ifdef _WIN32
+    // A path-based delete would resolve the folder again, so Windows has no
+    // anchored pass: the operator's scheduled task does this job instead.
+    sLog.outString("BotActionLog: startup retention does not delete on Windows; clean %s with a scheduled task",
+                   sPlayerbotAIConfig.actionLogDir.empty() ? "logs/bots" : sPlayerbotAIConfig.actionLogDir.c_str());
+#else
+    std::vector<std::string> candidates;
+    if (!sPlayerbotAIConfig.actionLogDir.empty())
+        candidates.push_back(sPlayerbotAIConfig.actionLogDir);
+    else
+    {
+        // The two layouts EnsureLogDir and Open know; a server launched from
+        // bin/ and one launched from the layout root can each leave files.
+        candidates.push_back("../logs/bots");
+        candidates.push_back("logs/bots");
+    }
+
+    int64_t const nowSec = static_cast<int64_t>(std::time(nullptr));
+    RetentionPass pass;
+    for (std::string const& dir : candidates)
+        if (!SweepActionLogDir(dir, nowSec, maxAgeDays, pass))
+            break;
+
+    if (pass.matched == 0)
+        return;
+    sLog.outString("BotActionLog: startup retention: %u of %zu files removed (%.1f MB), %zu kept, limit %u days",
+                   pass.removed, pass.matched, double(pass.freed) / double(kActionLogMB),
+                   pass.kept, maxAgeDays);
+#endif
 }
 
 void BotActionLog::BeginShutdown()

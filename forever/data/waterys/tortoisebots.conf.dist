@@ -1366,7 +1366,7 @@ AiPlayerbot.BossTacticsKeepsEngagedBoss = 0
 AiPlayerbot.DungeonSelfClear = 1
 
 # --- DungeonRunRaid ---
-# generic bot behaviour/timing/threshold; ports unchanged
+# 1 lets a raid group start a dungeon run of its own on a raid map (up to 40 members); 0 keeps the party-only refusal
 AiPlayerbot.DungeonRunRaid = 0
 
 # --- DungeonRunRaidBossRules ---

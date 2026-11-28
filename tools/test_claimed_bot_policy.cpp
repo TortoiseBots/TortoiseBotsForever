@@ -100,9 +100,23 @@ static void TestResetExemption()
     assert(!IsClaimedBotExemptFromReset(false));
 }
 
+static void TestControl()
+{
+    // The claimer always controls its bot.
+    assert(MayControlClaimedBot(true, 5, 0, false, false));
+    // An officer (officer-notes rank) of the bot's guild, a real player, controls it too.
+    assert(MayControlClaimedBot(false, 5, 5, true, true));
+    // A lower rank, another guild, no guild or a bot of the guild does not.
+    assert(!MayControlClaimedBot(false, 5, 5, true, false));
+    assert(!MayControlClaimedBot(false, 5, 6, true, true));
+    assert(!MayControlClaimedBot(false, 0, 0, true, true));
+    assert(!MayControlClaimedBot(false, 5, 5, false, true));
+}
+
 int main()
 {
     TestEligibility();
+    TestControl();
     TestSelfEquip();
     TestPlayerOverridePin();
     TestKeepDisplacedGear();

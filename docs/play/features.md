@@ -47,8 +47,12 @@ New here? Read [Getting Started](getting-started.md) first.
 | A player whose client never sent an add-on message is told once where to get the add-on | No | `TortoiseBots.Player.AddonHint = 0` | [Addon](commands/addon.md#installation) |
 | Module bot whispers in your client's language (`.bot language auto\|en\|status`) | No | `TortoiseBots.Texts.Localize = 0` | `forever/docs/TB-COMMANDS.md` |
 | Bot reply lines (quest accepted/removed, equip, loot and use replies, stay, travel waits) from the shipped text table | No | `TortoiseBots.BotTexts.Enable = 0` | `forever/docs/TB-COMMANDS.md` |
+| A whispered `help` answers a help topic; a word after it searches the topics the server ships | Always | — (topic rows in `ai_playerbot_help_texts`) | [Whisper commands](commands/whispers.md#help-topics) |
+| Chat filters: `@warrior follow`, `@heal stay`, `@60 attack` and the rest reach only the bots they name | Always | — | [Whisper commands](commands/whispers.md#chat-filters-choosing-which-bots-obey-a-line) |
 | Bots call out raid mechanics in party/raid chat (bomb, charm, crowd control, boss, wipe) | No | `TortoiseBots.RaidChat.Enable = 0` | [Party settings](../server/settings/party.md#raid-and-party-chat-calls) |
 | Bots call out low health, low mana, a crowd of attackers or low ammo in `/say` | No | `TortoiseBots.Chat.Say = 0` | [Social](../world/social.md#battle-calls) |
+| Pool bots suggest a dungeon, quest, help or trade stack in `/say` when a player is near | No | `TortoiseBots.Chat.Suggest = 0` | [Social](../world/social.md#idle-suggestions) |
+| A bot at its rpg target says a short role-play line in `/say` when a player is near | No | `TortoiseBots.Chat.Rpg = 0` | [Social](../world/social.md#role-play-chatter) |
 
 The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refused order names a short code (`refused too-many: ...`), never an account.
 
@@ -166,6 +170,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | A dedicated crafting order with a status board | Yes | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
 | Mail an item to a guild enchanter with the subject `disenchant` and get the materials back | Yes | `TortoiseBots.World.GuildMail = 1` | [Guild orders](guild-orders.md) |
 | Give the guild's bots one shared rank so they can open a bank tab | Yes | `TortoiseBots.World.GuildOrderBotRank = 1` | [Guild orders](guild-orders.md) |
+| Invite a wandering pool bot into your guild to make it a guild bot: you and your guild's officers command, invite, trade and equip it, it keeps its gear and the pool logs it in first and never resets it | Always | — | [Guild bots](commands/roster-and-hiring.md#guild-bots) |
 
 ## Economy (Auction House)
 
@@ -204,13 +209,12 @@ These are the party orders both the `.tb order` console command and the addon's 
 These are part of the Turtle WoW build that this page used to describe, or of old TortoiseBots releases. None of them is built into the Forever module; none has a setting here.
 
 - **Raid and contract hiring.** Raid hiring (`.bot hire raid`, whole compositions), the recruiter gear-tier contracts and the capital recruiters' world buffs are not built; ordinary companion hiring is.
-- **Claimed guild bots.** A pool bot cannot be claimed as your own by a guild invite.
-- **Boss and raid tactics.** No per-boss interrupt, positioning or add rules; `AiPlayerbot.RaidReactions` is off and the boss-tactic tables are not loaded.
+- **Boss and raid tactics.** No per-boss interrupt, positioning or add rules, and the boss-tactic tables are not loaded. The universal reactions (bomb runout, dragon flank, raid spread, Four Horsemen rotation, hazard step-out) work behind `AiPlayerbot.RaidReactions`, which is off by default.
 - **Turtle custom raids and dungeons.**
 - **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs, a class trainer and leaving an outgrown zone; an auction house, mailbox, boss or gathering node is not a travel destination.
 - **Camp spots.**
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
 - **`Enemy player` battleground roles.** WSG, AB and (opt-in) AV can be filled; only AV has objective tactics ([`TortoiseBots.Bg.Av.Tactics`](../server/settings/queues.md#tortoisebotsbgavtactics)), WSG and AB have no objective roles yet.
-- **Bot suggestions and role-play chat.** Bots do not post what-to-do or trade suggestions in channels and do not hold AI conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Their short battle calls in `/say` are opt-in (`TortoiseBots.Chat.Say`).
+- **Channel posts and model-driven chat.** Bots do not post suggestions in trade, general or city channels and do not hold language-model conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Local `/say` versions of the suggestion and role-play rows are opt-in (`TortoiseBots.Chat.Suggest`, `TortoiseBots.Chat.Rpg`), as are their short battle calls (`TortoiseBots.Chat.Say`).
 
 For the full technical reason and the exact list of `not ported yet` features, see [Known limitations](known-limitations.md).

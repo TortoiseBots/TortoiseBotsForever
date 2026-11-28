@@ -74,7 +74,7 @@ class Wiring(unittest.TestCase):
     def test_trailer_order_and_sources(self):
         roster = function_body(self.cpp, r"void HandleRoster\(Player\* requester, std::string_view /\*args\*/\)\s*\{")
         for line in ("RosterBegin(rows.size())", '"TBM:ROSTER_END"', "AltBotsLine(tbhost::altbots::Names(",
-                     "addoninfo::AppendCcAssign(requester)", 'ClaimedBegin(0)', '"TBM:CLAIMED_END"',
+                     "addoninfo::AppendCcAssign(requester)", 'ClaimedBegin(claimed.size())', '"TBM:CLAIMED_END"',
                      "BotStateBegin(states.size())", '"TBM:BOTSTATE_END"'):
             self.assertIn(line, roster, f"roster reply misses {line}")
         # The CC stream rides at TB's spot (Info.cpp:501-505) but f-info owns

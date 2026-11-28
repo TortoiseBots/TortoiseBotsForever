@@ -1,7 +1,7 @@
-// The player commander (TBF #300): `.bot commander bind|unbind|status`, `.bot cmd <order>`, the `.bot` surface of the binding the
-// GameMaster binds with `.tb master` (host/cmd/TbCmdBinding.h). The rules without the core are host/player/TbPlayerCommanderPure.h;
-// the live objects, the group shapes and the one reply builder are TbPlayerCommander.cpp (the binding) and TbPlayerCmdOrders.cpp
-// (the orders).
+// The player commander (TBF #300): `.bot commander bind|unbind|status`, `.bot cmd <order>`, `.bot run <verb>`, the `.bot` surface of
+// the binding the GameMaster binds with `.tb master` (host/cmd/TbCmdBinding.h). The rules without the core are
+// host/player/TbPlayerCommanderPure.h; the live objects, the group shapes and the one reply builder are TbPlayerCommander.cpp (the
+// binding), TbPlayerCmdOrders.cpp (the orders) and TbPlayerCmdRun.cpp (the run).
 //
 // Threading: world thread (a chat opcode; the addon drain also runs there).
 #pragma once
@@ -36,6 +36,10 @@ bool HandleCommander(Player* player, Caller const& caller, OwnerScope const& sco
 // ingress bucket and the per-commander tick budget both run inside this handler (the first once the word is a known order,
 // the second after the permission checks), so chat and the addon channel share them.
 bool HandleCmdOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail);
+// `.bot run <start|stop|pause|resume|status|events> ...`: the caller's binding's lead bot leads the run, so the GameMaster
+// surface's `<leader>` word is not typed; `start [<plan>] [from ...] [lead=player [tank <Bot>]]` starts it. The run's own
+// checks and the binding's ownership rule answer; the reply is one Outcome line, the events for `events`, then one ACK/ERR.
+bool HandleRunCommand(Player* player, std::string_view tail);
 void ResetOrderTickBudget();
 void ForgetOrderBudget(std::uint64_t guidCounter);
 // The addon channel's dedicated verbs (host/player/TbPlayerCommanderAddon.cpp): the same handlers with the reply sink set,

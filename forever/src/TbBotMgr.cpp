@@ -1,5 +1,6 @@
 #include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
+#include "host/TbPerfGuard.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
@@ -94,6 +95,10 @@ constexpr uint32 FollowRetryMs = 30000;
 constexpr uint32 CatchUpCooldownMs = 30000;
 // H4: an entry (a walk to the area trigger, the leader's wait, the teleport) that has not ended after this long is refused with `block=timeout`.
 constexpr uint32 EntryTimeoutMs = 120000;
+// H4: a bot inside a server-side trigger's shape waits for the core's own static spawn to teleport it. The trigger runs on
+// every map tick, so a teleport the core refused (Player::TeleportTo returned false) leaves the bot standing there: after
+// this long the entry says `teleport-refused` instead of running into the 120 s timeout.
+constexpr uint32 ServerAtEnteringGraceMs = 5000;
 // N2/N3: a commanded bot's body that has lain this long (TortoiseBots.Slice.DeadBackstopSeconds, 180 s) in a dungeon releases itself (at the entrance, the normal rule) whatever holds it: no rezzer able to
 // resurrect, a commander on another map or a hold that never ends must not strand it (and keep the instance from resetting).
 constexpr uint32 DeadBackstopDefaultMs = 180000;   // TortoiseBots.Slice.DeadBackstopSeconds
@@ -1404,6 +1409,15 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         FailEntry(bot, "teleport-refused", "the teleport ended and the bot is not in the dungeon (the core ported it to its homebind; see the server log, category network)");
         return;
     }
+    if (e.phase == "entering")
+    {
+        e.enteringMs += diff;
+        if (e.enteringMs > ServerAtEnteringGraceMs)
+        {
+            FailEntry(bot, "teleport-refused", Trinity::StringFormat("the core's entrance trigger {} did not move the bot into the dungeon after {:.1f} s inside its shape (Player::TeleportTo refused it, or the core ported it elsewhere: see the server log, category maps)", e.spawnId, float(ServerAtEnteringGraceMs) / 1000.0f));
+            return;
+        }
+    }
     if (e.ageMs > EntryTimeoutMs)
     {
         FailEntry(bot, "timeout", "the entry did not finish in 120 s");
@@ -1489,13 +1503,19 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         if (!leaderIn)
         {
             // A waiting follower is held outside the shape: inside it, the core's own spawn would take it in before the
-            // leader's copy is known. The hold point is checked outside with the same containment test, and a bot that was
-            // already walking in (its leader left the map again) turns around instead of finishing that walk.
+            // leader's copy is known. The hold point is checked outside with the same containment test. A bot that was
+            // already walking in (its leader left the map again) is sent back to that point even when it is not inside
+            // yet: its current point move targets the inside point and would otherwise finish the walk.
             bool const wasWalking = e.phase == "walking";
+            if (e.phase != "waiting-leader")
+                e.enteringMs = 0;
             e.phase = "waiting-leader";
-            if (shape.inside && !engine::InFlight(bot.brain.get())
-                && (wasWalking || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE))
+            if (!engine::InFlight(bot.brain.get())
+                && (wasWalking || (shape.inside && me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)))
+            {
+                me->GetMotionMaster()->Clear();
                 me->GetMotionMaster()->MovePoint(1, shape.outsideX, shape.outsideY, shape.outsideZ);
+            }
             return;
         }
         // The trigger's own gate and the entry rule again, right before the walk: a member may have waited for its leader,
@@ -1519,6 +1539,8 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
                 me->GetMotionMaster()->Clear();
                 me->StopMoving();
             }
+            if (e.phase != "entering")
+                e.enteringMs = 0;
             e.phase = "entering";
             return;
         }
@@ -2009,6 +2031,12 @@ void BotMgr::Update(uint32 diff)
 
     auto updateOne = [this, diff, &finished](ObjectGuid const& guid, Bot& bot)
     {
+        // One bot's update is the unit a stall is attributed to: the step publishes what it is doing (the watchdog
+        // reads it while the pass runs), and a step over AiPlayerbot.PerfSlowStepMs writes one BOTSLOW line.
+        Player* const beforeTick = bot.session->GetPlayer();
+        perfguard::StepScope perfStep(guid.GetCounter(), beforeTick ? beforeTick->GetName().c_str() : "",
+            beforeTick ? beforeTick->GetMapId() : 0, bot.lastSlowLogMs);
+
         // The owner logs in to this very character: the core asks the bot to leave and waits. A bot session cannot
         // see that request (it is a private flag), so it watches the account's real session instead.
         if (WorldSession* real = sWorld->FindSession(bot.session->GetAccountId()); real && real->PlayerLoading() && !real->GetPlayer())
@@ -2040,12 +2068,18 @@ void BotMgr::Update(uint32 diff)
         // S3: the flight watcher runs before the master-away gate: a bot knocked while its commander is away still flies and
         // lands with the core's fall damage (without a brain it still lands; only the engine's hold is skipped).
         Player* me = bot.session->GetPlayer();
+        if (me)
+            perfStep.NoteBot(me->GetName().c_str(), me->GetMapId());
         if (me && me->IsInWorld() && !me->IsBeingTeleported())
             kb::Update(me, bot.brain.get());
 
         // R10 (S2): a bot whose master is away does nothing (no Think, no engine) until it is back; the grace counts down meanwhile.
-        if (bot.masterAway && !UpdateMasterAway(bot, diff))
-            return;
+        if (bot.masterAway)
+        {
+            perfguard::Work("master-away", "grace", "");
+            if (!UpdateMasterAway(bot, diff))
+                return;
+        }
 
         if (!me || !me->IsInWorld() || me->IsBeingTeleported())
             return;
@@ -2078,12 +2112,16 @@ void BotMgr::Update(uint32 diff)
             bot.landing.pending = false;
         }
         if (bot.entry.active)
+        {
+            perfguard::Work("entry", "walk", bot.entry.phase.c_str());
             UpdateEntry(bot, me, diff);
+        }
 
         bot.thinkMs += sinceLastMs;
         if (bot.thinkMs >= ThinkIntervalMs)
         {
             bot.thinkMs = 0;
+            perfguard::Work("think", "think", "");
             TrackLife(bot, me);
             EnsureEntrance(bot, me);
             DeadBackstop(bot, me);
@@ -2100,6 +2138,7 @@ void BotMgr::Update(uint32 diff)
         // its master was lost (R9): Think may have asked for the logout above,
         // and the brain is gone by then.
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        perfguard::Work("errands", "tick", "");
         // Every bot answers a duel, not only a free one: TB gives the duel strategy to any bot outside a battleground
         // (AiFactory.cpp:1489-1495), and the core's Player::duel is the only signal a socketless session gets.
         tbhost::errands::TickDuelResponse(me);
@@ -2131,6 +2170,8 @@ void BotMgr::Update(uint32 diff)
         if (bot.brain && !bot.session->LogoutRequested() && !me->IsBeingTeleported() && !pauseEngineForErrand)
             engine::Tick(bot.brain.get(), aiElapsed);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The work after the engine is the host's, not the engine's: a stall there must not name the last action.
+        perfguard::Work("errands", "post", "");
         // The open-world PvP seek role: rolled at login (the first tick with a brain), re-rolled on the configured
         // interval, stripped as soon as the bot is no longer a free bot of the flagged share.
         tbhost::worldpvp::Tick(me);

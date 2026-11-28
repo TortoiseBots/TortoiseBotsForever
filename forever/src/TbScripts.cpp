@@ -31,6 +31,7 @@
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
 #include "host/TbUnported.h"
 #include "host/TbHostGuildOrders.h"
+#include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
 #include "host/TbHostAhBot.h"
@@ -145,6 +146,7 @@
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfo.h"
 #include "host/TbBotPerfPure.h"
+#include "host/TbPerfGuard.h"
 #include "host/TbAddonActions.h"
 #include "host/TbAddonTotem.h"
 #include "host/TbAddonVerbs.h"
@@ -160,6 +162,7 @@
 #include "host/TbAddonOrders.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/TbAutogear.h"
+#include "host/claim/TbClaim.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbHostAltLevelZone.h"
 #endif
@@ -275,6 +278,7 @@ public:
     void OnConfigLoad(bool reload) override
     {
         BotMgr::Instance().LoadConfig();
+        TortoiseBots::perfguard::LoadConfig();   // the slow-step and watchdog thresholds (0 = off)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         // TBF-B1 third review finding 8: available() follows TortoiseBots.Enable (an atomic word on a config load, so map threads
         // only read it), and a shutdown stays final.
@@ -398,6 +402,7 @@ public:
         TortoiseBots::pool::Reconcile();       // W0: the creations that stopped halfway (a claim row, no account or character yet)
         if (BotMgr::Instance().Enabled())
             TortoiseBots::pool::lineage::Load();   // the lineage table, once: the rows are a few per hour and kept in memory
+        TortoiseBots::claim::LoadAtStartup();  // the guild bots: the reset keeps them, the pool logs them in first
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
@@ -450,6 +455,11 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+                // Old action log files: one bounded pass now, before any bot
+                // logs in, and never again this run (no timer, no thread,
+                // nothing at shutdown).
+                if (TortoiseBots::engine::ConfigReady())
+                    ai::botdiag::BotActionLog::RunStartupRetention();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                 // The alt level-zone spots, after the engine's config read has loaded the world's area levels: each
                 // row's zone is rated by that same data, and its point is checked against the core's terrain.
@@ -481,10 +491,21 @@ public:
         TortoiseBots::pool::PoolScheduler::StartAtStartup();
     }
 
+    void OnStartup() override
+    {
+        // The stall watchdog, joined in OnShutdown. Started here and not in OnWorldInitialized: a startup that fails
+        // after the world is up (the network port in use, SOAP) returns from main without calling OnShutdown, and a
+        // joinable static thread left behind terminates the process.
+        TortoiseBots::perfguard::Start();
+    }
+
     void OnBeforeMapsUpdate(uint32 diff) override
     {
         auto const started = std::chrono::steady_clock::now();
+        // This call is the module pass the watchdog times; the bot steps inside publish what they are doing.
+        TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
+        TortoiseBots::perfguard::Work("pass", "services", "");
 #ifdef TORTOISEBOTS_SLICE1
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().Update(diff);
@@ -569,6 +590,7 @@ public:
 
     void OnShutdown() override
     {
+        TortoiseBots::perfguard::Stop();   // the watchdog thread is joined before the world comes down
 #ifdef TORTOISEBOTS_SLICE1
         TortoiseBots::RunTraceService::Instance().Shutdown();
         TortoiseBots::WhyTraceService::Instance().Shutdown();
@@ -602,7 +624,7 @@ public:
     void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo) override { TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo); }
     void OnHealOutcome(Unit* healer, Unit* /*target*/, uint32 /*spellId*/, uint32 raw, uint32 effective) override { TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective); }
     // The bot AI's death handling reads the killer it recorded (the deaths-by-cause panel, deaths.csv, the lethal-killer
-    // rule) and falls back to the last attacker for a Spirit of Redemption death; the slice host feeds both, so a death
+    // rule) and falls back to the last attacker when the death hook names no killer; the slice host feeds both, so a death
     // is classified from the blow that caused it.
     void OnDamage(Unit* attacker, Unit* victim, uint32& /*damage*/) override
     {
@@ -895,6 +917,9 @@ public:
             { "login",  HandleLogin,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "group",  HandleGroup,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ungroup", HandleUngroup, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+#ifdef TORTOISEBOTS_SLICE1
+            { "guildinvite", HandleGuildInvite, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+#endif
             { "logout", HandleLogout, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "cast",   HandleCast,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "go",     HandleGo,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -1329,6 +1354,23 @@ public:
         handler->PSendSysMessage("TortoiseBots: %s left its party.", name.c_str());
         return true;
     }
+
+#ifdef TORTOISEBOTS_SLICE1
+    // .tb guildinvite <inviter> <target>: the online inviter sends its guild's invite to the target, as the client's
+    // /ginvite does (a test helper for clients that cannot send it).
+    static bool HandleGuildInvite(ChatHandler* handler, std::string inviterName, std::string targetName)
+    {
+        Player* inviter = ObjectAccessor::FindPlayer(GuidByName(inviterName));
+        if (!inviter)
+            return Fail(handler, inviterName + " is not online.");
+        std::string why;
+        tbhost::guild::InviteOutcome const outcome = tbhost::guild::InviteByName(inviter, targetName, &why);
+        if (!tbhost::guild::InviteSucceeded(outcome))
+            return Fail(handler, "invite refused: " + std::string(tbhost::guild::InviteOutcomeCode(outcome)) + (why.empty() ? "" : " (" + why + ")") + ".");
+        handler->PSendSysMessage("TortoiseBots: %s invited %s to the guild.", inviterName.c_str(), targetName.c_str());
+        return true;
+    }
+#endif
 
     // .tb go <character> <dx> <dy>: the bot walks that many yards east/north of where it stands (no master only).
     static bool HandleGo(ChatHandler* handler, std::string name, float dx, float dy)
@@ -2363,6 +2405,7 @@ void AddSC_tortoisebots()
     TortoiseBots::cmd::combat::RegisterScripts();   // P5: the damage, heal, death and cast hooks of the fight monitor
     TortoiseBots::bg::RegisterScripts();            // BG1: the battleground queue join, invite and port-failed hooks (inert while off)
     TortoiseBots::lfg::RegisterScripts();           // #160: the dungeon-finder fill tick (inert while off)
+    TortoiseBots::claim::AddScripts();              // guild bots: who invited a bot, a member leaving, a guild disbanding
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::worldbuffs::AddScripts();   // world-buff aura/kill credit and the raid-entry rule (engine build only)
     TortoiseBots::hire::RegisterScripts();          // P4: the contract kill credit (boss kills, kill-store load/drop)

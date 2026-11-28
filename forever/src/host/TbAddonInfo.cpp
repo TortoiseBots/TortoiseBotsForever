@@ -3,10 +3,13 @@
 #include "host/TbAddonInfo.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfoPure.h"
+#include "host/player/TbPlayerCmd.h"
+#include "host/player/TbPlayerCommander.h"
 
 #include "TbBotMgr.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "host/TbCc.h"
+#include "host/cmd/TbCmdBinding.h"
 #include "host/TbHostAltBots.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/run/TbRun.h"
@@ -156,10 +159,24 @@ run::RunRec* PartyRun(Player* requester)
     return nullptr;
 }
 
+void HandlePlayerRunVerb(Player* requester, std::string_view args);
+
 void HandleRunStatus(Player* requester)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     run::RunRec* rec = PartyRun(requester);
+    if (!rec)
+    {
+        // A Remote binding commands a party the caller stands outside; a player-led run is in the caller's own party and was
+        // found above. Fall back to the player run surface only when a binding stands, so the old no-run line stays for others.
+        ObjectGuid lead;
+        std::vector<ObjectGuid> members;
+        if (requester && cmd::ResolveBinding(requester->GetGUID(), lead, members))
+        {
+            HandlePlayerRunVerb(requester, "status");
+            return;
+        }
+    }
     if (!rec || !rec->run.plan)
     {
         addon::Send(requester, NoRunLine());
@@ -231,6 +248,24 @@ void HandleRunList(Player* requester)
     addon::Ack(requester, "run list", "plans", std::uint32_t(plans.size()), "");
 }
 
+// The mutations are the player commander's run surface, so the addon and chat answer one way: the handler's human lines and its
+// one ACK/ERR go through the reply sink as addon messages.
+void HandlePlayerRunVerb(Player* requester, std::string_view args)
+{
+    std::vector<std::string> lines;
+    player::SetReplySink(&lines);
+    bool const claimed = player::cmdr::HandleRunCommand(requester, args);
+    player::SetReplySink(nullptr);
+    if (!claimed)
+    {
+        addon::Err(requester, "run", "disabled", "the bot module is off");
+        return;
+    }
+    for (std::string const& line : lines)
+        if (!line.empty())
+            addon::Send(requester, line);
+}
+
 void HandleRun(Player* requester, std::string_view args)
 {
     RunRequest const request = ParseRunArgs(args);
@@ -241,9 +276,7 @@ void HandleRun(Player* requester, std::string_view args)
         case RunReader::List: HandleRunList(requester); return;
         case RunReader::Other: break;
     }
-    // Mutations (start/pause/...) belong to no v1 piece yet: fail closed so
-    // the addon keeps them on bridge instead of hanging the click.
-    addon::Err(requester, "run " + request.sub, "unsupported", "not available on this server yet");
+    HandlePlayerRunVerb(requester, args);
 }
 std::vector<std::string> BuildFeaturesChatLines()
 {

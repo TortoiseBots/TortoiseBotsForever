@@ -1,6 +1,12 @@
-// The run's binding rule for a member it bound, with no game type (a pure function: forever/tools/test_run_binding.cpp).
-// TbRun.cpp's SyncBinding asks it once a second, so the run's commander holds through a pause and a regroup.
+// The run's binding rule for a member it bound, and the start's rule for a bot another live run still holds, with no game type (pure functions:
+// forever/tools/test_run_binding.cpp). TbRun.cpp's SyncBinding asks the first once a second, so the run's commander holds through a pause and a
+// regroup; StartRun asks the second before it changes anything.
 #pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -65,6 +71,31 @@ inline bool RepairBinding(Bind bind, SetCommander setCommander)
         return false;
     setCommander();
     return true;
+}
+
+// ---- one live run per party ----
+// What one live run holds: its leader, every bot it bound, and every bot whose temporary role its end still has to put back. A start takes no bot
+// another live run holds: two runs over one bot would give it two sets of orders, and the run that changed its role could put it back under the other
+// one (the second run records the forced role as the one to restore, and no end then brings the bot's own role back).
+struct LiveRunHold
+{
+    std::uint64_t leader = 0;               // the run's leader, keyed as the host keys a guid (GuidKeyCompat)
+    std::vector<std::uint64_t> bots;        // the bots it bound and the bots whose change is still to be restored
+};
+
+// The first run of `live` that holds a bot of `party` (the new run's leader included), `live.size()` when none does: the caller reads the refusal's
+// name from the same index. The first conflict decides, so the refusal names one run whatever the table's order.
+inline std::size_t PartyConflict(std::vector<LiveRunHold> const& live, std::vector<std::uint64_t> const& party)
+{
+    for (std::size_t i = 0; i < live.size(); ++i)
+    {
+        if (std::find(party.begin(), party.end(), live[i].leader) != party.end())
+            return i;
+        for (std::uint64_t bot : live[i].bots)
+            if (std::find(party.begin(), party.end(), bot) != party.end())
+                return i;
+    }
+    return live.size();
 }
 }
 }

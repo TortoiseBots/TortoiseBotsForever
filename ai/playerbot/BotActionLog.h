@@ -11,11 +11,13 @@
 // Disk safeguards (ActionLogPolicy.h): AiPlayerbot.ActionLogScope picks which
 // bots write a file (default: only commander-bound or hired ones, the
 // answer cached per bot and looked up again every 15 s on the world thread);
-// AiPlayerbot.ActionLogMaxFileMB rotates a file that grows past the cap. There
-// is no automatic retention yet: files are never deleted by the module. At
-// server shutdown the log stops writing before the bots are saved and never
-// flushes or closes its open files, so a stalled log volume cannot delay a bot
-// save or the process exit; the OS reclaims those files.
+// AiPlayerbot.ActionLogMaxFileMB rotates a file that grows past the cap;
+// AiPlayerbot.ActionLogMaxAgeDays is enforced by one bounded pass at startup
+// (RunStartupRetention), before any bot can open a file. There is no cleanup
+// thread, timer or shutdown work: a stalled log volume can delay a write, but
+// not a bot save or the process exit. On Windows the pass deletes nothing (a
+// path-based delete cannot be anchored to the opened folder); an external
+// scheduled task is the documented alternative.
 //
 
 #include "Common.h"
@@ -43,6 +45,14 @@ public:
 
     // Close every open file (config turned off). World thread.
     static void CloseAll();
+
+    // One bounded cleanup pass over the action log folder, for the world
+    // initialisation thread before any bot logs in. Deletes at most
+    // kActionLogRetentionMaxDeletes files last written more than
+    // AiPlayerbot.ActionLogMaxAgeDays ago (0 stops it), only names this log
+    // wrote, only regular files, and the folder is opened no-follow so the
+    // deletes stay inside it. Never called from the world tick or at shutdown.
+    static void RunStartupRetention();
 
     // First step of server shutdown: from here on no new lines or files are
     // written, and Close()/CloseAll() leave their files open instead of
