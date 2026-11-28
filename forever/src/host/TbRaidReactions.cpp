@@ -11,6 +11,7 @@
 #include "Group.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerbotAIStorage.h"
 #include "Timer.h"
 #include "playerbot/BombRunoutPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
@@ -195,6 +196,114 @@ public:
     bool ShouldReactionInterruptMovement() const override { return false; }
 };
 
+namespace
+{
+void CollectFourHorsemenState(PlayerbotAI* ai, Player* bot, ai::HorsemanSpot* spots, Unit** horsemen)
+{
+    for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
+    {
+        spots[i] = ai::HorsemanSpot();
+        horsemen[i] = nullptr;
+        if (Aura* aura = ai->GetAura(ai::kFourHorsemenMarks[i], bot))
+            spots[i].stacks = aura->GetStackAmount();
+    }
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
+            continue;
+        int const idx = ai::FourHorsemenIndexForEntry(unit->GetEntry());
+        if (idx < 0 || horsemen[idx])
+            continue;
+        horsemen[idx] = unit;
+        spots[idx].alive = true;
+        spots[idx].x = unit->GetPositionX();
+        spots[idx].y = unit->GetPositionY();
+    }
+}
+
+int NearestLivingHorseman(Player* bot, Unit* const* horsemen)
+{
+    int currentIdx = -1;
+    float currentDist = FLT_MAX;
+    for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
+    {
+        if (!horsemen[i])
+            continue;
+        float const dist = bot->GetDistance2d(horsemen[i]);
+        if (dist < currentDist)
+        {
+            currentDist = dist;
+            currentIdx = static_cast<int>(i);
+        }
+    }
+    return currentIdx;
+}
+
+void CollectFourHorsemenTankFacts(PlayerbotAI* ai, Player* bot, ai::HorsemanSpot const* spots,
+    Unit* const* horsemen, std::vector<ai::HorsemanTankFacts>& tanks, int* holderTankIdx)
+{
+    for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
+        holderTankIdx[i] = -1;
+    Group* group = bot ? bot->GetGroup() : nullptr;
+    if (!ai || !bot || !group)
+        return;
+
+    std::vector<Player*> tankMembers;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
+            continue;
+        if (!PlayerbotAI::IsTank(member))
+            continue;
+        ai::HorsemanTankFacts fact;
+        fact.id = static_cast<uint64_t>(member->GetGUID().GetCounter());
+        fact.isSelf = (member == bot);
+        PlayerbotAI* memberAi = fact.isSelf ? ai : PlayerbotAIStorage::Instance().GetAI(member);
+        fact.isBot = (memberAi != nullptr);
+        fact.canMove = memberAi ?
+            (!memberAi->HasStrategy("stay", BotState::BOT_STATE_COMBAT) &&
+             !memberAi->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)) : false;
+        fact.currentIdx = NearestLivingHorseman(member, horsemen);
+        ai::HorsemanSpot memberSpots[ai::kFourHorsemenCount];
+        for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
+        {
+            memberSpots[i] = spots[i];
+            if (Aura* aura = ai->GetAura(ai::kFourHorsemenMarks[i], member))
+                fact.stacks[i] = aura->GetStackAmount();
+            memberSpots[i].stacks = fact.stacks[i];
+        }
+        if (memberAi && memberAi->GetAiObjectContext())
+        {
+            AiObjectContext* ctx = memberAi->GetAiObjectContext();
+            int const mFrom = ctx->GetValue<int32>("manual int", ai::kFourHorsemenFromKey)->Get() - 1;
+            int const mTo = ctx->GetValue<int32>("manual int", ai::kFourHorsemenToKey)->Get() - 1;
+            if (ai::FourHorsemenChoiceHolds(memberSpots, mFrom, mTo))
+                fact.committedToIdx = mTo;
+        }
+        tankMembers.push_back(member);
+        tanks.push_back(fact);
+    }
+
+    for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
+    {
+        if (!horsemen[i] || !horsemen[i]->IsAlive())
+            continue;
+        Unit* victim = horsemen[i]->GetVictim();
+        if (!victim || !victim->IsAlive() || victim->GetMapId() != bot->GetMapId())
+            continue;
+        for (std::size_t t = 0; t < tankMembers.size(); ++t)
+        {
+            if (tankMembers[t] == victim)
+            {
+                holderTankIdx[i] = static_cast<int>(t);
+                break;
+            }
+        }
+    }
+}
+}
+
 // Three stacks of a Four Horsemen mark: the threshold and the mark spell ids are FourHorsemenRotationPolicy.h's data.
 class FourHorsemenMarkTrigger : public ai::Trigger
 {
@@ -212,7 +321,28 @@ public:
                     return true;
             }
         }
-        return false;
+        if (!ai->IsTank(bot) || !bot->GetGroup() || !bot->GetMap() || !bot->GetMap()->IsRaid())
+            return false;
+        ai::HorsemanSpot spots[ai::kFourHorsemenCount];
+        Unit* horsemen[ai::kFourHorsemenCount] = { nullptr, nullptr, nullptr, nullptr };
+        CollectFourHorsemenState(ai, bot, spots, horsemen);
+        bool anyAlive = false;
+        for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
+            anyAlive = anyAlive || (horsemen[i] != nullptr);
+        if (!anyAlive)
+            return false;
+        std::vector<ai::HorsemanTankFacts> tanks;
+        int holderTankIdx[ai::kFourHorsemenCount];
+        CollectFourHorsemenTankFacts(ai, bot, spots, horsemen, tanks, holderTankIdx);
+        ai::HorsemanReliefPlan const relief =
+            ai::FourHorsemenCoordinateRelief(spots, holderTankIdx, tanks.data(), tanks.size());
+        if (relief.role == ai::HorsemanReliefRole::Relieve)
+            return true;
+        int const storedFrom = AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey) - 1;
+        int const storedTo = AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey) - 1;
+        return storedFrom < 0 && storedTo >= 0 &&
+            storedTo < static_cast<int>(ai::kFourHorsemenCount) &&
+            (!horsemen[storedTo] || horsemen[storedTo]->GetVictim() != bot);
     }
 };
 
@@ -279,51 +409,40 @@ public:
         (void)event;
         ai::HorsemanSpot spots[ai::kFourHorsemenCount];
         Unit* horsemen[ai::kFourHorsemenCount] = { nullptr, nullptr, nullptr, nullptr };
-        for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
-        {
-            if (Aura* aura = ai->GetAura(ai::kFourHorsemenMarks[i], bot))
-                spots[i].stacks = aura->GetStackAmount();
-        }
+        CollectFourHorsemenState(ai, bot, spots, horsemen);
         int const stackingIdx = ai::FourHorsemenStackingIndex(spots);
-        if (stackingIdx < 0)
-            return false;
-        // Live horsemen from the cached attackers list (no world scan): where the tanks hold them is their corner.
-        for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
-        {
-            Unit* unit = ai->GetUnit(guid);
-            if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
-                continue;
-            int const idx = ai::FourHorsemenIndexForEntry(unit->GetEntry());
-            if (idx < 0 || horsemen[idx])
-                continue;
-            horsemen[idx] = unit;
-            spots[idx].alive = true;
-            spots[idx].x = unit->GetPositionX();
-            spots[idx].y = unit->GetPositionY();
-        }
-        // The corner the bot stands at now = its nearest living horseman.
-        int currentIdx = -1;
-        float currentDist = FLT_MAX;
-        for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
-        {
-            if (!horsemen[i])
-                continue;
-            float const dist = bot->GetDistance2d(horsemen[i]);
-            if (dist < currentDist)
-            {
-                currentDist = dist;
-                currentIdx = static_cast<int>(i);
-            }
-        }
+        int const currentIdx = NearestLivingHorseman(bot, horsemen);
         // Keep the corner chosen earlier while that choice holds, so a bot walking diagonally is not captured by
         // whichever horseman is nearest mid-walk.
         int const storedFrom = AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey) - 1;
         int const storedTo = AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey) - 1;
+        bool const isTank = ai->IsTank(bot);
+        ai::HorsemanReliefPlan relief;
+        if (isTank)
+        {
+            std::vector<ai::HorsemanTankFacts> tanks;
+            int holderTankIdx[ai::kFourHorsemenCount];
+            CollectFourHorsemenTankFacts(ai, bot, spots, horsemen, tanks, holderTankIdx);
+            relief = ai::FourHorsemenCoordinateRelief(spots, holderTankIdx, tanks.data(), tanks.size());
+        }
+        bool const relieving = isTank && relief.role == ai::HorsemanReliefRole::Relieve &&
+            relief.targetIdx >= 0 && relief.targetIdx < static_cast<int>(ai::kFourHorsemenCount) &&
+            horsemen[relief.targetIdx] != nullptr;
+        if (stackingIdx < 0 && !relieving)
+        {
+            if (storedFrom < 0 && storedTo >= 0)
+            {
+                SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey, 0);
+                SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey, 0);
+            }
+            return false;
+        }
         bool const keepChoice = ai::FourHorsemenChoiceHolds(spots, storedFrom, storedTo);
-        int const nextIdx = ai::FourHorsemenNextIndex(spots, stackingIdx, keepChoice ? storedTo : currentIdx);
+        int const nextIdx = relieving
+            ? relief.targetIdx
+            : ai::FourHorsemenNextIndex(spots, stackingIdx, keepChoice ? storedTo : currentIdx);
         if (nextIdx < 0)
             return false;
-        bool const isTank = ai->IsTank(bot);
         ai::HorsemanHandoverFacts handover;
         if (currentIdx >= 0 && horsemen[currentIdx])
         {
@@ -352,8 +471,9 @@ public:
             }
         }
         // A tank only leaves a corner once the horseman's live victim is another living group tank: walking off
-        // before relief takes aggro drags the horseman through the raid.
-        if (ai::FourHorsemenMustWaitForHandover(isTank, currentIdx, nextIdx, handover))
+        // before relief takes aggro drags the horseman through the raid. Coordinated relief designates one tank to
+        // initiate when no free tank is available.
+        if (ai::FourHorsemenMustWaitForHandover(isTank, currentIdx, nextIdx, handover, relieving))
         {
             if (storedFrom >= 0 || storedTo >= 0)
             {
@@ -388,18 +508,23 @@ public:
         }
         // Commit the destination only after arrival or a successful move, so a failed move cannot leave a stored
         // target override behind.
-        if (!keepChoice || nextIdx != storedTo)
+        int const commitFrom = stackingIdx >= 0 ? stackingIdx : -1;
+        if (!keepChoice || nextIdx != storedTo || storedFrom != commitFrom)
         {
-            SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey, stackingIdx + 1);
+            SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey, commitFrom + 1);
             SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey, nextIdx + 1);
         }
         // Tanks pick the horseman up, DPS hit the one they now stand at; healers keep their heal target.
         if (!healer && AI_VALUE(Unit*, "current target") != next)
             SET_AI_VALUE(Unit*, "current target", next);
+        bool const tauntReach = arrived || ai::FourHorsemenInCornerReach(bot->GetDistance2d(next), offset);
+        if (ai::FourHorsemenIncomingShouldTaunt(isTank, tauntReach, next->GetVictim() == bot))
+        {
+            if (TryFourHorsemenTaunt(ai, bot, next))
+                return true;
+        }
         if (!arrived)
             return moved;
-        if (ai::FourHorsemenIncomingShouldTaunt(isTank, arrived, next->GetVictim() == bot))
-            return TryFourHorsemenTaunt(ai, bot, next);
         return false;
     }
 };

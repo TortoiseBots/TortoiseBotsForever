@@ -140,6 +140,22 @@ class RaidReactionListenersTest(unittest.TestCase):
         commit_pos = body.index("kFourHorsemenToKey, nextIdx + 1")
         self.assertLess(move_pos, commit_pos, "move must succeed before writing kFourHorsemenToKey")
 
+    def test_four_horsemen_coordinates_relief_and_avoids_tank_deadlock(self):
+        trigger_block = re.search(
+            r"class FourHorsemenMarkTrigger[\s\S]*?\n\};\n", self.source)
+        action_block = re.search(
+            r"class FourHorsemenRotateAction[\s\S]*?\n\};\n", self.source)
+        self.assertIsNotNone(trigger_block)
+        self.assertIsNotNone(action_block)
+        self.assertIn("FourHorsemenCoordinateRelief", self.source)
+        self.assertIn("FourHorsemenCoordinateRelief", trigger_block.group(0))
+        self.assertIn("FourHorsemenCoordinateRelief", action_block.group(0))
+        action_body = action_block.group(0)
+        coord_pos = action_body.index("FourHorsemenCoordinateRelief(")
+        wait_pos = action_body.index("FourHorsemenMustWaitForHandover(")
+        self.assertLess(coord_pos, wait_pos, "relief coordination must run before the handover wait check")
+        self.assertIn("FourHorsemenInCornerReach", action_body)
+
     def test_the_hazard_row_reuses_the_generic_sensor(self):
         # The module's always-on hazard step-out already owns the sensor; the
         # raid row registers the Turtle name on top of it instead of a second
