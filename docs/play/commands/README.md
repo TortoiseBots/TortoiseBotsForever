@@ -65,7 +65,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot rally [here\|clear\|at:<x>,<y>]` / `.bot fallback [rally\|last\|here\|at:<x>,<y>]` | Sets the rally point; every bot drops its target and forms up there. | `forever/docs/TB-COMMANDS.md` section 20 |
 | `.bot resume` | Ends a fall back or a placement: the bots follow again. | `forever/docs/TB-COMMANDS.md` section 20 |
 | `.bot pullback` | The party tank opens from range and returns to you. | [Party Actions](party-actions.md) |
-| `.bot repair` / `.bot sell` / `.bot rest` (also `drink`, `eat`) | The camp chores on the scoped bots: repair at a vendor, sell the grey junk, sit and eat and drink. | [Party Actions](party-actions.md) |
+| `.bot repair` / `.bot sell` / `.bot rest` (also `drink`, `eat`) | The camp chores on the scoped bots: repair or sell the junk at any repair npc or vendor in reach (a summoned field repair bot counts), sit and eat and drink. | [Party Actions](party-actions.md) |
 | `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | Sets the party formation, or that one bot's. | [Party Actions](party-actions.md) |
 | `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies (all states), or restores their kit. | [Party Actions](party-actions.md) |
 | `.bot use [bot]` | The nearest usable object to you (a door, lever, chest, quest object) is used by the best scoped bot, which walks to it. | [Party Actions](party-actions.md) |

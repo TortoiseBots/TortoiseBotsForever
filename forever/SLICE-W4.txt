@@ -279,6 +279,7 @@ ai/playerbot/RandomItemWeights.cpp
 ai/playerbot/strategy/actions/EquipAction.cpp
 ai/playerbot/strategy/generic/MaintenanceStrategy.cpp
 ai/playerbot/strategy/actions/SellAction.cpp
+ai/playerbot/strategy/actions/ServiceNpcsInReach.cpp
 ai/playerbot/strategy/actions/BuyAction.cpp
 ai/playerbot/strategy/actions/RepairAllAction.cpp
 ai/playerbot/strategy/actions/TrainerAction.cpp
