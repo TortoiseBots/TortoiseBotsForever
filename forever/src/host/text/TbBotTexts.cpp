@@ -95,7 +95,13 @@ std::string Get(std::string const& name, std::map<std::string, std::string> cons
 {
     std::string text = Get(name);
     if (text.empty())
+    {
+        // Off answers no line at all; on, a row the table lacks answers the name, which the engine passes as its own literal
+        // line (ItemUsageValue.cpp). Answering the name with the switch off would whisper an internal key to the player.
+        if (!s_enabled)
+            return std::string();
         text = name;
+    }
     ReplacePlaceholders(text, placeholders);
     return text;
 }

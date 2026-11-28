@@ -18,8 +18,8 @@ void Load();
 // The one-argument lookup (TB PlayerbotTextMgr::GetBotText(name)): the empty text with the switch off or no row.
 std::string Get(std::string const& name);
 
-// TB's placeholder form: a missing text answers the name itself, then the placeholders are replaced; with the switch off
-// that is the name with the placeholders replaced, exactly as the stand-in answered.
+// TB's placeholder form: a missing text answers the name itself, then the placeholders are replaced. With the switch off it
+// answers empty like the one-argument lookup, so no internal key is ever whispered.
 std::string Get(std::string const& name, std::map<std::string, std::string> const& placeholders);
 
 } // namespace bottexts
