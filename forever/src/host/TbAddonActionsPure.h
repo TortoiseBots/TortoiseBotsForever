@@ -390,6 +390,7 @@ enum class ExecKind
     Raid,        // the raid tactics verbs (status/tankface/douse): host/TbHostRaidTactics.cpp
     UseObject,   // the nearest usable object to the requester, used by one scoped bot (the object task engine)
     TradeWindow, // the trade window with the selected (or named) bot
+    ReadyCheck,  // the engine's own "ready check" action per scoped bot: report readiness and answer the party's check
     Unsupported,
 };
 
@@ -413,6 +414,8 @@ inline ExecKind Classify(std::string_view intent)
         return ExecKind::UseObject;
     if (intent == "trade")
         return ExecKind::TradeWindow;
+    if (intent == "ready")
+        return ExecKind::ReadyCheck;
     if (intent == "attack" || intent == "stop" || intent == "follow" || intent == "stay" || intent == "flee" ||
         intent == "guard" || intent == "stance" || intent == "engage" || intent == "rebuff" || intent == "pull" ||
         intent == "pullback" || intent == "end pull" || intent == "free" || intent == "release" || intent == "repair" ||
@@ -429,8 +432,6 @@ inline std::string WhyUnsupported(std::string_view intent)
         return "Turtle custom raids (Emerald Sanctum, Lower Karazhan, Karazhan Crypt) do not exist on ForeverCore";
     if (intent.compare(0, 5, "raid ") == 0)
         return "no Forever implementation";
-    if (intent == "ready")
-        return "the ready-check answer (MSG_RAID_READY_CHECK) is not ported to Forever: incoming group and party packets";
     return "no Forever implementation";
 }
 
@@ -477,7 +478,7 @@ inline std::vector<std::string> const& SupportedIntents()
         "attack", "stop", "follow", "stay", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "pull",
         "pullback", "end pull", "come", "hold", "comestay", "free", "focus skull", "cc clear", "release", "repair",
         "sell", "learn", "rest", "drink", "eat", "aoe", "loot", "auto cc", "sap", "corpse run", "trade", "use",
-        "raid status", "raid tankface", "raid douse",
+        "ready", "raid status", "raid tankface", "raid douse",
     };
     return intents;
 }

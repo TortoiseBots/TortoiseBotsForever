@@ -2,6 +2,7 @@
 // (Empty Festive Mug) stay on the ground unless a quest needs them; nodes,
 // locked chests and open chests with better loot keep working. An explicit
 // order (the Deadmines gunpowder chest, its common key) is always allowed.
+// The one activated object a bot may reopen is a chest holding its won roll.
 //
 //   g++ -std=c++17 -Wall -Wextra tools/test_game_object_pickup_policy.cpp -o /tmp/test_game_object_pickup
 
@@ -65,6 +66,13 @@ int main()
     GameObjectPickupFacts unorderedChest = orderedChest;
     unorderedChest.playerOrder = false;
     CHECK(!AllowGameObjectPickup(unorderedChest));
+
+    // An opened chest stays GO_ACTIVATED while any item is unlooted. It is this bot's to
+    // reopen only when the loot holds a resolved roll the core kept for it.
+    CHECK(AllowActivatedChestLoot(true, true, true));
+    CHECK(!AllowActivatedChestLoot(true, true, false));
+    CHECK(!AllowActivatedChestLoot(true, false, true));
+    CHECK(!AllowActivatedChestLoot(false, true, true));
 
     std::printf("OK (%d checks)\n", checks);
     return 0;

@@ -468,3 +468,11 @@ ai/playerbot/strategy/actions/RaidConsumableAction.cpp
 ai/playerbot/strategy/generic/ResistGearStrategy.cpp
 ai/playerbot/strategy/triggers/ResistGearTriggers.cpp
 ai/playerbot/strategy/actions/ResistGearActions.cpp
+
+# TBF #355 (the ready check): the answer action. The ready check the core starts in a bot's party reaches the engine
+# through the host, not the legacy 1.12 packet tables: the bot session keeps the SMSG_READY_CHECK_STARTED the core
+# broadcast (forever/src/TbBotSession.cpp) and the "ready check" trigger's poll hands it over (host/TbReadyCheck.h). The
+# action answers through the core's own ready-check response handler; the readiness rule is the host's
+# (forever/src/host/TbReadyCheckPure.h, TB's checkers with TB's thresholds). Registered keys: READY_KEYS in
+# forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/ReadyCheckAction.cpp
