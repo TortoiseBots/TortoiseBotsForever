@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+using TortoiseBots::run::BindJoiner;
 using TortoiseBots::run::BindingEntry;
 using TortoiseBots::run::BindingSync;
 using TortoiseBots::run::RepairBinding;
@@ -68,6 +69,13 @@ int main()
     Check(SyncBindingAction(false, false, false, BindingEntry::Lead) == BindingSync::Keep, "not bound by the run: never bind here");
     Check(SyncBindingAction(false, false, true, BindingEntry::Missing) == BindingSync::Keep, "not bound by the run, no entry: never bind here");
     Check(SyncBindingAction(false, false, true, BindingEntry::Lead) == BindingSync::Keep, "not bound by the run, already the lead's: keep");
+
+    // A bot that joins the party mid-run: bind it only when it is commanded and no other live run holds it. A bot another run holds
+    // keeps that run's orders and the role it set; taking it here would put two runs over one bot (#442).
+    Check(BindJoiner(true, false), "a commanded joiner no other run holds: bind it");
+    Check(!BindJoiner(true, true), "a commanded joiner another live run holds: leave it to that run");
+    Check(!BindJoiner(false, false), "a joiner with no commander: never bind it (no kit rebuild)");
+    Check(!BindJoiner(false, true), "a joiner with no commander that another run holds: never bind it");
 
     // The repair's order: the host bind first, the commander entry only after a bind the host accepted.
     {
