@@ -244,7 +244,7 @@ The run protects itself with these rules:
   party has not pulled (`AiPlayerbot.DungeonRunReviveRouteReturn`, default `1`; `0` is the old follow). A member resurrected near its party just follows,
   and a player-led run always keeps the follow (the bots follow the player). If the member makes no progress to its next point for 30 s
   (`AiPlayerbot.DungeonRunRouteReturnStallSec`; the time the walk is held back by a party fight does not count), or meets a fight the party is not in, it
-  stops where it stands and the run pauses naming it. A member still dead is revived meanwhile.
+  stops where it stands and the run pauses naming it. A pause drops the walk: after a resume the member starts the route again with a fresh clock. A member still dead is revived meanwhile.
 - It pauses when the same member dies 3 times at one step, naming it: a bot revived at the entrance that walks back alone through the same pack would otherwise die and revive without end. Deaths while the lead bot is down or the party is at the wipe level are not counted, a bot that is only teleporting or loading is not dead, and the pause waits for the fight to end. A resume or the next step starts the count over; the lead bot's own deaths and wipes keep their own limits.
 - It recovers a lead bot that is back at the entrance alone by regrouping on it and walking back over the plan's own points.
 - It always holds for a party resurrection when a living resurrector is available (`AiPlayerbot.DungeonRunRezHold` is hard-coded on in ForeverCore; the setting has no effect).

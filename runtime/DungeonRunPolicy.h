@@ -2729,6 +2729,9 @@ struct Run
         float bestYd = 0.0f;          // the closest the member came to it
     };
     std::map<std::string, RouteReturn> routeReturn;
+    // Members that were walking the cleared route back when the run paused: revalidated on resume even if they
+    // passed the entrance radius and are inside routeReturnFarYd.
+    std::unordered_set<std::string> routeReturnResume;
     // The living party held where it won the fight while the lead bot (and
     // the bots revived with it at the entrance) walk the plan's way back to
     // it (LeadRevivedAway): the glue keeps each named bot on stay at its spot,
@@ -3675,6 +3678,11 @@ inline void Pause(Run& r, const std::string& why)
 {
     DropFocus(r); // a pause leaves nobody's target skull-marked: a resume picks a focus again as usual
     SuspendRoute(r); // a player may move the lead bot while the run is paused
+    // A paused run holds no route walk: its stall clock would otherwise carry into the resume's regroup and pause the
+    // run again at once. Remember who was returning so resume rebuilds their walk even midway back.
+    for (auto const& entry : r.routeReturn)
+        r.routeReturnResume.insert(entry.first);
+    r.routeReturn.clear();
     r.exactProved = static_cast<std::size_t>(-1); // ... so an exact point is proved again after a resume
     r.state = State::Paused;
     r.note = why;
@@ -20515,13 +20523,17 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
     if (!f.reviveRouteReturn || r.state != State::Running || !r.plan)
     {
         r.routeReturn.clear();
+        if (!f.reviveRouteReturn || !r.plan)
+            r.routeReturnResume.clear();
         return false;
     }
-    // Start for every member the run waits for that is alive again, on the plan's map, and far from the lead bot or at the entrance.
+    // Start for every member the run waits for that is alive again, on the plan's map, and far from the lead bot or at the entrance
+    // (or was already walking this route before a pause).
     for (const std::string& name : r.waitFor)
     {
         if (name.empty() || r.routeReturn.count(name))
             continue;
+        bool const wasReturning = r.routeReturnResume.erase(name) > 0;
         const MemberFact* m = MemberNamed(f, name);
         if (!m || m->offPlanMap || m->otherCopy || m->held || m->frozen || m->yd <= kGatherYd)
             continue;
@@ -20530,7 +20542,7 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             continue;
         bool const distant = m->yd >= f.routeReturnFarYd;
         bool const atEntrance = ai::PlanDistance(m->x, m->y, m->z, first.x, first.y, first.z) <= kRouteReturnEntranceYd;
-        if (!distant && !atEntrance)
+        if (!wasReturning && !distant && !atEntrance)
             continue;
         RoutePoint const start = NearestRoutePoint(r, m->x, m->y, m->z);
         Run::RouteReturn st;
@@ -20539,6 +20551,7 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         st.bestYd = ai::PlanDistance(m->x, m->y, m->z, start.x, start.y, start.z);
         r.routeReturn.emplace(name, st);
     }
+    r.routeReturnResume.clear();
     if (r.routeReturn.empty())
         return false;
     for (auto it = r.routeReturn.begin(); it != r.routeReturn.end();)
@@ -20578,7 +20591,6 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         if (m->inCombat && !f.leadInCombat)
         {
             std::string const who = it->first;
-            r.routeReturn.clear();
             order = "stay " + who;
             Pause(r, "route return: " + who + " is in a fight the party is not in (" + Num(m->yd) +
                 " yd from the lead bot, " + Num(yd) + " yd from the point of step " + std::to_string(point.idx + 1) +
@@ -20596,7 +20608,6 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         if (r.runMs - it->second.ms >= f.routeReturnStallMs)
         {
             std::string const who = it->first;
-            r.routeReturn.clear();
             order = "stay " + who;
             Pause(r, "route return: " + who + " made no progress to the point of step " +
                 std::to_string(point.idx + 1) + " for " + std::to_string(f.routeReturnStallMs / 1000) + " s (" +
