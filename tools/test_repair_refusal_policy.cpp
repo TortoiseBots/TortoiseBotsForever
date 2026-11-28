@@ -35,6 +35,7 @@ int main()
 
     // No repair npc known at all.
     CHECK(RepairRefusalReason(true, false, -1) == "no repair npc nearby");
+    CHECK(RepairNoMoneyReason("1g 20s") == "not enough money (the repair costs 1g 20s)");
 
     // No refusals recorded still gives a complete sentence.
     CHECK(FormatRepairRefusal({}) == "No bot repaired anything.");
