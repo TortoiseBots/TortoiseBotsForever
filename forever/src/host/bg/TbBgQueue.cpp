@@ -20,7 +20,9 @@
 #include <utility>
 #include <vector>
 
+#include "host/bg/TbBgAv.h"
 #include "host/bg/TbBgMapData.h"
+#include "host/bg/TbBgObjective.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/bg/BgIds.h"
@@ -148,6 +150,7 @@ struct State
     bool autonomous = false;
     std::uint32_t minPerTeam = 5;
     std::uint32_t avMinPerTeam = 10;
+    bool avTactics = false;                  // R2: TortoiseBots.Bg.Av.Tactics, the Alterac Valley objective layer
     std::uint32_t maxInstances = 2;
     std::uint32_t maxBots = 50;
     std::uint32_t maxMinutes = 45;
@@ -728,6 +731,12 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     }
     else
         track.released = false;
+
+    // R2: the Alterac Valley objective layer, after the death handling and before the leave decision. Before the start the bots
+    // wait at their start location, in progress they take their step; the policy answers None for a bound bot and for any bot
+    // outside an AV match, and the layer is inert while Bg.Av.Tactics is 0.
+    if (!track.leaving && player->IsAlive() && (status == STATUS_WAIT_JOIN || status == STATUS_IN_PROGRESS))
+        TickAvTactics(player, now);
 
     if (!track.havePos)
     {
@@ -1413,6 +1422,8 @@ struct InstanceView
 void LoadConfig()
 {
     State& s = S();
+    bool const wasEnabled = s.enabled;
+    bool const wasAvTactics = s.avTactics;
     bool const wasOn[3] = { s.mapOn[0], s.mapOn[1], s.mapOn[2] };
     s.configured = true;
     s.enabled = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Enable", 0) != 0;
@@ -1420,6 +1431,7 @@ void LoadConfig()
     s.autonomous = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Autonomous", 0) != 0;
     s.minPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MinPlayersPerTeam", 5), 0, 40));
     s.avMinPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 10), 0, 40));
+    s.avTactics = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0) != 0;
     s.maxInstances = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxInstancesWithBots", 2), 0, 50));
     s.maxBots = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxBots", 50), 0, 2000));
     s.maxMinutes = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxMinutes", 45), 1, 240));
@@ -1458,6 +1470,17 @@ void LoadConfig()
     for (int slot = 0; slot < 3; ++slot)
         if (wasOn[slot] && !s.mapOn[slot])
             DrainMap(listIds[slot]);
+    if ((wasAvTactics && !s.avTactics) || (wasEnabled && !s.enabled))
+    {
+        for (auto const& [guid, track] : s.bots)
+        {
+            if (!track.inside)
+                continue;
+            if (Player* player = BotMgr::Instance().FindBot(PlayerGuidOf(guid)))
+                if (player->GetMapId() == kAvMapId)
+                    ClearBgObjective(player);
+        }
+    }
 }
 
 bool Enabled()
@@ -1466,6 +1489,25 @@ bool Enabled()
     if (!s.configured)
         LoadConfig();
     return s.enabled;
+}
+
+bool AvTactics()
+{
+    State& s = S();
+    if (!s.configured)
+        LoadConfig();
+    return s.avTactics;
+}
+
+void LogObjectiveEvent(Player* player, char const* kind, char const* why, std::int32_t node)
+{
+    if (!player)
+        return;
+    State& s = S();
+    auto const found = s.bots.find(player->GetGUID().GetCounter());
+    if (found == s.bots.end())
+        return;
+    LogEventImpl(kind, found->second, why, TeamWord(player->GetBGTeam()), found->second.instance, -1, node);
 }
 
 bool Update(std::uint32_t diff)

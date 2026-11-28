@@ -30,6 +30,8 @@
 #include <string>
 #include <vector>
 
+class Player;
+
 namespace TortoiseBots
 {
 namespace bg
@@ -38,6 +40,12 @@ namespace bg
 // The `# BG` keys of forever/conf/tortoisebots.conf.dist. Called at boot and on `.reload config`.
 void LoadConfig();
 bool Enabled();
+
+// R2: `TortoiseBots.Bg.Av.Tactics`, the Alterac Valley objective layer's switch (host/bg/TbBgAv.cpp). Read with the keys above.
+bool AvTactics();
+
+// R2: one event in the `.tb bg events` ring, for a bot the module is tracking (host/bg/TbBgAv.cpp). An untracked bot logs nothing.
+void LogObjectiveEvent(Player* player, char const* kind, char const* why, std::int32_t node);
 
 // One world tick (TbScripts.cpp, after BotMgr::Update and PoolScheduler::Update): a 1 s pass over the tracked bots and a 5 s fill
 // pass while a human waits. True when the tick did anything (the tick cost goes into `.tb perf` with the rest).

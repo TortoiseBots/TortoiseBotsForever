@@ -29,6 +29,7 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots into a real player's WSG/AB queue. |
 | [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill's target per side for WSG and AB (it queues one more). |
 | [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) | `tortoisebots.conf` | `10` | The same for Alterac Valley. |
+| [`TortoiseBots.Bg.Av.Tactics`](#tortoisebotsbgavtactics) | `tortoisebots.conf` | `0` | Alterac Valley battle tactics (towers, graveyards, the general). |
 | [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots) | `tortoisebots.conf` | `2` | Instances that may hold bots at once. |
 | [`TortoiseBots.Bg.MaxBots`](#tortoisebotsbgmaxbots) | `tortoisebots.conf` | `50` | Bots held for battlegrounds server-wide. |
 | [`TortoiseBots.Bg.MaxMinutes`](#tortoisebotsbgmaxminutes) | `tortoisebots.conf` | `45` | Longest stay of one bot in one instance. |
@@ -93,6 +94,12 @@ The fill's own minimum per side for Alterac Valley.
 **Default:** `10` · **Values:** 0 to 40 · **Restart:** not needed (`.reload config` re-reads it)
 
 Used only when `av` is in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). Alterac Valley's own row asks for ten players a side, so the fill never goes below ten however low this is set: the target is this number plus one, clamped to the map's forty, and at least the core's ten. Ten a side is one full match for a normal pool; raise it only when the server has room for more.
+
+### `TortoiseBots.Bg.Av.Tactics`
+Alterac Valley battle tactics for the bots inside the match.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
+
+Needs `av` in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). At `0` the bots only fight, and the fill, the death and the leave are what BG1 already does. At `1` one bot in five defends (the node of its own side an enemy has assaulted, otherwise the nearest tower of its side still standing), the rest attack in their side's order: the Horde takes Stonehearth Bunker, Stonehearth Graveyard, Icewing Bunker, Stormpike Graveyard, both Dun Baldar bunkers and the Stormpike Aid Station; the Alliance takes Iceblood Tower, Iceblood Graveyard, Tower Point, Frostwolf Graveyard, both Frostwolf towers and then Frostwolf Relief Hut. An attacker that assaulted a node waits beside it until it flips or five minutes pass, an attacker with an even guid counter takes Snowfall first while it is neutral or the enemy's, and once every enemy tower the side must take is its own the attackers go for the enemy general. The bots read the match's own world states, so a tower or graveyard an enemy is taking sends one of its defenders to use the banner. Each step is announced in [`.tb bg events`](../admin-commands.md) (`bg node`, `bg objective`, `bg general`).
 
 ### `TortoiseBots.Bg.MaxInstancesWithBots`
 How many battleground instances may hold bots at once.
