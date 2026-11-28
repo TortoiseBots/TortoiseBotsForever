@@ -289,18 +289,22 @@ inline ShareConfirm ConfirmPartyAccept(Player* bot, uint32 questId, Quest const*
 
 // A shared quest: the sharer's push asks the bot, and the bot takes the quest from the core as a player's handler would.
 // A party-accept quest is offered as a confirmation popup, and a bot session drops that popup as well as the quest
-// details packet, so the share poll answers it here exactly as the core's confirm handler would: no quest giver and no
-// second source-spell cast. The quest flag is the only signal a bot has: the core writes the same pending record for a
-// manual push, so a quest that is both sharable and auto-pushed takes this path as well. A matching pending share is
+// details packet, so the share poll answers it here. `partyOffer` says which of the two packets offered the pending
+// share: the confirm popup takes the no-giver path, while a hand-shared quest keeps the sharing player as its giver.
+// The packet origin is recorded by the bot's packet hook; when it is unknown the old no-giver fallback is kept.
+// A matching pending share is
 // cleared before policy or eligibility checks, as the core does, so a refused share cannot leave the bot busy for the
 // next one. AddQuest applies the quest's source spell itself.
-inline ShareConfirm AcceptShareDirect(Player* bot, Player* requester, uint32 questId, Quest const* quest, bool allowAccept = true)
+inline ShareConfirm AcceptShareDirect(Player* bot, Player* requester, uint32 questId, Quest const* quest, bool allowAccept = true,
+    bool partyOffer = true)
 {
     if (!bot || !questId)
         return ShareConfirm::NotPending;
     if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() != questId)
         return ShareConfirm::NotPending;
-    if (quest && quest->IsPushedToPartyOnAccept())
+    // A quest can be both hand-shareable and pushed to the party on accept. Only the confirm popup is the no-giver
+    // party offer; a hand-shared copy keeps the sharing player as the giver and sends the accepted reply.
+    if (quest && quest->IsPushedToPartyOnAccept() && partyOffer)
         return ConfirmPartyAccept(bot, questId, quest, allowAccept);
 
     ObjectGuid const sharerGuid = bot->GetPlayerSharingQuest();

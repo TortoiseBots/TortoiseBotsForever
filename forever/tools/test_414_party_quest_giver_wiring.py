@@ -20,7 +20,7 @@ ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptQuestAction.cpp").read_tex
 HELPER_SIGNATURE = "inline ShareConfirm ConfirmPartyAccept(Player* bot, uint32 questId, Quest const* quest, bool allowAccept = true)"
 ACTION_SIGNATURE = "bool ConfirmQuestAction::Execute(Event& event)"
 SHARE_HELPER_SIGNATURE = ("inline ShareConfirm AcceptShareDirect(Player* bot, Player* requester, uint32 questId, "
-                          "Quest const* quest, bool allowAccept = true)")
+                          "Quest const* quest, bool allowAccept = true,\n    bool partyOffer = true)")
 SHARE_ACTION_SIGNATURE = "bool AcceptQuestShareAction::Execute(Event& event)"
 
 
@@ -101,6 +101,8 @@ def check_share_entry_delegates_party_accept(text):
         raise AssertionError("the share entry must recognise a party-accept share")
     if not re.search(r"return ConfirmPartyAccept\(\s*bot,\s*questId,\s*quest,\s*allowAccept\s*\)", entry):
         raise AssertionError("a party-accept share must be taken through the confirm helper")
+    if "IsPushedToPartyOnAccept() && partyOffer" not in entry:
+        raise AssertionError("only a party-offer packet may use the no-giver party path")
     before(entry, "IsPushedToPartyOnAccept", "ClearQuestSharingInfo",
            "a party-accept share must be handed to the confirm helper before the manual branch clears the share")
     before(entry, "IsPushedToPartyOnAccept", "bot->AddQuestAndCheckCompletion",
@@ -114,9 +116,11 @@ def check_share_entry_delegates_party_accept(text):
 
 def check_share_action_uses_the_entry(text):
     action = body(text, SHARE_ACTION_SIGNATURE)
-    if not re.search(r"tbhost::quest::AcceptShareDirect\(\s*bot,\s*requester,\s*quest,\s*qInfo,\s*policyAllows\s*\)",
+    if not re.search(r"tbhost::quest::AcceptShareDirect\(\s*bot,\s*requester,\s*quest,\s*qInfo,\s*policyAllows,\s*partyOffer\s*\)",
                      action):
-        raise AssertionError("the share action must take the quest through the host entry with the policy flag")
+        raise AssertionError("the share action must take the quest through the host entry with the policy flag and packet origin")
+    if "TakeQuestShareOrigin(quest, partyOffer)" not in action:
+        raise AssertionError("the share action must read the packet origin recorded for this quest")
     for check in ("HireMayDoQuests", "IsBannedQuest", "IsVanillaEligible"):
         if check not in action:
             raise AssertionError("%s must stay wired into AcceptQuestShareAction::Execute" % check)
@@ -346,6 +350,11 @@ int main()
     q77.id = 77;
     Quest q99;
     q99.id = 99;
+    Quest q66;
+    q66.id = 66;
+    q66.srcSpell = 888;
+    q66.pushedToPartyOnAccept = true;
+    sharer.activeQuests.insert(66);
 
     // 1. Policy refusal on matching popup clears pending share and leaves bot available for the next share.
     {
@@ -480,6 +489,20 @@ int main()
         assert(bot.GetPlayerSharingQuest() == sharer.guid);
         assert(bot.GetSharedQuestID() == 99);
         assert(bot.addedQuests.empty());
+    }
+
+    // 11. A hand share of a quest that is ALSO pushed to the party keeps the sharer as giver; only the confirm
+    // popup (partyOffer=true) takes the no-giver path. The old code called ConfirmPartyAccept from the flag alone.
+    {
+        Player bot;
+        bot.guid = ObjectGuid{30};
+        bot.SetQuestSharingInfo(sharer.guid, 66);
+        auto res = tbhost::quest::AcceptShareDirect(&bot, nullptr, 66, &q66, true, false);
+        assert(res == tbhost::quest::ShareConfirm::Taken);
+        assert(bot.addedQuests.size() == 1 && bot.addedQuests[0].second == &sharer);
+        assert(bot.castCount == 0);
+        assert(bot.GetPlayerSharingQuest().IsEmpty());
+        assert(bot.GetSharedQuestID() == 0);
     }
 
     return 0;
@@ -619,7 +642,7 @@ class PartyQuestGiverWiring(unittest.TestCase):
     def test_mutation_share_entry_bypasses_the_confirm_helper(self):
         with self.assertRaises(AssertionError):
             check_share_entry_delegates_party_accept(
-                HELPERS.replace("if (quest && quest->IsPushedToPartyOnAccept())", "if (false)")
+                HELPERS.replace("if (quest && quest->IsPushedToPartyOnAccept() && partyOffer)", "if (false)")
             )
         with self.assertRaises(AssertionError):
             check_share_entry_delegates_party_accept(
@@ -632,9 +655,9 @@ class PartyQuestGiverWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_share_entry_delegates_party_accept(
                 HELPERS.replace(
-                    "    if (quest && quest->IsPushedToPartyOnAccept())\n"
+                    "    if (quest && quest->IsPushedToPartyOnAccept() && partyOffer)\n"
                     "        return ConfirmPartyAccept(bot, questId, quest, allowAccept);\n",
-                    "    if (quest && quest->IsPushedToPartyOnAccept())\n"
+                    "    if (quest && quest->IsPushedToPartyOnAccept() && partyOffer)\n"
                     "        return ShareConfirm::Taken;\n",
                 )
             )
@@ -642,10 +665,10 @@ class PartyQuestGiverWiring(unittest.TestCase):
             check_share_entry_delegates_party_accept(
                 HELPERS.replace(
                     "    if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() != questId)\n"
+                    "        return ShareConfirm::NotPending;\n",
+                    "    if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() != questId)\n"
                     "        return ShareConfirm::NotPending;\n"
-                    "    if (quest && quest->IsPushedToPartyOnAccept())",
-                    "    bot->ClearQuestSharingInfo();\n"
-                    "    if (quest && quest->IsPushedToPartyOnAccept())",
+                    "    bot->ClearQuestSharingInfo();\n",
                 )
             )
         with self.assertRaises(AssertionError):
@@ -679,16 +702,16 @@ class PartyQuestGiverWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_share_action_uses_the_entry(
                 ACCEPT.replace(
-                    "        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows);",
+                    "        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows, partyOffer);",
                     "        tbhost::quest::AcceptShareDirect(bot, requester, qInfo->GetQuestId(), qInfo);",
                 )
             )
         with self.assertRaises(AssertionError):
             check_share_action_uses_the_entry(
                 ACCEPT.replace(
-                    "        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows);",
+                    "        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows, partyOffer);",
                     "        bot->AddQuestAndCheckCompletion(qInfo, requester);\n"
-                    "        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows);",
+                    "        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows, partyOffer);",
                 )
             )
 

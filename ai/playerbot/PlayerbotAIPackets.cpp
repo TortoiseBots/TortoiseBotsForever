@@ -153,6 +153,27 @@ void RegisterPacketHandlers(PacketHandlingHelper& /*helper*/, PacketHandlerSpec 
 } // namespace
 
 
+void PlayerbotAI::RememberQuestShareOrigin(uint32 questId, bool partyOffer)
+{
+    if (!questId)
+        return;
+    std::lock_guard<std::mutex> lock(questShareOriginsMutex);
+    questShareOrigins[questId] = partyOffer;
+}
+
+bool PlayerbotAI::TakeQuestShareOrigin(uint32 questId, bool& partyOffer)
+{
+    if (!questId)
+        return false;
+    std::lock_guard<std::mutex> lock(questShareOriginsMutex);
+    auto it = questShareOrigins.find(questId);
+    if (it == questShareOrigins.end())
+        return false;
+    partyOffer = it->second;
+    questShareOrigins.erase(it);
+    return true;
+}
+
 void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 {
     //if (packet.empty())
@@ -412,6 +433,44 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
         botOutgoingPacketHandlers.AddPacket(packet);
         return;
     }
+	case SMSG_QUEST_CONFIRM_ACCEPT:
+	{
+		// A party-offer share: the core writes the pending share and sends the confirm popup. Record that origin so
+		// the share poll can keep the no-giver path even when the quest is also hand-shareable. The packet is not
+		// queued: the legacy action table has no handler for it on this core (the poll answers the pending share).
+		if (bot && !bot->GetPlayerSharingQuest().IsEmpty() && packet.size() >= sizeof(uint32))
+		{
+			WorldPacket p(packet);
+			p.rpos(0);
+			uint32 quest = 0;
+			p >> quest;
+			if (quest && bot->GetSharedQuestID() == quest)
+				RememberQuestShareOrigin(quest, true);
+		}
+		return;
+	}
+	case SMSG_QUESTGIVER_QUEST_DETAILS:
+	{
+		// A hand share: the core writes the pending share and sends the quest details page. The packet starts with
+		// QuestGiverGUID, InformUnit and QuestID; record the manual origin only for the pending quest.
+		if (bot && !bot->GetPlayerSharingQuest().IsEmpty())
+		{
+			WorldPacket p(packet);
+			p.rpos(0);
+			ObjectGuid giver;
+			ObjectGuid inform;
+			uint32 quest = 0;
+			if (p.size() >= 1)
+				p >> giver;
+			if (p.size() >= 1)
+				p >> inform;
+			if (p.size() >= sizeof(uint32))
+				p >> quest;
+			if (quest && bot->GetSharedQuestID() == quest)
+				RememberQuestShareOrigin(quest, false);
+		}
+		return;
+	}
 	default:
 		// log group invite arrivals so we
 		// can verify the auto-accept handler fires. If we see this line in

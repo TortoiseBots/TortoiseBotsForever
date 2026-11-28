@@ -262,16 +262,19 @@ bool AcceptQuestShareAction::Execute(Event& event)
     Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
 
     // A party-accept share arrives as a confirmation popup, which a bot session drops, so the share poll answers it
-    // here; the helper takes it without the sharer as giver. Hire, banned and vanilla refusals stay inside the helper
-    // so a matching pending share is cleared and the bot is not left busy for the next share.
+    // here. The packet hook records which packet offered the pending share: a hand share keeps the sharer as giver,
+    // while a party offer takes the no-giver path. Hire, banned and vanilla refusals stay inside the helper so a
+    // matching pending share is cleared and the bot is not left busy for the next share.
     bool const policyAllows =
         TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())) &&
         qInfo &&
         !ai::IsBannedQuest(quest, !(qInfo != nullptr)) &&
         tbhost::quest::IsVanillaEligible(qInfo);
 
+    bool partyOffer = true; // no recorded packet: keep the old no-giver fallback for a pushed quest
+    ai->TakeQuestShareOrigin(quest, partyOffer);
     tbhost::quest::ShareConfirm const share =
-        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows);
+        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows, partyOffer);
     if (share == tbhost::quest::ShareConfirm::NotPending || share == tbhost::quest::ShareConfirm::PolicyRefused)
         return false;
     if (share == tbhost::quest::ShareConfirm::Refused)
@@ -310,6 +313,8 @@ bool ConfirmQuestAction::Execute(Event& event)
         !ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr));
 
     tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, quest, qInfo, policyAllows);
+    bool ignoredPartyOffer = true;
+    ai->TakeQuestShareOrigin(quest, ignoredPartyOffer);
     if (confirm == tbhost::quest::ShareConfirm::NotPending ||
         confirm == tbhost::quest::ShareConfirm::PolicyRefused)
         return false;
