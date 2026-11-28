@@ -10,7 +10,6 @@
 #include "PlayerTalentSpec.h"
 #include <queue>
 #include <stack>
-#include <mutex>
 #include "strategy/IterateItemsMask.h"
 #include "BotDiagnostics.h"
 #include "HealerDiagnostics.h"
@@ -443,11 +442,6 @@ public:
 	std::string HandleRemoteCommand(std::string command);
     void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL);
 	void HandleBotOutgoingPacket(const WorldPacket& packet);
-    // Which packet offered the pending quest share: SMSG_QUEST_CONFIRM_ACCEPT is the party offer that must take the
-    // quest without a giver, SMSG_QUESTGIVER_QUEST_DETAILS is a hand share that must keep the sharing player as the
-    // quest giver. Keyed by quest id; consumed by AcceptQuestShareAction (world thread), written by packet hooks.
-    void RememberQuestShareOrigin(uint32 questId, bool partyOffer);
-    bool TakeQuestShareOrigin(uint32 questId, bool& partyOffer);
     // Issue #382: drop a queued outgoing packet (e.g. the provisioning level-up echo).
     void DropQueuedOutgoingOpcode(uint16 opcode) { botOutgoingPacketHandlers.DropQueuedOpcode(opcode); }
     void HandleMasterIncomingPacket(const WorldPacket& packet);
@@ -1183,8 +1177,6 @@ protected:
     ChatHelper chatHelper;
     std::queue<ChatCommandHolder> chatCommands;
     PacketHandlingHelper botOutgoingPacketHandlers;
-    std::map<uint32, bool> questShareOrigins;
-    std::mutex questShareOriginsMutex;
     PacketHandlingHelper masterIncomingPacketHandlers;
     PacketHandlingHelper masterOutgoingPacketHandlers;
     CompositeChatFilter chatFilter;

@@ -1,0 +1,84 @@
+"""Wiring pins for #457's live packet path: BotSession::SendPacket is where a bot sees a quest-share offer.
+
+Earlier tests checked the playerbot packet switch, which is unreachable for these packets: a bot has no client handler
+table, and BotSession::SendPacket drops every server packet. The only live signal is the native
+SMSG_QUEST_GIVER_QUEST_DETAILS / SMSG_QUEST_CONFIRM_ACCEPT pair captured at the session. This test pins that path,
+the two wire layouts, and the action's use of the recorded kind.
+
+Run: python3 -m unittest forever/tools/test_457_share_offer_packet_path_wiring.py
+"""
+import pathlib
+import re
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SESSION_CPP = (ROOT / "forever/src/TbBotSession.cpp").read_text()
+SESSION_H = (ROOT / "forever/src/TbBotSession.h").read_text()
+ACTION = (ROOT / "ai/playerbot/strategy/actions/AcceptQuestAction.cpp").read_text()
+HELPERS = (ROOT / "forever/src/host/TbQuestHelpers.h").read_text()
+
+
+def body(text, signature):
+    start = text.index(signature)
+    depth = 0
+    for k in range(text.index("{", start), len(text)):
+        if text[k] == "{":
+            depth += 1
+        elif text[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:k + 1]
+    raise AssertionError(signature)
+
+
+def send_packet_body(cpp):
+    return cpp[cpp.index("void BotSession::SendPacket("):cpp.index("void BotSession::CaptureCastResult(")]
+
+
+def check(session_cpp=SESSION_CPP, action=ACTION, helpers=HELPERS):
+    send = send_packet_body(session_cpp)
+    if "packet->GetOpcode() == SMSG_QUEST_CONFIRM_ACCEPT" not in send:
+        raise AssertionError("SendPacket must recognise the native party-confirm opcode")
+    if "SMSG_QUEST_GIVER_QUEST_DETAILS" not in send:
+        raise AssertionError("SendPacket must recognise the native quest-details opcode")
+    if "SMSG_QUESTGIVER_QUEST_DETAILS" in send:
+        raise AssertionError("SendPacket must use the native quest-details opcode, not the legacy compatibility value")
+    if "CaptureQuestShareOffer(*packet)" not in send:
+        raise AssertionError("SendPacket must capture the quest-share offer")
+    if send.index("CaptureQuestShareOffer") > send.index("#if defined(TORTOISEBOTS_SLICE1)"):
+        raise AssertionError("the share capture must run before the slice-only cast queue")
+
+    capture = body(session_cpp, "void BotSession::CaptureQuestShareOffer(WorldPacket const& packet)")
+    if "in >> questId" not in capture:
+        raise AssertionError("the party-confirm body starts with its uint32 quest id")
+    if not re.search(r"in >> inform;\s*(?://[^\n]*\n\s*)?in >> inform >> id;", capture):
+        raise AssertionError("the details body reads QuestGiverGUID then InformUnit/QuestID")
+    if capture.index("if (inform.IsEmpty() || id <= 0)") > capture.index("_questShareOfferOpcode = opcode;"):
+        raise AssertionError("a giver's own details page must be rejected before recording a share")
+    if "_questShareOfferQuestId == questId ? _questShareOfferOpcode : 0" not in session_cpp:
+        raise AssertionError("the recorded offer must be matched to its quest")
+
+    if "IsPushedToPartyOnAccept" in action:
+        raise AssertionError("the action must not infer the offer from the quest flag")
+    if "QuestShareOfferOpcode(questId)" not in action or "SMSG_QUEST_CONFIRM_ACCEPT" not in action:
+        raise AssertionError("the action must read the offer the session recorded")
+    if "ShareOffer::PartyConfirm" not in helpers or "ShareOffer::Manual" not in helpers:
+        raise AssertionError("the host helper must dispatch on the recorded ShareOffer")
+
+
+class ShareOfferPacketPathWiring(unittest.TestCase):
+    def test_the_live_session_path_records_the_offer(self):
+        check()
+
+    def test_old_packet_switch_path_is_rejected(self):
+        bad = SESSION_CPP.replace("SMSG_QUEST_GIVER_QUEST_DETAILS", "SMSG_QUESTGIVER_QUEST_DETAILS")
+        with self.assertRaises(AssertionError):
+            check(session_cpp=bad)
+        with self.assertRaises(AssertionError):
+            check(session_cpp=SESSION_CPP.replace("CaptureQuestShareOffer(*packet);", ""))
+        with self.assertRaises(AssertionError):
+            check(action=ACTION.replace("QuestShareOfferOpcode(questId)", "0"))
+
+
+if __name__ == "__main__":
+    unittest.main()

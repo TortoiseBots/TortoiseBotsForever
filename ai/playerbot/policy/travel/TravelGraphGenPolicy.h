@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ai
@@ -152,5 +153,95 @@ namespace ai
         for (NodePtr const& reached : component)
             if (std::find(remNodes.begin(), remNodes.end(), reached) == remNodes.end())
                 remNodes.push_back(reached);
+    }
+
+    // --- The first-boot build's memory and pace ----------------------------------------------------------------
+    // The build loads a navmesh tile for every leg it probes, and the core keeps a loaded tile until the grid that owns
+    // it unloads; no grid is ever opened for a tile the generator asks for, so nothing unloads it. A pass over every map
+    // would therefore end up holding every mmap tile of every map it touched, enough to swap a small box out. The build
+    // keeps a bounded working set instead: a 400 yd leg spans at most 3 grids per axis plus the load's 1-grid border, so
+    // 128 tiles hold several legs' worth and only a tile far behind the build is dropped.
+    constexpr std::size_t kTravelGenTileCacheLimit = 128;
+
+    inline std::uint64_t TravelGenTileKey(std::uint32_t mapId, int gridX, int gridY)
+    {
+        return (std::uint64_t(mapId) << 32) | (std::uint64_t(std::uint16_t(gridX)) << 16) |
+            std::uint64_t(std::uint16_t(gridY));
+    }
+
+    struct TravelGenTile
+    {
+        std::uint32_t mapId = 0;
+        int gridX = 0;
+        int gridY = 0;
+    };
+
+    inline TravelGenTile TravelGenUnpackTile(std::uint64_t key)
+    {
+        return TravelGenTile{ std::uint32_t(key >> 32), int((key >> 16) & 0xFFFFu), int(key & 0xFFFFu) };
+    }
+
+    // Oldest-first set of the tile keys the build loaded itself. Insert answers the key to unload when the set is full
+    // (its oldest entry), so the caller can drop that tile right after the new one went in; a key already in the set is
+    // only refreshed. TakeAll/TakeMap hand the keys back for unloading.
+    class TravelGenTileCache
+    {
+    public:
+        explicit TravelGenTileCache(std::size_t limit = kTravelGenTileCacheLimit)
+            : _limit(limit ? limit : 1) {}
+
+        std::size_t Size() const { return _keys.size(); }
+
+        bool Touch(std::uint64_t key)
+        {
+            auto it = std::find(_keys.begin(), _keys.end(), key);
+            if (it == _keys.end())
+                return false;
+            _keys.erase(it);
+            _keys.push_back(key);
+            return true;
+        }
+
+        std::optional<std::uint64_t> Insert(std::uint64_t key)
+        {
+            if (Touch(key))
+                return std::nullopt;
+            _keys.push_back(key);
+            if (_keys.size() <= _limit)
+                return std::nullopt;
+            std::uint64_t const evicted = _keys.front();
+            _keys.erase(_keys.begin());
+            return evicted;
+        }
+
+        std::vector<std::uint64_t> TakeAll()
+        {
+            std::vector<std::uint64_t> out;
+            out.swap(_keys);
+            return out;
+        }
+
+        std::vector<std::uint64_t> TakeMap(std::uint32_t mapId)
+        {
+            std::vector<std::uint64_t> taken, kept;
+            for (std::uint64_t key : _keys)
+                (TravelGenUnpackTile(key).mapId == mapId ? taken : kept).push_back(key);
+            _keys.swap(kept);
+            return taken;
+        }
+
+    private:
+        std::size_t _limit;
+        std::vector<std::uint64_t> _keys;   // oldest first
+    };
+
+    // The walk pass sleeps this long every kTravelGenPauseEveryNodes finished nodes so the build never monopolises a
+    // small box; 0 turns the pause off. The pause is per finished node, not per candidate: one node can be a long quiet
+    // stretch of Detour work, so counting finished nodes is the bound the pass actually has.
+    constexpr std::uint32_t kTravelGenPauseEveryNodes = 50;
+
+    inline bool TravelGenPauseDue(std::uint32_t doneNodes)
+    {
+        return doneNodes != 0 && doneNodes % kTravelGenPauseEveryNodes == 0;
     }
 }

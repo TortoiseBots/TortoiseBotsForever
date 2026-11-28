@@ -61,6 +61,7 @@
 #include "playerbot/strategy/actions/RaidConsumableAction.h"
 #include "playerbot/strategy/actions/RangeAction.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
+#include "playerbot/strategy/actions/ReadyCheckAction.h"
 #include "playerbot/strategy/actions/ReleaseSpiritAction.h"
 #include "playerbot/strategy/actions/RepairAllAction.h"
 #include "playerbot/strategy/actions/ResetAiAction.h"
@@ -618,7 +619,7 @@ namespace slice
         }
     };
 
-    // the registry of WorldPacketActionContext (14 of its keys)
+    // the registry of WorldPacketActionContext (15 of its keys)
     class SliceWorldPacketActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -638,6 +639,7 @@ namespace slice
             creators["accept all quests"] = [](PlayerbotAI* ai) { return new AcceptAllQuestsAction(ai); };
             creators["accept quest share"] = [](PlayerbotAI* ai) { return new AcceptQuestShareAction(ai); };
             creators["check mount state"] = [](PlayerbotAI* ai) { return new CheckMountStateAction(ai); };
+            creators["ready check"] = [](PlayerbotAI* ai) { return new ReadyCheckAction(ai); };
         }
     };
 
@@ -901,7 +903,7 @@ namespace slice
         }
     };
 
-    // the registry of WorldPacketTriggerContext (9 of its keys)
+    // the registry of WorldPacketTriggerContext (10 of its keys)
     class SliceWorldPacketTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -916,6 +918,7 @@ namespace slice
             creators["quest share"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "quest share"); };
             creators["check mount state"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "check mount state"); };
             creators["duel requested"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "duel requested"); };
+            creators["ready check"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "ready check"); };
         }
     };
 
@@ -1206,7 +1209,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 90, kActions = 227, kTriggers = 251, kValues = 277;
+    constexpr unsigned kStrategies = 90, kActions = 228, kTriggers = 252, kValues = 277;
 }
 }
 

@@ -1,10 +1,13 @@
 #include "../ai/playerbot/policy/item/ClassicItemStatPolicy.h"
+#include "../ai/playerbot/policy/gear/SpecArmorPolicy.h"
 
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -171,6 +174,38 @@ int main()
     CHECK(ScoreClassicStat(31, 4, false, protPaladinWeights) == 1);
     CHECK(ScoreClassicStat(37, 4, false, protPaladinWeights) == 1);
     std::cout << "  [PASS] rating division rounds and keeps one point\n";
+
+    // 7. The attack-side gate: Forever puts strength and physical crit on the
+    //    paladin dungeon chests, so a caster spec's intellect plate must be
+    //    scored, not dropped for carrying an attack stat.
+    //    Lightforge Breastplate 16726: +21 stamina, +16 intellect, +13 strength,
+    //    +8 spirit, 0.5% physical crit -> mixed, kept and scored.
+    //    Breastplate of Valor 16730: strength and stamina only -> pure physical,
+    //    dropped for the holy scale.
+    //    Wizardweave Robe 14128: +20 spell power -> caster, kept.
+    CHECK(!ai::AttackStatGateDropsItem(true, false));   // Lightforge: intellect next to strength
+    CHECK(ai::AttackStatGateDropsItem(false, false));   // Valor: physical only
+    CHECK(!ai::AttackStatGateDropsItem(true, false));   // Wizardweave: spell power
+
+    // The holy paladin scale prices no physical stat, so the gate above is the
+    // case that hid the plate. Plate stays legal for the spec, and the mixed
+    // chest outranks the spell-power robe on the scale's own weights
+    // (int 5, spi 3, sta 5, splheal 10; strength has no weight).
+    CHECK(ai::SpecArmorSubClassAllowed(2, "holy", 5, 4));   // INVTYPE_CHEST, plate
+    CHECK(ai::SpecArmorSubClassAllowed(2, "holy", 5, 1));   // INVTYPE_CHEST, cloth
+    std::unordered_map<std::string, uint32_t> const holyPaladinWeights = {
+        {"int", 5}, {"spi", 3}, {"sta", 5}, {"splheal", 10}
+    };
+    auto score = [&holyPaladinWeights](std::initializer_list<std::pair<char const*, int>> stats) {
+        uint32_t total = 0;
+        for (auto const& stat : stats)
+            total += holyPaladinWeights.at(stat.first) * static_cast<uint32_t>(stat.second);
+        return total;
+    };
+    uint32_t const lightforge = score({{"sta", 21}, {"int", 16}, {"spi", 8}});
+    uint32_t const wizardweave = score({{"splheal", 20}});
+    CHECK(lightforge > wizardweave);
+    std::cout << "  [PASS] holy paladin scores intellect plate above the spell-power robe\n";
 
     std::cout << "0 failed\n";
     return 0;

@@ -2,8 +2,8 @@
 // in host/text/TbBotTexts.{h,cpp} and host/text/TbBotTextsPure.h.
 //
 // The texts stay English, which is TB's answer whenever no client locale was counted: GetLocalePriority() is -1, so
-// nothing reads the locale cells. With TortoiseBots.BotTexts.Enable = 0 every lookup answers what the stand-in answered:
-// the empty text, and the name itself (placeholders replaced) for the two-argument form.
+// nothing reads the locale cells. With TortoiseBots.BotTexts.Enable = 0 every lookup answers the empty text, the placeholder
+// form included: the engine's reply keys are internal names, never player words.
 #include "playerbot/PlayerbotTextMgr.h"
 
 #include "host/text/TbBotTexts.h"

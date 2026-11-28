@@ -1,4 +1,5 @@
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbHostDowntime.h"
 
 #include "TbBotMgr.h"
@@ -164,7 +165,7 @@ uint32_t NpcFlagFor(Errand errand)
 template <typename Fn>
 void ForEachBagItem(Player* bot, Fn&& fn)
 {
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
     {
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             fn(item);
