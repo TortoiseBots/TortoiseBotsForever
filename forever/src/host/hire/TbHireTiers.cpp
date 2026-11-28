@@ -41,6 +41,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
+#include "runtime/ReplacedGear.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -654,7 +655,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
         {
             // A row with item 0 clears the slot (a two-handed set's off hand).
             if (oldItem)
-                bot->DestroyItem(oldItem->GetBagSlot(), oldItem->GetSlot(), true);
+                TortoiseBots::ReleaseReplacedItem(bot, oldItem);
             own(slot);
             continue;
         }
@@ -827,26 +828,35 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
                 Item* nowWorn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
                 if (!nowWorn || nowWorn->GetEntry() != id)
                     return false;
-                oldItem = nullptr;
             }
             else
             {
-                // Check the new main hand first: the core reserves bag space for the worn off hand here, so a refusal
-                // must not have cleared it.
-                if (owned)
+                bool const twoHanderInMainHand = mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
+                    idProto->GetInventoryType() == INVTYPE_2HWEAPON;
+                // Check the new piece first: the core reserves bag space for the worn off hand a main-hand two-hander
+                // displaces, so a refusal must not have spent anything. That one failure is the displaced off hand
+                // itself: the piece is kept (bags, then mailbox) and the check retried.
+                InventoryResult res = owned
+                    ? bot->CanEquipItem(slot, dest, owned, true)
+                    : bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr);
+                if (res == EQUIP_ERR_CANT_SWAP && twoHanderInMainHand)
                 {
-                    if (bot->CanEquipItem(slot, dest, owned, true) != EQUIP_ERR_OK || (dest & 0xFF) != slot)
-                        return false;
-                }
-                else if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
-                    return false;
-                if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
-                    idProto->GetInventoryType() == INVTYPE_2HWEAPON)
                     if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                        bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);
+                        TortoiseBots::ReleaseReplacedItem(bot, offhand);
+                    res = owned
+                        ? bot->CanEquipItem(slot, dest, owned, true)
+                        : bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr);
+                }
+                if (res != EQUIP_ERR_OK || (owned && (dest & 0xFF) != slot))
+                    return false;
+                // The contract item takes the off hand with it; a varied alternative never does, so a refused
+                // alternative cannot cost the bot its shield.
+                if (twoHanderInMainHand)
+                    if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+                        TortoiseBots::ReleaseReplacedItem(bot, offhand);
                 if (oldItem)
                 {
-                    bot->DestroyItem(oldItem->GetBagSlot(), oldItem->GetSlot(), true);
+                    TortoiseBots::ReleaseReplacedItem(bot, oldItem);
                     oldItem = nullptr;
                 }
                 if (owned)
@@ -858,8 +868,8 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
                     if (!nowWorn || nowWorn->GetEntry() != id)
                         return false;
                 }
-                else if (!bot->EquipNewItem(dest, id, ItemContext::NONE, true))
-                    return false;
+                else
+                    bot->EquipNewItem(dest, id, ItemContext::NONE, true);
             }
             if (slot == EQUIPMENT_SLOT_MAINHAND)
                 mainHandIsTwoHandedNow = idProto->GetInventoryType() == INVTYPE_2HWEAPON;

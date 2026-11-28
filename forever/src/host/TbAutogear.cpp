@@ -16,6 +16,7 @@
 #include "host/hire/TbHire.h"
 #include "host/run/TbRunHooks.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/ReplacedGear.h"
 
 #include "Bag.h"
 #include "CharacterCache.h"
@@ -25,7 +26,6 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
-#include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -133,41 +133,8 @@ RangedAmmoKind RangedKindOf(uint32 itemClass, uint32 subClass)
     return RangedAmmoKind::NoAmmo;
 }
 
-bool StoreOrMailReplacedItem(Player* target, Item* oldItem, bool allowMail, bool& outMailed)
+bool EquipUpgradeInSlot(Player* target, uint8 slot, uint32 itemId, AutogearUpgrade& outUpgrade)
 {
-    outMailed = false;
-    if (!target || !oldItem)
-        return true;
-
-    uint8 const bag = oldItem->GetBagSlot();
-    uint8 const slot = oldItem->GetSlot();
-    ItemPosCountVec dest;
-    if (target->CanStoreItem(NULL_BAG, NULL_SLOT, dest, oldItem, false) == EQUIP_ERR_OK)
-    {
-        target->RemoveItem(bag, slot, true);
-        target->StoreItem(dest, oldItem, true);
-        return true;
-    }
-
-    if (!allowMail)
-        return false;
-
-    target->MoveItemFromInventory(bag, slot, true);
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    oldItem->DeleteFromInventoryDB(trans);
-    oldItem->SaveToDB(trans);
-    MailDraft("Replaced by autogear", "Your previous equipment is attached.")
-        .AddItem(oldItem)
-        .SendMailTo(trans, MailReceiver(target), MailSender(target, MAIL_STATIONERY_GM), MAIL_CHECK_MASK_COPIED);
-    CharacterDatabase.CommitTransaction(trans);
-    outMailed = true;
-    return true;
-}
-
-bool EquipUpgradeInSlot(Player* target, uint8 slot, uint32 itemId, bool allowMail, AutogearUpgrade& outUpgrade,
-    bool& outBagsFull)
-{
-    outBagsFull = false;
     Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     if (existing && existing->GetEntry() == itemId)
         return false;
@@ -186,21 +153,26 @@ bool EquipUpgradeInSlot(Player* target, uint8 slot, uint32 itemId, bool allowMai
         return true;
     }
 
-    if (target->CanEquipNewItem(slot, dest, itemId, true) != EQUIP_ERR_OK)
+    // A main-hand two-hander displaces the off hand; the core asks for bag space for it before it will pass the swap,
+    // so the piece is released first (bags, then mailbox) and the check retried. Any other refusal costs nothing.
+    ItemTemplate const* candidate = sObjectMgr->GetItemTemplate(itemId);
+    bool const mainHandTwoHander = candidate && candidate->GetInventoryType() == INVTYPE_2HWEAPON &&
+        slot == EQUIPMENT_SLOT_MAINHAND;
+    InventoryResult res = target->CanEquipNewItem(slot, dest, itemId, true);
+    if (res == EQUIP_ERR_CANT_SWAP && mainHandTwoHander)
+    {
+        if (Item* off = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+            TortoiseBots::ReleaseReplacedItem(target, off);
+        res = target->CanEquipNewItem(slot, dest, itemId, true);
+    }
+    if (res != EQUIP_ERR_OK)
         return false;
 
     uint32 const oldId = existing->GetEntry();
-    bool mailed = false;
-    if (!StoreOrMailReplacedItem(target, existing, allowMail, mailed))
-    {
-        outBagsFull = !allowMail;
-        return false;
-    }
+    bool const mailed =
+        TortoiseBots::ReleaseReplacedItem(target, existing) == TortoiseBots::ReplacedGearOutcome::Mailed;
 
-    uint16 emptyDest = 0;
-    if (target->CanEquipNewItem(slot, emptyDest, itemId, false) != EQUIP_ERR_OK)
-        return false;
-    Item* worn = target->EquipNewItem(emptyDest, itemId, ItemContext::NONE, true);
+    Item* worn = target->EquipNewItem(dest, itemId, ItemContext::NONE, true);
     Item* check = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     if (!worn || !check || check->GetEntry() != itemId)
         return false;
@@ -228,15 +200,11 @@ void RunAutogearPass(Player* target,
                      uint32 maxQuality,
                      uint32 ilvlCap,
                      bool ammoAwareRanged,
-                     bool allowMail,
                      std::vector<AutogearUpgrade>& outUpgrades,
                      gear::VarietyContext const& variety = {},
-                     uint32* outBagsFull = nullptr,
                      uint32 slotMask = gear::kGearAllSlots)
 {
     outUpgrades.clear();
-    if (outBagsFull)
-        *outBagsFull = 0;
     gear::InitGearIndex();
 
     uint8 const playerClass = target->GetClass();
@@ -263,9 +231,9 @@ void RunAutogearPass(Player* target,
             if (Item* oldOh = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
             {
                 uint32 const oldId = oldOh->GetEntry();
-                bool mailed = false;
-                if (StoreOrMailReplacedItem(target, oldOh, allowMail, mailed))
-                    outUpgrades.push_back({ slot, oldId, 0, mailed });
+                bool const mailed =
+                    TortoiseBots::ReleaseReplacedItem(target, oldOh) == TortoiseBots::ReplacedGearOutcome::Mailed;
+                outUpgrades.push_back({ slot, oldId, 0, mailed });
             }
             continue;
         }
@@ -354,8 +322,7 @@ void RunAutogearPass(Player* target,
             }
 
             AutogearUpgrade upgrade;
-            bool bagsFull = false;
-            if (EquipUpgradeInSlot(target, slot, cand.itemId, allowMail, upgrade, bagsFull))
+            if (EquipUpgradeInSlot(target, slot, cand.itemId, upgrade))
             {
                 outUpgrades.push_back(upgrade);
                 alreadyPicked.push_back(cand.itemId);
@@ -374,12 +341,6 @@ void RunAutogearPass(Player* target,
                 }
                 break;
             }
-            if (variety.on && bagsFull)
-            {
-                if (outBagsFull)
-                    ++*outBagsFull;
-                break;
-            }
         }
     }
 
@@ -387,8 +348,8 @@ void RunAutogearPass(Player* target,
         target->SaveToDB();
 }
 
-// After a capped pass, a still-worn weapon or armour above the cap goes back to the bags (never destroyed; a full bag
-// keeps it worn). The pin then stops it being re-equipped on the next pass.
+// After a capped pass, a still-worn weapon or armour above the cap leaves under the replaced-gear rule (the bags, then
+// the bot's own mailbox); a full bag no longer pins it on. The pin then stops it being re-equipped on the next pass.
 uint32 MoveAboveCapWorn(Player* bot, uint32 cap)
 {
     if (!bot || !cap)
@@ -407,13 +368,7 @@ uint32 MoveAboveCapWorn(Player* bot, uint32 cap)
             continue;
         if (proto->GetBaseItemLevel() <= cap)
             continue;
-        ItemPosCountVec dest;
-        if (bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, item, false) != EQUIP_ERR_OK)
-            continue;
-        uint8 const bag = item->GetBagSlot();
-        uint8 const wornSlot = item->GetSlot();
-        bot->RemoveItem(bag, wornSlot, true);
-        bot->StoreItem(dest, item, true);
+        TortoiseBots::ReleaseReplacedItem(bot, item);
         ++moved;
     }
     return moved;
@@ -553,7 +508,7 @@ bool HandlePlayerAutogear(Player* caller, std::string_view rest)
     uint32 const maxQuality = AutogearMaxQuality(target->GetLevel(), kAutogearMaxLevel, raisedCeiling);
 
     std::vector<AutogearUpgrade> upgrades;
-    RunAutogearPass(target, specId, ai::CanonicalSpecName(classId, scale), maxQuality, ilvl.effective, false, true, upgrades);
+    RunAutogearPass(target, specId, ai::CanonicalSpecName(classId, scale), maxQuality, ilvl.effective, false, upgrades);
 
     WarnMissingRangedAmmo(caller, target, false);
 
@@ -682,8 +637,8 @@ bool HandleBotAutogear(Player* caller, bool callerGm, player::OwnerScope const& 
 
     std::vector<AutogearUpgrade> upgrades;
     if (slotMask)
-        RunAutogearPass(bot, specId, canonicalSpec, parsed.quality, parsed.ilvlCap, true, false, upgrades,
-            gear::VarietyContext{ sPlayerbotAIConfig.variedCompanionGear, 0, false, false }, nullptr, slotMask);
+        RunAutogearPass(bot, specId, canonicalSpec, parsed.quality, parsed.ilvlCap, true, upgrades,
+            gear::VarietyContext{ sPlayerbotAIConfig.variedCompanionGear, 0, false }, slotMask);
     if (parsed.ilvlCap && MoveAboveCapWorn(bot, parsed.ilvlCap) > 0)
         bot->SaveToDB();
     gear::RememberGearMode(uint32(bot->GetGUID().GetCounter()), GearMode{ tier, parsed.ilvlCap });
@@ -830,13 +785,12 @@ bool HandleBotRegear(Player* caller, bool callerGm, player::OwnerScope const& sc
             if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 entriesBefore[slot] = item->GetEntry();
 
-        uint32 bagsFull = 0;
         if (hired)
         {
             // A contract set replaces each piece in place, so a refused piece never costs the worn one. The slots the set
             // cannot fill (no row for them, or an item this server's level rules refuse) are the hire's levelled kit:
             // a regear redraws those too, or they would never change.
-            gear::VarietyContext const variety{ true, salt, true, true };
+            gear::VarietyContext const variety{ true, salt, true };
             uint8 const tier = HireLifecycle::Instance().GearTier(bot->GetGUID());
             uint32 ownedSlots = 0;
             if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety, &ownedSlots, true))
@@ -854,8 +808,8 @@ bool HandleBotRegear(Player* caller, bool callerGm, player::OwnerScope const& sc
             std::string const canonicalSpec = ai::CanonicalSpecName(classId, sRandomItemMgr.GetSpecName(specId));
             std::vector<AutogearUpgrade> upgrades;
             RunAutogearPass(bot, specId, canonicalSpec, sPlayerbotAIConfig.ownedBotAutogearQualityCap,
-                sPlayerbotAIConfig.ownedBotAutogearIlvlCap, true, false, upgrades,
-                gear::VarietyContext{ true, salt, true, false }, &bagsFull);
+                sPlayerbotAIConfig.ownedBotAutogearIlvlCap, true, upgrades,
+                gear::VarietyContext{ true, salt, true });
         }
 
         uint32 changed = 0;
@@ -876,8 +830,6 @@ bool HandleBotRegear(Player* caller, bool callerGm, player::OwnerScope const& sc
         std::string line = "Re-geared " + bot->GetName() + ": " + std::to_string(changed) +
             " slot(s) changed, average item level " + ItemLevelText(afterX10) +
             " (was " + ItemLevelText(beforeX10) + ").";
-        if (bagsFull > 0)
-            line += ", " + std::to_string(bagsFull) + " kept (bags full)";
         Say(caller, line);
 
         std::ostringstream logLine;
@@ -928,8 +880,8 @@ void RefitRecordedGearMode(Player* bot)
         uint32 const poolSlots = hire::TierKitPoolFillMask(bot, mode.tier, -1, mode.ilvlCap);
         std::vector<AutogearUpgrade> backfill;
         if (mode.ilvlCap && poolSlots)
-            RunAutogearPass(bot, specId, canonicalSpec, ITEM_QUALITY_EPIC, mode.ilvlCap, true, false, backfill,
-                gear::VarietyContext{}, nullptr, poolSlots);
+            RunAutogearPass(bot, specId, canonicalSpec, ITEM_QUALITY_EPIC, mode.ilvlCap, true, backfill,
+                gear::VarietyContext{}, poolSlots);
         if (!hire::EquipTierSet(bot, mode.tier, -1, gear::VarietyContext{}, nullptr, true, mode.ilvlCap))
             return;
         if (mode.ilvlCap)
@@ -940,7 +892,7 @@ void RefitRecordedGearMode(Player* bot)
 
     uint32 const cap = refit == GearRefit::PoolWithCap ? mode.ilvlCap : 0;
     std::vector<AutogearUpgrade> upgrades;
-    RunAutogearPass(bot, specId, canonicalSpec, ITEM_QUALITY_EPIC, cap, true, false, upgrades);
+    RunAutogearPass(bot, specId, canonicalSpec, ITEM_QUALITY_EPIC, cap, true, upgrades);
     if (cap && MoveAboveCapWorn(bot, cap) > 0)
         bot->SaveToDB();
 }

@@ -151,10 +151,6 @@ public:
         Apply(std::string(text ? text : ""));
     }
 
-    // The real pool's asynchronous execute. The fake has one queue, so it lands at once; no hold store uses it, but
-    // TbCharStore.h names it and every file including that header must compile against the fake.
-    void Execute(char const* text) { DirectExecute(text); }
-
     CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(this); }
 
     void DirectCommitTransaction(CharacterDatabaseTransaction const& transaction)
