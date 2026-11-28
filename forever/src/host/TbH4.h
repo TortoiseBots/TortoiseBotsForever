@@ -9,6 +9,8 @@
 
 #include "ChatCommand.h"
 
+#include <string>
+
 class ChatHandler;
 class Player;
 
@@ -27,6 +29,41 @@ void SelfTestRecords(h3::Reply& reply);
 bool HandleTrigger(ChatHandler* handler, Trinity::ChatCommands::Tail args);    // .tb trigger <area trigger id> [#token]
 // .tb enter <bot|party [leader]> [trigger <id> | map <id>] [direct] [#token]   (the older `.tb enter <character> <map id>` is TbScripts.cpp's)
 bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail args);
+
+// The index `.tb enter map <id>` resolves server-side entrances with: one pass over the areatrigger spawns, built once
+// when the world is initialized (TbScripts.cpp). Ids only, so an areatrigger_template reload cannot leave it dangling.
+void BuildServerAtIndex();
+
+// The trigger's own gate for a bot entering through that static spawn, before any walk: the spawn is on the bot's map and
+// in its phase (the core's own search would never have visited the bot otherwise), then the template's action-set flags,
+// the bot's death state and the trigger's `areatrigger` conditions - the core's UpdateTargetList filters, which a bot
+// walking in would have to pass. An empty code = the trigger would act on this bot.
+struct AtGateAnswer { std::string code; std::string text; };
+AtGateAnswer ServerAtGate(Player* bot, uint32 spawnId);
+
+// The spawn's real shape, tested the way the core's AreaTrigger::SearchUnitIn* test it (box/polygon/cylinder/disk with
+// the spawn's rotation, the sphere's 3D distance): where the bot walks in (a point inside the shape), where it waits or
+// is sent back to (a point checked to be outside it), and whether it stands inside now. The core's own static spawn does
+// the teleport once the bot is in the shape, so the host never teleports an entrance itself. An empty code = the shape is
+// usable; a shape the host cannot point into is `shape`.
+struct AtShapeAnswer
+{
+    std::string code;
+    std::string text;
+    bool inside = false;      // the character stands inside the shape now (the core's next tick takes it)
+    float walkX = 0.0f;       // a point inside the shape
+    float walkY = 0.0f;
+    float walkZ = 0.0f;
+    float outsideX = 0.0f;    // a point checked to be outside the shape
+    float outsideY = 0.0f;
+    float outsideZ = 0.0f;
+};
+AtShapeAnswer ServerAtShape(Player* bot, uint32 spawnId);
+
+// The entrance the destination index resolves for `map` right now: the spawn and the world_safe_locs row its teleport action
+// names. False = no spawn leads into that map any more. An entry job reads this again before it walks in, because an
+// areatrigger reload can drop or retarget the action a queued entry was started with.
+bool ResolveServerAtEntry(uint32 mapId, uint32& spawnId, uint32& safeLocId);
 bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail args);   // .tb instance <leader> info [map <id>] | reset | leave [#token]
 // .tb tele <character> to <character> [revive]   |   .tb tele <bot|party [leader]> <map> <x> <y> <z> [o] [revive]   [#token]
 bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail args);

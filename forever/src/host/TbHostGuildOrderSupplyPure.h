@@ -21,6 +21,22 @@ inline bool RefuseFarmShopItem(bool soldByShop, bool limitedStock)
     return soldByShop && !limitedStock;
 }
 
+// Only a row a player can buy with gold makes an item a shop item. An
+// extended cost asks for currency or marks, and a player condition gates the
+// row (reputation, class, a quest), so neither is stock on every shop's shelf.
+inline bool VendorRowSellsForGold(bool isItemRow, uint32_t extendedCost, uint32_t playerConditionId)
+{
+    return isItemRow && extendedCost == 0 && playerConditionId == 0;
+}
+
+// A farm order defers to its mail only once the attachment can be taken and a
+// mailbox is in reach. Player mail can sit in transit for an hour; waiting on
+// it would park the order instead of gathering.
+inline bool FarmDefersToMail(bool mailDeliverable, bool mailboxReachable)
+{
+    return mailDeliverable && mailboxReachable;
+}
+
 // What the order may still spend: its cap less what it already paid, own
 // gold plus guild gold (withdrawn and no longer in hand). An order without a
 // cap has no limit.
