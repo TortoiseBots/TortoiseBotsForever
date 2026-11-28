@@ -1,5 +1,6 @@
 // Piece C (roll won): see TbRollWon.h. Core only; no engine header.
 #include "host/TbRollWon.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbLootInspect.h"
 
 #include "Bag.h"
@@ -39,7 +40,7 @@ uint32_t WonBagCount(Player* bot, uint32_t itemId)
         if (item && item->GetEntry() == itemId)
             count += item->GetCount();
     };
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         visit(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {

@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
 #include "../../policy/loot/LootHistoryPolicy.h"
@@ -1167,7 +1168,7 @@ namespace
             candidates.push_back(BuildReliefCandidate(ai, bot, item, bagFits));
         };
 
-        for (int slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
             visitItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot), true);
 
         for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
@@ -1206,7 +1207,8 @@ namespace
             return true;
         if (!StoreFailureIsNoRoom(storeResult))
             return false;
-        if (refuseAutonomousAlt && TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
+        bool const ownedAlt = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+        if (refuseAutonomousAlt && ownedAlt)
             return false;
 
         ItemQualifier wantedQualifier(itemId, 0);
@@ -1240,9 +1242,14 @@ namespace
             AiObjectContext* context = ai->GetAiObjectContext();
             RESET_AI_VALUE(uint8, "bag space");
 
-            ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : bot,
-                "Destroyed " + ChatHelper::formatItem(destroyedQualifier) + " to make room for " + ChatHelper::formatItem(wantedQualifier),
-                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
+            std::string const note = "Destroyed " + ChatHelper::formatItem(destroyedQualifier) +
+                " to make room for " + ChatHelper::formatItem(wantedQualifier);
+            if (ownedAlt)
+                TortoiseBots::AltBotService::Instance().TellOwner(uint32_t(bot->GetGUID().GetCounter()),
+                    std::string(bot->GetName()) + ": " + note);
+            else
+                ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : bot, note,
+                    PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
         }
 
         return true;

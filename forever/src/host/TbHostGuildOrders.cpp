@@ -10,6 +10,7 @@
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderQueues.h"
 #include "host/TbHostGuildOrderSupplyPure.h"
+#include "host/TbBackpackSlots.h"
 
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -298,7 +299,7 @@ Item* FindBagItemByEntry(Player* bot, uint32_t itemId)
         if (!best || item->GetCount() < best->GetCount())
             best = item;
     };
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         checkItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8_t bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
@@ -323,7 +324,7 @@ uint32_t BagItemCount(Player* bot, uint32_t itemId)
         if (item && item->GetEntry() == itemId)
             total += item->GetCount();
     };
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         add(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8_t bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
         if (Bag* pBag = bot->GetBagByPos(bag))
@@ -343,7 +344,7 @@ bool HasBagRoomForItem(Player* bot, uint32_t itemId)
     {
         return !item || (item->GetEntry() == itemId && item->GetCount() < item->GetMaxStackCount());
     };
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (hasRoom(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot)))
             return true;
     for (uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
@@ -366,19 +367,28 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
     std::unordered_map<uint32_t, PendingStep> _pending;
     std::unordered_map<uint32_t, uint32_t> _pendingAhMail;
 
-    static bool HasMailWithItem(Player* bot, uint32_t itemId)
+    static bool HasMailWithItem(Player* bot, uint32_t itemId, bool deliverableOnly = false)
     {
         if (!bot || !itemId)
             return false;
+        time_t const now = std::time(nullptr);
         for (tbhost::town::MailView const& mv : tbhost::town::GetMails(bot))
         {
             for (auto const& [itemGuid, itemTemplate] : mv.items)
             {
-                if (guild_order_supply::MailOffersOrderItem(mv.state, mv.cod, itemTemplate, itemId))
-                    return true;
+                if (!guild_order_supply::MailOffersOrderItem(mv.state, mv.cod, itemTemplate, itemId))
+                    continue;
+                if (deliverableOnly && now < mv.deliverTime)
+                    continue;
+                return true;
             }
         }
         return false;
+    }
+
+    static bool HasDeliverableMailWithItem(Player* bot, uint32_t itemId)
+    {
+        return HasMailWithItem(bot, itemId, true);
     }
 
     // Walk to a mailbox and take every attachment of `mailItemId`. Returns
@@ -660,10 +670,11 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
             return false;
-        // Mail counts only when a mailbox can be reached; otherwise the order
-        // would wait on a fetch it cannot make instead of ending its verdict.
-        if (HasMailWithItem(bot, itemId) &&
-            (tbhost::town::FindNearestMailbox(bot) || tbhost::town::FindNearestMailbox(bot, kW2MaxVisitDistYd)))
+        // Mail counts only once it can be taken and a mailbox can be reached;
+        // otherwise the order would wait on a fetch it cannot make instead of
+        // ending its verdict.
+        if (guild_order_supply::FarmDefersToMail(HasDeliverableMailWithItem(bot, itemId),
+                tbhost::town::FindNearestMailbox(bot) || tbhost::town::FindNearestMailbox(bot, kW2MaxVisitDistYd)))
             return true;
         return tbhost::prof::HasGatherableNodeInSight(bot, 150.0f, itemId) ||
             tbhost::fishing::CanFishOrder(bot, itemId);
@@ -694,7 +705,9 @@ private:
     bool StepFarmItem(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& outReason)
     {
         uint32_t const beforeCount = BagItemCount(bot, itemId);
-        if (HasMailWithItem(bot, itemId))
+        // Mail still in transit is not supply yet: waiting on it would park the
+        // order for up to an hour, so the farm leg gathers instead.
+        if (HasDeliverableMailWithItem(bot, itemId))
         {
             bool collected = false;
             std::string mailReason;
@@ -1102,7 +1115,7 @@ class HostDeliveryProvider final : public IDeliveryProvider
             return nullptr;
         };
 
-        for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         {
             if (Item* split = trySlot(INVENTORY_SLOT_BAG_0, slot))
                 return split;
@@ -1253,9 +1266,11 @@ uint32_t BotBagItemCount(Player* bot, uint32_t itemId)
 
 namespace
 {
-// Every item a regular shop sells for gold, and the ones some vendor sells in
-// limited stock. Built once from the core's loaded vendor store: a farm order
-// has nothing to gather for an item only shops supply.
+// Every item a spawned shop sells for gold, and the ones some spawned shop
+// sells in limited stock. Built once from the core's loaded vendor store: a
+// farm order has nothing to gather for an item only shops supply. A template
+// with no spawn sells nothing, and a currency or condition-gated row is not
+// stock on every shop's shelf.
 struct ShopStock
 {
     std::unordered_set<uint32_t> sold;
@@ -1269,15 +1284,22 @@ ShopStock const& ShopStockIndex()
         ShopStock built;
         if (!sObjectMgr)
             return built;
-        for (auto const& [entry, tpl] : sObjectMgr->GetCreatureTemplates())
+
+        std::unordered_set<uint32_t> spawnedEntries;
+        for (auto const& entry : sObjectMgr->GetAllCreatureData())
+            spawnedEntries.insert(entry.second.id);
+
+        for (uint32_t entry : spawnedEntries)
         {
-            (void)tpl;
             VendorItemData const* items = sObjectMgr->GetNpcVendorItemList(entry);
             if (!items)
                 continue;
             for (VendorItem const& vendorItem : items->m_items)
             {
-                if (vendorItem.Type != ITEM_VENDOR_TYPE_ITEM || !vendorItem.item)
+                if (!vendorItem.item)
+                    continue;
+                if (!guild_order_supply::VendorRowSellsForGold(vendorItem.Type == ITEM_VENDOR_TYPE_ITEM,
+                        vendorItem.ExtendedCost, vendorItem.PlayerConditionId))
                     continue;
                 built.sold.insert(vendorItem.item);
                 if (vendorItem.maxcount > 0)
@@ -1432,6 +1454,20 @@ bool HasOpenOrder(uint32_t botGuidLow)
 {
     std::optional<OrderRecord> const order = FindOrder(botGuidLow);
     return order && !order->cancelled && !IsFinished(order->state);
+}
+
+void NoteBagsFull(uint32_t botGuidLow)
+{
+    std::optional<OrderRecord> record = FindOrder(botGuidLow);
+    if (!record || IsFinished(record->state) || record->state == OrderState::Delivering)
+        return;
+    record->state = OrderState::Delivering;
+    record->reason = OrderReason::BagsFull;
+    record->supplyStep = SupplyStep::Deliver;
+    record->supplyItemId = record->itemId;
+    record->supplyCount = 0;
+    record->supplyGoldCount = 0;
+    GiveOrder(*record);
 }
 
 std::vector<OrderRecord> ListOrdersForGuild(uint32_t guildId)
@@ -2310,6 +2346,32 @@ void TickBotOrder(Player* bot)
                 TC_LOG_DEBUG("tortoisebots", "[W9] step id={} bot={} item={} have={} want={} action=buy result={}",
                     rec.itemId, bot->GetName(), rec.itemId, haveAfter, rec.amount, res);
             }
+            return;
+        }
+
+        case OrderStepAction::DeliverBags:
+        {
+            ReleaseAuctionGold(botGuidLow);
+            bool const changed = rec.state != OrderState::Delivering ||
+                rec.reason != OrderReason::BagsFull || rec.supplyStep != SupplyStep::Deliver ||
+                rec.supplyItemId != rec.itemId;
+            if (changed)
+            {
+                rec.state = OrderState::Delivering;
+                rec.reason = OrderReason::BagsFull;
+                rec.supplyStep = SupplyStep::Deliver;
+                rec.supplyItemId = rec.itemId;
+                rec.supplyCount = 0;
+                rec.supplyGoldCount = 0;
+                GiveOrder(rec);
+            }
+            // Stay working: the row hands its stock over as soon as a bank or
+            // mailbox is in reach, and ending the order here was what dropped
+            // the bags-full note on the first stationary tick.
+            bool const logInfo = recordTick(false, false, "bags-full");
+            if (changed || logInfo)
+                TC_LOG_INFO("tortoisebots", "[W9] deliver-wait id={} bot={} item={} have={} want={} reason=bags-full",
+                    rec.itemId, bot->GetName(), rec.itemId, dec.have, rec.amount);
             return;
         }
 
