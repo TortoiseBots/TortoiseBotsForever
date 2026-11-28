@@ -315,12 +315,21 @@ def check_av_move_cancel_on_disable(src):
 
 def check_refused_route(src):
     obj = src[OBJECTIVE]
+    header = src[OBJECTIVE_H]
     assert "WalkStart StartObjectiveMove(" in obj and "Movement::MoveSplineInit init(bot);" in obj, \
         "the shared layer starts and launches its own walk"
     assert "bool ApplyBgObjective(" in obj and "    else\n        WriteObjective(" in obj and "if (refused)" in obj, \
         "ApplyBgObjective decides the leash before it publishes it"
+    assert "inline constexpr bool BgStepKeepsObjectiveWalk(" in header, \
+        "a step that cannot walk to its own point decides whether another objective's walk stays"
+    assert "dx * dx + dy * dy > kAvObjectiveMoveYd * kAvObjectiveMoveYd" in header, \
+        "only a walk to a different point (beyond the walk tolerance) is kept"
     assert "void RefuseObjectiveMove(" in obj, "a refused objective is handled in one place"
     refuse = obj[obj.index("void RefuseObjectiveMove("):obj.index("WalkStart StartObjectiveMove(")]
+    assert "BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, state), state.target, target)" in refuse, \
+        "a refused route keeps the walk this layer started to another objective"
+    assert "WriteObjective(bot, state.target);" in refuse, \
+        "the kept walk's own point stays the leash"
     assert "StopObjectiveWalk(bot, state);" in refuse, \
         "a rejected route must stop the walk to the objective it replaces, while the record still names that spline"
     assert "ClearLeash(bot);" in refuse, \
@@ -339,8 +348,10 @@ def check_refused_route(src):
         "a refused launch keeps no walk and no leash, like a missing route"
     apply = obj[obj.index("bool ApplyBgObjective("):]
     backed_off = apply[apply.index("if (refused)"):apply.index("    else\n        WriteObjective(")]
+    assert "BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, *state), state->target, moveTarget)" in backed_off, \
+        "a backed-off objective keeps the walk to another objective too"
     assert "StopObjectiveWalk(bot, *refusedState);" in backed_off and "ClearLeash(bot);" in backed_off, \
-        "a backed-off objective stops the walk it replaced and keeps no leash until a route exists"
+        "a backed-off objective that owns the walk stops it and keeps no leash until a route exists"
     assert "bool const refused = wantsMove && state && RouteBackedOff(" in apply, \
         "the leash decision is the route back-off's answer for the target the step walks to"
 
@@ -383,7 +394,8 @@ class BgAvWiring(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / "test_bg_av_objective_policy"
             build = subprocess.run(
-                ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(source), "-o", str(exe)],
+                ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                 "-I", str(ROOT / "forever" / "src"), str(source), "-o", str(exe)],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True)
@@ -537,15 +549,20 @@ class BgAvMutations(unittest.TestCase):
     def test_route_failure_walk_mutation(self):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
-            "    StopObjectiveWalk(bot, state);\n    state.routeFailed = true;",
-            "    state.routeFailed = true;")
+            "        StopObjectiveWalk(bot, state);\n", "")
         self.assertFails(check_refused_route, mutated)
 
     def test_refused_leash_mutation(self):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
-            "    state.failedAtMs = now;\n    ClearLeash(bot);",
-            "    state.failedAtMs = now;")
+            "        ClearLeash(bot);\n", "")
+        self.assertFails(check_refused_route, mutated)
+
+    def test_kept_walk_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
+            "    if (BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, state), state.target, target))",
+            "    if (false)")
         self.assertFails(check_refused_route, mutated)
 
     def test_launch_result_mutation(self):
