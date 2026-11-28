@@ -37,6 +37,7 @@
 #include "host/TbHostFishing.h"
 #include "host/TbHostRaidTactics.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "ai/playerbot/BotActionLog.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
@@ -557,6 +558,12 @@ public:
 #endif
         TortoiseBots::pool::Reset::Shutdown();
         // Save and remove every bot while the world is still up.
+#ifdef TORTOISEBOTS_SLICE1
+        // From here the action log writes nothing new and leaves its open
+        // files to the OS, so a stalled log volume cannot stop the saves below
+        // or the process exit.
+        ai::botdiag::BotActionLog::BeginShutdown();
+#endif
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
