@@ -8,8 +8,10 @@ hold the handler and the entry job to the same rules:
 
   * the destination index is built once at load, never scanned per request;
   * a bot only goes through a spawn the core's own filters (template flags, death state, the trigger's conditions)
-    would let the trigger act on, and only from where that spawn's search would find it (its map, its phase, its reach);
-  * a queued entry resolves its route again from the live index right before the teleport;
+    would let the trigger act on, and only from where that spawn's search would find it (its map and phase);
+  * the bot walks into the spawn's real shape (the core's own SearchUnitIn* test) and the CORE's trigger teleports it -
+    the host never teleports an entrance - while a waiting follower is held at a point checked to be outside it;
+  * a queued entry resolves its route again from the live index right before it walks in;
   * the party leader is checked first and the members only follow a leader that was accepted, and only into the instance
     the core would actually select for them (a human member's live copy first) - a member whose party changed is
     cancelled, a selection that is not the leader's copy refuses it, and a landing in another instance is undone.
@@ -62,6 +64,8 @@ START_ENTRY_AT = r"BotMgr::EntryStart BotMgr::StartEntryAt\([^)]*\)\s*\{"
 UPDATE_ENTRY = r"void BotMgr::UpdateEntry\(Bot& bot, Player\* me, uint32 diff\)\s*\{"
 UNDO_LANDING = r"void BotMgr::UndoEntryLanding\(Bot& bot, Player\* me, std::string text\)\s*\{"
 SERVER_AT_GATE = r"AtGateAnswer ServerAtGate\(Player\* bot, uint32 spawnId\)\s*\{"
+SERVER_AT_SHAPE = r"AtShapeAnswer ServerAtShape\(Player\* bot, uint32 spawnId\)\s*\{"
+BUILD_SHAPE = r"bool BuildServerAtShape\(AreaTriggerSpawn const& spawn, enterpure::AtShape& shape\)\s*\{"
 FIND_SERVER_AT = r"WorldSafeLocsEntry const\* FindServerAtEntry\(uint32 mapId, uint32& spawnId\)\s*\{"
 RESOLVE_SERVER_AT = r"bool ResolveServerAtEntry\(uint32 mapId, uint32& spawnId, uint32& safeLocId\)\s*\{"
 
@@ -91,10 +95,16 @@ MUTATIONS = {
                    "candidate.spawnId > inserted.first->second.spawnId"),
     "caster-only-ignored": ("if (gate.onlyTriggeredByCaster)", "if (false)"),
     "conditions-ignored": ("if (!meetsConditions)", "if (false)"),
-    # the source spawn: the trigger would never have found a bot on another map, in another phase or out of reach
+    # the source spawn: the trigger would never have found a bot on another map or in another phase
     "source-map-ignored": ("if (source.spawnMap != source.botMap)", "if (false)"),
     "phase-ignored": ("if (!source.samePhase)", "if (false)"),
-    "range-ignored": ("if (source.distance > source.searchRadius)", "if (false)"),
+    # the shape: a rotated box is not an unrotated one, a sphere and a box have their height, and the hold point is checked
+    "sphere-radius-ignored": ("return dx * dx + dy * dy + dz * dz <= shape.radius * shape.radius;", "return true;"),
+    "box-rotation-ignored": ("AtPoint const local = UnrotateShape(shape.rotation, AtPoint{ point.x - shape.origin.x, point.y - shape.origin.y, point.z - shape.origin.z });\n            return std::abs(local.x) <= shape.extentsX",
+                             "AtPoint const local = AtPoint{ point.x - shape.origin.x, point.y - shape.origin.y, point.z - shape.origin.z };\n            return std::abs(local.x) <= shape.extentsX"),
+    "box-height-ignored": ("std::abs(local.z) <= shape.extentsZ * 0.5f", "true"),
+    "cylinder-height-ignored": ("local.z >= shape.zOffset && local.z <= shape.zOffset + shape.height", "true"),
+    "outside-not-checked": ("if (!ShapeContains(shape, from))", "if (true)"),
     # the follower wait: the ordered party and the copy the core selects for the follower
     "group-ignored": ("if (!sameGroup)", "if (false)"),
     "core-copy-ignored": ("leader.leaderInstance == leader.coreInstance", "true"),
@@ -118,8 +128,9 @@ class Wiring(unittest.TestCase):
             stripped = line.strip()
             if stripped.startswith("#include"):
                 self.assertTrue(stripped.startswith("#include <"), f"TbEnterPure.h includes a core header: {stripped}")
-        for name in ("struct AtCandidate", "struct AtGate", "struct AtUnit", "struct AtSource", "struct AtLeader",
-                     "BuildServerAtIndex(", "IndexedServerAtEntry(", "StaticSpawnRefusal(", "SourceSpawnRefusal(",
+        for name in ("struct AtCandidate", "struct AtGate", "struct AtUnit", "struct AtSource", "struct AtShape",
+                     "struct AtLeader", "BuildServerAtIndex(", "IndexedServerAtEntry(", "StaticSpawnRefusal(",
+                     "SourceSpawnRefusal(", "QuatFromYpr(", "ShapeContains(", "ShapeInsidePoint(", "ShapeOutsidePoint(",
                      "FollowState(", "kTeleportAction = 2"):
             self.assertIn(name, self.pure)
 
@@ -162,39 +173,85 @@ class Wiring(unittest.TestCase):
                       "GetConditionsForAreaTrigger(", "IsObjectMeetToConditions(", "StaticSpawnRefusal("):
             self.assertIn(token, body, f"the gate is missing {token}")
 
-    def test_the_entry_job_asks_the_gate_before_the_teleport(self):
+    def test_the_entry_job_asks_the_gate_before_the_walk(self):
         start = function_body(read(MGR), START_ENTRY_AT)
         self.assertIn("h4::ServerAtGate(me, spawnId)", start)
+        self.assertIn("h4::ServerAtShape(me, spawnId)", start)
         update = function_body(read(MGR), UPDATE_ENTRY)
+        server_at = update.index("if (e.serverAt)")
         gate = update.index("h4::ServerAtGate(me, e.spawnId)")
-        teleport = update.index("me->TeleportTo(destination->Loc")
-        self.assertLess(gate, teleport, "the bot is teleported before the trigger gate runs")
-        self.assertIn("EntryCheck const check = CheckEntry(me, e.targetMap)", update[gate:teleport],
-                      "the entry rule is not asked between the gate and the teleport")
+        walk = update.index("me->GetMotionMaster()->MovePoint(1, shape.walkX")
+        self.assertLess(server_at, gate)
+        self.assertLess(gate, walk, "the bot is walked in before the trigger gate runs")
+        self.assertIn("EntryCheck const check = CheckEntry(me, e.targetMap)", update[gate:walk],
+                      "the entry rule is not asked between the gate and the walk")
 
     def test_the_gate_checks_the_source_spawn(self):
-        """The final gate, at the queue and again right before the teleport: the bot must stand where the spawn's own
-        search would have found it - its map, its phase, inside its shape - not only be one the template likes."""
+        """The final gate, at the queue and again right before the walk: the bot must stand where the spawn's own search
+        would have found it - its map and its phase - not only be one the template likes."""
         body = function_body(self.h4, SERVER_AT_GATE)
         for token in ("spawn->mapId", "bot->GetMapId()", "InDbPhaseShift(", "spawn->phaseUseFlags",
-                      "GetMaxSearchRadius()", "GetExactDist(", "SourceSpawnRefusal("):
+                      "SourceSpawnRefusal("):
             self.assertIn(token, body, f"the source-spawn gate is missing {token}")
-        # Both server-at call sites are the gate: the queue (StartEntryAt) and the step before the teleport (UpdateEntry).
+        self.assertNotIn("GetMaxSearchRadius(", body, "the gate is back to the shape's search radius")
+        self.assertNotIn("GetExactDist(", body, "the gate is back to a distance test")
+        # Both server-at call sites are the gate: the queue (StartEntryAt) and the step before the walk (UpdateEntry).
         self.assertIn("h4::ServerAtGate(me, spawnId)", function_body(read(MGR), START_ENTRY_AT))
         self.assertIn("h4::ServerAtGate(me, e.spawnId)", function_body(read(MGR), UPDATE_ENTRY))
 
+    def test_the_shape_answers_the_walk_and_the_outside_points(self):
+        """The spawn's real shape is read from the live spawn each step: an inside point for the walk, an outside point
+        for the hold and the way back, and whether the bot stands inside now."""
+        shape = function_body(self.h4, SERVER_AT_SHAPE)
+        for token in ("BuildServerAtShape(", "ShapeInsidePoint(", "ShapeOutsidePoint(", "ShapeContains(", "ShapeOutsidePoint(shape, here, 5.0f"):
+            self.assertIn(token, shape, f"the shape answer is missing {token}")
+        build = function_body(self.h4, BUILD_SHAPE)
+        for token in ("QuatFromYpr(", "AreaTriggerShapeInfo::Sphere", "AreaTriggerShapeInfo::Box",
+                      "AreaTriggerShapeInfo::Cylinder", "AreaTriggerShapeInfo::Disk", "AreaTriggerShapeInfo::Polygon",
+                      "RotateShape("):
+            self.assertIn(token, build, f"the shape builder is missing {token}")
+        # A bounded plane is refused: its test is a combat-reach distance to a rectangle, not a point to walk to.
+        self.assertIn("return false;", build)
+
+    def test_the_core_does_the_transfer(self):
+        """The host never teleports an entrance: the bot walks into the shape and the core's own static spawn moves it.
+        The entry job only stops the walk when the bot is inside and waits for the landing."""
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        branch = update[update.index("if (e.serverAt)"):update.index("    AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);")]
+        self.assertNotIn("TeleportTo(", branch, "the server-at entry teleports the bot itself")
+        self.assertIn("MovePoint(1, shape.walkX", branch, "the bot is not walked into the shape")
+        self.assertIn("shape.inside", branch, "the branch does not read the core's containment test")
+        self.assertIn('e.phase = "entering";', branch, "a bot inside the shape does not wait for the core's trigger")
+        start = function_body(read(MGR), START_ENTRY_AT)
+        for token in ("entry.serverAt = true;", "entry.spawnId = spawnId;", "entry.safeLocId = safeLocId;",
+                      "entry.sourceX = shape.outsideX;", "entry.sourceY = shape.outsideY;", "entry.sourceZ = shape.outsideZ;"):
+            self.assertIn(token, start, f"a server-at entry does not record {token}")
+
+    def test_a_waiting_follower_is_held_outside_the_shape(self):
+        """A member that is inside the shape while its leader is not in yet walks to a point checked outside it; the same
+        outside point is the way back out of a wrong copy, so the core's next tick cannot take it in again."""
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        branch = update[update.index("if (e.serverAt)"):update.index("    AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);")]
+        wait = branch.index("if (!leaderIn)")
+        hold = branch.index("MovePoint(1, shape.outsideX, shape.outsideY, shape.outsideZ)")
+        self.assertLess(wait, hold, "the hold is outside the leader wait")
+        self.assertIn("shape.inside &&", branch[wait:hold + 120], "a waiting follower is moved out unconditionally")
+        self.assertIn("e.phase = \"waiting-leader\";", branch[wait:hold + 120])
+
     def test_a_waiting_entry_resolves_the_route_again(self):
-        """An areatrigger reload can drop or retarget the action an entry was queued with: right before the teleport the
+        """An areatrigger reload can drop or retarget the action an entry was queued with: right before it walks in the
         route comes from the live index again, and an entrance that no longer reaches the map cancels the entry."""
         update = function_body(read(MGR), UPDATE_ENTRY)
         resolve = update.index("h4::ResolveServerAtEntry(e.targetMap, spawnId, safeLocId)")
+        shape = update.index("h4::ServerAtShape(me, e.spawnId)")
         gate = update.index("h4::ServerAtGate(me, e.spawnId)")
-        teleport = update.index("me->TeleportTo(destination->Loc")
-        self.assertLess(resolve, gate, "the queued spawn is gated before the route is resolved again")
-        self.assertLess(gate, teleport)
-        self.assertIn('"no-trigger"', update[resolve:gate], "a route the reload removed is not cancelled")
-        self.assertIn("e.spawnId = spawnId;", update[resolve:teleport], "the refreshed spawn is not the one used")
-        self.assertIn("e.safeLocId = safeLocId;", update[resolve:teleport], "the refreshed destination is not the one used")
+        walk = update.index("me->GetMotionMaster()->MovePoint(1, shape.walkX")
+        self.assertLess(resolve, shape, "the queued spawn is read before the route is resolved again")
+        self.assertLess(shape, gate)
+        self.assertLess(gate, walk)
+        self.assertIn('"no-trigger"', update[resolve:shape], "a route the reload removed is not cancelled")
+        self.assertIn("e.spawnId = spawnId;", update[resolve:walk], "the refreshed spawn is not the one used")
+        self.assertIn("e.safeLocId = safeLocId;", update[resolve:walk], "the refreshed destination is not the one used")
 
     def test_the_follower_wait_checks_the_party_and_the_core_instance(self):
         """The leader's map id is not the copy: the follower must still be in the ordered party, and the instance the CORE
@@ -210,8 +267,8 @@ class Wiring(unittest.TestCase):
                          "the admission still trusts the party's recent instance instead of the core's selection")
         self.assertIn('"group-changed"', update, "a follower of another party is not cancelled")
         self.assertIn("e.released = true;", update, "the admitted landing is not marked as the job's own transfer")
-        teleport = update.index("me->TeleportTo(destination->Loc")
-        self.assertLess(core, teleport, "the core's selection is read after the bot is already sent")
+        walk = update.index("me->GetMotionMaster()->MovePoint(1, shape.walkX")
+        self.assertLess(core, walk, "the core's selection is read after the bot is already walking in")
         landing = update[:update.index("e.ageMs += diff")]
         self.assertIn("me->GetInstanceId() != e.instanceId", landing,
                       "the landing is not checked against the instance the follower was released into")
@@ -231,8 +288,11 @@ class Wiring(unittest.TestCase):
             self.assertIn("entry.group = me->GetGroup()", start,
                           "the entry does not record the party it was ordered with")
             self.assertIn("entry.sourceMap =", start, "the entry does not record the way back out of a wrong copy")
-            self.assertIn("me->GetWorldLocation()", start,
-                          "the way back is not the spot the bot was ordered from")
+        # A client trigger's way back is the order spot; a server-side entrance's is the shape's checked outside point.
+        self.assertIn("me->GetWorldLocation()", function_body(read(MGR), START_ENTRY),
+                      "the client-trigger way back is not the spot the bot was ordered from")
+        self.assertIn("entry.sourceX = shape.outsideX;", function_body(read(MGR), START_ENTRY_AT),
+                      "the server-side way back is not a point outside the shape")
 
     # ---- leader first ----
 
@@ -247,17 +307,11 @@ class Wiring(unittest.TestCase):
         update = function_body(read(MGR), UPDATE_ENTRY)
         leader = update.index('FailEntry(bot, "leader-refused"')
         server_at = update.index("if (e.serverAt)")
-        teleport = update.index("me->TeleportTo(destination->Loc")
+        walk = update.index("me->GetMotionMaster()->MovePoint(1, shape.walkX")
         self.assertLess(leader, server_at, "the server-at branch runs before the leader wait")
-        self.assertLess(server_at, teleport, "the server-at teleport is outside the entry job")
-
-    def test_the_destination_is_the_one_the_core_action_uses(self):
-        update = function_body(read(MGR), UPDATE_ENTRY)
-        self.assertIn("GetInstanceEntrance(", update[update.index("if (e.serverAt)"):],
-                      "the core's instance-entrance substitution is missing")
-        start = function_body(read(MGR), START_ENTRY_AT)
-        for token in ("entry.serverAt = true;", "entry.spawnId = spawnId;", "entry.safeLocId = safeLocId;"):
-            self.assertIn(token, start, f"a server-at entry does not record {token}")
+        self.assertLess(server_at, walk, "the server-at walk is outside the entry job")
+        branch = update[server_at:walk]
+        self.assertIn("if (!leaderIn)", branch, "a waiting follower is walked in before its leader is in")
 
     def test_the_reply_says_via_server_at_and_names_the_spawn(self):
         self.assertIn('S("via", "server-at")', self.body)
@@ -288,11 +342,19 @@ class Wiring(unittest.TestCase):
 
     def test_the_docs_name_the_source_and_party_rules(self):
         doc = read(TB_DOC)
-        for code in ("out-of-range", "phase", "group-changed", "other-instance"):
+        for code in ("shape", "phase", "group-changed", "other-instance"):
             self.assertIn(code, doc, f"the command doc does not name the {code} refusal")
-        self.assertIn("radius", doc, "the command doc does not say the bot must stand inside the trigger")
+        self.assertIn("real shape", doc, "the command doc does not say the bot walks into the trigger's real shape")
+        self.assertIn("the host never teleports an entrance itself", doc,
+                      "the command doc does not say the core does the transfer")
+        self.assertIn("the same for both entrance kinds", doc,
+                      "the command doc does not apply the follower rules to client area triggers")
         self.assertIn("a copy the core would also select for them", doc,
                       "the command doc does not say the member waits for the instance the core selects")
+        enter_doc = doc[doc.index("### `.tb enter"):]
+        enter_doc = enter_doc[:enter_doc.index("\n### ")]
+        self.assertNotIn("out-of-range", enter_doc, "the command doc still names the removed radius refusal")
+        self.assertNotIn("radius", enter_doc, "the command doc still says the bot must stand inside the trigger's radius")
 
 
 if __name__ == "__main__":

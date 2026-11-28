@@ -85,7 +85,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb why <bot>` | Dump one bot's AI decisions (the why trace). |
 | `.tb ignore <bot\|party> [add\|remove\|list] ...` | Keep the commander's bots off named mobs or entries. |
 | `.tb revive <bot>` | Revive a dead bot. |
-| `.tb tele <bot> ...`, `.tb enter <bot\|party> ...` | Teleport a bot, or send it into an instance through its client area trigger or, with `TortoiseBots.Run.EnterServerAreaTriggers = 1`, through its server area trigger (the trigger's own conditions and flags are checked per bot, on the trigger's map, phase and radius, the leader first, and a party member is released only into the instance the core would select for it when that is its leader's). |
+| `.tb tele <bot> ...`, `.tb enter <bot\|party> ...` | Teleport a bot, or send it into an instance through its client area trigger or, with `TortoiseBots.Run.EnterServerAreaTriggers = 1`, through its server area trigger (the trigger's own conditions and flags are checked per bot on its map and phase, the bot walks into the spawn's real shape and the core's trigger moves it; the leader goes first, and a party member waits outside the shape and is released only into the instance the core would select for it when that is its leader's). |
 
 ## Dungeon fill and battlegrounds
 

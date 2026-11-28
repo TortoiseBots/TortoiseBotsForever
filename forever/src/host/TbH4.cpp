@@ -38,6 +38,7 @@
 #include <limits>
 #include <set>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace TortoiseBots
@@ -129,8 +130,8 @@ char const* ServerAtGateText(std::string_view code)
         return "the bot is not on the map the entrance spawn is on";
     if (code == "phase")
         return "the bot is not in the entrance's phase: the spawn would not see it";
-    if (code == "out-of-range")
-        return "the bot stands outside the entrance trigger's reach";
+    if (code == "shape")
+        return "the entrance trigger's shape is one the bot cannot be walked into";
     if (code == "caster-only")
         return "the trigger acts only for its caster: a static spawn has none";
     if (code == "party-only")
@@ -142,6 +143,77 @@ char const* ServerAtGateText(std::string_view code)
     if (code == "condition")
         return "the trigger's own conditions refuse this bot";
     return "the trigger does not act on this bot";
+}
+
+// A static spawn's real shape in the core's own terms (AreaTriggerShapeInfo): the base values, which are what a static
+// spawn with duration -1 runs with (its shape progress is 0), and the world rotation the core builds from the spawn's
+// orientation plus the create properties' roll/pitch/yaw (AreaTrigger.cpp:1381-1410, 1687-1701). A polygon's vertices are
+// rotated here the way UpdatePolygonVertices does it (AreaTrigger.cpp:1211-1224), so the 2D test needs no rotation.
+bool BuildServerAtShape(AreaTriggerSpawn const& spawn, enterpure::AtShape& shape)
+{
+    AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn.Id);
+    if (!properties)
+        return false;
+    shape = enterpure::AtShape{};
+    shape.origin = { spawn.spawnPoint.GetPositionX(), spawn.spawnPoint.GetPositionY(), spawn.spawnPoint.GetPositionZ() };
+    // The stationary orientation: the facing curve at progress 0, plus the spawn's own orientation unless the shape is
+    // absolute (CalculateLocalStationaryPositionAndRotation), plus the create properties' roll/pitch/yaw offsets.
+    float facing = properties->FacingCurveId ? sDB2Manager.GetCurveValueAt(properties->FacingCurveId, 0.0f) : 0.0f;
+    if (!properties->Flags.HasFlag(AreaTriggerCreatePropertiesFlag::AbsoluteOrientation))
+        facing += spawn.spawnPoint.GetOrientation();
+    shape.rotation = enterpure::QuatFromYpr(
+        facing + properties->RollPitchYaw.Pos.GetPositionZ(),
+        properties->RollPitchYaw.Pos.GetPositionY(),
+        properties->RollPitchYaw.Pos.GetPositionX());
+
+    AreaTriggerShapeInfo const& info = properties->Shape;
+    if (auto const* sphere = std::get_if<AreaTriggerShapeInfo::Sphere>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Sphere;
+        shape.radius = sphere->Radius;
+        return true;
+    }
+    if (auto const* box = std::get_if<AreaTriggerShapeInfo::Box>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Box;
+        shape.extentsX = box->Extents.Pos.GetPositionX();
+        shape.extentsY = box->Extents.Pos.GetPositionY();
+        shape.extentsZ = box->Extents.Pos.GetPositionZ();
+        return true;
+    }
+    if (auto const* cylinder = std::get_if<AreaTriggerShapeInfo::Cylinder>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Cylinder;
+        shape.radius = cylinder->Radius;
+        shape.height = cylinder->Height;
+        shape.zOffset = cylinder->LocationZOffset;
+        return true;
+    }
+    if (auto const* disk = std::get_if<AreaTriggerShapeInfo::Disk>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Disk;
+        shape.innerRadius = disk->InnerRadius;
+        shape.radius = disk->OuterRadius;
+        shape.height = disk->Height;
+        shape.zOffset = disk->LocationZOffset;
+        return true;
+    }
+    if (auto const* polygon = std::get_if<AreaTriggerShapeInfo::Polygon>(&info.Data))
+    {
+        shape.kind = enterpure::AtShapeKind::Polygon;
+        shape.polygonHalfHeight = polygon->Height;
+        shape.vertices.reserve(polygon->PolygonVertices.size());
+        for (TaggedPosition<Position::XY> const& vertex : polygon->PolygonVertices)
+        {
+            enterpure::AtPoint const rotated = enterpure::RotateShape(shape.rotation,
+                { vertex.Pos.GetPositionX(), vertex.Pos.GetPositionY(), 0.0f });
+            shape.vertices.push_back(rotated);
+        }
+        return true;
+    }
+    // A bounded plane admits a unit within its combat reach of a rectangle, not at a point the host can walk to and
+    // check: it is refused rather than guessed at.
+    return false;
 }
 
 char const* ShapeName(AreaTriggerEntry const* at)
@@ -184,21 +256,18 @@ AtGateAnswer ServerAtGate(Player* bot, uint32 spawnId)
     AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn->Id);
     if (!properties || !properties->Template)
         return { "no-trigger", "the server-side area trigger has no template" };
-    // Where the bot stands: the core's static spawn only searches its own map, its own phase and its own shape, so the trigger
-    // would never have acted on a bot anywhere else (AreaTrigger::SearchUnits, AreaTrigger.cpp:764-768; GridNotifiers.h:415).
+    // Where the bot stands: the core's static spawn only searches its own map and its own phase, so the trigger would never
+    // have visited a bot anywhere else (AreaTrigger::SearchUnits, AreaTrigger.cpp:764-768; GridNotifiers.h:415). The
+    // distance is not a gate: the bot walks into the real shape and the core's own tick does the rest (ServerAtShape).
     enterpure::AtSource const source{
         spawn->mapId,
         bot->GetMapId(),
         PhasingHandler::InDbPhaseShift(bot, spawn->phaseUseFlags, uint16(spawn->phaseId), spawn->phaseGroup),
-        bot->GetExactDist(&spawn->spawnPoint),
-        properties->Shape.GetMaxSearchRadius(),
     };
     if (std::string_view const refused = enterpure::SourceSpawnRefusal(source); !refused.empty())
     {
         if (refused == "other-map")
             return { std::string(refused), Trinity::StringFormat("{} is on map {}, the entrance spawn is on map {}", bot->GetName(), bot->GetMapId(), uint32(spawn->mapId)) };
-        if (refused == "out-of-range")
-            return { std::string(refused), Trinity::StringFormat("{} stands {:.1f} yd from the entrance trigger, whose reach is {:.1f} yd", bot->GetName(), source.distance, source.searchRadius) };
         return { std::string(refused), ServerAtGateText(refused) };
     }
     AreaTriggerTemplate const* tmpl = properties->Template;
@@ -218,6 +287,34 @@ AtGateAnswer ServerAtGate(Player* bot, uint32 spawnId)
     if (code.empty())
         return {};
     return { std::string(code), ServerAtGateText(code) };
+}
+
+AtShapeAnswer ServerAtShape(Player* bot, uint32 spawnId)
+{
+    if (!bot)
+        return { "other", "the character is not in the world" };
+    AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+    if (!spawn)
+        return { "no-trigger", "the server-side area trigger is gone" };
+    enterpure::AtShape shape;
+    if (!BuildServerAtShape(*spawn, shape))
+        return { "shape", ServerAtGateText("shape") };
+    enterpure::AtPoint const here{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+    enterpure::AtPoint inside;
+    if (!enterpure::ShapeInsidePoint(shape, inside))
+        return { "shape", ServerAtGateText("shape") };
+    enterpure::AtPoint outside;
+    if (!enterpure::ShapeOutsidePoint(shape, here, 5.0f, outside))
+        return { "shape", ServerAtGateText("shape") };
+    AtShapeAnswer answer;
+    answer.inside = enterpure::ShapeContains(shape, here);
+    answer.walkX = inside.x;
+    answer.walkY = inside.y;
+    answer.walkZ = inside.z;
+    answer.outsideX = outside.x;
+    answer.outsideY = outside.y;
+    answer.outsideZ = outside.z;
+    return answer;
 }
 
 
@@ -367,10 +464,11 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (!triggerId)
             return Fail(handler, args, "enter", "no-trigger", anchor->GetName() + " stands in no area trigger that leads to another map: name one (`trigger <id>`, `map <id>`)");
     }
-    // A server-side trigger: no AreaTrigger.db2 box to walk into and no areatrigger_teleport row. The bots go through the
-    // entry job (BotMgr::StartEntryAt), which sends each to the world_safe_locs row the core's own action names, instance
-    // entrance substituted, only after the trigger's own gate (conditions, template flags) and the entry rule pass. The
-    // party leader is ordered first and its acceptance gates the rest: nothing is teleported before it is checked.
+    // A server-side trigger: no AreaTrigger.db2 row and no areatrigger_teleport row, but an `areatrigger` spawn whose
+    // own shape the core tests every tick. The bots go through the entry job (BotMgr::StartEntryAt): each walks into the
+    // spawn's real shape and the core's trigger teleports it, after the trigger's own gate (conditions, template flags)
+    // and the entry rule pass. The party leader is ordered first and its acceptance gates the rest; a member waits
+    // outside the shape until the core would select its leader's instance for it, so nothing is taken in early.
     if (serverAt)
     {
         uint32 const targetMap = serverAt->Loc.GetMapId();
@@ -1132,6 +1230,10 @@ bool ResolveServerAtEntry(uint32, uint32& spawnId, uint32& safeLocId)
     return false;
 }
 AtGateAnswer ServerAtGate(Player*, uint32)
+{
+    return { "no-trigger", "the engine is not built in (this build has no server-side entrances)" };
+}
+AtShapeAnswer ServerAtShape(Player*, uint32)
 {
     return { "no-trigger", "the engine is not built in (this build has no server-side entrances)" };
 }

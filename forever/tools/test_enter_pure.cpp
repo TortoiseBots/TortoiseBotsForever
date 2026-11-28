@@ -3,9 +3,14 @@
 //
 // The spawn id, the action type and the world_safe_locs row are the core's own load-time data (areatrigger,
 // areatrigger_template_actions, world_safe_locs). The rows used here are the ones the core ships: Ruins of Lordaeron's
-// entrance is spawn 5, action 2, world_safe_locs 1104100 on map 2999, and spawn 6 is the exit back to map 0.
+// entrance is spawn 5 on map 0 (properties 300, a 3 yd sphere), whose action 2 names world_safe_locs 1104100 on map
+// 2999; spawn 6 is the exit from map 2999 (properties 301, a 3 yd sphere) back to world_safe_locs 1104101 on map 0, and
+// Hall of Thanes' entrance is spawn 8 on map 3065 (properties 303, a 2.5 yd sphere) for world_safe_locs 1104103.
+// The shape checks mirror AreaTrigger::SearchUnitIn* (ForeverCore AreaTrigger.cpp:793-940), which is what decides
+// whether the core's own trigger acts on the bot after the walk.
 #include "host/TbEnterPure.h"
 
+#include <cmath>
 #include <cstdio>
 #include <string_view>
 #include <unordered_map>
@@ -167,31 +172,139 @@ int main()
         CHECK(StaticSpawnRefusal(casterOnly, alive, false) == "caster-only");
     }
 
-    // ---- the source spawn: the bot must stand where the trigger would have found it ----
+    // ---- the source spawn: the map and phase the core's search visits ----
     // 15. The core's static spawn searches its own map only (AreaTrigger::SearchUnits, Cell::VisitWorldObjects), so a bot
     //     on another map is not an entrance user, however close it is to the spawn's coordinates.
     {
-        AtSource const here{ 2999, 2999, true, 0.0f, 3.0f };
+        AtSource const here{ 2999, 2999, true };
         CHECK(SourceSpawnRefusal(here).empty());
-        AtSource const elsewhere{ 2999, 0, true, 0.0f, 3.0f };
+        AtSource const elsewhere{ 2999, 0, true };
         CHECK(SourceSpawnRefusal(elsewhere) == "other-map");
     }
     // 16. ... and only its own phase shift: the searcher visits the players it can see (InSamePhase, GridNotifiers.h:415).
     {
-        AtSource const otherPhase{ 2999, 2999, false, 0.0f, 3.0f };
+        AtSource const otherPhase{ 2999, 2999, false };
         CHECK(SourceSpawnRefusal(otherPhase) == "phase");
+        AtSource const wrongMapAndPhase{ 2999, 0, false };
+        CHECK(SourceSpawnRefusal(wrongMapAndPhase) == "other-map");
     }
-    // 17. ... inside the spawn shape's reach: Ruins of Lordaeron's entrance trigger is a 3 yd sphere, so a bot standing
-    //     12 yd away is not on it. The map wins over the distance (the distance means nothing on another map).
+    // 16b. There is no distance rule: the core collects candidates by the shape's radius and then keeps the units inside
+    //      the real shape, so a bot anywhere on the map and in the phase walks in. The walk point is the shape's own.
     {
-        AtSource const inside{ 2999, 2999, true, 2.9f, 3.0f };
-        CHECK(SourceSpawnRefusal(inside).empty());
-        AtSource const atEdge{ 2999, 2999, true, 3.0f, 3.0f };
-        CHECK(SourceSpawnRefusal(atEdge).empty());
-        AtSource const away{ 2999, 2999, true, 12.0f, 3.0f };
-        CHECK(SourceSpawnRefusal(away) == "out-of-range");
-        AtSource const wrongMapAndFar{ 2999, 0, true, 500.0f, 3.0f };
-        CHECK(SourceSpawnRefusal(wrongMapAndFar) == "other-map");
+        AtSource const anywhere{ 2999, 2999, true };
+        CHECK(SourceSpawnRefusal(anywhere).empty());
+    }
+
+    // ---- the shape: the core's own containment test (AreaTrigger::SearchUnitIn*) ----
+    // 17. Sphere (Ruins of Lordaeron's entrance is a 3 yd sphere): the centre and the boundary are inside, a point past
+    //     the radius is not. This is the distance the core's SearchUnitInSphere keeps, on all three axes.
+    {
+        AtShape sphere;
+        sphere.kind = AtShapeKind::Sphere;
+        sphere.origin = { 1804.4f, 180.0f, 70.4f };
+        sphere.radius = 3.0f;
+        CHECK(ShapeContains(sphere, AtPoint{ 1804.4f, 180.0f, 70.4f }));
+        CHECK(ShapeContains(sphere, AtPoint{ 1804.4f, 183.0f, 70.4f }));
+        CHECK(!ShapeContains(sphere, AtPoint{ 1804.4f, 183.1f, 70.4f }));
+        CHECK(!ShapeContains(sphere, AtPoint{ 1804.4f, 180.0f, 73.6f }));
+        AtPoint walk;
+        CHECK(ShapeInsidePoint(sphere, walk));
+        CHECK(ShapeContains(sphere, walk));
+    }
+    // 18. A 10x4 yd box rotated a quarter turn: a point 4.5 yd along the world Y axis is inside the rotated long axis,
+    //     while the same point in an unrotated box is outside it - the rotation is the core's, built from the spawn's
+    //     orientation (G3D::Quat::fromYPRAngles). A bot 8 yd off the long axis is refused.
+    {
+        AtShape box;
+        box.kind = AtShapeKind::Box;
+        box.origin = { 0.0f, 0.0f, 0.0f };
+        box.rotation = QuatFromYpr(1.5707963267948966f, 0.0f, 0.0f);
+        box.extentsX = 5.0f;   // 10 yd along the box's own x
+        box.extentsY = 2.0f;   // 4 yd along its own y
+        box.extentsZ = 4.0f;   // 4 yd tall
+        CHECK(ShapeContains(box, AtPoint{ 0.0f, 0.0f, 0.0f }));
+        CHECK(ShapeContains(box, AtPoint{ 0.0f, 4.5f, 0.0f }));   // rotated: local x = 4.5
+        CHECK(ShapeContains(box, AtPoint{ 0.0f, 4.5f, 1.9f }));
+        CHECK(!ShapeContains(box, AtPoint{ 4.5f, 0.0f, 0.0f }));   // unrotated long side: local y = 4.5
+        CHECK(!ShapeContains(box, AtPoint{ 0.0f, 8.0f, 0.0f }));   // 8 yd off the box's 10 yd axis
+        CHECK(!ShapeContains(box, AtPoint{ 0.0f, 4.5f, 2.1f }));
+        AtPoint walk;
+        CHECK(ShapeInsidePoint(box, walk));
+        CHECK(ShapeContains(box, walk));
+    }
+    // 19. Cylinder (the core's zOffset and height are the axis range): the centre of the axis is inside, a point under
+    //     the base or past the radius is not. The disk is the same test with the inner hole kept out.
+    {
+        AtShape cylinder;
+        cylinder.kind = AtShapeKind::Cylinder;
+        cylinder.origin = { 10.0f, 20.0f, 30.0f };
+        cylinder.radius = 5.0f;
+        cylinder.height = 4.0f;
+        CHECK(ShapeContains(cylinder, AtPoint{ 10.0f, 20.0f, 32.0f }));
+        CHECK(!ShapeContains(cylinder, AtPoint{ 10.0f, 20.0f, 29.9f }));
+        CHECK(!ShapeContains(cylinder, AtPoint{ 15.1f, 20.0f, 32.0f }));
+        AtPoint cylinderWalk;
+        CHECK(ShapeInsidePoint(cylinder, cylinderWalk));
+        CHECK(ShapeContains(cylinder, cylinderWalk));
+
+        AtShape disk;
+        disk.kind = AtShapeKind::Disk;
+        disk.origin = { 0.0f, 0.0f, 0.0f };
+        disk.innerRadius = 2.0f;
+        disk.radius = 6.0f;
+        disk.height = 2.0f;
+        CHECK(!ShapeContains(disk, AtPoint{ 0.0f, 0.0f, 1.0f }));
+        CHECK(ShapeContains(disk, AtPoint{ 3.0f, 0.0f, 1.0f }));
+        CHECK(!ShapeContains(disk, AtPoint{ 6.1f, 0.0f, 1.0f }));
+        AtPoint diskWalk;
+        CHECK(ShapeInsidePoint(disk, diskWalk));
+        CHECK(ShapeContains(disk, diskWalk));
+    }
+    // 20. Polygon: the z range is +-Height, the 2D test is the core's ray cast over the (already rotated) vertices.
+    //     A vertex average finds the walk point of a concave polygon too, and it is checked with the same test.
+    {
+        AtShape polygon;
+        polygon.kind = AtShapeKind::Polygon;
+        polygon.origin = { 100.0f, 200.0f, 10.0f };
+        polygon.polygonHalfHeight = 3.0f;
+        polygon.vertices = { { -4.0f, -2.0f }, { 4.0f, -2.0f }, { 4.0f, 2.0f }, { -4.0f, 2.0f } };
+        CHECK(ShapeContains(polygon, AtPoint{ 100.0f, 200.0f, 10.0f }));
+        CHECK(ShapeContains(polygon, AtPoint{ 103.9f, 201.9f, 12.9f }));
+        CHECK(!ShapeContains(polygon, AtPoint{ 104.1f, 200.0f, 10.0f }));
+        CHECK(!ShapeContains(polygon, AtPoint{ 100.0f, 200.0f, 13.1f }));
+        AtPoint polygonWalk;
+        CHECK(ShapeInsidePoint(polygon, polygonWalk));
+        CHECK(ShapeContains(polygon, polygonWalk));
+    }
+    // 21. The points the entry job uses: the way in is inside, the hold and the way back out of another copy are outside.
+    //     A bot already outside keeps its own spot; a bot inside is sent to a point past the shape's footprint, and that
+    //     point passes the same containment test (the core's next tick would not take it in again).
+    {
+        AtShape box;
+        box.kind = AtShapeKind::Box;
+        box.origin = { 0.0f, 0.0f, 0.0f };
+        box.rotation = QuatFromYpr(0.7f, 0.0f, 0.0f);
+        box.extentsX = 3.0f;
+        box.extentsY = 2.0f;
+        box.extentsZ = 4.0f;
+        AtPoint inside;
+        CHECK(ShapeInsidePoint(box, inside));
+        CHECK(ShapeContains(box, inside));
+
+        AtPoint outside;
+        CHECK(ShapeOutsidePoint(box, inside, 2.0f, outside));
+        CHECK(!ShapeContains(box, outside));
+
+        AtPoint const outsideAlready{ 40.0f, -12.0f, 3.0f };
+        CHECK(ShapeOutsidePoint(box, outsideAlready, 2.0f, outside));
+        CHECK(outside.x == outsideAlready.x && outside.y == outsideAlready.y && outside.z == outsideAlready.z);
+
+        AtShape sphere;
+        sphere.kind = AtShapeKind::Sphere;
+        sphere.origin = { 1804.4f, 180.0f, 70.4f };
+        sphere.radius = 3.0f;
+        CHECK(ShapeOutsidePoint(sphere, sphere.origin, 2.0f, outside));
+        CHECK(!ShapeContains(sphere, outside));
     }
 
     // ---- the follower wait: the party it was ordered with and the copy the core will send it to ----
@@ -201,9 +314,9 @@ int main()
     leader.instanceable = true;
     leader.leaderInstance = 7;
     leader.coreInstance = 7;
-    // 18. A follower of the ordered party enters when the instance the core would send it to is its leader's.
+    // 22. A follower of the ordered party enters when the instance the core would send it to is its leader's.
     CHECK(FollowState(true, leader) == Follow::Ready);
-    // 19. A leader still entering keeps the follower waiting; one neither inside nor entering refuses it.
+    // 23. A leader still entering keeps the follower waiting; one neither inside nor entering refuses it.
     {
         AtLeader early = leader;
         early.onTargetMap = false;
@@ -212,7 +325,7 @@ int main()
         early.entering = false;
         CHECK(FollowState(true, early) == Follow::LeaderRefused);
     }
-    // 20. The same map is not the same copy: the core's own selection decides where the follower lands (a human group
+    // 24. The same map is not the same copy: the core's own selection decides where the follower lands (a human group
     //     member's live instance first, then an active instance lock, then the party's recent instance; MapManager.cpp:264-303).
     //     A leader in another instance, or a selection that names another copy still, keeps the follower out.
     {
@@ -235,7 +348,7 @@ int main()
         enteringOther.coreInstance = 9;
         CHECK(FollowState(true, enteringOther) == Follow::Wait);
     }
-    // 21. A bot that left (or changed) its party while it waited is cancelled outright, even while the leader enters.
+    // 25. A bot that left (or changed) its party while it waited is cancelled outright, even while the leader enters.
     {
         AtLeader entering = leader;
         entering.onTargetMap = false;
@@ -243,7 +356,7 @@ int main()
         CHECK(FollowState(false, entering) == Follow::GroupChanged);
         CHECK(FollowState(false, leader) == Follow::GroupChanged);
     }
-    // 22. A target that is not an instance needs no instance id (an entrance that leads to another open-world map).
+    // 26. A target that is not an instance needs no instance id (an entrance that leads to another open-world map).
     {
         AtLeader open;               // found, on the target map, not an instance
         open.found = true;

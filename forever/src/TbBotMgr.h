@@ -220,9 +220,11 @@ public:
     struct EntryStart { std::string code; std::string text; };
     EntryStart StartEntry(ObjectGuid botGuid, uint32 triggerId, ObjectGuid leader, bool direct);
     // `.tb enter map <id>` through a server-side area trigger spawn (host/TbH4.h): there is no DB2 box to walk into, so the
-    // bot is sent straight to the spawn's `world_safe_locs` target (the destination the core's own action uses) after the
-    // trigger's own gate and the entry rule pass. `leader` as in StartEntry: the members wait for the leader to stand on the
-    // target map, and a refused leader refuses them (`leader-refused`). `safeLocId` and `targetMap` are the index's answer.
+    // bot walks into the spawn's real shape (its box/polygon/cylinder/disk or sphere with the spawn's rotation, tested the
+    // way the core's AreaTrigger::SearchUnitIn* test it) and the core's own trigger teleports it. The host never teleports
+    // an entrance itself. `leader` as in StartEntry: a follower waits at a point outside the shape until the core would
+    // select its leader's instance for it, and a refused leader refuses the rest (`leader-refused`). `safeLocId` and
+    // `targetMap` are the index's answer.
     EntryStart StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint32 safeLocId, uint32 targetMap, ObjectGuid leader);
     // What `.tb state` shows: the way of the last map change and its refusal. `entering` is true while a walk or a teleport of an entry is running.
     struct EntryInfo
@@ -273,7 +275,7 @@ private:
     struct Entry
     {
         bool active = false;
-        bool serverAt = false;         // a server-side trigger spawn, not a DB2 area trigger: no walk, a straight teleport
+        bool serverAt = false;         // a server-side trigger spawn: the bot walks into its shape, the core teleports it
         uint32 spawnId = 0;            // that spawn (areatrigger.SpawnId), when serverAt
         uint32 triggerId = 0;
         uint32 targetMap = 0;
@@ -282,7 +284,8 @@ private:
         ObjectGuid group;              // the party it was ordered with: a follower whose party changed is cancelled
         uint32 instanceId = 0;         // the instance its leader was released into (0 = none to check on arrival)
         bool released = false;         // the follower rule admitted this bot: a landing before it is not this job's transfer
-        uint32 sourceMap = 0;          // where the bot stood when the entry was ordered (the way back out of a landing in another copy)
+        uint32 sourceMap = 0;          // the way back out of a landing in another copy: the order spot, or for a
+                                       // server-side entrance a point checked to be outside the spawn's shape
         float sourceX = 0.0f;
         float sourceY = 0.0f;
         float sourceZ = 0.0f;

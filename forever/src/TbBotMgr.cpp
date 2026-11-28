@@ -1304,6 +1304,12 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
         return { check.code, check.text };
     if (h4::AtGateAnswer const gate = h4::ServerAtGate(me, spawnId); !gate.code.empty())
         return { gate.code, gate.text };
+    // The spawn's real shape is read now so a refused shape is a refusal at the door, and the outside point becomes the
+    // way back out of a wrong copy: the order spot can sit inside the shape, where the core's next tick would take the
+    // bot in again.
+    h4::AtShapeAnswer const shape = h4::ServerAtShape(me, spawnId);
+    if (!shape.code.empty())
+        return { shape.code, shape.text };
 
     Entry entry;
     entry.active = true;
@@ -1313,15 +1319,12 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
     entry.safeLocId = safeLocId;
     entry.leader = leader == botGuid ? ObjectGuid::Empty : leader;
     entry.group = me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty;
-    // The way back out of a landing in another copy: the spot the bot was ordered from, which is where the party stood for
-    // the entrance. The spawn's own point would sit inside the spawn shape, and the core's next tick would send it in again.
-    WorldLocation const here = me->GetWorldLocation();
-    entry.sourceMap = here.GetMapId();
-    entry.sourceX = here.GetPositionX();
-    entry.sourceY = here.GetPositionY();
-    entry.sourceZ = here.GetPositionZ();
-    entry.sourceO = here.GetOrientation();
-    entry.phase = "teleporting";
+    entry.sourceMap = spawn->mapId;
+    entry.sourceX = shape.outsideX;
+    entry.sourceY = shape.outsideY;
+    entry.sourceZ = shape.outsideZ;
+    entry.sourceO = me->GetOrientation();
+    entry.phase = entry.leader.IsEmpty() ? "walking" : "waiting-leader";
     bot.entry = entry;
     bot.block.clear();
     bot.blockText.clear();
@@ -1330,7 +1333,8 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
     bot.chasing.Clear();
     me->AttackStop();
     me->GetMotionMaster()->Clear();
-    TC_LOG_INFO("tortoisebots", "BotMgr: {} enters through server-side area trigger {} (map {})", me->GetName(), spawnId, targetMap);
+    TC_LOG_INFO("tortoisebots", "BotMgr: {} enters through server-side area trigger {} (map {}): walking to {:.1f}, {:.1f}, {:.1f} inside its shape, holding outside at {:.1f}, {:.1f}, {:.1f}",
+        me->GetName(), spawnId, targetMap, shape.walkX, shape.walkY, shape.walkZ, shape.outsideX, shape.outsideY, shape.outsideZ);
     return {};
 }
 
@@ -1366,15 +1370,16 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             me->GetMotionMaster()->Clear();   // nothing of the walk may carry over into the dungeon
             me->StopMoving();
         }
-        // N6: only a landing the entry job itself started (its handler or direct teleport) is `entered=trigger|order`; any other way onto the map is `other`.
-        bot.entered = e.teleporting ? (e.direct ? "order" : "trigger") : "other";
+        // N6: only a landing the entry job itself started (its handler, its direct teleport, or the core's own static
+        // spawn the bot walked into) is `entered=trigger|order`; any other way onto the map is `other`.
+        bot.entered = (e.teleporting || e.serverAt) ? (e.direct ? "order" : "trigger") : "other";
         bot.block.clear();
         bot.blockText.clear();
         uint32 const instanceId = me->GetInstanceId();
         // N1: keyed by (map, instance); the entry that opened a fresh instance (entrance still 0) names the trigger, an older entry's name is kept otherwise.
         InstanceScript const* const landedScript = me->GetMap() && me->GetMap()->ToInstanceMap() ? me->GetMap()->ToInstanceMap()->GetInstanceScript() : nullptr;
         std::pair<uint32, uint32> const landedKey{ me->GetMapId(), instanceId };
-        if (instanceId && (!_entryTriggerByInstance.count(landedKey) || (landedScript && landedScript->GetEntranceLocation() == 0)))
+        if (e.triggerId && instanceId && (!_entryTriggerByInstance.count(landedKey) || (landedScript && landedScript->GetEntranceLocation() == 0)))
             _entryTriggerByInstance[landedKey] = e.triggerId;
         TC_LOG_INFO("tortoisebots", "BotMgr: {} entered map {} (instance {}) through area trigger {}", me->GetName(), e.targetMap, instanceId, e.triggerId);
         bot.entry = Entry();
@@ -1451,13 +1456,8 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 
     if (e.serverAt)
     {
-        if (!leaderIn)
-        {
-            e.phase = "waiting-leader";
-            return;
-        }
-        // An areatrigger reload can drop or retarget an entrance's teleport action while the bot waits: the route is resolved
-        // again from the live index, and an entrance that no longer reaches the map cancels the entry instead of teleporting.
+        // The spawn can be retargeted or dropped by an areatrigger reload while the bot waits: the route comes from the live
+        // index again, and an entrance that no longer reaches the map cancels the entry.
         uint32 spawnId = 0, safeLocId = 0;
         if (!h4::ResolveServerAtEntry(e.targetMap, spawnId, safeLocId))
         {
@@ -1468,8 +1468,27 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             TC_LOG_INFO("tortoisebots", "BotMgr: the entrance to map {} moved while {} waited (spawn {} safeloc {} -> spawn {} safeloc {}): the entry follows the server as it stands", e.targetMap, me->GetName(), e.spawnId, e.safeLocId, spawnId, safeLocId);
         e.spawnId = spawnId;
         e.safeLocId = safeLocId;
-        // The trigger's own gate and the entry rule again, right before the teleport: a member may have waited for its leader,
-        // and the trigger must be one the core's filters would have acted on with this bot standing inside it.
+
+        h4::AtShapeAnswer const shape = h4::ServerAtShape(me, e.spawnId);
+        if (!shape.code.empty())
+        {
+            FailEntry(bot, shape.code, shape.text);
+            return;
+        }
+        if (!leaderIn)
+        {
+            // A waiting follower is held outside the shape: inside it, the core's own spawn would take it in before the
+            // leader's copy is known. The hold point is checked outside with the same containment test, and a bot that was
+            // already walking in (its leader left the map again) turns around instead of finishing that walk.
+            bool const wasWalking = e.phase == "walking";
+            e.phase = "waiting-leader";
+            if (shape.inside && !engine::InFlight(bot.brain.get())
+                && (wasWalking || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE))
+                me->GetMotionMaster()->MovePoint(1, shape.outsideX, shape.outsideY, shape.outsideZ);
+            return;
+        }
+        // The trigger's own gate and the entry rule again, right before the walk: a member may have waited for its leader,
+        // and the trigger must be one the core's filters would act on with this bot inside its shape.
         if (h4::AtGateAnswer const gate = h4::ServerAtGate(me, e.spawnId); !gate.code.empty())
         {
             FailEntry(bot, gate.code, gate.text);
@@ -1480,28 +1499,37 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             FailEntry(bot, check.code, check.text);
             return;
         }
-        WorldSafeLocsEntry const* destination = sObjectMgr->GetWorldSafeLoc(e.safeLocId);
-        if (!destination)
+        // Inside the shape the core's own static spawn does the transfer (AreaTrigger::Update, then DoActions); the host only
+        // waits for the landing. Outside, the bot walks to the checked inside point, tracked like a client trigger's walk.
+        if (shape.inside)
         {
-            FailEntry(bot, "no-trigger", "the server-side area trigger's target is gone");
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
+            e.phase = "entering";
             return;
         }
-        // The core's own action sends a player to the entrance an instance already names, when the bot is not on the target map.
-        if (me->GetMapId() != destination->Loc.GetMapId())
-            if (WorldSafeLocsEntry const* entrance = me->GetInstanceEntrance(e.targetMap))
-                destination = entrance;
-        if (!engine::InFlight(bot.brain.get()))
+        // A follower released now may still be walking to its hold point: the inside walk starts even though the current
+        // generator is a point move.
+        bool const wasWaiting = e.phase == "waiting-leader";
+        e.phase = "walking";
+        float const distance = me->GetExactDist(shape.walkX, shape.walkY, shape.walkZ);
+        if (distance + 1.0f < e.bestDist)
         {
-            me->GetMotionMaster()->Clear();
-            me->StopMoving();
+            e.bestDist = distance;
+            e.noProgressMs = 0;
         }
-        if (!me->TeleportTo(destination->Loc, TELE_TO_NONE))
+        else
+            e.noProgressMs += 500;
+        if (e.noProgressMs >= EntryNoProgressMs)
         {
-            FailEntry(bot, "teleport-refused", "Player::TeleportTo refused the teleport");
+            FailEntry(bot, "stuck", Trinity::StringFormat("the walk into the entrance trigger's shape stalled {:.1f} yd from its inside point", e.bestDist));
             return;
         }
-        e.teleporting = true;
-        e.phase = "teleporting";
+        if (wasWaiting || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+            me->GetMotionMaster()->MovePoint(1, shape.walkX, shape.walkY, shape.walkZ);
         return;
     }
 
