@@ -829,12 +829,13 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
         if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId() ||
             !row->hasGoldCap || !GiverStillMayDraw(*row))
             return 0;
+        bool const giverMayDraw = GiverStillMayDraw(*row);
         uint32_t const capLeft = guild_order_supply::OrderCapRemaining(row->hasGoldCap, row->goldCap,
             row->ahGoldSpent, row->guildGoldWithdrawn, row->guildGoldHeld);
         Guild* guild = sGuildMgr->GetGuildById(row->guildId);
         uint64_t const bankMoney = guild ? guild->GetBankMoney() : 0;
-        return guild_order_supply::GuildGoldDrawableAmount(row->giverCanWithdrawGold, capLeft,
-            row->guildGoldHeld, bankMoney);
+        return guild_order_supply::GuildGoldDrawableAmount(row->giverCanWithdrawGold,
+            giverMayDraw, row->hasGoldCap, capLeft, row->guildGoldHeld, bankMoney);
     }
 
     // What a listing may cost: the purse plus what a banker trip could add for
@@ -1784,17 +1785,17 @@ bool GiveOrder(OrderRecord record)
     return GiveOrderImpl(std::move(record));
 }
 
-bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sourceStub,
+MoveRowResult MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sourceStub,
     uint32_t sourceBotGuidLow, std::vector<OrderRecord> const& children)
 {
     if (!destination.botGuidLow || !destination.itemId || !destination.amount || !sourceBotGuidLow ||
         destination.botGuidLow == sourceBotGuidLow)
-        return false;
+        return MoveRowResult::Refused;
 
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (!EnsureSchema(s))
-        return false;
+        return MoveRowResult::Refused;
 
     uint64_t const now = uint64_t(std::time(nullptr));
     bool replacing = false;
@@ -1810,7 +1811,7 @@ bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sou
         if (replacing && existing.guildGoldHeld > 0)
         {
             if (!existing.guildId || !EnsureRefundSchema(s))
-                return false;
+                return MoveRowResult::Refused;
             carryGuildId = existing.guildId;
             carryGold = existing.guildGoldHeld;
         }
@@ -1893,7 +1894,7 @@ bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sou
         {
             TC_LOG_ERROR("tortoisebots", "[W9] move bot={} -> bot={} is unresolved: the affected rows were "
                 "reconciled from the table", sourceBotGuidLow, destination.botGuidLow);
-            return false;
+            return MoveRowResult::Unresolved;
         }
     }
 
@@ -1933,7 +1934,7 @@ bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sou
         s.pendingAuctionGold.erase(sourceBotGuidLow);
         TortoiseBots::h3::guild_read::ForgetOrderHistory(sourceBotGuidLow);
     }
-    return true;
+    return MoveRowResult::Moved;
 }
 
 void ForgetUnconfirmedMove(uint32_t destinationBotGuidLow, uint32_t sourceBotGuidLow,
