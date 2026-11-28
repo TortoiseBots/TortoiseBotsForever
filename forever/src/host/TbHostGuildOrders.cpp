@@ -160,12 +160,25 @@ bool EnsureSchema(StoreState& s)
 {
     if (s.available)
         return true;
+    // The giver's right arrived with 2026_11_27_02. A server whose updater did
+    // not apply it keeps the whole order store (and every row still holding
+    // guild gold) off until the file is applied by hand, so the module adds
+    // the one column itself, asked from information_schema first exactly as
+    // the migration does.
+    if (TbCharStore::HasColumns(kOrderTable, { "bot_guid" }) &&
+        !TbCharStore::HasColumns(kOrderTable, { "giver_can_withdraw" }))
+    {
+        TbCharStore::Execute(
+            "ALTER TABLE `tortoise_bots_guild_order` ADD COLUMN `giver_can_withdraw` "
+            "tinyint unsigned NOT NULL DEFAULT '0' AFTER `given`");
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: added `giver_can_withdraw` to `{}`", kOrderTable);
+    }
     if (!TbCharStore::HasColumns(kOrderTable, RequiredColumns()))
     {
         if (!s.warned)
         {
             s.warned = true;
-            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing or lacks columns; guild orders are disabled. Apply forever/sql/characters/2026_11_20_01_tb_guild_orders.sql and 2026_11_27_02_tb_guild_order_giver_withdraw.sql.", kOrderTable);
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing or lacks columns; guild orders are disabled. Apply forever/sql/characters/2026_11_20_01_tb_guild_orders.sql.", kOrderTable);
         }
         return false;
     }
@@ -193,6 +206,37 @@ bool EnsureRefundSchema(StoreState& s)
     }
     s.refundAvailable = true;
     return true;
+}
+
+QueryResult GuildRefundQueryCompat(std::string const& sql);
+
+// Replace the in-memory ledger with the table's rows. An unreadable table
+// leaves it empty: paying no debt is safe until the next load, paying a debt
+// the table no longer has is not.
+void ReloadRefundsLocked(StoreState& s)
+{
+    s.refunds.clear();
+    if (!EnsureRefundSchema(s))
+        return;
+    std::string const sql =
+        "SELECT `bot_guid`, `guild_id`, `gold_owed`, `updated_at` FROM `tortoise_bots_guild_order_refund`";
+    QueryResult result = GuildRefundQueryCompat(sql);
+    if (!result)
+    {
+        TC_LOG_WARN("tortoisebots", "TortoiseBots: the guild order refund ledger could not be re-read");
+        return;
+    }
+    do
+    {
+        Field* fields = result->Fetch();
+        RefundEntry entry;
+        entry.botGuidLow = fields[0].GetUInt32();
+        entry.guildId = fields[1].GetUInt32();
+        entry.goldOwed = fields[2].GetUInt32();
+        entry.updatedAt = fields[3].GetUInt64();
+        if (entry.botGuidLow && entry.guildId && entry.goldOwed)
+            s.refunds[RefundKey(entry.botGuidLow, entry.guildId)] = entry;
+    } while (result->NextRow());
 }
 
 QueryResult GuildOrderQueryCompat(std::string const& sql)
@@ -257,6 +301,14 @@ Player* FindOnlineBot(uint32_t botGuidLow)
     if (!bot || !bot->IsInWorld() || !bot->FindMap())
         return nullptr;
     return bot;
+}
+
+// The right stored when the order was given no longer suffices on its own: a
+// demotion or a departure between giving and the banker visit must stop the
+// draw. The stored bit still gates rows written before the right was recorded.
+bool GiverStillMayDraw(OrderRecord const& row)
+{
+    return row.giverCanWithdrawGold && GiverMayDrawGuildGold(row.guildId, row.giverGuidLow);
 }
 
 GameObject* FindNearestGameObjectByType(Player* bot, GameobjectTypes type, float maxDistYd)
@@ -779,22 +831,23 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
     }
 
     // Guild gold the next banker visit could still add for this order: the cap
-    // less what the bot already holds. The bank's balance, the rank right and
-    // the daily limit are the core's answer when the withdrawal runs.
+    // less what the bot already holds. The bank's balance and the daily limit
+    // are the core's answer when the withdrawal runs.
     uint64_t GuildGoldDrawable(uint32_t botGuidLow, Player* bot) const
     {
         if (!sPlayerbotAIConfig.guildOrderBankGold)
             return 0;
         std::optional<OrderRecord> const row = FindOrder(botGuidLow);
         if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId() ||
-            !row->giverCanWithdrawGold)
+            !row->hasGoldCap || !GiverStillMayDraw(*row))
             return 0;
+        bool const giverMayDraw = GiverStillMayDraw(*row);
         uint32_t const capLeft = guild_order_supply::OrderCapRemaining(row->hasGoldCap, row->goldCap,
             row->ahGoldSpent, row->guildGoldWithdrawn, row->guildGoldHeld);
         Guild* guild = sGuildMgr->GetGuildById(row->guildId);
         uint64_t const bankMoney = guild ? guild->GetBankMoney() : 0;
-        return guild_order_supply::GuildGoldDrawableAmount(row->giverCanWithdrawGold, capLeft,
-            row->guildGoldHeld, bankMoney);
+        return guild_order_supply::GuildGoldDrawableAmount(row->giverCanWithdrawGold,
+            giverMayDraw, row->hasGoldCap, capLeft, row->guildGoldHeld, bankMoney);
     }
 
     // What a listing may cost: the purse plus what a banker trip could add for
@@ -831,6 +884,12 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
             return false;
+        // A banker leg under way owns the tick: the auctioneer is out of reach
+        // for the whole walk, so a precheck that asks the counter here would
+        // turn the bot back before it ever resumed the leg. The leg ends on its
+        // own trip budget (StepBuyOnAuction drops an ineligible one).
+        if (HasBankerLeg(botGuidLow))
+            return true;
         Creature* auctioneer = tbhost::ah::FindNearestFactionAuctioneer(bot, kW2MaxVisitDistYd);
         if (!auctioneer)
             return false;
@@ -878,9 +937,12 @@ public:
         {
             std::optional<OrderRecord> const row = FindOrder(botGuidLow);
             if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId() ||
-                !row->giverCanWithdrawGold || !sPlayerbotAIConfig.guildOrderBankGold)
+                !row->hasGoldCap || !GiverStillMayDraw(*row) || !sPlayerbotAIConfig.guildOrderBankGold)
             {
                 ForgetBankerLeg(botGuidLow);
+                // A right or a cap that went away releases the purse: the
+                // refund pass returns whatever the order already holds.
+                ReleaseAuctionGold(botGuidLow);
             }
             else
             {
@@ -895,8 +957,13 @@ public:
                     outReason = "walking";
                     return false;
                 }
-                if (leg.result == BankerLegResult::Withdrawn)
-                    NoteGuildGoldWithdrawn(botGuidLow, leg.copper);
+                if (leg.result == BankerLegResult::Withdrawn &&
+                    !NoteGuildGoldWithdrawn(botGuidLow, bot, leg.bankerGuid, leg.copper))
+                {
+                    NoteGoldTopUpFailed(botGuidLow, leg.auctionId);
+                    outReason = "bank-record-failed";
+                    return false;
+                }
                 else if (leg.result == BankerLegResult::GaveUp)
                     GiveUpBankerLeg(botGuidLow, leg.auctionId, leg.failedTrips, outReason);
                 // Either way the auctioneer check below walks the bot back to
@@ -1015,9 +1082,10 @@ private:
         if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId())
             return false;
         // Giving orders needs officer notes; spending the bank's gold needs the
-        // giver's withdraw-gold right, read when the order was created.
+        // giver's withdraw-gold right (held when the order was created and
+        // still held now) and a gold= cap that bounds the bank's exposure.
         if (!guild_order_supply::GuildGoldFundsOrder(sPlayerbotAIConfig.guildOrderBankGold,
-                row->giverCanWithdrawGold))
+                row->giverCanWithdrawGold, GiverStillMayDraw(*row), row->hasGoldCap))
             return false;
         uint32_t const capLeft = guild_order_supply::OrderCapRemaining(row->hasGoldCap, row->goldCap,
             row->ahGoldSpent, row->guildGoldWithdrawn, row->guildGoldHeld);
@@ -1037,7 +1105,14 @@ private:
         }
         if (leg.result == BankerLegResult::Withdrawn)
         {
-            NoteGuildGoldWithdrawn(botGuidLow, leg.copper);
+            if (!NoteGuildGoldWithdrawn(botGuidLow, bot, leg.bankerGuid, leg.copper))
+            {
+                // The withdrawal is back in the bank or parked as a refund
+                // debt: this listing buys with the purse alone.
+                NoteGoldTopUpFailed(botGuidLow, auctionId);
+                outReason = "bank-record-failed";
+                return false;
+            }
             outReason = "bank-gold";
             return true;
         }
@@ -1394,22 +1469,7 @@ void LoadOrders()
 
     if (EnsureRefundSchema(s))
     {
-        std::string const refundSql =
-            "SELECT `bot_guid`, `guild_id`, `gold_owed`, `updated_at` FROM `tortoise_bots_guild_order_refund`";
-        if (QueryResult rres = GuildRefundQueryCompat(refundSql))
-        {
-            do
-            {
-                Field* fields = rres->Fetch();
-                RefundEntry entry;
-                entry.botGuidLow = fields[0].GetUInt32();
-                entry.guildId = fields[1].GetUInt32();
-                entry.goldOwed = fields[2].GetUInt32();
-                entry.updatedAt = fields[3].GetUInt64();
-                if (entry.botGuidLow && entry.guildId && entry.goldOwed)
-                    s.refunds[RefundKey(entry.botGuidLow, entry.guildId)] = entry;
-            } while (rres->NextRow());
-        }
+        ReloadRefundsLocked(s);
         TC_LOG_INFO("tortoisebots", "[W9] loaded {} guild order refund(s)", uint32_t(s.refunds.size()));
     }
 
@@ -1746,17 +1806,17 @@ bool GiveOrder(OrderRecord record)
     return GiveOrderImpl(std::move(record));
 }
 
-bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sourceStub,
+MoveRowResult MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sourceStub,
     uint32_t sourceBotGuidLow, std::vector<OrderRecord> const& children)
 {
     if (!destination.botGuidLow || !destination.itemId || !destination.amount || !sourceBotGuidLow ||
         destination.botGuidLow == sourceBotGuidLow)
-        return false;
+        return MoveRowResult::Refused;
 
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (!EnsureSchema(s))
-        return false;
+        return MoveRowResult::Refused;
 
     uint64_t const now = uint64_t(std::time(nullptr));
     bool replacing = false;
@@ -1772,7 +1832,7 @@ bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sou
         if (replacing && existing.guildGoldHeld > 0)
         {
             if (!existing.guildId || !EnsureRefundSchema(s))
-                return false;
+                return MoveRowResult::Refused;
             carryGuildId = existing.guildId;
             carryGold = existing.guildGoldHeld;
         }
@@ -1855,7 +1915,7 @@ bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sou
         {
             TC_LOG_ERROR("tortoisebots", "[W9] move bot={} -> bot={} is unresolved: the affected rows were "
                 "reconciled from the table", sourceBotGuidLow, destination.botGuidLow);
-            return false;
+            return MoveRowResult::Unresolved;
         }
     }
 
@@ -1895,7 +1955,27 @@ bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sou
         s.pendingAuctionGold.erase(sourceBotGuidLow);
         TortoiseBots::h3::guild_read::ForgetOrderHistory(sourceBotGuidLow);
     }
-    return true;
+    return MoveRowResult::Moved;
+}
+
+void ForgetUnconfirmedMove(uint32_t destinationBotGuidLow, uint32_t sourceBotGuidLow,
+    std::vector<OrderRecord> const& children)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto forget = [&s](uint32_t botGuidLow)
+    {
+        s.orders.erase(botGuidLow);
+        s.pendingAuctionGold.erase(botGuidLow);
+        TortoiseBots::h3::guild_read::ForgetOrderHistory(botGuidLow);
+    };
+    forget(destinationBotGuidLow);
+    forget(sourceBotGuidLow);
+    for (OrderRecord const& child : children)
+        forget(child.botGuidLow);
+    ReloadRefundsLocked(s);
+    TC_LOG_ERROR("tortoisebots", "[W9] unconfirmed move bot={} -> bot={}: its rows stay off until the next load",
+        sourceBotGuidLow, destinationBotGuidLow);
 }
 
 bool OrderRefundStoreAvailable()
@@ -1955,21 +2035,35 @@ bool CancelOrder(uint32_t botGuidLow)
     return DeleteOrderRow(botGuidLow);
 }
 
-void NoteGuildGoldWithdrawn(uint32_t botGuidLow, uint32_t copper)
+void ReserveGuildGoldForPurchase(uint32_t botGuidLow)
 {
-    if (!botGuidLow || !copper)
-        return;
-    std::optional<OrderRecord> row = FindOrder(botGuidLow);
-    if (!row)
-        return;
-    row->guildGoldWithdrawn = (copper > UINT32_MAX - row->guildGoldWithdrawn)
-        ? UINT32_MAX : row->guildGoldWithdrawn + copper;
-    row->guildGoldHeld = (copper > UINT32_MAX - row->guildGoldHeld)
-        ? UINT32_MAX : row->guildGoldHeld + copper;
     ReserveAuctionGold(botGuidLow);
-    GiveOrder(*row);
-    TC_LOG_INFO("tortoisebots", "[W9] order guild gold bot={} copper={} drawn={} held={}",
-        botGuidLow, copper, row->guildGoldWithdrawn, row->guildGoldHeld);
+}
+
+// The copper the bot holds but no order row can carry becomes a refund-ledger
+// debt, so the guild gets it back at the next banker visit instead of the
+// withdrawal vanishing with the row it could not update.
+bool ParkGuildGoldRefund(uint32_t botGuidLow, uint32_t guildId, uint32_t copper)
+{
+    if (!botGuidLow || !guildId || !copper)
+        return false;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!EnsureRefundSchema(s))
+        return false;
+
+    uint64_t const key = RefundKey(botGuidLow, guildId);
+    uint32_t const currentOwed = s.refunds.count(key) ? s.refunds[key].goldOwed : 0u;
+    uint32_t const nextOwed = (copper > UINT32_MAX - currentOwed) ? UINT32_MAX : (currentOwed + copper);
+    uint64_t const now = uint64_t(std::time(nullptr));
+    TbCharStore::Execute(Trinity::StringFormat(
+        "REPLACE INTO `tortoise_bots_guild_order_refund` (`bot_guid`, `guild_id`, `gold_owed`, `updated_at`) "
+        "VALUES ({}, {}, {}, {})",
+        botGuidLow, guildId, nextOwed, now));
+    s.refunds[key] = RefundEntry{ botGuidLow, guildId, nextOwed, now };
+    TC_LOG_WARN("tortoisebots", "[W9] parked guild gold debt bot={} guild={} copper={} owed={}",
+        botGuidLow, guildId, copper, nextOwed);
+    return true;
 }
 
 void RecordOrderPurchase(uint32_t botGuidLow, uint32_t copper)

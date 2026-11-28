@@ -145,10 +145,12 @@ char const* ServerAtGateText(std::string_view code)
     return "the trigger does not act on this bot";
 }
 
-// A static spawn's real shape in the core's own terms (AreaTriggerShapeInfo): the base values, which are what a static
-// spawn with duration -1 runs with (its shape progress is 0), and the world rotation the core builds from the spawn's
-// orientation plus the create properties' roll/pitch/yaw (AreaTrigger.cpp:1381-1410, 1687-1701). A polygon's vertices are
-// rotated here the way UpdatePolygonVertices does it (AreaTrigger.cpp:1211-1224), so the 2D test needs no rotation.
+// A static spawn's real shape in the core's own terms (AreaTriggerShapeInfo): its values at shape progress 0 (a static
+// spawn with duration -1 never starts the scale or shape clocks, so its progress stays 0), with the scale and morph
+// curves applied the way AreaTrigger::SearchUnitIn* does - the morph curve blends the target values, the scale curve
+// multiplies the radii and extents - and the world rotation the core builds from the spawn's orientation plus the create
+// properties' roll/pitch/yaw (AreaTrigger.cpp:1381-1410, 1687-1701). A polygon's vertices are rotated here the way
+// UpdatePolygonVertices does it (AreaTrigger.cpp:1211-1224), so the 2D test needs no rotation.
 bool BuildServerAtShape(AreaTriggerSpawn const& spawn, enterpure::AtShape& shape)
 {
     AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn.Id);
@@ -156,57 +158,82 @@ bool BuildServerAtShape(AreaTriggerSpawn const& spawn, enterpure::AtShape& shape
         return false;
     shape = enterpure::AtShape{};
     shape.origin = { spawn.spawnPoint.GetPositionX(), spawn.spawnPoint.GetPositionY(), spawn.spawnPoint.GetPositionZ() };
+    float const scale = properties->ScaleCurveId
+        ? std::max(sDB2Manager.GetCurveValueAt(properties->ScaleCurveId, 0.0f), 0.000001f)
+        : 1.0f;
+    float const morph = properties->MorphCurveId ? sDB2Manager.GetCurveValueAt(properties->MorphCurveId, 0.0f) : 0.0f;
     // The stationary orientation: the facing curve at progress 0, plus the spawn's own orientation unless the shape is
-    // absolute (CalculateLocalStationaryPositionAndRotation), plus the create properties' roll/pitch/yaw offsets.
+    // absolute (CalculateLocalStationaryPositionAndRotation), plus the create properties' roll/pitch/yaw offsets, which
+    // the morph curve blends towards their target (CalculateLocalPositionAndRotation).
     float facing = properties->FacingCurveId ? sDB2Manager.GetCurveValueAt(properties->FacingCurveId, 0.0f) : 0.0f;
     if (!properties->Flags.HasFlag(AreaTriggerCreatePropertiesFlag::AbsoluteOrientation))
         facing += spawn.spawnPoint.GetOrientation();
-    shape.rotation = enterpure::QuatFromYpr(
-        facing + properties->RollPitchYaw.Pos.GetPositionZ(),
+    enterpure::AtPoint rollPitchYaw{
+        properties->RollPitchYaw.Pos.GetPositionX(),
         properties->RollPitchYaw.Pos.GetPositionY(),
-        properties->RollPitchYaw.Pos.GetPositionX());
+        properties->RollPitchYaw.Pos.GetPositionZ(),
+    };
+    if (properties->TargetRollPitchYaw)
+    {
+        TaggedPosition<Position::XYZ> const& target = *properties->TargetRollPitchYaw;
+        rollPitchYaw.x = enterpure::ShapeValueAt(rollPitchYaw.x, target.Pos.GetPositionX(), morph);
+        rollPitchYaw.y = enterpure::ShapeValueAt(rollPitchYaw.y, target.Pos.GetPositionY(), morph);
+        rollPitchYaw.z = enterpure::ShapeValueAt(rollPitchYaw.z, target.Pos.GetPositionZ(), morph);
+    }
+    shape.rotation = enterpure::QuatFromYpr(facing + rollPitchYaw.z, rollPitchYaw.y, rollPitchYaw.x);
+
+    bool const heightIgnoresScale = properties->Flags.HasFlag(AreaTriggerCreatePropertiesFlag::HeightIgnoresScale);
+    auto const value = [morph, scale](float base, float target) { return enterpure::ShapeValueAt(base, target, morph, scale); };
+    auto const heightValue = [morph, scale, heightIgnoresScale](float base, float target)
+    {
+        return enterpure::ShapeValueAt(base, target, morph, heightIgnoresScale ? 1.0f : scale);
+    };
 
     AreaTriggerShapeInfo const& info = properties->Shape;
     if (auto const* sphere = std::get_if<AreaTriggerShapeInfo::Sphere>(&info.Data))
     {
         shape.kind = enterpure::AtShapeKind::Sphere;
-        shape.radius = sphere->Radius;
+        shape.radius = value(sphere->Radius, sphere->RadiusTarget);
         return true;
     }
     if (auto const* box = std::get_if<AreaTriggerShapeInfo::Box>(&info.Data))
     {
         shape.kind = enterpure::AtShapeKind::Box;
-        shape.extentsX = box->Extents.Pos.GetPositionX();
-        shape.extentsY = box->Extents.Pos.GetPositionY();
-        shape.extentsZ = box->Extents.Pos.GetPositionZ();
+        shape.extentsX = value(box->Extents.Pos.GetPositionX(), box->ExtentsTarget.Pos.GetPositionX());
+        shape.extentsY = value(box->Extents.Pos.GetPositionY(), box->ExtentsTarget.Pos.GetPositionY());
+        shape.extentsZ = value(box->Extents.Pos.GetPositionZ(), box->ExtentsTarget.Pos.GetPositionZ());
         return true;
     }
     if (auto const* cylinder = std::get_if<AreaTriggerShapeInfo::Cylinder>(&info.Data))
     {
         shape.kind = enterpure::AtShapeKind::Cylinder;
-        shape.radius = cylinder->Radius;
-        shape.height = cylinder->Height;
-        shape.zOffset = cylinder->LocationZOffset;
+        shape.radius = value(cylinder->Radius, cylinder->RadiusTarget);
+        shape.height = heightValue(cylinder->Height, cylinder->HeightTarget);
+        shape.zOffset = value(cylinder->LocationZOffset, cylinder->LocationZOffsetTarget);
         return true;
     }
     if (auto const* disk = std::get_if<AreaTriggerShapeInfo::Disk>(&info.Data))
     {
         shape.kind = enterpure::AtShapeKind::Disk;
-        shape.innerRadius = disk->InnerRadius;
-        shape.radius = disk->OuterRadius;
-        shape.height = disk->Height;
-        shape.zOffset = disk->LocationZOffset;
+        shape.innerRadius = value(disk->InnerRadius, disk->InnerRadiusTarget);
+        shape.radius = value(disk->OuterRadius, disk->OuterRadiusTarget);
+        shape.height = heightValue(disk->Height, disk->HeightTarget);
+        shape.zOffset = value(disk->LocationZOffset, disk->LocationZOffsetTarget);
         return true;
     }
     if (auto const* polygon = std::get_if<AreaTriggerShapeInfo::Polygon>(&info.Data))
     {
         shape.kind = enterpure::AtShapeKind::Polygon;
-        shape.polygonHalfHeight = polygon->Height;
+        // The core does not scale a polygon's vertices or height, only blends them with the morph progress.
+        shape.polygonHalfHeight = enterpure::ShapeValueAt(polygon->Height, polygon->HeightTarget, morph);
         shape.vertices.reserve(polygon->PolygonVertices.size());
-        for (TaggedPosition<Position::XY> const& vertex : polygon->PolygonVertices)
+        for (std::size_t i = 0; i < polygon->PolygonVertices.size(); ++i)
         {
+            TaggedPosition<Position::XY> const& vertex = polygon->PolygonVertices[i];
+            TaggedPosition<Position::XY> const& target = i < polygon->PolygonVerticesTarget.size() ? polygon->PolygonVerticesTarget[i] : vertex;
             enterpure::AtPoint const rotated = enterpure::RotateShape(shape.rotation,
-                { vertex.Pos.GetPositionX(), vertex.Pos.GetPositionY(), 0.0f });
+                { enterpure::ShapeValueAt(vertex.Pos.GetPositionX(), target.Pos.GetPositionX(), morph),
+                  enterpure::ShapeValueAt(vertex.Pos.GetPositionY(), target.Pos.GetPositionY(), morph), 0.0f });
             shape.vertices.push_back(rotated);
         }
         return true;
@@ -307,7 +334,7 @@ AtShapeAnswer ServerAtShape(Player* bot, uint32 spawnId)
     if (!enterpure::ShapeOutsidePoint(shape, here, 5.0f, outside))
         return { "shape", ServerAtGateText("shape") };
     AtShapeAnswer answer;
-    answer.inside = enterpure::ShapeContains(shape, here);
+    answer.inside = enterpure::ShapeContains(shape, here, bot->GetCombatReach());
     answer.walkX = inside.x;
     answer.walkY = inside.y;
     answer.walkZ = inside.z;

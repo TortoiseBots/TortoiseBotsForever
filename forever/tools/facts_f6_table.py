@@ -20,7 +20,7 @@ def put(names, status, src):
 
 # ---- A (read in the simulated run) ----
 put("players", F, "slots of the lead's group that are not host bots (Group.h:341, ObjectAccessor::FindPlayer)")
-put("raid", X, "raid.on stays false: a bot-led party is no raid binding (DungeonRunRaid not read)")
+put("raid", F, "a raid run only (Rec::raid and the group still a raid): RollUpRaid sets raid.on, the tank/healer totals, the raid rest floor and the near-wipe stop; every other raid sub-rule is forced off")
 put("raidIcons raidIconsRead", F, "Group::GetTargetIcon Group.h:365, each mark a guid handle")
 put("bossDeadNearSpot bossDeadNearLead bossCorpseGuid bossCorpseX bossCorpseY bossCorpseZ", F, "grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive")
 put("bossOwnDead bossOwnDeadEntry", F, "spawn id of the S5 unit row (role boss) -> Map::GetCreatureBySpawnId Map.h:456; not loaded: Map::GetCreatureRespawnTime Map.h:554 in the future = dead. No unit row matched: not known (false)")

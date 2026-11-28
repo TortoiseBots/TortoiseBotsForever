@@ -35,24 +35,31 @@ int main()
     using namespace tbhost::guild_order_supply;
 
     // 1. Guild bank gold funds an order only when its giver held the guild
-    //    withdraw-gold right. A row written before the right was recorded keeps
+    //    withdraw-gold right when the order was given, still holds it at the
+    //    banker visit, and the order carries a `gold=` cap that bounds the
+    //    guild's exposure. A row written before the right was recorded keeps
     //    the false default: own gold only.
     {
-        CHECK(!GuildGoldFundsOrder(true, false));
-        CHECK(!GuildGoldFundsOrder(false, true));
-        CHECK(GuildGoldFundsOrder(true, true));
+        CHECK(!GuildGoldFundsOrder(true, false, true, true));
+        CHECK(!GuildGoldFundsOrder(false, true, true, true));
+        CHECK(!GuildGoldFundsOrder(true, true, false, true));   // demoted or left
+        CHECK(!GuildGoldFundsOrder(true, true, true, false));   // no gold= cap
+        CHECK(GuildGoldFundsOrder(true, true, true, true));
     }
 
-    // 2. What a banker visit could add: nothing without the right, nothing at
-    //    the cap, never more than the bank holds.
+    // 2. What a banker visit could add: nothing without the right (now or at
+    //    creation), nothing without a cap, nothing at the cap, never more than
+    //    the bank holds.
     {
-        CHECK(GuildGoldDrawableAmount(false, 1000, 0, 500000) == 0);
-        CHECK(GuildGoldDrawableAmount(true, 1000, 0, 500000) == 1000);
-        CHECK(GuildGoldDrawableAmount(true, 1000, 400, 500000) == 600);
-        CHECK(GuildGoldDrawableAmount(true, 0, 0, 500000) == 0);
-        CHECK(GuildGoldDrawableAmount(true, 1000, 0, 0) == 0);
-        CHECK(GuildGoldDrawableAmount(true, 1000, 0, 5) == 5);
-        CHECK(GuildGoldDrawableAmount(true, 1000, 1200, 500000) == 0);
+        CHECK(GuildGoldDrawableAmount(false, true, true, 1000, 0, 500000) == 0);
+        CHECK(GuildGoldDrawableAmount(true, false, true, 1000, 0, 500000) == 0);
+        CHECK(GuildGoldDrawableAmount(true, true, false, 1000, 0, 500000) == 0);
+        CHECK(GuildGoldDrawableAmount(true, true, true, 1000, 0, 500000) == 1000);
+        CHECK(GuildGoldDrawableAmount(true, true, true, 1000, 400, 500000) == 600);
+        CHECK(GuildGoldDrawableAmount(true, true, true, 0, 0, 500000) == 0);
+        CHECK(GuildGoldDrawableAmount(true, true, true, 1000, 0, 0) == 0);
+        CHECK(GuildGoldDrawableAmount(true, true, true, 1000, 0, 5) == 5);
+        CHECK(GuildGoldDrawableAmount(true, true, true, 1000, 1200, 500000) == 0);
     }
 
     // 3. The price ceiling the buy loop sets: 3x the item's market unit value,

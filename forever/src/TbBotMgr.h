@@ -294,6 +294,7 @@ private:
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
         uint32 stepMs = 0;
+        uint32 enteringMs = 0;         // time spent inside a server-side spawn's shape waiting for the core's teleport
         uint32 noProgressMs = 0;
         float bestDist = 1.0e9f;
         std::string phase;
