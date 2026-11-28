@@ -330,6 +330,7 @@ struct OrderRecord
     std::vector<NeedItem> given; // giver-supplied stock still attributed to the giver (itemId:count); giver share spent first
     uint32_t guildGoldWithdrawn = 0;
     uint32_t guildGoldHeld = 0;
+    bool giverCanWithdrawGold = false; // the giver held the guild withdraw-gold right when the order was created
     bool cancelled = false; // cancel kept the row: unspent guild gold is still owed to the bank
     std::vector<NeedItem> supplyGains; // order-caused inflow per item (bank, AH, mail, vendor, farm)
     uint32_t bankEmptyItemId = 0; // item the bank had none of (skip until the cooldown)

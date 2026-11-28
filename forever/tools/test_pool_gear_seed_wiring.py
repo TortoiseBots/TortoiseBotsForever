@@ -61,13 +61,14 @@ def check_seed_caps(seed_src):
         "if (slot == EQUIPMENT_SLOT_MAINHAND)\n                    mainHandIsTwoHanded = twoHander;",
         "target->CanEquipNewItem(",
         "target->EquipNewItem(",
-        "target->DestroyItem(",
+        "TortoiseBots::ReleaseReplacedItem(target, worn)",
+        "TortoiseBots::ReleaseReplacedItem(target, off)",
     ):
         if needle not in fn:
             raise AssertionError("SeedGearForTarget missing: %s" % needle)
-    # The starter outfit is spent, not stashed; the kit is not a bag-transfer of the core's level-1 items.
-    if "StoreNewItem(" in fn:
-        raise AssertionError("SeedGearForTarget must not stash the replaced starter outfit")
+    # The starter outfit is spent through the replaced-gear rule (a fresh spawn is throwaway gear), never stashed.
+    if "DestroyItem(worn->GetBagSlot()" in fn or "DestroyItem(off->GetBagSlot()" in fn:
+        raise AssertionError("SeedGearForTarget must release the replaced starter outfit through the seam")
 
 
 def check_spawn_host(src):

@@ -94,6 +94,19 @@ class TestSpecEnchantWiring(unittest.TestCase):
         self.assertIn("GearSetOutcome::specName", read(READER_HDR))
         self.assertIn("SpecEnchantFor", read(READER_HDR))
 
+    def test_reputation_and_premium_gates_are_wired(self):
+        # Premium enchants require blue/epic; reputation and raid enchants (Zandalar, Argent Dawn, Naxxramas...)
+        # are gated to hired mercenaries whose contract tier unlocks them.
+        src = read(GEAR_SEED)
+        self.assertIn("tpl.GetRequiredReputationFaction()", src)
+        self.assertIn("recipe->GetRequiredReputationFaction()", src)
+        self.assertIn("EnchantRequiredHireTier(", src)
+        self.assertIn("IsPremiumEnchantSpell(", src)
+        self.assertIn("FallbackEnchantAllowedWithPolicy(", src)
+        self.assertIn("EnchantSpellPolicyAllowed(", src)
+        self.assertIn("HireLifecycle::Instance().IsHired(", src)
+        self.assertIn("HireLifecycle::Instance().GearTier(", src)
+
     def test_the_enchant_must_fit_the_worn_item(self):
         # The off-hand slot can hold a shield or a 1H weapon (GearSetPolicy), while the row's spell is
         # a shield spike for arms/prot and a weapon enchant for fury: the seed asks the core before stamping.

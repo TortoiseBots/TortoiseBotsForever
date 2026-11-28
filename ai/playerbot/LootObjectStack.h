@@ -22,6 +22,11 @@ namespace ai
         bool IsEmpty() { return !guid; }
         bool IsLootPossible(Player* bot);
 
+        // True when a game object's loot holds a resolved roll this bot won and the core
+        // kept on it (LootItem::rollWinnerGUID). Static because the open path asks the
+        // question from the raw object, the same object Refresh classifies.
+        static bool HoldsWonLoot(Player* bot, GameObject* go);
+
         // True when the bot stands inside the server's own loot range of this object (see the
         // implementation): creatures use the 3D Player::GetMaxLootDistance rule, game objects
         // INTERACTION_DISTANCE. One rule for "can loot", "far from loot target" and "open loot".
@@ -69,6 +74,7 @@ namespace ai
 
     public:
         bool Add(ObjectGuid guid, bool playerOrder = false);
+        bool Contains(ObjectGuid guid) const { return availableLoot.find(LootTarget(guid)) != availableLoot.end(); }
         void Remove(ObjectGuid guid);
         void Clear();
         bool CanLoot(float maxDistance);

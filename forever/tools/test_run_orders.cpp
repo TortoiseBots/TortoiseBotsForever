@@ -439,6 +439,13 @@ static void TestCommanderP3()
         od::Judged const j = od::JudgeMove(noPathFacts);
         CHECK(!j.ok && j.code == "unreachable");
     }
+    // Direct-move precheck order: distance check before queue check, queue check before ground/LOS/follower pathfinding.
+    {
+        CHECK(od::DirectStepPrecheck(40.0f, 0.0f, false).code == "too-far");
+        CHECK(od::DirectStepPrecheck(10.0f, 12.0f, false).code == "too-far");
+        CHECK(od::DirectStepPrecheck(10.0f, 1.0f, false).code == "queue-full");
+        CHECK(od::DirectStepPrecheck(10.0f, 1.0f, true).ok);
+    }
 }
 
 int main()

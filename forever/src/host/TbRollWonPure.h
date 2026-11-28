@@ -10,9 +10,11 @@
 // Finish and then destroys the roll, dropping it from every voter's Player::m_lootRolls). The host reads the
 // fate of each disappeared roll from the core's own record (LootItem::rollWinnerGUID, set by Finish before the
 // item reaches the winner's bags) and from the bot's bags:
-//   won and item in bags -> announce now;
-//   won and item still on the corpse (bags were full, StoreLootItem refused it) -> a pending entry; announce
-//     when the item reaches the bags, drop it when the loot stops offering the slot;
+//   won, item in bags -> announce now;
+//   won, item still on the corpse or chest (the bags were full and the core kept the slot for the winner) ->
+//     announce now as well: the engine makes room and re-loots it, so the win is reported where the item is,
+//     not whenever a bag happens to free up. The announcement is the win, not the loot: RollWonLogAction
+//     names this case RollWonPending, and only the pickup's StoreLootAction says the item reached the bags;
 //   anything else (someone else won, all passed, timed out) -> drop silently.
 #pragma once
 
@@ -53,22 +55,20 @@ struct SeenRoll
     uint32_t count = 0;
 };
 
-// What the host could learn about a remembered roll that left the core list (or waits, for a pending entry).
+// What the host could learn about a remembered roll that left the core list.
 struct Fate
 {
     bool winnerIsBot = false;   // the loot still names the bot as rollWinnerGUID
     bool held = false;          // the bags hold (more of) the item than when the roll was remembered
-    bool lootGone = false;      // the loot is gone or no longer offers the slot
 };
 
 struct State
 {
     std::map<RollId, SeenRoll> open;     // rolls on the core list (or gone but unresolved)
-    std::map<RollId, SeenRoll> pending;  // won, item not in bags yet
 };
 
 // The rolls won this tick, each reported once. fateOf is asked once per remembered roll that is no longer
-// open, and once per pending entry.
+// open.
 template <class FateOf>
 inline std::vector<SeenRoll> Update(State& state, std::vector<SeenRoll> const& live, FateOf&& fateOf)
 {
@@ -87,28 +87,9 @@ inline std::vector<SeenRoll> Update(State& state, std::vector<SeenRoll> const& l
             continue;
         Fate fate = fateOf(remembered);
         if (fate.winnerIsBot || fate.held)
-        {
-            if (fate.held)
-                won.push_back(remembered);
-            else
-                state.pending.emplace(id, remembered);
-        }
+            won.push_back(remembered);
     }
     state.open.swap(still);
-
-    for (auto it = state.pending.begin(); it != state.pending.end();)
-    {
-        Fate fate = fateOf(it->second);
-        if (fate.held)
-        {
-            won.push_back(it->second);
-            it = state.pending.erase(it);
-        }
-        else if (fate.lootGone)
-            it = state.pending.erase(it);
-        else
-            ++it;
-    }
 
     return won;
 }

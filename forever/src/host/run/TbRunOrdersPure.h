@@ -384,6 +384,19 @@ inline Judged JudgeMove(RemoteCommander::MoveFacts const& facts)
     return Refused(RemoteCommander::MoveVerdictCode(verdict), message);
 }
 
+// Direct-step precheck before any height, line-of-sight or follower pathfinding: distance limits first, then the lead's queue room.
+inline Judged DirectStepPrecheck(float horizontal, float vertical, bool leadQueueReady)
+{
+    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical);
+    if (step != RemoteCommander::DirectVerdict::Ok)
+        return Refused(RemoteCommander::DirectVerdictCode(step),
+            "The point is more than " + std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxDistance)) + " yd (or " +
+            std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVertical)) + " yd up or down). A direct step is short: walk closer first.");
+    if (!leadQueueReady)
+        return Refused("queue-full", "The lead bot's order queue is full.");
+    return Judged();
+}
+
 // One follower of a direct step as the core half measured it.
 struct DirectFollower
 {

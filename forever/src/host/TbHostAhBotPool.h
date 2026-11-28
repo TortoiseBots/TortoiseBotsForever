@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 
 namespace tbhost
 {
@@ -26,12 +27,15 @@ public:
     bool IsLoaded() const { return m_loaded; }
     std::uint32_t PickItem() const;
     std::size_t CandidateCount() const { return m_table.CandidateCount(); }
+    // True for an item any npc_vendor row stocks (the buyer's vendor overpay guard; no second query).
+    bool IsVendorItem(std::uint32_t itemId) const { return m_loaded && m_vendorItems.count(itemId) != 0; }
     std::string Status() const;
 
 private:
     ItemPool() = default;
 
     ai::AhBotItemPoolTable m_table;
+    std::unordered_set<std::uint32_t> m_vendorItems;
     bool m_loaded = false;
 };
 

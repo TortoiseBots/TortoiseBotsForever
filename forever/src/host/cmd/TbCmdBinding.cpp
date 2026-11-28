@@ -1671,6 +1671,30 @@ bool ResolveBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGu
     return !members.empty();
 }
 
+bool BindingKindOf(ObjectGuid commander, RemoteCommander::BindingKind& kind)
+{
+    if (commander.IsEmpty())
+        return false;
+    State const& s = Get();
+    auto const it = s.metas.find(commander);
+    if (it == s.metas.end() || !it->second.restored)
+        return false;
+    uint32 const flags = it->second.flags;
+    // FlagPlayerLed is a live fact, not a run marker: every in-party binding whose commander holds the party's lead carries it,
+    // and a player's in-party bind must lead the party. So it cannot choose the order gate: an in-party card is InParty (its
+    // kind needs `RemoteCommander` OR `DungeonSelfClear`), which is also the gate a real player-led run's card passes, because
+    // such a run cannot start without `DungeonSelfClear`. PlayerLed stays for a card that carries only that flag.
+    if (flags & L::FlagSystem)
+        kind = RC::BindingKind::System;
+    else if (flags & L::FlagInParty)
+        kind = RC::BindingKind::InParty;
+    else if (flags & L::FlagPlayerLed)
+        kind = RC::BindingKind::PlayerLed;
+    else
+        kind = RC::BindingKind::Remote;
+    return true;
+}
+
 std::vector<P::CardView> StandingCards()
 {
     State& s = Get();
@@ -1888,6 +1912,7 @@ void NoteMaster(std::vector<Player*> const&, std::vector<life::Kind> const&, Pla
 void NoteOrder(std::vector<std::pair<Player*, std::string>> const&, std::string const&, std::string const&) {}
 void NoteRunOrder(ObjectGuid, std::string const&, bool, std::string const&, std::string const&) {}
 bool ResolveBinding(ObjectGuid, ObjectGuid&, std::vector<ObjectGuid>&) { return false; }
+bool BindingKindOf(ObjectGuid, RemoteCommander::BindingKind&) { return false; }
 bool BindingBusy(ObjectGuid) { return false; }
 ReleaseResult ReleasePlayerBinding(ObjectGuid, ReleasedBinding&) { return ReleaseResult::NotBound; }
 void NoteGroupAdd(Group*, ObjectGuid) {}

@@ -52,12 +52,12 @@ The offline seller stocks the neutral, alliance and horde auction houses on its 
 
 | Command | What it does |
 | :--- | :--- |
-| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending work and the counters. |
+| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending sell and buy work, the seller counters, and the buyer's `Buyer=`/`Bought=`/`SkippedBid=`/`SkippedPrice=`/`Spent=` counters. |
 | `.tb ahbot reload` | Re-reads the `AiPlayerbot.AhBot.*` keys, rebuilds the item pool and prices, and re-reads the seller characters. |
 | `.tb ahbot empty` | Removes every seller listing across the houses; a listing with a bid mails the bidder his money back. |
-| `.tb ahbot update` | Runs the expiry sweep and one sell cycle now. |
+| `.tb ahbot update` | Runs the expiry sweep and one sell and buy cycle now. |
 
-The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings stay and expire on their own.
+The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings stay and expire on their own. The buyer is a separate switch, `AiPlayerbot.AhBot.Buyer.Enabled` (default 0), documented in [Economy & auction house settings](settings/economy.md#aiplayerbotahbotbuyerenabled).
 
 ## Test characters
 
@@ -85,7 +85,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb why <bot>` | Dump one bot's AI decisions (the why trace). |
 | `.tb ignore <bot\|party> [add\|remove\|list] ...` | Keep the commander's bots off named mobs or entries. |
 | `.tb revive <bot>` | Revive a dead bot. |
-| `.tb tele <bot> ...`, `.tb enter <bot\|party> ...` | Teleport a bot, or send it into an instance. |
+| `.tb tele <bot> ...`, `.tb enter <bot\|party> ...` | Teleport a bot, or send it into an instance through its client area trigger or, with `TortoiseBots.Run.EnterServerAreaTriggers = 1`, through its server area trigger (the trigger's own conditions and flags are checked per bot on its map and phase, the bot walks into the spawn's real shape and the core's trigger moves it; the leader goes first, and a party member waits outside the shape and is released only into the instance the core would select for it when that is its leader's). |
 
 ## Dungeon fill and battlegrounds
 
@@ -139,7 +139,7 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 | `.tb unported` | Every `not ported yet` feature and how many times the engine reached it. |
 | `.tb perf` | Reset and print the module's per-tick timings. |
 | `.tb spells <bot>`, `.tb spell <id>`, `.tb spellscan`, `.tb castlog <bot>`, `.tb castfail <bot>` | Spell book, spell data, cast log and cast failures. |
-| `.tb item <item id>`, `.tb itemscan`, `.tb gear <bot>`, `.tb equip <bot> <item id> [replace]`, `.tb additem <bot> <item id>`, `.tb removeitem <bot> <item id>` | Item templates, bot gear and bags. |
+| `.tb item <item id>`, `.tb itemscan`, `.tb gear <bot>`, `.tb equip <bot> <item id> [replace]`, `.tb additem <bot> <item id>`, `.tb removeitem <bot> <item id>`, `.tb unequip <bot> guid <guid>` | Item templates, bot gear and bags. |
 | `.tb level <bot> <level>`, `.tb train <bot>`, `.tb mount <bot>`, `.tb hurt <bot> <damage>`, `.tb power <bot> <type> <amount>` | Test-kit state changes. |
 | `.tb onyxia <bot> observe <boss-guid>\|ground <boss-guid> <tank>\|status\|off` | The Onyxia ground/observer test kit. |
 | `.tb los <a> <b> [map=<id>]` | The server's own line of sight between two units, a unit and a position, or two positions, with the distance. Read-only; see [Line of Sight Query](../play/commands/los-query.md). |

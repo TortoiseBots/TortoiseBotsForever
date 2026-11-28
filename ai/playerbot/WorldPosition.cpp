@@ -1,4 +1,5 @@
 #include "host/TbCoreGlue.h"
+#include "host/travel/TbTravelNodeCore.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -122,25 +123,6 @@ namespace
         }
         CreatureDifficulty const* difficulty = info->GetDifficulty(DIFFICULTY_NONE);
         return difficulty && (difficulty->TypeFlags & CREATURE_TYPE_FLAG_BOSS_MOB) != 0;
-    }
-
-    // Is the navmesh tile of this grid loaded? The mesh existing is not enough: loadMapAndVMap skips a tile whose probe
-    // answers yes. Detour reads the world point as (y, z, x) and calcTileLoc answers (tx, ty) = (gridY, gridX).
-    bool NavMeshTileLoaded(uint32 mapId, uint32 instanceId, int gridX, int gridY, float pointX, float pointY, float pointZ)
-    {
-        MMAP::ScopedThreadNavMeshQuery threadQuery;
-        MMAP::NavMeshReadLock lock;
-        MMAP::MMapManager* mmap = MMAP::MMapManager::instance();
-        dtNavMesh* navMesh = mmap ? mmap->GetNavMesh(mapId, instanceId) : nullptr;
-        if (!navMesh)
-            return false;
-
-        float const point[3] = { pointY, pointZ, pointX };
-        int tx = 0, ty = 0;
-        navMesh->calcTileLoc(point, &tx, &ty);
-        if (!ai::TravelGenTileCoordsMatch(tx, ty, gridX, gridY))
-            return false;
-        return navMesh->getTileAt(tx, ty, 0) != nullptr;
     }
 
     // A tile whose file is missing or unreadable does not appear later in a running server, so a failed (map, x, y) is
@@ -1462,13 +1444,26 @@ bool WorldPosition::isMmapLoaded(uint32 mapId, uint32 instanceId, int x, int y)
     // loading them. Probe the tile itself; pulling a quarter grid into the tile keeps calcTileLoc from flooring a boundary
     // corner into the neighbouring one.
     WorldPosition corner(mapId, mGridPair(x, y));
-    return NavMeshTileLoaded(mapId, instanceId, x, y,
+    return tbhost::travel::NavMeshTileLoaded(mapId, instanceId, x, y,
         corner.getX() - SIZE_OF_GRIDS / 4.0f, corner.getY() - SIZE_OF_GRIDS / 4.0f, corner.getZ());
+}
+
+bool WorldPosition::isMmapLoaded(uint32 instanceId) const
+{
+    int gridX = 0;
+    int gridY = 0;
+    if (!ai::TravelGenPointToGrid(x, y, MAX_NUMBER_OF_GRIDS, SIZE_OF_GRIDS, gridX, gridY))
+        return false;
+
+    return isMmapLoaded(getMapId(), instanceId, gridX, gridY);
 }
 
 bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y)
 {
     std::string logName = "load_map_grid.csv";
+
+    if (!ai::TravelGenGridInBounds(x, y, MAX_NUMBER_OF_GRIDS))
+        return false;
 
     bool hasMmap = false;
     if (mapId == 0 || mapId == 1)

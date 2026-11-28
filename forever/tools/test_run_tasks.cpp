@@ -80,6 +80,13 @@ static void TestMethod()
         CHECK(tk::ChooseLootMaster(m, true) == tk::LootMasterTarget::Empty);
         CHECK(tk::ChooseLootMaster(m, false) == tk::LootMasterTarget::Empty);
     }
+    // The packet goes through a session whose own character leads the group (the core's handler refuses any other): the
+    // caller in a player-led party, the lead bot in a bot-led one, no actor when someone else leads.
+    // case: lootmethod_actor_follows_the_group_leader
+    CHECK(tk::LootMethodActorFor(true, false) == tk::LootMethodActor::Caller);
+    CHECK(tk::LootMethodActorFor(false, true) == tk::LootMethodActor::Lead);
+    CHECK(tk::LootMethodActorFor(true, true) == tk::LootMethodActor::Caller);
+    CHECK(tk::LootMethodActorFor(false, false) == tk::LootMethodActor::None);
     tk::MethodVerdict v = tk::JudgeLootMethod(order("lootmethod group common"));      // the core refuses a threshold below uncommon
     CHECK(!v.ok && v.code == "invalid");
     // the core's methods as the policy reads them: PERSONAL_LOOT (5) and anything unknown are "no method"

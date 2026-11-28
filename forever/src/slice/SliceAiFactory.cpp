@@ -55,6 +55,7 @@
 // kits' "cc" (Scare Beast, Freezing Trap through Feign Death, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
 #include "playerbot/playerbot.h"
 #include "host/TbUnitHelpers.h"
+#include "host/TbBotSay.h"
 #include "host/TbResistHelpers.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -323,7 +324,8 @@ int AiFactory::GetKitSpecTab(const Player* player, PlayerbotAI* const facade)
     int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetGUID());
     std::map<uint32, int32> const tabs = GetPlayerSpecTabs(player);
     // Use explicit forced/ordered role only, not group-inferred tank signals (such as a starter shield on a low-level warrior).
-    uint8 const ordered = facade ? OrderedRole(player, facade) : OrderedRoleNoFacade(player);
+    // A facade that belongs to another player must not lend its role (the loot roll reads every member's AI in turn).
+    uint8 const ordered = facade && facade->GetBot() == player ? OrderedRole(player, facade) : OrderedRoleNoFacade(player);
     return TortoiseBots::slice::spec::ResolveKitSpecTab(
         unsigned(player->GetClass()),
         player->GetLevel(),
@@ -428,6 +430,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });
     if (!player)
         return;
+    // TBF #335: the generic say rows are a player's opt-in (TortoiseBots.Chat.Say, off by default); the action checks
+    // the same key again, so a strategy edit (or the hunter ammo rows) cannot turn the lines on while the key is off.
+    if (tbhost::botsay::Enabled())
+        combatEngine->addStrategy("say");
     combatEngine->addStrategy("dungeon");
     combatEngine->addStrategy("racials");
     // TB gives every bot `pvp` (AiFactory.cpp:664-671). Outside a battleground its `enemy player near` row only sees

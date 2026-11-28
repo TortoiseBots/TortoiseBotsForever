@@ -4,15 +4,21 @@
   python3 forever/tools/test_aotc_pvp.py      (no server, no scraped data)
 
 A small synthetic fixture stands in for recv.py's dumps: one default talent dump and two PvP dumps (US PvP and
-EU PvP) whose pick rates differ per ruleset and per level group, plus PvP gear and enchant dumps. The checks prove
-that the default files stay as they were (no ruleset column, no PvP rows), that PvP rows carry their ruleset, that
-the diff compares level 60 (not all levels) and weights the rulesets by eligible characters rather than averaging
-their rates, that the threshold is configurable in both directions, and that a PvP dump is skipped instead of being
-filed as PvP when its ruleset field is missing, names a Normal or Roleplay realm, or its file name carries another
-ruleset. A receiver session writes into its own run folder, so a failed refresh cannot leave an old dump for a later
-convert to mix in: the checks prove that a convert of one run folder reads only that folder's dumps, that every pass
-declaration's missing PvP captures are listed, and that a name with a pipe stays one Markdown cell. Every file the
-test writes lives in a temporary directory, so a read-only checkout is enough to run it.
+EU PvP) whose pick rates differ per ruleset and per level group, one PvP Build dump (splits, stat priority and gear
+of the top 100 by K/D) plus a minimal build dump for every other spec, plus stray PvP gear and enchant dumps (the
+site has no ruleset control on those pages, so they must never produce a file). The checks prove that the default
+files stay as they were (no ruleset column, no PvP rows), that PvP rows carry their ruleset, that the build dumps
+write pvp-build.csv without a ruleset column, that the diff compares level 60 (not all levels) and weights the
+rulesets by eligible characters rather than averaging their rates, that the threshold is configurable in both
+directions, and that a PvP dump is skipped instead of being filed as PvP when its ruleset field is missing, names a
+Normal or Roleplay realm, or its file name carries another ruleset. A receiver session writes into its own run
+folder, so a failed refresh cannot leave an old dump for a later convert to mix in: the checks prove that a convert
+of one run folder reads only that folder's dumps, that every pass declaration's missing PvP captures are listed, and
+that a name with a pipe stays one Markdown cell. A refresh also removes the retired per-ruleset gear and enchant
+CSVs an earlier converter wrote, so a stale file cannot survive it. pvp-build.csv is the whole site's build data:
+the checks prove that a run which read only one spec, or a dump without talent point splits, stat priority or gear,
+keeps the committed file and says why instead of replacing it.
+Every file the test writes lives in a temporary directory, so a read-only checkout is enough to run it.
 """
 import sys
 
@@ -87,7 +93,7 @@ def header_of(path):
         return next(csv.reader(f))
 
 
-def build_fixture(raw):
+def build_fixture(raw, build_specs=()):
     trees = os.path.join(raw, '..', 'talent-trees.csv')
     with open(trees, 'w', encoding='utf-8') as f:
         f.write('# synthetic talent trees\n')
@@ -131,6 +137,19 @@ def build_fixture(raw):
 
     write_json(raw, 'gear_warrior_arms.json', {'cls': 'warrior', 'spec': 'arms', 'kind': 'gear',
                                                'pops': {'all_60': [['Head', 'Lionheart Helm', 'item=12640', 37.5, 75, 200]]}})
+    write_json(raw, 'pvp-build-warrior-arms.json', {
+        'url': '/forever/warrior/arms/pvp', 'cls': 'warrior', 'spec': 'arms', 'kind': 'pvp_build',
+        'splits': [['31/20/0', 62.5, 125, 200], ['20/31/0', 12.5, 25, None]],
+        'stat_tokens': ['Strength', '245', '›', 'Agility', '136', '≈', 'Stamina', '(about equal)', '132'],
+        'gear': [['Head', 'Lionheart Helm', 26.0, 25, 98]]})
+    for cls, spec in build_specs:
+        if (cls, spec) == ('warrior', 'arms'):
+            continue
+        write_json(raw, f'pvp-build-{cls}-{spec}.json', {
+            'url': f'/forever/{cls}/{spec}/pvp', 'cls': cls, 'spec': spec, 'kind': 'pvp_build',
+            'splits': [['30/21/0', 50.0, 5, 10]],
+            'stat_tokens': ['Strength', '100'],
+            'gear': [['Head', 'Test Helm', 10.0, 1, 10]]})
     write_json(raw, 'gear_pvp_warrior_arms_us-pvp.json', {'cls': 'warrior', 'spec': 'arms', 'kind': 'gear', 'ruleset': 'US PvP',
                                                           'pops': {'all_60': [['Head', 'Lionheart Helm', 'item=12640', 95.0, 95, 100]]}})
     write_json(raw, 'enchants_pvp_warrior_arms_us-pvp.json', {'cls': 'warrior', 'spec': 'arms', 'kind': 'enchants', 'ruleset': 'US PvP',
@@ -148,7 +167,7 @@ def main():
     try:
         raw = os.path.join(base, 'raw')
         os.makedirs(raw)
-        trees = build_fixture(raw)
+        trees = build_fixture(raw, convert.PVP_BUILD_SPECS)
         out = os.path.join(base, 'out')
         run_convert(convert, raw, out, trees)
 
@@ -179,11 +198,52 @@ def main():
         unmatched = read_csv(os.path.join(out, 'talent-unmatched.csv'))
         check([r['talent'] for r in unmatched] == ['Sweeping Strikes'], 'a PvP-only unmatched talent is listed once')
 
-        check(header_of(os.path.join(out, 'gear-pvp.csv')) == convert.PVP_GEAR_HEADER, 'gear-pvp.csv has a ruleset column')
-        gear_pvp = read_csv(os.path.join(out, 'gear-pvp.csv'))
-        check(len(gear_pvp) == 1 and gear_pvp[0]['ruleset'] == 'US PvP' and gear_pvp[0]['pct'] == '95.0', 'gear-pvp.csv row')
-        check(header_of(os.path.join(out, 'enchants-pvp.csv')) == convert.PVP_GEAR_HEADER, 'enchants-pvp.csv has a ruleset column')
-        check(read_csv(os.path.join(out, 'enchants-pvp.csv'))[0]['name'] == 'Lesser Arcanum', 'enchant PvP row')
+        check(not os.path.exists(os.path.join(out, 'gear-pvp.csv')),
+              'a PvP gear dump is ignored: the site has no ruleset control on gear pages')
+        check(not os.path.exists(os.path.join(out, 'enchants-pvp.csv')),
+              'a PvP enchant dump is ignored: the site has no ruleset control on enchant pages')
+
+        # a refresh removes the retired per-ruleset gear and enchant CSVs, so a stale file cannot survive it
+        out_retired = os.path.join(base, 'out-retired')
+        os.makedirs(out_retired)
+        for name in ('gear-pvp.csv', 'enchants-pvp.csv'):
+            with open(os.path.join(out_retired, name), 'w', encoding='utf-8') as f:
+                f.write('stale\n')
+        with open(os.path.join(out_retired, 'notes.txt'), 'w', encoding='utf-8') as f:
+            f.write('keep\n')
+        run = subprocess.run([sys.executable, CONVERT, raw, out_retired, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a refresh into a directory holding retired files succeeds')
+        check(not os.path.exists(os.path.join(out_retired, 'gear-pvp.csv')),
+              'a refresh removes the retired gear-pvp.csv')
+        check(not os.path.exists(os.path.join(out_retired, 'enchants-pvp.csv')),
+              'a refresh removes the retired enchants-pvp.csv')
+        check(os.path.exists(os.path.join(out_retired, 'notes.txt')), 'a refresh leaves other files alone')
+        check('removed retired gear-pvp.csv' in run.stdout, 'the run says it removed the retired gear file')
+        check('removed retired enchants-pvp.csv' in run.stdout, 'the run says it removed the retired enchant file')
+
+        # the PvP Build page: splits, stat priority and gear of the top 100 by K/D, one row per value
+        build_path = os.path.join(out, 'pvp-build.csv')
+        check(os.path.exists(build_path), 'pvp-build.csv written from the build dump')
+        check(header_of(build_path) == convert.PVP_BUILD_HEADER, 'pvp-build.csv has the class/spec/kind/slot header')
+        check('ruleset' not in header_of(build_path), 'pvp-build.csv has no ruleset column: the page mixes rulesets')
+        build = read_csv(build_path)
+        check(len(build) == 6 + 26 * 3,
+              f'the detailed dump (6 rows) plus 26 minimal specs (3 each, got {len(build)})')
+        arms = [r for r in build if r['class'] == 'warrior' and r['spec'] == 'arms']
+        split_row = [r for r in arms if r['kind'] == 'talent_split']
+        check(split_row[0]['slot'] == '31/20/0' and split_row[0]['pct'] == '62.5' and split_row[0]['count'] == '125'
+              and split_row[0]['total'] == '200', 'a talent split keeps its split, share, characters and total')
+        check(split_row[1]['total'] == '', 'a split without a stated total leaves it empty')
+        stats = [r for r in arms if r['kind'] == 'stat_priority']
+        check(stats[0]['slot'] == '1' and stats[0]['item'] == 'Strength' and stats[0]['pct'] == '245',
+              'stat priority keeps its order, stat and weight')
+        check([r['item'] for r in stats] == ['Strength', 'Agility', 'Stamina'], 'every stat priority row is kept')
+        gear_build = [r for r in arms if r['kind'] == 'gear']
+        check(gear_build[0]['slot'] == 'Head' and gear_build[0]['item'] == 'Lionheart Helm'
+              and gear_build[0]['pct'] == '26.0' and gear_build[0]['count'] == '25' and gear_build[0]['total'] == '98',
+              'a build gear row keeps slot, item, share, characters and total')
+        check(not os.path.exists(os.path.join(out, 'stat-priority-60.csv')),
+              'the build page writes no all-realm stat priority file')
 
         # the diff: level 60, weighted by eligible characters, threshold 15 points
         md_path = os.path.join(out, 'pvp-talent-diff.md')
@@ -220,7 +280,7 @@ def main():
         # a PvP talent dump without its ruleset is skipped, not filed as PvP
         raw2 = os.path.join(base, 'raw2')
         os.makedirs(raw2)
-        trees2 = build_fixture(raw2)
+        trees2 = build_fixture(raw2, convert.PVP_BUILD_SPECS)
         for other in ('talents_pvp_warrior_arms_eu-pvp.json', 'gear_pvp_warrior_arms_us-pvp.json',
                       'enchants_pvp_warrior_arms_us-pvp.json'):
             os.remove(os.path.join(raw2, other))
@@ -341,6 +401,78 @@ def main():
               'the run names the declared capture it does not hold, from any of its passes')
         check('PvP rulesets with dumps in this run: US PvP' in run.stdout,
               'the run names the rulesets its dumps cover')
+        empty = os.path.join(base, 'empty-run')
+        os.makedirs(empty)
+        declared_only = [{'pvp': True, 'rulesets': ['US PvP'], 'kinds': ['talents'],
+                          'pairs': [['warrior', 'arms']], 'builds': [['warrior', 'arms']]}]
+        check(convert.missing_pvp(empty, declared_only) ==
+              ['pvp-build-warrior-arms.json', 'talents_pvp_warrior_arms_us-pvp.json'],
+              'a declared PvP build page with no dump is listed as missing')
+
+        # pvp-build.csv is the whole site's build data: only a run that read every spec replaces it
+        raw10 = os.path.join(base, 'raw10')
+        os.makedirs(raw10)
+        shutil.copy(os.path.join(raw, 'pvp-build-warrior-arms.json'), raw10)
+        out10b = os.path.join(base, 'out10b')
+        run = subprocess.run([sys.executable, CONVERT, raw10, out10b, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a narrow build run converts without failing')
+        check(not os.path.exists(os.path.join(out10b, 'pvp-build.csv')),
+              'a one-spec build run writes no pvp-build.csv')
+        check(not os.path.exists(os.path.join(out10b, 'talent-picks.csv')),
+              'a build-only run writes no all-realm talent file')
+        check('kept pvp-build.csv' in run.stdout and '26 specs not read' in run.stdout,
+              'a one-spec run says it kept the file and which specs it did not read')
+
+        out_partial = os.path.join(base, 'out-partial')
+        shutil.copytree(out, out_partial)
+        before_build = open(os.path.join(out_partial, 'pvp-build.csv'), encoding='utf-8').read()
+        run = subprocess.run([sys.executable, CONVERT, raw10, out_partial, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a one-spec refresh into a full directory does not fail')
+        check(open(os.path.join(out_partial, 'pvp-build.csv'), encoding='utf-8').read() == before_build,
+              'a narrow refresh never overwrites the committed pvp-build.csv')
+        check(convert.PVP_BUILD_SPECS == tuple(dict.fromkeys(convert.PVP_BUILD_SPECS)) and len(convert.PVP_BUILD_SPECS) == 27,
+              'the expected build coverage is the 27 site specs, once each')
+
+        # a build dump whose talent-split section was not read does not count towards coverage either
+        raw_unsplit = os.path.join(base, 'raw-unsplit')
+        shutil.copytree(raw, raw_unsplit)
+        for name in ('gear_pvp_warrior_arms_us-pvp.json', 'enchants_pvp_warrior_arms_us-pvp.json'):
+            os.remove(os.path.join(raw_unsplit, name))
+        dump = json.load(open(os.path.join(raw_unsplit, 'pvp-build-warrior-arms.json'), encoding='utf-8'))
+        dump['splits'] = []
+        write_json(raw_unsplit, 'pvp-build-warrior-arms.json', dump)
+        out_unsplit = os.path.join(base, 'out-unsplit')
+        shutil.copytree(out, out_unsplit)
+        before_unsplit = open(os.path.join(out_unsplit, 'pvp-build.csv'), encoding='utf-8').read()
+        run = subprocess.run([sys.executable, CONVERT, raw_unsplit, out_unsplit, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with an unsplit build dump does not fail')
+        check(open(os.path.join(out_unsplit, 'pvp-build.csv'), encoding='utf-8').read() == before_unsplit,
+              'a build dump without talent splits leaves the committed pvp-build.csv alone')
+        check('1 without a section (pvp-build-warrior-arms.json: talent point splits)' in run.stdout,
+              'the run names the build dump and section it could not use')
+
+        # a full set of build filenames must not replace the CSV when a dump lacks a section: the rows of that
+        # section would disappear for that spec while the file still looks complete
+        raw_sec = os.path.join(base, 'raw-missing-section')
+        shutil.copytree(raw, raw_sec)
+        dump = json.load(open(os.path.join(raw_sec, 'pvp-build-warrior-arms.json'), encoding='utf-8'))
+        dump['stat_tokens'] = []
+        write_json(raw_sec, 'pvp-build-warrior-arms.json', dump)
+        other = json.load(open(os.path.join(raw_sec, 'pvp-build-paladin-retribution.json'), encoding='utf-8'))
+        other['gear'] = []
+        write_json(raw_sec, 'pvp-build-paladin-retribution.json', other)
+        out_sec = os.path.join(base, 'out-missing-section')
+        shutil.copytree(out, out_sec)
+        before_sec = open(os.path.join(out_sec, 'pvp-build.csv'), encoding='utf-8').read()
+        run = subprocess.run([sys.executable, CONVERT, raw_sec, out_sec, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with a build dump missing a section does not fail')
+        check(open(os.path.join(out_sec, 'pvp-build.csv'), encoding='utf-8').read() == before_sec,
+              'a full set of build filenames with a dump missing a section leaves the committed pvp-build.csv alone')
+        check('2 without a section' in run.stdout, 'the run counts every incomplete build dump')
+        check('pvp-build-warrior-arms.json: stat priority' in run.stdout,
+              'the run names a dump and the stat priority section it lacks')
+        check('pvp-build-paladin-retribution.json: gear' in run.stdout,
+              'the run names a second dump and the gear section it lacks')
 
         # a talent name with a pipe stays one Markdown cell
         md_pipe = convert.pvp_diff_markdown({('warrior', 'arms'): [('A | B', 10.0, 50.0, 40.0, 12, 2)]}, 15.0, '60', 1)

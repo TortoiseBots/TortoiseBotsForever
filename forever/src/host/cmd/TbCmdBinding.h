@@ -72,6 +72,10 @@ bool IsInOwnBindingGroup(Player* commander, Player* bot);
 // commands no bots, or a group hook recorded its release for the next tick.
 bool ResolveBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& members);
 
+// The kind of `commander`'s standing card, from the flags the bind recorded (`.bot cmd` reads it before the shared order rule):
+// PlayerLed, InParty, System or Remote. False when the commander holds no card, or its record is not restored yet.
+bool BindingKindOf(ObjectGuid commander, RemoteCommander::BindingKind& kind);
+
 // Is a binding present for `commander` as a NEW bind must read it? True while a release a group hook recorded waits for the tick, while h3 still
 // binds a bot, or while the record holds a lead or a member. ResolveBinding's list is for orders; a bind needs the authoritative answer, or it is
 // accepted on the new party alone and its record write drops the pending cleanup.

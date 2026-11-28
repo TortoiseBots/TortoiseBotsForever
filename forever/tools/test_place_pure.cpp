@@ -374,6 +374,40 @@ static void TestMinimapPing()
     CHECK(!P::ParseMinimapPing(bad, sizeof bad, point));
 }
 
+// The ping as the hook receives it (Nov 27 live bug: every ping timed out). WorldSocket::ReadDataHandler builds the
+// WorldPacket from the whole message, the 4-byte opcode first, and reads the opcode: data()/size() include it and rpos()
+// is 4. Passing data()/size() straight to ParseMinimapPing gives 13 or 14 bytes, which it refuses.
+static void TestMinimapPingPacketLayout()
+{
+    P::CursorPoint point;
+    float x = -8925.5f, y = -118.25f;
+    uint32_t const opcode = 0x00440079u;  // a client opcode as the socket stores it, little-endian
+    uint8_t packet[4 + 10] = {};
+    std::memcpy(packet, &opcode, 4);
+    packet[4] = 0x00;                      // flags: no party index
+    std::memcpy(packet + 5, &x, 4);
+    std::memcpy(packet + 9, &y, 4);
+    size_t const noPartySize = 4 + 9;
+    // The old call: the whole storage. Refused, which is why no ping ever completed a cursor place.
+    CHECK(!P::ParseMinimapPing(packet, noPartySize, point));
+    // The fix: the body from the read position the socket left (after the opcode).
+    CHECK(P::ParseMinimapPingPacket(packet, noPartySize, 4, point));
+    CHECK(std::fabs(point.x - x) < 1e-2f && std::fabs(point.y - y) < 1e-2f);
+    // With the party index byte (flags bit 7).
+    packet[4] = 0x80;
+    packet[13] = 1;
+    CHECK(!P::ParseMinimapPing(packet, sizeof packet, point));
+    point = P::CursorPoint();
+    CHECK(P::ParseMinimapPingPacket(packet, sizeof packet, 4, point));
+    CHECK(std::fabs(point.x - x) < 1e-2f && std::fabs(point.y - y) < 1e-2f);
+    // A read position past the end, a null storage and a body cut short are refused.
+    CHECK(!P::ParseMinimapPingPacket(packet, sizeof packet, sizeof packet + 1, point));
+    CHECK(!P::ParseMinimapPingPacket(nullptr, 14, 4, point));
+    CHECK(!P::ParseMinimapPingPacket(packet, 4 + 5, 4, point));
+    // A packet built without an opcode prefix (rpos 0) still reads.
+    CHECK(P::ParseMinimapPingPacket(packet + 4, sizeof packet - 4, 0, point));
+}
+
 static void TestGapYards()
 {
     P::GapSpec spec;
@@ -585,6 +619,7 @@ int main()
     TestRanksAndWho();
     TestFallback();
     TestMinimapPing();
+    TestMinimapPingPacketLayout();
     TestGapYards();
     TestWalkVerdict();
     TestFaceOverride();

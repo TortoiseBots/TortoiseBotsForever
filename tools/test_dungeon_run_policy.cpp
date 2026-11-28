@@ -19808,6 +19808,170 @@ static void TestRouteReturnStallPauses()
     CHECK(r.note.find("no progress") != std::string::npos);
 }
 
+// A pause drops a member's route walk: its stall clock would otherwise carry into the resume's regroup and pause the
+// run again at once, before the walk it restarts there gets its budget.
+static void TestRouteReturnClockDoesNotSurviveAPause()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Pull, 20, {11322}) };
+    Run r = Start(&p);
+    r.step = 2;
+    r.waitFor.insert("Healer");
+    Facts f = Party(20);
+    f.reviveRouteReturn = true;
+    f.routeReturnStallMs = 30000;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 20.0f;
+    MemberFact healer = Mem("Healer", 120.0f);
+    healer.x = -100.0f;
+    f.members = {tanky, healer};
+    f.maxMemberYd = 120.0f;
+    CHECK(Tick(r, f).rfind("walk Healer ", 0) == 0);
+    // 20 s of the 30 s budget spent on the same spot (the member does not move).
+    for (int i = 0; i < 2; ++i)
+        (void)Tick(r, f, 10000);
+    CHECK(r.state == State::Running);
+    CHECK(!r.routeReturn.empty());
+    Pause(r, "test pause");
+    CHECK(r.state == State::Paused);
+    CHECK(r.routeReturn.empty()); // a paused run holds no route walk
+    CHECK(Resume(r));
+    // The resume's own budget: 10 s is not a stalled route.
+    (void)Tick(r, f, 10000);
+    CHECK(r.state == State::Running);
+    CHECK(r.note.find("no progress") == std::string::npos);
+}
+
+// A bot that started at the entrance, walked past the entrance radius, and is still outside gather range while
+// inside routeReturnFarYd must resume its route walk after another member's pause instead of falling into gather's
+// direct follow.
+static void TestRouteReturnResumesMidwayBackAfterPause()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 50, 0, 0),
+        Step(PlanStepKind::Move, 80, 0, 0), Step(PlanStepKind::Pull, 95, {11322}) };
+    {
+        Run r = Start(&p);
+        r.step = 3;
+        r.waitFor.insert("Healer");
+        r.waitFor.insert("Mage");
+        Facts f = Party(95);
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 60.0f;
+        f.routeReturnStallMs = 30000;
+        MemberFact tanky = Mem("Tanky", 0);
+        tanky.x = 95.0f;
+        MemberFact healer = Mem("Healer", 95.0f);
+        healer.x = 0.0f;                                 // revived at the entrance
+        f.members = {tanky, healer};
+        f.maxMemberYd = 95.0f;
+        CHECK(Tick(r, f, 1000) == "walk Healer 50.0 0.0 0.0");
+
+        // Healer walks midway back: beyond kRouteReturnEntranceYd (40) from step 0, still > kGatherYd (20)
+        // from Tanky, yet < routeReturnFarYd (60) from Tanky.
+        healer.x = 45.0f;
+        healer.yd = 50.0f;
+        f.members[1] = healer;
+        f.maxMemberYd = 50.0f;
+        CHECK(Tick(r, f, 1000).empty());                 // still walking toward step 1; regroup holds
+        CHECK(r.routeReturn.count("Healer") == 1);
+
+        // Another member triggers a death-loop pause while Healer is midway back.
+        for (std::uint32_t deaths = 1; deaths <= 3; ++deaths)
+        {
+            f.alive = 5;
+            f.dead = 0;
+            f.deadNames.clear();
+            (void)Tick(r, f, 1000);
+            f.alive = 4;
+            f.dead = 1;
+            f.deadNames = {"Mage"};
+            (void)Tick(r, f, 1000);
+            CHECK(r.stepDeaths["Mage"] == deaths);
+        }
+        CHECK(r.state == State::Paused);
+        CHECK(r.routeReturn.empty());
+        CHECK(r.note.find("a death loop: Mage died 3 times at this step") == 0);
+
+        // Mage is up with the party; Healer is still midway back at x=45 (50 yd from lead, 45 yd from entrance).
+        f.alive = 5;
+        f.dead = 0;
+        f.deadNames.clear();
+        CHECK(Resume(r));
+        std::string const resumedOrder = Tick(r, f, 1000);
+        CHECK(resumedOrder == "walk Healer 50.0 0.0 0.0");
+        CHECK(r.routeReturn.count("Healer") == 1);
+
+        // Reaching step 1 continues on the cleared route to step 2, then finishes inside gather range.
+        healer.x = 50.0f;
+        healer.yd = 45.0f;
+        f.members[1] = healer;
+        f.maxMemberYd = 45.0f;
+        CHECK(Tick(r, f, 1000) == "walk Healer 80.0 0.0 0.0");
+        healer.x = 80.0f;
+        healer.yd = 15.0f;
+        f.members[1] = healer;
+        f.maxMemberYd = 15.0f;
+        (void)Tick(r, f, 1000);
+        CHECK(r.routeReturn.empty());
+    }
+    {
+        // A walker brought within gather range while paused does not restart a route walk on resume.
+        Run r = Start(&p);
+        r.step = 3;
+        r.waitFor.insert("Healer");
+        Facts f = Party(95);
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 60.0f;
+        MemberFact tanky = Mem("Tanky", 0);
+        tanky.x = 95.0f;
+        MemberFact healer = Mem("Healer", 95.0f);
+        healer.x = 0.0f;
+        f.members = {tanky, healer};
+        f.maxMemberYd = 95.0f;
+        CHECK(Tick(r, f, 1000) == "walk Healer 50.0 0.0 0.0");
+        Pause(r, "test pause");
+        CHECK(r.routeReturn.empty());
+        healer.x = 85.0f;
+        healer.yd = 10.0f;
+        f.members[1] = healer;
+        f.maxMemberYd = 10.0f;
+        CHECK(Resume(r));
+        std::string const order = Tick(r, f, 1000);
+        CHECK(order.rfind("walk Healer", 0) != 0);
+        CHECK(r.routeReturn.empty());
+    }
+    {
+        // A walker that stalled midway back (50 yd from lead, >40 yd from entrance) also resumes its route with a fresh clock.
+        Run r = Start(&p);
+        r.step = 3;
+        r.waitFor.insert("Healer");
+        Facts f = Party(95);
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 60.0f;
+        f.routeReturnStallMs = 30000;
+        MemberFact tanky = Mem("Tanky", 0);
+        tanky.x = 95.0f;
+        MemberFact healer = Mem("Healer", 95.0f);
+        healer.x = 0.0f;
+        f.members = {tanky, healer};
+        f.maxMemberYd = 95.0f;
+        CHECK(Tick(r, f, 1000) == "walk Healer 50.0 0.0 0.0");
+        healer.x = 45.0f;
+        healer.yd = 50.0f;
+        f.members[1] = healer;
+        f.maxMemberYd = 50.0f;
+        for (int i = 0; i < 4 && r.state == State::Running; ++i)
+            (void)Tick(r, f, 10000);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("no progress") != std::string::npos);
+        CHECK(Resume(r));
+        CHECK(Tick(r, f, 10000) == "walk Healer 50.0 0.0 0.0");
+        CHECK(r.state == State::Running);
+        CHECK(r.routeReturn.count("Healer") == 1);
+    }
+}
+
 // #313 route return, item 2: a member resurrected where it fell, a normal resurrection's distance from the party (28 yd), is no route return:
 // it follows as before, and the run does not hold the gather for a point-by-point walk.
 static void TestRouteReturnIgnoresARezNearTheParty()
@@ -20041,6 +20205,26 @@ static void TestRegroupRevivesWhileAMemberWalks()
         revived = revived || Tick(r, f, 1000) == "revive party";
     CHECK(!r.routeReturn.empty());   // the healer is still on its route meanwhile
     CHECK(revived);
+    // The mage dead those several ticks is one death; its third death pauses the run while the healer still walks
+    // the route back.
+    CHECK(r.stepDeaths["Mage"] == 1);
+    for (std::uint32_t deaths = 2; deaths <= 3; ++deaths)
+    {
+        f.alive = 5;
+        f.dead = 0;
+        f.deadNames.clear();
+        (void)Tick(r, f, 1000);
+        CHECK(r.state == State::Running);
+        if (deaths == 3)
+            CHECK(!r.routeReturn.empty()); // the healer still walks when the third death comes
+        f.alive = 4;
+        f.dead = 1;
+        f.deadNames = {"Mage"};
+        (void)Tick(r, f, 1000);
+        CHECK(r.stepDeaths["Mage"] == deaths);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("a death loop: Mage died 3 times at this step") == 0);
 }
 
 // O2 (owner decision 2026-10-26): the 5 min player-hold cap (kPlayerHoldCapMs)
@@ -38401,6 +38585,193 @@ static void TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach()
     }
 }
 
+// A resume after a player pause restores the walk-back checkpoint to the nearest
+// reached route point (StartWalkBack), unless the lead bot was walked back to the
+// run's first move point or a direct step lies in the way; a restore across a
+// hole the lead bot never crossed replays the hole, whether the walk back finds
+// no approach (out of sight) or the glue refuses the move (in sight).
+static void TestPlayerPauseResumeKeepsNearestRoutePoint()
+{
+    // 1. A player pause where the lead bot moves > kRouteSpotYd while paused (so CheckRoute drops
+    // routeKnown) must NOT walk back to the entrance before an earlier MoveDirect hole on resume.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0),
+            Step(PlanStepKind::MoveDirect, 30),
+            Step(PlanStepKind::Move, 60),
+            Step(PlanStepKind::Move, 120),
+            Step(PlanStepKind::Move, 180),
+            Step(PlanStepKind::Pull, 210),
+        };
+        Run r = Start(&plan, 5);
+        NoteCheckpoint(r, 4); // reached step 5 (x=180), past the MoveDirect at step 2 (x=30)
+        r.leadSeen = true;
+        r.leadLastX = 180.0f;
+        PausePlayer(r, "paused by .bot run pause");
+        CHECK(Resume(r));
+        // Lead bot moved 30 yd backward (to x=150) while paused -> CheckRoute drops routeKnown.
+        Facts f = Party(150.0f);
+        Tick(r, f);
+        // Must NOT target step 0 (before MoveDirect at x=30); should walk to step 4 (x=180) or stay near x=150..180.
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 4);
+        CHECK(CheckpointKnown(r));
+    }
+
+    // 2. If the player actually walked the lead bot back to the first move point while paused,
+    // StartWalkBack still crosses the MoveDirect hole from the entrance.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0),
+            Step(PlanStepKind::MoveDirect, 30),
+            Step(PlanStepKind::Move, 60),
+            Step(PlanStepKind::Move, 180),
+            Step(PlanStepKind::Pull, 210),
+        };
+        Run r = Start(&plan, 4);
+        NoteCheckpoint(r, 3);
+        r.leadSeen = true;
+        r.leadLastX = 180.0f;
+        PausePlayer(r, "paused by .bot run pause");
+        CHECK(Resume(r));
+        Facts f = Party(2.0f); // back at the entrance (x=0)
+        Tick(r, f);
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 0);
+        CHECK(!CheckpointKnown(r));
+    }
+
+    // 3. A wipe recovery's walk back keeps the bounded retry at its first allowed point: a near
+    // point across a wall has no path, and the point at the mouth of the corridor (far, but the
+    // way the party came) is tried once. The run already resumed from a player pause (the cause
+    // flag is set), which must not turn the retry off for a later walk back.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0),
+            Step(PlanStepKind::Move, 120),
+            Step(PlanStepKind::Move, 180),
+            Step(PlanStepKind::Pull, 210),
+        };
+        Run r = Start(&plan, 3);
+        r.pausedByPlayer = true; // a player pause earlier in the run, resumed
+        r.walkBack = true;
+        r.walkBackDirect = false;
+        r.walkBackIdx = r.walkBackStart = 2; // the near point (x=180), across a wall from the lead bot
+        EnterPhase(r, Phase::Begin);
+        Facts f = Party(175.0f);
+        f.seen = false;
+        f.approachRead = true;
+        f.approachKnown = false; // no path to the near point
+        Tick(r, f);
+        CHECK(r.walkBackRestarted);
+        CHECK(r.walkBackIdx == 0); // the first point the route allows, 175 yd away
+    }
+
+    // 4. The pause moved the lead bot behind a direct-step hole the party had crossed: the restored
+    // checkpoint stays before that hole, so the walk back replays it rather than skipping it.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0),
+            Step(PlanStepKind::Move, 200),
+            Step(PlanStepKind::MoveDirect, 500),
+            Step(PlanStepKind::Move, 520),
+            Step(PlanStepKind::Move, 600),
+            Step(PlanStepKind::Pull, 610),
+        };
+        Run r = Start(&plan, 5);
+        NoteCheckpoint(r, 4); // reached step 5 (x=600), past the MoveDirect at step 3 (x=500)
+        r.leadSeen = true;
+        r.leadLastX = 600.0f;
+        PausePlayer(r, "paused by .bot run pause");
+        CHECK(Resume(r));
+        Facts f = Party(400.0f); // moved back behind the hole at x=500
+        Tick(r, f);
+        CHECK(CheckpointKnown(r));
+        CHECK(FirstUncrossedDirect(r) == 2);
+        CHECK(r.checkpoint == 1);
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 1);
+    }
+
+    // 5. A folded route: the lead bot is back on the near side of a direct step, but the restored
+    // checkpoint lies physically nearer across the hole. The walk back to it has no way, so the plan's
+    // points are replayed from before the hole instead of the party stalling on the wrong side.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0, 0, 0),
+            Step(PlanStepKind::Move, 500, 0, 0),
+            Step(PlanStepKind::MoveDirect, 600, 0, 0),
+            Step(PlanStepKind::Move, 650, 0, 0),
+            Step(PlanStepKind::Move, 150, 0, -80), // the route comes back below the near side
+            Step(PlanStepKind::Pull, 20, 0, -80),
+        };
+        Run r = Start(&plan, 5);
+        NoteCheckpoint(r, 4); // reached step 5, past the MoveDirect at step 3
+        r.leadSeen = true;
+        r.leadLastX = 150.0f;
+        r.leadLastY = 0.0f;
+        r.leadLastZ = -80.0f;
+        PausePlayer(r, "paused by .bot run pause");
+        CHECK(Resume(r));
+        Facts f = Party(150.0f); // the upper stretch, 80 yd above the reached checkpoint
+        f.leadZ = 0.0f;
+        f.seen = false;          // the checkpoint is out of sight
+        f.approachRead = true;
+        f.approachKnown = false; // and no navmesh path reaches it: the hole is the only way
+        Tick(r, f);              // the walk back goes straight to the nearer checkpoint
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 4);
+        Tick(r, f);              // no way there: the plan's points from before the hole
+        CHECK(r.walkBackRestarted);
+        CHECK(r.checkpoint == 1);
+        CHECK(FirstUncrossedDirect(r) == 2);
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 1);
+    }
+
+    // 6. The same fold inside kSeeYd: the restored point is 15 yd above the lead bot, so the walk
+    // back's move goes out and the glue refuses it as unreachable (no navmesh route over the hole).
+    // The refusal must replay the plan's points from before the hole too, not pass the point with
+    // the checkpoint still claimed on the far side.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0, 0, 0),
+            Step(PlanStepKind::Move, 500, 0, 0),
+            Step(PlanStepKind::MoveDirect, 600, 0, 0),
+            Step(PlanStepKind::Move, 650, 0, 0),
+            Step(PlanStepKind::Move, 150, 0, -15), // 15 yd below the near side, past the hole in the plan
+            Step(PlanStepKind::Pull, 20, 0, -15),
+        };
+        Run r = Start(&plan, 5);
+        NoteCheckpoint(r, 4);
+        r.leadSeen = true;
+        r.leadLastX = 150.0f;
+        r.leadLastY = 0.0f;
+        r.leadLastZ = -15.0f;
+        PausePlayer(r, "paused by .bot run pause");
+        CHECK(Resume(r));
+        Facts f = Party(150.0f); // 15 yd above the reached checkpoint, across the hole
+        f.leadZ = 0.0f;
+        Tick(r, f); // straight to the nearer checkpoint
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 4);
+        std::string const order = Tick(r, f); // the point is in sight: the move goes out
+        CHECK(order.compare(0, 5, "move ") == 0);
+        OrderRefused(r, order, "unreachable: The lead bot has no walkable path to that point.");
+        CHECK(r.walkBackRestarted);
+        CHECK(r.checkpoint == 1);
+        CHECK(FirstUncrossedDirect(r) == 2);
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 1);
+    }
+}
+
 int main()
 {
     TestZgC3HopDipsIntoThePool();
@@ -39086,6 +39457,8 @@ int main()
     TestPullHoldReleasesOutOfReach();
     TestRevivedMemberWalksTheRoute();
     TestRouteReturnStallPauses();
+    TestRouteReturnClockDoesNotSurviveAPause();
+    TestRouteReturnResumesMidwayBackAfterPause();
     TestRouteReturnIgnoresARezNearTheParty();
     TestRouteReturnStartsAtTheNearestPoint();
     TestRouteReturnStallIgnoresAPartyFight();
@@ -39462,6 +39835,7 @@ int main()
     TestRaidTrashSwarmLatchedAfterThreeTries();
     TestHopUnitReachable();
     TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach();
+    TestPlayerPauseResumeKeepsNearestRoutePoint();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

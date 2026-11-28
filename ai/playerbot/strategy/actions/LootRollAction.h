@@ -14,6 +14,18 @@ namespace ai
     // junk, the same picks as for a won roll. False when nothing may go.
     bool MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
 
+    // Frees bag room for an item this bot won on a group roll. The same picks as
+    // a guild order's, but an autonomous alt throws nothing out (issue #872).
+    bool MakeRoomForWonLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
+
+    // Read-only check matching MakeRoomForWonLoot: true when the won item fits
+    // now or enough disposable junk exists to make room without touching bags.
+    bool CanMakeRoomForWonLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
+
+    // Queues the source of every pending won roll still waiting on its corpse
+    // or chest without modifying inventory. False when nothing was queued.
+    bool ServicePendingWonLoot(PlayerbotAI* ai, bool explicitPlayerOrder = false);
+
     class LootStartRollAction : public ChatCommandAction
     {
     public:
@@ -122,7 +134,7 @@ namespace ai
             return "This action logs an item the bot won from a group-loot roll.\n";
         }
         virtual std::vector<std::string> GetUsedActions() { return {}; }
-        virtual std::vector<std::string> GetUsedValues() { return {}; }
+        virtual std::vector<std::string> GetUsedValues() { return { "pending won loot" }; }
 #endif
     };
 

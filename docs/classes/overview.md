@@ -40,7 +40,7 @@ Bots cover all nine Vanilla classes. Each bot is assigned a spec for its class a
 
 The bot counts spent talent points in each of its three class trees. The tree with the most points picks the combat strategy. Hybrid classes also read stance, form, and gear to confirm the role.
 
-GameMasters can use `.tb role <bot> <tank|healer|dps|none>` to override the result.
+GameMasters can use `.tb role <bot> <tank|healer|dps|none>` to override the result. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec; `.tb spec` still wins when set.
 Without an override, role detection uses:
 - Party composition, stance or form, and tanking gear.
 - A feral druid plays Bear only when given the tank role; otherwise it plays Cat.

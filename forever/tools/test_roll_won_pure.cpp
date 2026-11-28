@@ -1,6 +1,7 @@
 // Standalone test of the roll-won decision (forever/src/host/TbRollWonPure.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_roll_won_pure.cpp -o /tmp/test_roll_won && /tmp/test_roll_won
-// A win is announced exactly once; a loss is silent; a bags-full win waits as a pending entry and announces
+// A win is announced exactly once; a loss is silent; a win the bags could not hold still announces at once, so the
+// engine can make room and re-loot it instead of waiting for a bag the bot may never find
 #include "forever/src/host/TbRollWonPure.h"
 #include <map>
 #include <utility>
@@ -26,18 +27,14 @@ static rw::SeenRoll Roll(unsigned long long owner, unsigned slot, unsigned item)
 
 struct ScriptedFate
 {
-    // keyed (ownerLo, slot) -> fate; absent means the loot is gone and the bags are unchanged.
+    // keyed (ownerLo, slot) -> fate; absent means the bot did not win and the bags are unchanged.
     std::map<std::pair<unsigned long long, unsigned>, rw::Fate> fate;
 
     rw::Fate operator()(rw::SeenRoll const& roll) const
     {
         auto it = fate.find({ roll.id.ownerLo, roll.id.slot });
         if (it == fate.end())
-        {
-            rw::Fate lost;
-            lost.lootGone = true;
-            return lost;
-        }
+            return rw::Fate();
         return it->second;
     }
 };
@@ -65,7 +62,6 @@ static void won_once_event_once()
     // Tick 3: nothing left to announce.
     CHECK(rw::Update(state, {}, none).empty());
     CHECK(state.open.empty());
-    CHECK(state.pending.empty());
 }
 
 static void lost_is_silent()
@@ -76,53 +72,46 @@ static void lost_is_silent()
     // Someone else won (or all passed): the loot may still show the corpse, the bags are unchanged.
     ScriptedFate lost;
     rw::Fate fate;
-    fate.lootGone = false;
     lost.fate[{7, 0}] = fate;
     CHECK(rw::Update(state, {}, lost).empty());
     CHECK(state.open.empty());
-    CHECK(state.pending.empty());
     CHECK(rw::Update(state, {}, none).empty());
 }
 
-static void bags_full_waits_then_announces()
+static void bags_full_is_announced_once()
 {
     rw::State state;
     ScriptedFate none;
     CHECK(rw::Update(state, { Roll(9, 2, 2002) }, none).empty());
-    // Won, but the item stayed on the corpse: no event, one pending entry.
+    // Won, but the item stayed on the corpse: the win is still a win, announced on this very tick.
     ScriptedFate full;
     rw::Fate fate;
     fate.winnerIsBot = true;
     fate.held = false;
     full.fate[{9, 2}] = fate;
-    CHECK(rw::Update(state, {}, full).empty());
-    CHECK(state.pending.size() == 1);
-    CHECK(rw::Update(state, {}, full).empty());
-    // The bot made room and took it: one event, pending cleared.
+    CHECK(WonIds(rw::Update(state, {}, full)) == std::vector<unsigned>{ 2002 });
+    // The bot made room and took it later: no second announcement.
     ScriptedFate taken;
     rw::Fate have;
     have.winnerIsBot = true;
     have.held = true;
     taken.fate[{9, 2}] = have;
-    CHECK(WonIds(rw::Update(state, {}, taken)) == std::vector<unsigned>{ 2002 });
-    CHECK(state.pending.empty());
+    CHECK(rw::Update(state, {}, taken).empty());
     CHECK(rw::Update(state, {}, none).empty());
 }
 
-static void pending_dropped_when_loot_goes_away()
+static void loot_gone_after_a_win_still_announces()
 {
     rw::State state;
     ScriptedFate none;
     CHECK(rw::Update(state, { Roll(9, 2, 2002) }, none).empty());
-    ScriptedFate full;
+    // The corpse despawned before the winner could take it: the win happened, the engine learns it once.
+    ScriptedFate gone;
     rw::Fate fate;
     fate.winnerIsBot = true;
-    full.fate[{9, 2}] = fate;
-    CHECK(rw::Update(state, {}, full).empty());
-    CHECK(state.pending.size() == 1);
-    // The corpse despawned before the bot took the item: dropped, never announced.
-    CHECK(rw::Update(state, {}, none).empty());
-    CHECK(state.pending.empty());
+    gone.fate[{9, 2}] = fate;
+    CHECK(WonIds(rw::Update(state, {}, gone)) == std::vector<unsigned>{ 2002 });
+    CHECK(rw::Update(state, {}, gone).empty());
 }
 
 static void held_without_winner_still_wins()
@@ -134,7 +123,6 @@ static void held_without_winner_still_wins()
     ScriptedFate held;
     rw::Fate fate;
     fate.held = true;
-    fate.lootGone = true;
     held.fate[{7, 1}] = fate;
     CHECK(WonIds(rw::Update(state, {}, held)) == std::vector<unsigned>{ 3003 });
 }
@@ -143,8 +131,8 @@ int main()
 {
     won_once_event_once();
     lost_is_silent();
-    bags_full_waits_then_announces();
-    pending_dropped_when_loot_goes_away();
+    bags_full_is_announced_once();
+    loot_gone_after_a_win_still_announces();
     held_without_winner_still_wins();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

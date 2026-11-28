@@ -14,6 +14,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace tbhost
 {
@@ -138,15 +139,34 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
         return false;
 
     OrderRecord const original = *source;
+    // The refund ledger must exist before the first write: the target may
+    // carry its own unrepaid debt, and a failed move leaves the source row
+    // exactly as it was.
+    if ((original.guildGoldHeld > 0 || (targetRow && targetRow->guildGoldHeld > 0)) &&
+        !OrderRefundStoreAvailable())
+    {
+        Refuse(outCode, outDetail, "store-write-failed",
+            "The guild gold refund ledger is missing; the order was left as it was.");
+        return false;
+    }
     OrderRecord moved = original;
     moved.botGuidLow = toBotGuidLow;
-    moved.guildGoldHeld = targetRow ? targetRow->guildGoldHeld : 0;
+    // Unspent guild gold on either bot stays with the bot whose purse holds
+    // it: the old bot keeps a refund stub, and GiveOrder moves any prior debt
+    // on `toBotGuidLow` into the separate refund ledger.
+    moved.guildGoldHeld = 0;
+    moved.guildGoldWithdrawn = original.guildGoldWithdrawn > original.guildGoldHeld
+        ? original.guildGoldWithdrawn - original.guildGoldHeld
+        : 0;
     moved.reportedHave = original.delivered;
     ResetWorkState(moved);
 
-    // Unspent guild gold the order carried stays with the bot that holds it, as a
-    // parked refund stub the delivery sweep repays; the moved row takes only the
-    // target's own unrepaid gold.
+    // The move is one transaction: the destination row (and the refund carry
+    // a replaced target row needs), the children and the source's refund stub
+    // or its removal land together. A lost write therefore cannot leave the
+    // order on both bots or on neither, and the store reconciles the rows it
+    // wrote when the database cannot answer for them.
+    std::optional<OrderRecord> sourceStub;
     if (original.guildGoldHeld > 0)
     {
         // A refund stub is not an order: only the debt is left, so the refund
@@ -164,35 +184,25 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
         stub.needWhispered = false;
         stub.needBankDenied = false;
         stub.reportedHave = 0;
-        if (!GiveOrder(stub))
-        {
-            Refuse(outCode, outDetail, "store-write-failed", "The old bot's refund row could not be written.");
-            return false;
-        }
-    }
-    else if (!CancelOrder(fromBotGuidLow))
-    {
-        Refuse(outCode, outDetail, "store-write-failed", "The old order row could not be removed.");
-        return false;
+        sourceStub = stub;
     }
 
-    if (!GiveOrder(moved))
-    {
-        GiveOrder(original);
-        Refuse(outCode, outDetail, "store-write-failed", "The moved order could not be stored.");
-        return false;
-    }
-
-    // Grandchildren follow the moved row, so completion and failure still resolve
-    // a parent.
+    // Grandchildren follow the moved row, so completion and failure still
+    // resolve a parent: their new links land in the same write as the move.
+    std::vector<OrderRecord> children;
     for (OrderRecord const& row : ListOrdersForGuild(original.guildId))
     {
         if (row.botGuidLow == toBotGuidLow || row.parentBotGuidLow != fromBotGuidLow)
             continue;
         OrderRecord child = row;
         child.parentBotGuidLow = toBotGuidLow;
-        if (!GiveOrder(child))
-            TC_LOG_ERROR("tortoisebots", "[W9] reassign parent={} child={}: the child link could not be stored", toBotGuidLow, row.botGuidLow);
+        children.push_back(std::move(child));
+    }
+
+    if (!MoveOrderRow(moved, sourceStub, fromBotGuidLow, children))
+    {
+        Refuse(outCode, outDetail, "store-write-failed", "The moved order could not be stored.");
+        return false;
     }
 
     bool const wasWorking = IsOrderWorking(fromBotGuidLow);

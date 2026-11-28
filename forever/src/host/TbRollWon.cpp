@@ -1,5 +1,7 @@
 // Piece C (roll won): see TbRollWon.h. Core only; no engine header.
 #include "host/TbRollWon.h"
+#include "host/TbBackpackSlots.h"
+#include "host/TbLootInspect.h"
 
 #include "Bag.h"
 #include "Item.h"
@@ -38,7 +40,7 @@ uint32_t WonBagCount(Player* bot, uint32_t itemId)
         if (item && item->GetEntry() == itemId)
             count += item->GetCount();
     };
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         visit(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
@@ -53,7 +55,9 @@ LootItem const* WonSlotOf(Player* bot, ObjectGuid owner, uint32_t slot)
 {
     if (!bot)
         return nullptr;
-    Loot* loot = bot->GetLootByWorldObjectGUID(owner);
+    // The map's loot, not the bot's open window: a winner whose bags were full has no window open, and the
+    // corpse may never have been opened at all.
+    Loot* loot = loot::LootOfGuid(bot, owner);
     if (!loot)
         return nullptr;
     for (LootItem const& item : loot->items)
@@ -120,7 +124,6 @@ void PollRollWon(Player* bot, std::function<void(WorldPacket&)> const& raiseEven
         bool takenByWinner = slot && slot->is_looted && fate.winnerIsBot;
         auto base = memo.bagBaseline.find(remembered.itemId);
         fate.held = takenByWinner || (base != memo.bagBaseline.end() && WonBagCount(bot, remembered.itemId) > base->second);
-        fate.lootGone = !slot || slot->is_looted;
         return fate;
     };
 
@@ -133,12 +136,10 @@ void PollRollWon(Player* bot, std::function<void(WorldPacket&)> const& raiseEven
         memo.outbox.erase(memo.outbox.begin());
     }
 
-    if (!memo.tracker.open.empty() || !memo.tracker.pending.empty() || !memo.outbox.empty())
+    if (!memo.tracker.open.empty() || !memo.outbox.empty())
     {
         std::map<uint32_t, bool> referenced;
         for (auto const& [id, roll] : memo.tracker.open)
-            referenced[roll.itemId] = true;
-        for (auto const& [id, roll] : memo.tracker.pending)
             referenced[roll.itemId] = true;
         for (SeenRoll const& roll : memo.outbox)
             referenced[roll.itemId] = true;

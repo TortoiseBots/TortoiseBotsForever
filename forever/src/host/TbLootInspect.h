@@ -8,7 +8,9 @@
 // PROCESS_THREADUNSAFE).
 #pragma once
 
+#include "Creature.h"
 #include "Define.h"
+#include "GameObject.h"
 #include "Loot.h"
 #include "Map.h"
 #include "ObjectGuid.h"
