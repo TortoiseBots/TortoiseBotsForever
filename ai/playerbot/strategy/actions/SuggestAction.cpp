@@ -77,9 +77,9 @@ bool SuggestWhatToDoAction::Execute(Event& /*event*/)
     else if (roll == 1)
     {
         std::vector<std::string> quests;
-        for (std::uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
         {
-            std::uint32 const questId = GetQuestSlotIdCompat(bot, slot);
+            uint32 const questId = GetQuestSlotIdCompat(bot, slot);
             if (!questId)
                 continue;
             QuestStatus const status = bot->GetQuestStatus(questId);
@@ -113,8 +113,8 @@ bool SuggestTradeAction::Execute(Event& /*event*/)
     {
         Item* item = visitor.items[urand(0, std::uint32_t(visitor.items.size() - 1))];
         ItemTemplate const* proto = item->GetTemplate();
-        std::uint32 const count = item->GetCount();
-        std::uint32 const price = ItemUsageValue::GetBotSellPrice(proto, ai->GetBot()) * count;
+        uint32 const count = item->GetCount();
+        uint32 const price = ItemUsageValue::GetBotSellPrice(proto, ai->GetBot()) * count;
         if (price)
         {
             text = tbhost::botchat::SuggestLine("sell", urand(0, 15),
