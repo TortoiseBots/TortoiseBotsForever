@@ -477,15 +477,23 @@ class Wiring(unittest.TestCase):
         self.assertLess(handler.index("CmdNamesCursor(args.w, verb)"), handler.index("ResolveBinding"))
         for code in ('"usage"', '"unknown-verb"', '"unsupported"'):
             self.assertIn(code, handler)
-        # The allowlist names every player order word and nothing else.
+        # The allowlist names every player order word and nothing else, in the one list the help line prints too.
         allow = function_body(self.pure, r"inline bool IsPlayerCmdVerb\(std::string const& verb\)\s*\{")
+        self.assertIn("PlayerCmdVerbs()", allow)
+        verbs = function_body(self.pure, r"inline std::vector<std::string> const& PlayerCmdVerbs\(\)\s*\{")
         for verb in ("move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay", "follow",
                      "hold", "stop", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc", "sap",
                      "corpserun", "loot", "open", "use", "gossip", "lootmethod", "state", "place", "rally", "fallback",
                      "back", "resume"):
-            self.assertIn(f'"{verb}"', allow, f"allowlist misses {verb}")
+            self.assertIn(f'"{verb}"', verbs, f"allowlist misses {verb}")
         for verb in ("summon", "ritual", "scout", "enter"):
-            self.assertNotIn(f'"{verb}"', allow, f"allowlist leaks {verb}")
+            self.assertNotIn(f'"{verb}"', verbs, f"allowlist leaks {verb}")
+        # A `.tb` word that is not a player order answers `unsupported`; the two codes come from the pure rule.
+        non_player = function_body(self.pure, r"inline bool IsNonPlayerCmdWord\(std::string const& verb\)\s*\{")
+        for verb in ("tele", "summon", "enter", "ritual", "scout"):
+            self.assertIn(f'"{verb}"', non_player, f"non-player word list misses {verb}")
+        self.assertIn("IsNonPlayerCmdWord(verb) ? Refused(\"cmd\", \"unsupported\"", handler)
+        self.assertIn('Refused("cmd", "unknown-verb"', handler)
 
     def test_cmd_answer_is_one_builder_two_transports(self):
         handler = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
@@ -510,6 +518,8 @@ class Wiring(unittest.TestCase):
         help_body = function_body(self.cmd, r"bool HandleHelp\(Player\* player, Caller const& caller\)\s*\{")
         self.assertIn(".bot cmd <order>", help_body)
         self.assertIn("cmdr::SurfaceOn()", help_body)
+        # The refused-word texts point at `.bot help`, so the help line prints the one list the allowlist uses.
+        self.assertIn("cmdr::PlayerCmdVerbList()", help_body)
 
     def test_docs_list_the_round(self):
         doc = read(ROOT / "docs" / "play" / "commands" / "commander.md")
@@ -525,11 +535,21 @@ class Wiring(unittest.TestCase):
         self.assertIn("`commander", addon)
         self.assertIn("`cmd ", addon)
 
-    def test_cmd_rate_limit_and_tick_budget_before_dispatch(self):
+    def test_cmd_rate_limit_and_tick_budget_inside_the_handler(self):
         dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
-        self.assertIn("cmdr::AllowOrderDispatch(player, AfterFirstWord(rest))", dispatch)
-        self.assertLess(dispatch.index("cmdr::AllowOrderDispatch("), dispatch.index("ScopeOf("))
+        # The rate bucket runs inside the handler, after the word is known to be an order, so a refused word always answers.
+        self.assertNotIn("AllowOrderDispatch", dispatch)
+        self.assertNotIn("AllowOrderDispatch", self.hdr)
         self.assertIn("cmdr::ForgetOrderBudget(", self.cmd)
+        handler = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
+        self.assertIn("RateAllowsOrder(player, verb)", handler)
+        self.assertLess(handler.index("IsPlayerCmdVerb(verb)"), handler.index("RateAllowsOrder("))
+        self.assertLess(handler.index("RateAllowsOrder("), handler.index("JudgeOrder(facts)"))
+        self.assertLess(handler.index("RateAllowsOrder("), handler.index("cmd::HandleCmd("))
+        allow = function_body(self.orders_players, r"bool RateAllowsOrder\([^)]*\)\s*\{")
+        self.assertIn("OrderBuckets()", allow)
+        self.assertNotIn("TryBegin(", allow)
+        self.assertNotIn("TickBudget", allow)
         # Addon cmd verb routes through the same Dispatch, so chat and addon share the rate limit and tick budget.
         addon_body = function_body(self.addon, r"void HandleCapturedVerb\(Player\* requester, std::string_view word, std::string_view args\)\s*\{")
         self.assertIn("Dispatch(requester, rest)", addon_body)
@@ -541,7 +561,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("ResetOrderTickBudget()", self.scripts)
 
     def test_cmd_tick_budget_runs_after_permission_per_commander(self):
-        allow = function_body(self.orders_players, r"bool AllowOrderDispatch\([^)]*\)\s*\{")
+        allow = function_body(self.orders_players, r"bool RateAllowsOrder\([^)]*\)\s*\{")
         self.assertIn("OrderBuckets()", allow)
         self.assertNotIn("TryBegin(", allow)
         self.assertNotIn("TickBudget", allow)
@@ -606,8 +626,12 @@ MUTANTS = [
     ("owner-check-skipped", "        if (!MemberOwned(member))", "        if (false)"),
     # R2: a GameMaster-only `.tb cmd` word reaches players
     ("allowlist-open",
-     "    for (char const* known : kPlayerCmdVerbs)\n        if (verb == known)\n            return true;\n    return false;",
+     "    for (std::string const& known : PlayerCmdVerbs())\n        if (verb == known)\n            return true;\n    return false;",
      "    return true;"),
+    # #462: a `.tb` word a player does not own is reported as made up instead of `unsupported`
+    ("non-player-word-list-emptied",
+     '    static char const* const kWords[] = { "tele", "summon", "enter", "ritual", "scout", "master", "layout", "plan", "run" };',
+     "    static char const* const kWords[] = { };"),
     # R2: the cursor anchor reaches the `.tb` pending request from `.bot`
     ("cursor-allowed", '    if (verb != "place")\n        return false;', "    if (false)\n        return false;"),
     # R2: the one-line error reply reads as an ok

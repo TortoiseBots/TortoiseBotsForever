@@ -6,6 +6,7 @@
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
+#include "host/player/TbPlayerCommanderPure.h"
 #include "host/player/TbPlayerGotoPure.h"
 #include "host/player/TbPlayerGotoRefund.h"
 #include "host/player/TbPlayerOps.h"
@@ -301,7 +302,8 @@ bool HandleHelp(Player* player, Caller const& caller)
         Say(player, "TortoiseBots: help: .bot commander bind <LeadBot> [<Bot> ...] [inparty] - command your own bots from outside their party, or from inside it");
         Say(player, "TortoiseBots: help: .bot commander unbind - release them; they keep you as master and hold where they stand");
         Say(player, "TortoiseBots: help: .bot commander status - the group you command");
-        Say(player, "TortoiseBots: help: .bot cmd <order> [arguments] - order the group you command (the .tb cmd orders; tokens are for .tb)");
+        Say(player, "TortoiseBots: help: .bot cmd <order> [arguments] - order the group you command (tokens and cursor are for .tb)");
+        Say(player, "TortoiseBots: help: .bot cmd orders: " + cmdr::PlayerCmdVerbList());
     }
     return true;
 }
@@ -1688,8 +1690,6 @@ bool Dispatch(Player* player, std::string_view rest)
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
         return true;
     }
-    if (verb == "cmd" && !cmdr::AllowOrderDispatch(player, AfterFirstWord(rest)))
-        return true;
 
     // Revive and summon judge only logged-in bots, whose Battle.net account their own sessions carry: they take the caller's
     // session id as is, so no blocking login-DB read runs on the world thread for them (a sweep can meet a crowd of strangers).
