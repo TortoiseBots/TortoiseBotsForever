@@ -21,6 +21,7 @@
 #include "host/TbHostRaidTactics.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbRaidTacticsPure.h"
+#include "host/TbReadyCheck.h"
 #include "host/TbTactics.h"
 #include "host/TbTacticsPure.h"
 #include "host/cmd/TbCmdBinding.h"
@@ -601,6 +602,39 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
     if (Classify(intent) == ExecKind::Raid)
     {
         HandleRaid(requester, intent, scope, single, hadCandidates);
+        return;
+    }
+    if (Classify(intent) == ExecKind::ReadyCheck)
+    {
+        // TB's HandleReady: each scoped bot runs its own readiness check now (the engine action the incoming party
+        // check fires), so a manual word and a real check report and answer through one code path.
+        if (scope.empty())
+        {
+            ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
+                hadCandidates ? "you may not order those bots" : "No live owned party bots are controllable.");
+            return;
+        }
+        uint32 asked = 0;
+        std::string firstCode = "failed";
+        std::string firstDetail;
+        for (Player* bot : scope)
+        {
+            std::string code, detail;
+            if (readycheck::Run(bot, requester, code, detail))
+                ++asked;
+            else if (firstDetail.empty())
+            {
+                firstCode = code.empty() ? "failed" : code;
+                firstDetail = detail;
+            }
+        }
+        if (!asked)
+        {
+            ReplyErr(requester, intent, firstCode,
+                firstDetail.empty() ? "No scoped bot could run the readiness check." : firstDetail);
+            return;
+        }
+        ReplyAck(requester, intent, ScopeName(single && scope.size() == 1, scope.front()->GetName()), asked, "");
         return;
     }
 

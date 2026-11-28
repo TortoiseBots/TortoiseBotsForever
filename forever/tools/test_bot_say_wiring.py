@@ -51,6 +51,7 @@ SLICE_LIST = ROOT / "forever/SLICE-W4.txt"
 FACTORY = ROOT / "forever/src/slice/SliceAiFactory.cpp"
 CONF = ROOT / "forever/conf/tortoisebots.conf.dist"
 PURE_TEST = ROOT / "forever/tools/test_bot_say_pure.cpp"
+SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
 DOC_CONFIG = ROOT / "docs/server/configuration.md"
 DOC_FEATURES = ROOT / "docs/play/features.md"
 DOC_SOCIAL = ROOT / "docs/world/social.md"
@@ -154,16 +155,34 @@ class TestBotSayWiring(unittest.TestCase):
         self.assertIn('creators["say"] = [](PlayerbotAI* ai) { return new SayStrategy(ai); };', read(STRATEGY_CONTEXT))
         self.assertIn('creators["say"] = [](PlayerbotAI* ai) { return new SayAction(ai); };', read(ACTION_CONTEXT))
 
-    def test_switch_is_off_and_read_live(self):
+    def test_switch_is_shipped_and_read_once(self):
         host = read(HOST_CPP)
-        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false)', host)
+        # The key ships in the module template with the default the code has.
+        self.assertRegex(host, r'GetBoolDefault\("TortoiseBots\.Chat\.Say", false\)')
         conf = read(CONF)
         self.assertRegex(conf, r"(?m)^TortoiseBots\.Chat\.Say = 0$")
         self.assertRegex(conf, r"TortoiseBots\.Chat\.Say\n#        Description:")
         self.assertIn("TortoiseBots.Chat.Say", read(HOST_H))
-        # No cached copy: the switch is read where it is asked, so `.reload config` takes effect.
-        self.assertNotRegex(host, r"static\s+bool\s+s_")
+        # Every key the say path reads is shipped: one for now, and the list grows with the code.
+        keys = set(re.findall(r"(TortoiseBots\.Chat\.[A-Za-z0-9.]+)", host))
+        self.assertEqual(keys, {"TortoiseBots.Chat.Say"})
+        for key in keys:
+            self.assertRegex(conf, r"(?m)^" + re.escape(key) + r" = ")
+        # One config read, in LoadConfig; Enabled() serves the cached value, so a per-tick check never reaches the
+        # config manager and a key missing from an old live file is reported once at load, not once a second.
+        self.assertEqual(host.count('GetBoolDefault("TortoiseBots.Chat.Say"'), 1)
+        load = re.search(r"void LoadConfig\(\)\s*\{(.*?)\n\}", host, re.S)
+        self.assertIsNotNone(load, "the say switch is not read by a LoadConfig")
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false)', load.group(1))
+        enabled = re.search(r"bool Enabled\(\)\s*\{(.*?)\n\}", host, re.S)
+        self.assertIsNotNone(enabled, "the host has no Enabled()")
+        self.assertNotIn("sConfigMgr", enabled.group(1))
+        self.assertIn("g_enabled.load", enabled.group(1))
         self.assertNotIn("sConfigMgr->GetBoolDefault", read(HOST_H))
+        # The read runs when the config loads, so `.reload config` applies it.
+        scripts = read(SCRIPTS)
+        config_load = scripts[scripts.index("void OnConfigLoad("):scripts.index("void OnAfterReload(")]
+        self.assertIn("tbhost::botsay::LoadConfig();", config_load)
 
     def test_action_obeys_the_switch_and_throttles(self):
         action = read(ACTION_CPP)

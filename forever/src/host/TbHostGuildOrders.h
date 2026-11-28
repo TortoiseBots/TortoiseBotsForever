@@ -60,8 +60,9 @@ uint32_t PendingGuildGoldRefund(uint32_t botGuidLow, uint32_t guildId);
 // Record `moved` copper repaid against the bot's durable refund ledger debt
 // for `guildId`. Returns false if the store update could not be persisted.
 bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t moved);
-// A shop sells the item without a stock limit and no vendor sells it in
-// limited stock: a farm order has nothing to farm and is refused up front.
+// A spawned shop sells the item for gold without a stock limit and no spawn
+// sells it in limited stock: a farm order has nothing to farm and is refused
+// up front.
 bool IsUnlimitedShopItem(uint32_t itemId);
 
 // Fulfilment seams (Step 5): default implementations answer "cannot" (false)

@@ -25,7 +25,7 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 | equip slot of an item prototype | Player::FindEquipSlot on a prototype; ForeverCore asks about an Item (W6b gear generation uses GearSetPolicy::InventoryTypeFitsSlot) |
 | companions | spells with the summon critter effect (1.12 SPELL_EFFECT_SUMMON_CRITTER); ForeverCore has no such effect |
 | incoming: taxi | activate taxi and taxi node packets |
-| incoming: group and party | group invite, uninvite, set leader, party command, ready check, summon request and duel request packets |
+| incoming: group and party | group invite, uninvite, set leader, party command, summon request and duel request packets; the ready check is answered (the bot session keeps the core's SMSG_READY_CHECK_STARTED for the `ready check` action) |
 | incoming: trade and item errors | trade status, buy errors, item push, inventory change failure, master use item packets |
 | incoming: battleground status | the battleground status packet |
 | incoming: guild and petition | guild invite and petition signature packets |
