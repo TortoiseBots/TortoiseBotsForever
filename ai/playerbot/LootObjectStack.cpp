@@ -14,6 +14,7 @@
 #include "../../runtime/policy/hire/HireLootPolicy.h"
 #include "../../runtime/RemoteCommanderTasks.h"
 #include "playerbot/GuildOrderSources.h"
+#include "host/TbBackpackSlots.h"
 
 using namespace ai;
 
@@ -188,6 +189,12 @@ static bool IsCommonWorldProp(Player* bot, GameObject* go, bool playerOrder)
     return !ai::AllowGameObjectPickup(facts);
 }
 
+bool LootObject::HoldsWonLoot(Player* bot, GameObject* go)
+{
+    Loot const* loot = go ? go->GetLootForPlayer(bot) : nullptr;
+    return loot && ai::HasWonLootFor(*loot, bot);
+}
+
 void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
 {
     skillId = SKILL_NONE;
@@ -271,7 +278,9 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
     }
 
     GameObject* go = ai->GetGameObject(guid);
-    if (go && sServerFacade.isSpawned(go) && go->getLootState() == GO_READY && go->GetGoType() == GAMEOBJECT_TYPE_CHEST)
+    if (go && sServerFacade.isSpawned(go) && go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+        (go->getLootState() == GO_READY ||
+         ai::AllowActivatedChestLoot(true, go->getLootState() == GO_ACTIVATED, HoldsWonLoot(bot, go))))
     {
         bool isQuestItemOnly = false;
 
@@ -415,7 +424,7 @@ static bool HasBagRoomForLoot(PlayerbotAI* ai, Player* bot)
     if (AI_VALUE(uint8, "bag space") < 100)
         return true;
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
         if (item && item->GetCount() < item->GetMaxStackCount())
@@ -510,7 +519,13 @@ bool LootObject::IsLootPossible(Player* bot)
     // got one above. Queue them only when the bot has somewhere to put the loot, or a won roll
     // already cleared its own check above.
     if ((skillId != SKILL_NONE || (guid.IsGameObject() && !holdsGoWonLoot)) && !HasBagRoomForLoot(ai, bot))
+    {
+        // The node or corpse stays unqueued, but the bot may already carry
+        // enough of its order's item: hand that in instead of walking past
+        // sources until the order gives up.
+        NoteGuildOrderBagsFull(bot);
         return false;
+    }
     // Bone Chew Toy piles never queue even if ActivateToQuest says yes:
     // Refresh (the open path) already refuses them, and this Add path would
     // otherwise re-queue the same junk pile every sweep.
@@ -555,8 +570,13 @@ bool LootObject::IsLootPossible(Player* bot)
                 }
             }
 
-            //Ignore objects that are currently in use.
-            if (go->getLootState() != GO_READY || go->GetGoState() == GO_STATE_ACTIVE)
+            //Ignore objects that are currently in use. A chest stays activated while any
+            // item is still unlooted, so the won roll the core kept there is the one
+            // activated object this bot may still open (Refresh and DoLoot agree).
+            if ((go->getLootState() != GO_READY &&
+                 !ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,
+                     go->getLootState() == GO_ACTIVATED, holdsGoWonLoot)) ||
+                go->GetGoState() == GO_STATE_ACTIVE)
                 return false;
         }
     }

@@ -95,7 +95,15 @@ std::string Get(std::string const& name, std::map<std::string, std::string> cons
 {
     std::string text = Get(name);
     if (text.empty())
+    {
+        // A row the table lacks answers the name: the engine passes some English lines as their own name
+        // (ItemUsageValue.cpp). With the switch off, a name shaped like a table key (lower case, digits and
+        // underscores) answers nothing instead, so the player is never whispered an internal key.
+        if (!s_enabled && !name.empty() &&
+            name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos)
+            return std::string();
         text = name;
+    }
     ReplacePlaceholders(text, placeholders);
     return text;
 }

@@ -1,6 +1,7 @@
 
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "DestroyItemAction.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
@@ -236,7 +237,7 @@ bool DestroyAllGrayItemsAction::Execute(Event& event)
         }
     }
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {

@@ -108,6 +108,8 @@ class NoDirectQueries(unittest.TestCase):
         text = (ROOT / GUARD_FILE).read_text()
         self.assertIn("TbSqlNames::SelectNames(text, table, columns)", text)
         self.assertIn("bool* schemaMissing", text)
+        native = (ROOT / NATIVE_GUARD_FILE).read_text()
+        self.assertIn("inline QueryResult Query(char const* sql, bool* schemaMissing = nullptr)", native)
 
 
 if __name__ == "__main__":
