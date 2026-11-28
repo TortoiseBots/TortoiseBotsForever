@@ -9,13 +9,16 @@ was about to read, so the converter can name the declared PvP captures the folde
 rulesets the folder's dumps cover.
 
 A default pass writes talents_<class>_<spec>.json, gear_<class>_<spec>.json and the rest; a PvP pass writes
-talents_pvp_<class>_<spec>_<ruleset>.json and, when those pages carry the filter, gear_pvp_*.json and
-enchants_pvp_*.json, each with a `ruleset` field. Only the four PvP rulesets (US/EU/KR/TW PvP) are accepted, and a
-dump's file name must end with its own ruleset; anything else (a Normal or Roleplay realm, a mismatched name) is
-skipped and printed, never filed as PvP. PvP talent rows go to talent-picks-pvp.csv with a ruleset column, and
-pvp-talent-diff.md lists, per spec, the talents whose level-60 pick rate on the PvP rulesets (all four together,
-weighted by characters) differs from the all-realm data by more than the threshold (--pvp-levels picks another
-level group).
+talents_pvp_<class>_<spec>_<ruleset>.json, each with a `ruleset` field. The site has its "Region and ruleset"
+control on talents pages only, so a PvP pass has no gear or enchant dumps; any such dump in a folder is ignored.
+Only the four PvP rulesets (US/EU/KR/TW PvP) are accepted, and a dump's file name must end with its own ruleset;
+anything else (a Normal or Roleplay realm, a mismatched name) is skipped and printed, never filed as PvP. PvP
+talent rows go to talent-picks-pvp.csv with a ruleset column, and pvp-talent-diff.md lists, per spec, the talents
+whose level-60 pick rate on the PvP rulesets (all four together, weighted by characters) differs from the
+all-realm data by more than the threshold (--pvp-levels picks another level group). Each spec's PvP Build page (the
+top 100 characters by K/D, every ruleset mixed) goes to pvp-build.csv, one row per talent split, stat priority entry
+and gear line. A convert removes the retired per-ruleset gear-pvp.csv and enchants-pvp.csv an earlier converter
+wrote, so a stale file cannot survive a refresh.
 """
 import argparse
 import csv
@@ -25,6 +28,19 @@ import sys
 from pathlib import Path
 
 PVP_RULESETS = ['US PvP', 'EU PvP', 'KR PvP', 'TW PvP']
+# Every spec the site has a PvP Build page for (scrape.js SPECS). pvp-build.csv is the whole site's build data, so a
+# refresh replaces it only when it read them all: a narrow run must not shrink the committed file.
+PVP_BUILD_SPECS = (
+    ('paladin', 'retribution'), ('paladin', 'protection'), ('paladin', 'holy'),
+    ('druid', 'feral'), ('druid', 'restoration'), ('druid', 'balance'),
+    ('warrior', 'protection'), ('warrior', 'fury'), ('warrior', 'arms'),
+    ('shaman', 'enhancement'), ('shaman', 'restoration'), ('shaman', 'elemental'),
+    ('hunter', 'beast-mastery'), ('hunter', 'marksmanship'), ('hunter', 'survival'),
+    ('priest', 'shadow'), ('priest', 'holy'), ('priest', 'discipline'),
+    ('rogue', 'combat'), ('rogue', 'subtlety'), ('rogue', 'assassination'),
+    ('mage', 'frost'), ('mage', 'arcane'), ('mage', 'fire'),
+    ('warlock', 'affliction'), ('warlock', 'demonology'), ('warlock', 'destruction'),
+)
 BRACKETS = ['10–19', '20–29', '30–39', '40–49', '50–59', '60', 'All levels']
 BR_OUT = {'10–19': '10-19', '20–29': '20-29', '30–39': '30-39', '40–49': '40-49', '50–59': '50-59', '60': '60', 'All levels': 'all'}
 
@@ -32,7 +48,10 @@ PICKS_HEADER = ['class', 'spec', 'levels', 'tab', 'tree', 'row', 'col', 'talent'
                 'chars', 'eligible_chars', 'usual_rank', 'our_trait_node', 'our_talent_id', 'our_max_rank']
 PVP_PICKS_HEADER = PICKS_HEADER[:2] + ['ruleset'] + PICKS_HEADER[2:]
 GEAR_HEADER = ['class', 'spec', 'population', 'slot', 'name', 'wowhead_id', 'pct', 'chars', 'of_chars']
-PVP_GEAR_HEADER = GEAR_HEADER[:2] + ['ruleset'] + GEAR_HEADER[2:]
+PVP_BUILD_HEADER = ['class', 'spec', 'kind', 'slot', 'item', 'pct', 'count', 'total']
+# An earlier converter wrote a gear and an enchant file per ruleset. The site has no ruleset control on those pages,
+# so a refresh must not leave the old files behind: a stale one would read as ruleset-scoped PvP data.
+RETIRED_PVP_FILES = ('gear-pvp.csv', 'enchants-pvp.csv')
 
 
 def norm(s):
@@ -55,6 +74,15 @@ def write(out, name, header, rows):
         w.writerow(header)
         w.writerows(rows)
     print(f'{name}: {len(rows)} rows')
+
+
+def drop_retired(out):
+    """Remove the per-ruleset gear and enchant CSVs an earlier converter wrote; a refresh must never leave them."""
+    for name in RETIRED_PVP_FILES:
+        p = out / name
+        if p.exists():
+            p.unlink()
+            print(f'removed retired {name}: the site has no per-ruleset gear or enchant pages')
 
 
 def default_dumps(raw, prefix):
@@ -102,6 +130,8 @@ def missing_pvp(raw, declared):
             for kind in run.get('kinds') or []:
                 for cls, spec in run.get('pairs') or []:
                     want.add(f'{kind}_pvp_{cls}_{spec}_{slug(canon)}.json')
+        for cls, spec in run.get('builds') or []:
+            want.add(f'pvp-build-{cls}-{spec}.json')
     return sorted(n for n in want if not (raw / n).exists())
 
 
@@ -163,7 +193,7 @@ def talent_rows(d, ours, ruleset=None):
     return picks, avgs, splits, unmatched
 
 
-def gear_rows(d, ruleset=None):
+def gear_rows(d):
     """Rows of one gear or enchant dump (both populations)."""
     rows = []
     for pop, entries in d['pops'].items():
@@ -171,7 +201,39 @@ def gear_rows(d, ruleset=None):
             sm = re.match(r'^(.*?)(\d+) pieces$', slot)
             if sm:  # item set bonus rows: the heading glues the set name and its size
                 slot = f'Set: {sm.group(1)} ({sm.group(2)} pieces)'
-            rows.append([d['cls'], d['spec']] + ([ruleset] if ruleset else []) + [pop, slot, name, item_id, pct, chars, total])
+            rows.append([d['cls'], d['spec'], pop, slot, name, item_id, pct, chars, total])
+    return rows
+
+
+def stat_rows(cls, spec, tokens):
+    """Stat priority rows from the page's tokens: "Healing 245 › Spell Power 136 ≈ Intellect (about equal) 132 › ...";
+    "≈" ties a stat to the one before it."""
+    rows = []
+    order, tied, name = 0, False, None
+    for tok in tokens:
+        if tok == '≈':
+            tied = True
+        elif tok in ('›', '(about equal)'):
+            continue
+        elif re.fullmatch(r'\d+', tok) and name:
+            if not tied:
+                order += 1
+            rows.append([cls, spec, order, name, tok, 'yes' if tied else ''])
+            name, tied = None, False
+        else:
+            name = tok
+    return rows
+
+
+def pvp_build_rows(d):
+    """Rows of one PvP Build page: the top 100 characters of a spec by K/D, every ruleset mixed."""
+    rows = []
+    for split, pct, chars, total in d.get('splits') or []:
+        rows.append([d['cls'], d['spec'], 'talent_split', split, '', pct, chars, '' if total is None else total])
+    for row in stat_rows(d['cls'], d['spec'], d.get('stat_tokens') or []):
+        rows.append([d['cls'], d['spec'], 'stat_priority', row[2], row[3], row[4], '', ''])
+    for slot, item, pct, count, total in d.get('gear') or []:
+        rows.append([d['cls'], d['spec'], 'gear', slot, item, pct, count, total])
     return rows
 
 
@@ -247,6 +309,7 @@ def pvp_diff_markdown(rows, threshold, levels, specs_seen):
 def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
     raw, out = Path(raw), Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    drop_retired(out)
     ours = load_trees(trees_csv)
 
     picks, avgs, splits, unmatched = [], [], [], set()
@@ -277,40 +340,39 @@ def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
         write(out, 'talent-picks-pvp.csv', PVP_PICKS_HEADER, pvp_picks)
     write(out, 'talent-unmatched.csv', ['class', 'tree', 'talent', 'spell_id'], sorted(unmatched))
 
-    # gear / enchants / stat priority (when present)
+    # the PvP Build pages: one per spec, the top 100 characters by K/D across every ruleset (not per ruleset)
+    build_rows, build_specs, unsplit = [], set(), []
+    for p in sorted(raw.glob('pvp-build-*.json')):
+        d = json.loads(p.read_text(encoding='utf-8'))
+        if not d.get('splits'):
+            unsplit.append(p.name)
+            continue
+        build_specs.add((d['cls'], d['spec']))
+        build_rows += pvp_build_rows(d)
+    unread = [f'{cls}/{spec}' for cls, spec in PVP_BUILD_SPECS if (cls, spec) not in build_specs]
+    if build_rows and not unsplit and not unread:
+        write(out, 'pvp-build.csv', PVP_BUILD_HEADER, build_rows)
+    elif build_rows or unsplit:
+        why = []
+        if unsplit:
+            why.append(f'{len(unsplit)} without talent splits ({", ".join(unsplit)})')
+        if unread:
+            why.append(f'{len(unread)} specs not read ({", ".join(unread)})')
+        print('kept pvp-build.csv: ' + '; '.join(why))
+
+    # gear / enchants / stat priority (when present); the site offers no ruleset control there, so all PvP dump
+    # names for these kinds (from an older folder) are ignored
     for kind in ('gear', 'enchants'):
         rows = []
         for p in default_dumps(raw, kind):
             rows += gear_rows(json.loads(p.read_text(encoding='utf-8')))
         if rows:
             write(out, f'{kind}-60.csv', GEAR_HEADER, rows)
-        pvp_rows = []
-        for p in pvp_dumps(raw, kind):
-            d = json.loads(p.read_text(encoding='utf-8'))
-            ruleset = ruleset_of(d, p)
-            if ruleset:
-                pvp_rows += gear_rows(d, ruleset)
-                pvp_seen.add(ruleset)
-        if pvp_rows:
-            write(out, f'{kind}-pvp.csv', PVP_GEAR_HEADER, pvp_rows)
 
     rows = []
     for p in default_dumps(raw, 'overview'):
         d = json.loads(p.read_text(encoding='utf-8'))
-        # tokens: "Healing 245 › Spell Power 136 ≈ Intellect (about equal) 132 › ..."; "≈" ties a stat to the one before it
-        order, tied, name = 0, False, None
-        for tok in d['tokens']:
-            if tok == '≈':
-                tied = True
-            elif tok in ('›', '(about equal)'):
-                continue
-            elif re.fullmatch(r'\d+', tok) and name:
-                if not tied:
-                    order += 1
-                rows.append([d['cls'], d['spec'], order, name, tok, 'yes' if tied else ''])
-                name, tied = None, False
-            else:
-                name = tok
+        rows += stat_rows(d['cls'], d['spec'], d['tokens'])
     if rows:
         write(out, 'stat-priority-60.csv', ['class', 'spec', 'order', 'stat', 'weight', 'about_equal_to_previous'], rows)
 
