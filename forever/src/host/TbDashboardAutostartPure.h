@@ -37,7 +37,9 @@ struct LaunchInputs
     DbInfo login;
     DbInfo character;
     DbInfo world;
-    std::string dataDir;   // folder holding tortoisebots-*.json (the dashboard's -data-dir)
+    std::string dataDir;   // folder holding the dashboard's other tables and its log (-data-dir)
+    std::string itemsFile; // the item catalog the module writes (the dashboard's -items-file)
+    std::string uimapsFile;// the map-name catalog the module writes (the dashboard's -uimaps-file)
     std::string artDir;    // ForeverCore art folder: maps/ and icons/ (the dashboard's -art-dir)
     std::string traceDir;  // run summaries for the Dungeon runs tab (the dashboard's -trace-dir)
     std::string httpHost;  // resolved with EffectiveHttpHost
@@ -162,10 +164,11 @@ inline std::string EffectiveLogsDir(std::string const& logsDir)
     return trimmed.empty() ? "." : trimmed;
 }
 
-// The folder holding the module's tables and the run summaries, from the server's LogsDir and the module settings.
+// The files the module's tables land in and the folder holding them, from the server's LogsDir and the module settings.
 struct DashPaths
 {
     std::string itemsFile;
+    std::string uimapsFile;
     std::string dataDir;
     std::string traceDir;
 };
@@ -173,11 +176,13 @@ struct DashPaths
 // Never build these by adding "/" to LogsDir: with the shipped empty value that yields "/tortoisebots-items.json", and a
 // non-root server then fails to open its own log while root writes into the root folder.
 inline DashPaths ResolveDashPaths(std::string const& logsDir, std::string const& itemsFileSetting,
-    std::string const& dataDirSetting, std::string const& traceDirSetting, bool isWindows)
+    std::string const& uimapsFileSetting, std::string const& dataDirSetting,
+    std::string const& traceDirSetting, bool isWindows)
 {
     std::string const logs = EffectiveLogsDir(logsDir);
     DashPaths paths;
     paths.itemsFile = itemsFileSetting.empty() ? JoinPath(logs, "tortoisebots-items.json", isWindows) : itemsFileSetting;
+    paths.uimapsFile = uimapsFileSetting.empty() ? JoinPath(logs, "tortoisebots-uimaps.json", isWindows) : uimapsFileSetting;
     paths.dataDir = dataDirSetting.empty() ? DataDirFromItemsFile(paths.itemsFile) : dataDirSetting;
     paths.traceDir = traceDirSetting.empty() ? JoinPath(logs, "runs", isWindows) : traceDirSetting;
     return paths;
@@ -257,6 +262,30 @@ inline std::string EffectiveHttpHost(std::string const& configured, std::string 
     return inContainer ? "0.0.0.0" : "127.0.0.1";
 }
 
+// The bind host as the dashboard program needs it: an IPv6 literal without URL brackets, and "*" spelled as the IPv4
+// wildcard. The daemon's flag parser and net.Listen cannot take a bracketed literal or "*".
+inline std::string NormalizeBindHost(std::string const& httpHost)
+{
+    std::string host = TrimCopy(httpHost);
+    if (host.size() >= 2 && host.front() == '[' && host.back() == ']')
+        host = host.substr(1, host.size() - 2);
+    if (host == "*")
+        return "0.0.0.0";
+    return host;
+}
+
+// The address the launcher connects to when it checks the port: the bind host the dashboard gets, except a wildcard
+// (which no client can connect to) becomes the matching loopback.
+inline std::string ProbeHost(std::string const& httpHost)
+{
+    std::string const host = NormalizeBindHost(httpHost);
+    if (host.empty() || host == "0.0.0.0")
+        return "127.0.0.1";
+    if (host == "::" || host == "0:0:0:0:0:0:0:0")
+        return "::1";
+    return host;
+}
+
 enum class PortState
 {
     Free,      // nothing accepts connections
@@ -315,7 +344,7 @@ PortChoice ChooseHttpPort(uint16_t configured, Probe&& probe)
 inline LaunchPlan BuildLaunchPlan(LaunchInputs const& in)
 {
     LaunchPlan plan;
-    plan.args.reserve(16);
+    plan.args.reserve(20);
     plan.args.push_back("-core=forever");
     plan.args.push_back("-db-host=" + in.login.host);
     plan.args.push_back("-db-port=" + in.login.port);
@@ -325,11 +354,13 @@ inline LaunchPlan BuildLaunchPlan(LaunchInputs const& in)
     plan.args.push_back("-db-name=" + in.login.database);
     plan.args.push_back("-db-char=" + in.character.database);
     plan.args.push_back("-db-world=" + in.world.database);
-    plan.args.push_back("-http-host=" + in.httpHost);
+    plan.args.push_back("-http-host=" + NormalizeBindHost(in.httpHost));
     plan.args.push_back("-http-port=" + std::to_string(in.httpPort));
     plan.args.push_back("-udp-host=127.0.0.1");
     plan.args.push_back("-udp-port=" + std::to_string(in.udpPort));
     plan.args.push_back("-data-dir=" + in.dataDir);
+    plan.args.push_back("-items-file=" + in.itemsFile);
+    plan.args.push_back("-uimaps-file=" + in.uimapsFile);
     plan.args.push_back("-art-dir=" + in.artDir);
     plan.args.push_back("-trace-dir=" + in.traceDir);
     plan.args.push_back(in.ui3d ? "-ui-3d" : "-ui-3d=false");

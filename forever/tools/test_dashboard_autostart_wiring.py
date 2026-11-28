@@ -16,6 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 LAUNCHER_CPP = ROOT / "forever/src/host/TbDashboardLauncher.cpp"
 LAUNCHER_H = ROOT / "forever/src/host/TbDashboardLauncher.h"
 POLICY = ROOT / "forever/src/host/TbDashboardAutostartPure.h"
+PROBE = ROOT / "forever/src/host/TbDashboardProbe.h"
 SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
 CONF = ROOT / "forever/conf/tortoisebots.conf.dist"
 DOC = ROOT / "docs/server/dashboard.md"
@@ -35,13 +36,62 @@ def conf_value(key):
 
 class DashboardAutostartWiring(unittest.TestCase):
     def test_launcher_is_a_host_file(self):
-        for path in (LAUNCHER_CPP, LAUNCHER_H, POLICY):
+        for path in (LAUNCHER_CPP, LAUNCHER_H, POLICY, PROBE):
             self.assertTrue(path.is_file(), "%s missing" % path)
         cpp = text(LAUNCHER_CPP)
         self.assertIn('#include "TbDashboardAutostartPure.h"', cpp)
+        self.assertIn('#include "TbDashboardProbe.h"', cpp)
         for call in ("dashboard_autostart::LocateBinary", "dashboard_autostart::ChooseHttpPort",
                      "dashboard_autostart::EffectiveHttpHost", "dashboard_autostart::BuildLaunchPlan"):
             self.assertIn(call, cpp)
+
+    def test_port_check_uses_the_configured_bind_address(self):
+        # The dashboard can bind one specific address or IPv6; checking fixed IPv4 loopback would miss a listener
+        # there and pick an occupied port.
+        cpp = text(LAUNCHER_CPP)
+        self.assertIn("dashboard_probe::Probe(cfg.httpHost, port)", cpp)
+        probe = text(PROBE)
+        self.assertIn("getaddrinfo(", probe)
+        self.assertIn("dashboard_autostart::ProbeHost(bindHost)", probe)
+        self.assertIn("AF_UNSPEC", probe)
+        self.assertIn("inline std::string ProbeHost(", text(POLICY))
+
+    def test_windows_child_keeps_the_server_working_directory(self):
+        # A relative LogsDir or catalog setting must name the folder the module wrote to, so the child inherits the
+        # server's working directory instead of the program's folder.
+        cpp = text(LAUNCHER_CPP)
+        call = re.search(r"CreateProcessA\((.*?)\);", cpp, re.S)
+        self.assertIsNotNone(call)
+        args = [arg.strip() for arg in call.group(1).split(",")]
+        self.assertEqual(len(args), 10)
+        self.assertEqual(args[7], "nullptr", "lpCurrentDirectory must inherit the server's folder")
+        self.assertNotIn("binDir", cpp)
+
+    def test_bind_host_is_normalized_for_the_daemon(self):
+        # net.Listen takes neither "[::1]" nor "*"; the probe and the flag must get the same usable form.
+        self.assertIn('"-http-host=" + NormalizeBindHost(in.httpHost)', text(POLICY))
+        self.assertIn("dashboard_autostart::NormalizeBindHost(", text(LAUNCHER_CPP))
+
+    def test_stop_lets_the_dashboard_flush_before_killing_it(self):
+        # The daemon spends up to 5 s draining HTTP and 10 s flushing queued fights; a 1 s kill loses them.
+        cpp = text(LAUNCHER_CPP)
+        self.assertIn("constexpr int kStopGraceMs = 15000;", cpp)
+        self.assertIn("CREATE_NEW_PROCESS_GROUP", cpp)
+        stop = re.search(r"void Stop\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertIn("GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid)", stop)
+        self.assertIn("WaitForSingleObject(proc, kStopGraceMs)", stop)
+        self.assertIn("waited < kStopGraceMs", stop)
+        self.assertLess(stop.index("GenerateConsoleCtrlEvent"), stop.index("TerminateProcess"),
+                        "the child is asked to stop before it is killed")
+
+    def test_catalog_filenames_are_forwarded(self):
+        # The module can write its catalogs anywhere; the daemon must read those files, not fixed names in -data-dir.
+        cpp = text(LAUNCHER_CPP)
+        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "")', cpp)
+        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", "")', cpp)
+        policy = text(POLICY)
+        self.assertIn('"-items-file=" + in.itemsFile', policy)
+        self.assertIn('"-uimaps-file=" + in.uimapsFile', policy)
 
     def test_no_database_access(self):
         # The launcher only reads the core's config; the dashboard program talks to the databases itself.

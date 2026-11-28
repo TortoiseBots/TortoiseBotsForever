@@ -44,13 +44,13 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.Port` | 9195 | The daemon's `-udp-port`. |
 | `TortoiseBots.Dashboard.AutoStart` | 1 | Start the dashboard program with the server. Only while `TortoiseBots.Enable = 1` and `TortoiseBots.Dashboard.Enable = 1`. |
 | `TortoiseBots.Dashboard.HttpPort` | 8095 | The dashboard's `-http-port`. A busy port moves it to the next free one (up to nine later). |
-| `TortoiseBots.Dashboard.HttpHost` | empty | The dashboard's `-http-host`. Empty = `127.0.0.1`, or `0.0.0.0` inside a container. |
+| `TortoiseBots.Dashboard.HttpHost` | empty | The dashboard's `-http-host`. Empty = `127.0.0.1`, or `0.0.0.0` inside a container. A busy-port check probes this address. |
 | `TortoiseBots.Dashboard.Bin` | empty | The dashboard program to start. Empty = look next to `worldserver`. |
-| `TortoiseBots.Dashboard.DataDir` | empty | The dashboard's `-data-dir`: where it reads the module's tables and writes `dashboard.log` and its counters. Empty = the folder of `ItemsFile` (normally `LogsDir`). |
+| `TortoiseBots.Dashboard.DataDir` | empty | The dashboard's `-data-dir`: where it reads the remaining tables and writes `dashboard.log` and its counters. Empty = the folder of `ItemsFile` (normally `LogsDir`). |
 | `TortoiseBots.Dashboard.ArtDir` | empty | The dashboard's `-art-dir`: the ForeverCore art folder (`maps/`, `icons/`) from `gen_forever_art.py`. Empty = no client art. |
 | `TortoiseBots.Dashboard.Ui3D` | 1 | The dashboard's `-ui-3d` 3D model viewer. It loads model data from Wowhead. |
 | `TortoiseBots.Dashboard.IntervalMs` | 2000 | How often the roster is sent (at least 500). |
-| `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. Point the daemon's `-data-dir` at that folder. |
+| `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. The auto-start passes `ItemsFile` and `UiMapsFile` as the daemon's `-items-file` and `-uimaps-file`; a hand-started daemon needs those flags (or a `-data-dir` holding files with the default names). |
 | `TortoiseBots.Dashboard.Runs` | 1 | Send dungeon runs to the Commanders tab. Engine build only, and only while the dashboard is enabled. |
 | `TortoiseBots.Dashboard.RunSummaryDir` | empty | Folder for `<run>.summary.json` files (Dungeon runs tab). Empty = no summary files. |
 | `TortoiseBots.Dashboard.Behaviour` | 1 | Count bot deaths, trips and item uses next to the players' published shares for the Server tab. Engine build only. In memory, no database; lost on restart. 0 stops counting and hides the panels. |
@@ -81,10 +81,11 @@ cp tortoise-observability /path/to/the/folder/holding/worldserver/
 Then start the server as usual. With `TortoiseBots.Enable = 1`, `TortoiseBots.Dashboard.Enable = 1` and `TortoiseBots.Dashboard.AutoStart = 1` (all default), the server:
 
 - passes its own database login from `worldserver.conf` and the ForeverCore flavor, so sign-in uses the realm's Battle.net accounts and GM rank; a sixth `;ssl` value in a database setting is not part of the database name, though the dashboard connects without TLS;
-- reads the module's tables from `TortoiseBots.Dashboard.DataDir` and the client art from `TortoiseBots.Dashboard.ArtDir`, so items show icons and the map shows pictures;
-- listens on `TortoiseBots.Dashboard.HttpPort`, or the next free port when another program holds it, and a dashboard already answering in that range is reused instead of starting a second copy;
+- reads the module's tables from the exact `TortoiseBots.Dashboard.ItemsFile` and `UiMapsFile` files (wherever they are) and the rest from `TortoiseBots.Dashboard.DataDir`, and the client art from `TortoiseBots.Dashboard.ArtDir`, so items show icons and the map shows pictures;
+- runs in the server's working folder, so a relative `LogsDir` or catalog setting names the same folder the module wrote to;
+- listens on `TortoiseBots.Dashboard.HttpPort` and the address in `TortoiseBots.Dashboard.HttpHost`. It checks that address for an existing listener: another program holding the port moves the dashboard to the next free one (up to nine later), and a dashboard already answering there is reused instead of starting a second copy;
 - writes its output to `dashboard.log` in the data folder, and a GM sees the address in chat after logging in;
-- stops the dashboard when the server shuts down. A dashboard that was already running when the server started is left alone.
+- stops the dashboard when the server shuts down, giving it up to 15 seconds to finish its own shutdown and save queued fights. A dashboard that was already running when the server started is left alone.
 
 Inside a container the dashboard binds all interfaces (`0.0.0.0`) so a published port is reachable; `TortoiseBots.Dashboard.HttpHost` overrides that. The auto-started dashboard listens for telemetry on loopback: when `TortoiseBots.Dashboard.Host` names another machine (a dashboard container, for example), start that dashboard yourself instead.
 

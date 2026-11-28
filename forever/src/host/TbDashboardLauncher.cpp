@@ -1,7 +1,7 @@
 // The world server starts the dashboard program itself: the program sits next to the worldserver, runs with the
 // ForeverCore flavor and the server's own database login, answers on the configured HTTP port or the next free one,
-// and stops with the server. Every decision is in TbDashboardAutostartPure.h; this file reads the core's settings and
-// owns the one child process.
+// and stops with the server. Every decision is in TbDashboardAutostartPure.h and the busy-port check in
+// TbDashboardProbe.h; this file reads the core's settings and owns the one child process.
 
 // Winsock must precede windows.h to avoid the winsock1/winsock2 header collision.
 #ifdef _WIN32
@@ -10,15 +10,10 @@
 #include <windows.h>
 #pragma comment(lib, "ws2_32.lib")
 #else
-#include <arpa/inet.h>
 #include <cerrno>
 #include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
 #include <signal.h>
 #include <spawn.h>
-#include <sys/socket.h>
-#include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char** environ;
@@ -26,6 +21,7 @@ extern char** environ;
 
 #include "TbDashboardLauncher.h"
 #include "TbDashboardAutostartPure.h"
+#include "TbDashboardProbe.h"
 #include "TbDashboardWorkerThread.h"
 #include "TbBotMgr.h"
 #include "Config.h"
@@ -49,9 +45,11 @@ namespace
 {
 constexpr uint16_t kDefaultHttpPort = 8095;
 constexpr uint16_t kDefaultUdpPort = 9195;
-constexpr int kPortProbeTimeoutMs = 150;
-constexpr int kHttpProbeTimeoutMs = 1000;
-constexpr size_t kHttpProbeMaxBytes = 512 * 1024;
+// The daemon stops its HTTP server with a 5 s budget and then flushes queued fights with a 10 s budget
+// (tools/observability/cmd/server/main.go shutdownTimeout/historyShutdownTimeout), so it needs the full 15 s after a
+// stop request; killing it earlier loses the fights it was trying to save.
+constexpr int kStopGraceMs = 15000;
+constexpr int kStopPollMs = 50;
 
 #ifdef _WIN32
 constexpr bool kIsWindows = true;
@@ -66,6 +64,8 @@ struct LaunchConfig
     std::string charDbRaw;
     std::string worldDbRaw;
     std::string dataDir;
+    std::string itemsFile;
+    std::string uimapsFile;
     std::string artDir;
     std::string traceDir;
     std::string httpHost;
@@ -97,14 +97,6 @@ bool IsRegularFile(std::string const& path)
     return std::filesystem::is_regular_file(std::filesystem::path(path), ec) && !ec;
 }
 
-bool IsDirectory(std::string const& path)
-{
-    if (path.empty())
-        return false;
-    std::error_code ec;
-    return std::filesystem::is_directory(std::filesystem::path(path), ec) && !ec;
-}
-
 bool IsRunningInContainer()
 {
 #ifdef _WIN32
@@ -131,156 +123,6 @@ std::string GetExecutableDir()
         return dashboard_autostart::DirName(std::string(buf, size_t(len)));
     return ".";
 #endif
-}
-
-#ifdef _WIN32
-using SocketHandle = SOCKET;
-constexpr SocketHandle kNoSocket = INVALID_SOCKET;
-void CloseSocket(SocketHandle s) { closesocket(s); }
-#else
-using SocketHandle = int;
-constexpr SocketHandle kNoSocket = -1;
-void CloseSocket(SocketHandle s) { close(s); }
-#endif
-
-// Connects to 127.0.0.1:port within kPortProbeTimeoutMs; returns a blocking socket with read/write timeouts, or kNoSocket.
-SocketHandle ConnectLoopback(uint16_t port)
-{
-#ifdef _WIN32
-    SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (sock == INVALID_SOCKET)
-        return kNoSocket;
-
-    u_long nonBlocking = 1;
-    ioctlsocket(sock, FIONBIO, &nonBlocking);
-
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-
-    int rc = connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
-    bool connected = false;
-    if (rc == 0)
-    {
-        connected = true;
-    }
-    else if (WSAGetLastError() == WSAEWOULDBLOCK)
-    {
-        fd_set wfds;
-        FD_ZERO(&wfds);
-        FD_SET(sock, &wfds);
-        timeval tv{};
-        tv.tv_usec = kPortProbeTimeoutMs * 1000;
-        if (select(0, nullptr, &wfds, nullptr, &tv) > 0)
-        {
-            int err = 0;
-            int errLen = sizeof(err);
-            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &errLen) == 0 && err == 0)
-                connected = true;
-        }
-    }
-    if (!connected)
-    {
-        closesocket(sock);
-        return kNoSocket;
-    }
-    u_long blocking = 0;
-    ioctlsocket(sock, FIONBIO, &blocking);
-    DWORD timeoutMs = kHttpProbeTimeoutMs;
-    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char const*>(&timeoutMs), sizeof(timeoutMs));
-    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<char const*>(&timeoutMs), sizeof(timeoutMs));
-    return sock;
-#else
-    int sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (sock < 0)
-        return kNoSocket;
-
-    int flags = fcntl(sock, F_GETFL, 0);
-    if (flags >= 0)
-        fcntl(sock, F_SETFL, flags | O_NONBLOCK);
-
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-
-    int rc = connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
-    bool connected = false;
-    if (rc == 0)
-    {
-        connected = true;
-    }
-    else if (errno == EINPROGRESS)
-    {
-        pollfd pfd{};
-        pfd.fd = sock;
-        pfd.events = POLLOUT;
-        if (poll(&pfd, 1, kPortProbeTimeoutMs) > 0)
-        {
-            int err = 0;
-            socklen_t errLen = sizeof(err);
-            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &err, &errLen) == 0 && err == 0)
-                connected = true;
-        }
-    }
-    if (!connected)
-    {
-        close(sock);
-        return kNoSocket;
-    }
-    if (flags >= 0)
-        fcntl(sock, F_SETFL, flags);
-    timeval tv{};
-    tv.tv_sec = kHttpProbeTimeoutMs / 1000;
-    tv.tv_usec = (kHttpProbeTimeoutMs % 1000) * 1000;
-    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-    return sock;
-#endif
-}
-
-// Free when nothing accepts the connection; Dashboard when GET /metrics shows our marker; Foreign for anything else
-// (another web server, a silent service).
-dashboard_autostart::PortState ProbePort(uint16_t port)
-{
-    using dashboard_autostart::PortState;
-
-    SocketHandle sock = ConnectLoopback(port);
-    if (sock == kNoSocket)
-        return PortState::Free;
-
-    static char const kRequest[] = "GET /metrics HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-    int const requestLen = int(sizeof(kRequest) - 1);
-#ifdef _WIN32
-    bool sent = send(sock, kRequest, requestLen, 0) == requestLen;
-#elif defined(MSG_NOSIGNAL)
-    bool sent = send(sock, kRequest, size_t(requestLen), MSG_NOSIGNAL) == requestLen;
-#else
-    bool sent = send(sock, kRequest, size_t(requestLen), 0) == requestLen;
-#endif
-
-    std::string response;
-    if (sent)
-    {
-        char buf[4096];
-        while (response.size() < kHttpProbeMaxBytes)
-        {
-#ifdef _WIN32
-            int got = recv(sock, buf, int(sizeof(buf)), 0);
-#else
-            ssize_t got = recv(sock, buf, sizeof(buf), 0);
-#endif
-            if (got <= 0)
-                break;
-            response.append(buf, size_t(got));
-            if (dashboard_autostart::LooksLikeDashboardMetrics(response))
-                break;
-        }
-    }
-    CloseSocket(sock);
-
-    return dashboard_autostart::LooksLikeDashboardMetrics(response) ? PortState::Dashboard : PortState::Foreign;
 }
 
 // ForeverCore's config spells the same setting two ways; either name works.
@@ -371,7 +213,8 @@ void Worker(LaunchConfig cfg)
     if (g_stopping.load())
         return;
 
-    auto const choice = dashboard_autostart::ChooseHttpPort(cfg.httpPort, &ProbePort);
+    auto const choice = dashboard_autostart::ChooseHttpPort(cfg.httpPort,
+        [&cfg](uint16_t port) { return dashboard_probe::Probe(cfg.httpHost, port); });
     if (choice.port == 0)
     {
         TC_LOG_ERROR("server.loading", "TortoiseBots: ports {}-{} are all used by other programs; the dashboard was not started. "
@@ -407,6 +250,8 @@ void Worker(LaunchConfig cfg)
     in.character = dashboard_autostart::ParseDbInfo(cfg.charDbRaw, "characters");
     in.world = dashboard_autostart::ParseDbInfo(cfg.worldDbRaw, "world");
     in.dataDir = cfg.dataDir;
+    in.itemsFile = cfg.itemsFile;
+    in.uimapsFile = cfg.uimapsFile;
     in.artDir = cfg.artDir;
     in.traceDir = cfg.traceDir;
     in.httpHost = cfg.httpHost;
@@ -454,11 +299,14 @@ void Worker(LaunchConfig cfg)
     cmdBuf.push_back('\0');
 
     std::vector<char> envBlock = BuildWindowsEnvBlock(plan.env);
-    std::string const binDir = dashboard_autostart::DirName(binPath);
 
     PROCESS_INFORMATION pi{};
-    BOOL ok = CreateProcessA(binPath.c_str(), cmdBuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-        envBlock.data(), binDir.c_str(), &si, &pi);
+    // No explicit working directory: the child inherits the server's, so a relative LogsDir or catalog setting names
+    // the same folder the module wrote to. The program path is always absolute, so the dashboard's own folder is
+    // not needed to find it. Its own process group lets Stop send Ctrl+Break to it alone for a graceful shutdown.
+    BOOL ok = CreateProcessA(binPath.c_str(), cmdBuf.data(), nullptr, nullptr, TRUE,
+        CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, envBlock.data(), nullptr, &si, &pi);
+    DWORD const createError = ok ? 0 : GetLastError();
 
     if (hLog != INVALID_HANDLE_VALUE)
         CloseHandle(hLog);
@@ -468,7 +316,7 @@ void Worker(LaunchConfig cfg)
     if (!ok)
     {
         TC_LOG_ERROR("server.loading", "TortoiseBots: failed to start the observability dashboard '{}' (error={})", binPath,
-            uint32(GetLastError()));
+            uint32(createError));
         return;
     }
 
@@ -607,14 +455,18 @@ void Start()
     std::string const logsDir = dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", ""));
     dashboard_autostart::DashPaths const paths = dashboard_autostart::ResolveDashPaths(logsDir,
         sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", ""),
+        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", ""),
         sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.DataDir", ""),
         sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", ""), kIsWindows);
     cfg.dataDir = paths.dataDir;
+    cfg.itemsFile = paths.itemsFile;
+    cfg.uimapsFile = paths.uimapsFile;
     cfg.traceDir = paths.traceDir;
 
     char const* envHttpHost = std::getenv("HTTP_HOST");
     std::string const configuredHost = cfg.httpHost;
-    cfg.httpHost = dashboard_autostart::EffectiveHttpHost(configuredHost, envHttpHost ? envHttpHost : "", IsRunningInContainer());
+    cfg.httpHost = dashboard_autostart::NormalizeBindHost(
+        dashboard_autostart::EffectiveHttpHost(configuredHost, envHttpHost ? envHttpHost : "", IsRunningInContainer()));
 
     g_httpPort.store(cfg.httpPort);
     g_stopping.store(false);
@@ -634,7 +486,12 @@ void Stop()
     if (g_childProcess)
     {
         HANDLE proc = static_cast<HANDLE>(g_childProcess);
-        TerminateProcess(proc, 0);
+        DWORD const pid = GetProcessId(proc);
+        // Ctrl+Break reaches the daemon's own signal handler; without a console it is not delivered, so there is
+        // nothing to wait for.
+        bool const asked = pid != 0 && GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid) != FALSE;
+        if (!asked || WaitForSingleObject(proc, kStopGraceMs) != WAIT_OBJECT_0)
+            TerminateProcess(proc, 0);
         WaitForSingleObject(proc, 1000);
         CloseHandle(proc);
         g_childProcess = nullptr;
@@ -652,7 +509,7 @@ void Stop()
         {
             int status = 0;
             bool reaped = false;
-            for (int i = 0; i < 20; ++i)
+            for (int waited = 0; waited < kStopGraceMs; waited += kStopPollMs)
             {
                 pid_t const r = waitpid(pid, &status, WNOHANG);
                 if (r == pid || (r == -1 && errno == ECHILD))
@@ -660,7 +517,7 @@ void Stop()
                     reaped = true;
                     break;
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                std::this_thread::sleep_for(std::chrono::milliseconds(kStopPollMs));
             }
             if (!reaped)
             {

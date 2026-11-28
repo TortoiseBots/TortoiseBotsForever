@@ -257,8 +257,9 @@ TortoiseBots.Dashboard.AutoStart = 1
 
 #
 #    TortoiseBots.Dashboard.HttpPort
-#        Description: The dashboard's web port (its -http-port). When another program holds it, the next free port in the
-#                     following nine is used; a GM sees the address in use when logging in.
+#        Description: The dashboard's web port (its -http-port). The port is checked on the address the dashboard binds
+#                     (TortoiseBots.Dashboard.HttpHost); when another program holds it, the next free port in the
+#                     following nine is used. A GM sees the address in use when logging in.
 #        Default:     8095
 #
 
@@ -302,7 +303,8 @@ TortoiseBots.Dashboard.IntervalMs = 2000
 #        Description: Where the module writes the data tables the dashboard reads (items, world maps, spells, talents,
 #                     names), at world start. Empty = <LogsDir>/tortoisebots-items.json, -uimaps.json, -spells.json,
 #                     -talents.json, -names.json. An empty LogsDir (the core's shipped default) means the server's
-#                     working folder. Point the dashboard's -data-dir at that folder.
+#                     working folder. The auto-started dashboard gets the ItemsFile and UiMapsFile paths as its
+#                     -items-file and -uimaps-file; a dashboard started by hand needs those flags.
 #        Default:     ""
 #
 

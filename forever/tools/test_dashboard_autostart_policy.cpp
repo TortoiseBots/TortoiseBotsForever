@@ -170,6 +170,32 @@ void TestEffectiveHttpHost()
     CHECK(dash::EffectiveHttpHost("", "0.0.0.0", false) == "0.0.0.0");
 }
 
+void TestNormalizeBindHost()
+{
+    // The daemon's flag and net.Listen take neither URL brackets nor "*".
+    CHECK(dash::NormalizeBindHost("") == "");
+    CHECK(dash::NormalizeBindHost("[::1]") == "::1");
+    CHECK(dash::NormalizeBindHost(" * ") == "0.0.0.0");
+    CHECK(dash::NormalizeBindHost("0.0.0.0") == "0.0.0.0");
+    CHECK(dash::NormalizeBindHost("192.168.1.10") == "192.168.1.10");
+}
+
+void TestProbeHost()
+{
+    // A wildcard bind address has no client address; the check uses its loopback.
+    CHECK(dash::ProbeHost("") == "127.0.0.1");
+    CHECK(dash::ProbeHost("0.0.0.0") == "127.0.0.1");
+    CHECK(dash::ProbeHost(" * ") == "127.0.0.1");
+    CHECK(dash::ProbeHost("::") == "::1");
+    CHECK(dash::ProbeHost("0:0:0:0:0:0:0:0") == "::1");
+    CHECK(dash::ProbeHost("[::]") == "::1");
+    // A specific bind address is checked on that address and family.
+    CHECK(dash::ProbeHost("::1") == "::1");
+    CHECK(dash::ProbeHost("[::1]") == "::1");
+    CHECK(dash::ProbeHost("192.168.1.10") == "192.168.1.10");
+    CHECK(dash::ProbeHost(" dashboard.local ") == "dashboard.local");
+}
+
 void TestChooseHttpPort()
 {
     using dash::PortState;
@@ -225,6 +251,8 @@ void TestLaunchPlan()
     in.character = dash::ParseDbInfo("127.0.0.1;3310;trinity;secret;characters", "characters");
     in.world = dash::ParseDbInfo("127.0.0.1;3310;trinity;secret;world", "world");
     in.dataDir = "/srv/logs";
+    in.itemsFile = "/srv/logs/tortoisebots-items.json";
+    in.uimapsFile = "/srv/logs/tortoisebots-uimaps.json";
     in.artDir = "/srv/art";
     in.traceDir = "/srv/logs/runs";
     in.httpHost = "127.0.0.1";
@@ -247,6 +275,8 @@ void TestLaunchPlan()
     CHECK(Has(plan, "-udp-host=127.0.0.1"));
     CHECK(Has(plan, "-udp-port=9195"));
     CHECK(Has(plan, "-data-dir=/srv/logs"));
+    CHECK(Has(plan, "-items-file=/srv/logs/tortoisebots-items.json"));
+    CHECK(Has(plan, "-uimaps-file=/srv/logs/tortoisebots-uimaps.json"));
     CHECK(Has(plan, "-art-dir=/srv/art"));
     CHECK(Has(plan, "-trace-dir=/srv/logs/runs"));
     CHECK(Has(plan, "-ui-3d"));
@@ -260,6 +290,8 @@ void TestLaunchPlan()
 
     // Every value-setting flag is explicit, so a variable exported in the shell cannot change the server's choice.
     CHECK(Has(plan, "-data-dir=/srv/logs"));
+    CHECK(Has(plan, "-items-file=/srv/logs/tortoisebots-items.json"));
+    CHECK(Has(plan, "-uimaps-file=/srv/logs/tortoisebots-uimaps.json"));
     CHECK(Has(plan, "-art-dir=/srv/art"));
 
     {
@@ -274,11 +306,15 @@ void TestLaunchPlan()
         // Settings not filled in are still passed explicitly as empty values.
         dash::LaunchInputs bare = in;
         bare.dataDir.clear();
+        bare.itemsFile.clear();
+        bare.uimapsFile.clear();
         bare.artDir.clear();
         bare.traceDir.clear();
         bare.httpHost = "0.0.0.0";
         dash::LaunchPlan barePlan = dash::BuildLaunchPlan(bare);
         CHECK(Has(barePlan, "-data-dir="));
+        CHECK(Has(barePlan, "-items-file="));
+        CHECK(Has(barePlan, "-uimaps-file="));
         CHECK(Has(barePlan, "-art-dir="));
         CHECK(Has(barePlan, "-trace-dir="));
         CHECK(Has(barePlan, "-http-host=0.0.0.0"));
@@ -293,6 +329,16 @@ void TestLaunchPlan()
         win.windows = true;
         dash::LaunchPlan winPlan = dash::BuildLaunchPlan(win);
         CHECK(FindEnv(winPlan, "ICON_CACHE_DIR") == "C:\\Forever\\logs\\.icon-cache");
+    }
+    {
+        // The bind host reaches the daemon in the form net.Listen needs.
+        dash::LaunchInputs v6 = in;
+        v6.httpHost = "[::1]";
+        CHECK(Has(dash::BuildLaunchPlan(v6), "-http-host=::1"));
+
+        dash::LaunchInputs any = in;
+        any.httpHost = "*";
+        CHECK(Has(dash::BuildLaunchPlan(any), "-http-host=0.0.0.0"));
     }
     {
         dash::LaunchInputs off = in;
@@ -311,33 +357,45 @@ void TestDataPaths()
     CHECK(dash::EffectiveLogsDir("  \t") == ".");
     CHECK(dash::EffectiveLogsDir(" logs ") == "logs");
 
-    dash::DashPaths const shipped = dash::ResolveDashPaths("", "", "", "", false);
+    dash::DashPaths const shipped = dash::ResolveDashPaths("", "", "", "", "", false);
     CHECK(shipped.itemsFile == "tortoisebots-items.json");
+    CHECK(shipped.uimapsFile == "tortoisebots-uimaps.json");
     CHECK(shipped.dataDir == ".");
     CHECK(shipped.traceDir == "runs");
     CHECK(dash::LogFilePath(shipped.dataDir, false) == "dashboard.log");
     CHECK(dash::IconCacheDir(shipped.dataDir, false) == ".icon-cache");
 
-    dash::DashPaths const logs = dash::ResolveDashPaths("/var/log/wow", "", "", "", false);
+    dash::DashPaths const logs = dash::ResolveDashPaths("/var/log/wow", "", "", "", "", false);
     CHECK(logs.itemsFile == "/var/log/wow/tortoisebots-items.json");
+    CHECK(logs.uimapsFile == "/var/log/wow/tortoisebots-uimaps.json");
     CHECK(logs.dataDir == "/var/log/wow");
     CHECK(logs.traceDir == "/var/log/wow/runs");
 
-    // An overridden ItemsFile still points -data-dir at its own folder.
-    dash::DashPaths const items = dash::ResolveDashPaths("/var/log/wow", "/srv/tables/items.json", "", "", false);
+    // An overridden ItemsFile still points -data-dir at its own folder, and keeps its full path for -items-file.
+    dash::DashPaths const items = dash::ResolveDashPaths("/var/log/wow", "/srv/tables/items.json", "", "", "", false);
     CHECK(items.itemsFile == "/srv/tables/items.json");
+    CHECK(items.uimapsFile == "/var/log/wow/tortoisebots-uimaps.json");
     CHECK(items.dataDir == "/srv/tables");
     CHECK(items.traceDir == "/var/log/wow/runs");
 
+    // A catalog in another folder is passed as set, not folded into DataDir, so the dashboard reads the module's file.
+    dash::DashPaths const separate = dash::ResolveDashPaths("/var/log/wow", "/srv/tables/items.json",
+        "/srv/maps/uimaps.json", "/srv/data", "", false);
+    CHECK(separate.itemsFile == "/srv/tables/items.json");
+    CHECK(separate.uimapsFile == "/srv/maps/uimaps.json");
+    CHECK(separate.dataDir == "/srv/data");
+
     // Explicit settings win over both fallbacks.
-    dash::DashPaths const set = dash::ResolveDashPaths("/var/log/wow", "", "/srv/data", "/srv/traces", false);
+    dash::DashPaths const set = dash::ResolveDashPaths("/var/log/wow", "", "", "/srv/data", "/srv/traces", false);
     CHECK(set.itemsFile == "/var/log/wow/tortoisebots-items.json");
+    CHECK(set.uimapsFile == "/var/log/wow/tortoisebots-uimaps.json");
     CHECK(set.dataDir == "/srv/data");
     CHECK(set.traceDir == "/srv/traces");
 
     // Windows keeps its separator.
-    dash::DashPaths const win = dash::ResolveDashPaths("C:\\Forever\\logs", "", "", "", true);
+    dash::DashPaths const win = dash::ResolveDashPaths("C:\\Forever\\logs", "", "", "", "", true);
     CHECK(win.itemsFile == "C:\\Forever\\logs\\tortoisebots-items.json");
+    CHECK(win.uimapsFile == "C:\\Forever\\logs\\tortoisebots-uimaps.json");
     CHECK(win.dataDir == "C:\\Forever\\logs");
     CHECK(win.traceDir == "C:\\Forever\\logs\\runs");
 }
@@ -372,6 +430,8 @@ int main()
     TestPaths();
     TestLocateBinary();
     TestEffectiveHttpHost();
+    TestNormalizeBindHost();
+    TestProbeHost();
     TestChooseHttpPort();
     TestLooksLikeDashboardMetrics();
     TestLaunchPlan();
