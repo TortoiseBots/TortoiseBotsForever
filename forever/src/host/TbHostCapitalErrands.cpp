@@ -1,4 +1,5 @@
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbHostCapitalErrands.h"
 
 #include "TbBotMgr.h"
@@ -124,7 +125,7 @@ bool IsInDuelingArea(Player const* bot)
 template <typename Fn>
 void ForEachBagItem(Player* bot, Fn&& fn)
 {
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
     {
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             fn(item);
@@ -145,7 +146,7 @@ void ForEachBagItem(Player* bot, Fn&& fn)
 uint32_t CountFreeBagSlots(Player* bot)
 {
     uint32_t freeSlots = 0;
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
     {
         if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             ++freeSlots;

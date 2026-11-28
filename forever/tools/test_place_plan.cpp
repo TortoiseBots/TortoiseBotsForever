@@ -1116,6 +1116,124 @@ static void TestFallbackPassiveOwnership()
     CHECK(P::PlacePassiveReleasable(true, 7, lastPassive("come", "", false, 9)));
 }
 
+// `.bot place|rally|fallback|resume ...` hands the words after `.bot` to the same ParseCommand as the chat form and `.tb cmd`: one parse, one plan.
+static void TestBotFormRoutesToTheSameParse()
+{
+    CHECK(P::IsBotFormVerb("place") && P::IsBotFormVerb("Rally") && P::IsBotFormVerb("fallback") && P::IsBotFormVerb("RESUME"));
+    CHECK(!P::IsBotFormVerb("back") && !P::IsBotFormVerb("fall") && !P::IsBotFormVerb("follow") && !P::IsBotFormVerb("guard"));
+    for (char const* verb : { "place", "rally", "fallback", "resume" })
+        CHECK(P::IsPlaceVerbWord(verb));
+
+    // The chat words a `.bot` line carries are the command: the host hands them to Handle unchanged, so they make the same command.
+    struct Form { std::vector<std::string> words; P::CommandKind kind; };
+    std::vector<Form> const forms = {
+        { { "place", "circle", "here" }, P::CommandKind::Place }, { { "place", "follow" }, P::CommandKind::PlaceFollow },
+        { { "rally", "here" }, P::CommandKind::RallyHere }, { { "fallback" }, P::CommandKind::Fallback }, { { "resume" }, P::CommandKind::Resume },
+    };
+    for (Form const& form : forms)
+    {
+        CHECK(P::IsBotFormVerb(form.words[0]) && P::ChatWordsAreCommand(form.words));
+        P::Command const command = P::ParseCommand(form.words);
+        CHECK(command.kind == form.kind && command.code.empty());
+    }
+
+    // The cursor anchor is allowed: `.bot` comes from the player's own session, which sends the minimap ping (only a script is refused).
+    P::Command const cursor = P::ParseCommand({ "place", "arrow", "cursor" });
+    CHECK(cursor.kind == P::CommandKind::Place && cursor.anchor == P::Anchor::Cursor && cursor.code.empty());
+
+    // `.bot` is a command, not chat: the `.tb cmd` words that the bare-alias chat gate would not take still parse.
+    CHECK(!P::ChatWordsAreCommand({ "rally", "at:10,20" }));
+    P::Command const rallyAt = P::ParseCommand({ "rally", "at:10,20" });
+    CHECK(rallyAt.kind == P::CommandKind::RallyAt && rallyAt.code.empty());
+    CHECK(!P::ChatWordsAreCommand({ "fallback", "rally" }));
+    P::Command const fallbackRally = P::ParseCommand({ "fallback", "rally" });
+    CHECK(fallbackRally.kind == P::CommandKind::Fallback && fallbackRally.fallbackTo == P::FallbackTo::Rally && fallbackRally.code.empty());
+}
+
+// `guard` on a placed bot: the latest order wins. The guarded bot's row is dropped (no walk back), the other bots keep theirs.
+static void TestGuardReplacesPlace()
+{
+    CHECK(P::OrderReplacesHold("guard") && P::OrderReplacesHold("Guard"));
+    CHECK(!P::OrderReplacesHold("attack") && !P::OrderReplacesHold("stay") && !P::OrderReplacesHold("flee"));
+
+    P::State state;
+    P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
+    P::StorePlace(state, 7, { Row(1, 1.0f), Row(2, 2.0f) }, { a, b }, true);
+    std::vector<P::HoldRow> const dropped = P::DropBotRows(state, a);
+    CHECK(dropped.size() == 1 && dropped[0].bot == a);
+    CHECK(state.holds[7].rows.size() == 1 && state.holds[7].rows[0].bot == b);
+    CHECK(P::DropBotRows(state, a).empty());                                  // nothing left to replace
+
+    // A fall back row is replaced the same way, and the last row takes the hold with it.
+    P::State fallback;
+    P::StoreFallback(fallback, 9, { Row(1, 1.0f) });
+    fallback.holds[9].rows[0].disengage = true;
+    std::vector<P::HoldRow> const fell = P::DropBotRows(fallback, a);
+    CHECK(fell.size() == 1 && fell[0].disengage);                              // the host drops its passive
+    CHECK(fallback.holds.empty());
+}
+
+// `resume` releases a placement as well as a fall back; with nothing held it is refused.
+static void TestResumeReleasesPlace()
+{
+    P::State state;
+    CHECK(!P::ResumeHasWork(state, 7));
+    P::GuidKey const a{ 0, 1 };
+    P::StorePlace(state, 7, { Row(1, 1.0f) }, { a }, true);
+    CHECK(!state.holds[7].fallback);
+    CHECK(P::ResumeHasWork(state, 7));
+    P::StoreFallback(state, 7, { Row(1, 1.0f) });
+    CHECK(P::ResumeHasWork(state, 7));
+    CHECK(!P::ResumeHasWork(state, 8));
+}
+
+// Review #383: a cursor request waits for the ping. A bot that got any order in the meantime keeps it: the late ping skips that bot (the
+// others still form up). The walk back of the commander's earlier hold re-queues the row's own `come`; that is not a newer order.
+static void TestLatePingYieldsToNewerOrder()
+{
+    uint32_t const parked = 40;          // the queue's newest number when `.bot place line cursor` was parked
+    CHECK(!P::OrderedSincePark(40, parked, 0));   // nothing new: the ping places the bot
+    CHECK(!P::OrderedSincePark(12, parked, 0));
+    CHECK(P::OrderedSincePark(41, parked, 0));    // `.bot guard Mtank` (or any queued order) after the park: the guard stands
+    CHECK(P::OrderedSincePark(55, parked, 0));
+    CHECK(!P::OrderedSincePark(44, parked, 44));  // the hold's own walk-back `come` (#44) is not a newer order
+    CHECK(P::OrderedSincePark(45, parked, 44));   // a real order after that walk back is
+    CHECK(!P::OrderedSincePark(0, 0, 0));         // no order was ever queued
+    CHECK(P::OrderedSincePark(1, 0, 0));
+
+    P::State state;
+    P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
+    P::HoldRow row = Row(1, 1.0f);
+    row.seq = 44;
+    P::StorePlace(state, 7, { row }, { a }, true);
+    CHECK(P::HoldRowSeq(state, 7, a) == 44);
+    CHECK(P::HoldRowSeq(state, 7, b) == 0);
+    CHECK(P::HoldRowSeq(state, 8, a) == 0);       // another commander's hold is not this one's
+}
+
+// Review #383: `resume` keeps the row until its `follow` has run. Queued: wait (no walk back). Ran ok or a newer order: drop. Failed: the
+// hold stays as it was.
+static void TestResumeWaitsForFollow()
+{
+    CHECK(P::ResumeProgress(0, 50, "queued") == P::ResumeStep::None);   // not resuming
+    CHECK(P::ResumeProgress(50, 50, "queued") == P::ResumeStep::Wait);  // the follow still waits in the queue
+    CHECK(P::ResumeProgress(50, 49, "ok") == P::ResumeStep::Wait);      // the follow is not the bot's last order yet
+    CHECK(P::ResumeProgress(50, 50, "ok") == P::ResumeStep::Done);
+    CHECK(P::ResumeProgress(50, 51, "queued") == P::ResumeStep::Done);  // a newer order owns the bot
+    CHECK(P::ResumeProgress(50, 50, "fail:busy") == P::ResumeStep::Failed);
+    CHECK(P::ReleaseOn(P::RowEnd::Resumed, true) == P::Release::ClearStay);   // never a second follow on top of the ran one
+
+    P::State state;
+    P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
+    P::StorePlace(state, 7, { Row(1, 1.0f) }, { a }, true);
+    CHECK(P::MarkResuming(state, 7, a, 50));
+    CHECK(!P::MarkResuming(state, 7, b, 51));
+    CHECK(!P::MarkResuming(state, 8, a, 52));
+    CHECK(state.holds[7].rows.size() == 1);     // marking keeps the row
+    CHECK(state.holds[7].rows[0].resumeSeq == 50);
+    CHECK(P::ResumeHasWork(state, 7));          // a second `resume` may still re-queue it
+}
+
 int main()
 {
     TestCommandWords();
@@ -1148,6 +1266,11 @@ int main()
     TestRallyDecision();
     TestStoredRallyFilter();
     TestCardHoldKeys();
+    TestBotFormRoutesToTheSameParse();
+    TestGuardReplacesPlace();
+    TestResumeReleasesPlace();
+    TestLatePingYieldsToNewerOrder();
+    TestResumeWaitsForFollow();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

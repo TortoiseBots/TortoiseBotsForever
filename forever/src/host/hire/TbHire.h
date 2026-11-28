@@ -66,9 +66,12 @@ void Update(uint32 diff);
 uint8 HighestUnlockedTier(Player* hirer);
 // Equips the tier set for the hire's class/spec/level; false = no set (caller keeps the levelled kit). With varied
 // companion gear on, a slot may take a different but equally strong item of the same tier. `outOwnedSlots` (one bit per
-// slot) names the slots the set now covers: a regear redraws the rest from the levelled pool.
+// slot) names the slots the set now covers: a regear redraws the rest from the levelled pool. `recordedTier` refits a
+// kit the bot already wears even when the hire-tier switch is off, and `ilvlCap` leaves an above-cap row to the pool.
 bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext const& variety = {},
-    uint32* outOwnedSlots = nullptr);
+    uint32* outOwnedSlots = nullptr, bool recordedTier = false, uint32 ilvlCap = 0);
+// The slots a pool pass may fill before the kit runs (no row, an empty row, or an above-cap row), one bit per slot.
+uint32 TierKitPoolFillMask(Player* bot, uint8 tier, int specIndex, uint32 ilvlCap);
 std::string TierName(uint8 tier);
 // Contracts gossip page (capital recruiters, level 60): the unlock progress. Show* adds menu items and sends the menu.
 bool ContractsVisible(Player* player, Creature* recruiter);

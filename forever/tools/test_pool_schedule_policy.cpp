@@ -457,6 +457,16 @@ int main()
         CHECK(std::find(order.begin(), order.end(), std::uint64_t(21)) == order.end());
     }
 
+    // (5c) the countdown a shutdown drain needs: five a second plus two passes of margin. A long restart warning therefore
+    // keeps the pool playing until the last seconds instead of emptying the world an hour early.
+    {
+        CHECK(w::PoolShutdownDrainSeconds(0) == 2);
+        CHECK(w::PoolShutdownDrainSeconds(1) == 3);
+        CHECK(w::PoolShutdownDrainSeconds(5) == 3);
+        CHECK(w::PoolShutdownDrainSeconds(17) == 6);            // the live shutdown row: four passes, five a second
+        CHECK(w::PoolShutdownDrainSeconds(500) == 102);
+    }
+
     // (6) the dead wait: a corpse keeps ten minutes after its session's end, then the pool logs it out.
     {
         Sim sim;

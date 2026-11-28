@@ -14,7 +14,7 @@ namespace TortoiseBots
 namespace bg
 {
 
-// ---- the two maps this round plays (D9: WSG and AB only) ----
+// ---- the two maps the round plays by default, and Alterac Valley at the end of this file ----
 // battleground_warsong_gulch.cpp:614 `MapId = 489`
 inline constexpr std::uint32_t kWsgMapId = 489;
 // battleground_arathi_basin.cpp: `MapId = 529`
@@ -92,6 +92,63 @@ inline constexpr std::int32_t kAbResourcesHorde = 1777;
 // The bracket table has one row per level range per map (PVPDifficulty.db2 via DB2Manager::GetBattlegroundBracketByLevel); the
 // module never keeps a table of its own (D9).
 inline constexpr std::uint32_t kMaxBrackets = 16;
+
+// ---- Alterac Valley, map 30, list 1 (R1 of the AV spec; played only when Bg.Maps lists it) ----
+// SharedDefines.h: `BATTLEGROUND_AV = 1`; the map script registers `battleground_alterac_valley` and
+// `battleground_classic_alterac_valley` on 30 (battleground_alterac_valley.cpp:2632/2635) and the battleground_scripts row of
+// 2026_10_12_40_world_classic_battleground_spawn_groups.sql:2377 picks the classic one.
+inline constexpr std::uint32_t kAvMapId = 30;
+inline constexpr std::uint32_t kAvListId = 1;
+
+// The entries the core puts `go_classic_av_banner` on (that SQL file, the `UPDATE gameobject_template ... WHERE entry IN (...)`).
+// One entry covers a graveyard or tower in one state; the node and state come from the spawn group below.
+inline constexpr std::uint32_t kAvBanners[9] =
+    { 178364, 178365, 178925, 178940, 178943, 179286, 179287, 179435, 180418 };
+
+// The classic script's GroupBase (battleground_alterac_valley.cpp:1380) and NodesMax (:1382). A banner's spawn group is
+// `300000 + node*10 + state`; GetSpawnEvent (:1620-1630) decodes `(groupId - GroupBase) / 10` as the node.
+inline constexpr std::uint32_t kAvGroupBase = 300000;
+inline constexpr std::uint32_t kAvNodeCount = 15;
+
+inline constexpr std::uint32_t kAvDrekThar = 11946;   // BG_AV_CREATURE_DREKTHAR (Horde's general)
+inline constexpr std::uint32_t kAvVanndar = 11948;    // BG_AV_CREATURE_VANNDAR (Alliance's general)
+
+// CAV_WS_SCORE_ALLIANCE / CAV_WS_SCORE_HORDE (the resources the core keeps per side).
+inline constexpr std::int32_t kAvScoreAlliance = 3127;
+inline constexpr std::int32_t kAvScoreHorde = 3128;
+
+// NodeWorldStates (battleground_alterac_valley.cpp, the classic namespace), in the core's own column order
+//   "alliance assaulted, alliance controlled, horde assaulted, horde controlled (index team * 2 + state)".
+// UpdateNodeWorldState writes 1 on the one column of the node's owner and state and 0 on the others, so a node's state is the
+// column that reads 1. The rows are the core's node order (0 Stormpike Aid Station ... 14 West Frostwolf Tower) and its node
+// indices are the ones the policy's lists use.
+inline constexpr std::int32_t kAvNodeWorldStates[kAvNodeCount][4] =
+{
+    { 1326, 1325, 1328, 1327 },                         // Stormpike Aid Station
+    { 1335, 1333, 1336, 1334 },                         // Stormpike Graveyard
+    { 1304, 1302, 1303, 1301 },                         // Stonehearth Graveyard
+    { 1343, 1341, 1344, 1342 },                         // Snowfall Graveyard
+    { 1348, 1346, 1349, 1347 },                         // Iceblood Graveyard
+    { 1339, 1337, 1340, 1338 },                         // Frostwolf Graveyard
+    { 1331, 1329, 1332, 1330 },                         // Frostwolf Relief Hut
+    { 1375, 1361, 1378, 1370 },                         // Dun Baldar South Bunker
+    { 1374, 1362, 1379, 1371 },                         // Dun Baldar North Bunker
+    { 1376, 1363, 1380, 1372 },                         // Icewing Bunker
+    { 1377, 1364, 1381, 1373 },                         // Stonehearth Bunker
+    { 1390, 1368, 1395, 1385 },                         // Iceblood Tower
+    { 1389, 1367, 1394, 1384 },                         // Tower Point
+    { 1388, 1366, 1393, 1383 },                         // East Frostwolf Tower
+    { 1387, 1365, 1392, 1382 }                          // West Frostwolf Tower
+};
+
+// The node of an AV banner's spawn group, -1 when the group is not one of the 15 nodes. The core reads the same way, so a
+// banner clicked through the core and a banner the module walks to name the same node.
+inline constexpr int AvNodeOfSpawnGroup(std::uint32_t group)
+{
+    if (group < kAvGroupBase || group >= kAvGroupBase + kAvNodeCount * 10)
+        return -1;
+    return int((group - kAvGroupBase) / 10);
+}
 
 } // namespace bg
 } // namespace TortoiseBots

@@ -34,6 +34,15 @@ class RollWonWiring(unittest.TestCase):
             if line.strip().startswith("#include"):
                 self.assertNotIn('"', line, "TbRollWonPure.h includes a quoted header: %s" % line.strip())
 
+    def test_the_inspect_header_carries_the_core_types_it_dereferences(self):
+        # TbRollWon.cpp includes the inspect header and the core's Player.h only, and Player.h forward-declares
+        # Creature and GameObject: the inspect header must name both itself, because it calls a member of each.
+        inspect = (ROOT / "forever/src/host/TbLootInspect.h").read_text()
+        self.assertIn("creature->GetLootForPlayer(player)", inspect)
+        self.assertIn("object->GetLootForPlayer(player)", inspect)
+        self.assertIn('#include "Creature.h"', inspect)
+        self.assertIn('#include "GameObject.h"', inspect)
+
     def test_the_trigger_poll_routes_to_the_won_poll(self):
         loot_helpers = (ROOT / "forever/src/host/TbLootHelpers.h").read_text()
         poll = loot_helpers[loot_helpers.index("inline void PollPacketEvent("):]

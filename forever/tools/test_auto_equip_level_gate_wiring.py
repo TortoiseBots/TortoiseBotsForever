@@ -98,7 +98,7 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
         self.assertIn('#include "runtime/GearEffectiveLevelPolicy.h"', USAGE)
         self.assertIn('#include "runtime/PoolGearTopUpPolicy.h"', USAGE)
         start = USAGE.index("ItemUsage ItemUsageValue::QueryItemUsageForEquip(")
-        gate = USAGE[start:USAGE.index("uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);", start)]
+        gate = USAGE[start:USAGE.index("uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, ai);", start)]
         for needle in (
             "TortoiseBots::PoolGearTopUpEligible(",
             "sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel",

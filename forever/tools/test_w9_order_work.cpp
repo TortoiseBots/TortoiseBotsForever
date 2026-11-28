@@ -28,7 +28,9 @@ int main()
         ++passed;
     }
 
-    // 2. Source priority for Craft order: craft > gather > AH buy.
+    // 2. Source priority for Craft order: craft > AH buy > gather. A craft
+    //    order's own farm is the last resort, and a farm order never crafts
+    //    or buys however able the bot is.
     {
         OrderStepInput in;
         in.type = OrderType::Craft;
@@ -39,10 +41,26 @@ int main()
         assert(DecideOrderStep(in).action == OrderStepAction::Craft);
 
         in.canCraft = false;
+        assert(DecideOrderStep(in).action == OrderStepAction::BuyAh);
+
+        in.canBuyAh = false;
+        assert(DecideOrderStep(in).action == OrderStepAction::Gather);
+        ++passed;
+    }
+
+    // 2b. A farm order only farms: no craft and no AH buy, even when both are
+    //     in reach, and gathering is the one source it uses.
+    {
+        OrderStepInput in;
+        in.type = OrderType::Farm;
+        in.want = 5;
+        in.canCraft = true;
+        in.canBuyAh = true;
+        in.canGather = true;
         assert(DecideOrderStep(in).action == OrderStepAction::Gather);
 
         in.canGather = false;
-        assert(DecideOrderStep(in).action == OrderStepAction::BuyAh);
+        assert(DecideOrderStep(in).action == OrderStepAction::CannotTravel);
         ++passed;
     }
 
@@ -140,11 +158,20 @@ int main()
         assert(d.action == OrderStepAction::DeliverBank);
         assert(std::string(d.reason) == "bags-full");
 
-        // No endpoint in reach: the source ladder still runs (no cant here).
+        // No endpoint in reach: the carried stock still goes to delivery and
+        // the row waits as delivering, never "cannot: travel".
         in.canDeliverBank = false;
         in.canDeliverMail = false;
+        OrderStepDecision const waiting = DecideOrderStep(in);
+        assert(waiting.action == OrderStepAction::DeliverBags);
+        assert(std::string(waiting.reason) == "bags-full");
+
+        // Without stock the source ladder still runs: the tick's room-making
+        // pass owns that case.
+        in.inBags = 0;
         assert(DecideOrderStep(in).action == OrderStepAction::Gather);
 
+        in.inBags = 3;
         in.bagsFull = false;
         in.canDeliverBank = true;
         OrderStepDecision const before = DecideOrderStep(in);

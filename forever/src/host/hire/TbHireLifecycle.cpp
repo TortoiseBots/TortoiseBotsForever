@@ -19,6 +19,7 @@
 #include "TbBotMgr.h"
 
 #include "host/TbCharStore.h"
+#include "host/gear/TbGearMode.h"
 #include "host/TbSqlNames.h"
 #include "Chat.h"
 #include "DatabaseEnv.h"
@@ -920,6 +921,7 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
 
     Player::DeleteFromDB(guid, accountId, true, true);
     HireWrite("DELETE FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
+    gear::ForgetGearMode(guidLow);
     TC_LOG_INFO("tortoisebots", "TortoiseBots: hired character {} deleted ({})", guidLow, reason);
     return true;
 }

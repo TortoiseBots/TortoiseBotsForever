@@ -9,6 +9,7 @@
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/TakerReachabilityCache.h"
 #include "playerbot/ServerFacade.h"
+#include "host/TbBehaviourStats.h"
 #include "playerbot/LootObjectStack.h"
 #include "PathGenerator.h"
 #include "playerbot/TravelMgr.h"
@@ -772,6 +773,8 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     ai::BotInstantFlightFinish(bot, { fromNode, toNode });
 
     sPlayerbotAIConfig.logEvent(ai, "TaxiFlight", fromEntry->Name[LOCALE_enUS], toEntry->Name[LOCALE_enUS]);
+    bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+    tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight);
     ClearFlightPlan(ai);
     return true;
 }

@@ -599,3 +599,19 @@ func TestBotStatsClassicSheetFieldsRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected rating_bonus: %+v", st.RatingBonus)
 	}
 }
+
+// A SERVER_INFO older than the one already held is refused by the store and must not be broadcast: the panel
+// listens for this event alone, so a stale datagram would put the old block back in the UI.
+func TestStaleServerInfoIsNotStoredOrBroadcast(t *testing.T) {
+	l, store, hub := newTestListener()
+	l.processPacket([]byte(`{"v":12,"session":7,"seq":6,"type":"SERVER_INFO","module_version":"new"}`))
+	l.processPacket([]byte(`{"v":12,"session":7,"seq":5,"type":"SERVER_INFO","module_version":"old","behaviour":{"enabled":1}}`))
+
+	if n := len(hub.events); n != 1 {
+		t.Fatalf("the refused server info was broadcast: %v", hub.events)
+	}
+	info := store.ServerInfo()
+	if info == nil || info.Seq != 6 || info.Behaviour != nil {
+		t.Fatalf("the stale payload reached the store: %+v", info)
+	}
+}

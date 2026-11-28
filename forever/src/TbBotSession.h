@@ -6,6 +6,8 @@
 
 #include "ObjectGuid.h"
 #include "WorldSession.h"
+
+#include "host/TbReadyCheckPure.h"
 #include <atomic>
 #include <cstdint>
 #include <deque>
@@ -36,6 +38,18 @@ struct CastResult
     uint32 reason = 0;      // the core's SpellCastResult (SMSG_SPELL_FAILURE: uint16 on the wire, SMSG_CAST_FAILED: int32)
     uint32 delayMs = 0;     // SpellDelayed only: the pushback the core reported (SMSG_SPELL_DELAYED ActualDelay)
     bool injected = false;  // `.tb castfail` / `.tb pushback`, not the core
+};
+
+// A ready check the core started in the bot's party, copied out of the SMSG_READY_CHECK_STARTED the bot's session was
+// sent (Party::ReadyCheckStarted::Write, ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:423-431). Bots
+// have no client, so the session keeps the unanswered ones for the host's trigger poll; the engine's answer path is
+// forever/src/host/TbReadyCheck.h. World thread only on the read side.
+struct ReadyCheckStart
+{
+    int8_t partyIndex = 0;  // the group category the check runs in (0 the home party, 1 the instance party)
+    ObjectGuid party;       // the party it runs in
+    ObjectGuid initiator;   // the player who started it
+    int64_t durationMs = 0; // how long the core gives the members to answer
 };
 
 // What `.tb where` prints for a bot.
@@ -124,10 +138,26 @@ public:
         BotSession const* _previous;
     };
 
+    // The oldest ready check the core sent to this session, left in place; one per group category is kept, so a home
+    // and an instance check both waiting for the bot's turn are both answered. `serial` names this particular check.
+    // False when there is none. The packet arrives on whatever thread the core broadcast it from; the peek runs on the
+    // world thread.
+    bool PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const;
+    // Removes the start with this serial once its answer has run; false when it is no longer held (answered, or a newer
+    // check in the same category replaced it).
+    bool ConsumeReadyCheckStart(uint64_t serial);
+    // Retires the automatic answer waiting for the group category a manual order just voted in, so that queued event
+    // cannot vote a second time; the other category's check keeps waiting. False when nothing was held for it.
+    bool ConsumeReadyCheckCategory(uint8_t category);
+    // The cheap tick exit: true while a start is waiting, without taking the lock.
+    bool HasReadyCheckStart() const;
+
 private:
     void AcknowledgeTeleports();
     void CaptureCastResult(WorldPacket const& packet);
     void CaptureSpellDelay(WorldPacket const& packet);
+    void CaptureReadyCheckStart(WorldPacket const& packet);
+    void CapturePartyUpdate(WorldPacket const& packet);
 
     std::function<void()> _teleportAckHook;
     ObjectGuid _characterGuid;
@@ -138,6 +168,11 @@ private:
     // The guild-offer sink: while on, SendPacket copies a guild invite / petition offer into the host's slot for this
     // bot. Any thread reads it; it is set on the world thread when the bot logs in or the config loads.
     std::atomic<bool> _guildOfferSink{ false };
+
+    mutable std::mutex _readyCheckLock;                 // guards _readyCheckStarts; _hasReadyCheckStart mirrors it
+    readycheck::PendingStarts<ReadyCheckStart> _readyCheckStarts;
+    std::atomic<bool> _hasReadyCheckStart{ false };
+
     std::atomic<bool> _castResultSink{ false };
     mutable std::mutex _castResultLock;                 // guards _castResults and the counters below
     std::deque<CastResult> _castResults;

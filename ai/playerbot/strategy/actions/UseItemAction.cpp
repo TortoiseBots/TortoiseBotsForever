@@ -6,6 +6,9 @@
 #include "PatchwerkSoakerActions.h"
 #include "UseItemAction.h"
 #include "UseItemNamePolicy.h"
+#include "host/TbBehaviourStats.h"
+#include "host/text/TbBotTexts.h"
+#include "host/text/TbBotTextsPure.h"
 #include "playerbot/DoorLockPolicy.h"
 #include <sstream>
 // Trail (mage-mana-2): item-cast outcome logging needs the AI handle and
@@ -431,6 +434,10 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     GameObject* gameObjectTarget = nullptr;
 
     uint8 successCasts = 0;
+    // The remaining-count reply needs what the bags held before this use: a cast with a cast time takes the item when the bar
+    // lands, so the count after the loop still holds the one being used.
+    bool const countStack = itemUsed && tbhost::GetItemStackable(proto) > 1;
+    uint32 const countBeforeUse = countStack ? bot->GetItemCount(itemId) : 0;
     for (ItemEffectEntry const* effect : proto->Effects)
     {
         // No spell
@@ -531,12 +538,15 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
                 replyStr << " " << BOT_TEXT("command_target_self");
             }
 
-            if (itemUsed && tbhost::GetItemStackable(proto) > 1)
+            if (countStack)
             {
-                uint32 count = (bot)->GetItemCount(itemId);
-                if (count > 1)
+                // What is left after this use, not the raw bag count: an instant use already took its item, a cast still in
+                // the air has not, so one less than before is the honest answer there. Only zero left is "the last one".
+                uint32 const countAfterUse = bot->GetItemCount(itemId);
+                uint32 const remaining = countAfterUse < countBeforeUse ? countAfterUse : (countBeforeUse > 0 ? countBeforeUse - 1 : 0);
+                if (remaining > 0)
                 {
-                    replyArgs["%amount"] = count;
+                    replyArgs["%amount"] = std::to_string(remaining);
                     replyStr << " " << BOT_TEXT("use_command_remaining");
                 }
                 else
@@ -547,6 +557,10 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
 
             ai->TellPlayerNoFacing(requester, BOT_TEXT2(replyStr.str(), replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
+
+        bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+        tbhost::behaviour::NoteItem(counted,
+            { proto->GetClass(), proto->GetSubClass(), IsFood(proto), IsDrink(proto), getName() });
 
         RESET_AI_VALUE2(uint32, "item count", itemId);
 
@@ -620,7 +634,8 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     {
         std::map<std::string, std::string> replyArgs;
         replyArgs["%quest"] = chat->formatQuest(quest);
-        ai->TellPlayerNoFacing(requester, BOT_TEXT2("quest_accepted", replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayerNoFacing(requester, BOT_TEXT2("quest_accepted", replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+            TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
     }
 
     return true;
@@ -960,6 +975,9 @@ bool UseHearthStoneAction::Execute(Event& event)
     if (used)
     {
         sPlayerbotAIConfig.logEvent(ai, "UseHearthStoneAction", event.GetParam(), event.getSource());
+        // The cast has started; a fight that interrupts it is not subtracted (the csv counts hearthed trips too).
+        bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+        tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::THearth);
         RESET_AI_VALUE(bool, "combat::self target");
 
         // Do NOT reset "current position" here. This line runs when the cast *starts*;

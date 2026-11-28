@@ -57,7 +57,7 @@ class AutogearWiring(unittest.TestCase):
         self.assertIn("sPlayerbotAIConfig.ownedBotAutogearIlvlCap", AUTOGEAR_CPP)
         self.assertIn("sPlayerbotAIConfig.playerAutogearForAll", AUTOGEAR_CPP)
         self.assertIn("BotMgr::Instance().IsPoolBot", AUTOGEAR_CPP)
-        self.assertIn("MailDraft(", AUTOGEAR_CPP)
+        self.assertIn("TortoiseBots::ReleaseReplacedItem(", AUTOGEAR_CPP)
         self.assertIn("PlayerAutogear: caller=", AUTOGEAR_CPP)
 
     def test_pure_claim_boundary(self):

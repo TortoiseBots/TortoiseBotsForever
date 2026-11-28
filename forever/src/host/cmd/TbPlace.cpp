@@ -445,7 +445,7 @@ struct Picked
 // Resolves the who words against the commander's own bots. A word that names no bot and no filter is a typed error (a typo never places nobody
 // silently); a bound bot that cannot be placed is a refused row, never a whole-command refusal.
 bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> const& who, std::string const& verb, Picked& picked,
-    std::string& code, std::string& detail)
+    std::string& code, std::string& detail, uint32 const* parkedSeq = nullptr)
 {
     std::vector<std::pair<Player*, BotInfo>> candidates;
     std::vector<std::string> refusedNames;      // a named bot that was refused for its own reason, not a typo
@@ -475,6 +475,17 @@ bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> c
             Rec rec("cmd");
             rec.S("bot", bot->GetName()).S("verb", verb).S("status", "refused")
                 .S("code", "not-in-group").T("msg", "the bot does not answer to this commander any more (.tb master)");
+            refusedNames.push_back(Lower(bot->GetName()));
+            picked.refused.push_back(std::move(rec));
+            continue;
+        }
+        // A cursor request that waited for the ping: a bot ordered since then (`guard`, `follow`, any queued order) keeps that newer order.
+        if (parkedSeq && OrderedSincePark(h3::LastOrder(bot->GetGUID()).seq, *parkedSeq,
+                HoldRowSeq(Memory(), commander->GetGUID().GetCounter(), KeyOf(bot->GetGUID()))))
+        {
+            Rec rec("cmd");
+            rec.S("bot", bot->GetName()).S("verb", verb).S("status", "refused")
+                .S("code", "newer-order").T("msg", "the bot got a newer order while the command waited for the ping: that order stands");
             refusedNames.push_back(Lower(bot->GetName()));
             picked.refused.push_back(std::move(rec));
             continue;
@@ -660,11 +671,12 @@ std::vector<BotFacts> FactsOf(Picked const& picked, AnchorFacts const& anchor)
 
 // The reply of one shape placement. `anchorName` is the word the caller typed (`here`, `target`, `cursor`, `tank`, `at`).
 bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command,
-    AnchorFacts const& anchor, std::string const& anchorName, ObjectGuid anchorBot = ObjectGuid(), Refusal* refusal = nullptr)
+    AnchorFacts const& anchor, std::string const& anchorName, ObjectGuid anchorBot = ObjectGuid(), Refusal* refusal = nullptr,
+    uint32 const* parkedSeq = nullptr)
 {
     Picked picked;
     std::string code, detail;
-    if (!PickBots(commander, binding, command.who, "place", picked, code, detail))
+    if (!PickBots(commander, binding, command.who, "place", picked, code, detail, parkedSeq))
         return FailRefusal(handler, args, refusal, code, detail);
     // The anchor tank is never in the shape: it holds its own mob and its own hold row (if any) is untouched. The plan excludes it,
     // so a name that matches the tank is satisfied by the tank and never a `bad-target`.
@@ -791,6 +803,7 @@ bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander,
         pending.words = args.w;
         pending.token = args.token;
         pending.badToken = args.badToken;
+        pending.parkedSeq = h3::LatestOrderSeq();
         Memory().pendings[commander->GetGUID().GetCounter()] = std::move(pending);
 
         h3::Reply reply(handler, args, "cmd");
@@ -955,13 +968,14 @@ bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander,
     return true;
 }
 
-// `resume`: end a fall back and put the bots that formed up back on follow. A place hold is not touched (that is `place follow` / `follow`).
+// `resume`: end a fall back or a placement and put the bots that held it back on follow.
 bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Refusal* refusal)
 {
     uint32 const key = commander->GetGUID().GetCounter();
+    if (!ResumeHasWork(Memory(), key))
+        return FailRefusal(handler, args, refusal, "no-fallback",
+            "the bots are not holding a fall back or a placement (the command never formed one, or an order already ended it)");
     auto it = Memory().holds.find(key);
-    if (it == Memory().holds.end() || !it->second.fallback || it->second.rows.empty())
-        return FailRefusal(handler, args, refusal, "no-fallback", "the bots are not holding a fall back (the command never formed one, or an order already ended it)");
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
@@ -970,6 +984,7 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
     reply.Line(head);
     uint32 released = 0, refused = 0;
     std::vector<GuidKey> freed, stale;
+    std::vector<uint32> freedSeqs;
     std::vector<HoldRow> const rows = it->second.rows;
     for (HoldRow const& row : rows)
     {
@@ -998,16 +1013,14 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
         rec.S("status", "queued").N("seq", int64(seq));
         reply.Line(rec);
         freed.push_back(row.bot);
+        freedSeqs.push_back(seq);
         ++released;
     }
-    // A released row is done; a stale one is dropped and only its placement stay is cleared.
-    for (HoldRow const& row : DropRows(Memory(), key, [&](HoldRow const& row)
-    {
-        return std::any_of(freed.begin(), freed.end(), [&](GuidKey const& guid) { return guid == row.bot; });
-    }))
-        if (row.disengage)
-            if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
-                h3::ReleasePlacePassive(bot, PassiveOwner(row));
+    // A released row is kept until its `follow` has run (review #383): place::Update drops it then (ResumeProgress), clearing its own stay and
+    // passive, and a follow that fails leaves the hold as it was instead of a bot on a stay nobody releases. A stale row is dropped now and only
+    // its placement stay is cleared.
+    for (size_t i = 0; i < freed.size(); ++i)
+        MarkResuming(Memory(), key, freed[i], freedSeqs[i]);
     std::vector<HoldRow> const dropped = DropRows(Memory(), key, [&](HoldRow const& row)
     {
         return std::any_of(stale.begin(), stale.end(), [&](GuidKey const& guid) { return guid == row.bot; });
@@ -1051,7 +1064,7 @@ void CompleteCursor(ChatHandler* handler, Player* commander, PendingRequest cons
         h3::Fail(handler, args, "cmd", code, detail);
         return;
     }
-    RunPlace(handler, args, commander, binding, command, facts, "cursor");
+    RunPlace(handler, args, commander, binding, command, facts, "cursor", ObjectGuid(), nullptr, &pending.parkedSeq);
 }
 
 h3::Words WordsOf(PendingRequest const& pending)
@@ -1141,6 +1154,27 @@ void NoteLogout(Player* player)
     Forget(Memory(), key);
 }
 
+bool HandleBotCommand(Player* player, std::string const& rest)
+{
+    if (!player || !player->GetSession())
+        return false;
+    h3::Words const args = h3::Split(rest);
+    if (args.w.empty() || !IsBotFormVerb(args.w[0]))
+        return false;
+    ChatHandler handler(player->GetSession());
+    Handle(&handler, args);
+    return true;
+}
+
+void NoteBotOrdered(Player* bot, std::string const& verb)
+{
+    if (!bot || !OrderReplacesHold(verb))
+        return;
+    for (HoldRow const& row : DropBotRows(Memory(), KeyOf(bot->GetGUID())))
+        if (row.disengage)
+            h3::ReleasePlacePassive(bot, PassiveOwner(row));
+}
+
 bool IsPlaceText(std::string const& text)
 {
     h3::Words const args = h3::Split(text);
@@ -1182,7 +1216,8 @@ void OnPacket(WorldSession* session, WorldPacket& packet)
     if (it == Memory().pendings.end())
         return;
     CursorPoint point;
-    if (!ParseMinimapPing(packet.data(), packet.size(), point))
+    // data() starts at the opcode the socket already read: the body starts at rpos() (ParseMinimapPingPacket).
+    if (!ParseMinimapPingPacket(packet.data(), packet.size(), packet.rpos(), point))
         return;
     if (!Trinity::IsValidMapCoord(point.x, point.y))
         return;
@@ -1275,6 +1310,21 @@ void Update()
                 end = RowEnd::OtherMap;
             else if (InRun(bot))
                 end = RowEnd::Run;       // a run drives this bot: its hold is over
+            else if (row.resumeSeq != 0)
+            {
+                // `resume` queued a follow for this row: wait for it, then drop the row (no walk back meanwhile).
+                h3::OrderStatus const last = h3::LastOrder(bot->GetGUID());
+                ResumeStep const step = ResumeProgress(row.resumeSeq, last.seq, last.result);
+                if (step == ResumeStep::Wait)
+                    continue;
+                if (step == ResumeStep::Done)
+                    end = RowEnd::Resumed;
+                else
+                {
+                    sLog.outString("TortoiseBots place: %s's resume follow failed (%s): the hold stays", bot->GetName().c_str(), last.result.c_str());
+                    row.resumeSeq = 0;
+                }
+            }
             else
             {
                 // The row's hold is the `stay` its `come` wrote. A newer order (`.tb order ... follow`, `.tb action free`) or a whisper shortcut
@@ -1369,7 +1419,8 @@ HoldView ViewFor(ObjectGuid commander)
         view.any = true;
         view.fallback = hold->second.fallback;
         for (HoldRow const& row : hold->second.rows)
-            view.slots.push_back({ row.bot, { row.x, row.y, row.z } });
+            if (row.resumeSeq == 0)      // a resuming row is on its way back to follow: no slot to show
+                view.slots.push_back({ row.bot, { row.x, row.y, row.z } });
     }
     auto const rally = Memory().rallies.find(key);
     if (rally != Memory().rallies.end() && rally->second.set)
@@ -1394,6 +1445,8 @@ namespace place
 {
 bool Handle(ChatHandler*, h3::Words const&, Refusal*) { return false; }
 bool HandleChat(Player*, std::string const&, Group*, Refusal*) { return false; }
+bool HandleBotCommand(Player*, std::string const&) { return false; }
+void NoteBotOrdered(Player*, std::string const&) {}
 bool IsPlaceText(std::string const&) { return false; }
 void CancelPending(ObjectGuid, ChatHandler*) {}
 void NoteLogout(Player*) {}

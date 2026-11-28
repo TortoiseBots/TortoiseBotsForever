@@ -17,6 +17,7 @@
 #include "host/TbAltBotHelpers.h"
 #include "host/TbRpgHelpers.h"
 #include "host/TbTextEmote.h"
+#include "host/TbBehaviourStats.h"
 #include "host/TbTravelHelpers.h"
 #include "host/TbTravelNodeHelpers.h"
 
@@ -244,6 +245,11 @@ bool RpgTaxiAction::Execute(Event& event)
         return false;
     }
     ai::BotInstantFlightFinish(bot, { entry->FromTaxiNode, entry->ToTaxiNode });
+
+    // The RPG boards a taxi the same way the travel-target path does, so it is one more flight taken: without it
+    // the flight share leaves out every bot the RPG flies.
+    bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+    tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight);
 
     sLog.outDetail("Bot #%llu <%s> is flying from %s to %s (%zu location available)", (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), nodeFrom->Name[LOCALE_enUS], nodeTo->Name[LOCALE_enUS], nodes.size());
     bot->SetMoney(money);

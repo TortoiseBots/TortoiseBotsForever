@@ -22,9 +22,48 @@ bool IsOrderStoreAvailable();
 std::optional<TortoiseBots::GuildOrders::OrderRecord> FindOrder(uint32_t botGuidLow);
 // A finished or cancelled order stays in the store until the giver collects it; only an open one keeps the bot busy.
 bool HasOpenOrder(uint32_t botGuidLow);
+// The bags filled up before the amount was reached: the next tick hands in
+// what the bot carries instead of waiting for the order to reach its amount.
+void NoteBagsFull(uint32_t botGuidLow);
 std::vector<TortoiseBots::GuildOrders::OrderRecord> ListOrdersForGuild(uint32_t guildId);
 bool GiveOrder(TortoiseBots::GuildOrders::OrderRecord record);
+// A reassignment as one write: the destination row (and the refund carry a
+// replaced target row needs), the children that follow it and the source's
+// refund stub (or its removal) land in one transaction, and memory follows the
+// rows only after they are read back as sent. A row the database cannot answer
+// for is indeterminate, not "gone": the store reconciles the rows the move
+// touched and answers from that second read.
+bool MoveOrderRow(TortoiseBots::GuildOrders::OrderRecord destination,
+    std::optional<TortoiseBots::GuildOrders::OrderRecord> const& sourceStub,
+    uint32_t sourceBotGuidLow, std::vector<TortoiseBots::GuildOrders::OrderRecord> const& children);
 bool CancelOrder(uint32_t botGuidLow);
+// True when the guild withdraw-gold right marks a giver: the right is read
+// when an order is created and stored on the row.
+bool GiverMayDrawGuildGold(uint32_t guildId, uint32_t giverGuidLow);
+// True when the characters database carries the refund ledger: a move that
+// may need it asks before writing its first row.
+bool OrderRefundStoreAvailable();
+// Guild gold the order drew from the bank for an auction visit, still in the
+// bot's purse: the refund pass returns whatever a purchase did not consume.
+void NoteGuildGoldWithdrawn(uint32_t botGuidLow, uint32_t copper);
+// One purchase the order paid for, read from the bot's purse: guild gold in
+// hand pays first, the rest is the bot's own gold, and the whole price counts
+// against the order's cap.
+void RecordOrderPurchase(uint32_t botGuidLow, uint32_t copper);
+// True when the bot's current order row may refund its held guild gold now
+// (cancelled stubs, finished orders, or active orders without a pending auction
+// purchase reservation).
+bool CanRefundOrderHeldGold(uint32_t botGuidLow);
+// Unspent guild gold owed by `botGuidLow` to `guildId` in the durable refund
+// ledger (preserved when an earlier order or stub was replaced).
+uint32_t PendingGuildGoldRefund(uint32_t botGuidLow, uint32_t guildId);
+// Record `moved` copper repaid against the bot's durable refund ledger debt
+// for `guildId`. Returns false if the store update could not be persisted.
+bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t moved);
+// A spawned shop sells the item for gold without a stock limit and no spawn
+// sells it in limited stock: a farm order has nothing to farm and is refused
+// up front.
+bool IsUnlimitedShopItem(uint32_t itemId);
 
 // Fulfilment seams (Step 5): default implementations answer "cannot" (false)
 // until W7 (gather/craft), W8 (auction buy), and W4 (travel/delivery) are wired.
@@ -36,6 +75,10 @@ public:
     virtual bool CanCraft(uint32_t botGuidLow, uint32_t itemId) const = 0;
     virtual bool StepGatherOrCraft(uint32_t botGuidLow, uint32_t itemId, uint32_t wantCount, std::string& outReason,
         bool hasGoldCap = false, uint32_t remainingCopper = 0) = 0;
+    // A farm order's own supply leg: bags, mailbox, fishing spot or a node in
+    // sight. Never a craft, a vendor, the auction house or another bot.
+    virtual bool CanFarm(uint32_t botGuidLow, uint32_t itemId) const = 0;
+    virtual bool StepFarm(uint32_t botGuidLow, uint32_t itemId, std::string& outReason) = 0;
 };
 
 class IAuctionBuyProvider

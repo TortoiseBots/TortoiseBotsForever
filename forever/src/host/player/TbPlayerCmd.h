@@ -24,6 +24,10 @@ bool OwnsGameAccount(OwnerScope const& scope, std::uint32_t gameAccount);
 // (TbChoiceCmd.cpp). `Say` writes one "TortoiseBots: ..." line; `Refuse` the "TortoiseBots: <verb>: refused <code>: <text>" one.
 bool ResolveBot(std::string_view name, Player*& bot, std::string& code);
 BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope);
+// Whether this bot is one the caller may order, the set `.bot who` lists and
+// `.bot armory` reports on (owned, its master's, commanded, or its group's
+// leader when a player leads it).
+bool VisibleToCaller(Player* requester, Player* bot);
 // The rule's verdict for one bot with the live facts and the caller's Battle.net account read fresh, the same the
 // `.bot` handlers decide with; the verb files beside the entry (TbPlayerOps.cpp, TbPlayerUse.cpp) use it instead of
 // rebuilding the facts.

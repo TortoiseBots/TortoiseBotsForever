@@ -61,6 +61,10 @@ bool OrderOutcome(uint32 seq, std::string& result);
 // for the fight to end keeps its ticket open under it). A later PublishOrderOutcome gives it its terminal word; world thread only.
 uint32 ReserveOrderSeq();
 
+// The newest number the queue's counter has handed out (0 before the first order); reads only, never reserves one. The place command's
+// cursor request compares a bot's last order against it (#383 review: a newer order wins over a late ping). World thread only.
+uint32 LatestOrderSeq();
+
 // TBF-B2: the terminal word of a sequence ReserveOrderSeq handed out, written to the same bounded ring OrderOutcome reads (and to the bot's
 // transition ring when it still has one, exactly as a queued order's result is). World thread only.
 void PublishOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, std::string const& result);

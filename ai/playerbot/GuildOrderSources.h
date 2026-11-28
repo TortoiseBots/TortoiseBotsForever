@@ -71,6 +71,11 @@ std::vector<GuildOrderZoneSlice> GuildOrderZonesFor(int32_t entry);
 // the narrow gate for emptying order-mob corpses (loot queue and store).
 bool GuildOrderSkinMobFor(Player* bot, uint32_t creatureEntry);
 
+// A gather node or skinning corpse stayed unqueued because the bags are full
+// while the bot already carries some of its Working order's item: the order
+// hands in what it has instead of waiting for the amount. World thread only.
+void NoteGuildOrderBagsFull(Player* bot);
+
 // The pole a Working farm order's grant minted for the planned zone, 0 when
 // the order does not fish there.
 uint32_t GuildOrderFishingPoleFor(Player* bot);

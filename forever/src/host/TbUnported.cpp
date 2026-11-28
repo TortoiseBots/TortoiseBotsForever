@@ -84,7 +84,7 @@ void UnportedPacketHandler(std::string const& name)
     struct Group { Feature feature; std::initializer_list<char const*> handlers; };
     static Group const groups[] = {
         { Feature::IncomingTaxi, { "activate taxi", "taxi done" } },
-        { Feature::IncomingGroup, { "group invite", "uninvite", "uninvite guid", "group set leader", "party command", "ready check",
+        { Feature::IncomingGroup, { "group invite", "uninvite", "uninvite guid", "group set leader", "party command",
             "summon request", "duel requested" } },
         { Feature::IncomingTradeAndItems, { "trade status", "trade status extended", "not enough money", "not enough reputation",
             "cannot equip", "inventory change failure", "item push result", "master use item" } },

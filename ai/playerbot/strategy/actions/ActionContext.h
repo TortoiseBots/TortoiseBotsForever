@@ -8,6 +8,7 @@
 
 #include "GenericActions.h"
 #include "EmoteAction.h"
+#include "SayAction.h"
 #include "AddLootAction.h"
 #include "LootAction.h"
 #include "AddLootAction.h"
@@ -201,6 +202,7 @@ namespace ai
             creators["end pull"] = [](PlayerbotAI* ai) { return new EndPullAction(ai); };
             creators["release pull hold"] = [](PlayerbotAI* ai) { return new ReleasePullHoldAction(ai); };
             creators["emote"] = [](PlayerbotAI* ai) { return new EmoteAction(ai); };
+            creators["say"] = [](PlayerbotAI* ai) { return new SayAction(ai); };
             creators["talk"] = [](PlayerbotAI* ai) { return new TalkAction(ai); };
             creators["mount anim"] = [](PlayerbotAI* ai) { return new MountAnimAction(ai); };
             creators["return"] = [](PlayerbotAI* ai) { return new ReturnAction(ai); };

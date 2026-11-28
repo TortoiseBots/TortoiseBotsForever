@@ -336,25 +336,8 @@ uint32 RandomItemMgr::GetRandomPotion(uint32, uint32) { NoteItems(); return 0; }
 uint32 RandomItemMgr::GetLiveStatWeight(Player*, uint32, uint32) { NoteItems(); return 0; }
 uint8 RandomItemMgr::GetSourceFlags(uint32) { NoteItems(); return ITEM_SOURCE_FLAG_NONE; }
 
-// With no text table the real GetBotText(name) answers the empty text (PlayerbotTextMgr.cpp:65; R9: the old stand-in answered the key, so a bot whispered raw
-// keys such as "hello"); every caller of it skips an empty text. The placeholder form falls back to the name with the placeholders replaced, as the real one does.
-// The locale priority is "none".
-PlayerbotTextMgr::PlayerbotTextMgr() {}
-PlayerbotTextMgr::~PlayerbotTextMgr() {}
-void PlayerbotTextMgr::LoadBotTexts() { NoteTexts(); }
-std::string PlayerbotTextMgr::GetBotText(std::string) { NoteTexts(); return std::string(); }
-std::string PlayerbotTextMgr::GetBotText(std::string name, std::map<std::string, std::string> placeholders)
-{
-    NoteTexts();
-    std::string text = std::move(name);
-    for (auto const& placeholder : placeholders)
-        for (std::size_t at = text.find(placeholder.first); at != std::string::npos && !placeholder.first.empty(); at = text.find(placeholder.first, at + placeholder.second.size()))
-            text.replace(at, placeholder.first.size(), placeholder.second);
-    return text;
-}
-// -1 = no locale has priority: the default (English) text and names. (The real function answers -1 too whenever a real player is online and no text locale was counted;
-// it answers 0 only when no session is online, and index 0 is a real client locale, never "none".) R9: was 0.
-int32 PlayerbotTextMgr::GetLocalePriority() { return -1; }
+// PlayerbotTextMgr is real (slice/SliceBotTexts.cpp, host/text/TbBotTexts.*): it answers the rows of `ai_playerbot_texts`
+// when TortoiseBots.BotTexts.Enable = 1 and the stand-in's empty text when it is 0.
 
 PlayerbotHelpMgr::PlayerbotHelpMgr() {}
 PlayerbotHelpMgr::~PlayerbotHelpMgr() {}

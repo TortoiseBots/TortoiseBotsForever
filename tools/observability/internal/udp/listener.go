@@ -272,10 +272,13 @@ func (l *Listener) processPacket(data []byte) {
 		if err := json.Unmarshal(data, &info); err != nil {
 			return
 		}
-		l.store.ApplyServerInfo(&info)
-		// Broadcast alone (no roster republish): the panel listens for this
-		// event and the next snapshot carries the same payload inline.
-		l.hub.Broadcast("server_info", info)
+		if l.store.ApplyServerInfo(&info) {
+			// Broadcast alone (no roster republish): the panel listens for
+			// this event and the next snapshot carries the same payload
+			// inline. A stale datagram the store refused is not broadcast:
+			// it would put the old block back in the panel alone.
+			l.hub.Broadcast("server_info", info)
+		}
 
 	case "DUNGEON_MOBS":
 		var dm model.DungeonMobsPayload

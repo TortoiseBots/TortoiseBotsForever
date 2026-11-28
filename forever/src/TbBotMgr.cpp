@@ -27,7 +27,9 @@
 #include "host/TbHostQuestOffer.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
+#include "AreaTriggerDataStore.h"
 #include "AreaTriggerPackets.h"
+#include "AreaTriggerTemplate.h"
 #include "CellImpl.h"
 #include "CharacterPackets.h"
 #include "DatabaseEnv.h"
@@ -50,14 +52,18 @@
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)
 #endif
+#include "host/TbH4.h"            // H4: the server-side trigger gate of an `.tb enter map` entry (ServerAtGate)
+#include "host/TbEnterPure.h"     // the entry job's core-free rules: the live route, the follower wait
 #include "host/chat/TbChatIn.h"
 #include "host/TbThrown.h"
 #include "Map.h"
+#include "MapManager.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "Corpse.h"
 #include "host/TbPoolHelpers.h"
 #include "host/pool/TbPoolDb.h"
+#include "host/pool/TbPoolDayRhythm.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -1216,6 +1222,18 @@ void BotMgr::FailEntry(Bot& bot, std::string code, std::string text)
     bot.blockText = std::move(text);
 }
 
+void BotMgr::UndoEntryLanding(Bot& bot, Player* me, std::string text)
+{
+    Entry const entry = bot.entry;
+    WorldLocation const back(entry.sourceMap, entry.sourceX, entry.sourceY, entry.sourceZ, entry.sourceO);
+    // The entry ends either way (the transfer cannot be honoured), but the state says what really happened: a refused return
+    // leaves the bot in the copy it landed in, and the block says so instead of claiming it was sent back.
+    bool const sent = !me->IsBeingTeleported() && me->TeleportTo(back);
+    if (!sent)
+        text += " (the way back was refused: the bot stays in that copy)";
+    FailEntry(bot, "other-instance", std::move(text));
+}
+
 BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, ObjectGuid leader, bool direct)
 {
     auto itr = _bots.find(botGuid);
@@ -1250,6 +1268,13 @@ BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, Obje
     entry.targetMap = targetMap;
     entry.safeLocId = target->ID;
     entry.leader = leader == botGuid ? ObjectGuid::Empty : leader;
+    entry.group = me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty;
+    WorldLocation const here = me->GetWorldLocation();
+    entry.sourceMap = here.GetMapId();
+    entry.sourceX = here.GetPositionX();
+    entry.sourceY = here.GetPositionY();
+    entry.sourceZ = here.GetPositionZ();
+    entry.sourceO = here.GetOrientation();
     entry.direct = direct;
     entry.phase = "walking";
     bot.entry = entry;
@@ -1265,26 +1290,107 @@ BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, Obje
     return {};
 }
 
+BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint32 safeLocId, uint32 targetMap, ObjectGuid leader)
+{
+    auto itr = _bots.find(botGuid);
+    if (itr == _bots.end())
+        return { "not-a-bot", "not a logged-in host bot" };
+    Bot& bot = itr->second;
+    Player* me = FindBot(botGuid);
+    if (!me)
+        return { "other", "the bot is not in the world yet" };
+    if (bot.entry.active)
+        return { "duplicate", "an entry of this bot is running already" };
+    AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+    WorldSafeLocsEntry const* safeLoc = sObjectMgr->GetWorldSafeLoc(safeLocId);
+    if (!spawn || !safeLoc || safeLoc->Loc.GetMapId() != targetMap)
+        return { "no-trigger", "no server-side area trigger leads into that map" };
+    if (me->GetMapId() != spawn->mapId)
+        return { "other-map", Trinity::StringFormat("the bot is on map {}, the trigger is on map {}", me->GetMapId(), spawn->mapId) };
+    if (!me->IsAlive())
+        return { "dead", "a dead bot does not enter" };
+    if (me->IsInCombat())
+        return { "in-combat", "the bot is in combat" };
+    if (EntryCheck const check = CheckEntry(me, targetMap); !check.code.empty())
+        return { check.code, check.text };
+    if (h4::AtGateAnswer const gate = h4::ServerAtGate(me, spawnId); !gate.code.empty())
+        return { gate.code, gate.text };
+    // The spawn's real shape is read now so a refused shape is a refusal at the door, and the outside point becomes the
+    // way back out of a wrong copy: the order spot can sit inside the shape, where the core's next tick would take the
+    // bot in again.
+    h4::AtShapeAnswer const shape = h4::ServerAtShape(me, spawnId);
+    if (!shape.code.empty())
+        return { shape.code, shape.text };
+
+    Entry entry;
+    entry.active = true;
+    entry.serverAt = true;
+    entry.spawnId = spawnId;
+    entry.targetMap = targetMap;
+    entry.safeLocId = safeLocId;
+    entry.leader = leader == botGuid ? ObjectGuid::Empty : leader;
+    entry.group = me->GetGroup() ? me->GetGroup()->GetGUID() : ObjectGuid::Empty;
+    entry.sourceMap = spawn->mapId;
+    entry.sourceX = shape.outsideX;
+    entry.sourceY = shape.outsideY;
+    entry.sourceZ = shape.outsideZ;
+    entry.sourceO = me->GetOrientation();
+    entry.phase = entry.leader.IsEmpty() ? "walking" : "waiting-leader";
+    bot.entry = entry;
+    bot.block.clear();
+    bot.blockText.clear();
+    DropBrain(bot);
+    bot.following = false;
+    bot.chasing.Clear();
+    me->AttackStop();
+    me->GetMotionMaster()->Clear();
+    TC_LOG_INFO("tortoisebots", "BotMgr: {} enters through server-side area trigger {} (map {}): walking to {:.1f}, {:.1f}, {:.1f} inside its shape, holding outside at {:.1f}, {:.1f}, {:.1f}",
+        me->GetName(), spawnId, targetMap, shape.walkX, shape.walkY, shape.walkZ, shape.outsideX, shape.outsideY, shape.outsideZ);
+    return {};
+}
+
 void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 {
     Entry& e = bot.entry;
     // Landed: the bot stands on the trigger's target map. (The caller made sure the bot is in the world and not being teleported.)
     if (me->GetMapId() == e.targetMap)
     {
+        // The copy the follower was released into: a landing in another instance of the map is not the entry it was ordered as.
+        // The core chose that copy at the transfer (a human member's live instance can win after the admission check), so the
+        // landing is undone instead of leaving the bot in a copy its leader is not in.
+        if (e.instanceId && me->GetInstanceId() != e.instanceId)
+        {
+            UndoEntryLanding(bot, me, Trinity::StringFormat("the bot landed in instance {} of map {}, not the leader's {}", me->GetInstanceId(), e.targetMap, e.instanceId));
+            return;
+        }
+        // A follower standing on the target map before its entry was released was taken there by something else - the core's
+        // own entrance trigger acts on any player inside it - so there is no released copy to compare. The leader's live copy
+        // is the one the order names: an arrival anywhere else is the same mismatched landing, and is undone the same way.
+        if (!e.leader.IsEmpty() && !e.released)
+        {
+            Player* leader = ObjectAccessor::FindPlayer(e.leader);
+            if (leader && leader->IsInWorld() && !leader->IsBeingTeleported() && leader->GetMapId() == e.targetMap
+                && me->GetMap() && me->GetMap()->Instanceable() && me->GetInstanceId() != leader->GetInstanceId())
+            {
+                UndoEntryLanding(bot, me, Trinity::StringFormat("the bot arrived in instance {} of map {} before its entry was released, and its leader stands in {}", me->GetInstanceId(), e.targetMap, leader->GetInstanceId()));
+                return;
+            }
+        }
         if (!engine::InFlight(bot.brain.get()))
         {
             me->GetMotionMaster()->Clear();   // nothing of the walk may carry over into the dungeon
             me->StopMoving();
         }
-        // N6: only a landing the entry job itself started (its handler or direct teleport) is `entered=trigger|order`; any other way onto the map is `other`.
-        bot.entered = e.teleporting ? (e.direct ? "order" : "trigger") : "other";
+        // N6: only a landing the entry job itself started (its handler, its direct teleport, or the core's own static
+        // spawn the bot walked into) is `entered=trigger|order`; any other way onto the map is `other`.
+        bot.entered = (e.teleporting || e.serverAt) ? (e.direct ? "order" : "trigger") : "other";
         bot.block.clear();
         bot.blockText.clear();
         uint32 const instanceId = me->GetInstanceId();
         // N1: keyed by (map, instance); the entry that opened a fresh instance (entrance still 0) names the trigger, an older entry's name is kept otherwise.
         InstanceScript const* const landedScript = me->GetMap() && me->GetMap()->ToInstanceMap() ? me->GetMap()->ToInstanceMap()->GetInstanceScript() : nullptr;
         std::pair<uint32, uint32> const landedKey{ me->GetMapId(), instanceId };
-        if (instanceId && (!_entryTriggerByInstance.count(landedKey) || (landedScript && landedScript->GetEntranceLocation() == 0)))
+        if (e.triggerId && instanceId && (!_entryTriggerByInstance.count(landedKey) || (landedScript && landedScript->GetEntranceLocation() == 0)))
             _entryTriggerByInstance[landedKey] = e.triggerId;
         TC_LOG_INFO("tortoisebots", "BotMgr: {} entered map {} (instance {}) through area trigger {}", me->GetName(), e.targetMap, instanceId, e.triggerId);
         bot.entry = Entry();
@@ -1318,26 +1424,131 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         FailEntry(bot, "in-combat", "the bot is in combat: no entry (it walks again after the fight when it is ordered again)");
         return;
     }
+
+    // Followers enter after their leader, into the leader's own instance. The core picks that instance for the follower itself
+    // - a human group member's live copy first, then an active instance lock, then the party's recent instance
+    // (MapManager.cpp:264-303) - so the follower is released only when that selection is the leader's copy, read here right
+    // before the transfer (and again on every step of a queued entry).
+    bool leaderIn = true;
+    if (!e.leader.IsEmpty())
+    {
+        Player* leader = ObjectAccessor::FindPlayer(e.leader);
+        Group* group = me->GetGroup();
+        auto const litr = _bots.find(e.leader);
+        enterpure::AtLeader const state{
+            leader && leader->IsInWorld(),
+            leader && leader->IsBeingTeleported(),
+            leader && leader->GetMapId() == e.targetMap,
+            leader && leader->GetMap() && leader->GetMap()->Instanceable(),
+            leader ? leader->GetInstanceId() : 0u,
+            sMapMgr->FindInstanceIdForPlayer(e.targetMap, me),
+            litr != _bots.end() && litr->second.entry.active,
+        };
+        switch (enterpure::FollowState((group ? group->GetGUID() : ObjectGuid::Empty) == e.group, state))
+        {
+            case enterpure::Follow::GroupChanged:
+                FailEntry(bot, "group-changed", "the bot is no longer in the party it was ordered with: the core would send it to another instance");
+                return;
+            case enterpure::Follow::InstanceMismatch:
+                FailEntry(bot, "other-instance", Trinity::StringFormat("the core would send the bot to instance {} of map {}, not its leader's {} (a human member's live copy or an instance lock decides the landing)", state.coreInstance, e.targetMap, state.leaderInstance));
+                return;
+            case enterpure::Follow::LeaderRefused:
+                FailEntry(bot, "leader-refused", "the party leader is not in the copy of the dungeon the core would send the bot to, and is not entering it");
+                return;
+            case enterpure::Follow::Wait:
+                leaderIn = false;
+                break;
+            case enterpure::Follow::Ready:
+                e.instanceId = state.leaderInstance;   // the copy the landing is checked against (0: not an instance)
+                e.released = true;
+                break;
+        }
+    }
+
+    if (e.serverAt)
+    {
+        // The spawn can be retargeted or dropped by an areatrigger reload while the bot waits: the route comes from the live
+        // index again, and an entrance that no longer reaches the map cancels the entry.
+        uint32 spawnId = 0, safeLocId = 0;
+        if (!h4::ResolveServerAtEntry(e.targetMap, spawnId, safeLocId))
+        {
+            FailEntry(bot, "no-trigger", "no server-side area trigger leads into that map any more (an areatrigger reload took the entrance away)");
+            return;
+        }
+        if (spawnId != e.spawnId || safeLocId != e.safeLocId)
+            TC_LOG_INFO("tortoisebots", "BotMgr: the entrance to map {} moved while {} waited (spawn {} safeloc {} -> spawn {} safeloc {}): the entry follows the server as it stands", e.targetMap, me->GetName(), e.spawnId, e.safeLocId, spawnId, safeLocId);
+        e.spawnId = spawnId;
+        e.safeLocId = safeLocId;
+
+        h4::AtShapeAnswer const shape = h4::ServerAtShape(me, e.spawnId);
+        if (!shape.code.empty())
+        {
+            FailEntry(bot, shape.code, shape.text);
+            return;
+        }
+        if (!leaderIn)
+        {
+            // A waiting follower is held outside the shape: inside it, the core's own spawn would take it in before the
+            // leader's copy is known. The hold point is checked outside with the same containment test, and a bot that was
+            // already walking in (its leader left the map again) turns around instead of finishing that walk.
+            bool const wasWalking = e.phase == "walking";
+            e.phase = "waiting-leader";
+            if (shape.inside && !engine::InFlight(bot.brain.get())
+                && (wasWalking || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE))
+                me->GetMotionMaster()->MovePoint(1, shape.outsideX, shape.outsideY, shape.outsideZ);
+            return;
+        }
+        // The trigger's own gate and the entry rule again, right before the walk: a member may have waited for its leader,
+        // and the trigger must be one the core's filters would act on with this bot inside its shape.
+        if (h4::AtGateAnswer const gate = h4::ServerAtGate(me, e.spawnId); !gate.code.empty())
+        {
+            FailEntry(bot, gate.code, gate.text);
+            return;
+        }
+        if (EntryCheck const check = CheckEntry(me, e.targetMap); !check.code.empty())
+        {
+            FailEntry(bot, check.code, check.text);
+            return;
+        }
+        // Inside the shape the core's own static spawn does the transfer (AreaTrigger::Update, then DoActions); the host only
+        // waits for the landing. Outside, the bot walks to the checked inside point, tracked like a client trigger's walk.
+        if (shape.inside)
+        {
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
+            e.phase = "entering";
+            return;
+        }
+        // A follower released now may still be walking to its hold point: the inside walk starts even though the current
+        // generator is a point move.
+        bool const wasWaiting = e.phase == "waiting-leader";
+        e.phase = "walking";
+        float const distance = me->GetExactDist(shape.walkX, shape.walkY, shape.walkZ);
+        if (distance + 1.0f < e.bestDist)
+        {
+            e.bestDist = distance;
+            e.noProgressMs = 0;
+        }
+        else
+            e.noProgressMs += 500;
+        if (e.noProgressMs >= EntryNoProgressMs)
+        {
+            FailEntry(bot, "stuck", Trinity::StringFormat("the walk into the entrance trigger's shape stalled {:.1f} yd from its inside point", e.bestDist));
+            return;
+        }
+        if (wasWaiting || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+            me->GetMotionMaster()->MovePoint(1, shape.walkX, shape.walkY, shape.walkZ);
+        return;
+    }
+
     AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);
     if (!at)
     {
         FailEntry(bot, "bad-id", "the area trigger is gone");
         return;
-    }
-
-    // Followers enter after their leader (the group's recent instance, MapManager.cpp:300, is the one the leader opened).
-    bool leaderIn = true;
-    if (!e.leader.IsEmpty())
-    {
-        Player* leader = ObjectAccessor::FindPlayer(e.leader);
-        leaderIn = leader && leader->IsInWorld() && !leader->IsBeingTeleported() && leader->GetMapId() == e.targetMap;
-        auto const litr = _bots.find(e.leader);
-        bool const leaderWorking = litr != _bots.end() && litr->second.entry.active;
-        if (!leaderIn && !leaderWorking)
-        {
-            FailEntry(bot, "leader-refused", "the party leader is not in the dungeon and is not entering it");
-            return;
-        }
     }
 
     bool const inBox = !e.direct && me->IsInAreaTrigger(at);
@@ -1911,7 +2122,8 @@ void BotMgr::Update(uint32 diff)
               tbhost::guild_orders::HasActiveEnchantErrand(me) ||
               tbhost::fishing::HasActiveIdleErrand(me) ||
               tbhost::thievery::HasActiveErrand(me) ||
-              tbhost::upkeep::HasActiveUpkeepCast(me))) ||
+              tbhost::upkeep::HasActiveUpkeepCast(me) ||
+              TortoiseBots::pool::dayrhythm::HasActiveDeparture(me))) ||
             (bot.owned && !me->IsInCombat() && tbhost::downtime::IsActive(guid));
 #else
         bool const pauseEngineForErrand = false;
@@ -1928,7 +2140,7 @@ void BotMgr::Update(uint32 diff)
             tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickBotOrder(me);
-        if (me->IsAlive() && !me->IsInCombat() && !me->isMoving())
+        if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickGuildOrderQueues(me);
         tbhost::guild_orders::TickEnchantOrder(me);
         if (bot.free && _professionsEnabled)

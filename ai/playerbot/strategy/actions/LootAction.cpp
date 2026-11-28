@@ -9,7 +9,10 @@
 #include "../../policy/loot/LootHistoryPolicy.h"
 #include "../../policy/loot/LootSlotRightPolicy.h"
 #include "../../policy/loot/CorpseLootPolicy.h"
+#include "../../policy/loot/GameObjectPickupPolicy.h"
+#include "../../policy/loot/LootRollPolicy.h"
 #include "LootAction.h"
+#include "LootRollAction.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
 
 #include "playerbot/LootObjectStack.h"
@@ -289,7 +292,14 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         ai->Unmount();
 
     GameObject* go = ai->GetGameObject(lootObject.guid);
-    if (go && (go->getLootState() == GO_ACTIVATED || go->GetGoState() == GO_STATE_ACTIVE))
+    // A chest stays GO_ACTIVATED while any rolled item remains unlooted (DoLootRelease only
+    // leaves that state once the loot is fully taken), so the win the core kept for this bot
+    // is opened again while activated; every other activated object or running door is refused.
+    if (go && go->GetGoState() == GO_STATE_ACTIVE)
+        return false;
+    if (go && go->getLootState() != GO_READY &&
+        !ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,
+            go->getLootState() == GO_ACTIVATED, LootObject::HoldsWonLoot(bot, go)))
         return false;
 
     // The cast on the object (Opening, Mining, Herb Gathering, a key) breaks on
@@ -638,6 +648,13 @@ bool StoreLootAction::Execute(Event& event)
 
         ItemQualifier itemQualifier(itemid, ((int32)randomPropertyId));
 
+        // A roll this bot won that the core kept on this source because the bags were full
+        // (LootItem::rollWinnerGUID): the item is the bot's, so neither the loot filter nor
+        // the bag floor may talk the window out of it. All slot checks must pass before
+        // room is made and the pickup is attempted.
+        LootItem const* wonSlot = tbhost::loot::WonLootSlot(loot, bot, itemindex);
+        bool const isWonItem = wonSlot != nullptr && wonSlot->itemid == itemid;
+
 		if (lootslot_type != LOOT_SLOT_TYPE_ALLOW_LOOT
             )
 		{
@@ -645,7 +662,10 @@ bool StoreLootAction::Execute(Event& event)
 			continue;
 		}
 
-        if (commanderOrder)
+        // A single-item commander order does not cover a won item: the roll already made it
+        // this bot's, and a commanded bot leaves chests to the commander, so skipping it here
+        // would strand the win instead of letting the pending-loot pass come back for it.
+        if (commanderOrder && !isWonItem)
         {
             if (!TortoiseBots::RemoteCommander::LootItemWanted(orderedItem, itemid))
                 continue;
@@ -653,7 +673,8 @@ bool StoreLootAction::Execute(Event& event)
             if (!orderedProto || (orderedProto->GetMaxCount() > 0 && bot->HasItemCount(itemid, orderedProto->GetMaxCount(), true)))
                 continue;
         }
-        else if (!ai::ShouldSkipLootFilter((uint32)internalLootType, guid.IsGameObject(), gatherSkill) &&
+        else if (!isWonItem &&
+            !ai::ShouldSkipLootFilter((uint32)internalLootType, guid.IsGameObject(), gatherSkill) &&
             !IsLootAllowed(itemQualifier, ai))
         {
             // A Working skin order needs the corpse empty before the
@@ -667,13 +688,13 @@ bool StoreLootAction::Execute(Event& event)
         }
 
         // The bag floor (F: an item that needs a new slot is left when two or fewer slots are free; T never). An ordered item is exempt.
-        if (!commanderOrder && tbhost::loot::BagFloor(bot, itemid, itemcount))
+        if (!commanderOrder && !isWonItem && tbhost::loot::BagFloor(bot, itemid, itemcount))
         {
             sLog.outDebug("[BOT LOOT] %s: skip item=%u (bag floor)", (bot->GetName()).c_str(), itemid);
             continue;
         }
 
-        if (AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
+        if (!isWonItem && AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
         {
             sLog.outDebug("[BOT LOOT] %s: skip item=%u (no stack space, need=%u)", (bot->GetName()).c_str(), itemid, itemcount);
             std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
@@ -701,15 +722,83 @@ bool StoreLootAction::Execute(Event& event)
         }
 
         Player* master = ai->GetMaster();
-        if (sRandomBotFacade.IsRandomBot(bot) && master)
-        {
-            uint32 price = itemcount * ItemUsageValue::GetBotBuyPrice(proto, bot) + gold;
-            if (price)
-                sRandomBotFacade.AddTradeDiscount(bot, master, price);
-        }
-
         uint32 const countBefore = commanderOrder ? bot->GetItemCount(itemid) : 0;
-        tbhost::loot::Autostore(bot, loot, itemindex);
+        auto performAutostore = [&]()
+        {
+            if (sRandomBotFacade.IsRandomBot(bot) && master)
+            {
+                uint32 price = itemcount * ItemUsageValue::GetBotBuyPrice(proto, bot) + gold;
+                if (price)
+                    sRandomBotFacade.AddTradeDiscount(bot, master, price);
+            }
+            tbhost::loot::Autostore(bot, loot, itemindex);
+        };
+
+        if (isWonItem)
+        {
+            // The packet's slot entry is a snapshot; the loot is the authority by the time
+            // inventory may be destroyed, so re-ask for the won slot: a slot taken or
+            // released in the meantime must not cost a bag item.
+            LootItem const* wonSlotNow = tbhost::loot::WonLootSlot(loot, bot, itemindex);
+            bool const wonSlotValid = wonSlotNow && wonSlotNow->itemid == itemid;
+            ai::WonLootPickupStatus const status = ai::AttemptWonLootSlotPickup(
+                wonSlotValid,
+                [&]()
+                {
+                    if (!ai::CanMakeRoomForWonLoot(ai, bot, itemid, itemcount))
+                        return false;
+                    if (!ai::MakeRoomForWonLoot(ai, bot, itemid, itemcount))
+                        return false;
+                    ItemPosCountVec dest;
+                    return bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, itemcount) == EQUIP_ERR_OK;
+                },
+                performAutostore,
+                [&]()
+                {
+                    LootItem const* slotAfter = loot->GetItemInSlot(itemindex);
+                    return !slotAfter || slotAfter->is_looted;
+                });
+
+            if (status == ai::WonLootPickupStatus::FullBags)
+            {
+                PendingWonLootList pending = AI_VALUE(PendingWonLootList, "pending won loot");
+                for (PendingWonLootEntry& entry : pending)
+                {
+                    if (entry.lootGuid == guid && entry.slot == itemindex && !entry.announcedFullBags)
+                    {
+                        Player* recipient = master ? master : bot;
+                        ai->TellPlayerNoFacing(recipient,
+                            "I won " + ChatHelper::formatItem(itemQualifier) + " but my bags can not hold it - make room and tell me to loot",
+                            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
+                        entry.announcedFullBags = true;
+                    }
+                }
+                SET_AI_VALUE(PendingWonLootList, "pending won loot", pending);
+                sLog.outDebug("[BOT LOOT] %s: skip won item=%u (no bag room after window checks, need=%u)", (bot->GetName()).c_str(), itemid, itemcount);
+                continue;
+            }
+
+            if (status != ai::WonLootPickupStatus::Taken)
+            {
+                sLog.outDebug("[BOT LOOT] %s: skip won item=%u (slot=%u not consumed)", (bot->GetName()).c_str(), itemid, itemindex);
+                continue;
+            }
+
+            // The win's pickup is done: a later service pass must not re-queue this source.
+            PendingWonLootList pending = AI_VALUE(PendingWonLootList, "pending won loot");
+            for (auto itr = pending.begin(); itr != pending.end();)
+            {
+                if (itr->lootGuid == guid && itr->slot == itemindex)
+                    itr = pending.erase(itr);
+                else
+                    ++itr;
+            }
+            SET_AI_VALUE(PendingWonLootList, "pending won loot", pending);
+        }
+        else
+        {
+            performAutostore();
+        }
         ++itemsTaken;
         if (commanderOrder)
         {

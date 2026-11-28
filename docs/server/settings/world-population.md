@@ -48,6 +48,23 @@ The scheduler logs in one bot per second at most, alternates factions and takes 
 With `TortoiseBots.Pool.CensusComposition = 1` (the default) new characters follow what real WoW Forever players run (aotc.gg, read 2026-11-24): the class by its share of its faction, the race within the faction and only where ForeverCore can make the pair, and the gender by the class's female share. The faction still alternates, so the pool stays 50/50 Alliance and Horde. The two Skyborne races (95 High Order, 96 Windshaper) are part of the mix. At `0` the pool uses the balanced vanilla sequence it had before. With `TortoiseBots.Pool.CensusSpec = 1` (the default) a pool bot's spec tree is rolled with the live spec shares of its class; `0` keeps the pool's own roll, and a commanded bot always gets the spec its role needs. The Server tab of the [dashboard]…
 Pool lineages (on by default) keep the bands below the cap stocked. Once a minute, when those bands hold fewer characters than `AiPlayerbot.LineageLowBandReserve` times their online target, the level 60 whose line is smallest rolls a level 1 alt on a new pool account: the class the line does not have yet, in the parent's faction, at most `AiPlayerbot.LineagePerHour` alts an hour and never past `AiPlayerbot.LineagePoolCeiling` times the online target. The alt is a normal pool character from then on (the level ladder raises it in its turn); nothing is ever deleted, and a pool reset is the only thing that clears the lineage history. The lineage intent is stored on the pool character claim before the character is made, so a crash in between is finished at the next start. With `AiPlayerbot.LineageJoinParentGuild` an alt joins its parent's guild at creation, and only when every member of that guild is a pool character: a real player's guild is never joined unasked, and a guild at `AiPlayerbot.GuildMaxBotLimit` members takes no more. The Server tab's POOL · LINEAGES panel and each character's profile page show the lines; `.tb pool status` carries one lineage line.
 
+## Day rhythm
+
+`AiPlayerbot.WorldDayRhythm = 1` makes the pool's population follow the server's local time and lets a departing bot walk out of sight instead of disappearing. Off by default; with `0` every pass plans exactly what it planned before. The keys keep the `AiPlayerbot.` names the issue asked for although they live in `tortoisebots.conf.dist` with the other pool keys.
+
+| Setting | Default | What it does |
+| :--- | :---: | :--- |
+| `AiPlayerbot.WorldDayRhythm` | `0` | Master switch. `1` = the online target follows the curve; busy bots are not logged out; departures walk. |
+| `AiPlayerbot.WorldDayRhythm.Curve` | `"55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70"` | Percent of the target per server-local hour 00..23, comma separated, exactly 24 values 0..100. A refused string keeps the default curve and logs one line. |
+| `AiPlayerbot.WorldDayRhythm.MinOnline` | `5` | Floor under the curve's goal (capped at the target itself). |
+| `AiPlayerbot.WorldDayRhythm.RampPerMinute` | `3` | Bots per minute the effective target may change, both ways. |
+| `AiPlayerbot.WorldDayRhythm.WalkSeconds` | `90` | Longest walk of one departure before it logs out anyway (10-300 s). |
+| `AiPlayerbot.WorldDayRhythm.MaxWalking` | `10` | Departures walking at the same time (1-50). |
+| `AiPlayerbot.WorldDayRhythm.WatchYards` | `100` | A real player inside this distance is watching: the bot walks away, and a returning bot waits while someone is this close to its old spot (30-200). |
+| `AiPlayerbot.WorldDayRhythm.InnYards` | `200` | Farthest straight-line distance to the innkeeper it walks to; with none, it looks for cover instead (50-500). |
+
+The peak is `TortoiseBots.Pool.TargetOnline` or the `.tb pool population` value; the curve is a ceiling under it. `.tb pool rhythm` prints the switch's fragment and `hour=<0-23>` pins the hour for a live check (memory only). In the last seconds of a server shutdown (as many as the bots in the world need at five logouts per second) the pool drains at that rate, so a long restart warning keeps the population playing and the final teardown normally has only the bots a player holds or a match keeps. The behaviour, the busy list and what is not done are in [The scheduler](../bot-pool.md#day-rhythm).
+
 ## Free-bot behaviour (`aiplayerbot.conf`)
 
 ### `AiPlayerbot.EnableGreet`
@@ -273,8 +290,10 @@ What a bot does at a class trainer.
 A free bot always trains at a trainer it visits; `free` waives the cost, `no` leaves the spells unbought.
 
 ### `AiPlayerbot.ForceRebuffOnReadyCheck`
-Holds the ready-check confirmation until the party's buffs are refreshed.
+The Turtle engine's deferred ready-check confirmation, not ported.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+Read, but no effect on this build: a bot answers a ready check as soon as it runs, mid-fight too, and never holds the answer back for a rebuff.
 
 ## Immersion settings in `tortoisebots.conf`
 

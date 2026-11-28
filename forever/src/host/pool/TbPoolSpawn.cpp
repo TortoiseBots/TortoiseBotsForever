@@ -21,6 +21,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/GearSeedMixPolicy.h"
 #include "runtime/PoolSpawnPolicy.h"
+#include "runtime/ReplacedGear.h"
 
 #include <cstdint>
 #include <ctime>
@@ -210,6 +211,8 @@ void SeedSpawnKit(Player* bot)
     }
     else
     {
+        // A fresh character's starting outfit is throwaway: the kit replaces it, and nothing of it belongs to a player.
+        TortoiseBots::ThrowawayGearScope throwawayGear(bot, true);
         gear::GearSetOutcome const outcome = gear::SeedGearForTarget(bot, level);
         if (outcome.ok)
             Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: spawned pool bot {} at level {} with {} kit piece(s) ({} slot(s) left empty)",
