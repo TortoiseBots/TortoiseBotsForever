@@ -408,6 +408,12 @@ public:
         TortoiseBots::claim::LoadAtStartup();  // the guild bots: the reset keeps them, the pool logs them in first
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
+        // A restart in the middle of a reset's refill lost the creation job: resume it from the pool's size now that the
+        // reset has planned. A running or failed reset skips this; its own rebuild fills the pool.
+        TortoiseBots::pool::CreateStart const refill =
+            TortoiseBots::pool::RefillAtStartup(TortoiseBots::pool::PoolScheduler::StartupTargetOnline());
+        if (!refill.started && !refill.message.empty())
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: the pool startup refill did not start: {}", refill.message);
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
         TortoiseBots::Dashboard::WriteItemsFile();
         // After the tables: the dashboard reads them when it comes up.

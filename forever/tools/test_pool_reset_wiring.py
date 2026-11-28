@@ -21,6 +21,8 @@ RESET = (ROOT / "forever/src/host/pool/TbPoolReset.cpp").read_text()
 RESET_H = (ROOT / "forever/src/host/pool/TbPoolReset.h").read_text()
 SCHED = (ROOT / "forever/src/host/pool/TbPoolScheduler.cpp").read_text()
 CREATE = (ROOT / "forever/src/host/pool/TbPoolCreate.cpp").read_text()
+CREATE_H = (ROOT / "forever/src/host/pool/TbPoolCreate.h").read_text()
+DOCS_POOL = (ROOT / "docs/server/bot-pool.md").read_text()
 CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
 SQL = (ROOT / "forever/sql/characters/2026_11_23_03_tb_pool_state.sql").read_text()
 DOCS_CONF = (ROOT / "docs/server/configuration.md").read_text()
@@ -149,6 +151,31 @@ class Wiring(unittest.TestCase):
         self.assertIn("CreateStart StartLineage(", CREATE)
         create_tick = func(CREATE, "void CreateUpdate(")
         self.assertIn("Reset::PoolAvailable()", create_tick)
+
+    def test_a_short_pool_resumes_its_refill_at_startup(self):
+        # After the reset has planned (so a running one has taken the pool) and before the scheduler starts.
+        start = func(SCRIPTS, "void OnWorldInitialized(")
+        self.assertLess(start.index("pool::Reset::PlanAtStartup("), start.index("pool::RefillAtStartup("))
+        self.assertLess(start.index("pool::RefillAtStartup("), start.index("PoolScheduler::StartAtStartup()"))
+        self.assertIn("PoolScheduler::StartupTargetOnline()", start)
+        config = func(SCRIPTS, "void OnConfigLoad(")
+        self.assertNotIn("RefillAtStartup", config)
+        self.assertIn("CreateStart RefillAtStartup(std::uint32_t targetOnline);", CREATE_H)
+        refill = func(CREATE, "CreateStart RefillAtStartup(")
+        self.assertIn("Reset::Active()", refill)
+        self.assertIn("Reset::PoolAvailable()", refill)
+        self.assertIn("CreatePerMinute()", refill)
+        self.assertIn("MaxCharacters()", refill)
+        self.assertIn("PoolCharacters()", refill)
+        # The trigger is the online target; the job is the reset rebuild's cap-filling one.
+        self.assertIn("std::min(targetOnline, cap)", refill)
+        self.assertIn("StartCreate(cap)", refill)
+        # The harness proves the behaviour; this pins the proof exists.
+        for case in ("TestStartupRefillResumesAShortPool", "TestStartupRefillLeavesAnEnoughPoolAlone",
+                     "TestStartupRefillRespectsTheCap", "TestStartupRefillWaitsForTheReset",
+                     "TestStartupRefillWaitsForAFailedReset", "TestStartupRefillIsOffWhenCreationIsOff"):
+            self.assertIn(case + "();", CHECK)
+        self.assertIn("A restart in the middle of the refill does not lose it", DOCS_POOL)
 
     def test_the_status_line_is_the_documented_shape(self):
         status = func(RESET, "std::string StatusLine(")

@@ -139,6 +139,8 @@ A creation the reconciliation cannot finish is marked `failed` and kept. It is n
 
 A reset deletes every **ready** pool character, one per world tick, then refills to `TortoiseBots.Pool.MaxCharacters`. It is opt-in and runs **only during world startup**. `.reload config` never starts one, and there is no live reset command.
 
+A restart in the middle of the refill does not lose it. If the world restarts while the refill is still creating characters, the next start reads the generation as applied (so it runs no reset), finds the pool short of `TortoiseBots.Pool.TargetOnline`, and starts a creation job automatically, once. Its size is the same cap-filling one the reset's rebuild uses (bounded by `TortoiseBots.Pool.MaxCharacters`), so the pool ends where the interrupted reset would have left it. It does nothing when a reset is running or failed, when the pool or creation is off, or when the pool already holds enough characters for the target.
+
 ```ini
 TortoiseBots.Pool.Reset = "off"              # default: never
 TortoiseBots.Pool.Reset = "once:fresh-01"   # once, while the token differs from the last completed one

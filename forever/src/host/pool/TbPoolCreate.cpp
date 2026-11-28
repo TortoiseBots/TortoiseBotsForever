@@ -897,6 +897,34 @@ CreateStart StartCreate(std::uint32_t count)
     return StartJob(count, nullptr);
 }
 
+CreateStart RefillAtStartup(std::uint32_t targetOnline)
+{
+    CreateStart start;
+    // A running reset owns the pool and starts its own rebuild; one that failed leaves the pool paused until the next
+    // restart, so neither is a moment to add characters.
+    if (Reset::Active() || !Reset::PoolAvailable())
+        return start;
+    if (!Enabled() || !CreatePerMinute())
+        return start;
+    std::uint32_t const cap = MaxCharacters();
+    std::uint32_t const needed = std::min(targetOnline, cap);
+    if (!needed)
+        return start;
+    if (Creating())
+        return start;                       // nothing can run this early, but a job is never stacked
+    std::uint32_t const present = PoolCharacters();
+    if (present == kPoolCountUnknown)
+    {
+        start.message = "the characters database did not answer how many characters the pool holds: the startup refill did not start";
+        return start;
+    }
+    if (present >= needed)
+        return start;
+    // The reset's rebuild asks for the cap and lets StartJob clamp it to what still fits; resuming that rebuild sizes the
+    // job the same way, so an interrupted refill ends at the pool size the reset would have made.
+    return StartCreate(cap);
+}
+
 CreateStart StartLineage(LineageCreate const& request)
 {
     CreateStart start;
@@ -1274,6 +1302,11 @@ CreateStart StartCreate(std::uint32_t /*count*/)
     CreateStart start;
     start.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool can create nothing";
     return start;
+}
+
+CreateStart RefillAtStartup(std::uint32_t /*targetOnline*/)
+{
+    return CreateStart();
 }
 
 CreateStart StartLineage(LineageCreate const& /*request*/)
