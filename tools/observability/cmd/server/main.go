@@ -14,6 +14,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -766,6 +767,22 @@ func main() {
 		writeJSON(w, store.Snapshot().Bots)
 	}))
 
+	// The bounded map feed for a 3D viewer: one map's units, or one instance copy of it, as a capped
+	// projection of the roster the module already publishes on the world thread every
+	// TortoiseBots.Dashboard.IntervalMs (at least 500 ms). Serving reads that snapshot only, so a poll
+	// adds no world-thread work, no database read and no per-bot computation beyond the roster scan.
+	// ?map= is required, ?instance= picks one copy, ?limit= may ask for fewer rows (1..state.MaxPositionRows).
+	mux.HandleFunc("GET /api/v1/map/positions", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		mapID, instance, limit, errMsg := mapPositionQuery(r.URL.Query())
+		if errMsg != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"` + errMsg + `"}`))
+			return
+		}
+		writeJSON(w, store.MapPositions(mapID, instance, limit))
+	}))
+
 	mux.Handle("/forever-art/maps/", requireAuth(noCache(serveArtSubdir(*artDir, "maps", "/forever-art/maps/")).ServeHTTP))
 	mux.Handle("/forever-art/icons/", requireAuth(noCache(serveArtSubdir(*artDir, "icons", "/forever-art/icons/")).ServeHTTP))
 
@@ -1418,6 +1435,40 @@ func qUint(s string) uint32 {
 		return 0
 	}
 	return uint32(v)
+}
+
+// mapPositionQuery reads GET /api/v1/map/positions' parameters: map is
+// required, instance picks one copy (absent: every copy), limit may ask for
+// fewer rows. An empty errMsg means the values are good.
+func mapPositionQuery(q url.Values) (mapID uint32, instance *uint32, limit int, errMsg string) {
+	rawMap := q.Get("map")
+	v, err := strconv.ParseUint(rawMap, 10, 32)
+	if rawMap == "" || err != nil {
+		return 0, nil, 0, "bad map"
+	}
+	mapID = uint32(v)
+
+	if raw := q.Get("instance"); raw != "" {
+		v, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil {
+			return 0, nil, 0, "bad instance"
+		}
+		inst := uint32(v)
+		instance = &inst
+	}
+
+	limit = state.MaxPositionRows
+	if raw := q.Get("limit"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 {
+			return 0, nil, 0, "bad limit"
+		}
+		if v > state.MaxPositionRows {
+			v = state.MaxPositionRows
+		}
+		limit = v
+	}
+	return mapID, instance, limit, ""
 }
 
 // combatLiveHandler serves GET /api/v1/combat/live?commander=<name>&since=<cursor>[&key=<fight key>]: the live row's header and the events whose
