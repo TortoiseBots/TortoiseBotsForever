@@ -10,8 +10,8 @@ import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-F_HEADER = (ROOT / "forever/src/compat/TbCompat_Quest.h").read_text()
-T_HEADER = (ROOT / "ai/cmangos-compat-quest.h").read_text()
+F_HEADER = (ROOT / "forever/src/host/TbQuestActionHelpers.h").read_text()
+QUEST_HELPERS = (ROOT / "forever/src/host/TbQuestHelpers.h").read_text()
 ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptQuestAction.cpp").read_text()
 TALK = (ROOT / "ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp").read_text()
 QUEST_ACT = (ROOT / "ai/playerbot/strategy/actions/QuestAction.cpp").read_text()
@@ -20,7 +20,7 @@ SHARE = (ROOT / "ai/playerbot/strategy/actions/ShareQuestAction.cpp").read_text(
 HOST_QUEST = (ROOT / "forever/src/host/TbHostQuest.cpp").read_text()
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 H3_OFF = (ROOT / "forever/src/host/TbH3Off.cpp").read_text()
-S9_HEADER = (ROOT / "forever/src/compat/TbCompat_S9.h").read_text()
+S9_HEADER = (ROOT / "forever/src/host/TbLootRollHelpers.h").read_text()
 SLICE9 = (ROOT / "forever/SLICE9.txt").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 
@@ -35,13 +35,12 @@ def check_no_gm_quest_shortcut(host_src, accept_src):
     for label, src in (("TbHostQuest.cpp", host_src), ("AcceptQuestAction.cpp", accept_src)):
         if ".quest add" in src or ".quest complete" in src or "HandleQuestAdd" in src or "HandleQuestComplete" in src:
             raise AssertionError(f"{label} must not use GM .quest shortcuts")
-    if "QuestIsVanillaEligibleCompat(" not in accept_src:
-        raise AssertionError("AcceptQuestAction.cpp missing QuestIsVanillaEligibleCompat gate")
+    if "tbhost::quest::IsVanillaEligible(" not in accept_src:
+        raise AssertionError("AcceptQuestAction.cpp missing the vanilla-quest eligibility gate")
 
 
 class W3QuestsWiring(unittest.TestCase):
-    def test_both_headers_define_the_same_helpers(self):
-        self.assertEqual(names(F_HEADER), names(T_HEADER))
+    def test_header_defines_the_helpers(self):
         self.assertLessEqual(
             {
                 "QuestTitleCompat",
@@ -56,19 +55,18 @@ class W3QuestsWiring(unittest.TestCase):
             names(F_HEADER),
         )
 
-    def test_the_shims_include_both_headers(self):
-        self.assertIn('#include "TbCompat_Quest.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
-        self.assertIn('#include "cmangos-compat-quest.h"', (ROOT / "ai/cmangos-compat-shim.h").read_text())
+    def test_the_shim_includes_the_header(self):
+        self.assertIn('#include "host/TbQuestActionHelpers.h"', (ROOT / "forever/src/host/TbCoreGlue.h").read_text())
 
     def test_vanilla_filter_and_no_gm_shortcuts(self):
         check_no_gm_quest_shortcut(HOST_QUEST, ACCEPT)
-        self.assertIn("IsVanillaOrCustomQuest", F_HEADER)
+        self.assertIn("IsVanillaOrCustomQuest", QUEST_HELPERS)
         self.assertIn("QuestIsVanillaEligibleCompat(q)", HOST_QUEST)
 
     def test_reward_choice_uses_item_usage_and_direct_reward(self):
         self.assertIn("BestRewards(quest)", TALK)
         self.assertIn("sRandomItemMgr.ItemStatWeight", TALK)
-        self.assertIn("RewardQuestDirectCompat", TALK)
+        self.assertIn("tbhost::quest::RewardDirect(", TALK)
 
     def test_quest_share_poll_and_command_wiring(self):
         self.assertIn('"quest share"', S9_HEADER)
@@ -100,7 +98,7 @@ class W3QuestsWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_no_gm_quest_shortcut(HOST_QUEST + "\n// .quest add", ACCEPT)
         with self.assertRaises(AssertionError):
-            check_no_gm_quest_shortcut(HOST_QUEST, ACCEPT.replace("QuestIsVanillaEligibleCompat", "true || "))
+            check_no_gm_quest_shortcut(HOST_QUEST, ACCEPT.replace("tbhost::quest::IsVanillaEligible", "true || "))
 
 
 if __name__ == "__main__":

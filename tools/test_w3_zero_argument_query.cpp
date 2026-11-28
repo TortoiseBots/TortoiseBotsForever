@@ -6,7 +6,7 @@
 
 // the header compiles whole: GuidStringW3 only needs the one member it calls
 struct ObjectGuid { std::string ToString() const { return std::string(); } };
-#include "../forever/src/compat/TbCompat_W3.h"
+#include "../forever/src/host/TbQuestLogHelpers.h"
 
 namespace
 {

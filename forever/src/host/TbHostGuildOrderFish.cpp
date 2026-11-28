@@ -4,9 +4,8 @@
 #include "host/TbHostGuildOrderFishPure.h"
 
 #include "DatabaseEnv.h"
-#include "compat/TbCompat_Fishing.h"
-#include "compat/TbCompat_S5.h"
-
+#include "host/TbFishingStore.h"
+#include "host/TbSqlNames.h"
 #include "DB2Stores.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -76,7 +75,7 @@ void ExpandReference(std::uint32_t refId, std::unordered_map<std::uint32_t, std:
     std::vector<std::uint32_t> items;
     std::string const sql = "SELECT `ItemType`, `Item` FROM `reference_loot_template` WHERE `Entry` = " +
         std::to_string(refId);
-    if (QueryResult result = WorldQueryCompat(sql.c_str()))
+    if (QueryResult result = TbSqlNames::Query(sql.c_str()))
     {
         do
         {
@@ -149,7 +148,7 @@ void LoadFishingSources()
 
     // Open water: the core rolls fishing_loot_template by area id, and the
     // area's skill_fishing_base_level is the requirement.
-    if (QueryResult result = WorldQueryCompat("SELECT `Entry`, `ItemType`, `Item` FROM `fishing_loot_template`"))
+    if (QueryResult result = TbSqlNames::Query("SELECT `Entry`, `ItemType`, `Item` FROM `fishing_loot_template`"))
     {
         do
         {
@@ -168,7 +167,7 @@ void LoadFishingSources()
     // Fishing holes: gameobject_template type 25 names the loot id in Data1;
     // an unlocked pool has no positive requirement of its own.
     std::vector<std::uint32_t> holeLootIds;
-    if (QueryResult result = WorldQueryCompat("SELECT `entry`, `Data1` FROM `gameobject_template` WHERE `type` = 25"))
+    if (QueryResult result = TbSqlNames::Query("SELECT `entry`, `Data1` FROM `gameobject_template` WHERE `type` = 25"))
     {
         do
         {
@@ -182,7 +181,7 @@ void LoadFishingSources()
     {
         std::string const sql = "SELECT `ItemType`, `Item` FROM `gameobject_loot_template` WHERE `Entry` = " +
             std::to_string(lootId);
-        if (QueryResult result = WorldQueryCompat(sql.c_str()))
+        if (QueryResult result = TbSqlNames::Query(sql.c_str()))
         {
             do
             {

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+class GameObject;
 class Item;
 class Player;
 
@@ -28,7 +29,17 @@ bool GetMemberRankId(uint64_t guildId, ObjectGuid const& memberGuid, uint8_t& ou
 bool HasAnyRankRight(uint64_t guildId, ObjectGuid const& memberGuid, uint32_t rights);
 bool CanEditOfficerNotes(uint64_t guildId, ObjectGuid const& memberGuid);
 bool IsMemberOnline(uint64_t guildId, ObjectGuid const& memberGuid);
+// What an account-bearing character guid is known to be. A lookup that fails is Unknown, not a player: callers
+// that move gold or items must not treat a character neither cache nor login database can name as a customer.
+enum class PoolOwnership : uint8_t
+{
+    Unknown = 0,
+    Player,
+    Pool
+};
+
 // A pool (bot) character by account: the guild leader test that tells a bot-run guild from a player's own (TBF #30).
+PoolOwnership ClassifyPoolOwnership(ObjectGuid const& guid);
 bool IsPoolCharacter(ObjectGuid const& guid);
 
 // Membership and ranks.
@@ -48,9 +59,16 @@ bool SetLeader(Player* actor, std::string const& targetName, std::string* failRe
 uint32_t CharterCost();
 bool SayToGuild(Player* bot, std::string const& text, std::string* failReason = nullptr);
 
-// Guild bank DEPOSIT only (contents are private in ForeverCore).
+// Guild bank: items DEPOSIT only (the contents are private in ForeverCore),
+// money both ways through the core's own handlers.
 bool DepositMoney(Player* bot, ObjectGuid const& bankerGuid, uint64_t copper, std::string* failReason = nullptr);
+// Returns the copper that actually moved; the core owns the rank right and the
+// daily withdrawal limit, so a refusal answers 0 with `failReason` set.
+uint32_t WithdrawMoney(Player* bot, ObjectGuid const& bankerGuid, uint64_t copper, std::string* failReason = nullptr);
 bool DepositItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, Item* item, std::string* failReason = nullptr);
+
+// The nearest spawned guild bank in the bot's zone within reach.
+GameObject* FindGuildBanker(Player* bot, float maxDistYd);
 
 // Mail SEND (through HandleSendMail; postage and delivery delay are the core's).
 bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& targetName,

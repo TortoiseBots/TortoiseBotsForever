@@ -4,7 +4,7 @@
 #include "PlayerbotAIConfig.h"
 #include "ServerFacade.h"
 #include "strategy/Engine.h"
-#include "Movement/MotionMaster.h"
+#include "MotionMaster.h"
 #include <iomanip>
 #include <sstream>
 
@@ -19,7 +19,7 @@ bool Enabled(PlayerbotAI* ai)
 
 bool HealingSpell(PlayerbotAI* ai, uint32 spellId)
 {
-    SpellEntry const* spell = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     return spell && PlayerbotAI::IsHealSpell(spell) && PlayerbotAI::IsHeal(ai->GetBot());
 }
 
@@ -48,8 +48,8 @@ void State(std::ostringstream& out, PlayerbotAI* ai, Unit* target)
         << "map=" << bot->GetMapId() << " instance=" << bot->GetInstanceId()
         << " mana=" << bot->GetPower(POWER_MANA) << "/" << bot->GetMaxPower(POWER_MANA)
         << " moving=" << IsMovingCompat(bot) << " combat=" << bot->IsInCombat()
-        << " casting=" << bot->IsNonMeleeSpellCasted(false)
-        << " target=" << (target ? target->GetObjectGuid().GetCounter() : 0);
+        << " casting=" << bot->IsNonMeleeSpellCast(false)
+        << " target=" << (target ? target->GetGUID().GetCounter() : 0);
     MotionMaster* motion = bot->GetMotionMaster();
     out << " motion=" << unsigned(motion->GetCurrentMovementGeneratorType());
     float x, y, z;
@@ -58,7 +58,7 @@ void State(std::ostringstream& out, PlayerbotAI* ai, Unit* target)
     else
         out << " dest=unavailable";
     if (target && target->IsInWorld() && target->GetMap() == bot->GetMap())
-        out << " hp=" << target->GetHealthPercent()
+        out << " hp=" << target->GetHealthPct()
             << " distance=" << bot->GetDistance(target)
             << " los=" << bot->IsWithinLOSInMap(target);
 }
@@ -107,13 +107,13 @@ void ai::HealerDiagnostics::Sample(PlayerbotAI* ai)
     for (Player* member : LiveGroupMembers(bot->GetGroup()))
     {
         if (!member->IsAlive() || !member->IsInWorld() || member->GetMap() != bot->GetMap() ||
-            !bot->IsFriendlyTo(member) || member->GetHealthPercent() >= sPlayerbotAIConfig.almostFullHealth)
+            !bot->IsFriendlyTo(member) || member->GetHealthPct() >= sPlayerbotAIConfig.almostFullHealth)
             continue;
         ++injured;
         if (bot->GetDistance(member) > healRange)
             continue;
         ++nearby;
-        if (!lowest || member->GetHealthPercent() < lowest->GetHealthPercent())
+        if (!lowest || member->GetHealthPct() < lowest->GetHealthPct())
             lowest = member;
     }
     if (!injured && !failedChecks && !castAttempts)

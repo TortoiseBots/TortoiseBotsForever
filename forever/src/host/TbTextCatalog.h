@@ -65,6 +65,35 @@ inline constexpr TextRow kTextRows[] = {
     // R2: host/TbHostAddonHint.cpp
     { "tb_addon_hint", { "TortoiseBots: this server's bots have a control panel, the TortoiseBotsForeverManager add-on. Get it at {1} (shown once).", "TortoiseBots: 이 서버의 봇에는 제어판인 TortoiseBotsForeverManager 애드온이 있어요. {1}에서 받을 수 있어요 (한 번만 표시돼요).", "TortoiseBots : les bots de ce serveur ont un panneau de contrôle, l'add-on TortoiseBotsForeverManager. Télécharge-le sur {1} (affiché une seule fois).", "TortoiseBots: Die Bots dieses Servers haben ein Bedienfeld, das Addon TortoiseBotsForeverManager. Du bekommst es unter {1} (wird nur einmal angezeigt).", "TortoiseBots：本服务器的机器人有一个控制面板，即 TortoiseBotsForeverManager 插件。可在 {1} 获取（仅显示一次）。", "TortoiseBots：本伺服器的機器人有一個控制面板，即 TortoiseBotsForeverManager 插件。可在 {1} 取得（僅顯示一次）。", "TortoiseBots: los bots de este servidor tienen un panel de control, el addon TortoiseBotsForeverManager. Consíguelo en {1} (se muestra una sola vez).", "TortoiseBots: los bots de este servidor tienen un panel de control, el addon TortoiseBotsForeverManager. Consíguelo en {1} (se muestra una sola vez).", "TortoiseBots: у ботов есть панель управления — аддон TortoiseBotsForeverManager. Скачать: {1} (показывается один раз).", "", "TortoiseBots: os bots deste servidor têm um painel de controle, o addon TortoiseBotsForeverManager. Baixe em {1} (mostrado uma única vez).", "TortoiseBots: i bot di questo server hanno un pannello di controllo, l'addon TortoiseBotsForeverManager. Scaricalo da {1} (mostrato una sola volta)." } }, // draft: unchecked translations, for native speakers to check
     { "tb_addon_hint_no_url", { "TortoiseBots: this server's bots have a control panel, the TortoiseBotsForeverManager add-on. (shown once).", "TortoiseBots: 이 서버의 봇에는 제어판인 TortoiseBotsForeverManager 애드온이 있어요. (한 번만 표시돼요).", "TortoiseBots : les bots de ce serveur ont un panneau de contrôle, l'add-on TortoiseBotsForeverManager. (affiché une seule fois).", "TortoiseBots: Die Bots dieses Servers haben ein Bedienfeld, das Addon TortoiseBotsForeverManager. (wird nur einmal angezeigt).", "TortoiseBots：本服务器的机器人有一个控制面板，即 TortoiseBotsForeverManager 插件。（仅显示一次）。", "TortoiseBots：本伺服器的機器人有一個控制面板，即 TortoiseBotsForeverManager 插件。（僅顯示一次）。", "TortoiseBots: los bots de este servidor tienen un panel de control, el addon TortoiseBotsForeverManager. (se muestra una sola vez).", "TortoiseBots: los bots de este servidor tienen un panel de control, el addon TortoiseBotsForeverManager. (se muestra una sola vez).", "TortoiseBots: у ботов этого сервера есть панель управления — аддон TortoiseBotsForeverManager. (показывается один раз).", "", "TortoiseBots: os bots deste servidor têm um painel de controle, o addon TortoiseBotsForeverManager. (mostrado uma única vez).", "TortoiseBots: i bot di questo server hanno un pannello di controllo, l'addon TortoiseBotsForeverManager. (mostrato una sola volta)." } }, // draft: unchecked translations, for native speakers to check
+
+    // R3: host/TbHostRaidChat.cpp
+    { "tb_rc_bomb", { "{1} on me! Keep away from me.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_charmed", { "I'm mind controlled! Crowd-control me, don't kill me.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_cc", { "{1} on {2}{3}. Don't break it.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_cc_broke", { "{1} on {2}{3} broke!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_boss_down", { "{1} down.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rc_wipe", { "Wipe. Release and run back.", "", "", "", "", "", "", "", "", "", "", "" } },
+
+    // TBF #335: host/TbBotSay.cpp, the generic say rows (SayStrategy). The bot says one line to everyone nearby, so
+    // there is no per-receiver translation to pick; the other cells stay empty like the raid chat rows.
+    { "tb_say_critical_health_1", { "Heal me! Quick!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_critical_health_2", { "Almost dead! Heal me!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_critical_health_3", { "Somebody! Heal me!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_health_1", { "Low health", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_health_2", { "Could somebody drop a heal on me?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_health_3", { "Need heal", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_mana_1", { "OOM", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_mana_2", { "Low mana", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_mana_3", { "I am out of mana", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_aoe_1", { "Oh god!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_aoe_2", { "We are history", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_aoe_3", { "This is over", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_ammo_1", { "I have few rounds left!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_ammo_2", { "I need more ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_ammo_3", { "Low on ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_no_ammo_1", { "That's it! No ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_no_ammo_2", { "Need ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_no_ammo_3", { "I am out of ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
 };
 
 } // namespace tbtext

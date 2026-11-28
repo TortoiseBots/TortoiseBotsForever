@@ -5,14 +5,21 @@
 #include "EnemyPlayerValue.h"
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
-#include "Movement/spline/MoveSpline.h"
+#include "MoveSpline.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "playerbot/CharmYieldPolicy.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 #include "runtime/RunReleaseHold.h"
+#include "host/TbGridHelpers.h"
 
 using namespace ai;
 using namespace MaNGOS;
+
+// The guid of the player this one duels, empty when there is no duel.
+static ObjectGuid DuelOpponentGuid(Player const* player)
+{
+    return player->duel && player->duel->Opponent ? player->duel->Opponent->GetGUID() : ObjectGuid::Empty;
+}
 
 std::list<ObjectGuid> AttackersValue::Calculate()
 {
@@ -43,7 +50,7 @@ std::list<ObjectGuid> AttackersValue::Calculate()
         if (rtiTarget && rtiTarget->IsInWorld() && rtiTarget->GetMapId() == bot->GetMapId() &&
             !IsKeepoutSetAside(rtiTarget, bot))
         {
-            return { rtiTarget->getObjectGuid() };
+            return { rtiTarget->GetGUID() };
         }
 
         return result;
@@ -62,7 +69,7 @@ std::list<ObjectGuid> AttackersValue::Calculate()
         std::list<ObjectGuid> nearGuids = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest friendly players")->Get();
         for (auto& i : nearGuids)
         {
-            Player* player = GetPlayerCompat(i);
+            Player* player = ObjectAccessor::FindPlayer(i);
 
             if (!player)
                 continue;
@@ -73,7 +80,7 @@ std::list<ObjectGuid> AttackersValue::Calculate()
             if (!ai->IsSafe(player))
                 continue;
 
-            if (sServerFacade.getDistance2d(bot, player) > 10.0f)
+            if (sServerFacade.GetDistance2d(bot, player) > 10.0f)
                 continue;
 
             PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(player);
@@ -129,7 +136,7 @@ std::list<ObjectGuid> AttackersValue::Calculate()
             {
                 target = (targetName == "attack target") ? ai->GetUnit(AI_VALUE(ObjectGuid, targetName)) : AI_VALUE(Unit*, targetName);
                 if (target)
-                    result.push_back(target->getObjectGuid());
+                    result.push_back(target->GetGUID());
             }
 
             // Validate these targets and enforce the invariant of distinct hostile units,
@@ -161,13 +168,13 @@ std::list<ObjectGuid> AttackersValue::Calculate()
     {
         // Add the targets of the members of the group
         Group* group = bot->GetGroup();
-        if (group && !bot->InBattleGround())
+        if (group && !bot->InBattleground())
         {
             AddTargetsOf(group, targets, invalidTargets, getOne);
         }
 
         Player* master = GetMaster();
-        if (master && !bot->InBattleGround() && (!group || master->GetGroup() != group))
+        if (master && !bot->InBattleground() && (!group || master->GetGroup() != group))
             AddTargetsOf(master, targets, invalidTargets, getOne);
     }
 
@@ -176,9 +183,9 @@ std::list<ObjectGuid> AttackersValue::Calculate()
     std::set<ObjectGuid> seen;
     for (Unit* target : targets)
     {
-        if (target && seen.insert(target->getObjectGuid()).second)
+        if (target && seen.insert(target->GetGUID()).second)
         {
-            distinctResult.push_back(target->getObjectGuid());
+            distinctResult.push_back(target->GetGUID());
         }
     }
 
@@ -191,13 +198,13 @@ void AttackersValue::AddTargetsOf(Group* group, std::set<Unit*>& targets, std::s
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
     {
         // Only add group member targets that are alive and near the player
-        Player* member = GetPlayerCompat(itr->guid);
+        Player* member = ObjectAccessor::FindPlayer(itr->guid);
         if (member && (member != bot) &&
            sServerFacade.IsAlive(member) &&
            member->IsInWorld() &&
            !member->IsBeingTeleported() &&
            (member->GetMapId() == bot->GetMapId()) &&
-           (sServerFacade.getDistance2d(bot, member) <= GetRange()))
+           (sServerFacade.GetDistance2d(bot, member) <= GetRange()))
         {
             AddTargetsOf(member, targets, invalidTargets, getOne);
 
@@ -218,18 +225,18 @@ bool AttackersValue::IsValidForGroup(Unit* target)
     // Same membership rule as the fresh scan in AddTargetsOf(Group*): only
     // alive, nearby members on our map fight for each other.
     Group* group = bot->GetGroup();
-    if (group && !bot->InBattleGround())
+    if (group && !bot->InBattleground())
     {
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {
-            Player* member = GetPlayerCompat(itr->guid);
+            Player* member = ObjectAccessor::FindPlayer(itr->guid);
             if (member && (member != bot) &&
                sServerFacade.IsAlive(member) &&
                member->IsInWorld() &&
                !member->IsBeingTeleported() &&
                (member->GetMapId() == bot->GetMapId()) &&
-               (sServerFacade.getDistance2d(bot, member) <= GetRange()))
+               (sServerFacade.GetDistance2d(bot, member) <= GetRange()))
             {
                 if (IsValid(target, member, bot))
                     return true;
@@ -238,7 +245,7 @@ bool AttackersValue::IsValidForGroup(Unit* target)
     }
 
     Player* master = GetMaster();
-    if (master && !bot->InBattleGround() && (!group || master->GetGroup() != group))
+    if (master && !bot->InBattleground() && (!group || master->GetGroup() != group))
     {
         if (IsValid(target, master, bot))
             return true;
@@ -304,24 +311,23 @@ void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std:
         }
 
         // Get the current attackers of the player
-        for (Unit* attacker : player->GetAttackers())
+        for (Unit* attacker : player->getAttackers())
         {
             units.insert(attacker);
         }
 
         // Add the duel opponent (Only consider the owner bot)
-        if (bot == player && !DuelOpponentGuidCompat(bot).IsEmpty())
+        if (bot == player && !DuelOpponentGuid(bot).IsEmpty())
         {
-            // Penqle's DuelInfo::opponent is an ObjectGuid; resolve to Unit*.
-            if (Unit* opp = ObjectAccessor::GetUnit(*bot, DuelOpponentGuidCompat(bot)))
+            if (Unit* opp = ObjectAccessor::GetUnit(*bot, DuelOpponentGuid(bot)))
                 units.insert(opp);
         }
 
         // Add the pet attackers (if nearby)
         Pet* pet = player->GetPet();
-        if (pet && sServerFacade.getDistance2d(bot, pet) <= GetRange())
+        if (pet && sServerFacade.GetDistance2d(bot, pet) <= GetRange())
         {
-            for (Unit* attacker : pet->GetAttackers())
+            for (Unit* attacker : pet->getAttackers())
             {
                 units.insert(attacker);
             }
@@ -337,7 +343,7 @@ void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std:
             if((targets.find(unit) == targets.end()))
             {
                 // Prevent checking a target that has already been invalidated
-                if(InCombat(unit, player) || (invalidTargets.find(unit->getObjectGuid()) == invalidTargets.end()))
+                if(InCombat(unit, player) || (invalidTargets.find(unit->GetGUID()) == invalidTargets.end()))
                 {
                     if (IsValid(unit, player, bot))
                     {
@@ -345,7 +351,7 @@ void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std:
                         targets.insert(unit);
 
                         // Add the target's pet/guardian too
-                        ForEachControlledUnitCompat(unit, AddGuardiansHelper(targets));
+                        TortoiseBots::units::ForEachControlledUnit(unit, AddGuardiansHelper(targets));
 
                         if (getOne)
                         {
@@ -354,7 +360,7 @@ void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std:
                     }
                     else
                     {
-                        invalidTargets.insert(unit->getObjectGuid());
+                        invalidTargets.insert(unit->GetGUID());
                     }
                 }
             }
@@ -365,7 +371,7 @@ void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std:
 bool AttackersValue::InCombat(Unit* target, Player* player, bool checkPullTargets)
 {
     // Check if the the target is attacking the player
-    bool inCombat = (target->GetThreatManager().getThreat(player) > 0.0f) ||
+    bool inCombat = (target->GetThreatManager().GetThreat(player) > 0.0f) ||
                     (target->GetVictim() && (target->GetVictim() == player));
 
     // Check if the target is attacking the player's pet
@@ -374,14 +380,14 @@ bool AttackersValue::InCombat(Unit* target, Player* player, bool checkPullTarget
         Pet* pet = player->GetPet();
         if (pet)
         {
-            inCombat = (target->GetThreatManager().getThreat(pet) > 0.0f) ||
+            inCombat = (target->GetThreatManager().GetThreat(pet) > 0.0f) ||
                        (target->GetVictim() && (target->GetVictim() == pet));
         }
     }
 
     if(!inCombat && checkPullTargets && PlayerbotAIStorage::Instance().GetAI(player))
     {
-        inCombat = (PAI_VALUE(ObjectGuid, "attack target") == target->getObjectGuid()) ||
+        inCombat = (PAI_VALUE(ObjectGuid, "attack target") == target->GetGUID()) ||
                    (PAI_VALUE(Unit*, "pull target") == target);
     }
 
@@ -397,7 +403,7 @@ bool AttackersValue::CharmedAllyOffLimits(Unit* target, Player* player)
         return false;
     Group* group = player->GetGroup();
     bool const sameGroup = group && ally->GetGroup() == group;
-    ObjectGuid const charmer = ally->GetCharmerGuid();
+    ObjectGuid const charmer = ally->GetCharmerGUID();
     return ai::CharmedAllyIsOffLimits(true, sameGroup, !charmer.IsEmpty(), charmer.IsPlayer());
 }
 
@@ -417,7 +423,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
     if (target)
     {
         if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(playerToCheckAgainst))
-            explicitAttackTarget = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() == target->getObjectGuid();
+            explicitAttackTarget = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() == target->GetGUID();
     }
     // Validate possible target
     if (validatePossibleTarget && !PossibleTargetsValue::IsValid(target, playerToCheckAgainst))
@@ -454,7 +460,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
         {
             if (!playerAi->HasRealPlayerMaster() && playerAi->ShouldAvoidPlayerKiller(enemyPlayer->GetName()))
             {
-                if (!player->IsInCombat() && player->GetAttackers().empty())
+                if (!player->IsInCombat() && player->getAttackers().empty())
                 {
                     Unit* rtiTarget = nullptr;
                     if (!playerAi->HasActivePlayerMaster())
@@ -470,7 +476,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
             return false;
         }
 
-        const bool isDuelOpponent = DuelOpponentGuidCompat(player) == target->getObjectGuid();
+        const bool isDuelOpponent = DuelOpponentGuid(player) == target->GetGUID();
 
         // Don't check distance on duel opponents
         if (!isDuelOpponent)
@@ -531,7 +537,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
         }
 
         // If the target is a player's pet and in a PvP prohibited zone
-        if (target->getObjectGuid().IsPet() && inPvPProhibitedZone)
+        if (target->GetGUID().IsPet() && inPvPProhibitedZone)
         {
             return false;
         }
@@ -562,7 +568,7 @@ bool AttackersValue::IsKeepoutSetAside(Unit* target, Player* bot)
         ai->GetAiObjectContext()->GetValue<std::map<ObjectGuid, uint32>&>("keepout set aside")->Get();
     if (setAside.empty())
         return false;
-    auto entry = setAside.find(target->getObjectGuid());
+    auto entry = setAside.find(target->GetGUID());
     if (entry == setAside.end())
         return false;
     bool const isKeepoutCreature = PossibleTriggersValue::KeepoutFor(target) != nullptr;
@@ -575,7 +581,7 @@ bool AttackersValue::IsKeepoutSetAside(Unit* target, Player* bot)
     bool stillRinged = false;
     if (live && !isTank && !isKeepoutCreature)
     {
-        hitsBotInSight = target->GetVictim() == bot && IsWithinLOSInMapCompat(bot, target, true);
+        hitsBotInSight = target->GetVictim() == bot && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
         if (!hitsBotInSight)
         {
             // Ringed means: a listed creature of the cached list stands within
@@ -611,7 +617,7 @@ bool AttackersValue::IsRunningMob(Unit* unit)
 {
     if (!unit)
         return false;
-    if (unit->HasUnitState(UNIT_STAT_FLEEING))
+    if (unit->HasUnitState(UNIT_STATE_FLEEING))
         return true;
     switch (unit->GetMotionMaster()->GetCurrentMovementGeneratorType())
     {
@@ -641,7 +647,7 @@ static void ReadRunnerWay(Unit* target, Player* bot, bool& complete, bool& cliff
     float tx = target->GetPositionX(), ty = target->GetPositionY(), tz = target->GetPositionZ();
     if (target->movespline->Initialized() && !target->movespline->Finalized())
     {
-        Vector3 const end = target->movespline->FinalDestination();
+        G3D::Vector3 const end = target->movespline->FinalDestination();
         if (end.z < tz)
         {
             tx = end.x;
@@ -649,17 +655,17 @@ static void ReadRunnerWay(Unit* target, Player* bot, bool& complete, bool& cliff
             tz = end.z;
         }
     }
-    PathFinder path(bot);
+    PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
-    PathCalculateCompat(path, tx, ty, tz, false);
-    complete = PathIsCompleteCompat(path);
+    path.CalculatePath(tx, ty, tz, false);
+    complete = path.GetPathType() == PATHFIND_NORMAL;
     std::vector<ai::RunnerPathPoint> points;
     ai::RunnerPathPoint front;
     front.x = bot->GetPositionX();
     front.y = bot->GetPositionY();
     front.z = bot->GetPositionZ();
     points.push_back(front);
-    for (Vector3 const& v : PathPointsCompat(path))
+    for (G3D::Vector3 const& v : path.GetPath())
     {
         ai::RunnerPathPoint point;
         point.x = v.x;
@@ -687,7 +693,7 @@ bool AttackersValue::RunnerLetGoAtLedge(Unit* target, Player* bot)
     bool const running = IsRunningMob(target);
     if (!running && book.empty())
         return false; // the common case: nothing to read
-    ObjectGuid const guid = target->getObjectGuid();
+    ObjectGuid const guid = target->GetGUID();
     // An explicit attack order (the player's or the commander's) is chased:
     // it clears any let-go of that target too.
     if (context->GetValue<ObjectGuid>("explicit attack target")->Get() == guid)
@@ -754,14 +760,14 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
     // it forever (a Murloc Streamrunner held a bot for 15+ minutes at victim=1,
     // inLos=1, notreach=1, botmove=0).
     bool const cannotBeReached = target->IsCreature() &&
-        (static_cast<Creature*>(target)->IsInEvadeMode() || static_cast<Creature*>(target)->IsEvadeBecauseTargetNotReachable());
+        (static_cast<Creature*>(target)->IsInEvadeMode() || static_cast<Creature*>(target)->CanNotReachTarget());
 
     std::map<ObjectGuid, uint32>& unreachable = context->GetValue<std::map<ObjectGuid, uint32>&>("unreachable targets")->Get();
-    auto givenUp = unreachable.find(target->getObjectGuid());
+    auto givenUp = unreachable.find(target->GetGUID());
     if (givenUp != unreachable.end())
     {
         if (WorldTimer::getMSTime() < givenUp->second &&
-            (cannotBeReached || target->GetVictim() != playerToCheckAgainst || !IsWithinLOSInMapCompat(playerToCheckAgainst, target, true)))
+            (cannotBeReached || target->GetVictim() != playerToCheckAgainst || !playerToCheckAgainst->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)))
             return true;
         unreachable.erase(givenUp);
     }
@@ -780,7 +786,7 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
         if (givenUpKind != unreachableKinds.end())
         {
             if (WorldTimer::getMSTime() < givenUpKind->second &&
-                (cannotBeReached || target->GetVictim() != playerToCheckAgainst || !IsWithinLOSInMapCompat(playerToCheckAgainst, target, true)))
+                (cannotBeReached || target->GetVictim() != playerToCheckAgainst || !playerToCheckAgainst->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)))
                 return true;
             unreachableKinds.erase(givenUpKind);
         }
@@ -795,8 +801,8 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
         uint32 const zone = target->GetZoneId();
         bool capital = zone == 1637 || zone == 1519 || zone == 1537 || zone == 1657 || zone == 1497 || zone == 1638;
         if (!capital)
-            if (AreaTableEntry const* area = GetAreaEntryByAreaID(zone))
-                capital = AreaHasFlagsCompat(area, AREA_FLAG_CAPITAL);
+            if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(zone))
+                capital = area && (area->Flags[0] & uint32(AreaFlags::LinkedChat)) != 0;
         if (capital)
             return true;
         // Hostile-town guard: target stands among guards hostile to this bot's team
@@ -815,7 +821,7 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
     // walked on while being hit. Answering pulls nothing new; flee and
     // outnumbered still decide whether the fight is winnable.
     bool const alreadyFightingBot = target->GetVictim() == playerToCheckAgainst ||
-        target->GetThreatManager().getThreat(playerToCheckAgainst) > 0.0f;
+        target->GetThreatManager().GetThreat(playerToCheckAgainst) > 0.0f;
     if (ai::ShouldIgnoreHardHostile((int)target->GetLevel(), (int)playerToCheckAgainst->GetLevel(), alreadyFightingBot) && ai->GetState() == BotState::BOT_STATE_NON_COMBAT)
     {
         // When traveling a long distance.
@@ -891,7 +897,7 @@ std::string AttackersValue::Format()
         if (wo)
             out << wo->GetName();
         else
-            out << GuidTextCompat(target);
+            out << target.ToString();
     }
 
     return out.str();

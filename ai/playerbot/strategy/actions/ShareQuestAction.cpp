@@ -2,6 +2,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "ShareQuestAction.h"
+#include "host/TbQuestHelpers.h"
 
 using namespace ai;
 
@@ -18,17 +19,17 @@ bool ShareQuestAction::Execute(Event& event)
     if (!entry)
         return false;
 
-    Quest const* quest = sObjectMgr.GetQuestTemplate(entry);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
     if (!quest)
         return false;
 
     // remove all quest entries for 'entry' from quest log
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
-        uint32 logQuest = GetQuestSlotIdCompat(bot, slot);
+        uint32 logQuest = ((bot) && (slot) < MAX_QUEST_LOG_SIZE ? (bot)->GetQuestSlotQuestId(slot) : 0);
         if (logQuest == entry)
         {
-            PushQuestToPartyCompat(bot, entry);
+            tbhost::quest::PushToParty(bot, entry);
             ai->TellPlayer(requester, "Quest shared", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return true;
         }
@@ -44,8 +45,8 @@ bool AutoShareQuestAction::Execute(Event& event)
 
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
-        uint32 logQuest = GetQuestSlotIdCompat(bot, slot);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(logQuest);
+        uint32 logQuest = ((bot) && (slot) < MAX_QUEST_LOG_SIZE ? (bot)->GetQuestSlotQuestId(slot) : 0);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(logQuest);
 
         if (!quest)
             continue;
@@ -73,7 +74,7 @@ bool AutoShareQuestAction::Execute(Event& event)
             if (!player->SatisfyQuestLog(false))
                 continue;
 
-            if (PlayerSharingQuestCompat(player))
+            if (((player) && !(player)->GetPlayerSharingQuest().IsEmpty()))
                 continue;
 
             if (PlayerbotAIStorage::Instance().GetAI(player))
@@ -92,7 +93,7 @@ bool AutoShareQuestAction::Execute(Event& event)
         if (!partyNeedsQuest)
             continue;
 
-        PushQuestToPartyCompat(bot, logQuest);
+        tbhost::quest::PushToParty(bot, logQuest);
         ai->TellPlayer(requester, "Quest shared", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         shared = true;
     }

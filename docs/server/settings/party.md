@@ -31,11 +31,18 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 | [`AiPlayerbot.OwnedBotAutogearEnabled`](#aiplayerbotownedbotautogearenabled) | `0` | Enables `.bot autogear`. |
 | [`AiPlayerbot.OwnedBotAutogearQualityCap`](#aiplayerbotownedbotautogearqualitycap) | `2` | Highest item quality `.bot autogear` may give. |
 | [`AiPlayerbot.OwnedBotAutogearIlvlCap`](#aiplayerbotownedbotautogearilvlcap) | `0` | Highest item level `.bot autogear` may give. |
+| [`AiPlayerbot.VariedCompanionGear`](#aiplayerbotvariedcompaniongear) | `0` | Companions of one class and spec get different, equally strong gear; enables `.bot regear`. |
+| [`AiPlayerbot.CompanionRegearCooldown`](#aiplayerbotcompanionregearcooldown) | `300` | Seconds before the same companion may be re-geared again. |
 | [`AiPlayerbot.PlayerAutogearForAll`](#aiplayerbotplayerautogearforall) | `0` | Lets every player run `.autogear` on themselves instead of GMs only. |
 | [`AiPlayerbot.OwnedBotSummonCooldown`](#aiplayerbotownedbotsummoncooldown) | `300` | Seconds between two `.bot summon` uses for one bot. |
+| [`AiPlayerbot.PlayerGotoOwnBot`](#aiplayerbotplayergotoownbot) | `0` | Enables `.bot goto`. |
+| [`AiPlayerbot.PlayerGotoOwnBotCooldown`](#aiplayerbotplayergotoownbotcooldown) | `0` | Seconds between two `.bot goto` trips by one character. |
+| [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
 | [`AiPlayerbot.RollBadItemsWithPlayer`](#aiplayerbotrollbaditemswithplayer) | `0` | Lets bots need-roll filler equipment instead of greeding it. |
 | [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Completes your copy of a quest when your bot turns it in. |
 | [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Completes a bot's quest when you turn it in. |
+| [`AiPlayerbot.AltBots`](#aiplayerbotaltbots) | `0` | Lets one of your own alts keep playing when it leaves your party. |
+| [`AiPlayerbot.AltBotsLogoutWithOwner`](#aiplayerbotaltbotslogoutwithowner) | `0` | Logs your alts that play on their own out when you log out. |
 
 ## Owned bots
 
@@ -179,6 +186,36 @@ Limits candidate items to this item level or lower. `0` leaves the character lev
 
 </details>
 
+### `AiPlayerbot.VariedCompanionGear`
+Enables varied companion gear and `.bot regear`.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+When on, a hire of a class and spec gets a kit drawn from the pieces that are as good as the best one: same quality, within four item levels and 92% of the stat score for the levelled kit, three item levels and 95% for a contract tier set. A per-bot guard keeps the summed item level within one average item level and the summed score within 4% of the unvaried kit, so companions of one class are no longer identical and none is clearly weaker.
+
+- Applies to hire provisioning, `.bot autogear` and `.bot regear`; pool bots, real players' `.autogear` and the GameMaster `.tb gear set` stay deterministic.
+- `.bot autogear` only replaces a worn piece at +10% or better.
+- The two ring slots and the two trinket slots always hold different pieces: a piece the other slot took is not a candidate, and a slot whose tier piece went to the other slot takes the best remaining tier piece instead of keeping its levelled one.
+- `.bot regear` redraws a contract slot that wears its tier item (a slot with no other candidate keeps its piece) and redraws the levelled slots the contract set cannot fill from the levelled pieces; it draws from a fresh salt on every call, and a replacement is only destroyed once the new piece is known to fit.
+- The picks are stable across restarts (a hash of the bot's character id), so an automatic pass does not flip a companion's kit back and forth.
+
+With this off every gear path behaves as before and `.bot regear` answers that varied companion gear is off.
+
+</details>
+
+### `AiPlayerbot.CompanionRegearCooldown`
+Seconds before the same companion may be re-geared again.
+**Default:** `300` · **Values:** seconds (`0` to `86400`; `0` no wait) · **Restart:** not needed (`.reload config` applies it)
+
+<details>
+<summary>How it works in detail</summary>
+
+`.bot regear` stamps the wait after a run that checked the kit, not on a refusal (dead, in combat, in a dungeon run, not yours). GameMasters are exempt. The wait is kept in memory and forgotten on a restart.
+
+</details>
+
 ### `AiPlayerbot.PlayerAutogearForAll`
 Lets every player gear themselves with `.autogear`.
 **Default:** `0` · **Values:** `0` GMs only, `1` every player on themselves · **Restart:** needed
@@ -196,7 +233,7 @@ Characters on a challenge mode stay GM-only whatever this says. Bots are never g
 </details>
 
 ### `AiPlayerbot.OwnedBotSummonCooldown`
-Seconds between two `.bot summon` uses for the same bot.
+Seconds between two `.bot summon` uses for the same bot; the same wait bounds `.bot revive` of that bot, with its own stamp.
 **Default:** `300` · **Values:** seconds (`0` to `3600`; `0` no wait) · **Restart:** not needed (`.reload config` applies it)
 
 On ForeverCore this key is read from `worldserver.conf` or `worldserver.conf.d/tortoisebots.conf`, not from `aiplayerbot.conf`.
@@ -204,7 +241,49 @@ On ForeverCore this key is read from `worldserver.conf` or `worldserver.conf.d/t
 <details>
 <summary>How it works in detail</summary>
 
-`.bot summon <bot>` brings a bot to its master. The caller must be that bot's master (a GameMaster may summon any bot), and after a use the same bot cannot be summoned again for this many seconds, so it cannot be used in a loop.
+`.bot summon <bot>` brings a bot to the caller. The caller must own that bot (a character on the same Battle.net account) or be the player who hired it; it need not be in the caller's party or raid, and a GameMaster may summon any bot. After a use the same bot cannot be summoned again for this many seconds, so it cannot be used in a loop. `.bot revive` counts the same number of seconds per bot on its own stamp.
+
+</details>
+
+### `AiPlayerbot.PlayerGotoOwnBot`
+Enables `.bot goto <bot>`, which takes you to one of your own bots.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+`.bot goto <CharacterName>` is the reverse of `.bot summon`: you travel to the bot through the same shared teleport, so the map,
+instance and entry rules and the refusal codes are the same. Going into a dungeon or raid needs the bot to be in your group and the
+instance's own entry rule to pass. Only your own bots may be named (the same ownership `.bot summon` uses, plus a hire whose
+recorded master you are), and a bot inside a running dungeon run is refused. The caller must be alive, out of combat, not on a taxi and not being
+teleported, and the trip is never into or out of a battleground. Off by default because some servers see it as a free teleport.
+
+</details>
+
+### `AiPlayerbot.PlayerGotoOwnBotCooldown`
+Seconds between two `.bot goto` trips by the same character.
+**Default:** `0` · **Values:** seconds (`0` to `3600`; `0` no wait) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A trip stamps the caller only when it lands on its destination, so a refused trip costs no wait, and so does a trip the destination
+turns away at the map load (the instance filled up or its encounter started in transit, and the server sends the caller to their home
+bind instead). A GameMaster is not held by the wait. The wait is per character and lives in memory; a server restart forgets it.
+
+</details>
+
+### `AiPlayerbot.PlayerGotoOwnBotCostCopper`
+Copper charged for one `.bot goto` trip.
+**Default:** `0` · **Values:** copper (`0` to `1000000000`; `0` free, `10000` = one gold) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The fee is taken when the trip starts, before the teleport is asked for, so the landing always keeps exactly the amount the caller was
+told: a balance that changes in between cannot shorten it. A landing the destination turns away at the map load returns exactly that
+fee, by mail when the purse is too full to take the credit (the money cap). A caller who cannot pay is refused `poor` before anything
+is taken. A second trip cannot start while the first is still in the air (`trip-pending`). A GameMaster pays nothing.
 
 </details>
 
@@ -243,11 +322,78 @@ When the master has a quest complete and the bot's copy is still incomplete or f
 
 </details>
 
+## Alt-bots
+
+### `AiPlayerbot.AltBots`
+Lets one of your own alts keep playing when it leaves your party.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+It only applies to a character you logged in with `.bot add`: when it is kicked from your party, or the party breaks up, it drops your follow order and plays on its own with the free-bot kit (quests, grind, travel, food, loot, rolls). A GameMaster's `.tb ungroup` counts as leaving too. When the switch is off (the default) a kicked alt stays your companion, as before.
+
+With `TortoiseBots.AltBots.LevelZone = 1` (the default, read at world startup and on `.reload config`) an alt that starts outside the zone band that fits its level is moved once to a graveyard of a zone that does: a zone whose average level is within 5 of the alt's, and a second look at 8 when no point within 5 could be used. The zone the alt stands in and every destination are rated the same way, from the server's own zone levels, so a town inside a fitting zone does not move it; a destination is used only when the server's loaded terrain places its graveyard inside the zone it is rated as. It never moves below level 10, in an instance or battleground (a release through the exit portal or the graveyard stays as it was, and the alt is not moved again after it), while a real player shares its group, in combat, while dead or teleporting, or into a zone that is the other faction's home; a guarded hostile town is skipped while `AiPlayerbot.AvoidHostileTowns` is on. The destinations are `forever/data/zones/alt-level-spots.csv`. `0` leaves the alt where it stands. The move happens once at the start, never per tick, and the alt then simply plays from there.
+
+The character stays yours: its gear and bags are kept, it spends gold only on trainer spells, repairs and flight paths (never mounts, bags or respecs), never spends talent points, never uses the auction house, mail or guild bank, leaves its guild and PvP flag alone, abandons only quests it took itself while playing, and keeps 10 quest-log slots free for you. Strangers may give it combat orders; only your account may change anything else. While an alt plays it takes one random-bot pool slot (`TortoiseBots.Pool.TargetOnline`).
+
+The session ends with a summary on `.bot logout`, on `.bot add` (it becomes your companion again without a relog) or when you log in on the character yourself. Everything is in memory: alts do not come back after a server restart.
+
+</details>
+
+### `AiPlayerbot.AltBotsLogoutWithOwner`
+Logs your alts that play on their own out when you log out.
+**Default:** `0` · **Values:** `0` they keep playing, `1` they log out with you · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+With `0`, an alt keeps playing after your logout until you `.bot remove` it or the server restarts. Your next login prints one away line per alt (level, gold, quests, deaths, equipped upgrades, zone); `.bot alts` shows the same lines at any time. With `1`, each alt logs out at your logout, with its end-of-session summary in the server log.
+
+</details>
+
+## Raid and party chat calls
+
+These keys live in `tortoisebots.conf` (`worldserver.conf.d/tortoisebots.conf`), not in `aiplayerbot.conf`, and `.reload config` applies them.
+
+### `TortoiseBots.RaidChat.Enable`
+Lets bots call out six group-useful mechanics in party and raid chat.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+<details>
+<summary>What is said, when, and the limits</summary>
+
+The bots are silent by default (the module's chatter removal still rules): this is a narrow, opt-in exception. With the switch on, a bot in your party or raid sends exactly one line for each of these events:
+
+| Event | Line (English) |
+| :--- | :--- |
+| A bomb debuff appears on the bot (Living Bomb, Burning Adrenaline, Mutating Injection, Emerald Rot, Detonate Mana) | `<spell> on me! Keep away from me.` |
+| A creature charms the bot | `I'm mind controlled! Crowd-control me, don't kill me.` |
+| The bot applied a polymorph, banish, shackle undead, sap or sleep | `<spell> on [icon]<target>. Don't break it.` |
+| That crowd control ended sooner than the aura was due to expire (after diminishing returns), with the target alive and in combat | `<spell> on [icon]<target> broke!` |
+| A dungeon or world boss died with the bot's group credited | `<boss> down.` |
+| Every group member on an instance map is dead; a priest in Spirit of Redemption counts as lost | `Wipe. Release and run back.` |
+
+Fear, stun, root, freezing trap and charm are not called out: they break by design or are placed before the pull. The bot never changes what it does because of a line; the feature only talks.
+
+**Who hears it.** Only a party or raid that has at least one real player in the world. A bots-only group gets nothing, and a battleground or arena map gets nothing. A line goes only to the group members who are real players in the world and have not opted out; a player held in a battleground raid is not one of them, even though the server keeps their party reference. The line is sent as raid chat in a raid group and as party chat in a party, always in the common language. A player can stop the lines for themselves with `.bot raidchat off` (kept in RAM until the server restarts); a group where every real player opted out hears nothing.
+
+**Limits.** Per bot one line per 8 seconds; the same bot, event and subject once per 30 seconds; per group a 3-second gap and at most 6 lines per minute; the same event and subject from any bot in the group once per 10 seconds, with a bomb counted per carrier so two bots carrying the same bomb both call it out; a wipe once per 120 seconds per group. Bomb and charmed calls skip only the 3-second group gap. A line the limits drop is never queued, so nothing arrives late.
+
+</details>
+
+### `TortoiseBots.RaidChat.Bombs`, `.Charm`, `.CrowdControl`, `.Boss`
+Turn single triggers on or off.
+**Default:** `1` each · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+### `TortoiseBots.RaidChat.BotCooldownSeconds`, `.GroupGapSeconds`, `.GroupPerMinute`
+The two gaps and the group cap: per-bot seconds (2-120), the shortest gap in a group in seconds (1-30), and the most lines in a group in any minute (1-30).
+**Default:** `8` / `3` / `6` · **Restart:** not needed (`.reload config`)
+
 ## Not in this build
 
 These settings from the Turtle WoW version have no effect in the ForeverCore build:
 
-- **Autonomous alts** (`AltBots`, `AltBotsLogoutWithOwner`): the autonomous-alt service is not part of this build, so these two keys change nothing.
 - **Automatic summon on group invite** (`OwnedBotSummonWhenGroup`, `OwnedBotSummonAllowInCombat`, `OwnedBotSummonAllowMasterDead`, `OwnedBotSummonAllowBotDead`, `OwnedBotSummonRevive`, `OwnedBotSummonRepair`): use `.bot summon <bot>` instead.
 - **Innkeeper summoning** (`SummonAtInnkeepersEnabled`) and the free non-GM instant summon (`NonGmFreeSummon`): `.bot summon` has its own ownership checks.
 - **Cheat flags** (`BotCheats`, `RndBotCheats`): bots play by normal game rules here; none of the cheat keywords is applied.

@@ -40,6 +40,20 @@ class RaidGroupsWiring(unittest.TestCase):
         self.assertIn("h3::RaidConvertBlocked(group, blocked)", join)
         self.assertNotIn("raids are not in this slice", mgr)
 
+    def test_a_five_player_instance_is_never_converted(self):
+        # A raid group gets no credit for a five-player instance's quests: a join that would convert the party refuses
+        # instead, in both the login plan and the join itself.
+        mgr = read("forever/src/TbBotMgr.cpp")
+        self.assertIn("bool PartyInFivePlayerInstance(Group* group)", mgr)
+        login = body(mgr, "std::string BotMgr::Login(")
+        join = body(mgr, "std::string BotMgr::JoinParty(")
+        self.assertIn("inInstance = PartyInFivePlayerInstance(group);", login)
+        self.assertIn("isRaid, members, inInstance)", login)
+        self.assertIn("PartyInFivePlayerInstance(group) || InFivePlayerInstance(bot)", join)
+        self.assertIn("group->GetMembersCount(), inInstance)", join)
+        self.assertIn('plan.code == "party-in-instance"', login)
+        self.assertIn('plan.code == "party-in-instance"', join)
+
     def test_party_becomes_a_raid_after_the_invite_and_before_the_member(self):
         join = body(read("forever/src/TbBotMgr.cpp"), "std::string BotMgr::JoinParty(")
         invite = join.index("group->AddInvite(bot)")
@@ -115,7 +129,10 @@ class RaidGroupsWiring(unittest.TestCase):
         self.assertIn("BotMgr::Instance().GroupWith(guid, master, true)", scripts)                              # .tb group
         self.assertIn("GroupWith(member->GetGUID(), leader->GetGUID(), true)", read("forever/src/host/TbPartyState.cpp"))
         self.assertIn("BotMgr::Instance().GroupWith(bot, m.lead);", read("forever/src/host/cmd/TbCmdBinding.cpp"))  # restore: 5-man
-        self.assertIn("BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true);", read("forever/src/host/player/TbPlayerCmd.cpp"))
+        # `.bot add`: only a configured cap above the party's four lets it make or fill a raid.
+        player = read("forever/src/host/player/TbPlayerCmd.cpp")
+        self.assertIn("bool const allowRaid = OwnedLoginMayRaid(s_maxBots, BotMgr::Instance().RaidsEnabled());", player)
+        self.assertIn("BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true, false, allowRaid);", player)
         mgr = read("forever/src/TbBotMgr.cpp")
         self.assertIn("if (JoinParty(member, leader).empty())", mgr)                                           # quest groups: 5-man
         self.assertIn("JoinParty(me, master, bot.allowRaid)", mgr)                                             # the login's own join

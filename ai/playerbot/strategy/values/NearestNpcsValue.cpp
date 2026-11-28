@@ -3,9 +3,10 @@
 #include "NearestNpcsValue.h"
 
 #include "playerbot/ServerFacade.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "host/TbGridHelpers.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -13,7 +14,7 @@ using namespace MaNGOS;
 void NearestNpcsValue::FindUnits(std::list<Unit*> &targets)
 {
     AnyUnitInObjectRangeCheck u_check(bot, range);
-    VisitUnitsCompat(bot, targets, u_check, range);
+    TortoiseBots::units::VisitUnits(bot, targets, u_check, range);
 }
 
 bool NearestNpcsValue::AcceptUnit(Unit* unit)

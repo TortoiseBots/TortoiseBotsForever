@@ -46,7 +46,7 @@ def main():
         "Claim", "DismissNow", "DismissForRefund", "EnsureDeletionIntent", "Forget", "IsHired", "GetMaster",
         "IsBoundByHirer", "MarkGrouped", "SetGearTier", "GearTier", "BeginCommand", "ConfirmCommand",
         "CancelCommand", "EndCommand", "CommandedHireCount", "KeepInstanceAfterPartyMove", "OnGroupMemberRemoved",
-        "OnGroupDisband", "OnMasterLogin", "OnMasterLogout", "Update",
+        "OnGroupDisband", "OnMasterLogin", "OnMasterLogout", "Update", "HireEnded", "IsDismissalPending",
     ]
     for method in methods:
         check(method + "(" in header, "the contract declares " + method)
@@ -74,9 +74,19 @@ def main():
         check("`" + column + "`" in sql, "tb_hire has " + column)
     check("CREATE TABLE IF NOT EXISTS `tb_hire`" in lifecycle, "the module can create its own table")
     check("DecideHireDeletion(" in lifecycle, "deletion goes through the three-fact guard")
+    # A hire whose end was recorded keeps its character when the deletion is deferred or abandoned, so the end itself is
+    # the remembered fact a saved commander binding reads - filled by every deletion queue and by the restart's ledger
+    # recovery, never read from the character cache.
+    check("m_ended.insert(guidLow);" in lifecycle, "every recorded hire end is remembered")
+    check("m_ended" in lifecycle.split("bool HireLifecycle::HireEnded", 1)[1].split("\n}", 1)[0],
+          "HireEnded reads the remembered ends and nothing else")
+    check("sCharacterCache" not in lifecycle, "the hire lifecycle never reads the character cache")
+    check("m_pendingDismissals.begin(), m_pendingDismissals.end()" in
+          lifecycle.split("bool HireLifecycle::IsDismissalPending", 1)[1].split("\n}", 1)[0],
+          "a queued dismissal answers for its hire")
     check("hire::IsHireAccount(ledgerAccountId)" in lifecycle, "the guard proves the hire account")
     check("Player::DeleteFromDB(guid, accountId, true, true)" in lifecycle, "the character is deleted finally")
-    check("return tbs_poolgear::IsHired(bot)" in read("forever/src/compat/TbCompat_PoolGear.h"),
+    check("return tbs_poolgear::IsHired(bot)" in read("forever/src/host/TbPoolGearHelpers.h"),
           "the pool gear top-up asks the ledger whether a bot is a hire")
 
     # Accounts: the required entry point and the naming/stamp proof.

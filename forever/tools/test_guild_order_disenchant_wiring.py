@@ -31,7 +31,7 @@ def store_text():
     if MUTATE:
         # The failing case first: a store that skips the schema probe would
         # let the core abort on a missing table.
-        text = text.replace("CharacterSchemaHasCompat", "SkipSchemaProbe")
+        text = text.replace("TbCharStore::HasColumns", "SkipSchemaProbe")
         text = text.replace("fields[2].GetUInt64()", "fields[2].GetUInt32()")
     return text
 
@@ -59,10 +59,10 @@ class TestDisenchantWiring(unittest.TestCase):
 
     def test_store_is_guarded_and_reads_the_full_guid(self):
         store = store_text()
-        self.assertIn("CharacterSchemaHasCompat", store)
-        self.assertIn("CharacterQueryGuardedCompat", store)
-        self.assertIn("CharacterExecuteGuardedCompat", store)
-        self.assertIn("WorldQueryNamesCompat", store)
+        self.assertIn("TbCharStore::HasColumns", store)
+        self.assertIn("TbCharStore::Query", store)
+        self.assertIn("TbCharStore::Execute", store)
+        self.assertIn("TbSqlNames::SelectNames", store)
         self.assertNotRegex(store, r"\bCharacterDatabase\s*(?:\.|->)\s*(?:Query|PQuery|Execute|PExecute|DirectExecute)\b")
         self.assertIn("fields[2].GetUInt64()", store)
         self.assertIn("\"created_at\"", store)

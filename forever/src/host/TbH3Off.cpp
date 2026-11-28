@@ -83,6 +83,7 @@ bool HandleSchool(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { re
 bool HandleLearn(ChatHandler* handler, Trinity::ChatCommands::Tail args)    { return NotBuilt(handler, args, "learn"); }
 bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail args)    { return NotBuilt(handler, args, "equip"); }
 bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail args) { return NotBuilt(handler, args, "removeitem"); }
+bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail args)  { return NotBuilt(handler, args, "unequip"); }
 bool HandleItemScan(ChatHandler* handler, Trinity::ChatCommands::Tail args) { return NotBuilt(handler, args, "itemscan"); }
 bool HandleStatCensus(ChatHandler* handler, Trinity::ChatCommands::Tail args) { return NotBuilt(handler, args, "statcensus"); }
 bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { return NotBuilt(handler, args, "gear"); }
@@ -137,6 +138,10 @@ namespace lfg
 bool HandleLfg(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 {
     return h3::NotBuilt(handler, args, "lfg");
+}
+bool HandlePlayerLfg(Player* who, std::string_view /*tail*/)
+{
+    return who != nullptr;
 }
 void RegisterScripts() { }
 }

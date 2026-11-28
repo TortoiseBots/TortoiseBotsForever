@@ -4,14 +4,16 @@
 //
 // The claim runs on the world thread from chatin::Resolve before the inbox push, so an answered line never reaches the engine. A
 // line this file leaves alone (a bare party `use`, an item the engine knows, another bot's name) is unchanged for the engine.
+#include "host/TbCoreGlue.h"
 #include "host/TbHostObjectUse.h"
 
 #include "host/TbHostRitualFill.h"
 #include "host/TbObjectUsePure.h"
 
-#include "compat/botpch_forever.h"
 
-#include "compat/TbItemPrototype.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "World.h"
 
 #include <list>
 #include <string>
@@ -111,8 +113,8 @@ bool HasBagItemNamed(Player* bot, std::string const& word)
     {
         if (!item)
             return ItemSearchCallbackResult::Continue;
-        ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
-        if (proto && ou::NameMatches(proto->Name1, proto->ItemId, word))
+        ItemTemplate const* tpl = item->GetTemplate();
+        if (tpl && ou::NameMatches(tpl->GetName(sWorld->GetDefaultDbcLocale()), tpl->GetId(), word))
         {
             found = true;
             return ItemSearchCallbackResult::Stop;
@@ -131,7 +133,7 @@ std::uint32_t RitualCasters(Player* bot, SpellInfo const* info, std::uint32_t sp
         {
             if (effect.Effect != SPELL_EFFECT_TRANS_DOOR && effect.Effect != SPELL_EFFECT_SUMMON_OBJECT_WILD)
                 continue;
-            GameObjectTemplate const* tpl = sObjectMgr.GetGameObjectTemplate(static_cast<std::uint32_t>(effect.MiscValue));
+            GameObjectTemplate const* tpl = sObjectMgr->GetGameObjectTemplate(static_cast<std::uint32_t>(effect.MiscValue));
             if (tpl && tpl->type == GAMEOBJECT_TYPE_RITUAL)
                 return tpl->ritual.casters;
         }
@@ -215,7 +217,7 @@ bool HandleRitual(Player* bot, Player* sender, std::string const& name)
     {
         spellId = ai->GetAiObjectContext()->GetValue<std::uint32_t>("spell id", kRitualSpellName)->Get();
         if (spellId)
-            info = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+            info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     }
     facts.known = info != nullptr;
     facts.inCombat = bot->IsInCombat();

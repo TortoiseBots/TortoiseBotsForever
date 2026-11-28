@@ -44,7 +44,7 @@ TortoiseBots.Pool.GearOnCreate = 1
 
 1. Set the keys.
 2. Create characters with [`.tb pool create <n>`](admin-commands.md#the-bot-pool). Creation is paced: one character per world tick at most, at most `CreatePerMinute` per minute, never past `MaxCharacters`.
-3. Start the schedule with [`.tb pool start`](admin-commands.md#the-bot-pool).
+3. Set `TortoiseBots.Pool.TargetOnline` above `0`. The schedule starts automatically when the world is up (and after an active startup reset finishes); use [`.tb pool stop`](admin-commands.md#the-bot-pool) to drain and pause it, and [`.tb pool start`](admin-commands.md#the-bot-pool) to start or restart it manually.
 
 `CreatePerMinute = 0` means nothing may be created; `MaxCharacters = 0` means the pool cannot grow. `.tb pool create` creates only what still fits under the cap and refuses a full pool. If the core refuses one character (a race the realm's client data cannot create), that composition is skipped, the race is not rolled again for the rest of the job, the refusal is logged once, and creation continues; the job stops only when nothing it rolls can be created.
 
@@ -58,7 +58,7 @@ A pool bot's spec tree follows the live spec shares of its class (`TortoiseBots.
 
 Characters are made at level 1. On a bot's **first login** the module spawns it once:
 
-- `AiPlayerbot.RandomBotStartLevelMin` / `.Max` (default `1` / `60`) roll its start level, before its level-bound spells, talents and professions are synced. Bots level up by playing from there.
+- `AiPlayerbot.RandomBotStartLevelMin` / `.Max` (default `5` / `60`) roll its start level, before its level-bound spells, talents and professions are synced. Bots level up by playing from there. Lineage alts stay at level 1.
 - With `TortoiseBots.Pool.GearOnCreate = 1` (the default), a bot of level 5 or above gets a one-time gear kit: level- and spec-fitting white, green and blue items, from the classic table and Forever's own items. The quality follows the level band (white below 20, green from 20), with a rolled number of slots one quality up (0-1 green at 5-9, 1-2 at 10-14, 2-3 at 15-19, 0-2 blue at 20-29, 3-5 at 30-49, 6-9 at 50-60) spread over the slots that really have such a piece; within a slot the kit picks among the best-fitting pieces, so two bots of one level do not look the same. Every piece passes the source check (no raid, PvP, reputation or unobtainable gear), and no piece sits above the bot's own level plus `AiPlayerbot.RandomGearMaxItemLevelAboveLevel`. The source check classifies the item, not the quest that rewards it, so a quest reward's own level is not enforced.
 - A bot that spawns at level 1-4 keeps the core's starter outfit for good, and no bot is seeded a second time. Existing bots (played time above zero) are never touched. The record that a spawn happened is a `pool-spawn` row in the characters table `tortoise_bots_player_flag`.
 
@@ -71,7 +71,7 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 | Key | Default | Meaning |
 | :--- | :---: | :--- |
 | `TortoiseBots.Pool.TargetOnline` | 0 | Bots to keep online. 0 runs the schedule but logs nobody in. Up to 5000. |
-| `TortoiseBots.Pool.LoginsPerMinute` | 20 | At most this many logins in any 60 seconds, and at most one per second. 0 = no logins. |
+| `TortoiseBots.Pool.LoginsPerMinute` | 1800 | At most this many logins in any 60 seconds, and at most 30 per second. 0 = no logins. |
 | `TortoiseBots.Pool.SessionMinutes.Min` / `.Max` | 30 / 90 | A session's rolled length in minutes. A living bot in combat keeps its session until the fight ends. |
 | `TortoiseBots.Pool.OfflineMinutes.Min` / `.Max` | 5 / 20 | How long a bot stays away after its session. |
 | `TortoiseBots.Pool.PopulationLow` / `.PopulationHigh` | 10 / 50 | The presets behind `.tb pool population low\|high`. |
@@ -84,7 +84,23 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 - A bot that gets a master is **bound**: it leaves the online count and the pool never logs it out. Its account is out of reach until the binding ends, so the pool may need more characters than its target to refill that slot. `.tb pool status` says `capped by accounts: N` when the target is above the accounts left.
 - A lowered target logs out the newest sessions first, never a dead or fighting bot.
 - `.tb pool stop` drains every pool bot at five logouts per second. A bot held in a running battleground is released when the match ends or after `TortoiseBots.Bg.MaxMinutes`.
-- No login is planned while the core's shutdown countdown runs.
+- No login is planned while the core's shutdown countdown runs. In the countdown's last seconds — as many as the bots in the world need at five logouts per second, plus a small margin — the pool drains at that rate, so a long restart warning keeps the population playing until then and the final teardown normally has only the bots a player holds or a battleground match keeps. A countdown too short (or none at all, as with a signal) hands whatever remains to the teardown.
+
+### Day rhythm
+
+`AiPlayerbot.WorldDayRhythm = 1` makes the online target follow the server's local time, and has a bot leave on foot instead of blinking out. Off (the default), every pass plans exactly what it planned before.
+
+- `TortoiseBots.Pool.TargetOnline` (or `.tb pool population`) is the day's **peak**. `AiPlayerbot.WorldDayRhythm.Curve` holds 24 percentages, one per hour 00..23, interpolated in a straight line between the hours (floored). The goal is that percentage of the peak, floored: a ceiling, never above the configured target, and never below `AiPlayerbot.WorldDayRhythm.MinOnline` (capped at the peak itself). The shipped curve is quiet at night (30 % at 03:00-05:00) and full from 19:00 to 21:00.
+- The effective target moves toward the goal at `RampPerMinute` bots a minute, downward and upward; the login rate still paces the fill and the drain still paces the logouts.
+- A lowered target gives up the sessions whose end is due soonest, not the newest.
+- A walk begun only to lower the population is cancelled, newest first, when the target rises again before it logs out. A walker a fight or an errand interrupts is back in the pool before the cancellation counts the target's room, so its slot is never spent on a walk it no longer fills; a walker that took a master (or left the world) returns no slot at all, because it does not fill the target. Its own logout shares the five-per-second drain with every other pool logout, even when its session clock runs out during the walk. A dead bot (its corpse grace over) logs out where it lies and never starts a walk.
+- A bot about to log out for its session's end or a target cut walks away when a real player is within `WatchYards`: to the nearest friendly innkeeper within `InnYards` and logs out there, or, with no inn in reach, to a point 50 yards off that is at least 45 yards from every player and out of their sight. Nobody watching (or already resting in a tavern): it logs out where it stands. A walk that runs out of `WalkSeconds` or cannot move logs out anyway. At most `MaxWalking` departures walk at once and at most two start per second.
+- Arrivals are gated: a bot comes back to the point it left unless that point was an inn or no real player is within `WatchYards` of it; otherwise the login waits a minute. It appears where it left — nothing teleports it.
+- A **busy** bot is never taken away by the rhythm: grouped (any group), trading, inside an instance, in a battleground queue, on a flight, in the dungeon finder, or in a capital errand, market, mail or guild-order errand. Its session's end waits until it is free.
+- When the pool starts, sessions begun in the first ten minutes are shortened to 25-100 % of their rolled length (never under five minutes), so the first sessions do not all end together.
+- `.tb pool stop` ends every walk at once and the drain then logs those bots out at five per second. A server shutdown ends each walk at the point it has reached instead of finishing it, and the bot logs out where it stands; the walk keeps the reason it began with, so a walk begun for a target cut still waits for that same five per second — six such walkers leave a few at a time instead of all six in one pass. In the last seconds of a shutdown countdown the rest of the pool drains at five per second too, so the final teardown normally has only bound bots or a match's bots to take. Turning the switch off also ends the walks, but the target returns to the configured peak and the walkers rejoin the plan.
+
+Not in this pass: the "rest at the inn at night" share and the crowd caps around meeting places (14 bots in 45 yards). They are their own follow-up. A login never moves the saved position, so no bot is teleported in front of a player.
 
 ### The level ladder
 
@@ -145,7 +161,7 @@ Unlike the Turtle build, there is no auction settlement phase: the reset refuses
 
 - The pool characters and their progress: levels, equipment, bags, bank, quests, professions. Deletion goes through the core's own character deletion.
 - The `tb_pool_character` rows for those targets, then the row's state changes to the new generation.
-- Lineage rows if that old table happens to exist; the Forever pool keeps no lineages.
+- The `tortoise_bots_lineage` rows: every lineage alt the pool rolled. A reset is the only thing that clears them; the [population settings](settings/world-population.md) describe the lineages.
 
 Login accounts are **not** deleted by a reset; the refill creates new characters on the accounts the registry already holds (or new pool accounts when it needs more). Player accounts and characters are never touched.
 

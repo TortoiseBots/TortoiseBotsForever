@@ -1,8 +1,8 @@
-// Standalone test of the module's creature combat clock (forever/src/compat/TbCombatClockPure.h), the core-free half of
+// Standalone test of the module's creature combat clock (forever/src/host/TbCombatClockPure.h), the core-free half of
 // CombatTimeCompat on ForeverCore (TBF #208: the constant -1 kept the cc mark's fight-start hold window closed, so the party
 // fought an ordered mark from the first second and broke every Polymorph):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_combat_clock.cpp -o /tmp/test_combat_clock && /tmp/test_combat_clock
-#include "forever/src/compat/TbCombatClockPure.h"
+#include "forever/src/host/TbCombatClockPure.h"
 #include "ai/playerbot/strategy/values/CcMarkHoldPolicy.h"
 
 #include <cstdio>

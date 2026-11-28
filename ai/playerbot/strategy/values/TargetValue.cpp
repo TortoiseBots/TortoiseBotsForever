@@ -12,9 +12,15 @@
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "PossibleAttackTargetsValue.h"
 #include "RtiTargetValue.h"
-#include "Objects/Unit.h"
+#include "Unit.h"
 #include "LastMovementValue.h"
 #include "playerbot/strategy/values/Formations.h"
+#include "host/TbCombatClockPure.h"
+#include "host/TbGuidKey.h"
+#include "host/TbIgnore.h"
+
+#include <ctime>
+#include <mutex>
 
 using namespace ai;
 
@@ -79,6 +85,57 @@ namespace
     // hit a mob that is already fighting).
     char const* const GraceCcSpells[] = { "polymorph", "shackle undead", "hibernate", "banish", "turn undead",
         "fear", "scare beast" };
+
+    // Seconds since the creature entered combat, -1 when it is not in combat. The first question about a creature in
+    // combat starts its clock, and a question that finds it out of combat drops it.
+    time_t CombatTime(Creature const* creature)
+    {
+        static std::mutex lock;
+        static TortoiseBots::CombatClock clock;
+        if (!creature)
+            return time_t(-1);
+        bool const inCombat = creature->IsInCombat() && creature->IsAlive();
+        uint64 const key = TortoiseBots::guid::Key(creature->GetGUID());
+        std::lock_guard<std::mutex> guard(lock);
+        return time_t(clock.Observe(key, inCombat, time(nullptr)));
+    }
+
+    struct AuraOfType
+    {
+        SpellInfo const* spell;
+        uint32 effIndex;           // the effect of the spell this aura carries
+        Unit* caster;              // the unit that cast it, null when gone
+    };
+
+    // Calls fn(AuraOfType const&) for each aura of that type on the unit; fn returns true to stop. True when it stopped.
+    // The legacy readers visit only the first three effect slots.
+    template <class Fn>
+    bool ForEachAuraOfType(Unit const* unit, AuraType type, Fn&& fn)
+    {
+        for (AuraEffect const* effect : unit->GetAuraEffectsByType(type))
+        {
+            if (!effect)
+                continue;
+            if (effect->GetEffIndex() >= 3)
+                continue;
+            AuraOfType const view{ effect->GetSpellInfo(), effect->GetEffIndex(), effect->GetCaster() };
+            if (fn(view))
+                return true;
+        }
+        return false;
+    }
+
+    // The ground point a cast was aimed at; false when it has none.
+    bool SpellGroundDestination(Spell const* spell, float& x, float& y, float& z)
+    {
+        if (!spell->m_targets.HasDst())
+            return false;
+        auto const* dst = spell->m_targets.GetDstPos();
+        x = dst->GetPositionX();
+        y = dst->GetPositionY();
+        z = dst->GetPositionZ();
+        return true;
+    }
 }
 
 Unit* TargetValue::FindLastCcTarget()
@@ -121,7 +178,7 @@ bool FindNonCcTargetStrategy::OnlyCcMarksLeft(Unit* except)
             return CcOnlyMarksLeft(seen, true);
         if (!openingHold && IsCrowdControlled(ai, unit))
             if (Creature* creature = unit->ToCreature())
-                openingHold = CcOpeningHold(true, static_cast<long>(CombatTimeCompat(creature)));
+                openingHold = CcOpeningHold(true, static_cast<long>(CombatTime(creature)));
     }
     return CcOnlyMarksLeft(seen, false, openingHold);
 }
@@ -193,7 +250,7 @@ bool CcGuard::ReadyCcMarkNear(WorldObject* center, float radius)
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {
-            Player* player = GetPlayerCompat(itr->guid);
+            Player* player = ObjectAccessor::FindPlayer(itr->guid);
             if (!player || !sServerFacade.IsAlive(player) || !ai->IsSafe(player) ||
                 player->GetMapId() != unit->GetMapId())
                 continue;
@@ -214,25 +271,25 @@ bool FindNonCcTargetStrategy::IsCrowdControlled(PlayerbotAI* ai, Unit* unit)
         sServerFacade.IsFeared(unit) || ai->HasAura("banish", unit);
 }
 
-bool FindNonCcTargetStrategy::IsCcSpell(SpellEntry const* info)
+bool FindNonCcTargetStrategy::IsCcSpell(SpellInfo const* info)
 {
     if (!info)
         return false;
     uint32 const ccMask = (1 << (MECHANIC_POLYMORPH - 1)) | (1 << (MECHANIC_BANISH - 1)) |
         (1 << (MECHANIC_FEAR - 1)) | (1 << (MECHANIC_SLEEP - 1)) | (1 << (MECHANIC_KNOCKOUT - 1)) |
         (1 << (MECHANIC_SHACKLE - 1));
-    return (info->GetAllSpellMechanicMask() & ccMask) != 0;
+    return (uint32(info->GetAllEffectsMechanicMask() >> 1) & ccMask) != 0;
 }
 
 bool FindNonCcTargetStrategy::IsCastingCcAt(Unit* caster, Unit* target)
 {
     Spell* spell = caster ? caster->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
-    if (!spell || !GetSpellEntryCompat(spell->m_spellInfo))
+    if (!spell || !spell->m_spellInfo)
         return false;
     // Compare guids: the caster's cached unit-target pointer can point at a unit the map freed this tick.
-    if (SpellUnitTargetGuidCompat(spell) != (target ? target->GetObjectGuid() : ObjectGuid()))
+    if (spell->m_targets.GetUnitTargetGUID() != (target ? target->GetGUID() : ObjectGuid()))
         return false;
-    return IsCcSpell(GetSpellEntryCompat(spell->m_spellInfo));
+    return IsCcSpell(spell->m_spellInfo);
 }
 
 bool CcGuard::PartyDotOn(Unit* unit)
@@ -242,13 +299,13 @@ bool CcGuard::PartyDotOn(Unit* unit)
     Player* const bot = ai->GetBot();
     Group* const group = bot->GetGroup();
     for (uint32 const type : kPeriodicDamageAuraTypes)
-        if (ForEachAuraOfTypeCompat(unit, static_cast<AuraType>(type), [&](AuraOfTypeCompat const& aura)
+        if (ForEachAuraOfType(unit, static_cast<AuraType>(type), [&](AuraOfType const& aura)
         {
             Unit* const caster = aura.caster;
             if (!caster)
                 return false;
             Player* const owner = caster->GetCharmerOrOwnerPlayerOrPlayerItself();
-            return owner && (owner == bot || (group && group->IsMember(owner->GetObjectGuid())));
+            return owner && (owner == bot || (group && group->IsMember(owner->GetGUID())));
         }))
             return true;
     return false;
@@ -278,7 +335,7 @@ bool CcGuard::BreakableCcNear(float x, float y, float z, uint32 mapId, float rad
         mapId, x, y, z, radius);
 }
 
-bool CcGuard::BreakableCcInArea(SpellEntry const* info, Unit* spellTarget)
+bool CcGuard::BreakableCcInArea(SpellInfo const* info, Unit* spellTarget)
 {
     if (!info || !spellTarget)
         return false;
@@ -310,7 +367,7 @@ bool CcGuard::IgnoredMobNear(WorldObject* blastCenter, float blastRadius)
         if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
             continue;
         // A listed mob attacking the party is fought, not left alone: it guards nothing.
-        if (!IsIgnoredMobCompat(bot, unit->getObjectGuid()) || PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
+        if (!TortoiseBots::i13::IsIgnored(bot, unit->GetGUID()) || PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
             continue;
         if (ai::AoEBlockedByIgnored(blastRadius, bot->GetDistance(unit), blastCenter->GetDistance(unit)))
             return true;
@@ -320,11 +377,11 @@ bool CcGuard::IgnoredMobNear(WorldObject* blastCenter, float blastRadius)
 
 bool CcGuard::CcInRunningArea(Spell const* spell)
 {
-    if (!spell || !GetSpellEntryCompat(spell->m_spellInfo))
+    if (!spell || !spell->m_spellInfo)
         return false;
     bool atTarget = false;
     float radius = 0.0f;
-    if (!EnemyAreaOf(GetSpellEntryCompat(spell->m_spellInfo), atTarget, radius) || radius <= 0.0f)
+    if (!EnemyAreaOf(spell->m_spellInfo, atTarget, radius) || radius <= 0.0f)
         return false;
     Player* const bot = ai->GetBot();
     float x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
@@ -333,11 +390,11 @@ bool CcGuard::CcInRunningArea(Spell const* spell)
     {
         // Where the effect runs: the ground destination the cast was given, or
         // the unit a chain jumps from (a chain has no destination).
-        if (!SpellDestinationCompat(spell, x, y, z))
+        if (!SpellGroundDestination(spell, x, y, z))
         {
             // The cached unit-target pointer is refreshed only in the caster's next Spell::update: resolve the guid the
             // cast holds, and a target that already left the world leaves the area at the bot's own position.
-            ObjectGuid const targetGuid = SpellUnitTargetGuidCompat(spell);
+            ObjectGuid const targetGuid = spell->m_targets.GetUnitTargetGUID();
             Unit* const target = !targetGuid.IsEmpty() ? ObjectAccessor::GetUnit(*bot, targetGuid) : nullptr;
             if (target)
             {
@@ -358,7 +415,7 @@ bool CcGuard::GroupCastsCcAt(Unit* unit)
         return unit && IsCastingCcAt(ai->GetBot(), unit);
     for (Group::MemberSlotList::const_iterator itr = group->GetMemberSlots().begin(); itr != group->GetMemberSlots().end(); ++itr)
     {
-        Player* player = GetPlayerCompat(itr->guid);
+        Player* player = ObjectAccessor::FindPlayer(itr->guid);
         if (player && player->GetMapId() == unit->GetMapId() && IsCastingCcAt(player, unit))
             return true;
     }
@@ -388,13 +445,13 @@ bool FindNonCcTargetStrategy::IsCcProtected(Unit* unit)
 
     Creature* creature = unit->ToCreature();
     if (creature)
-        state.combatSeconds = static_cast<long>(CombatTimeCompat(creature));
+        state.combatSeconds = static_cast<long>(CombatTime(creature));
     bool const inWindow = state.combatSeconds >= 0 && state.combatSeconds <= CcMarkHoldSeconds;
 
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
     {
-        Player* player = GetPlayerCompat(itr->guid);
+        Player* player = ObjectAccessor::FindPlayer(itr->guid);
         if (!player || !sServerFacade.IsAlive(player) || !ai->IsSafe(player) || player->GetMapId() != unit->GetMapId())
             continue;
 
@@ -431,9 +488,9 @@ bool FindNonCcTargetStrategy::IsCcBotReadyFor(PlayerbotAI* memberAi, Player* pla
     for (char const* spellName : GraceCcSpells)
     {
         uint32 spellId = PAI_VALUE2(uint32, "spell id", spellName);
-        if (!spellId || !memberAi->HasSpell(spellId) || player->HasSpellCooldown(spellId))
+        if (!spellId || !memberAi->HasSpell(spellId) || player->GetSpellHistory()->HasCooldown(spellId))
             continue;
-        SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!info || (info->TargetCreatureType && !(info->TargetCreatureType & unit->GetCreatureTypeMask())))
             continue;
         return true;
@@ -449,7 +506,7 @@ bool FindNonCcTargetStrategy::IsCcMark(Unit* attacker)
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {
-            Player *player = GetPlayerCompat(itr->guid);
+            Player *player = ObjectAccessor::FindPlayer(itr->guid);
             if (!player || !sServerFacade.IsAlive(player) || !ai->IsSafe(player))
                 continue;
 
@@ -462,15 +519,15 @@ bool FindNonCcTargetStrategy::IsCcMark(Unit* attacker)
                 int index = RtiTargetValue::GetRtiIndex(rti);
                 if (index != -1)
                 {
-                    ObjectGuid const guid = TargetIconGuidCompat(group, index);
-                    if (!guid.IsEmpty() && attacker->getObjectGuid() == guid)
+                    ObjectGuid const guid = group->GetTargetIcon(index);
+                    if (!guid.IsEmpty() && attacker->GetGUID() == guid)
                         return true;
                 }
             }
         }
 
-        ObjectGuid const guid = TargetIconGuidCompat(group, 4);
-        if (!guid.IsEmpty() && attacker->getObjectGuid() == guid)
+        ObjectGuid const guid = group->GetTargetIcon(4);
+        if (!guid.IsEmpty() && attacker->GetGUID() == guid)
             return true;
     }
 
@@ -490,7 +547,7 @@ void FindTargetStrategy::GetPlayerCount(Unit* creature, int* tankCount, int* dps
     *tankCount = 0;
     *dpsCount = 0;
 
-    Unit::AttackerSet attackers(creature->GetAttackers());
+    Unit::AttackerSet attackers(creature->getAttackers());
     for (std::set<Unit*>::const_iterator i = attackers.begin(); i != attackers.end(); i++)
     {
         Unit* attacker = *i;
@@ -546,7 +603,7 @@ WorldPosition LastLongMoveValue::Calculate()
 
 WorldPosition HomeBindValue::Calculate()
 {
-    return WorldPosition(HomeBindLocationCompat(bot));
+    return WorldPosition(bot->m_homebind);
 }
 
 std::string HomeBindValue::Format()
@@ -557,7 +614,7 @@ std::string HomeBindValue::Format()
 
 void PullTargetValue::Set(Unit* unit)
 {
-    guid = unit ? unit->getObjectGuid() : ObjectGuid();
+    guid = unit ? unit->GetGUID() : ObjectGuid();
 }
 
 Unit* PullTargetValue::Get()
@@ -565,7 +622,7 @@ Unit* PullTargetValue::Get()
     Unit* unit = nullptr;
     if (!guid.IsEmpty())
     {
-        unit = sObjectAccessor.GetUnit(*bot, guid);
+        unit = ObjectAccessor::GetUnit(*bot, guid);
     }
 
     return unit;
@@ -601,7 +658,7 @@ Unit* ClosestAttackerTargetingMeTargetValue::Calculate()
         Unit* attacker = ai->GetUnit(attackerGuid);
         if (attacker)
         {
-            const float distance = GetCombatDistanceCompat(bot, attacker);
+            const float distance = bot->GetDistance(attacker);
             if (distance < closest)
             {
                 closest = distance;

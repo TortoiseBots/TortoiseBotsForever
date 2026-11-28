@@ -1,4 +1,5 @@
 #include "host/TbHostGuildMail.h"
+#include "host/TbBackpackSlots.h"
 
 #include "TbBotMgr.h"
 #include "host/TbHostCapitalErrands.h"
@@ -63,7 +64,7 @@ std::unordered_map<ObjectGuid, BotGuildMailState>& States()
 template <typename Fn>
 void ForEachBagItem(Player* bot, Fn&& fn)
 {
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
     {
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             fn(item);

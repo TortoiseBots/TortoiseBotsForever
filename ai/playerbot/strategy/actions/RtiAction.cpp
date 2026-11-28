@@ -3,7 +3,6 @@
 #include "RtiAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/values/RtiTargetValue.h"
-#include "playerbot/TbCompatCH.h"
 
 using namespace ai;
 
@@ -51,7 +50,7 @@ bool MarkRtiAction::Execute(Event& event)
     Group *group = bot->GetGroup();
     if (!group) return false;
 
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
     Unit* target = NULL;
@@ -70,7 +69,7 @@ bool MarkRtiAction::Execute(Event& event)
         for (int i = 0; i < 8; i++)
         {
             ObjectGuid guid = group->GetTargetIcon(i);
-            if (guid == unit->getObjectGuid())
+            if (guid == unit->GetGUID())
             {
                 marked = true;
                 break;
@@ -87,6 +86,6 @@ bool MarkRtiAction::Execute(Event& event)
     // Auto mark always places Skull, never the bot's own focus mark: the
     // other marks are the player's to hand out.
     int index = RtiTargetValue::GetRtiIndex("skull");
-    SetTargetIconCompat(group, index, target->getObjectGuid(), bot->getObjectGuid());
+    (group)->SetTargetIcon(uint8(index), target->GetGUID(), bot->GetGUID());
     return true;
 }

@@ -76,7 +76,7 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
 
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
-        Player* player = GetPlayerCompat(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
 
         if (!player)
             continue;
@@ -92,7 +92,7 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
 
         for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
         {
-            uint32 questId = GetQuestSlotIdCompat(player, slot);
+            uint32 questId = ((player) && (slot) < MAX_QUEST_LOG_SIZE ? (player)->GetQuestSlotQuestId(slot) : 0);
             if (!questId)
                 continue;
 
@@ -122,7 +122,7 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
     {
         std::ostringstream out;
 
-        Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
         out << chat->formatQuest(pQuest);
 
         if (travelDetail == QUEST_TRAVEL_DETAIL_NONE)
@@ -151,7 +151,7 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
         {
             EntryTravelDestination* entryDestination = static_cast<EntryTravelDestination*>(destination);
             uint32 points = destination->GetPoints().size();
-            MANGOS_ASSERT(points >= 0 && points < 10000);
+            ASSERT(points >= 0 && points < 10000);
             minDistance = std::min(minDistance, (uint32)destination->DistanceTo(bot));
 
             if (destination->IsActive(bot, info))

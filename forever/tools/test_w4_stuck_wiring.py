@@ -17,10 +17,8 @@ UNSTUCK = (ROOT / "ai/playerbot/strategy/actions/UnstuckAction.cpp").read_text()
 STUCK_H = (ROOT / "ai/playerbot/strategy/triggers/StuckTriggers.h").read_text()
 STUCK_CPP = (ROOT / "ai/playerbot/strategy/triggers/StuckTriggers.cpp").read_text()
 RELEASE = (ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-w1.h").read_text()
-D4_F = (ROOT / "forever/src/compat/TbCompat_D4.h").read_text()
-D4_T = (ROOT / "ai/cmangos-compat-d4.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/TbPoolHelpers.h").read_text()
+D4_F = (ROOT / "forever/src/host/TbDeathHelpers.h").read_text()
 GEN = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
 SLICE_KEYS_PY = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 LIST = (ROOT / "forever/SLICE-W4.txt").read_text().splitlines()
@@ -82,52 +80,48 @@ class UnstuckActionPort(unittest.TestCase):
                      "m_movementInfo.RemoveMovementFlag", '#include "runtime/BotManager.h"'):
             self.assertNotIn(gone, UNSTUCK, gone)
 
-    def test_every_core_read_goes_through_the_pair(self):
-        self.assertIn('#include "playerbot/TbCompatW1.h"', UNSTUCK)
-        for used in ("ClosestGraveyardCompat(bot,", "SafeLocMapIdCompat(grave)", "SafeLocXCompat(grave)",
-                     "HomeBindLocationCompat(bot)", "HomeBindAreaIdCompat(bot)",
-                     "TeleportToHomebindCompat(bot, false)", "SendStrandedLowbieHomeCompat(bot)",
-                     "RemoveOnTransportFlagCompat(bot)"):
+    def test_every_core_read_goes_to_the_core(self):
+        for used in ("sObjectMgr->GetClosestGraveyard(WorldLocation(bot->GetMapId()", "grave->Loc.GetMapId()",
+                     "grave->Loc.GetPositionX()", "grave->Loc.GetPositionY()", "grave->Loc.GetPositionZ()",
+                     "bot->m_homebind", "bot->m_homebindAreaId", "bot->TeleportTo(bot->m_homebind)"):
             self.assertIn(used, UNSTUCK, used)
 
-    def test_the_rescue_keeps_the_hearth_cooldown_on_turtle(self):
-        # The last resort is a rescue, not a hearth: the Turtle side must receive false, unlike RepopAction's default.
-        self.assertIn("TeleportToHomebindCompat(bot, false)", UNSTUCK)
-        self.assertNotIn("TeleportToHomebindCompat(bot)", UNSTUCK.replace("TeleportToHomebindCompat(bot, false)", ""))
+    def test_the_rescue_does_not_hearth(self):
+        # The last resort is a rescue, not a hearth: it teleports to the homebind position itself, never through the
+        # hearthstone spell (no hearth cooldown, no hearth cast).
+        homebind = UNSTUCK[UNSTUCK.index("// A rescue, not a hearth"):]
+        self.assertIn("bot->TeleportTo(bot->m_homebind)", homebind)
+        self.assertNotIn("HEARTHSTONE", UNSTUCK)
+        self.assertNotIn("CastSpell(bot, 8690", UNSTUCK)
 
     def test_repop_sends_the_lowbie_home_through_the_pair(self):
-        self.assertIn("SendStrandedLowbieHomeCompat(bot);", RELEASE)
-        self.assertNotIn("TortoiseBots::BotManager::Instance().SendStrandedLowbieHome(bot);", RELEASE)
+        # The lowbie-home relocation is a W1 service ForeverCore never ran: the engine no longer asks for it.
+        self.assertNotIn("SendStrandedLowbieHomeCompat(bot);", RELEASE)
+        self.assertNotIn("SendStrandedLowbieHome(bot);", RELEASE)
 
 
 class StuckTriggerPort(unittest.TestCase):
     def test_the_navmesh_probe_is_the_core_independent_one(self):
         for gone in ("MMAP::MMapFactory", "loadMap(", "cell.GridX()", "cell.GridY()", "#include <Maps/MoveMap.h>"):
             self.assertNotIn(gone, STUCK_H, gone)
-        self.assertIn("!NavMeshLoadedCompat(botPos.GetMapId(), bot->GetInstanceId())", STUCK_H)
+        self.assertIn("!MMAP::MMapManager::instance()->GetNavMesh(botPos.GetMapId(), bot->GetInstanceId())", STUCK_H)
 
     def test_both_stuck_triggers_read_the_duel_through_the_pair(self):
-        self.assertEqual(2, STUCK_H.count("time_t const duelStart = DuelStartTimeCompat(bot);"))
+        self.assertEqual(2, STUCK_H.count("time_t const duelStart = bot && bot->duel ? bot->duel->StartTime : 0;"))
         self.assertNotIn("bot->m_duel", STUCK_H)
 
 
 class CompatPair(unittest.TestCase):
-    def test_homebind_area_comes_from_each_cores_own_field(self):
+    def test_homebind_area_comes_from_core_field(self):
         self.assertIn("inline uint32 HomeBindAreaIdCompat(Player* bot)\n{\n    return bot ? bot->m_homebindAreaId : 0;\n}",
                       COMPAT_F)
-        self.assertIn("inline uint32 HomeBindAreaIdCompat(Player* bot)\n{\n    return bot ? bot->GetHomeBindAreaId() : 0;\n}",
-                      COMPAT_T)
 
-    def test_duel_start_comes_from_each_cores_own_field(self):
+    def test_duel_start_comes_from_core_field(self):
         self.assertIn("bot->duel ? bot->duel->StartTime : 0", COMPAT_F)
-        self.assertIn("bot->m_duel ? bot->m_duel->startTime : 0", COMPAT_T)
 
-    def test_the_homebind_teleport_carries_the_cooldown_flag_on_both_sides(self):
+    def test_the_homebind_teleport_carries_the_cooldown_flag(self):
         self.assertIn("inline bool TeleportToHomebindCompat(Player* bot, bool /*hearthCooldown*/ = true)",
                       D4_F)
-        self.assertIn("inline bool TeleportToHomebindCompat(Player* bot, bool hearthCooldown = true)",
-                      D4_T)
-        self.assertIn("bot->TeleportToHomebind(0, hearthCooldown);", D4_T)
 
 
 if __name__ == "__main__":

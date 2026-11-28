@@ -9,6 +9,6 @@ namespace ai
 	{
 	public:
         LogLevelValue(PlayerbotAI* ai, std::string name = "log level") :
-            ManualSetValue<LogLevel>(ai, LOG_LVL_DEBUG, name) {}
+            ManualSetValue<LogLevel>(ai, LOG_LEVEL_TRACE, name) {}
 	};
 }

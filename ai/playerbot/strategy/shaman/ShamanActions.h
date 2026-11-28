@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
@@ -313,12 +315,12 @@ namespace ai
             std::uint32_t spellId = AI_VALUE2(std::uint32_t, "spell id", totemSpell);
             if (!spellId)
                 return false;
-            SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
             if (!info)
                 return false;
-            for (std::uint32_t effect = 0; effect < (std::uint32_t)MAX_EFFECT_INDEX; ++effect)
+            for (size_t effect = 0, n = std::min<size_t>(3, info->GetEffects().size()); effect < n; ++effect)
             {
-                std::uint32_t auraId = info->EffectTriggerSpell[effect];
+                std::uint32_t auraId = info->GetEffects()[effect].TriggerSpell;
                 if (!auraId)
                     continue;
                 if (ai->HasAura(auraId, member))
@@ -507,11 +509,7 @@ namespace ai
         // standing fire totem. Both keep the action name "fire nova" (AoE-off
         // veto and NextAction rows match it) and target the bot: the spell is
         // a self-only cast, so a hostile target fails the range check.
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
         CastFireNovaAction(PlayerbotAI* ai) : CastSpellAction(ai, "fire nova") {}
-#else
-        CastFireNovaAction(PlayerbotAI* ai) : CastSpellAction(ai, "fire nova totem") {}
-#endif
         std::string getName() override { return "fire nova"; }
         virtual std::string GetTargetName() override { return "self target"; }
         virtual bool isUseful() override
@@ -521,13 +519,8 @@ namespace ai
             Unit* target = AI_VALUE(Unit*, "current target");
             if (!target)
                 return false;
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
             if (!FireNovaPulseShouldFire(FireNovaFireTotemStanding(ai), bot->GetDistance(target)))
                 return false;
-#else
-            if (!FireNovaDropShouldFire(bot->GetDistance(target)))
-                return false;
-#endif
             return CastSpellAction::isUseful();
         }
     };

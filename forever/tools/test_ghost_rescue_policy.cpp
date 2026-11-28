@@ -1,5 +1,5 @@
 // Standalone test of W1's ghost rescue rule (ai/playerbot/policy/death/GhostRescuePolicy.h):
-//   g++ -std=c++17 -O1 -Wall -Wextra -If. forever/tools/test_ghost_rescue_policy.cpp -o /tmp/test_ghost_rescue_policy && /tmp/test_ghost_rescue_policy
+//   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ghost_rescue_policy.cpp -o /tmp/test_ghost_rescue_policy && /tmp/test_ghost_rescue_policy
 //
 // The only teleport a free bot may take beyond the core's release is the rescue of a ghost that made no headway toward its corpse
 // or toward the spirit healer for five minutes (spec D2). The rule must not fire on the first observation, must count real ground

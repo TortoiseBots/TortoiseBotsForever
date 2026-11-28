@@ -11,11 +11,11 @@
 // Cost: one ring search = at most (25 - ApproachStandMinRing)/5 + 1 rings x 12 points; each point costs one height read, a few liquid reads and at most ONE
 // PathFinder query and ONE line-of-sight ray (a point with no height, in liquid, or with no complete path costs less). For RFC (pull radius 10-30 yd,
 // min ring 12-35) that is 12-60 candidates, once per request. R6: plus one liquid read per 1.5 yd of each COMPLETE path (a 60 yd path = 41 reads, a few us each).
+#include "host/TbCoreGlue.h"
 #include "host/run/TbRunStands.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFactsPure.h"
@@ -32,7 +32,7 @@
 #include "PathGenerator.h"
 #include "Unit.h"
 
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "playerbot/WorldPosition.h"
 
 namespace TortoiseBots
@@ -146,7 +146,7 @@ bool SearchApproachStand(RunRec const& rec, uint32 team, float& ox, float& oy, f
             c.x = px;
             c.y = py;
             c.z = ground;
-            PathFinder path(lead);
+            PathGenerator path(lead);
             ++cost.pathQueries;
             PathCalculateCompat(path, px, py, ground, false);
             uint32 const type = static_cast<uint32>(PathTypeCompat(path));
@@ -197,7 +197,7 @@ bool SearchStallStand(RunRec const& rec, float& ox, float& oy, float& oz, StandC
         ++cost.candidates;
         if (InLiquid(map, px, py, ground))
             return false;                       // dry ground only (the stalled walk's own move had failed in the water)
-        PathFinder path(lead);
+        PathGenerator path(lead);
         ++cost.pathQueries;
         PathCalculateCompat(path, px, py, ground, false);
         uint32 const type = static_cast<uint32>(PathTypeCompat(path));
@@ -211,7 +211,7 @@ bool SearchStallStand(RunRec const& rec, float& ox, float& oy, float& oz, StandC
         if (!way.empty() && PathInLiquid(map, way))
             return false;
         // And its OWN path toward the plan's point leads on (Commander.cpp:7640: the pit the tank fell into has a ring point the lead's path reaches, no way out).
-        PathFinder probe(lead);
+        PathGenerator probe(lead);
         ++cost.pathQueries;
         PathCalculateCompat(probe, G3D::Vector3(px, py, ground), G3D::Vector3(step.x, step.y, step.z), false);
         uint32 const probeType = static_cast<uint32>(PathTypeCompat(probe));

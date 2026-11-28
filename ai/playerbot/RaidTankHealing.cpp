@@ -7,6 +7,7 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
+#include "host/TbSpellHelpers.h"
 #include <algorithm>
 #include <cctype>
 
@@ -26,7 +27,7 @@ bool ai::IsPatchwerkHealingAssignment(Player* player)
         return true;
     // A pulled boss can already be hitting the assigned tank before Attack()
     // establishes the tank's own victim (or while the tank cannot attack).
-    for (Unit* attacker : player->GetAttackers())
+    for (Unit* attacker : player->getAttackers())
         if (attacker->IsAlive() && attacker->GetEntry() == 16028)
             return true;
     return false;
@@ -37,7 +38,7 @@ Unit* ai::RaidHealingAnchor(PlayerbotAI* ai)
     if (Player* assigned = PatchwerkHealingTarget(ai)) return assigned;
     Player* bot = ai->GetBot();
     Group* group = bot->GetGroup();
-    if (!group || !group->IsRaidGroup() || !bot->GetMap()->IsRaid() || !ai->IsHeal(bot) ||
+    if (!group || !group->isRaidGroup() || !bot->GetMap()->IsRaid() || !ai->IsHeal(bot) ||
         ai->HasStrategy("focus heal targets", BotState::BOT_STATE_COMBAT))
         return nullptr;
     for (Player* member : LiveGroupMembers(group))
@@ -57,7 +58,7 @@ bool RaidTankHealingValue::Calculate()
     if (bot->GetMapId() != 533) return false;
     if (PatchwerkHealingTarget(ai)) return true;
     Group* group = bot->GetGroup();
-    if (!group || !group->IsRaidGroup() || !bot->GetMap()->IsRaid() || !ai->IsHeal(bot))
+    if (!group || !group->isRaidGroup() || !bot->GetMap()->IsRaid() || !ai->IsHeal(bot))
         return false;
     // Get into healing range during the opening, even before the first hit.
     // Reach retains the player's stay order and all existing movement checks.
@@ -71,7 +72,7 @@ bool RaidTankHealingValue::Calculate()
         if (member->IsAlive() && member->IsInWorld() && member->IsInMap(bot) &&
             member->IsInCombat() && sServerFacade.IsFriendlyTo(bot, member) &&
             IsPatchwerkHealingAssignment(member) &&
-            member->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth)
+            member->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth)
             return true;
     return false;
 }
@@ -107,9 +108,9 @@ bool ai::StopUnsafeRaidHealerFiller(PlayerbotAI* ai)
     Player* bot = ai->GetBot();
     Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
     Spell* wand = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    bool const offensiveCast = cast && GetSpellEntryCompat(cast->m_spellInfo) &&
-        cast->getState() == SPELL_STATE_PREPARING && (IsRaidHealerFiller(GetSpellEntryCompat(cast->m_spellInfo)->SpellName[0]) ||
-            IsRaidHealerMaintenance(GetSpellEntryCompat(cast->m_spellInfo)->SpellName[0]));
+    bool const offensiveCast = cast && cast->m_spellInfo &&
+        cast->getState() == SPELL_STATE_PREPARING && (IsRaidHealerFiller(TbSpellHelpers::SpellName(cast->m_spellInfo)) ||
+            IsRaidHealerMaintenance(TbSpellHelpers::SpellName(cast->m_spellInfo)));
     if ((!offensiveCast && !wand) || !RaidHealerShouldHoldDamage(ai))
         return false;
     if (offensiveCast)
@@ -128,12 +129,12 @@ bool ai::StopUnsafeRaidHealerFiller(PlayerbotAI* ai)
 Unit* PatchwerkSoakerShieldValue::Calculate()
 {
     Group* group = bot->GetGroup();
-    if (!group || !group->IsRaidGroup() || bot->GetMapId() != 533 || !ai->IsHeal(bot) ||
+    if (!group || !group->isRaidGroup() || bot->GetMapId() != 533 || !ai->IsHeal(bot) ||
         ai->HasStrategy("focus heal targets", BotState::BOT_STATE_COMBAT))
         return nullptr;
     // An instant preventive shield must not displace an already critical heal.
     Unit* patient = AI_VALUE(Unit*, "party member to heal");
-    if (patient && patient->GetHealthPercent() < sPlayerbotAIConfig.criticalHealth)
+    if (patient && patient->GetHealthPct() < sPlayerbotAIConfig.criticalHealth)
         return nullptr;
     // Preventive shields must yield to tank recovery, even when the selected
     // patient is someone else or the endangered tank needs healing reach first.
@@ -141,7 +142,7 @@ Unit* PatchwerkSoakerShieldValue::Calculate()
         if (member->IsAlive() && member->IsInWorld() && member->IsInMap(bot) &&
             member->IsInCombat() && sServerFacade.IsFriendlyTo(bot, member) &&
             (ai->IsTank(member) || IsPatchwerkHealingAssignment(member)) &&
-            member->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth)
+            member->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth)
             return nullptr;
     float range = 0.0f;
     if (!ai->GetSpellRange("power word: shield", &range))
@@ -161,7 +162,7 @@ Unit* PatchwerkSoakerShieldValue::Calculate()
             BuffClaimRegistry::IsTargetClaimedByOther(bot, member, "power word: shield"))
             continue;
         if (!best || member->GetHealth() > best->GetHealth() ||
-            (member->GetHealth() == best->GetHealth() && member->GetObjectGuid() < best->GetObjectGuid()))
+            (member->GetHealth() == best->GetHealth() && member->GetGUID() < best->GetGUID()))
             best = member;
     }
     return best;

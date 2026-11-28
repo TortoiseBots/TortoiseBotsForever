@@ -199,7 +199,7 @@ Builds the bot travel network once, when the travel tables are empty.
 <details>
 <summary>How it works in detail</summary>
 
-On a fresh database the travel-node tables are empty. With this on, the module builds the network once during server startup, before bots log in: nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats, zeppelins, zone centres and portals, linked by pathfinding over the extracted navigation mesh, with unreachable clusters pruned. The build takes minutes and logs progress; later starts load the saved network in seconds.
+On a fresh database the travel-node tables are empty. With this on, the module builds the network during server startup, before bots log in: nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats, zeppelins, zone centres and portals, linked by pathfinding over the extracted navigation mesh, with unreachable clusters pruned. The build takes minutes: the server prints a notice not to stop the server while building, logs progress by finished node with the pairs it tried and an estimate of the time left, and once a non-empty graph is saved confirms that later starts just load it (or reports an empty result if nothing survived pruning so the next start will build again).
 
 `0` skips the build: bots use the saved tables if they exist, or move directly when they are empty too.
 
@@ -284,9 +284,9 @@ With this on, the engine's per-action detail log lines are written only for bots
 
 ### Commanding a bot party
 
-There is no setting that turns this on or off. It is a GameMaster command surface: a GameMaster binds a party of up to five bots to a commander with `.tb master <bot|party> <commander>` and then gives orders with `.tb cmd` from anywhere: `move`, `walk`, `pull`, `pullback`, `attack`, `interrupt`, `focus`, `stay`, `follow`, `hold`, `loot`, `open`, `use`, `place`, `rally`, `fallback`, `resume`, `flee`, `guard` and the tactical toggles. The orders name their target by GUID or a 3D point, so the commander needs neither the group nor the bots in sight.
+The GameMaster surface needs no setting: a GameMaster binds a party of up to five bots to a commander with `.tb master <bot|party> <commander>` and then gives orders with `.tb cmd` from anywhere: `move`, `walk`, `pull`, `pullback`, `attack`, `interrupt`, `focus`, `stay`, `follow`, `hold`, `loot`, `open`, `use`, `place`, `rally`, `fallback`, `resume`, `flee`, `guard` and the tactical toggles. The orders name their target by GUID or a 3D point, so the commander needs neither the group nor the bots in sight.
 
-The Turtle-era keys for this feature, `AiPlayerbot.RemoteCommander` and `AiPlayerbot.RemoteCommanderViewMs`, do nothing here: the bindings do not need the first, and the perception view feed of the second is not ported. See [Commander](../../play/commands/commander.md).
+A player binds its own characters with `.bot commander bind` (see [Commander](../../play/commands/commander.md#player-commander-bot)). That surface is gated: the Remote shape needs `AiPlayerbot.RemoteCommander = 1` (default `0`), and the in-party shape needs `RemoteCommander` or `AiPlayerbot.DungeonSelfClear = 1`. `AiPlayerbot.RemoteCommanderViewMs` still does nothing: the perception view feed is not ported.
 
 ## Core server settings (`worldserver.conf`)
 

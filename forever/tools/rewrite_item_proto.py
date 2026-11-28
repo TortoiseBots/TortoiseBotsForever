@@ -3,7 +3,7 @@
 
 cmangos gave Item, Creature, GameObject and Pet a `GetProto()`; ForeverCore names each getter after its template
 (`Item::GetTemplate()`), and the bot brain wants its ItemPrototype mirror back, so an item's template is reached through
-one helper that exists on both cores (ai/cmangos-compat-shim.h and forever/src/compat/forever-compat-shim.h).
+one helper that exists on both cores (ai/cmangos-compat-shim.h and forever/src/host/TbCoreGlue.h).
 
 Only core Items are rewritten. `GetProto()` on the bot's own classes (ItemQualifier, the loot/spell qualifiers) stays:
 those are looked up by the receiver name below and reported instead, so the decision is visible.

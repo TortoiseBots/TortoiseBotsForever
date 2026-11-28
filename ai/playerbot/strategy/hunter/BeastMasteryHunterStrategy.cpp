@@ -10,6 +10,12 @@ void BeastMasteryHunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 {
     HunterStrategy::InitCombatTriggers(triggers);
 
+    // Forever's BM dive-bomb: above Arcane Shot (NORMAL+1) because it shares
+    // that cooldown and is the better use of it, below Intimidation (NORMAL+3).
+    triggers.push_back(new TriggerNode(
+        "summon hawk",
+        NextAction::array(0, new NextAction("summon hawk", ACTION_NORMAL + 2), NULL)));
+
     // BM pet-talent cooldown: fire whenever the owner can order the pet to,
     // below kill command so the damage cooldown wins the shared pet GCD.
     triggers.push_back(new TriggerNode(

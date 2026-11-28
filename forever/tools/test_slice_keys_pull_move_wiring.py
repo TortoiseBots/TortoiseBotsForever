@@ -62,8 +62,8 @@ def check():
 
     expect("ai/playerbot/strategy/values/NearestNonBotPlayersValue.cpp" in LIST,
            "the collision value's source is not on the slice build list")
-    expect("VisitUnitsCompat(bot, targets, u_check, range)" in NEAREST_NON_BOT,
-           "NearestNonBotPlayersValue must search through VisitUnitsCompat (both cores' signature)")
+    expect("TortoiseBots::units::VisitUnits(bot, targets, u_check, range)" in NEAREST_NON_BOT,
+           "NearestNonBotPlayersValue must search through TortoiseBots::units::VisitUnits")
     expect("UnitListSearcher<" not in NEAREST_NON_BOT,
            "NearestNonBotPlayersValue still uses the Turtle-only searcher signature")
 

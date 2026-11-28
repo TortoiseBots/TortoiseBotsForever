@@ -1,4 +1,4 @@
-#include "CombatStrategy.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
 #pragma once
 

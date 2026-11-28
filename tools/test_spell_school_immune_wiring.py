@@ -44,22 +44,22 @@ class SpellSchoolImmuneWiringTest(unittest.TestCase):
 
     def test_the_school_mask_is_judged_against_the_template_mask(self):
         self.assertRegex(USEFUL,
-                         r"TortoiseBots::SpellSchoolImmune\(static_cast<uint32>\(info->GetSpellSchoolMask\(\)\),\s*"
-                         r"CreatureSchoolImmuneMaskCompat\(creatureInfo\)\)")
+                         r"TortoiseBots::SpellSchoolImmune\(static_cast<uint32>\(info->GetSchoolMask\(\)\),\s*"
+                         r"tbhost::CreatureSchoolImmuneMask\(creatureInfo\)\)")
         self.assertIn("return false;", immune_block())
 
     def test_only_a_creature_target(self):
         block = immune_block()
         self.assertIn("spellTarget != bot && spellTarget->IsCreature()", block)
-        self.assertIn("static_cast<Creature*>(spellTarget)->GetCreatureInfo()", block)
+        self.assertIn("static_cast<Creature*>(spellTarget)->GetCreatureTemplate()", block)
 
     def test_only_a_non_positive_spell(self):
         block = immune_block()
-        self.assertIn("!info->IsPositiveSpell()", block)
+        self.assertIn("!info->IsPositive()", block)
         # The guard is the same `if` condition as the helper: a spell the
         # target is immune to is skipped, not cast and logged.
         self.assertRegex(block,
-                         r"if \(creatureInfo && !info->IsPositiveSpell\(\) &&\s*"
+                         r"if \(creatureInfo && !info->IsPositive\(\) &&\s*"
                          r"TortoiseBots::SpellSchoolImmune\(")
 
 

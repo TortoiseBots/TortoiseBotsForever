@@ -45,8 +45,8 @@ namespace ai
         FindQuestObjectData() { GetObjectiveEntries(); }
 
         void GetObjectiveEntries();
-        bool operator()(CreatureDataPair const& dataPair);
-        bool operator()(GameObjectDataPair const& dataPair);
+        bool operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair);
+        bool operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair);
         questGuidpMap GetResult() const { return data; };
     private:
         std::unordered_map<int32, std::vector<std::pair<uint32, TravelDestinationPurpose>>> entryMap;

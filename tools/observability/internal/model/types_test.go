@@ -53,6 +53,42 @@ func TestServerInfoPayloadKeepsPoolCensus(t *testing.T) {
 	}
 }
 
+// The behaviour block is the module's bot-vs-player tally (#278): three groups
+// of kinds, the far-off list and the use check. The daemon passes it through
+// untouched, so the Server tab and the diagnostic report read the one payload.
+func TestServerInfoPayloadKeepsBehaviour(t *testing.T) {
+	raw := `{"v":12,"session":1,"seq":2,"ts":3,"type":"SERVER_INFO",
+		"behaviour":{"enabled":1,"since":1764000000,"uptime_s":7200,"min_sample":50,
+		"groups":[{"id":"items","title":"Items used by kind","total":12,
+		           "kinds":[{"id":"bandage","name":"Bandages used","bots":0,"bot_pm":0,"player_pm":70,"wired":1,"verdict":"far_below","why":""}]}],
+		"unknown_deaths":3,"cheat_meals":210,
+		"far_off":[{"group":"items","kind":"bandage","name":"Bandages used","bot_pm":0,"player_pm":70,"verdict":"far_below"}],
+		"use_check":{"bandage":0,"health_potion":12,"mana_potion":4,"healthstone":0,"missing":["bandage"],"checked":1}}}`
+
+	var info ServerInfoPayload
+	if err := json.Unmarshal([]byte(raw), &info); err != nil {
+		t.Fatalf("behaviour must unmarshal: %v", err)
+	}
+	if info.Behaviour["since"] != float64(1764000000) {
+		t.Fatalf("behaviour scalars lost: %+v", info.Behaviour)
+	}
+	groups, ok := info.Behaviour["groups"].([]any)
+	if !ok || len(groups) != 1 {
+		t.Fatalf("behaviour groups lost: %+v", info.Behaviour["groups"])
+	}
+	group := groups[0].(map[string]any)
+	if kinds, ok := group["kinds"].([]any); !ok || len(kinds) != 1 {
+		t.Fatalf("behaviour kinds lost: %+v", group["kinds"])
+	}
+	farOff, ok := info.Behaviour["far_off"].([]any)
+	if !ok || len(farOff) != 1 {
+		t.Fatalf("behaviour far_off lost: %+v", info.Behaviour["far_off"])
+	}
+	if row := farOff[0].(map[string]any); row["verdict"] != "far_below" {
+		t.Fatalf("far-off row lost: %+v", row)
+	}
+}
+
 // Issue #872: pre-v11 modules send no kind; the daemon backfills it from the
 // player/alt flags so old and new servers render the same.
 func TestKindFromFlags(t *testing.T) {

@@ -51,8 +51,17 @@ CALL = re.compile(r"\bconfig\.Get(Bool|Int|Float|String)Default\s*\(")
 # Keys whose Forever default is a core-guarded constant in PlayerbotAIConfig.cpp, so the census cannot read the value
 # from the call. The value here is what the Forever build's own default is; the shared template keeps the Turtle value.
 FOREVER_DEFAULTS = {
-    # Forever's pool may start a fresh bot at level 1; the Turtle build keeps TB's 5.
-    "AiPlayerbot.RandomBotStartLevelMin": "1",
+    # Matches TB's 5..60 start range so fresh pool bots do not roll 1-4 and skip the level-5+ spawn kit.
+    "AiPlayerbot.RandomBotStartLevelMin": "5",
+    # Forever runs the offline auction-house seller by default (issue #304); the Turtle build keeps TB's off.
+    "AiPlayerbot.AhBot.Enabled": "1",
+    # An average PC browses a few hundred listings per house; TB's Turtle default is 3000 (issue #304 follow-up).
+    "AiPlayerbot.AhBot.Alliance.MinItems": "300",
+    "AiPlayerbot.AhBot.Alliance.MaxItems": "300",
+    "AiPlayerbot.AhBot.Horde.MinItems": "300",
+    "AiPlayerbot.AhBot.Horde.MaxItems": "300",
+    "AiPlayerbot.AhBot.Neutral.MinItems": "300",
+    "AiPlayerbot.AhBot.Neutral.MaxItems": "300",
 }
 
 
@@ -231,8 +240,7 @@ def compiled_sources():
 
 def include_closure(sources, include_dirs):
     """The sources plus every local header they include, relative to the repository root."""
-    preinclude = os.path.join(ROOT, "forever", "src", "compat", "botpch_forever.h")
-    stack = list(sources) + [preinclude]
+    stack = list(sources)
     seen = set()
     while stack:
         path = stack.pop()

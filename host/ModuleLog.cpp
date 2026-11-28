@@ -1,6 +1,7 @@
 #include "ModuleLog.h"
 
-#include "Config/Config.h"
+#include "Config.h"
+#include "host/TbLegacyConfig.h"
 
 namespace TortoiseBots {
 
@@ -12,7 +13,7 @@ ModuleLog& ModuleLog::Instance()
 
 void ModuleLog::ApplyConfig()
 {
-    int32 configured = sConfig.GetIntDefault("TortoiseBots.LogLevel",
+    int32 configured = sConfigMgr->GetIntDefault("TortoiseBots.LogLevel",
         static_cast<int32>(ModuleLogLevel::Detail));
 
     if (configured < static_cast<int32>(ModuleLogLevel::Minimal))

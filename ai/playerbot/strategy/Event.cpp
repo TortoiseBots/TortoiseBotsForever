@@ -1,6 +1,6 @@
 
 #include "playerbot/playerbot.h"
-#include "Objects/Player.h"
+#include "Player.h"
 #include "Event.h"
 
 

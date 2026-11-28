@@ -5,8 +5,8 @@
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
-#include "playerbot/TbCompatW1.h"
-#include "playerbot/TbCompatW2.h"
+#include "host/TbPoolHelpers.h"
+#include "host/TbTextEmote.h"
 using namespace ai;
 
 std::map<std::string, uint32> EmoteActionBase::emotes;
@@ -61,18 +61,18 @@ void EmoteActionBase::InitEmotes()
     emotes["wave"] = EMOTE_ONESHOT_WAVE;
     emotes["wound"] = EMOTE_ONESHOT_WOUND;
 
-    textEmotes["bored"] = TEXTEMOTE_BORED;
-    textEmotes["bye"] = TEXTEMOTE_BYE;
-    textEmotes["cheer"] = TEXTEMOTE_CHEER;
-    textEmotes["congratulate"] = TEXTEMOTE_CONGRATULATE;
-    textEmotes["hello"] = TEXTEMOTE_HELLO;
-    textEmotes["no"] = TEXTEMOTE_NO;
-    textEmotes["nod"] = TEXTEMOTE_NOD; // yes
-    textEmotes["sigh"] = TEXTEMOTE_SIGH;
-    textEmotes["thank"] = TEXTEMOTE_THANK;
-    textEmotes["welcome"] = TEXTEMOTE_WELCOME; // you are welcome
-    textEmotes["whistle"] = TEXTEMOTE_WHISTLE;
-    textEmotes["yawn"] = TEXTEMOTE_YAWN;
+    textEmotes["bored"] = TEXT_EMOTE_BORED;
+    textEmotes["bye"] = TEXT_EMOTE_BYE;
+    textEmotes["cheer"] = TEXT_EMOTE_CHEER;
+    textEmotes["congratulate"] = TEXT_EMOTE_CONGRATULATE;
+    textEmotes["hello"] = TEXT_EMOTE_HELLO;
+    textEmotes["no"] = TEXT_EMOTE_NO;
+    textEmotes["nod"] = TEXT_EMOTE_NOD; // yes
+    textEmotes["sigh"] = TEXT_EMOTE_SIGH;
+    textEmotes["thank"] = TEXT_EMOTE_THANK;
+    textEmotes["welcome"] = TEXT_EMOTE_WELCOME; // you are welcome
+    textEmotes["whistle"] = TEXT_EMOTE_WHISTLE;
+    textEmotes["yawn"] = TEXT_EMOTE_YAWN;
     textEmotes["oom"] = 323;
     textEmotes["follow"] = 324;
     textEmotes["wait"] = 325;
@@ -84,20 +84,20 @@ void EmoteActionBase::InitEmotes()
     textEmotes["charge"] = 305;
     textEmotes["help"] = 307;
     textEmotes["train"] = 264;
-    textEmotes["joke"] = TEXTEMOTE_JOKE;
-    textEmotes["silly"] = TEXTEMOTE_JOKE;
-    textEmotes["anecdote"] = TEXTEMOTE_JOKE;
-    textEmotes["cry"] = TEXTEMOTE_CRY;
-    textEmotes["jk"] = TEXTEMOTE_JK;
-    textEmotes["introduce"] = TEXTEMOTE_INTRODUCE;
-    textEmotes["hug"] = TEXTEMOTE_HUG;
-    textEmotes["kneel"] = TEXTEMOTE_KNEEL;
-    textEmotes["kiss"] = TEXTEMOTE_KISS;
-    textEmotes["point"] = TEXTEMOTE_POINT;
-    textEmotes["roar"] = TEXTEMOTE_ROAR;
-    textEmotes["rude"] = TEXTEMOTE_RUDE;
-    textEmotes["chicken"] = TEXTEMOTE_CHICKEN;
-    textEmotes["flirt"] = TEXTEMOTE_FLIRT;
+    textEmotes["joke"] = TEXT_EMOTE_JOKE;
+    textEmotes["silly"] = TEXT_EMOTE_JOKE;
+    textEmotes["anecdote"] = TEXT_EMOTE_JOKE;
+    textEmotes["cry"] = TEXT_EMOTE_CRY;
+    textEmotes["jk"] = TEXT_EMOTE_JK;
+    textEmotes["introduce"] = TEXT_EMOTE_INTRODUCE;
+    textEmotes["hug"] = TEXT_EMOTE_HUG;
+    textEmotes["kneel"] = TEXT_EMOTE_KNEEL;
+    textEmotes["kiss"] = TEXT_EMOTE_KISS;
+    textEmotes["point"] = TEXT_EMOTE_POINT;
+    textEmotes["roar"] = TEXT_EMOTE_ROAR;
+    textEmotes["rude"] = TEXT_EMOTE_RUDE;
+    textEmotes["chicken"] = TEXT_EMOTE_CHICKEN;
+    textEmotes["flirt"] = TEXT_EMOTE_FLIRT;
 }
 
 bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
@@ -105,10 +105,10 @@ bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
     if (target && !sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, M_PI_F))
         sServerFacade.SetFacingTo(bot, target);
 
-    ObjectGuid oldSelection = bot->GetSelectionGuid();
+    ObjectGuid oldSelection = bot->GetTarget();
     if (target)
     {
-        bot->SetSelectionGuid(target->getObjectGuid());
+        bot->SetSelection(target->GetGUID());
         Player* player = dynamic_cast<Player*>(target);
         if (player && PlayerbotAIStorage::Instance().GetAI(player) && !sServerFacade.isInFront(player, bot, sPlayerbotAIConfig.sightDistance, M_PI_F))
             sServerFacade.SetFacingTo(player, bot);
@@ -117,14 +117,14 @@ bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
     if (textEmote)
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)type, bot->GetRace(), bot->GetGender()) - 1);
-        ObjectGuid const selection = bot->GetSelectionGuid();
-        PlayTextEmoteCompat(bot, type, variant, (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
+        ObjectGuid const selection = bot->GetTarget();
+        tbhost::chat::SendTextEmote(bot, type, (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
     }
     else
         bot->HandleEmoteCommand((::Emote)type);
 
     if (!oldSelection.IsEmpty())
-        bot->SetSelectionGuid(oldSelection);
+        bot->SetSelection(oldSelection);
 
     return true;
 }
@@ -141,8 +141,8 @@ Unit* EmoteActionBase::GetTarget()
         // Emotes are aimed at real players. Aiming one at another pool bot is
         // invisible to any human, and with hundreds of bots in one zone the two
         // sides emote at each other forever.
-        if (unit && !TortoiseBots::BotManager::Instance().IsBot(unit->getObjectGuid()) &&
-            sServerFacade.getDistance2d(bot, unit) < sPlayerbotAIConfig.tooCloseDistance)
+        if (unit && !TortoiseBots::BotManager::Instance().IsBot(unit->GetGUID()) &&
+            sServerFacade.GetDistance2d(bot, unit) < sPlayerbotAIConfig.tooCloseDistance)
             targets.push_back(unit);
     }
 
@@ -158,13 +158,13 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
     uint32 textEmote = 0;
     switch (emote)
     {
-    case TEXTEMOTE_BONK:
+    case TEXT_EMOTE_BONK:
         emoteId = EMOTE_ONESHOT_CRY;
-        textEmote = TEXTEMOTE_CRY;
+        textEmote = TEXT_EMOTE_CRY;
         break;
-    case TEXTEMOTE_SALUTE:
+    case TEXT_EMOTE_SALUTE:
         emoteId = EMOTE_ONESHOT_SALUTE;
-        textEmote = TEXTEMOTE_SALUTE;
+        textEmote = TEXT_EMOTE_SALUTE;
         break;
     case 325:
         if (requester == source)
@@ -173,7 +173,7 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
             ai->TellPlayerNoFacing(requester, "Fine.. I'll stay right here..", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
         break;
-    case TEXTEMOTE_BECKON:
+    case TEXT_EMOTE_BECKON:
     case 324:
         if (requester == source)
         {
@@ -181,357 +181,357 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
             ai->TellPlayerNoFacing(requester, "Wherever you go, I'll follow..", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
         break;
-    case TEXTEMOTE_WAVE:
-    case TEXTEMOTE_GREET:
-    case TEXTEMOTE_HAIL:
-    case TEXTEMOTE_HELLO:
-    case TEXTEMOTE_WELCOME:
-    case TEXTEMOTE_INTRODUCE:
+    case TEXT_EMOTE_WAVE:
+    case TEXT_EMOTE_GREET:
+    case TEXT_EMOTE_HAIL:
+    case TEXT_EMOTE_HELLO:
+    case TEXT_EMOTE_WELCOME:
+    case TEXT_EMOTE_INTRODUCE:
         emoteId = EMOTE_ONESHOT_WAVE;
-        textEmote = TEXTEMOTE_HELLO;
+        textEmote = TEXT_EMOTE_HELLO;
         break;
-    case TEXTEMOTE_DANCE:
+    case TEXT_EMOTE_DANCE:
         emoteId = EMOTE_ONESHOT_DANCE;
-        textEmote = TEXTEMOTE_DANCE;
+        textEmote = TEXT_EMOTE_DANCE;
         break;
-    case TEXTEMOTE_FLIRT:
-    case TEXTEMOTE_KISS:
-    case TEXTEMOTE_HUG:
-    case TEXTEMOTE_BLUSH:
-    case TEXTEMOTE_SMILE:
-    case TEXTEMOTE_LOVE:
+    case TEXT_EMOTE_FLIRT:
+    case TEXT_EMOTE_KISS:
+    case TEXT_EMOTE_HUG:
+    case TEXT_EMOTE_BLUSH:
+    case TEXT_EMOTE_SMILE:
+    case TEXT_EMOTE_LOVE:
         //case TEXTEMOTE_HOLDHAND:
         emoteId = EMOTE_ONESHOT_SHY;
-        textEmote = TEXTEMOTE_SHY;
+        textEmote = TEXT_EMOTE_SHY;
         break;
-    case TEXTEMOTE_FLEX:
+    case TEXT_EMOTE_FLEX:
         emoteId = EMOTE_ONESHOT_APPLAUD;
-        textEmote = TEXTEMOTE_APPLAUD;
+        textEmote = TEXT_EMOTE_APPLAUD;
         break;
-    case TEXTEMOTE_ANGRY:
+    case TEXT_EMOTE_ANGRY:
         //case TEXTEMOTE_FACEPALM:
-    case TEXTEMOTE_GLARE:
-    case TEXTEMOTE_BLAME:
+    case TEXT_EMOTE_GLARE:
+    case TEXT_EMOTE_BLAME:
         //case TEXTEMOTE_FAIL:
         //case TEXTEMOTE_REGRET:
         //case TEXTEMOTE_SCOLD:
         //case TEXTEMOTE_CROSSARMS:
         emoteId = EMOTE_ONESHOT_QUESTION;
-        textEmote = TEXTEMOTE_SHRUG;
+        textEmote = TEXT_EMOTE_SHRUG;
         break;
-    case TEXTEMOTE_FART:
-    case TEXTEMOTE_BURP:
-    case TEXTEMOTE_GASP:
-    case TEXTEMOTE_NOSEPICK:
-    case TEXTEMOTE_SNIFF:
-    case TEXTEMOTE_STINK:
+    case TEXT_EMOTE_FART:
+    case TEXT_EMOTE_BURP:
+    case TEXT_EMOTE_GASP:
+    case TEXT_EMOTE_NOSEPICK:
+    case TEXT_EMOTE_SNIFF:
+    case TEXT_EMOTE_STINK:
         emoteId = EMOTE_ONESHOT_POINT;
-        textEmote = TEXTEMOTE_POINT;
+        textEmote = TEXT_EMOTE_POINT;
         break;
-    case TEXTEMOTE_JOKE:
+    case TEXT_EMOTE_JOKE:
         emoteId = EMOTE_ONESHOT_LAUGH;
-        textEmote = TEXTEMOTE_LAUGH;
+        textEmote = TEXT_EMOTE_LAUGH;
         break;
-    case TEXTEMOTE_CHICKEN:
+    case TEXT_EMOTE_CHICKEN:
         emoteId = EMOTE_ONESHOT_RUDE;
-        textEmote = TEXTEMOTE_RUDE;
+        textEmote = TEXT_EMOTE_RUDE;
         break;
-    case TEXTEMOTE_APOLOGIZE:
+    case TEXT_EMOTE_APOLOGIZE:
         emoteId = EMOTE_ONESHOT_POINT;
-        textEmote = TEXTEMOTE_APOLOGIZE;
+        textEmote = TEXT_EMOTE_APOLOGIZE;
         break;
-    case TEXTEMOTE_APPLAUD:
-    case TEXTEMOTE_CLAP:
-    case TEXTEMOTE_CONGRATULATE:
-    case TEXTEMOTE_HAPPY:
+    case TEXT_EMOTE_APPLAUD:
+    case TEXT_EMOTE_CLAP:
+    case TEXT_EMOTE_CONGRATULATE:
+    case TEXT_EMOTE_HAPPY:
         //case TEXTEMOTE_GOLFCLAP:
         emoteId = EMOTE_ONESHOT_BOW;
-        textEmote = TEXTEMOTE_BOW;
+        textEmote = TEXT_EMOTE_BOW;
         break;
-    case TEXTEMOTE_BEG:
-    case TEXTEMOTE_GROVEL:
-    case TEXTEMOTE_PLEAD:
+    case TEXT_EMOTE_BEG:
+    case TEXT_EMOTE_GROVEL:
+    case TEXT_EMOTE_PLEAD:
         emoteId = EMOTE_ONESHOT_NO;
-        textEmote = TEXTEMOTE_NO;
+        textEmote = TEXT_EMOTE_NO;
         break;
-    case TEXTEMOTE_BITE:
-    case TEXTEMOTE_POKE:
-    case TEXTEMOTE_SCRATCH:
+    case TEXT_EMOTE_BITE:
+    case TEXT_EMOTE_POKE:
+    case TEXT_EMOTE_SCRATCH:
         //case TEXTEMOTE_PINCH:
         //case TEXTEMOTE_PUNCH:
         emoteId = EMOTE_ONESHOT_ROAR;
-        textEmote = TEXTEMOTE_ROAR;
+        textEmote = TEXT_EMOTE_ROAR;
         break;
-    case TEXTEMOTE_BORED:
+    case TEXT_EMOTE_BORED:
         emoteId = EMOTE_ONESHOT_NO;
-        textEmote = TEXTEMOTE_NO;
+        textEmote = TEXT_EMOTE_NO;
         break;
-    case TEXTEMOTE_BOW:
-    case TEXTEMOTE_CURTSEY:
+    case TEXT_EMOTE_BOW:
+    case TEXT_EMOTE_CURTSEY:
         emoteId = EMOTE_ONESHOT_BOW;
-        textEmote = TEXTEMOTE_BOW;
+        textEmote = TEXT_EMOTE_BOW;
         break;
-    case TEXTEMOTE_BRB:
-    case TEXTEMOTE_SIT:
+    case TEXT_EMOTE_BRB:
+    case TEXT_EMOTE_SIT:
         emoteId = EMOTE_ONESHOT_EAT;
-        textEmote = TEXTEMOTE_EAT;
+        textEmote = TEXT_EMOTE_EAT;
         break;
-    case TEXTEMOTE_AGREE:
-    case TEXTEMOTE_NOD:
+    case TEXT_EMOTE_AGREE:
+    case TEXT_EMOTE_NOD:
         emoteId = EMOTE_ONESHOT_EXCLAMATION;
-        textEmote = TEXTEMOTE_NOD;
+        textEmote = TEXT_EMOTE_NOD;
         break;
-    case TEXTEMOTE_AMAZE:
-    case TEXTEMOTE_COWER:
-    case TEXTEMOTE_CRINGE:
-    case TEXTEMOTE_EYE:
-    case TEXTEMOTE_KNEEL:
-    case TEXTEMOTE_PEER:
-    case TEXTEMOTE_SURRENDER:
-    case TEXTEMOTE_PRAISE:
-    case TEXTEMOTE_SCARED:
-    case TEXTEMOTE_COMMEND:
+    case TEXT_EMOTE_AMAZE:
+    case TEXT_EMOTE_COWER:
+    case TEXT_EMOTE_CRINGE:
+    case TEXT_EMOTE_EYE:
+    case TEXT_EMOTE_KNEEL:
+    case TEXT_EMOTE_PEER:
+    case TEXT_EMOTE_SURRENDER:
+    case TEXT_EMOTE_PRAISE:
+    case TEXT_EMOTE_SCARED:
+    case TEXT_EMOTE_COMMEND:
         //case TEXTEMOTE_AWE:
         //case TEXTEMOTE_JEALOUS:
         //case TEXTEMOTE_PROUD:
         emoteId = EMOTE_ONESHOT_FLEX;
-        textEmote = TEXTEMOTE_FLEX;
+        textEmote = TEXT_EMOTE_FLEX;
         break;
-    case TEXTEMOTE_BLEED:
-    case TEXTEMOTE_MOURN:
-    case TEXTEMOTE_FLOP:
+    case TEXT_EMOTE_BLEED:
+    case TEXT_EMOTE_MOURN:
+    case TEXT_EMOTE_FLOP:
         //case TEXTEMOTE_FAINT:
         //case TEXTEMOTE_PULSE:
         emoteId = EMOTE_ONESHOT_KNEEL;
-        textEmote = TEXTEMOTE_KNEEL;
+        textEmote = TEXT_EMOTE_KNEEL;
         break;
-    case TEXTEMOTE_BLINK:
+    case TEXT_EMOTE_BLINK:
         emoteId = EMOTE_ONESHOT_KICK;
         break;
-    case TEXTEMOTE_BOUNCE:
-    case TEXTEMOTE_BARK:
+    case TEXT_EMOTE_BOUNCE:
+    case TEXT_EMOTE_BARK:
         emoteId = EMOTE_ONESHOT_POINT;
-        textEmote = TEXTEMOTE_POINT;
+        textEmote = TEXT_EMOTE_POINT;
         break;
-    case TEXTEMOTE_BYE:
+    case TEXT_EMOTE_BYE:
         emoteId = EMOTE_ONESHOT_WAVE;
-        textEmote = TEXTEMOTE_WAVE;
+        textEmote = TEXT_EMOTE_WAVE;
         break;
-    case TEXTEMOTE_CACKLE:
-    case TEXTEMOTE_LAUGH:
-    case TEXTEMOTE_CHUCKLE:
-    case TEXTEMOTE_GIGGLE:
-    case TEXTEMOTE_GUFFAW:
-    case TEXTEMOTE_ROFL:
-    case TEXTEMOTE_SNICKER:
+    case TEXT_EMOTE_CACKLE:
+    case TEXT_EMOTE_LAUGH:
+    case TEXT_EMOTE_CHUCKLE:
+    case TEXT_EMOTE_GIGGLE:
+    case TEXT_EMOTE_GUFFAW:
+    case TEXT_EMOTE_ROFL:
+    case TEXT_EMOTE_SNICKER:
         //case TEXTEMOTE_SNORT:
         emoteId = EMOTE_ONESHOT_LAUGH;
-        textEmote = TEXTEMOTE_LAUGH;
+        textEmote = TEXT_EMOTE_LAUGH;
         break;
-    case TEXTEMOTE_CONFUSED:
-    case TEXTEMOTE_CURIOUS:
-    case TEXTEMOTE_FIDGET:
-    case TEXTEMOTE_FROWN:
-    case TEXTEMOTE_SHRUG:
-    case TEXTEMOTE_SIGH:
-    case TEXTEMOTE_STARE:
-    case TEXTEMOTE_TAP:
-    case TEXTEMOTE_SURPRISED:
-    case TEXTEMOTE_WHINE:
-    case TEXTEMOTE_BOGGLE:
-    case TEXTEMOTE_LOST:
-    case TEXTEMOTE_PONDER:
-    case TEXTEMOTE_SNUB:
-    case TEXTEMOTE_SERIOUS:
-    case TEXTEMOTE_EYEBROW:
+    case TEXT_EMOTE_CONFUSED:
+    case TEXT_EMOTE_CURIOUS:
+    case TEXT_EMOTE_FIDGET:
+    case TEXT_EMOTE_FROWN:
+    case TEXT_EMOTE_SHRUG:
+    case TEXT_EMOTE_SIGH:
+    case TEXT_EMOTE_STARE:
+    case TEXT_EMOTE_TAP:
+    case TEXT_EMOTE_SURPRISED:
+    case TEXT_EMOTE_WHINE:
+    case TEXT_EMOTE_BOGGLE:
+    case TEXT_EMOTE_LOST:
+    case TEXT_EMOTE_PONDER:
+    case TEXT_EMOTE_SNUB:
+    case TEXT_EMOTE_SERIOUS:
+    case TEXT_EMOTE_EYEBROW:
         emoteId = EMOTE_ONESHOT_QUESTION;
-        textEmote = TEXTEMOTE_SHRUG;
+        textEmote = TEXT_EMOTE_SHRUG;
         break;
-    case TEXTEMOTE_COUGH:
-    case TEXTEMOTE_DROOL:
-    case TEXTEMOTE_SPIT:
-    case TEXTEMOTE_LICK:
-    case TEXTEMOTE_BREATH:
+    case TEXT_EMOTE_COUGH:
+    case TEXT_EMOTE_DROOL:
+    case TEXT_EMOTE_SPIT:
+    case TEXT_EMOTE_LICK:
+    case TEXT_EMOTE_BREATH:
         //case TEXTEMOTE_SNEEZE:
         //case TEXTEMOTE_SWEAT:
         emoteId = EMOTE_ONESHOT_POINT;
-        textEmote = TEXTEMOTE_POINT;
+        textEmote = TEXT_EMOTE_POINT;
         break;
-    case TEXTEMOTE_CRY:
+    case TEXT_EMOTE_CRY:
         emoteId = EMOTE_ONESHOT_CRY;
-        textEmote = TEXTEMOTE_CRY;
+        textEmote = TEXT_EMOTE_CRY;
         break;
-    case TEXTEMOTE_CRACK:
+    case TEXT_EMOTE_CRACK:
         emoteId = EMOTE_ONESHOT_ROAR;
-        textEmote = TEXTEMOTE_ROAR;
+        textEmote = TEXT_EMOTE_ROAR;
         break;
-    case TEXTEMOTE_EAT:
-    case TEXTEMOTE_DRINK:
+    case TEXT_EMOTE_EAT:
+    case TEXT_EMOTE_DRINK:
         emoteId = EMOTE_ONESHOT_EAT;
-        textEmote = TEXTEMOTE_EAT;
+        textEmote = TEXT_EMOTE_EAT;
         break;
-    case TEXTEMOTE_GLOAT:
-    case TEXTEMOTE_MOCK:
-    case TEXTEMOTE_TEASE:
-    case TEXTEMOTE_EMBARRASS:
+    case TEXT_EMOTE_GLOAT:
+    case TEXT_EMOTE_MOCK:
+    case TEXT_EMOTE_TEASE:
+    case TEXT_EMOTE_EMBARRASS:
         emoteId = EMOTE_ONESHOT_CRY;
-        textEmote = TEXTEMOTE_CRY;
+        textEmote = TEXT_EMOTE_CRY;
         break;
-    case TEXTEMOTE_HUNGRY:
+    case TEXT_EMOTE_HUNGRY:
         emoteId = EMOTE_ONESHOT_EAT;
-        textEmote = TEXTEMOTE_EAT;
+        textEmote = TEXT_EMOTE_EAT;
         break;
-    case TEXTEMOTE_LAYDOWN:
-    case TEXTEMOTE_TIRED:
-    case TEXTEMOTE_YAWN:
+    case TEXT_EMOTE_LAYDOWN:
+    case TEXT_EMOTE_TIRED:
+    case TEXT_EMOTE_YAWN:
         emoteId = EMOTE_ONESHOT_KNEEL;
-        textEmote = TEXTEMOTE_KNEEL;
+        textEmote = TEXT_EMOTE_KNEEL;
         break;
-    case TEXTEMOTE_MOAN:
-    case TEXTEMOTE_MOON:
-    case TEXTEMOTE_SEXY:
-    case TEXTEMOTE_SHAKE:
-    case TEXTEMOTE_WHISTLE:
-    case TEXTEMOTE_CUDDLE:
-    case TEXTEMOTE_PURR:
-    case TEXTEMOTE_SHIMMY:
-    case TEXTEMOTE_SMIRK:
-    case TEXTEMOTE_WINK:
+    case TEXT_EMOTE_MOAN:
+    case TEXT_EMOTE_MOON:
+    case TEXT_EMOTE_SEXY:
+    case TEXT_EMOTE_SHAKE:
+    case TEXT_EMOTE_WHISTLE:
+    case TEXT_EMOTE_CUDDLE:
+    case TEXT_EMOTE_PURR:
+    case TEXT_EMOTE_SHIMMY:
+    case TEXT_EMOTE_SMIRK:
+    case TEXT_EMOTE_WINK:
         //case TEXTEMOTE_CHARM:
         emoteId = EMOTE_ONESHOT_NO;
-        textEmote = TEXTEMOTE_NO;
+        textEmote = TEXT_EMOTE_NO;
         break;
-    case TEXTEMOTE_NO:
-    case TEXTEMOTE_VETO:
-    case TEXTEMOTE_DISAGREE:
-    case TEXTEMOTE_DOUBT:
+    case TEXT_EMOTE_NO:
+    case TEXT_EMOTE_VETO:
+    case TEXT_EMOTE_DISAGREE:
+    case TEXT_EMOTE_DOUBT:
         emoteId = EMOTE_ONESHOT_QUESTION;
-        textEmote = TEXTEMOTE_SHRUG;
+        textEmote = TEXT_EMOTE_SHRUG;
         break;
-    case TEXTEMOTE_PANIC:
+    case TEXT_EMOTE_PANIC:
         emoteId = EMOTE_ONESHOT_EXCLAMATION;
-        textEmote = TEXTEMOTE_CALM;
+        textEmote = TEXT_EMOTE_CALM;
         break;
-    case TEXTEMOTE_POINT:
+    case TEXT_EMOTE_POINT:
         emoteId = EMOTE_ONESHOT_POINT;
-        textEmote = TEXTEMOTE_POINT;
+        textEmote = TEXT_EMOTE_POINT;
         break;
-    case TEXTEMOTE_RUDE:
-    case TEXTEMOTE_RASP:
+    case TEXT_EMOTE_RUDE:
+    case TEXT_EMOTE_RASP:
         emoteId = EMOTE_ONESHOT_RUDE;
-        textEmote = TEXTEMOTE_RASP;
+        textEmote = TEXT_EMOTE_RASP;
         break;
-    case TEXTEMOTE_ROAR:
-    case TEXTEMOTE_THREATEN:
-    case TEXTEMOTE_CALM:
-    case TEXTEMOTE_DUCK:
-    case TEXTEMOTE_TAUNT:
-    case TEXTEMOTE_PITY:
-    case TEXTEMOTE_GROWL:
+    case TEXT_EMOTE_ROAR:
+    case TEXT_EMOTE_THREATEN:
+    case TEXT_EMOTE_CALM:
+    case TEXT_EMOTE_DUCK:
+    case TEXT_EMOTE_TAUNT:
+    case TEXT_EMOTE_PITY:
+    case TEXT_EMOTE_GROWL:
         //case TEXTEMOTE_TRAIN:
         //case TEXTEMOTE_INCOMING:
         //case TEXTEMOTE_CHARGE:
         //case TEXTEMOTE_FLEE:
         //case TEXTEMOTE_ATTACKMYTARGET:
-    case TEXTEMOTE_OPENFIRE:
-    case TEXTEMOTE_ENCOURAGE:
-    case TEXTEMOTE_ENEMY:
+    case TEXT_EMOTE_OPENFIRE:
+    case TEXT_EMOTE_ENCOURAGE:
+    case TEXT_EMOTE_ENEMY:
         //case TEXTEMOTE_CHALLENGE:
         //case TEXTEMOTE_REVENGE:
         //case TEXTEMOTE_SHAKEFIST:
         emoteId = EMOTE_ONESHOT_ROAR;
-        textEmote = TEXTEMOTE_ROAR;
+        textEmote = TEXT_EMOTE_ROAR;
         break;
-    case TEXTEMOTE_TALK:
+    case TEXT_EMOTE_TALK:
         emoteId = EMOTE_ONESHOT_TALK;
-        textEmote = TEXTEMOTE_LISTEN;
+        textEmote = TEXT_EMOTE_LISTEN;
         break;
-    case TEXTEMOTE_TALKEX:
+    case TEXT_EMOTE_TALKEX:
         emoteId = EMOTE_ONESHOT_YES;
-        textEmote = TEXTEMOTE_AGREE;
+        textEmote = TEXT_EMOTE_AGREE;
         break;
-    case TEXTEMOTE_TALKQ:
-    case TEXTEMOTE_LISTEN:
+    case TEXT_EMOTE_TALKQ:
+    case TEXT_EMOTE_LISTEN:
         emoteId = EMOTE_ONESHOT_TALK;
-        textEmote = TEXTEMOTE_TALKQ;
+        textEmote = TEXT_EMOTE_TALKQ;
         break;
-    case TEXTEMOTE_THANK:
+    case TEXT_EMOTE_THANK:
         emoteId = EMOTE_ONESHOT_BOW;
-        textEmote = TEXTEMOTE_BOW;
+        textEmote = TEXT_EMOTE_BOW;
         break;
-    case TEXTEMOTE_VICTORY:
-    case TEXTEMOTE_CHEER:
-    case TEXTEMOTE_TOAST:
+    case TEXT_EMOTE_VICTORY:
+    case TEXT_EMOTE_CHEER:
+    case TEXT_EMOTE_TOAST:
         //case TEXTEMOTE_HIGHFIVE:
         //case TEXTEMOTE_DING:
         emoteId = EMOTE_ONESHOT_CHEER;
-        textEmote = TEXTEMOTE_CHEER;
+        textEmote = TEXT_EMOTE_CHEER;
         break;
-    case TEXTEMOTE_COLD:
-    case TEXTEMOTE_SHIVER:
-    case TEXTEMOTE_THIRSTY:
+    case TEXT_EMOTE_COLD:
+    case TEXT_EMOTE_SHIVER:
+    case TEXT_EMOTE_THIRSTY:
         //case TEXTEMOTE_OOM:
         //case TEXTEMOTE_HEALME:
         //case TEXTEMOTE_POUT:
         emoteId = EMOTE_ONESHOT_QUESTION;
-        textEmote = TEXTEMOTE_PUZZLE;
+        textEmote = TEXT_EMOTE_PUZZLE;
         break;
-    case TEXTEMOTE_COMFORT:
-    case TEXTEMOTE_SOOTHE:
-    case TEXTEMOTE_PAT:
+    case TEXT_EMOTE_COMFORT:
+    case TEXT_EMOTE_SOOTHE:
+    case TEXT_EMOTE_PAT:
         emoteId = EMOTE_ONESHOT_CRY;
-        textEmote = TEXTEMOTE_CRY;
+        textEmote = TEXT_EMOTE_CRY;
         break;
-    case TEXTEMOTE_INSULT:
+    case TEXT_EMOTE_INSULT:
         emoteId = EMOTE_ONESHOT_CRY;
-        textEmote = TEXTEMOTE_CRY;
+        textEmote = TEXT_EMOTE_CRY;
         break;
-    case TEXTEMOTE_JK:
+    case TEXT_EMOTE_JK:
         emoteId = EMOTE_ONESHOT_POINT;
-        textEmote = TEXTEMOTE_POINT;
+        textEmote = TEXT_EMOTE_POINT;
         break;
-    case TEXTEMOTE_RAISE:
+    case TEXT_EMOTE_RAISE:
         emoteId = EMOTE_ONESHOT_POINT;
-        textEmote = TEXTEMOTE_POINT;
+        textEmote = TEXT_EMOTE_POINT;
         break;
-    case TEXTEMOTE_READY:
+    case TEXT_EMOTE_READY:
         emoteId = EMOTE_ONESHOT_SALUTE;
-        textEmote = TEXTEMOTE_SALUTE;
+        textEmote = TEXT_EMOTE_SALUTE;
         break;
-    case TEXTEMOTE_SHOO:
+    case TEXT_EMOTE_SHOO:
         emoteId = EMOTE_ONESHOT_KICK;
-        textEmote = TEXTEMOTE_SHOO;
+        textEmote = TEXT_EMOTE_SHOO;
         break;
-    case TEXTEMOTE_SLAP:
+    case TEXT_EMOTE_SLAP:
         //case TEXTEMOTE_SMACK:
         emoteId = EMOTE_ONESHOT_CRY;
-        textEmote = TEXTEMOTE_CRY;
+        textEmote = TEXT_EMOTE_CRY;
         break;
-    case TEXTEMOTE_STAND:
+    case TEXT_EMOTE_STAND:
         emoteId = EMOTE_ONESHOT_NONE;
-        textEmote = TEXTEMOTE_STAND;
+        textEmote = TEXT_EMOTE_STAND;
         break;
-    case TEXTEMOTE_TICKLE:
+    case TEXT_EMOTE_TICKLE:
         emoteId = EMOTE_ONESHOT_LAUGH;
-        textEmote = TEXTEMOTE_GIGGLE;
+        textEmote = TEXT_EMOTE_GIGGLE;
         break;
-    case TEXTEMOTE_VIOLIN:
+    case TEXT_EMOTE_VIOLIN:
         emoteId = EMOTE_ONESHOT_TALK;
-        textEmote = TEXTEMOTE_SIGH;
+        textEmote = TEXT_EMOTE_SIGH;
         break;
         //case TEXTEMOTE_HELPME:
         //    bot->HandleEmoteCommand(EMOTE_ONESHOT_POINT);
         //    bot->Yell("Quick! Someone HELP!", LANG_UNIVERSAL);
         //    break;
-    case TEXTEMOTE_GOODLUCK:
+    case TEXT_EMOTE_GOODLUCK:
         //case TEXTEMOTE_LUCK:
         emoteId = EMOTE_ONESHOT_TALK;
-        textEmote = TEXTEMOTE_THANK;
+        textEmote = TEXT_EMOTE_THANK;
         break;
-    case TEXTEMOTE_BRANDISH:
+    case TEXT_EMOTE_BRANDISH:
         //case TEXTEMOTE_MERCY:
         emoteId = EMOTE_ONESHOT_BEG;
-        textEmote = TEXTEMOTE_BEG;
+        textEmote = TEXT_EMOTE_BEG;
         break;
         /*case TEXTEMOTE_BADFEELING:
             bot->HandleEmoteCommand(EMOTE_ONESHOT_QUESTION);
@@ -579,7 +579,7 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
     if (textEmote)
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)textEmote, bot->GetRace(), bot->GetGender()) - 1);
-        PlayTextEmoteCompat(bot, textEmote, variant, (source && urand(0, 1)) ? source->getObjectGuid() : ObjectGuid());
+        tbhost::chat::SendTextEmote(bot, textEmote, (source && urand(0, 1)) ? source->GetGUID() : ObjectGuid());
     }
     else
     {
@@ -598,7 +598,7 @@ bool EmoteAction::Execute(Event& event)
     Player* pSource = NULL;
     bool isReact = false;
     bool isTarget = false;
-    if (!p.empty() && p.getOpcode() == SMSG_TEXT_EMOTE)
+    if (!p.empty() && p.GetOpcode() == SMSG_TEXT_EMOTE)
     {
         isReact = true;
         ObjectGuid source;
@@ -617,31 +617,31 @@ bool EmoteAction::Execute(Event& event)
 
         isTarget = nam.find(bot->GetName()) != std::string::npos;
 
-        pSource = GetPlayerCompat(source);
+        pSource = ObjectAccessor::FindPlayer(source);
 
         bool allowEmote = true;
 
-        if (text_emote == TEXTEMOTE_TALKQ)
+        if (text_emote == TEXT_EMOTE_TALKQ)
             allowEmote = false;
 
-        if (text_emote == TEXTEMOTE_TALK)
+        if (text_emote == TEXT_EMOTE_TALK)
             allowEmote = false;
 
-        if (text_emote == TEXTEMOTE_TALKEX)
+        if (text_emote == TEXT_EMOTE_TALKEX)
             allowEmote = false;
 
-        if (text_emote == TEXTEMOTE_EAT)
+        if (text_emote == TEXT_EMOTE_EAT)
             allowEmote = false;
 
-        if (allowEmote && pSource && (pSource->getObjectGuid() != bot->getObjectGuid()) &&
-            !TortoiseBots::BotManager::Instance().IsBot(pSource->getObjectGuid()))
+        if (allowEmote && pSource && (pSource->GetGUID() != bot->GetGUID()) &&
+            !TortoiseBots::BotManager::Instance().IsBot(pSource->GetGUID()))
         {
-            sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_TEXT_EMOTE %d from player #%d <%s>", uint32(bot->GetGUIDLow()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), text_emote, uint32(pSource->GetGUIDLow()), CStrCompat(pSource->GetName()));
+            sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_TEXT_EMOTE %d from player #%d <%s>", uint32(bot->GetGUID().GetCounter()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()).c_str(), text_emote, uint32(pSource->GetGUID().GetCounter()), (pSource->GetName()).c_str());
             emote = text_emote;
         }
     }
 
-    if (!p.empty() && p.getOpcode() == SMSG_EMOTE)
+    if (!p.empty() && p.GetOpcode() == SMSG_EMOTE)
     {
         isReact = true;
         ObjectGuid source;
@@ -649,16 +649,16 @@ bool EmoteAction::Execute(Event& event)
         p.rpos(0);
         p >> emoteId >> source;
 
-        pSource = GetPlayerCompat(source);
+        pSource = ObjectAccessor::FindPlayer(source);
         // A pool bot emoting is not something to react to: with hundreds of
         // bots close together that is a permanent emote conversation nobody
         // reads. Real players still get a reaction.
-        if (pSource && pSource != bot && !TortoiseBots::BotManager::Instance().IsBot(pSource->getObjectGuid()) &&
-            sServerFacade.getDistance2d(bot, pSource) < sPlayerbotAIConfig.farDistance && emoteId != EMOTE_ONESHOT_NONE)
+        if (pSource && pSource != bot && !TortoiseBots::BotManager::Instance().IsBot(pSource->GetGUID()) &&
+            sServerFacade.GetDistance2d(bot, pSource) < sPlayerbotAIConfig.farDistance && emoteId != EMOTE_ONESHOT_NONE)
         {
-            if ((pSource->getObjectGuid() != bot->getObjectGuid()) && (pSource->GetSelectionGuid() == bot->getObjectGuid() || (urand(0, 1) && sServerFacade.isInFront(pSource, bot, 10.0f, M_PI_F))))
+            if ((pSource->GetGUID() != bot->GetGUID()) && (pSource->GetTarget() == bot->GetGUID() || (urand(0, 1) && sServerFacade.isInFront(pSource, bot, 10.0f, M_PI_F))))
             {
-                sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_EMOTE %d from player #%d <%s>", uint32(bot->GetGUIDLow()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), emoteId, uint32(pSource->GetGUIDLow()), CStrCompat(pSource->GetName()));
+                sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_EMOTE %d from player #%d <%s>", uint32(bot->GetGUID().GetCounter()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()).c_str(), emoteId, uint32(pSource->GetGUID().GetCounter()), (pSource->GetName()).c_str());
                 std::vector<uint32> types;
                 for (int32 i = sEmotesTextStore.GetNumRows(); i >= 0; --i)
                 {
@@ -666,21 +666,21 @@ bool EmoteAction::Execute(Event& event)
                     if (!em)
                         continue;
 
-                    if (TextEmoteAnimIdCompat(em) == EMOTE_ONESHOT_TALK)
+                    if ((em)->EmoteID == EMOTE_ONESHOT_TALK)
                         continue;
 
-                    if (TextEmoteAnimIdCompat(em) == EMOTE_ONESHOT_QUESTION)
+                    if ((em)->EmoteID == EMOTE_ONESHOT_QUESTION)
                         continue;
 
-                    if(TextEmoteAnimIdCompat(em) == EMOTE_ONESHOT_EXCLAMATION)
+                    if((em)->EmoteID == EMOTE_ONESHOT_EXCLAMATION)
                         continue;
 
-                    if (TextEmoteAnimIdCompat(em) == EMOTE_ONESHOT_EAT)
+                    if ((em)->EmoteID == EMOTE_ONESHOT_EAT)
                         continue;
 
-                    if (TextEmoteAnimIdCompat(em) == emoteId)
+                    if ((em)->EmoteID == emoteId)
                     {
-                        types.push_back(TextEmoteRowIdCompat(em));
+                        types.push_back((em)->ID);
                     }
                 }
                 if (types.size())
@@ -741,8 +741,8 @@ bool EmoteAction::Execute(Event& event)
     if (!param.empty() && textEmotes.find(param) != textEmotes.end())
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)textEmotes[param], bot->GetRace(), bot->GetGender()) - 1);
-        ObjectGuid const selection = bot->GetSelectionGuid();
-        PlayTextEmoteCompat(bot, textEmotes[param], variant, (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
+        ObjectGuid const selection = bot->GetTarget();
+        tbhost::chat::SendTextEmote(bot, textEmotes[param], (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
 
         if (emotes.find(param) != emotes.end())
             bot->HandleEmoteCommand((::Emote)emotes[param]);
@@ -804,13 +804,13 @@ bool TalkAction::Execute(Event& event)
     {
         Player* player = dynamic_cast<Player*>(target);
         if (player && PlayerbotAIStorage::Instance().GetAI(player))
-            PlayerbotAIStorage::Instance().GetAI(player)->GetAiObjectContext()->GetValue<ObjectGuid>("talk target")->Set(bot->getObjectGuid());
+            PlayerbotAIStorage::Instance().GetAI(player)->GetAiObjectContext()->GetValue<ObjectGuid>("talk target")->Set(bot->GetGUID());
 
-        context->GetValue<ObjectGuid>("talk target")->Set(target->getObjectGuid());
+        context->GetValue<ObjectGuid>("talk target")->Set(target->GetGUID());
         //return Emote(target, GetRandomEmote(target, true), true);
         uint32 emote = GetRandomEmote(target, true);
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)emote, bot->GetRace(), bot->GetGender()) - 1);
-        PlayTextEmoteCompat(bot, emote, variant, (target && urand(0, 1)) ? target->getObjectGuid() : ObjectGuid());
+        tbhost::chat::SendTextEmote(bot, emote, (target && urand(0, 1)) ? target->GetGUID() : ObjectGuid());
         return true;
     }
 
@@ -825,24 +825,24 @@ uint32 TalkAction::GetRandomEmote(Unit* unit, bool textEmote)
         if (!urand(0, 20))
         {
             // expressions
-            types.push_back(TEXTEMOTE_BOW);
-            types.push_back(TEXTEMOTE_RUDE);
-            types.push_back(TEXTEMOTE_CRY);
-            types.push_back(TEXTEMOTE_LAUGH);
-            types.push_back(TEXTEMOTE_POINT);
-            types.push_back(TEXTEMOTE_CHEER);
-            types.push_back(TEXTEMOTE_SHY);
-            types.push_back(TEXTEMOTE_JOKE);
+            types.push_back(TEXT_EMOTE_BOW);
+            types.push_back(TEXT_EMOTE_RUDE);
+            types.push_back(TEXT_EMOTE_CRY);
+            types.push_back(TEXT_EMOTE_LAUGH);
+            types.push_back(TEXT_EMOTE_POINT);
+            types.push_back(TEXT_EMOTE_CHEER);
+            types.push_back(TEXT_EMOTE_SHY);
+            types.push_back(TEXT_EMOTE_JOKE);
         }
         else
         {
             // talk
-            types.push_back(TEXTEMOTE_TALK);
-            types.push_back(TEXTEMOTE_TALKEX);
-            types.push_back(TEXTEMOTE_TALKQ);
-            if (unit && (UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_TRAINER) || UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_QUESTGIVER)))
+            types.push_back(TEXT_EMOTE_TALK);
+            types.push_back(TEXT_EMOTE_TALKEX);
+            types.push_back(TEXT_EMOTE_TALKQ);
+            if (unit && (((unit) && (unit)->HasNpcFlag(static_cast<NPCFlags>(UNIT_NPC_FLAG_TRAINER))) || ((unit) && (unit)->HasNpcFlag(static_cast<NPCFlags>(UNIT_NPC_FLAG_QUESTGIVER)))))
             {
-                types.push_back(TEXTEMOTE_SALUTE);
+                types.push_back(TEXT_EMOTE_SALUTE);
             }
         }
         return types[urand(0, types.size() - 1)];
@@ -865,7 +865,7 @@ uint32 TalkAction::GetRandomEmote(Unit* unit, bool textEmote)
         types.push_back(EMOTE_ONESHOT_TALK);
         types.push_back(EMOTE_ONESHOT_EXCLAMATION);
         types.push_back(EMOTE_ONESHOT_QUESTION);
-        if (unit && (UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_TRAINER) || UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_QUESTGIVER)))
+        if (unit && (((unit) && (unit)->HasNpcFlag(static_cast<NPCFlags>(UNIT_NPC_FLAG_TRAINER))) || ((unit) && (unit)->HasNpcFlag(static_cast<NPCFlags>(UNIT_NPC_FLAG_QUESTGIVER)))))
         {
             types.push_back(EMOTE_ONESHOT_SALUTE);
         }
@@ -882,7 +882,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_HUMAN:
         case RACE_DWARF:
         case RACE_NIGHTELF:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TROLL:
         {
             return 2;
@@ -911,7 +911,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         {
         case RACE_HUMAN:
         case RACE_DWARF:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TROLL:
         {
             return 2;
@@ -942,7 +942,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_HUMAN:
         case RACE_NIGHTELF:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         {
@@ -960,7 +960,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_HELLO)
+    else if (emote == TEXT_EMOTE_HELLO)
     {
         switch (Race)
         {
@@ -979,7 +979,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
             return 4;
         }
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         {
@@ -998,7 +998,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_HUMAN:
         case RACE_NIGHTELF:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         {
@@ -1037,7 +1037,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             return 2;
         }
@@ -1051,7 +1051,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         {
             return 2;
@@ -1063,7 +1063,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_CHEER)
+    else if (emote == TEXT_EMOTE_CHEER)
     {
         switch (Race)
         {
@@ -1071,7 +1071,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         {
             return 2;
@@ -1085,14 +1085,14 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_OPENFIRE)
+    else if (emote == TEXT_EMOTE_OPENFIRE)
     {
         switch (Race)
         {
         case RACE_HUMAN:
         case RACE_DWARF:
         case RACE_NIGHTELF:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         case RACE_GNOME:
@@ -1107,7 +1107,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_BYE)
+    else if (emote == TEXT_EMOTE_BYE)
     {
         switch (Race)
         {
@@ -1115,7 +1115,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_DWARF:
         case RACE_NIGHTELF:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         {
@@ -1127,14 +1127,14 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_NOD)
+    else if (emote == TEXT_EMOTE_NOD)
     {
         switch (Race)
         {
         case RACE_HUMAN:
         case RACE_NIGHTELF:
         case RACE_GNOME:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         {
             return 3;
@@ -1152,7 +1152,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_NO)
+    else if (emote == TEXT_EMOTE_NO)
     {
         switch (Race)
         {
@@ -1167,14 +1167,14 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         {
             return 3;
         }
         }
     }
-    else if (emote == TEXTEMOTE_THANK)
+    else if (emote == TEXT_EMOTE_THANK)
     {
         switch (Race)
         {
@@ -1182,7 +1182,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TROLL:
         {
             return 3;
@@ -1199,7 +1199,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_WELCOME)
+    else if (emote == TEXT_EMOTE_WELCOME)
     {
         switch (Race)
         {
@@ -1213,7 +1213,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         {
             return 3;
         }
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             if (Gender == GENDER_MALE)
                 return 2;
@@ -1221,7 +1221,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_CONGRATULATE)
+    else if (emote == TEXT_EMOTE_CONGRATULATE)
     {
         switch (Race)
         {
@@ -1240,7 +1240,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
             return 4;
         }
         case RACE_GNOME:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             if (Gender == GENDER_MALE)
                 return 3;
@@ -1248,7 +1248,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_FLIRT)
+    else if (emote == TEXT_EMOTE_FLIRT)
     {
         switch (Race)
         {
@@ -1279,13 +1279,13 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
             return 5;
         }
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             return 6;
         }
         }
     }
-    else if (emote == TEXTEMOTE_JOKE)
+    else if (emote == TEXT_EMOTE_JOKE)
     {
         switch (Race)
         {
@@ -1329,7 +1329,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
                 return 5;
             return 4;
         }
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             if (Gender == GENDER_MALE)
                 return 4;
@@ -1347,7 +1347,8 @@ bool MountAnimAction::isUseful()
 
 bool MountAnimAction::Execute(Event& event)
 {
-    MountSpecialAnimCompat(bot);
+    WorldPackets::Misc::MountSpecial packet{ WorldPacket(CMSG_MOUNT_SPECIAL_ANIM) };
+    bot->GetSession()->HandleMountSpecialAnimOpcode(packet);
 
     return true;
 }

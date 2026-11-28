@@ -21,13 +21,41 @@
 #include <algorithm>
 #include "playerbot/HealingTriagePolicy.h"
 #include <map>
+#include "Spell.h"
+#include "SpellInfo.h"
+#include "host/TbGuidKey.h"
 
 using namespace ai;
+
+// The guid of the player this one duels, empty when there is no duel.
+static ObjectGuid DuelOpponentGuid(Player const* player)
+{
+    return player->duel && player->duel->Opponent ? player->duel->Opponent->GetGUID() : ObjectGuid::Empty;
+}
+
+// The member holding a raid flag (main tank / main assist): ForeverCore keeps them as member flags, set on one
+// slot at a time, so the first slot that carries the flag is the holder. Empty when nobody holds it.
+static ObjectGuid GroupFlagHolder(Group const* group, uint8 flag)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (slot.flags & flag)
+            return slot.guid;
+    return ObjectGuid::Empty;
+}
+
+// What one effect of a cast would do to a target, 0 when the effect is past the spell's own effects.
+static int32 SpellCalculateDamage(Spell* spell, uint32 effect, Unit* target)
+{
+    SpellInfo const* info = spell->GetSpellInfo();
+    if (!info || effect >= info->GetEffects().size())
+        return 0;
+    return static_cast<int32>(spell->CalculateDamage(info->GetEffect(static_cast<SpellEffIndex>(effect)), target));
+}
 
 class IsTargetOfHealingSpell : public SpellEntryPredicate
 {
 public:
-    virtual bool Check(SpellEntry const* spell)
+    virtual bool Check(SpellInfo const* spell)
     {
         return PlayerbotAI::IsHealSpell(spell);
     }
@@ -36,9 +64,9 @@ public:
 uint32 getIncomingdamage(Unit const* pTarget)
 {
     uint32 damage = 0;
-    for (auto const& pAttacker : pTarget->GetAttackers())
-        if (pAttacker->CanReachWithMeleeAutoAttack(pTarget))
-            damage += uint32((UnitMinDamageCompat(pAttacker) + UnitMaxDamageCompat(pAttacker)) / 2);
+    for (auto const& pAttacker : pTarget->getAttackers())
+        if (pAttacker->IsWithinMeleeRange(pTarget))
+            damage += uint32((pAttacker->GetWeaponDamageRange(BASE_ATTACK, MINDAMAGE) + pAttacker->GetWeaponDamageRange(BASE_ATTACK, MAXDAMAGE)) / 2);
 
     return damage;
 }
@@ -53,12 +81,12 @@ static bool EngagedWithBoss(Unit* tank)
         if (!unit || !unit->IsCreature())
             return false;
         Creature* creature = static_cast<Creature*>(unit);
-        return creature->IsWorldBoss() ||
+        return creature->isWorldBoss() ||
             ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry());
     };
     if (boss(tank->GetVictim()))
         return true;
-    for (Unit* attacker : tank->GetAttackers())
+    for (Unit* attacker : tank->getAttackers())
         if (boss(attacker))
             return true;
     return false;
@@ -66,7 +94,7 @@ static bool EngagedWithBoss(Unit* tank)
 
 bool compareByHealth(const Unit *u1, const Unit *u2)
 {
-    return u1->GetHealthPercent() < u2->GetHealthPercent();
+    return u1->GetHealthPct() < u2->GetHealthPct();
 }
 
 // Direct heals other group members are casting at each target right now
@@ -89,18 +117,18 @@ std::map<ObjectGuid, uint32> IncomingHealsValue::Calculate()
         if (!caster || caster == bot || !caster->IsAlive())
             continue;
         Spell* spell = caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (!spell || !SpellIsPreparingCompat(spell) || !PlayerbotAI::IsHealSpell(GetSpellEntryCompat(spell->m_spellInfo)))
+        if (!spell || spell->getState() != SPELL_STATE_PREPARING || !PlayerbotAI::IsHealSpell(spell->m_spellInfo))
             continue;
-        Unit* target = ai->GetUnit(SpellUnitTargetGuidCompat(spell));
+        Unit* target = ai->GetUnit(spell->m_targets.GetUnitTargetGUID());
         if (!target || !target->IsAlive())
             continue;
-        for (uint32 effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+        for (size_t effect = 0, n = std::min<size_t>(3, spell->m_spellInfo->GetEffects().size()); effect < n; ++effect)
         {
-            if (GetSpellEntryCompat(spell->m_spellInfo)->Effect[effect] != SPELL_EFFECT_HEAL)
+            if (spell->m_spellInfo->GetEffects()[effect].Effect != SPELL_EFFECT_HEAL)
                 continue;
-            int32 const amount = SpellCalculateDamageCompat(spell, effect, target);
+            int32 const amount = SpellCalculateDamage(spell, effect, target);
             if (amount > 0)
-                incoming[target->GetObjectGuid()] += uint32(amount);
+                incoming[target->GetGUID()] += uint32(amount);
         }
     }
     return incoming;
@@ -112,7 +140,7 @@ uint32 ai::GetIncomingHeal(PlayerbotAI* ai, Unit* target)
         return 0;
     std::map<ObjectGuid, uint32> const incoming =
         ai->GetAiObjectContext()->GetValue<std::map<ObjectGuid, uint32>>("incoming heals")->Get();
-    auto const it = incoming.find(target->GetObjectGuid());
+    auto const it = incoming.find(target->GetGUID());
     return it == incoming.end() ? 0 : it->second;
 }
 
@@ -130,7 +158,7 @@ float ai::EffectiveHealHealthPct(PlayerbotAI* ai, Unit* target)
 
 float ai::HealReachLimit(PlayerbotAI* ai)
 {
-    return HealReachLimitFor(ai->GetBot()->InBattleGround(), ai->GetRange("heal"), sPlayerbotAIConfig.healDistanceBg,
+    return HealReachLimitFor(ai->GetBot()->InBattleground(), ai->GetRange("heal"), sPlayerbotAIConfig.healDistanceBg,
         sPlayerbotAIConfig.contactDistance);
 }
 
@@ -142,7 +170,7 @@ bool ai::AnotherHealerCoversAlly(PlayerbotAI* ai, Unit* ally, float maxDistance)
         return false;
 
     // A critical ally is never "covered": every healer may walk to it.
-    if (!CoverApplies(ally->GetHealthPercent(), float(sPlayerbotAIConfig.criticalHealth)))
+    if (!CoverApplies(ally->GetHealthPct(), float(sPlayerbotAIConfig.criticalHealth)))
         return false;
 
     for (Player* member : LiveGroupMembers(group))
@@ -152,17 +180,17 @@ bool ai::AnotherHealerCoversAlly(PlayerbotAI* ai, Unit* ally, float maxDistance)
         uint8 const cls = member->GetClass();
         bool const classCanHeal = cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_DRUID || cls == CLASS_SHAMAN;
         bool const sameMap = member->GetMap() == bot->GetMap();
-        if (HealerCoversAlly(member->IsAlive(), sameMap, sameMap ? GetDistanceCompat(member, ally, SizeFactor::CombatReach) : 0.0f,
+        if (HealerCoversAlly(member->IsAlive(), sameMap, sameMap ? member->GetDistance(ally) : 0.0f,
                 maxDistance, classCanHeal,
                 [member]()
                 {
                     uint32 const maxMana = member->GetMaxPower(POWER_MANA);
                     float const manaPct = maxMana ? member->GetPower(POWER_MANA) * 100.0f / maxMana : 100.0f;
                     return HealerFitToCover(member->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL),
-                        IsSilencedCompat(member) || HasUnitFlagCompat(member, UNIT_FLAG_PACIFIED), manaPct);
+                        member->IsSilenced(SPELL_SCHOOL_MASK_ALL) || member->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_PACIFIED)), manaPct);
                 },
                 [member]() { return PlayerbotAI::IsHeal(member); },
-                [member, ally]() { return IsWithinLOSInMapCompat(member, ally, true); }))
+                [member, ally]() { return member->IsWithinLOSInMap(ally, LINEOFSIGHT_ALL_CHECKS); }))
             return true;
     }
     return false;
@@ -199,11 +227,11 @@ Unit* PartyMemberToHeal::Calculate()
         std::vector<uint64_t> focusRaw;
         focusRaw.reserve(focus.size());
         for (ObjectGuid const& guid : focus)
-            focusRaw.push_back(GuidKeyCompat(guid));
+            focusRaw.push_back(TortoiseBots::guid::Key(guid));
         std::vector<uint64_t> assignedRaw;
         assignedRaw.reserve(seat.assigned.size());
         for (ObjectGuid const& guid : seat.assigned)
-            assignedRaw.push_back(GuidKeyCompat(guid));
+            assignedRaw.push_back(TortoiseBots::guid::Key(guid));
         Unit* tank = seat.seated && FocusListIsLayoutAssignment(focusRaw, assignedRaw)
             ? ai->GetUnit(seat.tank)
             : nullptr;
@@ -232,12 +260,12 @@ Unit* PartyMemberToHeal::Calculate()
         PlayerbotAI* peer = PlayerbotAIStorage::Instance().GetAI(player);
         if (!focused && peer && ai->IsHeal(player) &&
             !peer->HasStrategy("focus heal targets", BotState::BOT_STATE_COMBAT) &&
-            !player->HasUnitState(UNIT_STAT_CAN_NOT_REACT) && !player->IsNonMeleeSpellCasted(true) &&
+            !player->HasUnitState(UNIT_STAT_CAN_NOT_REACT) && !player->IsNonMeleeSpellCast(true) &&
             player->GetMaxPower(POWER_MANA) &&
             100.0f * player->GetPower(POWER_MANA) / player->GetMaxPower(POWER_MANA) > sPlayerbotAIConfig.lowMana)
         {
             ++totalHealers;
-            if (player->GetObjectGuid() < bot->GetObjectGuid())
+            if (player->GetGUID() < bot->GetGUID())
                 ++healerOrdinal;
         }
     }
@@ -248,7 +276,7 @@ Unit* PartyMemberToHeal::Calculate()
         GetBossTactics().HasRequiredAuraMap(bot->GetMapId());
     auto const HuntedByGatedUnit = [this](Unit* target)
     {
-        for (Unit* attacker : target->GetAttackers())
+        for (Unit* attacker : target->getAttackers())
             if (attacker && attacker->IsAlive() && attacker->GetVictim() == target && attacker->IsCreature() &&
                 GetBossTactics().RequiredAura(bot->GetMapId(), attacker->GetEntry()) != 0)
                 return true;
@@ -259,10 +287,10 @@ Unit* PartyMemberToHeal::Calculate()
     std::uint64_t const meetPuller = SeekMeetHealPuller(bot->GetInstanceId());
     auto const meetHealHeld = [&](Unit* target)
     {
-        if (!SeekMeetHealWalker(GuidKeyCompat(target->GetObjectGuid()), meetPuller))
+        if (!SeekMeetHealWalker(TortoiseBots::guid::Key(target->GetGUID()), meetPuller))
             return false;
         return SeekMeetHealHeld(sPlayerbotAIConfig.dungeonRunSeekMeetNoHeal, true, true,
-            SeekMeetHealHpAfterIncoming(target->GetHealthPercent(), getIncomingdamage(target), target->GetMaxHealth()));
+            SeekMeetHealHpAfterIncoming(target->GetHealthPct(), getIncomingdamage(target), target->GetMaxHealth()));
     };
     std::vector<HealingCandidate> candidates;
     std::map<uint64, Unit*> targets;
@@ -285,16 +313,16 @@ Unit* PartyMemberToHeal::Calculate()
         if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))
         {
             float const reachLimit = HealReachLimit(ai);
-            if (DropCoveredCandidate(target->GetHealthPercent(), float(sPlayerbotAIConfig.criticalHealth),
-                [&]() { return GetDistanceCompat(bot, target, SizeFactor::CombatReach) > reachLimit ||
-                    !IsWithinLOSInMapCompat(bot, target, true); },
+            if (DropCoveredCandidate(target->GetHealthPct(), float(sPlayerbotAIConfig.criticalHealth),
+                [&]() { return bot->GetDistance(target) > reachLimit ||
+                    !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS); },
                 [&]() { return AnotherHealerCoversAlly(ai, target, reachLimit); }))
                 return;
         }
-        auto const incoming = incomingHeals.find(target->GetObjectGuid());
+        auto const incoming = incomingHeals.find(target->GetGUID());
         uint32 const creditedHealth = HealthWithIncoming(target->GetHealth(), target->GetMaxHealth(),
             incoming == incomingHeals.end() ? 0 : incoming->second, sPlayerbotAIConfig.lowHealth);
-        HealingCandidate candidate{GuidKeyCompat(target->GetObjectGuid()), creditedHealth,
+        HealingCandidate candidate{TortoiseBots::guid::Key(target->GetGUID()), creditedHealth,
             target->GetMaxHealth(), preHealing ? getIncomingdamage(target) : 0,
             tank, pet, false,
             sServerFacade.IsWithinLOSInMap(bot, target)};
@@ -313,7 +341,7 @@ Unit* PartyMemberToHeal::Calculate()
     // A focus-heal list must not leak into opportunistic NPC, pet or selection healing.
     if (!focused)
     {
-        Unit* selected = ai->GetUnit(bot->GetSelectionGuid());
+        Unit* selected = ai->GetUnit(bot->GetTarget());
         addTarget(selected, selected && selected->IsPlayer() && ai->IsTank(static_cast<Player*>(selected)),
             selected && selected->IsPet());
         if (GuidPosition rpgTarget = AI_VALUE(GuidPosition, "rpg target"))
@@ -337,8 +365,8 @@ Unit* PartyMemberToHeal::Calculate()
         for (Player* player : LiveGroupMembers(bot->GetGroup()))
             if (player != bot &&
                 RaidAssistCandidate(true, sServerFacade.IsWithinLOSInMap(bot, player),
-                    GetDistanceCompat(bot, player, SizeFactor::CombatReach) <= reach,
-                    player->GetHealthPercent()))
+                    bot->GetDistance(player) <= reach,
+                    player->GetHealthPct()))
                 addTarget(player, ai->IsTank(player), false);
     }
 
@@ -358,7 +386,7 @@ Unit* PartyMemberToHeal::Calculate()
     }
 
     bool const canReach = ai->CanMove() && !ai->HasStrategy("stay", ai->GetState()) &&
-        !bot->IsNonMeleeSpellCasted(true, false, true);
+        !bot->IsNonMeleeSpellCast(true, false, true);
     FilterHealingLineOfSight(candidates, focused, canReach);
 
     if (candidates.empty())
@@ -372,12 +400,12 @@ Unit* PartyMemberToHeal::Calculate()
 
 bool PartyMemberToHeal::CanHealPet(Pet* pet)
 {
-    return HealablePet(PetIsMiniPetCompat(pet), sServerFacade.IsAlive(pet));
+    return HealablePet(false, sServerFacade.IsAlive(pet));
 }
 
 bool PartyMemberToHeal::Check(Unit* player)
 {
-    bool isBg = bot->InBattleGround();
+    bool isBg = bot->InBattleground();
 
     // The cast action owns the exact range check and its reach prerequisite owns
     // movement. Keep an injured member in the candidate set until that
@@ -395,15 +423,15 @@ bool PartyMemberToHeal::Check(Unit* player)
     if (player->IsPlayer())
     {
         Player* member = static_cast<Player*>(player);
-        if (member->IsBeingTeleported() || !DuelOpponentGuidCompat(member).IsEmpty())
+        if (member->IsBeingTeleported() || !DuelOpponentGuid(member).IsEmpty())
             return false;
     }
 
     // A hidden GM is never a spell target (see PartyMemberValue::Check).
-    if (player->IsPlayer() && IsHiddenGmCompat(player))
+    if (player->IsPlayer() && !player->IsVisible())
         return false;
 
-    if (sServerFacade.getDistance2d(bot, player) > maxDist)
+    if (sServerFacade.GetDistance2d(bot, player) > maxDist)
         return false;
 
     return true;
@@ -468,16 +496,16 @@ Unit* PartyMemberToProtect::Calculate()
         if (pVictim == bot)
             continue;
 
-        if (sServerFacade.getDistance2d(pVictim, bot) > 30.0f)
+        if (sServerFacade.GetDistance2d(pVictim, bot) > 30.0f)
             continue;
 
         float attackDistance = isRanged ? 30.0f : 10.0f;
-        if (sServerFacade.getDistance2d(pVictim, unit) > attackDistance)
+        if (sServerFacade.GetDistance2d(pVictim, unit) > attackDistance)
             continue;
 
-        if (ai->IsTank((Player*)pVictim) && pVictim->GetHealthPercent() > 10)
+        if (ai->IsTank((Player*)pVictim) && pVictim->GetHealthPct() > 10)
             continue;
-        else if (pVictim->GetHealthPercent() > 30)
+        else if (pVictim->GetHealthPct() > 30)
             continue;
 
         if (find(needProtect.begin(), needProtect.end(), pVictim) == needProtect.end())
@@ -530,7 +558,7 @@ Unit* PartyMemberToRemoveRoots::Calculate()
         {
             if (sServerFacade.IsAlive(player))
             {
-                if (!DuelOpponentGuidCompat(player).IsEmpty())
+                if (!DuelOpponentGuid(player).IsEmpty())
                     continue;
 
                 if (player->HasAuraType(SPELL_AURA_MOD_ROOT) || player->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED))
@@ -557,7 +585,7 @@ Unit* TankToRemoveRoots::Calculate()
     {
         if (!sServerFacade.IsAlive(player) || !ai->IsTank(player))
             continue;
-        if (!DuelOpponentGuidCompat(player).IsEmpty())
+        if (!DuelOpponentGuid(player).IsEmpty())
             continue;
         if (player->HasAuraType(SPELL_AURA_MOD_ROOT) || player->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED))
         {
@@ -584,11 +612,11 @@ RaidTankRoles ai::GetRaidTankRoles(PlayerbotAI* ai)
         return roles;
     }
 
-    // Explicit raid flags first (donor GetMainTankGuid; the core owns the
-    // Main Tank / Main Assist flags on Group, raid-only by design), then
-    // promoted assistants among the assist tanks, then live tanks by slot.
-    ObjectGuid const mainTankGuid = GroupMainTankGuidCompat(group);
-    ObjectGuid const mainAssistGuid = GroupMainAssistGuidCompat(group);
+    // Explicit raid flags first (the core owns the Main Tank / Main Assist
+    // flags on Group, raid-only by design), then promoted assistants among
+    // the assist tanks, then live tanks by slot.
+    ObjectGuid const mainTankGuid = GroupFlagHolder(group, MEMBER_FLAG_MAINTANK);
+    ObjectGuid const mainAssistGuid = GroupFlagHolder(group, MEMBER_FLAG_MAINASSIST);
 
     std::vector<Player*> members;
     std::vector<RaidTankCandidate> slots;
@@ -601,9 +629,9 @@ RaidTankRoles ai::GetRaidTankRoles(PlayerbotAI* ai)
         members.push_back(member);
         slots.push_back({usable,
                          isTank,
-                         member->GetObjectGuid() == mainTankGuid,
-                         member->GetObjectGuid() == mainAssistGuid,
-                         isTank && group->IsAssistant(member->GetObjectGuid())});
+                         member->GetGUID() == mainTankGuid,
+                         member->GetGUID() == mainAssistGuid,
+                         isTank && group->IsAssistant(member->GetGUID())});
     }
 
     for (std::size_t index : OrderRaidTankRoles(slots))

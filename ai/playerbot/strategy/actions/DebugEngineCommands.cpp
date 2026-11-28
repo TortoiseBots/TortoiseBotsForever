@@ -10,18 +10,18 @@
 #include "GameEventMgr.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotHelpMgr.h"
-#include "Transports/Transport.h"
-#include "Maps/PathFinder.h"
+#include "Transport.h"
+#include "PathGenerator.h"
 
-#include "vmap/VMapFactory.h"
+#include "VMapFactory.h"
 
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 
 #include <iomanip>
 #include <typeindex>
-#include "Maps/MoveMap.h"
+#include "MMapManager.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -227,13 +227,13 @@ bool DebugAction::HandleStuck(Event& event, Player* requester, const std::string
     posOut << "Pos: " << botPos.getX() << "," << botPos.getY() << "," << botPos.getZ() << " (" << botPos.GetAreaName() << ")";
     ai->TellPlayer(requester, posOut.str());
 
-    bool isMoving = IsMovingCompat(bot);
+    bool isMoving = (bot && bot->isMoving());
     ai->TellPlayer(requester, std::string("IsMoving: ") + (isMoving ? "yes" : "no"));
 
     bool isMounted = bot->IsMounted();
     ai->TellPlayer(requester, std::string("IsMounted: ") + (isMounted ? "yes" : "no"));
 
-    bool isTaxiFlying = bot->IsTaxiFlying();
+    bool isTaxiFlying = bot->IsInFlight();
     ai->TellPlayer(requester, std::string("IsTaxiFlying: ") + (isTaxiFlying ? "yes" : "no"));
 
     bool isInCombat = bot->IsInCombat();
@@ -318,7 +318,7 @@ bool DebugAction::HandleStuck(Event& event, Player* requester, const std::string
     Group* group = bot->GetGroup();
     if (group)
     {
-        bool isLeader = group->IsLeader(bot->getObjectGuid());
+        bool isLeader = group->IsLeader(bot->GetGUID());
         ai->TellPlayer(requester, std::string("In group, is leader: ") + (isLeader ? "yes" : "no"));
 
         if (!isLeader)
@@ -415,13 +415,13 @@ bool DebugAction::HandleCombat(Event& event, Player* requester, const std::strin
 {
     ai->TellPlayer(requester, "=== Combat State Diagnostic ===");
 
-    bool unitFlagInCombat = HasUnitFlagCompat(bot, UNIT_FLAG_IN_COMBAT);
+    bool unitFlagInCombat = (bot)->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_IN_COMBAT));
     ai->TellPlayer(requester, std::string("UNIT_FLAG_IN_COMBAT: ") + (unitFlagInCombat ? "SET" : "clear"));
 
     bool isInCombat = bot->IsInCombat();
     ai->TellPlayer(requester, std::string("IsInCombat(): ") + (isInCombat ? "true" : "false"));
 
-    ai->TellPlayer(requester, "CMaNGOS attackers: " + std::to_string(bot->GetAttackers().size()));
+    ai->TellPlayer(requester, "CMaNGOS attackers: " + std::to_string(bot->getAttackers().size()));
 
     Unit* victim = bot->GetVictim();
     ai->TellPlayer(requester, std::string("victim: ") + (victim ? victim->GetName() : "none"));
@@ -433,7 +433,7 @@ bool DebugAction::HandleCombat(Event& event, Player* requester, const std::strin
     {
         std::ostringstream targetOut;
         targetOut << "current target: " << aiTarget->GetName()
-                  << " (" << aiTarget->getObjectGuid().GetCounter() << ")";
+                  << " (" << aiTarget->GetGUID().GetCounter() << ")";
         ai->TellPlayer(requester, targetOut.str());
 
         bool isInvalid = ai->GetAiObjectContext()->GetValue<bool>("invalid target", "current target")->Get();
@@ -447,7 +447,7 @@ bool DebugAction::HandleCombat(Event& event, Player* requester, const std::strin
     bool hasAttackers = ai->GetAiObjectContext()->GetValue<bool>("has attackers")->Get();
     ai->TellPlayer(requester, std::string("has attackers: ") + (hasAttackers ? "true" : "false"));
 
-    ai->TellPlayer(requester, "Selection: " + std::to_string(bot->GetSelectionGuid().GetCounter()));
+    ai->TellPlayer(requester, "Selection: " + std::to_string(bot->GetTarget().GetCounter()));
 
     return true;
 }

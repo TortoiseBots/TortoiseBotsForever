@@ -19,7 +19,7 @@ POLICY = (ROOT / "ai/playerbot/InterruptCastingPolicy.h").read_text()
 SPELLS = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text()
 CONFIG_H = (ROOT / "ai/playerbot/PlayerbotAIConfig.h").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
-CONF = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
+CONF = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 COMBAT_SETTINGS = (ROOT / "docs/server/settings/combat.md").read_text()
 BOSS_DOC = (ROOT / "docs/play/boss-tactics.md").read_text()
 
@@ -78,16 +78,16 @@ class InterruptAllowStun(unittest.TestCase):
         self.assertIn("return ai::ShouldInterruptTargetCasting(genericSlot, channeledSlot, interrupt, allowStun);",
                       glue)
         # Intercept 20252 effect 2 (TRIGGER_SPELL); it triggers 20253, the MOD_STUN aura.
-        trigger = brace_body(glue, "if (allowStun && spellInfo->Effect[i] == SPELL_EFFECT_TRIGGER_SPELL)")
-        self.assertIn("sServerFacade.LookupSpellInfo(spellInfo->EffectTriggerSpell[i])", trigger)
-        self.assertIn("triggered->Effect[j] == SPELL_EFFECT_APPLY_AURA", trigger)
-        self.assertIn("triggered->EffectApplyAuraName[j] == SPELL_AURA_MOD_STUN", trigger)
+        trigger = brace_body(glue, "if (allowStun && eff.Effect == SPELL_EFFECT_TRIGGER_SPELL)")
+        self.assertIn("sSpellMgr->GetSpellInfo(eff.TriggerSpell, DIFFICULTY_NONE)", trigger)
+        self.assertIn("trigEff.Effect == SPELL_EFFECT_APPLY_AURA", trigger)
+        self.assertIn("trigEff.ApplyAuraName == SPELL_AURA_MOD_STUN", trigger)
         # Immunity is read on the triggered spell's own spell and effect, so a stun-immune target refuses.
-        self.assertIn("!IsImmuneToSpellCompat(target, triggered, false, bot)", trigger)
-        self.assertIn("!IsImmuneToSpellEffectCompat(target, triggered, (SpellEffectIndex)j, true, bot)", trigger)
+        self.assertIn("!SpellImmune(target, triggered, false, bot)", trigger)
+        self.assertIn("!SpellEffectImmune(target, triggered, uint32(j), true, bot)", trigger)
         self.assertIn("interrupt.effectTriggeredStun[i] = true;", trigger)
         # One level only: the trigger lookup is inside the effect loop, not recursive.
-        self.assertIn("for (int32 j = EFFECT_INDEX_0; j <= EFFECT_INDEX_2; ++j)", trigger)
+        self.assertIn("for (size_t j = 0; j < std::min<size_t>(MAX_EFFECT_INDEX, triggered->GetEffects().size()); ++j)", trigger)
 
     def test_the_glue_refuses_a_target_that_cannot_be_stunned(self):
         """Any one of the five immunity answers blocks the stun; bosses need no immunity bit."""
@@ -95,22 +95,23 @@ class InterruptAllowStun(unittest.TestCase):
                                   "uint8 effectMask)")
         immunity = brace_body(glue, "if (allowStun)\n    {")
         # 1. The spell-level check reads the spell's Mechanic (Bash/HoJ stun is there, not on the effect).
-        self.assertIn("IsImmuneToSpellCompat(target, spellInfo, false, bot)", immunity)
+        self.assertIn("stunImmunity.spellImmune = SpellImmune(target, spellInfo, false, bot);", immunity)
         # 2. The creature's raw mechanic_immune_mask, so a missing spell Mechanic cannot slip through.
-        self.assertIn("ai::StunMechanicImmune(CreatureMechanicImmuneMaskCompat(info))", immunity)
-        # 4. A boss counts as unstunnable without the bit: world boss, plan boss, boss rank.
-        self.assertIn("creature->IsWorldBoss()", immunity)
-        self.assertIn("CreatureRankCompat(creature) == CREATURE_ELITE_WORLDBOSS", immunity)
+        self.assertIn("SpellMgr::GetCreatureImmunities(info->CreatureImmunitiesId)", immunity)
+        self.assertIn("mechanicMask |= 1u << (mechanic - 1);", immunity)
+        self.assertIn("ai::StunMechanicImmune(mechanicMask)", immunity)
+        # 4. A boss counts as unstunnable without the bit: world boss or plan boss.
+        self.assertIn("creature->isWorldBoss()", immunity)
         self.assertIn("ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry())", immunity)
         # 5. An existing stun aura or stun diminishing return at immune.
-        self.assertIn("AurasByTypeCompat(target, SPELL_AURA_MOD_STUN).empty()", immunity)
-        self.assertIn("StunDiminished(target, spellInfo, false)", immunity)
+        self.assertIn("!target->GetAuraEffectsByType(SPELL_AURA_MOD_STUN).empty()", immunity)
+        self.assertIn("stunDiminished = StunDiminished(target, spellInfo, false);", immunity)
         # The DR helper covers the stun groups only.
         dr_groups = brace_body(SPELLS, "bool IsStunDiminishingGroup(DiminishingGroup group)")
-        self.assertIn("DIMINISHING_CONTROL_STUN", dr_groups)
+        self.assertIn("DIMINISHING_STUN", dr_groups)
         self.assertIn("DIMINISHING_TRIGGER_STUN", dr_groups)
-        self.assertIn("DIMINISHING_KIDNEYSHOT", dr_groups)
-        dr = brace_body(SPELLS, "bool StunDiminished(Unit* target, SpellEntry const* stunSpell, bool triggered)")
+        self.assertIn("DIMINISHING_KIDNEY_SHOT", dr_groups)
+        dr = brace_body(SPELLS, "bool StunDiminished(Unit* target, SpellInfo const* stunSpell, bool triggered)")
         self.assertIn("target->GetDiminishing(group) == DIMINISHING_LEVEL_IMMUNE", dr)
         # The rule asks the flag before looking for a stun.
         self.assertIn("if (allowStun && !interrupt.stunImmunity.BlocksStun())", POLICY)

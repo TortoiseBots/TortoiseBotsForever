@@ -19,15 +19,16 @@
 #ifdef TORTOISEBOTS_SLICE1
 
 #include "host/pool/TbPoolCreate.h"
+#include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/world/PoolResetSafetyPolicy.h"
 #include "runtime/policy/infra/PoolResetPolicy.h"
 
-#include "compat/TbCompat_CharStore.h"
-#include "compat/TbCompat_WL0.h"
-
+#include "host/TbCharStore.h"
+#include "host/gear/TbGearMode.h"
+#include "host/pool/TbPoolDb.h"
 #include "DatabaseEnv.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -48,7 +49,6 @@ namespace
 // One row of the reset's own state table; "random" is the pool TurtleBots's reset names, kept for the same meaning.
 constexpr char const* kPoolName = "random";
 constexpr char const* kStateTable = "tb_pool_state";
-constexpr char const* kLineageTable = "tb_pool_lineage";
 
 // A session that refuses to close must stop the reset, never become "delete anyway".
 constexpr std::uint32_t kDrainTimeoutMs = 120000;
@@ -176,7 +176,7 @@ void Fail(std::string const& reason)
 
 bool EnsureStateTable()
 {
-    CharacterExecuteGuardedCompat(Trinity::StringFormat(
+    TbCharStore::Execute(Trinity::StringFormat(
         "CREATE TABLE IF NOT EXISTS `{}` ("
         "`pool_name` varchar(32) NOT NULL,"
         "`applied_generation` varchar(128) NOT NULL DEFAULT '',"
@@ -184,21 +184,19 @@ bool EnsureStateTable()
         "PRIMARY KEY (`pool_name`)"
         ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4", kStateTable));
     std::set<std::string> const columns = { "pool_name", "applied_generation", "completed_at" };
-    return CharacterSchemaHasCompat(kStateTable, columns);
+    return TbCharStore::HasColumns(kStateTable, columns);
 }
 
 // True when the table answered (an empty table is an answer); `out` is the generation, empty when no row is stored.
 bool LoadAppliedGeneration(std::string& out)
 {
     out.clear();
-    QueryResult count = CharacterQueryGuardedCompat(
-        Trinity::StringFormat("SELECT COUNT(*) FROM `{}` WHERE `pool_name` = {}", kStateTable, SqlText(kPoolName)));
+    QueryResult count = TbCharStore::Query(Trinity::StringFormat("SELECT COUNT(*) FROM `{}` WHERE `pool_name` = {}", kStateTable, SqlText(kPoolName)));
     if (!count)
         return false;
     if (!count->Fetch()[0].GetUInt64())
         return true;
-    QueryResult row = CharacterQueryGuardedCompat(
-        Trinity::StringFormat("SELECT `applied_generation` FROM `{}` WHERE `pool_name` = {}", kStateTable, SqlText(kPoolName)));
+    QueryResult row = TbCharStore::Query(Trinity::StringFormat("SELECT `applied_generation` FROM `{}` WHERE `pool_name` = {}", kStateTable, SqlText(kPoolName)));
     if (!row)
         return false;
     out = row->Fetch()[0].GetString();
@@ -210,11 +208,11 @@ bool LoadAppliedGeneration(std::string& out)
 bool ApplyGeneration(PoolResetSetting const& setting)
 {
     std::set<std::string> const columns = { "pool_name", "applied_generation", "completed_at" };
-    if (!CharacterSchemaHasCompat(kStateTable, columns))
+    if (!TbCharStore::HasColumns(kStateTable, columns))
         return false;
     if (setting.mode == PoolResetMode::Once)
     {
-        CharacterExecuteGuardedCompat(Trinity::StringFormat(
+        TbCharStore::Execute(Trinity::StringFormat(
             "INSERT INTO `{}` (`pool_name`, `applied_generation`, `completed_at`) VALUES ({}, {}, NOW()) "
             "ON DUPLICATE KEY UPDATE `applied_generation` = VALUES(`applied_generation`), `completed_at` = NOW()",
             kStateTable, SqlText(kPoolName), SqlText(setting.token)));
@@ -223,7 +221,7 @@ bool ApplyGeneration(PoolResetSetting const& setting)
             return false;
         return applied == setting.token;
     }
-    CharacterExecuteGuardedCompat(Trinity::StringFormat(
+    TbCharStore::Execute(Trinity::StringFormat(
         "INSERT INTO `{}` (`pool_name`, `applied_generation`, `completed_at`) VALUES ({}, '', NOW()) "
         "ON DUPLICATE KEY UPDATE `completed_at` = NOW()", kStateTable, SqlText(kPoolName)));
     std::string applied;
@@ -303,8 +301,7 @@ std::string OutsideClause(PoolScope const& scope)
 bool CountGuildOutsiders(std::string const& filter, PoolScope const& scope, std::uint64_t& count)
 {
     count = 0;
-    QueryResult result = CharacterQueryGuardedCompat(
-        "SELECT COUNT(*)" + std::string(kGuildJoins) + " WHERE " + filter + OutsideClause(scope));
+    QueryResult result = TbCharStore::Query("SELECT COUNT(*)" + std::string(kGuildJoins) + " WHERE " + filter + OutsideClause(scope));
     if (!result)
         return false;
     count = result->Fetch()[0].GetUInt64();
@@ -315,9 +312,8 @@ bool CountGuildOutsiders(std::string const& filter, PoolScope const& scope, std:
 bool ReadGuildOutsiders(std::string const& filter, PoolScope const& scope, std::vector<MemberRow>& out)
 {
     out.clear();
-    QueryResult result = CharacterQueryGuardedCompat(
-        "SELECT gm.`guid`, c.`account`, c.`name` AS `member_name`, g.`name` AS `guild_name`, g.`leaderguid`" + std::string(kGuildJoins) +
-        " WHERE " + filter + OutsideClause(scope));
+    QueryResult result = TbCharStore::Query("SELECT gm.`guid`, c.`account`, c.`name` AS `member_name`, g.`name` AS `guild_name`, g.`leaderguid`" + std::string(kGuildJoins) +
+    " WHERE " + filter + OutsideClause(scope));
     if (!result)
         return false;
     do
@@ -397,7 +393,7 @@ bool OwnsAuctions(std::uint64_t guid, std::uint64_t& count, bool& answered)
 {
     answered = false;
     count = 0;
-    QueryResult result = CharacterQueryGuardedCompat(Trinity::StringFormat(
+    QueryResult result = TbCharStore::Query(Trinity::StringFormat(
         "SELECT COUNT(*) FROM `auctionhouse` WHERE `owner` = {}", guid));
     if (!result)
         return false;
@@ -444,15 +440,18 @@ void DeleteModuleRows(std::uint64_t guid)
         { "ai_playerbot_custom_strategy", "owner" },
         { "tb_commander_binding", "commander_guid" },
         { "tortoise_bots_guild_order", "bot_guid" },
+        { "tortoise_bots_guild_order_refund", "bot_guid" },
         { "tortoise_bots_guild_disenchant", "bot_guid" },
     };
     for (Table const& table : tables)
     {
-        if (!CharacterSchemaHasCompat(table.table, { table.column }))
+        if (!TbCharStore::HasColumns(table.table, { table.column }))
             continue;
-        CharacterExecuteGuardedCompat(Trinity::StringFormat("DELETE FROM `{}` WHERE `{}` = {}",
+        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `{}` = {}",
             table.table, table.column, guid));
     }
+    // The recycled guid must not inherit the old character's gear mode, and the in-memory copy has to go with the row.
+    gear::ForgetGearMode(static_cast<std::uint32_t>(guid));
 }
 
 // The kept characters of the pool's accounts, one query: the reset reports them and never touches them.
@@ -465,7 +464,7 @@ bool ReadPoolAccountCharacters(std::set<std::uint32_t> const& accounts, std::vec
         answered = true;
         return true;
     }
-    QueryResult result = CharacterQueryGuardedCompat(Trinity::StringFormat(
+    QueryResult result = TbCharStore::Query(Trinity::StringFormat(
         "SELECT `guid`, `account`, `name` FROM `characters` WHERE `account` IN ({})", AccountIdList(accounts)));
     if (!result)
         return true;                 // answered stays false: a null result is an empty table or a failed read
@@ -488,7 +487,7 @@ bool CountCharacters(std::vector<std::uint64_t> const& guids, std::uint64_t& cou
     count = 0;
     if (guids.empty())
         return true;
-    QueryResult result = CharacterQueryGuardedCompat(Trinity::StringFormat(
+    QueryResult result = TbCharStore::Query(Trinity::StringFormat(
         "SELECT COUNT(*) FROM `characters` WHERE `guid` IN ({})", IdList(guids)));
     if (!result)
         return false;
@@ -748,7 +747,7 @@ void PlanAtStartup(std::string const& configuredValue)
     {
         // A null result may be an empty table; a COUNT of the same accounts separates them.
         std::uint64_t count = 0;
-        if (!PoolCharactersOnAccountsCompat(scope.accounts, count) || count != 0)
+        if (!TbPoolDb::CharactersOnAccounts(scope.accounts, count) || count != 0)
         {
             plan.targetsAnswered = false;
             failure = "the characters database did not answer which characters the pool's accounts hold";
@@ -828,7 +827,7 @@ void PlanAtStartup(std::string const& configuredValue)
         std::vector<std::uint64_t> guids;
         for (Target const& target : s.targets)
             guids.push_back(target.guid);
-        QueryResult result = CharacterQueryGuardedCompat(Trinity::StringFormat(
+        QueryResult result = TbCharStore::Query(Trinity::StringFormat(
             "SELECT COUNT(*) FROM `auctionhouse` WHERE `owner` IN ({})", IdList(guids)));
         if (!result)
         {
@@ -989,8 +988,8 @@ void Update(std::uint32_t diff)
             }
             if (s.setting.mode == PoolResetMode::Once)
                 s.applied = s.setting.token;
-            if (CharacterSchemaHasCompat(kLineageTable, {}))
-                CharacterExecuteGuardedCompat(Trinity::StringFormat("DELETE FROM `{}`", kLineageTable));
+            // The new world has no lineage history: the rows and their memory go with the pool's characters.
+            lineage::store::Reset();
             Invalidate();
             s.phase = Phase::Complete;
             s.maintenance = false;

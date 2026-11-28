@@ -28,9 +28,10 @@ MGR_H = (ROOT / "forever/src/TbBotMgr.h").read_text()
 REGISTRY_POLICY = (ROOT / "ai/playerbot/policy/world/PoolRegistryPolicy.h").read_text()
 REGISTRY_POLICY_TEST = (ROOT / "forever/tools/test_pool_registry_policy.cpp").read_text()
 MAPCAP_POLICY = (ROOT / "ai/playerbot/policy/world/FreeMapCapPolicy.h").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_WL0.h").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-wl0.h").read_text()
-WRAPPER = (ROOT / "ai/playerbot/TbCompatWL0.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/pool/TbPoolDb.h").read_text()
+CHAR_STORE = (ROOT / "forever/src/host/TbCharStore.h").read_text()
+WL0_BRIDGE = (ROOT / "forever/src/host/TbPoolNameHelpers.h").read_text()
+WRAPPER = (ROOT / "forever/src/host/TbPoolNameHelpers.h").read_text()
 NAMES = (ROOT / "runtime/BotNameService.cpp").read_text()
 SQL = (ROOT / "forever/sql/characters/2026_11_20_01_tb_pool.sql").read_text()
 SQL_ROWS = (ROOT / "forever/sql/characters/2026_11_20_02_tb_pool_rows.sql").read_text()
@@ -108,7 +109,7 @@ class Creation(unittest.TestCase):
         use = body.index("BotMgr::Instance().CreateCharacter(")
         self.assertLess(body.index("DeleteCharacterRow(name);", use), body.index("return Step::Retry;", use))
         self.assertNotIn('s.stop = "the core refused to create " + name', body)
-        start = func(CREATE, "CreateStart StartCreate(")
+        start = func(CREATE, "CreateStart StartJob(")
         for text in ("s.retiredRaces = 0;", "s.refusals = 0;", "s.loggedRefusals.clear();", "s.loggedNoRace.clear();"):
             self.assertIn(text, start)
         self.assertEqual(func(CREATE, "void CreateUpdate(").count("s.refusals = 0;"), 2)   # Made and Queued
@@ -143,7 +144,7 @@ class Creation(unittest.TestCase):
         room = func(REG, "std::uint32_t AccountWithRoom(")
         self.assertIn("world::PoolHasRoomForCharacter(std::max(CharactersOnAccount(account.id), present), kCharactersPerAccount)", room)
         self.assertIn("CharactersOnAccountNow(account.id, present)", room)
-        self.assertIn("60000 / rate", func(CREATE, "CreateStart StartCreate("))
+        self.assertIn("60000 / rate", func(CREATE, "CreateStart StartJob("))
         self.assertIn("s.nextMs = s.intervalMs;", func(CREATE, "void CreateUpdate("))
         # One character per tick at most: MakeOne is called once, from the update, and the job never loops inside it.
         self.assertEqual(CREATE.count("MakeOne(s)"), 1)
@@ -160,11 +161,11 @@ class Creation(unittest.TestCase):
         self.assertIn("return s.enabled ? s.createPerMinute : 0;", REG)
         self.assertIn("return s.enabled ? s.maxCharacters : 0;", REG)
         # The create path asks the cap, the allowance and the present size before it starts.
-        start = func(CREATE, "CreateStart StartCreate(")
+        start = func(CREATE, "CreateStart StartJob(")
         self.assertIn("std::uint32_t const cap = MaxCharacters();", start)
         self.assertIn("std::uint32_t const present = PoolCharacters();", start)
         self.assertIn("present == kPoolCountUnknown", start)
-        self.assertIn("world::AllowedPoolCharacters(count, present, cap)", start)
+        self.assertIn("world::AllowedPoolCharacters(asked, present, cap)", start)
         self.assertIn("its cap is {}", start)
         self.assertIn("TortoiseBots.Pool.MaxCharacters", start)
         # And it is enforced while the job runs, too.
@@ -177,7 +178,7 @@ class Creation(unittest.TestCase):
         body = func(CREATE, "ChosenAccount AccountFor(")
         self.assertLess(body.index("if (!StoreAccount(claim))"), body.index("sAccountMgr->CreateAccount(username, password, claim.stamp)"))
         make = func(CREATE, "Step MakeOne(")
-        self.assertLess(make.index("if (!StoreCharacter(pending))"), make.index("BotMgr::Instance().CreateCharacter("))
+        self.assertLess(make.index("StoreCharacter(pending)"), make.index("BotMgr::Instance().CreateCharacter("))
         # A queued creation is not a creation: MakeOne never marks the row ready, it hands it to the confirmation, which
         # asks the characters database first (never the cache).
         self.assertNotIn("done.state = world::PoolRowState::Ready;", make)
@@ -207,9 +208,9 @@ class Creation(unittest.TestCase):
         self.assertIn("world::PoolRowState::Failed", body)
         # At module start and before every create.
         self.assertIn("TortoiseBots::pool::Reconcile();", SCRIPTS)
-        self.assertIn("Reconcile();", func(CREATE, "CreateStart StartCreate("))
+        self.assertIn("Reconcile();", func(CREATE, "CreateStart StartJob("))
         # It runs before the cap check, and never on top of a running job.
-        start = func(CREATE, "CreateStart StartCreate(")
+        start = func(CREATE, "CreateStart StartJob(")
         self.assertLess(start.index("if (s.remaining)"), start.index("Reconcile();"))
         self.assertLess(start.index("Reconcile();"), start.index("MaxCharacters()"))
         # No claim is made while a job runs, so a start cannot touch a row its own job is using.
@@ -227,7 +228,7 @@ class Creation(unittest.TestCase):
         self.assertIn("LoginDatabase.GetPreparedStatement(LOGIN_REP_REALM_CHARACTERS)", body)
         self.assertIn("sRealmList->GetCurrentRealmId().Realm", body)
         self.assertLess(body.index("player->SaveToDB("), body.index("loginTransaction->Append(realmStmt)"))
-        self.assertIn("PoolRealmCharacterCountCompat(accountId, existing)", body)
+        self.assertIn("TbPoolDb::RealmCharacterCount(accountId, existing)", body)
         confirm = func(MGR_CPP, "void BotMgr::ConfirmCreations(")
         # Order: the character commit's answer first; a failure returns before the login commit, the hook and the cache.
         failed = confirm.index("if (!creation.commit.get())")
@@ -273,9 +274,9 @@ class Registry(unittest.TestCase):
             self.assertNotIn("CharacterDatabase.PQuery", body, name)
             self.assertNotIn("CharacterDatabase.DirectExecute", body, name)
             self.assertNotRegex(body, r"LoginDatabase", name)
-        self.assertIn("PoolCharacterQueryCompat(", REG)
-        self.assertIn("PoolCharacterExecuteCompat(", REG)
-        self.assertIn("CharacterSchemaHasCompat(", REG)
+        self.assertIn("TbPoolDb::Query(", REG)
+        self.assertIn("TbPoolDb::Execute(", REG)
+        self.assertIn("TbCharStore::HasColumns(", REG)
         # The whitelist of the guard is exactly the two tables of the migration, and the writes are the registry's four shapes.
         self.assertIn('table == "tb_pool_account" || table == "tb_pool_character"', COMPAT_F)
         for prefix in ('"INSERT INTO `"', '"UPDATE `"', '"DELETE FROM `"', '"CREATE TABLE IF NOT EXISTS `"'):
@@ -288,7 +289,7 @@ class Registry(unittest.TestCase):
         self.assertIn("forever/sql/characters/2026_11_20_01_tb_pool.sql", body)
         self.assertIn("2026_11_20_02_tb_pool_rows.sql", body)
         # Never an abort: the guard asks information_schema first and answers null.
-        self.assertIn("CharacterSchemaHasCompat(table, columns)", COMPAT_F)
+        self.assertIn("TbCharStore::HasColumns(table, columns)", COMPAT_F)
         self.assertIn("return QueryResult();", COMPAT_F)
 
     def test_nothing_under_host_pool_reads_a_database_directly(self):
@@ -344,7 +345,7 @@ class Registry(unittest.TestCase):
         body = func(REG, "std::uint32_t PoolCharacters(")
         # The characters the database holds on the accounts the registry names (any row state), and the non-ready rows whose
         # character is not there; no answer is unknown, never zero.
-        self.assertIn("PoolCharactersOnAccountsCompat(ids, total)", body)
+        self.assertIn("TbPoolDb::CharactersOnAccounts(ids, total)", body)
         self.assertIn("return kPoolCountUnknown;", body)
         self.assertIn("character.state == world::PoolRowState::Ready", body)
         self.assertNotIn("s.characters.size()", body)
@@ -375,23 +376,12 @@ class Registry(unittest.TestCase):
 
 class Compat(unittest.TestCase):
     def test_both_sides_of_the_name_check_and_the_wrapper(self):
-        self.assertIn("inline bool CheckPlayerNameCompat(std::string const& name)", COMPAT_F)
+        self.assertIn("inline bool CheckPlayerNameCompat(std::string const& name)", WL0_BRIDGE)
         self.assertIn("ObjectMgr::CheckPlayerName(name, LOCALE_enUS, true) == CHAR_NAME_SUCCESS", COMPAT_F)
-        # Turtle keeps the call it always made.
-        self.assertIn("ObjectMgr::CheckPlayerName(name, true) == CHAR_NAME_SUCCESS", COMPAT_T)
-        self.assertIn('__has_include("TbCompat_WL0.h")', WRAPPER)
-        self.assertIn('#include "TbCompat_WL0.h"', WRAPPER)
-        self.assertIn('#include "cmangos-compat-wl0.h"', WRAPPER)
         # The name service calls the pair, not the core's signature.
         self.assertIn("CheckPlayerNameCompat(name)", NAMES)
         self.assertNotIn("ObjectMgr::CheckPlayerName(name, true)", NAMES)
-        self.assertIn('#include "playerbot/TbCompatWL0.h"', NAMES)
-
-    def test_unused_turtle_pool_helpers_do_less(self):
-        body = func(COMPAT_T, "inline std::unique_ptr<QueryResult> PoolCharacterQueryCompat(")
-        self.assertIn("*schemaMissing = true", body)
-        self.assertIn("return std::unique_ptr<QueryResult>();", body)
-        self.assertIn("inline void PoolCharacterExecuteCompat(std::string const& /*sql*/) {}", COMPAT_T)
+        self.assertIn('#include "host/TbPoolNameHelpers.h"', NAMES)
 
 
 class Wiring(unittest.TestCase):
@@ -485,16 +475,20 @@ class Behaviour(unittest.TestCase):
     def build_and_run(self, tmp, registry, create, gxx, compat=None):
         for rel in ("forever/tools/pool_registry_check.cpp", "forever/src/host/pool/TbPoolRegistry.h",
                     "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolReset.h",
+                    "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
                     "forever/src/host/pool/TbPoolReset.cpp",
-                    "forever/src/compat/TbCompat_WL0.h",
-                    "forever/src/compat/TbCompat_CharStore.h", "forever/src/compat/TbSqlNames.h",
+                    "forever/src/host/gear/TbGearMode.h", "forever/src/host/gear/TbGearMode.cpp",
+                    "runtime/policy/gear/GearRefitPolicy.h",
+                    "forever/src/host/pool/TbPoolDb.h",
+                    "forever/src/host/TbCharStore.h", "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
+                    "forever/src/host/TbPoolNameHelpers.h",
                     "ai/playerbot/policy/world/PoolRegistryPolicy.h", "ai/playerbot/policy/world/PoolCompositionPolicy.h",
                     "ai/playerbot/policy/world/PoolResetSafetyPolicy.h", "runtime/policy/infra/PoolResetPolicy.h"):
             (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, tmp / rel)
         shutil.copytree(TOOLS / "pool_registry_fakes", tmp / "forever/tools/pool_registry_fakes")
         if compat is not None:
-            (tmp / "forever/src/compat/TbCompat_WL0.h").write_text(compat)
+            (tmp / "forever/src/host/pool/TbPoolDb.h").write_text(compat)
         (tmp / "forever/src/host/pool/TbPoolRegistry.cpp").write_text(registry)
         (tmp / "forever/src/host/pool/TbPoolCreate.cpp").write_text(create)
         exe = tmp / "pool_registry_check"
@@ -503,6 +497,8 @@ class Behaviour(unittest.TestCase):
                         str(tmp / "forever/tools/pool_registry_check.cpp"),
                         str(tmp / "forever/src/host/pool/TbPoolRegistry.cpp"),
                         str(tmp / "forever/src/host/pool/TbPoolCreate.cpp"),
+                        str(tmp / "forever/src/host/pool/TbPoolLineageStore.cpp"),
+                        str(tmp / "forever/src/host/gear/TbGearMode.cpp"),
                         str(tmp / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
                        check=True, capture_output=True, text=True)
         return subprocess.run([str(exe)], capture_output=True, text=True)
@@ -541,9 +537,9 @@ class Scheduler(unittest.TestCase):
         self.assertIn("std::vector<uint32> BotAccounts() const;", MGR_H)
         self.assertIn("itr->second.pool", MGR_H)
         # PR #129 (player commands R2) appended `bool owned` for `.bot add`; the pool arguments stay as they were.
-        # The hire piece appended `bool engine` after them.
+        # The hire piece appended `bool engine` after them, and the raid rule `bool allowRaid`.
         self.assertIn("std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false, bool pool = false, "
-                      "bool owned = false,\n        bool engine = false);", MGR_H)
+                      "bool owned = false,\n        bool engine = false, bool allowRaid = false);", MGR_H)
         login = func(MGR_CPP, "std::string BotMgr::Login(")
         self.assertIn("bot.pool = pool;", login)
         self.assertIn("if (pool && !free)", login)
@@ -557,11 +553,11 @@ class Scheduler(unittest.TestCase):
         # The scheduler logs in through that call, and decides "bound" from pool + free (BindMaster clears free).
         pass_body = func(SCHED, "bool Pass(")
         self.assertIn("BotMgr::Instance().Login(PlayerGuidOf(guid), ObjectGuid::Empty, true, true)", pass_body)
-        # The scheduler is built after the Forever prelude, where sWorld is the core's World reference.
-        self.assertIn("sWorld.IsShuttingDown()", pass_body)
+        # The scheduler is built after the Forever prelude, where sWorld is the core's World pointer.
+        self.assertIn("sWorld->IsShuttingDown()", pass_body)
         states = func(SCHED, "std::vector<world::PoolBotState> StatesOf(")
         self.assertIn("BotMgr::Instance().BotAccounts()", states)
-        self.assertIn("sWorld.FindSession(state.accountId)", states)
+        self.assertIn("sWorld->FindSession(state.accountId)", states)
         self.assertIn("std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId)", states)
         sync = func(SCHED, "void Sync(")
         self.assertIn("BotMgr::Instance().IsPoolBot(guid)", sync)
@@ -609,12 +605,12 @@ class Scheduler(unittest.TestCase):
         self.assertIn('"pool target"', SCHED)
         # The spec's constants and the fix round's rules live in the policy.
         for text in ("kPoolLoginWindowMs = kPoolMinuteMs", "kPoolLogoutWindowMs = 1000", "kPoolLogoutsPerSecond = 5",
-                     "kPoolLoginsPerPass = 1", "kPoolDeadWaitMs = 10 * kPoolMinuteMs",
+                     "kPoolLoginsPerPass = 30", "kPoolDeadWaitMs = 10 * kPoolMinuteMs",
                      "PoolOccupiedAccounts(", "bool inCombat", "bool shuttingDown", "PoolTrackKept("):
             self.assertIn(text, SCHED_POLICY)
 
     def test_the_config_keys_are_the_shipped_ones(self):
-        for key, value in (("TortoiseBots.Pool.TargetOnline", 0), ("TortoiseBots.Pool.LoginsPerMinute", 20),
+        for key, value in (("TortoiseBots.Pool.TargetOnline", 0), ("TortoiseBots.Pool.LoginsPerMinute", 1800),
                            ("TortoiseBots.Pool.SessionMinutes.Min", 30), ("TortoiseBots.Pool.SessionMinutes.Max", 90),
                            ("TortoiseBots.Pool.OfflineMinutes.Min", 5), ("TortoiseBots.Pool.OfflineMinutes.Max", 20)):
             self.assertIn(f'GetIntDefault("{key}", {value})', SCHED)
@@ -820,8 +816,8 @@ MUTATIONS = {
     ), "create"),
     # (3) the total cap: the request is no longer bounded by the pool's size.
     "cap-not-enforced": ((
-        "    std::uint32_t const allowed = world::AllowedPoolCharacters(count, present, cap);",
-        "    std::uint32_t const allowed = count;",
+        "    std::uint32_t const allowed = world::AllowedPoolCharacters(asked, present, cap);",
+        "    std::uint32_t const allowed = asked;",
     ), "create"),
     # (4) the critical finding: a transient character-cache miss is read as "the character does not exist".
     "reconciliation-decides-from-the-cache": ((
@@ -881,7 +877,7 @@ MUTATIONS = {
     ), "create"),
     # (r3-2) the cap no longer counts the characters the database holds, or the rows that have no character yet.
     "cap-ignores-the-database-count": ((
-        "    if (!PoolCharactersOnAccountsCompat(ids, total))\n        return kPoolCountUnknown;",
+        "    if (!TbPoolDb::CharactersOnAccounts(ids, total))\n        return kPoolCountUnknown;",
         "    total = 0;",
     ), "registry"),
     "cap-ignores-unfinished-rows": ((
@@ -903,7 +899,7 @@ MUTATIONS = {
         "    ChosenAccount chosen;\n    Character claimed;                                  // the pool's own claim of an existing name (adoption only)\n    if (false)\n    {",
     ), "create"),
     "core-name-rules-skipped": ((
-        "    if (name.empty() || !CheckPlayerNameCompat(name))",
+        "    if (name.empty() || !TbPoolDb::CheckPlayerName(name))",
         "    if (name.empty())",
     ), "create"),
     "empty-account-not-reused": ((
@@ -970,7 +966,7 @@ class Mutations(Behaviour):
             with self.subTest(mutation=name):
                 registry = (ROOT / "forever/src/host/pool/TbPoolRegistry.cpp").read_text()
                 create = (ROOT / "forever/src/host/pool/TbPoolCreate.cpp").read_text()
-                compat = (ROOT / "forever/src/compat/TbCompat_WL0.h").read_text()
+                compat = (ROOT / "forever/src/host/pool/TbPoolDb.h").read_text()
                 source = {"registry": registry, "create": create, "compat": compat}[which]
                 self.assertIn(old, source, f"mutation {name} no longer applies")
                 if which == "registry":

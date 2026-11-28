@@ -3,6 +3,7 @@
 // click back as a menu id and an order index, so OnGossipSelect reads the pair off the clicked item. Sender
 // names the page, action packs the choice(s) made so far; every page re-validates the packed selection
 // because a menu can outlive a level, a config reload or an unlock change.
+#include "host/TbCoreGlue.h"
 #include "host/hire/TbHireRecruiter.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -24,7 +25,6 @@
 #include "SharedDefines.h"
 #include "WorldSession.h"
 
-#include "compat/botpch_forever.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/ChatHelper.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -80,7 +80,7 @@ wizard::OfferSide OfferSideFor(Player* player, Creature* recruiter)
 
 bool RaceOffered(Player* player, Creature* recruiter, uint8 classId, uint8 race)
 {
-    if (!sObjectMgr.GetPlayerInfo(race, classId))
+    if (!sObjectMgr->GetPlayerInfo(race, classId))
         return false;
     switch (OfferSideFor(player, recruiter))
     {

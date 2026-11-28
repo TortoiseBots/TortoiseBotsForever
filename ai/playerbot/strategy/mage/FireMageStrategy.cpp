@@ -24,7 +24,7 @@ FireMageStrategy::FireMageStrategy(PlayerbotAI* ai) : MageStrategy(ai)
 
 NextAction** FireMageStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("fireball", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("fireball filler", ACTION_IDLE), NULL);
 }
 
 void FireMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -50,17 +50,10 @@ void FireMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // Turtle Hot Streak (proc auras 51930/51931) is absent from the client: Forever's
     // stacking proc is Heating Up (aura 400625, 3 stacks), and each stack shortens the
     // next Pyroblast's cast time.
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "hot streak",
-        NextAction::array(0, new NextAction("pyroblast", ACTION_HIGH + 2), NULL)));
-#endif
 
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "heating up",
         NextAction::array(0, new NextAction("pyroblast", ACTION_HIGH + 2), NULL)));
-#endif
 
     triggers.push_back(new TriggerNode(
         "pyroblast",

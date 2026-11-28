@@ -64,7 +64,7 @@ namespace ai
 
         virtual std::string GetRpgActionName() const override { return "idling near"; };
 
-        virtual bool Execute(Event& event) override { rpg->BeforeExecute(); if (bot->PlayerTalkClass) bot->PlayerTalkClass->CloseGossip(); rpg->AfterExecute(); DoDelay(); return true; };
+        virtual bool Execute(Event& event) override { rpg->BeforeExecute(); if (bot->PlayerTalkClass) bot->PlayerTalkClass->SendCloseGossip(); rpg->AfterExecute(); DoDelay(); return true; };
     };
 
     class RpgWorkAction : public RpgSubAction
@@ -255,7 +255,7 @@ namespace ai
 
         virtual std::string GetRpgActionName() const override { return "queing for a battleground at"; };
     private:
-        virtual std::string ActionName() override { SET_AI_VALUE(uint32, "bg type", (uint32)AI_VALUE(BattleGroundTypeId, "rpg bg type")); return "free bg join"; }
+        virtual std::string ActionName() override { SET_AI_VALUE(uint32, "bg type", (uint32)AI_VALUE(BattlegroundTypeId, "rpg bg type")); return "free bg join"; }
     };
 
     class RpgBuyPetitionAction : public RpgSubAction

@@ -17,8 +17,8 @@
 // fake characters database and pin the row contract.
 #include "host/TbHostGuildOrderDisenchant.h"
 
-#include "compat/TbCompat_CharStore.h"
-#include "compat/TbSqlNames.h"
+#include "host/TbCharStore.h"
+#include "host/TbSqlNames.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 
@@ -77,7 +77,7 @@ bool EnsureSchema(StoreState& s)
 {
     if (s.available)
         return true;
-    if (!CharacterSchemaHasCompat(kTable, RequiredColumns()))
+    if (!TbCharStore::HasColumns(kTable, RequiredColumns()))
     {
         if (!s.warned)
         {
@@ -97,14 +97,14 @@ QueryResult QueryCompat(std::string const& sql)
 {
     std::string table;
     std::set<std::string> columns;
-    if (!WorldQueryNamesCompat(sql, table, columns) || table != kTable)
+    if (!TbSqlNames::SelectNames(sql, table, columns) || table != kTable)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: disenchant query refused: {}", sql);
         return QueryResult();
     }
-    if (!CharacterSchemaHasCompat(table, columns))
+    if (!TbCharStore::HasColumns(table, columns))
         return QueryResult();
-    return CharacterQueryGuardedCompat(sql);
+    return TbCharStore::Query(sql);
 }
 
 bool Valid(Entry const& entry)
@@ -242,7 +242,7 @@ bool SaveDisenchantRow(Entry const& entry)
         std::to_string(entry.itemGuidLow) + ", " + std::to_string(entry.itemId) + ", '" +
         EscapeSql(entry.itemName) + "', " + (entry.pendingResults ? "1" : "0") + ", '" +
         EscapeSql(entry.results) + "', FROM_UNIXTIME(" + std::to_string(now) + "))";
-    CharacterExecuteGuardedCompat(sql);
+    TbCharStore::Execute(sql);
 
     // The read-back of this bot's rows: the write landed when the key holds
     // the fields that were sent.
@@ -272,7 +272,7 @@ bool DeleteDisenchantRow(uint32_t botGuidLow, uint64_t itemGuidLow)
     std::string const sql =
         "DELETE FROM `tortoise_bots_guild_disenchant` WHERE `bot_guid` = " + std::to_string(botGuidLow) +
         " AND `item_guid` = " + std::to_string(itemGuidLow);
-    CharacterExecuteGuardedCompat(sql);
+    TbCharStore::Execute(sql);
 
     std::vector<Entry> const rows = ReadRows(std::string(kSelect) + " WHERE `bot_guid` = " + std::to_string(botGuidLow));
     if (std::any_of(rows.begin(), rows.end(), [&](Entry const& queued) { return queued.itemGuidLow == itemGuidLow; }))

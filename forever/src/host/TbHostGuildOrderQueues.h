@@ -2,9 +2,9 @@
 
 // The guild gold refund queue (TBF #155): unspent guild gold an order still
 // holds, including the stub a reassign leaves behind, is repaid to the guild
-// bank at the next reachable banker. The deposit-only seam keeps the guild
-// from losing gold the order never spent; the rules themselves are the pure
-// policy in runtime/GuildOrderRefundPolicy.h.
+// bank at the next reachable banker. The deposit-only money seam keeps the
+// guild from losing gold the order never spent; the rules themselves are the
+// pure policy in runtime/GuildOrderRefundPolicy.h.
 #include <cstdint>
 
 class Player;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PullStrategy.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 
 // Shaman pull spell selection (issue #1125): tank shamans open
 // 2+ pulls with Chain Lightning and single pulls with Lightning Bolt.

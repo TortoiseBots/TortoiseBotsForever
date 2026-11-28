@@ -2,7 +2,7 @@
 //
 // The DDL is forever/sql/characters/2026_11_20_02_tb_pool_rows.sql, kept here as text and run once when the key is on, so an
 // enabled server works without the migration. ForeverCore aborts the world on a statement naming a missing table or column
-// (MySQLConnection.cpp), so every statement the registry makes goes through the guard of compat/TbCompat_WL0.h, which asks
+// (MySQLConnection.cpp), so every statement the registry makes goes through the guard of host/pool/TbPoolDb.h, which asks
 // information_schema first. The column check is repeated before every write: a table dropped or altered after the first check
 // must switch the pool off, not reach the core.
 //
@@ -11,8 +11,7 @@
 // ai/playerbot/policy/world/PoolRegistryPolicy.h). Every other row is marked `stale` once and never acted on.
 #include "host/pool/TbPoolRegistry.h"
 
-#include "compat/TbCompat_WL0.h"
-
+#include "host/pool/TbPoolDb.h"
 #include "AccountMgr.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -25,12 +24,6 @@
 #include <set>
 #include <string>
 
-// The guard's one log line: global, as the header declares it (the shim's `sLog` is not the core's logger; this TU sees TC_LOG_ERROR).
-void PoolGuardLogCompat(std::string const& message)
-{
-    TC_LOG_ERROR("tortoisebots", "{}", message);
-}
-
 namespace TortoiseBots
 {
 namespace pool
@@ -40,9 +33,9 @@ namespace
 char const* const kAccountTable = "tb_pool_account";
 char const* const kCharacterTable = "tb_pool_character";
 char const* const kAccountColumns = "`username`, `account_id`, `stamp`, `state`, `created`";
-char const* const kCharacterColumns = "`name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`";
+char const* const kCharacterColumns = "`name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`, `lineage_parent`, `lineage_founder`";
 char const* const kSelectAccounts = "SELECT `username`, `account_id`, `stamp`, `state`, `created` FROM `tb_pool_account`";
-char const* const kSelectCharacters = "SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout` FROM `tb_pool_character`";
+char const* const kSelectCharacters = "SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`, `lineage_parent`, `lineage_founder` FROM `tb_pool_character`";
 char const* const kCreateAccountTable =
     "CREATE TABLE IF NOT EXISTS `tb_pool_account` ("
     "`username` varchar(16) NOT NULL,"
@@ -65,6 +58,8 @@ char const* const kCreateCharacterTable =
     "`created` bigint NOT NULL DEFAULT '0',"
     "`last_login` bigint NOT NULL DEFAULT '0',"
     "`last_logout` bigint NOT NULL DEFAULT '0',"
+    "`lineage_parent` int unsigned NOT NULL DEFAULT '0',"
+    "`lineage_founder` int unsigned NOT NULL DEFAULT '0',"
     "PRIMARY KEY (`name`),"
     "UNIQUE KEY `guid` (`guid`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
@@ -76,6 +71,7 @@ struct State
     bool tableReady = false;
     bool tableWarned = false;
     bool tableTried = false;    // the module's own two CREATEs ran once for this config
+    bool claimColumnsTried = false;   // the one ALTER that adds the lineage claim columns to a table from before them
     bool loadTried = false;
     bool unknownRows = false;       // a ready row the auth database gave no answer for: not stale, not usable, asked again on the next read
     std::uint32_t createPerMinute = 30;
@@ -116,16 +112,28 @@ bool CheckSchema(State& s)
     if (!s.tableTried)
     {
         s.tableTried = true;
-        PoolCharacterExecuteCompat(kCreateAccountTable);      // on a database whose user may not create tables the rows are simply not stored
-        PoolCharacterExecuteCompat(kCreateCharacterTable);
+        TbPoolDb::Execute(kCreateAccountTable);      // on a database whose user may not create tables the rows are simply not stored
+        TbPoolDb::Execute(kCreateCharacterTable);
     }
     std::set<std::string> const accountColumns = { "username", "account_id", "stamp", "state", "created" };
-    std::set<std::string> const characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout" };
-    s.tableReady = CharacterSchemaHasCompat(kAccountTable, accountColumns) && CharacterSchemaHasCompat(kCharacterTable, characterColumns);
+    std::set<std::string> const baseCharacterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout" };
+    std::set<std::string> const claimColumns = { "lineage_parent", "lineage_founder" };
+    // A table from before the lineage claim: add the two columns once (the migration's job; this is the belt-and-braces for a
+    // server that updated the module first). A user who may not ALTER leaves the pool off with the line below.
+    if (!s.claimColumnsTried && TbCharStore::HasColumns(kCharacterTable, baseCharacterColumns) && !TbCharStore::HasColumns(kCharacterTable, claimColumns))
+    {
+        s.claimColumnsTried = true;
+        TbPoolDb::Execute(
+            "ALTER TABLE `tb_pool_character` ADD COLUMN `lineage_parent` int unsigned NOT NULL DEFAULT '0' AFTER `last_logout`, "
+            "ADD COLUMN `lineage_founder` int unsigned NOT NULL DEFAULT '0' AFTER `lineage_parent`");
+    }
+    std::set<std::string> const characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout",
+        "lineage_parent", "lineage_founder" };
+    s.tableReady = TbCharStore::HasColumns(kAccountTable, accountColumns) && TbCharStore::HasColumns(kCharacterTable, characterColumns);
     if (!s.tableReady && !s.tableWarned)
     {
         s.tableWarned = true;
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: TortoiseBots.Pool.Enable is on but `{}` or `{}` is missing or lacks a column: the bot pool is off. Apply forever/sql/characters/2026_11_20_01_tb_pool.sql and 2026_11_20_02_tb_pool_rows.sql.",
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: TortoiseBots.Pool.Enable is on but `{}` or `{}` is missing or lacks a column: the bot pool is off. Apply forever/sql/characters/2026_11_20_01_tb_pool.sql, 2026_11_20_02_tb_pool_rows.sql and 2026_11_26_01_tb_pool_lineage_claim.sql.",
             kAccountTable, kCharacterTable);
     }
     return s.tableReady;
@@ -136,13 +144,13 @@ bool CheckSchema(State& s)
 bool PoolTableEmpty(char const* table)
 {
     std::uint64_t count = 1;
-    return PoolRowCountCompat(table, count) && count == 0;
+    return TbPoolDb::RowCount(table, count) && count == 0;
 }
 
 std::vector<Account> ReadAccounts(bool* answered = nullptr)
 {
     std::vector<Account> rows;
-    QueryResult result = PoolCharacterQueryCompat(kSelectAccounts);
+    QueryResult result = TbPoolDb::Query(kSelectAccounts);
     if (answered)
         *answered = bool(result) || PoolTableEmpty(kAccountTable);
     if (!result)
@@ -167,7 +175,7 @@ std::vector<Account> ReadAccounts(bool* answered = nullptr)
 std::vector<Character> ReadCharacters(bool* answered = nullptr)
 {
     std::vector<Character> rows;
-    QueryResult result = PoolCharacterQueryCompat(kSelectCharacters);
+    QueryResult result = TbPoolDb::Query(kSelectCharacters);
     if (answered)
         *answered = bool(result) || PoolTableEmpty(kCharacterTable);
     if (!result)
@@ -186,6 +194,8 @@ std::vector<Character> ReadCharacters(bool* answered = nullptr)
         row.created = std::int64_t(fields[7].GetUInt64());
         row.lastLogin = std::int64_t(fields[8].GetUInt64());
         row.lastLogout = std::int64_t(fields[9].GetUInt64());
+        row.lineageParent = fields[10].GetUInt32();
+        row.lineageFounder = fields[11].GetUInt32();
         if (!row.name.empty() && row.accountId)
             rows.push_back(std::move(row));
     } while (result->NextRow());
@@ -239,7 +249,8 @@ bool SameAccount(Account const& a, Account const& b)
 bool SameCharacter(Character const& a, Character const& b)
 {
     return a.guid == b.guid && a.name == b.name && a.accountId == b.accountId && a.race == b.race && a.klass == b.klass &&
-        a.gender == b.gender && a.state == b.state && a.created == b.created;
+        a.gender == b.gender && a.state == b.state && a.created == b.created && a.lineageParent == b.lineageParent &&
+        a.lineageFounder == b.lineageFounder;
 }
 
 bool Writable(State& s)
@@ -298,7 +309,7 @@ bool WriteAccount(Account const& account)
     State& s = Get();
     if (account.username.empty() || !Writable(s))
         return false;
-    PoolCharacterExecuteCompat(Trinity::StringFormat(
+    TbPoolDb::Execute(Trinity::StringFormat(
         "UPDATE `tb_pool_account` SET `account_id` = {}, `stamp` = {}, `state` = {} WHERE `username` = {}",
         account.id ? std::to_string(account.id) : std::string("NULL"), SqlText(account.stamp), SqlText(world::PoolRowStateText(account.state)),
         SqlText(account.username)));
@@ -317,9 +328,10 @@ bool WriteCharacter(Character const& character)
     State& s = Get();
     if (character.name.empty() || !Writable(s))
         return false;
-    PoolCharacterExecuteCompat(Trinity::StringFormat(
-        "UPDATE `tb_pool_character` SET `guid` = {}, `state` = {} WHERE `name` = {}",
-        character.guid ? std::to_string(character.guid) : std::string("NULL"), SqlText(world::PoolRowStateText(character.state)), SqlText(character.name)));
+    TbPoolDb::Execute(Trinity::StringFormat(
+        "UPDATE `tb_pool_character` SET `guid` = {}, `state` = {}, `lineage_parent` = {}, `lineage_founder` = {} WHERE `name` = {}",
+        character.guid ? std::to_string(character.guid) : std::string("NULL"), SqlText(world::PoolRowStateText(character.state)),
+        character.lineageParent, character.lineageFounder, SqlText(character.name)));
     std::vector<Character> const rows = ReadCharacters();
     auto const now = std::find_if(rows.begin(), rows.end(), [&](Character const& row) { return row.name == character.name; });
     if (now == rows.end() || !SameCharacter(*now, character))
@@ -420,6 +432,7 @@ void LoadConfig()
     s.tableReady = false;
     s.tableWarned = false;
     s.tableTried = false;
+    s.claimColumnsTried = false;
     s.loadTried = false;
     s.unknownRows = false;
     s.accounts.clear();
@@ -526,7 +539,7 @@ bool CharactersOnAccountNow(std::uint32_t accountId, std::uint32_t& count)
 {
     std::uint64_t n = 0;
     count = 0;
-    if (!accountId || !PoolCharactersOnAccountsCompat(std::set<std::uint32_t>{ accountId }, n))
+    if (!accountId || !TbPoolDb::CharactersOnAccounts(std::set<std::uint32_t>{ accountId }, n))
         return false;
     count = std::uint32_t(std::min<std::uint64_t>(n, 0xffffffffull));
     return true;
@@ -668,7 +681,7 @@ std::uint32_t PoolCharacters()
     for (Character const& character : characters)
         consider(character.accountId);
     std::uint64_t total = 0;
-    if (!PoolCharactersOnAccountsCompat(ids, total))
+    if (!TbPoolDb::CharactersOnAccounts(ids, total))
         return kPoolCountUnknown;
     for (Character const& character : characters)
     {
@@ -677,7 +690,7 @@ std::uint32_t PoolCharacters()
         bool found = false;
         std::uint64_t guid = 0;
         std::uint32_t owner = 0;
-        if (!PoolCharacterOwnerCompat(character.name, found, guid, owner) || !found)
+        if (!TbPoolDb::CharacterOwner(character.name, found, guid, owner) || !found)
             ++total;
     }
     return std::uint32_t(std::min<std::uint64_t>(total, kPoolCountUnknown - 1));
@@ -703,16 +716,16 @@ world::PoolAccountCheck CheckAccount(Account const& account)
 
 bool CharacterOwner(std::string const& name, bool& found, std::uint64_t& guid, std::uint32_t& accountId)
 {
-    return PoolCharacterOwnerCompat(name, found, guid, accountId);
+    return TbPoolDb::CharacterOwner(name, found, guid, accountId);
 }
 
 bool AccountCharacters(std::uint32_t accountId, std::vector<OwnedCharacter>& out)
 {
-    std::vector<PoolCoreCharacter> rows;
+    std::vector<TbPoolDb::CoreCharacter> rows;
     out.clear();
-    if (!PoolAccountCharactersCompat(accountId, rows))
+    if (!TbPoolDb::AccountCharacters(accountId, rows))
         return false;
-    for (PoolCoreCharacter& row : rows)
+    for (TbPoolDb::CoreCharacter& row : rows)
     {
         OwnedCharacter character;
         character.guid = row.guid;
@@ -754,7 +767,7 @@ bool StoreAccount(Account const& account)
     State& s = Get();
     if (account.username.empty() || !Writable(s))
         return false;
-    PoolCharacterExecuteCompat(Trinity::StringFormat(
+    TbPoolDb::Execute(Trinity::StringFormat(
         "INSERT INTO `tb_pool_account` ({}) VALUES ({}, {}, {}, {}, {})", kAccountColumns, SqlText(account.username),
         account.id ? std::to_string(account.id) : std::string("NULL"), SqlText(account.stamp), SqlText(world::PoolRowStateText(account.state)),
         account.created));
@@ -784,7 +797,7 @@ bool DeleteAccountRow(std::string const& username)
     State& s = Get();
     if (username.empty() || !Writable(s))
         return false;
-    PoolCharacterExecuteCompat(Trinity::StringFormat("DELETE FROM `tb_pool_account` WHERE `username` = {}", SqlText(username)));
+    TbPoolDb::Execute(Trinity::StringFormat("DELETE FROM `tb_pool_account` WHERE `username` = {}", SqlText(username)));
     Account left;
     if (FindAccountRow(username, left))
     {
@@ -818,10 +831,11 @@ bool StoreCharacter(Character const& character)
     State& s = Get();
     if (character.name.empty() || !character.accountId || !Writable(s))
         return false;
-    PoolCharacterExecuteCompat(Trinity::StringFormat(
-        "INSERT INTO `tb_pool_character` ({}) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {})", kCharacterColumns, SqlText(character.name),
+    TbPoolDb::Execute(Trinity::StringFormat(
+        "INSERT INTO `tb_pool_character` ({}) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})", kCharacterColumns, SqlText(character.name),
         character.guid ? std::to_string(character.guid) : std::string("NULL"), character.accountId, uint32(character.race), uint32(character.klass),
-        uint32(character.gender), SqlText(world::PoolRowStateText(character.state)), character.created, character.lastLogin, character.lastLogout));
+        uint32(character.gender), SqlText(world::PoolRowStateText(character.state)), character.created, character.lastLogin, character.lastLogout,
+        character.lineageParent, character.lineageFounder));
     std::vector<Character> const rows = ReadCharacters();
     auto const now = std::find_if(rows.begin(), rows.end(), [&](Character const& row) { return row.name == character.name; });
     if (now == rows.end() || !SameCharacter(*now, character))
@@ -846,27 +860,18 @@ bool UpdateCharacter(Character const& character)
 
 // W0-B: the scheduler's two stamps (`last_login`, `last_logout`), one column each and read back like every other write. The
 // scheduler owns them; nothing else writes them.
+// Queued, not waited for: a pool login or logout runs on the world thread, and a synchronous write plus a read-back of the
+// whole table stalled the world for seconds whenever the database was busy saving players. The schema was checked when the
+// rows were loaded.
 bool WriteCharacterStamp(std::string const& name, char const* column, bool login, std::int64_t when)
 {
     State& s = Get();
-    if (name.empty() || !Writable(s))
+    if (name.empty() || !s.tableReady)
         return false;
-    PoolCharacterExecuteCompat(Trinity::StringFormat("UPDATE `tb_pool_character` SET `{}` = {} WHERE `name` = {}", column, when, SqlText(name)));
-    Character row;
-    if (!FindCharacterRow(name, row))
-    {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} was not stamped (the row is not there after the write)", name);
-        return false;
-    }
-    std::int64_t const stored = login ? row.lastLogin : row.lastLogout;
-    if (stored != when)
-    {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} did not keep `{}` = {} (it reads {})", name, column, when, stored);
-        return false;
-    }
+    TbPoolDb::ExecuteAsync(Trinity::StringFormat("UPDATE `tb_pool_character` SET `{}` = {} WHERE `name` = {}", column, when, SqlText(name)));
     auto const found = std::find_if(s.characters.begin(), s.characters.end(), [&](Character const& cached) { return cached.name == name; });
     if (found != s.characters.end())
-        *found = row;
+        (login ? found->lastLogin : found->lastLogout) = when;
     return true;
 }
 
@@ -887,7 +892,7 @@ bool DeleteCharacterRow(std::string const& name)
         return false;
     Character before;
     bool const had = FindCharacterRow(name, before);
-    PoolCharacterExecuteCompat(Trinity::StringFormat("DELETE FROM `tb_pool_character` WHERE `name` = {}", SqlText(name)));
+    TbPoolDb::Execute(Trinity::StringFormat("DELETE FROM `tb_pool_character` WHERE `name` = {}", SqlText(name)));
     Character left;
     if (FindCharacterRow(name, left))
     {

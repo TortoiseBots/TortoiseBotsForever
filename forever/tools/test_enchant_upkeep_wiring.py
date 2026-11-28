@@ -68,7 +68,7 @@ class TestEnchantUpkeepWiring(unittest.TestCase):
         text = botmgr_text()
         self.assertIn("#include \"host/TbHostProfessionUpkeep.h\"", text)
         self.assertIn("TickProfessionUpkeep(me, diff, _disenchantUpkeepEnabled, _enchantGearEnabled)", text)
-        self.assertIn("bot.free && (_disenchantUpkeepEnabled || _enchantGearEnabled)", text)
+        self.assertIn("freePool && (_disenchantUpkeepEnabled || _enchantGearEnabled)", text)
         self.assertIn("tbhost::upkeep::HasActiveUpkeepCast(me)", text)
 
     def test_upkeep_casts_through_the_core(self):
@@ -87,7 +87,7 @@ class TestEnchantUpkeepWiring(unittest.TestCase):
         # only thing in its own TU; the tick file keeps the core macros.
         weight = read(WEIGHT)
         self.assertIn("CalculateEnchantWeight", weight)
-        self.assertIn('#include "compat/botpch_forever.h"', weight)
+        self.assertNotIn("botpch_forever.h", weight)
         self.assertNotIn("botpch_forever.h", host)
         self.assertIn("GetEnchantmentId(PERM_ENCHANTMENT_SLOT)", host)
         # Only a known spell is cast (the legacy action's own rule); the kit

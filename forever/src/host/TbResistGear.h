@@ -49,9 +49,9 @@ void RecoverLogin(Player* bot);
 // the boss still up) is never touched here.
 void Update(uint32 diff);
 
-// Builds entry -> school from the generated table and checks every row: the evidence spell's school (the spell mirror
-// TbSpellEntry) must be the row's school, else the row is logged and dropped (a data typo must not swap the wrong set).
-// Called at OnWorldInitialized, after tbcompat::InitSpellTable (the store is ready by then). Safe to call again.
+// Builds entry -> school from the generated table and checks every row: the evidence spell's school (via sSpellMgr)
+// must be the row's school, else the row is logged and dropped (a data typo must not swap the wrong set).
+// Called at OnWorldInitialized (the store is ready by then). Safe to call again.
 void BuildIndex();
 
 // The school a boss entry asks for as the client's SpellSchools id (2 fire, 3 nature, 4 frost, 5 shadow, 1 holy,

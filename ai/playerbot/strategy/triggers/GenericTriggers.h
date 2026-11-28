@@ -7,11 +7,73 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomBotFacade.h"
-#include "Spells/SpellAuraDefines.h"
+#include "SpellAuraDefines.h"
 #include "DungeonTriggers.h"
 
 namespace ai
 {
+    // The auras applied to a unit: one entry per applied aura, keyed by its spell id.
+    inline std::vector<std::pair<uint32, Aura*>> AppliedAuras(Unit const* unit)
+    {
+        std::vector<std::pair<uint32, Aura*>> result;
+        for (auto const& entry : unit->GetAppliedAuras())
+            result.emplace_back(entry.first, entry.second->GetBase());
+        return result;
+    }
+
+    // Does an applied aura carry one of the mechanics in a legacy mask (bit `mechanic - 1`)?
+    inline bool AuraHasMechanicMask(Aura const* aura, uint32 legacyMask)
+    {
+        return (aura->GetSpellInfo()->GetAllEffectsMechanicMask() & (uint64(legacyMask) << 1)) != 0;
+    }
+
+    // The quest in a quest-log slot (0 = empty).
+    inline uint32 QuestSlotId(Player const* player, uint16 slot)
+    {
+        return player && slot < MAX_QUEST_LOG_SIZE ? player->GetQuestSlotQuestId(slot) : 0;
+    }
+
+    // The quest facts the log triage reads, taken from the template and the bot in one place.
+    struct QuestTriage
+    {
+        struct Item { uint32 id = 0; uint32 count = 0; };
+        bool inactive = false;
+        bool hasItemObjective = false;
+        bool deliver = false;
+        uint32 level = 0;
+        uint32 levelForPlayer = 0;
+        uint32 type = 0;
+        uint32 suggestedPlayers = 0;
+        int32 rewardOrRequiredMoney = 0;
+        std::vector<Item> items;
+    };
+
+    inline QuestTriage QuestTriageOf(Player* bot, Quest const* quest)
+    {
+        QuestTriage view;
+        if (!quest)
+            return view;
+        if (quest->GetSrcItemId() && quest->GetSrcItemCount())
+            view.hasItemObjective = true;
+        for (QuestObjective const& objective : quest->GetObjectives())
+        {
+            if (objective.Type != QUEST_OBJECTIVE_ITEM || objective.ObjectID <= 0 || objective.Amount <= 0)
+                continue;
+            view.hasItemObjective = true;
+            view.deliver = true;
+            view.items.push_back({ uint32(objective.ObjectID), uint32(objective.Amount) });
+        }
+        int32 const ql = quest->GetClassicQuestLevel();
+        view.level = ql > 0 ? uint32(ql) : 0u;
+        int32 const levelForPlayer = bot ? bot->GetQuestLevel(quest) : 0;
+        view.levelForPlayer = levelForPlayer > 0 ? uint32(levelForPlayer) : view.level;
+        view.type = quest->GetQuestInfoID();
+        view.suggestedPlayers = quest->GetSuggestedPlayers();
+        uint32 const requiredMoney = quest->GetClassicRequiredMoney();
+        view.rewardOrRequiredMoney = requiredMoney > 0 ? -static_cast<int32>(requiredMoney) : 0;
+        return view;
+    }
+
     // True while an out-of-combat buff trigger must stay quiet on a mounted
     // travelling bot (GenericTriggers.cpp). Central gate for BuffTrigger and
     // its subclasses: the trigger never queues a cast the CheckCanCastSpell
@@ -1359,7 +1421,7 @@ namespace ai
                 if (!(corpse->GetCreatureType() == CREATURE_TYPE_HUMANOID || corpse->GetCreatureType() == CREATURE_TYPE_UNDEAD))
                     continue;
 
-                if (sServerFacade.getDistance2d(bot, corpse) <= 5.0f)
+                if (sServerFacade.GetDistance2d(bot, corpse) <= 5.0f)
                     return true;
             }
             return false;
@@ -1382,9 +1444,9 @@ namespace ai
                 bot->HasAuraType(SPELL_AURA_AOE_CHARM))
                 return true;
             uint32 sleepMask = 1 << (MECHANIC_SLEEP - 1);
-            for (auto const& itr : AuraHolderMapCompat(bot))
+            for (auto const& itr : AppliedAuras(bot))
             {
-                if (AuraHasMechanicMaskCompat(itr.second, sleepMask))
+                if (AuraHasMechanicMask(itr.second, sleepMask))
                     return true;
             }
             return false;
@@ -1404,9 +1466,9 @@ namespace ai
             if (bot->HasAuraType(SPELL_AURA_MOD_FEAR))
                 return true;
             uint32 sleepSapMask = (1 << (MECHANIC_SLEEP - 1)) | (1 << (MECHANIC_SAPPED - 1));
-            for (auto const& itr : AuraHolderMapCompat(bot))
+            for (auto const& itr : AppliedAuras(bot))
             {
-                if (AuraHasMechanicMaskCompat(itr.second, sleepSapMask))
+                if (AuraHasMechanicMask(itr.second, sleepSapMask))
                     return true;
             }
             return false;
@@ -1490,14 +1552,14 @@ namespace ai
         {
             if (ai::BuffTriggerMountGated(bot, ai))
                 return false;
-            uint32 disMask = GetDispellMask(DISPEL_DISEASE);
-            uint32 poisMask = GetDispellMask(DISPEL_POISON);
+            uint32 disMask = SpellInfo::GetDispelMask(DISPEL_DISEASE);
+            uint32 poisMask = SpellInfo::GetDispelMask(DISPEL_POISON);
             uint32 bleedType = 1 << (MECHANIC_BLEED - 1);
             bool wantsCure = false;
-            for (auto const& itr : AuraHolderMapCompat(bot))
+            for (auto const& itr : AppliedAuras(bot))
             {
-                SpellEntry const* spell = GetSpellEntryCompat(itr.second->GetSpellProto());
-                if (IsPositiveSpell(spell->Id))
+                SpellInfo const* spell = itr.second->GetSpellInfo();
+                if (!spell || spell->IsPositive())
                     continue;
 
                 // Stoneform removes every disease and poison on the bot (its dispel immunity carries
@@ -1509,7 +1571,7 @@ namespace ai
                 if (((1 << spell->Dispel) & disMask) || ((1 << spell->Dispel) & poisMask))
                     wantsCure = true;
 
-                if (AuraHasMechanicMaskCompat(itr.second, bleedType))
+                if (AuraHasMechanicMask(itr.second, bleedType))
                     wantsCure = true;
             }
             return wantsCure;
@@ -1526,7 +1588,7 @@ namespace ai
             Unit* master = ai->GetMaster();
             if (ai->HasAura("shadowmeld", bot))
                 return false;
-            return ((!master || (master && master->HasStealthAura() && !IsMovingCompat(master))) && !IsMovingCompat(bot));
+            return ((!master || (master && master->HasStealthAura() && !(master && master->isMoving()))) && !(bot && bot->isMoving()));
         }
     };
 
@@ -1580,7 +1642,7 @@ namespace ai
             return target && AI_VALUE2(bool, "combat", "self target") && AI_VALUE2(float, "distance", "current target") <= 8.0f &&
                 (AI_VALUE2(uint8, "health", "self target") < sPlayerbotAIConfig.mediumHealth ||
                     AI_VALUE(uint8, "my attacker count") >= 3 ||
-                    target->IsNonMeleeSpellCasted(true));
+                    target->IsNonMeleeSpellCast(true));
         }
     };
 
@@ -1736,18 +1798,18 @@ namespace ai
         {
             for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
             {
-                uint32 questId = GetQuestSlotIdCompat(bot, slot);
+                uint32 questId = QuestSlotId(bot, slot);
                 QuestStatus status = questId ? bot->GetQuestStatus(questId) : QUEST_STATUS_NONE;
                 if (!questId || (status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE && status != QUEST_STATUS_FAILED))
                     continue;
-                Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
-                if (!quest || quest->GetRequiredClasses())
+                Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+                if (!quest || quest->GetAllowableClasses())
                     continue;
                 // Refused quests (same predicate the clean action drops
                 // with): banned quests at any status, war-effort item
                 // turn-ins when incomplete/failed. Without this the 5s
                 // rescan sleeps through a full log of banned quests.
-                QuestTriageViewCompat const view = QuestTriageViewOfCompat(bot, quest);
+                QuestTriage const view = QuestTriageOf(bot, quest);
                 if (ai::IsBannedQuest(questId, view.inactive))
                     return true;
                 bool hasItemObjective = view.hasItemObjective;

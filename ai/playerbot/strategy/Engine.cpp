@@ -8,6 +8,7 @@
 #include "Engine.h"
 #include "shaman/ShamanTotemCommandPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/policy/combat/SpellSchoolChoicePolicy.h"
 // #include "playerbot/PerformanceMonitor.h" // E2E green
 #include "playerbot/BotActionLog.h"
 #include "playerbot/ForceRebuffPolicy.h"
@@ -139,7 +140,7 @@ std::string Engine::FailureKey(Action* action, Event& event, ActionResult result
 {
     uint64_t targetGuid = 0;
     if (Unit* target = action->GetTarget())
-        targetGuid = GuidKeyCompat(target->GetObjectGuid());
+        targetGuid = GuidKeyCompat(target->GetGUID());
     // RPG actions expose self as target; distinguish their destination too.
     uint64_t destGuid = GuidKeyCompat(aiObjectContext->GetValue<GuidPosition>("rpg target")->Get());
     return ActionFailureBackoff::Key(action->getName(), event.getSource(), targetGuid, destGuid,
@@ -325,7 +326,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
         for (PendingAction const& entry : pending)
             snapshot.emplace_back(entry.name, entry.relevance);
         TortoiseBots::WhyTraceService::Instance().NoteTickStart(
-            GuidKeyCompat(ai->GetBot()->GetObjectGuid()), snapshot);
+            GuidKeyCompat(ai->GetBot()->GetGUID()), snapshot);
     }
 
     std::vector<Action*> modifiedActions;
@@ -512,7 +513,11 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                             MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
                             lastRelevance = relevance;
                             delete actionNode;
-                            break;
+                            // A non-turn action falls through to the loop's common cleanup, which
+                            // frees a non-null node again.
+                            actionNode = nullptr;
+                            if (action->ConsumesTurn())
+                                break;
                         }
                         else
                         {
@@ -673,6 +678,25 @@ ActionNode* Engine::CreateActionNode(const std::string& name)
             if (prototype)
             {
                 break;
+            }
+        }
+
+        // A kit's school-switch filler row ("shadow bolt filler", issue #48) is the plain action's node under its own name,
+        // so its alternatives (wand, Smite) are the plain action's.
+        if (!prototype)
+        {
+            std::string const base = SchoolFillerBase(name);
+            if (!base.empty())
+            {
+                for (std::map<std::string, Strategy*>::iterator i = strategies.begin(); i != strategies.end(); i++)
+                {
+                    std::unique_ptr<ActionNode> plain(i->second->GetAction(base));
+                    if (plain)
+                    {
+                        prototype.reset(new ActionNode(*plain, name));
+                        break;
+                    }
+                }
             }
         }
 
@@ -1098,9 +1122,12 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
     actionExecuted = actionExecutionListeners.AllowExecution(action, event) ? action->Execute(event) : true;
         if (actionExecuted)
         {
-            ai->SetActionDuration(action);
-            lastExecutedAction = action;
-            lastExecutedTrigger = event.getSource();
+            if (action->ConsumesTurn())
+            {
+                ai->SetActionDuration(action);
+                lastExecutedAction = action;
+                lastExecutedTrigger = event.getSource();
+            }
         }
     }
 
@@ -1184,7 +1211,8 @@ void Engine::LogAction(const char* format, ...)
     sLog.outDetail( "%s %s", CStrCompat(bot->GetName()), buf);
 
     // BotActionLog tee: every PUSH/A/Tick line also lands in the bot's
-    // per-bot file under logs/bots/ when AiPlayerbot.EnableActionLog=1.
+    // per-bot file under <LogsDir>/bots (logs/bots when LogsDir is empty)
+    // when AiPlayerbot.EnableActionLog=1.
     // Tag heuristic extracts the first colon-prefix from `buf` so the
     // per-bot log gets useful tags (PUSH / A / T / etc.) instead of
     // a single "ACTION".

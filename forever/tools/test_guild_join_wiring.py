@@ -18,7 +18,7 @@ What it proves:
     free charter and never a guild bank withdrawal;
   * DeliverChat answers the owner's guild management whisper through HandleWhisper before the legacy chat commands;
   * guild chat: SayAction is on the build list and the generated context carries its action and trigger; the guild
-    speak right is real in TbCompat_P.h, not the "unported" stub;
+    speak right is real in TbAiHelpers.h, not the "unported" stub;
   * the config template's two keys match the code fallbacks.
 """
 import os
@@ -48,8 +48,8 @@ HOST_GUILD_H = read("forever/src/host/TbHostGuild.h")
 HOST_JOIN = read("forever/src/host/TbHostGuildJoin.cpp")
 HOST_JOIN_H = read("forever/src/host/TbHostGuildJoin.h")
 PURE_H = read("forever/src/host/TbHostGuildJoinPure.h")
-COMPAT_P = read("forever/src/compat/TbCompat_P.h")
-COMPAT_UNPORTED = read("forever/src/compat/TbCompat_Unported.h")
+COMPAT_P = read("forever/src/host/TbAiHelpers.h")
+COMPAT_UNPORTED = read("forever/src/host/TbUnported.h")
 CONF = read("forever/conf/tortoisebots.conf.dist")
 
 
@@ -79,8 +79,8 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
     # ---- the tick: free bots only, after the engine step ----
     if "tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);" not in code_mgr:
         raise AssertionError("BotMgr::Update must tick the guild driver")
-    if "if (_guildsEnabled && bot.free)" not in code_mgr:
-        raise AssertionError("the guild tick must be gated by the key and by the free flag")
+    if "if (_guildsEnabled && freePool)" not in code_mgr:
+        raise AssertionError("the guild tick must be gated by the key and by free pool mode (never a player's alt)")
     update = code_mgr.split("void BotMgr::Update(uint32 diff)", 1)
     if len(update) != 2:
         raise AssertionError("TbBotMgr.cpp lost BotMgr::Update")
@@ -112,10 +112,12 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
             raise AssertionError("the founding legs must use " + seam)
     if "kPetitionerRangeYd" not in code_host_join or "UNIT_NPC_FLAG_PETITIONER" not in code_host_join:
         raise AssertionError("the founding legs must require a petitioner NPC in range")
-    if "IsFreeBot(" not in code_host_join:
-        raise AssertionError("only free bots may sign a charter")
-    # The owner rule: nothing ever withdraws from the guild bank and nothing grants the charter price.
-    for forbidden in ("Withdraw", "ModifyMoney(", "GiveMoney"):
+    if "IsFreePoolBot(" not in code_host_join:
+        raise AssertionError("only free pool bots may sign a charter")
+    # The owner rule: nothing withdraws ITEMS from the guild bank and nothing
+    # grants the charter price. Guild gold may move, only through the guild
+    # order money leg (guild::WithdrawMoney) and the core's own handler.
+    for forbidden in ("WithdrawItem", "HandleStoreGuildBankItem", "ModifyMoney(", "GiveMoney"):
         if forbidden in code_host_join or forbidden in code_host_guild:
             raise AssertionError("guild participation must not move money itself (%s)" % forbidden)
     if "TC_LOG_INFO(\"tortoisebots\", \"[W9]" not in host_join:
@@ -176,7 +178,7 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
     if 'supported.push_back("speak");' not in read("ai/playerbot/strategy/generic/ChatCommandHandlerStrategy.cpp"):
         raise AssertionError("the chat strategy has no speak node (a registered key alone never fires)")
     if "GuildSayCompat" not in code_compat_p:
-        raise AssertionError("TbCompat_P.h must define GuildSayCompat")
+        raise AssertionError("TbAiHelpers.h must define GuildSayCompat")
     if "HasAnyRankRight(member->GetRankId(), GR_RIGHT_GCHATSPEAK)" not in code_compat_p:
         raise AssertionError("GuildSayCompat must check the real speak right")
     if "guild->BroadcastToGuild(bot->GetSession(), false, msg, LANG_UNIVERSAL);" not in code_compat_p:
@@ -195,7 +197,7 @@ class GuildJoinWiring(unittest.TestCase):
                 PURE_H, COMPAT_P, COMPAT_UNPORTED, CONF)
         mutations = [
             # no tick at all: an invite is never answered
-            (0, BOTMGR.replace("        if (_guildsEnabled && bot.free)\n            tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);\n", "")),
+            (0, BOTMGR.replace("        if (_guildsEnabled && freePool)\n            tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);\n", "")),
             # the config key not read
             (0, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.Guilds", true)', 'GetBoolDefault("TortoiseBots.World.GuildsX", true)')),
             # the template default out of step with the code fallback

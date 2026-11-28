@@ -13,7 +13,10 @@ glue:
 - SwimPathFits samples every leg in water or ocean only (no magma, no slime),
   asks the line of sight with dynamic objects, and refuses a bot on a
   transport or on another map;
-- the policy's bits are static_asserted against the core's.
+- the policy's liquid states and the steep-slope NOPATH bit are static_asserted
+  against the core's; the path-type bits are not (this core has no UNDERWATER,
+  FLY or DEST_FORCED bit; the pin is kept, skipped, naming PR #364, commit
+  14678ece5, where the assert went).
 """
 import pathlib
 import re
@@ -21,9 +24,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORLDPOS = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text()
-# Slice 1 R4C/R4M: the liquid query and the other core calls of WorldPosition.cpp went to both-core helpers; on this core each helper is
-# the call WorldPosition.cpp always made, in this file.
-COMPAT_R3 = (ROOT / "ai/cmangos-compat-r3.h").read_text()
+# Slice 1 R4C/R4M: the liquid query and the other core calls of WorldPosition.cpp went to compat helpers.
 MOVES = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 
 
@@ -34,7 +35,7 @@ def body(text, start, end):
 
 class SwimPathWiringTest(unittest.TestCase):
     def setUp(self):
-        self.step = body(WORLDPOS, "std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathFinder>& pathfinder",
+        self.step = body(WORLDPOS, "std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder",
                          "\n}\n")
         self.fits = body(WORLDPOS, "bool SwimPathFits(", "\n    }\n}\n")
 
@@ -57,34 +58,39 @@ class SwimPathWiringTest(unittest.TestCase):
         # kSwimLiquidRequest (all liquids; a water | ocean request found no BFD water,
         # the vmap ANDs it with the WMO's raw liquid id 1), and the answer's type
         # flags (magma, slime) are handed back for the policy to refuse.
-        # (R4M: the lambda calls LiquidStatusCompat; its Turtle-side body (cmangos-compat-r3.h) is the core's getLiquidStatus call.)
-        self.assertIn("uint32 const status = static_cast<uint32>(LiquidStatusCompat(terrain, x, y, z, request, &data));", self.fits)
-        self.assertIn("typeFlags = status != LIQUID_MAP_NO_WATER ? data.type_flags : 0;", self.fits)
-        helper = body(COMPAT_R3, "inline GridMapLiquidStatus LiquidStatusCompat(", "\n}\n")
-        self.assertIn("return terrain->getLiquidStatus(x, y, z, reqLiquidType, data);", helper)
+        # (R4M: the lambda calls LiquidStatusCompat.)
+        self.assertIn("uint32 const status = static_cast<uint32>(ReadLiquid(terrain, x, y, z, request, &data));", self.fits)
+        self.assertIn("typeFlags = status != LIQUID_MAP_NO_WATER ? data.typeFlags : 0;", self.fits)
         self.assertNotIn("MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN", self.fits)
         self.assertIn("ai::kSwimLiquidRequest == 0,", WORLDPOS)
         self.assertIn("ai::SwimLineInWater(a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ(), liquidAt)", self.fits)
-        self.assertIn("            if (!IsInLineOfSightCompat(map, a.getX(), a.getY(), a.getZ() + 0.5f, b.getX(), b.getY(), b.getZ() + 0.5f, true))\n                return false;", self.fits)
+        self.assertIn("            if (!map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), a.getX(), a.getY(), a.getZ() + 0.5f,\n                    b.getX(), b.getY(), b.getZ() + 0.5f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))\n                return false;", self.fits)
         self.assertIn("            if (!ai::SwimLineInWater(", self.fits)
         # Every leg, not just the first.
         self.assertIn("for (size_t i = 1; i < path.size(); ++i)", self.fits)
 
     def test_fits_refuses_transport_and_other_map(self):
-        self.assertIn("if (!bot || TransportOfCompat(bot) || path.size() < 2)\n            return false;", self.fits)
+        self.assertIn("if (!bot || dynamic_cast<Transport*>(bot->GetTransport()) || path.size() < 2)\n            return false;", self.fits)
         self.assertIn("a.GetMapId() != map->GetId() || b.GetMapId() != map->GetId()", self.fits)
 
-    def test_bits_are_asserted_against_the_core(self):
-        # The assert now goes through PathTypeBitsMatchCoreCompat (ai/cmangos-compat-unported.h on Turtle, where it
-        # compares each policy constant with the core's PATHFIND_ name; ForeverCore claims no equality: UNPORTED.md).
-        unported = (ROOT / "ai/cmangos-compat-unported.h").read_text()
+    def test_liquid_bits_are_asserted_against_the_core(self):
+        # The liquid numbering still mirrors the core's (the module's read re-encodes it); the steep
+        # slope policy's NOPATH bit does too. A commented-out assert no longer counts.
+        self.assertRegex(WORLDPOS, re.compile(
+            r"^static_assert\(ai::kLiquidNoWater == LIQUID_MAP_NO_WATER && ai::kLiquidAboveWater == LIQUID_MAP_ABOVE_WATER &&\n"
+            r"    ai::kLiquidWaterWalk == LIQUID_MAP_WATER_WALK && ai::kLiquidInWater == LIQUID_MAP_IN_WATER &&\n"
+            r"    ai::kLiquidUnderWater == LIQUID_MAP_UNDER_WATER,",
+            re.MULTILINE))
+        self.assertRegex(WORLDPOS, re.compile(r"^static_assert\(ai::kSteepPathNoPath == PATHFIND_NOPATH,", re.MULTILINE))
+
+    # BEHAVIOUR GONE, PR #364 (commit 14678ece5): the path-type bit pin went when the core's own names
+    # replaced the compat helper; this core's PathGenerator.h has no UNDERWATER, FLY or DEST_FORCED bit.
+    @unittest.skip("PR #364 (commit 14678ece5): this core's PathGenerator.h has no UNDERWATER, FLY or "
+                   "DEST_FORCED path bit, so the policy's bit assert cannot be made")
+    def test_path_type_bits_are_asserted_against_the_core(self):
         self.assertIn("static_assert(PathTypeBitsMatchCoreCompat(ai::kPathTypeNormal, ai::kPathTypeShortcut, "
                       "ai::kPathTypeIncomplete, ai::kPathTypeNoPath,\n"
                       "    ai::kPathTypeNotUsingPath, ai::kPathTypeDestForced, ai::kPathTypeFlyPath, ai::kPathTypeUnderwater),", WORLDPOS)
-        for name in ("NORMAL", "SHORTCUT", "INCOMPLETE", "NOPATH", "NOT_USING_PATH", "DEST_FORCED", "FLYPATH", "UNDERWATER"):
-            self.assertRegex(unported, r"\w+ == PATHFIND_%s\b" % name)
-        for name in ("NO_WATER", "ABOVE_WATER", "WATER_WALK", "IN_WATER", "UNDER_WATER"):
-            self.assertRegex(WORLDPOS, r"ai::kLiquid\w+ == LIQUID_MAP_%s\b" % name)
 
     def test_no_other_bot_move_path_tests_type_by_equality(self):
         # getPathStepFrom was the bot's route filter; the module's own move code
@@ -117,19 +123,19 @@ class SwimHandoffWiringTest(unittest.TestCase):
 
     def test_handoff_guards_and_dispatch(self):
         h = self.hand
-        self.assertIn("ai->IsRealPlayer() || bot->GetTransport() || bot->IsFlying() || bot->IsTaxiFlying()", h)
-        self.assertIn("bot->IsInWater() || IsUnderwaterCompat(bot) || HasMovementFlagCompat(bot, MOVEFLAG_SWIMMING)", h)
+        self.assertIn("ai->IsRealPlayer() || bot->GetTransport() || bot->IsFlying() || bot->IsInFlight() ||\n        endPos.GetMapId() != bot->GetMapId()", h)
+        self.assertIn("bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING)", h)
         # Round 1 (a): a follow that holds before packs never hands off.
         self.assertIn("if (packHold != nullptr)", h)
-        self.assertLess(h.index("if (packHold != nullptr)"), h.index("PathFinder path(bot);"))
+        self.assertLess(h.index("if (packHold != nullptr)"), h.index("PathGenerator path(bot);"))
         # Round 1: a 1-point route far away is progress, not a stall.
         self.assertIn("f.routeEndFromBot = route.empty() ? 0.0f : route.back().distance(startPos);", h)
         self.assertNotIn("route.size() < 2 ? 0.0f", h)
-        self.assertLess(h.index("f.routeEndFromBot > ai::kSwimNoProgressYd"), h.index("PathFinder path(bot);"))
-        self.assertIn("LineHitsCollisionModelCompat(map, ", h)
-        self.assertIn("TerrainIsSwimmableCompat(terrain, startPos.getX(), startPos.getY(), startPos.getZ(), 1.5f, &here)", h)
-        self.assertIn("GridMapLiquidData endData{};", h)
-        self.assertIn("ai::kSwimLiquidRequest, &endData);", h)
+        self.assertLess(h.index("f.routeEndFromBot > ai::kSwimNoProgressYd"), h.index("PathGenerator path(bot);"))
+        self.assertIn("MapLineOfSight(map, startPos.getX(), startPos.getY(), startPos.getZ(),", h)
+        self.assertIn("TerrainSwimmable(terrain, startPos.getX(), startPos.getY(), startPos.getZ(), 1.5f, &here)", h)
+        self.assertIn("LiquidData endData{};", h)
+        self.assertIn("TerrainLiquidStatus(terrain, endPos.getX(), endPos.getY(), endPos.getZ() + 0.5f,\n            &endData);", h)
         self.assertIn("f.endInWater = ai::SwimSampleInWater(", h)
         self.assertIn("coreEnd.z + 0.5f", h)
         self.assertIn("bool const swimShortcut =", h)
@@ -148,12 +154,12 @@ class SwimHandoffWiringTest(unittest.TestCase):
         h = self.hand
         # Round 1 (b)/(2): the 0x1 answer walks its own points (path.getPath()) through the same
         # ClipPath (hostile/hazard + packHold), and launches exactly that validated spline.
-        self.assertIn("for (G3D::Vector3 const& p : PathPointsCompat(path))", h)
+        self.assertIn("for (G3D::Vector3 const& p : path.GetPath())", h)
         self.assertIn("clipped.ClipPath(ai, bot, ignoreEnemyTargets, packHold);", h)
-        self.assertIn('MoveSplineInitCompat init(*bot, "SwimHandoffCore");', h)
+        self.assertIn("Movement::MoveSplineInit init(bot);", h)
         # The 0x1 branch launches the validated spline only (no MovePoint recompute beside the 0x81 line).
         core = h[h.index('if (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal)'):h.index('else if (kind == ai::SwimHandoff::CoreLine)')]
-        self.assertIn('MoveSplineInitCompat init(*bot, "SwimHandoffCore");', core)
+        self.assertIn("Movement::MoveSplineInit init(bot);", core)
         # Round 1 (c): the 0x81 line and the swim-out legs run the same ClipPath, segment by
         # segment; a cut refuses. packHold is threaded (a hold clips too).
         self.assertIn("static bool SwimHandoffLegClear(", MOVES)
@@ -165,7 +171,7 @@ class SwimHandoffWiringTest(unittest.TestCase):
         # waypoint-only slime loop missed a leg crossing a pool between two safe
         # points); the hand-off passes slime on, ordinary moves pass it off.
         self.assertIn("RouteEntersLiquidHazard(bot, startPos, line, hazardAt, true, hazardIsSlime)", h)
-        self.assertLess(h.index("for (G3D::Vector3 const& p : PathPointsCompat(path))"), h.index("RouteEntersLiquidHazard(bot, startPos, line, hazardAt, true,"))
+        self.assertLess(h.index("for (G3D::Vector3 const& p : path.GetPath())"), h.index("RouteEntersLiquidHazard(bot, startPos, line, hazardAt, true,"))
         self.assertIn("hazardIsSlime", h)
         self.assertNotIn("slimeOnLine", h)
         self.assertIn("linePoints = coreRoute;", h)
@@ -173,7 +179,7 @@ class SwimHandoffWiringTest(unittest.TestCase):
         self.assertIn('"slime"', h)
         self.assertIn('"magma"', h)
         # Round 1 (3): the swim-out end needs ground within 1 yd below it.
-        self.assertIn("GetHeightCompat(map, endPos.getX(), endPos.getY(), endPos.getZ() + 0.5f)", h)
+        self.assertIn("MapHeight(map, endPos.getX(), endPos.getY(), endPos.getZ() + 0.5f)", h)
         self.assertIn("INVALID_HEIGHT", h)
         self.assertIn("f.endHasGround", h)
         # Round 1: every refused stall logs its reason, rate-limited on the hand-off stamp.
@@ -205,7 +211,7 @@ class SwimHandoffWiringTest(unittest.TestCase):
     def test_why_mirrors_the_fits_test(self):
         why = body(WORLDPOS, "std::string WorldPosition::SwimLineWhy(", "\n}\n")
         self.assertIn("ai::SwimLineFirstFailing(", why)
-        self.assertIn("IsInLineOfSightCompat(map, a.getX(), a.getY(), a.getZ() + 0.5f, b.getX(), b.getY(), b.getZ() + 0.5f, true)", why)
+        self.assertIn("map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), a.getX(), a.getY(), a.getZ() + 0.5f,\n                b.getX(), b.getY(), b.getZ() + 0.5f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing)", why)
 
 
 if __name__ == "__main__":

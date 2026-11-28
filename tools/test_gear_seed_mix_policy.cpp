@@ -63,10 +63,10 @@ int main()
     // The owner's bands (contract rule 4). The floor is GearSeedQualityPolicy's: white below 20, green from 20.
     CheckBand(5, 1, 0, 1);
     CheckBand(9, 1, 0, 1);
-    CheckBand(10, 1, 1, 2);
-    CheckBand(14, 1, 1, 2);
-    CheckBand(15, 1, 2, 3);
-    CheckBand(19, 1, 2, 3);
+    CheckBand(10, 1, 3, 5);
+    CheckBand(14, 1, 3, 5);
+    CheckBand(15, 1, 5, 8);
+    CheckBand(19, 1, 5, 8);
     CheckBand(20, 2, 0, 2);
     CheckBand(29, 2, 0, 2);
     CheckBand(30, 2, 3, 5);
@@ -118,8 +118,9 @@ int main()
     CHECK(SeedCandidatePickCount({ 100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 90, 85 }) == 12);
     // Below 85% of the best the window stops.
     CHECK(SeedCandidatePickCount({ 100, 100, 100, 100, 100, 84, 83 }) == 5);
-    // Score zero: every candidate ties, so the whole list is in play (the low-level white pool).
-    CHECK(SeedCandidatePickCount({ 0, 0, 0, 0, 0, 0, 0 }) == 7);
+    // Score zero (the low-level white pool) is capped at the five highest-item-level candidates, not the whole list.
+    CHECK(SeedCandidatePickCount({ 0, 0, 0, 0, 0, 0, 0, 0 }) == 5);
+    CHECK(SeedCandidatePickCount({ 0, 0 }) == 2);
 
     // A slot at the green floor may take white; below 20 the floor is white and an empty slot stays empty.
     CHECK(SeedFallbackQuality(2) == 1);

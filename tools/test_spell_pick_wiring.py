@@ -29,7 +29,7 @@ class CastSpellPickWiring(unittest.TestCase):
     def test_the_value_returns_the_policy_pick(self):
         self.assertIn('#include "playerbot/SpellPickPolicy.h"', self.value)
         self.assertIn("std::vector<KnownSpellRank> candidates;", self.value)
-        self.assertIn("candidates.push_back({ *itr, SpellRankNumber(pSpellInfo->Rank[0]) });", self.value)
+        self.assertIn("candidates.push_back({ *itr, TortoiseBots::spells::RankOf(*itr) });", self.value)
         self.assertIn("return PickCastSpellId(candidates);", self.value)
 
     def test_a_rankless_spell_no_longer_overwrites_the_pick(self):

@@ -33,6 +33,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Casts *Shield Slam* on cooldown (or when procced by Improved Shield Slam).
   - Uses *Thunder Clap* against 2 or more melee attackers. On Forever the spell needs Battle or Defensive Stance; the tank stays in Defensive, so it can cast it.
   - Opens with *Shield Slam* when it is ready and treats *Sunder Armor* as the filler while the stack builds.
+  - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior and builds threat, above the plain rotation while *Shield Block* and *Revenge* keep their higher band. The core grants the window aura (402975) on the killing blow, so the row fires inside it; the spell itself is class-line and the automated `.tb train` pass did not apply it even though class trainer 23 teaches it at level 20, so a pooled bot needs a trainer visit or `.tb learn` before it can cast. The row exists only in the Forever build.
 - **Mitigation & Taunts:**
   - Activates *Shield Wall* at low health (20–50%) and holds *Last Stand* for critical health emergencies (below 20%). Both lines are the `CriticalHealth` (20) and `LowHealth` (50) defaults.
   - Taunts with *Taunt* immediately if any attacker peels onto non-tank party members.
@@ -45,12 +46,14 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 - **Arms:**
   - Fights in Battle Stance, maintaining *Rend*, casting *Mortal Strike* on cooldown and *Overpower* on dodges. It swaps to Berserker Stance for *Pummel* and *Intercept*, then back to Battle Stance, but never dances for anything else — and never casts *Thunder Clap* in a group (a tank-only spell; solo Arms keeps it).
   - Casts *Spearing Strike* when its build has the talent (a Forever Arms talent: 15 rage, 20 s cooldown, 75% weapon damage with a bonus against giants, dragonkin and mounted targets) between *Mortal Strike* and *Heroic Strike*; it only fires from Battle Stance.
+  - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior, above the normal rotation and below *Execute*. Fury presses it the same way (its execute row sits lower, so the free hit wins while the window is open). The core grants the window aura (402975) on the killing blow, so the row fires inside it; the automated `.tb train` pass did not apply the spell even though class trainer 23 teaches it at level 20, so a pooled bot needs a trainer visit or `.tb learn` before it can cast. The row exists only in the Forever build.
   - Cleaves packs with *Sweeping Strikes* (Battle Stance, 3 or more attackers in melee) and *Whirlwind* (only while already in Berserker Stance). *Sweeping Strikes* and its rage spenders agree on the pack size, so on two targets Arms keeps its single-target cycle instead of holding damage back for a buff that never fires. *Sweeping Strikes* is never started, and is dropped, beside a mob under the party's crowd control.
 - **Fury:**
   - Fights in Berserker Stance, centering rage spend on *Bloodthirst* and *Whirlwind*. The build takes Dual-Wield Specialization.
   - Skips *Thunder Clap* on Forever: the spell needs Battle or Defensive Stance, and the Fury kit is pinned to Berserker Stance. A Battle swap would keep only the Tactical Mastery rage while the Berserker upkeep row pulls it straight back, so the row stands down instead of failing a cast every time.
   - Activates *Death Wish* and *Recklessness* in hard fights; uses *Retaliation* at high health against 2 or more melee attackers.
   - Rests in Berserker Stance between fights, so there is no Battle/Berserker swap per pull.
+- **Feared:** breaks the fear with *Berserker Rage*, falling back to *Death Wish* when *Berserker Rage* cannot be cast (on cooldown, or not learned). Protection reads the same fear row.
 - **Snaring:** *Piercing Howl* only lands on a mob inside its own 10-yard radius (in a raid, only a runner beside the warrior); a refused Howl falls back to *Hamstring* in a dungeon, and both DPS specs skip it in a raid.
 - **Execute Phase:** When targets drop below 20% health, *Execute* becomes top priority, consuming all available rage.
 - **Finishing Runners:** Warriors in Berserker Stance with *Intercept* off cooldown charge after fleeing enemies within 25 yards per [shared runner rules](overview.md#shared-bot-behaviors).

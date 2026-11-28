@@ -320,5 +320,45 @@ inline CensusPoolComposition CensusCompositionAt(std::uint32_t serial, std::uint
     return pick;
 }
 
+// --- Lineage succession -----------------------------------------------------------------------------------------------------
+//
+// A lineage alt keeps its parent's faction and takes a class the line does not have yet (runtime/LineagePolicy.h). The
+// classes a faction can make are the union of its races' playercreateinfo pairs, and a race for the picked class is one
+// of the faction's census races that can be it, so the pair is always creatable.
+
+// The classes ForeverCore can make in a faction, as a bit mask of `1 << class` (0 = no race of the faction).
+inline std::uint16_t CensusFactionClassMask(std::uint8_t faction)
+{
+    CensusShare const* races = faction ? kCensusHordeRaces : kCensusAllianceRaces;
+    std::size_t const count = faction ? sizeof(kCensusHordeRaces) / sizeof(kCensusHordeRaces[0])
+                                      : sizeof(kCensusAllianceRaces) / sizeof(kCensusAllianceRaces[0]);
+    std::uint16_t mask = 0;
+    for (std::size_t i = 0; i < count; ++i)
+        mask = std::uint16_t(mask | CensusClassMask(races[i].id));
+    return mask;
+}
+
+// A race of the faction that can be this class, in the faction's census order; a race in `retiredRaces` (the core refused
+// to create it) is skipped. 0 when the faction has no such race left.
+inline std::uint8_t CensusRaceForClass(std::uint8_t faction, std::uint8_t klass, std::uint32_t roll, std::uint16_t retiredRaces = 0)
+{
+    if (!klass || klass >= 16)
+        return 0;
+    CensusShare const* races = faction ? kCensusHordeRaces : kCensusAllianceRaces;
+    std::size_t const count = faction ? sizeof(kCensusHordeRaces) / sizeof(kCensusHordeRaces[0])
+                                      : sizeof(kCensusAllianceRaces) / sizeof(kCensusAllianceRaces[0]);
+    std::uint8_t valid[8];
+    std::size_t validCount = 0;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        std::uint8_t const race = races[i].id;
+        if ((CensusClassMask(race) & (1u << klass)) && !(retiredRaces & CompositionRaceBit(race)))
+            valid[validCount++] = race;
+    }
+    if (!validCount)
+        return 0;
+    return valid[roll % validCount];
+}
+
 } // namespace world
 } // namespace TortoiseBots

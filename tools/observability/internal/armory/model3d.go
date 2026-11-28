@@ -135,5 +135,32 @@ func (s *Service) ModelAppearance(guid uint32) (*ModelAppearance, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	out.Items = hunterRangedOnly(out.Class, out.Items)
 	return &out, nil
+}
+
+// hunterRangedOnly keeps a hunter's bow, gun or crossbow as its only weapon in
+// the preview: the viewer would otherwise draw the ranged weapon in one hand
+// and the melee weapon in the other.
+func hunterRangedOnly(class uint8, items [][2]uint32) [][2]uint32 {
+	const classHunter, invMainHand, invOffHand, invRanged = 3, 21, 22, 26
+	if class != classHunter {
+		return items
+	}
+	hasRanged := false
+	for _, it := range items {
+		if it[0] == invRanged {
+			hasRanged = true
+		}
+	}
+	if !hasRanged {
+		return items
+	}
+	kept := items[:0]
+	for _, it := range items {
+		if it[0] != invMainHand && it[0] != invOffHand {
+			kept = append(kept, it)
+		}
+	}
+	return kept
 }

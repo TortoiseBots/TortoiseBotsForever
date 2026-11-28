@@ -60,6 +60,15 @@ private:
 
 using QueryResult = std::shared_ptr<ResultSet>;
 
+// The transaction surface TbCharStore.h compiles against (only its comment mentions it; the binding store never opens one). Empty statements, its
+// own commits.
+class FakeTransaction
+{
+public:
+    void Append(char const*) {}
+};
+using CharacterDatabaseTransaction = std::shared_ptr<FakeTransaction>;
+
 // One table's rows and the statements the store sent. Statements this fake does not understand count as a test bug: the store then reads a failed
 // query, never an invented answer.
 class FakeDatabase
@@ -78,6 +87,8 @@ public:
     int columns = 5;            // what information_schema.COLUMNS reports for tb_commander_binding
     bool failInserts = false;   // an INSERT that does not land (a refused write)
     bool failDeletes = false;   // a DELETE that does not land
+    bool failSchemaProbe = false;   // the information_schema probe does not answer (a database error, never "the table is missing")
+    bool failCounts = false;    // the DELETE's COUNT read-back does not answer (a database error, never "the row is gone")
     int selects = 0;
     int inserts = 0;
     int deletes = 0;
@@ -88,7 +99,39 @@ public:
         ++selects;
         std::string const sql(text ? text : "");
         if (sql.find("information_schema.COLUMNS") != std::string::npos)
-            return MakeResult({ { Num(uint64(columns)) } });
+        {
+            if (failSchemaProbe)
+                return nullptr;
+            // The real probe counts the COLUMN_NAMEs the table really has out of the ones asked for; this table has the first `columns` of the five.
+            static char const* const all[] = { "commander_guid", "lead_guid", "members", "flags", "bound_at" };
+            uint64 found = 0;
+            bool asked = false;
+            for (int i = 0; i < 5; ++i)
+            {
+                std::string const quoted = std::string("'") + all[i] + "'";
+                if (sql.find(quoted) == std::string::npos)
+                    continue;
+                asked = true;
+                if (i < columns)
+                    ++found;
+            }
+            return MakeResult({ { Num(asked ? found : uint64(columns)) } });
+        }
+        if (sql.rfind("SELECT COUNT(*) FROM `tb_commander_binding`", 0) == 0)
+        {
+            if (failCounts)
+                return nullptr;
+            std::size_t const at = sql.find("`commander_guid` = ");
+            if (at == std::string::npos)
+                return nullptr;
+            std::size_t pos = at + 19;
+            uint64 const commander = Number(sql, pos);
+            uint64 count = 0;
+            for (Row const& row : rows)
+                if (row.commander == commander)
+                    ++count;
+            return MakeResult({ { Num(count) } });
+        }
         if (sql.rfind("SELECT `commander_guid`, `lead_guid`, `members`, `flags`, `bound_at` FROM `tb_commander_binding`", 0) == 0)
         {
             std::vector<std::vector<Field>> out;
@@ -98,6 +141,12 @@ public:
         }
         return nullptr;
     }
+
+    CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(); }
+    void DirectCommitTransaction(CharacterDatabaseTransaction) {}
+
+    // The real worker queues it; the fake applies it at once, which is what the queue does by the next read.
+    void Execute(char const* text) { DirectExecute(text); }
 
     bool DirectExecute(char const* text)
     {
@@ -190,3 +239,11 @@ private:
 };
 
 inline FakeDatabase CharacterDatabase;
+
+// TbSqlNames.h (the world side of the guard, which the store's header includes) compiles against a world pool; this store never asks it anything.
+class FakeWorldDatabase
+{
+public:
+    QueryResult Query(char const*) { return nullptr; }
+};
+inline FakeWorldDatabase WorldDatabase;

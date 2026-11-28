@@ -5,7 +5,7 @@
 
 using namespace ai;
 
-WorldLocation ArrowFormation::GetLocationInternal()
+WorldPosition ArrowFormation::GetLocationInternal()
 {
     if (!bot->GetGroup()) return Formation::NullLocation;
 
@@ -22,7 +22,7 @@ WorldLocation ArrowFormation::GetLocationInternal()
     if (!ai->IsSafe(followTarget))
         return Formation::NullLocation;
 
-    float orientation = followTarget->getOrientation();
+    float orientation = followTarget->GetOrientation();
     MultiLineUnitPlacer placer(orientation, range);
 
     tanks.PlaceUnits(&placer);
@@ -43,15 +43,15 @@ WorldLocation ArrowFormation::GetLocationInternal()
     if (!masterUnit || !botUnit)
         return Formation::NullLocation;
 
-    float x = followTarget->getPositionX() - masterUnit->GetX() + botUnit->GetX();
-    float y = followTarget->getPositionY() - masterUnit->GetY() + botUnit->GetY();
-    float z = followTarget->getPositionZ();
+    float x = followTarget->GetPositionX() - masterUnit->GetX() + botUnit->GetX();
+    float y = followTarget->GetPositionY() - masterUnit->GetY() + botUnit->GetY();
+    float z = followTarget->GetPositionZ();
 
-    if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->getPositionX(),
-            followTarget->getPositionY(), followTarget->getPositionZ(), x, y, z, true))
+    if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
+            followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z, true))
         return Formation::NullLocation;
 
-    return WorldLocation(followTarget->GetMapId(), x, y, z);
+    return WorldPosition(followTarget->GetMapId(), x, y, z);
 }
 
 void ArrowFormation::Build()

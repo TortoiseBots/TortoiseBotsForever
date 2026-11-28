@@ -50,11 +50,7 @@ inline bool IsItemInGearBand(uint32_t itemId)
         return false;
     if (itemId < kClassicItemMaxId)
         return true;
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     return itemId >= kForeverItemBandMinId && itemId < kForeverItemBandMaxId;
-#else
-    return false;
-#endif
 }
 
 // Trap / missing / spell-not-item IDs < 25000 from forever/data/waterys/forever-item-traps.csv
@@ -220,6 +216,13 @@ inline std::string CanonicalSpecName(uint8_t playerClass, std::string_view rawSp
     return s;
 }
 
+inline bool IsTankShieldSpec(uint8_t playerClass, std::string_view specName)
+{
+    return (playerClass == 1 && specName == "prot") ||
+           (playerClass == 2 && specName == "prot") ||
+           (playerClass == 7 && specName == "shamantank");
+}
+
 inline bool ClassCanWearArmorSubClass(uint8_t playerClass, std::string_view specName, uint32_t level, uint8_t slot, uint8_t subClass)
 {
     if (slot == 14) // CLOAK
@@ -229,7 +232,7 @@ inline bool ClassCanWearArmorSubClass(uint8_t playerClass, std::string_view spec
     if (slot == 16 && subClass == 6) // SHIELD
         return playerClass == 1 || playerClass == 2 || playerClass == 7;
     if (slot == 16) // HOLDABLE (frill offhand)
-        return subClass == 0;
+        return !IsTankShieldSpec(playerClass, specName) && subClass == 0;
     if (slot == 17) // RELIC
     {
         if (playerClass == 2) return subClass == 7;  // LIBRAM
@@ -274,6 +277,8 @@ inline bool ClassCanWearWeaponForSlot(uint8_t playerClass, std::string_view spec
 {
     if (slot == 16 && invType != 14 && invType != 23) // Off-hand weapon
     {
+        if (IsTankShieldSpec(playerClass, specName))
+            return false;
         if (!canDualWield)
             return false;
         if (playerClass != 1 && playerClass != 3 && playerClass != 4)
@@ -284,11 +289,7 @@ inline bool ClassCanWearWeaponForSlot(uint8_t playerClass, std::string_view spec
     {
         if (playerClass == 4)
             return false;
-        if (playerClass == 1 && specName == "prot")
-            return false;
-        if (playerClass == 2 && specName == "prot")
-            return false;
-        if (playerClass == 7 && specName == "shamantank")
+        if (IsTankShieldSpec(playerClass, specName))
             return false;
     }
 
@@ -350,14 +351,9 @@ inline bool CandidateFitsSlotPolicy(GearItemCandidate const& c,
         return false;
 
     GearLevelBracket const bracket = LevelBracketForLevel(level);
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     // Many Forever rows store RequiredLevel 0; the effective level is derived from the item level instead.
     if (TortoiseBots::GearEffectiveRequiredLevel(c.requiredLevel, c.itemLevel) > bracket.maxRequiredLevel)
         return false;
-#else
-    if (c.requiredLevel > bracket.maxRequiredLevel)
-        return false;
-#endif
     if (c.itemLevel < bracket.minItemLevel || c.itemLevel > bracket.maxItemLevel)
         return false;
 

@@ -27,6 +27,7 @@ class TankStanceSunderTest(unittest.TestCase):
         cpp = r'''
 #include <cassert>
 #include <string>
+#include <vector>
 #include <iostream>
 using uint32 = unsigned;
 struct Unit {
@@ -34,18 +35,16 @@ struct Unit {
  bool IsPlayer(){return player;} bool IsAlive(){return alive;} bool IsInWorld(){return world;}
  int GetClass(){return 1;} int GetMapId(){return 1;} Unit* GetVictim(){return victim;}
  bool CanReachWithMeleeAutoAttack(Unit*){return melee;}
+ bool IsWithinMeleeRange(Unit*){return melee;}
  struct Group* GetGroup(){return nullptr;}
 };
 using Player=Unit;
-struct GroupReference { Player* GetSource(){return nullptr;} GroupReference* next(){return nullptr;} };
-struct Group { GroupReference* GetFirstMember(){return nullptr;} };
-// The both-core helpers (ai/cmangos-compat-r4a.h): on Turtle each is the old call, so the mock forwards to the old mock call.
-GroupReference* GroupFirstMemberCompat(Group* group){return group->GetFirstMember();}
-GroupReference* GroupNextMemberCompat(Group*, GroupReference* ref){return ref->next();}
+struct GroupReference { Player* player=nullptr; Player* GetSource() const {return player;} };
+struct Group { std::vector<GroupReference> members; std::vector<GroupReference> const& GetMembers() const {return members;} };
 const int CLASS_WARRIOR=1;
 struct Aura {
  int stacks=1, duration=30000;
- int GetStackAmount(){return stacks;} int GetAuraDuration(){return duration;}
+ int GetStackAmount(){return stacks;} int GetDuration(){return duration;}
 };
 struct AI {
  bool tank=false, learned=true, blocked=false, buffUseful=true;

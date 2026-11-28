@@ -18,8 +18,7 @@
 #include "Player.h"
 #include "StringFormat.h"
 
-#include "compat/TbCompat_S5.h"      // the schema guard WorldQueryCompat and FieldTextCompat
-
+#include "host/TbSqlNames.h"
 #include <algorithm>
 
 namespace TortoiseBots
@@ -36,7 +35,7 @@ bool CountPlanRows(char const* table, std::string plan, uint64& out)
 {
     WorldDatabase.EscapeString(plan);
     bool missing = false;
-    QueryResult result = WorldQueryCompat(Trinity::StringFormat("SELECT COUNT(*) FROM `{}` WHERE `plan` = '{}'", table, plan).c_str(), &missing);
+    QueryResult result = TbSqlNames::Query(Trinity::StringFormat("SELECT COUNT(*) FROM `{}` WHERE `plan` = '{}'", table, plan).c_str(), &missing);
     if (missing || !result)
         return false;
     out = (*result)[0].GetUInt64();
@@ -48,10 +47,10 @@ bool ReadPlanSource(std::string plan, std::string& out)
 {
     WorldDatabase.EscapeString(plan);
     bool missing = false;
-    QueryResult result = WorldQueryCompat(Trinity::StringFormat("SELECT `source` FROM `ai_dungeon_plan` WHERE `plan` = '{}'", plan).c_str(), &missing);
+    QueryResult result = TbSqlNames::Query(Trinity::StringFormat("SELECT `source` FROM `ai_dungeon_plan` WHERE `plan` = '{}'", plan).c_str(), &missing);
     if (missing || !result)
         return false;
-    out = FieldTextCompat(result->Fetch()[0]);
+    out = result->Fetch()[0].GetString();
     return true;
 }
 

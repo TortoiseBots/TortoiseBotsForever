@@ -5,7 +5,7 @@
 #include "playerbot/CombatSpreadPolicy.h"
 #include "playerbot/ProtectionPotionPolicy.h"
 #include "playerbot/HealReservePolicy.h"
-#include "Objects/DynamicObject.h"
+#include "DynamicObject.h"
 #include "playerbot/BossTacticsStand.h"
 #include "ChangeStrategyAction.h"
 #include "AttackAction.h"
@@ -48,7 +48,7 @@ namespace ai
         BossTacticsScanScope& operator=(const BossTacticsScanScope&) = delete;
     };
 
-    // The auras of one dispel type a unit carries (id + SpellEntry::Dispel), the input of the dispel verdict. Aura
+    // The auras of one dispel type a unit carries (id + SpellInfo::Dispel), the input of the dispel verdict. Aura
     // iteration only: no grid search, no database.
     void CollectDispelAuras(Unit* member, uint32 dispelType, std::vector<AuraOnMember>& out);
     // Every dispellable aura the unit carries, whatever its type: the input of a cure that removes several types.

@@ -1,6 +1,8 @@
 
 #include "playerbot/playerbot.h"
 #include "InterruptTargetValue.h"
+
+#include <algorithm>
 #include "TargetValue.h"
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/policy/combat/InterruptTargetPolicy.h"
@@ -36,11 +38,11 @@ Unit* InterruptTargetValue::Calculate()
             range = spellRange;
         else if (spellRange <= 0)
         {
-            if (SpellEntry const* info = sServerFacade.LookupSpellInfo(interruptId))
+            if (SpellInfo const* info = sSpellMgr->GetSpellInfo(interruptId, DIFFICULTY_NONE))
             {
-                for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
+                for (size_t i = 0, n = std::min<size_t>(3, info->GetEffects().size()); i < n; ++i)
                 {
-                    if (SpellRadiusEntry const* radiusEntry = sSpellRadiusStore.LookupEntry(info->EffectRadiusIndex[i]))
+                    if (SpellRadiusEntry const* radiusEntry = info->GetEffects()[i].TargetARadiusEntry)
                         if (radiusEntry->Radius > range)
                             range = radiusEntry->Radius;
                 }
@@ -60,7 +62,7 @@ Unit* InterruptTargetValue::Calculate()
         if (!unit || !unit->IsAlive())
             continue;
 
-        if (sServerFacade.getDistance2d(bot, unit) > range)
+        if (sServerFacade.GetDistance2d(bot, unit) > range)
             continue;
 
         if (!ai->IsInterruptableSpellCasting(unit, interruptSpell, true))
@@ -75,14 +77,14 @@ Unit* InterruptTargetValue::Calculate()
         // A cast that sleeps, fears, sheep-shackles or heals someone
         // outranks a plain damage cast.
         Spell* cast = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (!cast || !GetSpellEntryCompat(cast->m_spellInfo))
+        if (!cast || !cast->m_spellInfo)
             cast = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-        bool const priority = cast && GetSpellEntryCompat(cast->m_spellInfo) &&
-            (PlayerbotAI::IsHealSpell(GetSpellEntryCompat(cast->m_spellInfo)) ||
-             FindNonCcTargetStrategy::IsCcSpell(GetSpellEntryCompat(cast->m_spellInfo)));
+        bool const priority = cast && cast->m_spellInfo &&
+            (PlayerbotAI::IsHealSpell(cast->m_spellInfo) ||
+             FindNonCcTargetStrategy::IsCcSpell(cast->m_spellInfo));
 
         bool const claimed = bot->GetGroup() &&
-            BuffClaimRegistry::IsClaimedByOther(bot->GetObjectGuid(), unit->GetObjectGuid(), InterruptClaimKey());
+            BuffClaimRegistry::IsClaimedByOther(bot->GetGUID(), unit->GetGUID(), InterruptClaimKey());
         // AiPlayerbot.DungeonRunCharmYield: a charmed group member's cast is never interrupted (Counterspell, Shield
         // Bash, Pummel on the ally are what killed four damage dealers in 109 s).
         bool const offLimits = AttackersValue::CharmedAllyOffLimits(unit, bot);
@@ -102,7 +104,7 @@ Unit* InterruptTargetValue::Calculate()
     // recalculates (same tick or the next few seconds) skips this cast for
     // another one. Only written after the ready check above.
     if (best && bot->GetGroup())
-        BuffClaimRegistry::Claim(bot->GetObjectGuid(), best->GetObjectGuid(), InterruptClaimKey());
+        BuffClaimRegistry::Claim(bot->GetGUID(), best->GetGUID(), InterruptClaimKey());
 
     return best;
 }

@@ -1,10 +1,11 @@
 
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "GenericActions.h"
 #include "AttackAction.h"
 #include "playerbot/PlayerbotFactory.h"
-#include "playerbot/TbCompatP11.h"
+#include "host/TbPetHelpers.h"
 #include <algorithm>
 #include <vector>
 #include "../../../runtime/policy/pet/PetUpkeepPolicy.h"
@@ -25,7 +26,7 @@ bool MeleeAction::isUseful()
     // A bot that turned away still runs melee, which faces the target again.
     Unit* target = GetTarget();
     if (target && bot->GetVictim() == target &&
-        TortoiseBots::IsAlreadyAttackingTarget(true, ArmsMeleeSwing(), bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING)) &&
+        TortoiseBots::IsAlreadyAttackingTarget(true, ArmsMeleeSwing(), bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING)) &&
         sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
         return false;
     return true;
@@ -162,13 +163,13 @@ bool InitializePetAction::Execute(Event& event)
             TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
                 [pet, &autocastDefault](TortoiseBots::PetWantedSpell wanted)
             {
-                if (!GetSpellEntryCompat(wanted.spellId) || pet->HasSpell(wanted.spellId))
+                if (!sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE) || pet->HasSpell(wanted.spellId))
                     return;
                 // Only a fresh spell gets the default: a new rank keeps the
                 // autocast state of the one it replaces (a player's choice).
-                PetLearnSpellCompat(pet, wanted.spellId);
-                if (pet->HasSpell(wanted.spellId) && !IsPassiveSpell(wanted.spellId))
-                    PetToggleAutocastCompat(pet, wanted.spellId, autocastDefault(wanted.spellId));
+                tbhost::pet::LearnSpell(pet, wanted.spellId);
+                if (pet->HasSpell(wanted.spellId) && !TbSpellHelpers::IsPassive(wanted.spellId))
+                    tbhost::pet::ToggleAutocast(pet, wanted.spellId, autocastDefault(wanted.spellId));
             });
         }
         return true;
@@ -204,12 +205,12 @@ bool InitializePetAction::isUseful()
             return PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
         if (bot->GetClass() != CLASS_WARLOCK)
             return false;
-        // Top rank per demon line + singles, SpellEntry-less ids skipped.
+        // Top rank per demon line + singles, SpellInfo-less ids skipped.
         bool missing = false;
         TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
             [pet, &missing](TortoiseBots::PetWantedSpell wanted)
         {
-            if (missing || !GetSpellEntryCompat(wanted.spellId))
+            if (missing || !sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
                 return;
             if (!pet->HasSpell(wanted.spellId))
                 missing = true;
@@ -239,7 +240,7 @@ bool InitializePetAction::isUseful()
             if (storedPetLookup.ShouldQuery(false, time(nullptr)))
             {
                 // T: a `character_pet` row of the current or a stable slot; F: an active slot of the pet stable (P11, G1).
-                hasTamedPet = HasStoredPetCompat(bot);
+                hasTamedPet = tbhost::pet::HasStoredPet(bot);
                 storedPetLookup.Store(time(nullptr), hasTamedPet);
             }
             else
@@ -278,7 +279,7 @@ bool SetPetAction::Execute(Event& event)
             if (!spellName.empty())
             {
                 const uint32 spellId = AI_VALUE2(uint32, "spell id", spellName);
-                if (pet->HasSpell(spellId) && IsAutocastable(spellId))
+                if (pet->HasSpell(spellId) && TbSpellHelpers::IsAutocastable(spellId))
                 {
                     auto IsAutocastActive = [&pet, &spellId]() -> bool
                     {
@@ -294,14 +295,14 @@ bool SetPetAction::Execute(Event& event)
                     };
 
                     const bool autocastActive = IsAutocastActive();
-                    PetToggleAutocastCompat(pet, spellId, !autocastActive);
+                    tbhost::pet::ToggleAutocast(pet, spellId, !autocastActive);
                     // PET-3: an ordered taunt beats the group-tank sweep.
                     if (TortoiseBots::IsPetTauntSpell(spellId))
                         ai->SetPetTauntAutocastOrdered();
 
                     std::ostringstream out;
                     out << (autocastActive ? "Disabling" : "Enabling") << " pet autocast for ";
-                    out << ChatHelper::formatSpell(sServerFacade.LookupSpellInfo(spellId));
+                    out << ChatHelper::formatSpell(sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
                     ai->TellPlayer(GetMaster(), out);
 
                     return true;
@@ -319,12 +320,12 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "aggressive")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_AGGRESSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            HandlePetActionCompat(bot->GetSession(), petGuid, data, ObjectGuid());
+            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
             bot->PetSpellInitialize();
 
             ai->TellPlayer(requester, "Setting pet to aggressive mode");
@@ -333,12 +334,12 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "defensive")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_DEFENSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            HandlePetActionCompat(bot->GetSession(), petGuid, data, ObjectGuid());
+            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
             bot->PetSpellInitialize();
 
             ai->TellPlayer(requester, "Setting pet to defensive mode");
@@ -347,12 +348,12 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "passive")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_PASSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            HandlePetActionCompat(bot->GetSession(), petGuid, data, ObjectGuid());
+            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
             bot->PetSpellInitialize();
 
             ai->TellPlayer(requester, "Setting pet to passive mode");
@@ -361,13 +362,13 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "follow")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const ObjectGuid& targetGuid = ObjectGuid();
             const uint8 flag = ACT_COMMAND;
             const uint32 spellId = COMMAND_FOLLOW;
             const uint32 command = (flag << 24) | spellId;
 
-            HandlePetActionCompat(bot->GetSession(), petGuid, command, targetGuid);
+            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
 
             ai->TellPlayer(requester, "Setting pet to follow me");
             return true;
@@ -375,20 +376,20 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "stay")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const ObjectGuid& targetGuid = ObjectGuid();
             const uint8 flag = ACT_COMMAND;
             const uint32 spellId = COMMAND_STAY;
             const uint32 command = (flag << 24) | spellId;
 
-            HandlePetActionCompat(bot->GetSession(), petGuid, command, targetGuid);
+            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
 
             ai->TellPlayer(requester, "Setting pet to stay in place");
             return true;
         }
         else if (command == "attack")
         {
-            if (!requester->GetSelectionGuid().IsEmpty())
+            if (!requester->GetTarget().IsEmpty())
             {
                 constexpr uint32 PET_IMP = 416;
                 constexpr uint32 PHASE_SHIFT = 4511;
@@ -401,13 +402,13 @@ bool SetPetAction::Execute(Event& event)
                 }
 
                 // Send pet action packet
-                const ObjectGuid& petGuid = pet->getObjectGuid();
-                const ObjectGuid targetGuid = requester->GetSelectionGuid();
+                const ObjectGuid& petGuid = pet->GetGUID();
+                const ObjectGuid targetGuid = requester->GetTarget();
                 const uint8 flag = ACT_COMMAND;
                 const uint32 spellId = COMMAND_ATTACK;
                 const uint32 command = (flag << 24) | spellId;
 
-                HandlePetActionCompat(bot->GetSession(), petGuid, command, targetGuid);
+                tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
 
                 ai->TellPlayer(requester, "Sending pet to attack");
                 return true;
@@ -436,7 +437,7 @@ bool SetPetAction::Execute(Event& event)
             else
             {
                 // Send pet action packet
-                if (!PetDismissCommandCompat(bot, pet))
+                if (!tbhost::pet::DismissCommand(bot, pet))
                     return false;
 
                 ai->ChangeStrategy("+pet", BotState::BOT_STATE_COMBAT);
@@ -457,9 +458,9 @@ bool SetPetAction::Execute(Event& event)
                 //bot->GetSession()->QueuePacket(packet.release());
 
                 // Send pet action packet
-                const ObjectGuid& petGuid = pet->getObjectGuid();
+                const ObjectGuid& petGuid = pet->GetGUID();
 
-                HandlePetAbandonCompat(bot->GetSession(), petGuid);
+                tbhost::pet::AbandonPet(bot->GetSession(), petGuid);
 
                 return true;
             }
@@ -576,9 +577,9 @@ bool TogglePetSpellAutoCastAction::Execute(Event& /*event*/)
 
     // The spells the pet knows that are not removed (T m_petSpells, F m_spells: PetSpellIdsCompat), a snapshot: a toggle never walks a changing map.
     {
-        for (uint32 const spellId : PetSpellIdsCompat(pet))
+        for (uint32 const spellId : tbhost::pet::SpellIds(pet))
         {
-            if (IsPassiveSpell(spellId))
+            if (TbSpellHelpers::IsPassive(spellId))
                 continue;
             if (!TortoiseBots::ShouldSweepPetSpell(playerMaster, tauntOrdered,
                     TortoiseBots::IsPetTauntSpell(spellId)))
@@ -592,7 +593,7 @@ bool TogglePetSpellAutoCastAction::Execute(Event& /*event*/)
             if (decision == TortoiseBots::PetAutocastDecision::LeaveAlone)
                 continue;
 
-            PetToggleAutocastCompat(pet, spellId, decision == TortoiseBots::PetAutocastDecision::Enable);
+            tbhost::pet::ToggleAutocast(pet, spellId, decision == TortoiseBots::PetAutocastDecision::Enable);
             // Counted only when the toggle took: a spell the core refuses would
             // otherwise "change" on every visit and hog the bot again.
             if (active != (std::find(pet->m_autospells.begin(), pet->m_autospells.end(), spellId) != pet->m_autospells.end()))
@@ -640,7 +641,7 @@ bool SetPetStanceAction::Execute(Event& /*event*/)
             creature->SetReactState(REACT_DEFENSIVE);
         }
     };
-    ForAllGuardiansCompat(bot, ApplyStance());
+    tbhost::pet::ForAllGuardians(bot, ApplyStance());
 
     return true;
 }
@@ -676,12 +677,12 @@ bool PetAttackAction::Execute(Event& event)
         pet->RemoveAurasDueToSpell(PHASE_SHIFT);
     }
 
-    const ObjectGuid& petGuid = pet->getObjectGuid();
-    const ObjectGuid targetGuid = target->GetObjectGuid();
+    const ObjectGuid& petGuid = pet->GetGUID();
+    const ObjectGuid targetGuid = target->GetGUID();
     const uint8 flag = ACT_COMMAND;
     const uint32 spellId = COMMAND_ATTACK;
     const uint32 command = (flag << 24) | spellId;
 
-    HandlePetActionCompat(bot->GetSession(), petGuid, command, targetGuid);
+    tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
     return true;
 }

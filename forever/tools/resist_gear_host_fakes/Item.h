@@ -10,6 +10,12 @@ class ItemTemplate
 public:
     uint32 inventoryType = 0;   // the core's INVTYPE_* id (a ring is INVTYPE_FINGER and fits either finger)
     uint32 equipSlot = 0;       // the equipment slot this item fills (the check sets it)
+    int32 holyRes = 0;
+    int32 fireRes = 0;
+    int32 natureRes = 0;
+    int32 frostRes = 0;
+    int32 shadowRes = 0;
+    int32 arcaneRes = 0;
     uint32 GetInventoryType() const { return inventoryType; }
 };
 

@@ -16,7 +16,6 @@ public:
         creators["magma totem"] = &magma_totem;
         creators["windfury totem"] = &windfury_totem;
         creators["earthshaker slam"] = &earthshaker_slam;
-        creators["totemic slam"] = &totemic_slam;
     }
 
 private:
@@ -56,8 +55,6 @@ private:
             /*C*/ NULL);
     }
 
-    // Tauren racial: damage plus slow, melee range. Same melee fallback.
-    ACTION_NODE_A(totemic_slam, "totemic slam", "melee");
 };
 
 TankShamanStrategy::TankShamanStrategy(PlayerbotAI* ai) : ShamanStrategy(ai)
@@ -101,23 +98,8 @@ void TankShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // the shock line is the whole answer.
     triggers.push_back(new TriggerNode(
         "lose aggro",
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
         NextAction::array(0, new NextAction("earth shock", ACTION_INTERRUPT), NULL)));
-#else
-        NextAction::array(0, new NextAction("earthshaker slam", ACTION_INTERRUPT + 1),
-                             new NextAction("earth shock", ACTION_INTERRUPT), NULL)));
-#endif
 
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    // A mob sitting on a non-tank member: "lose aggro" only sees the
-    // shaman's current target. Same priority as "lose aggro"; no Earth Shock
-    // fallback — the mob is already on someone else, and threat is what the
-    // taunt is for. The shaman taunt does not exist on the Forever data, so
-    // the row is compiled out rather than walking into a failed cast.
-    triggers.push_back(new TriggerNode(
-        "party member attacked",
-        NextAction::array(0, new NextAction("earthshaker slam on attacker", ACTION_INTERRUPT + 1), NULL)));
-#endif
 
     // Earth Shock on fights that need it (boss/elite/raid):
     // about 40% of single-target threat, top of the rotation on cooldown
@@ -132,14 +114,6 @@ void TankShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "stormstrike",
         NextAction::array(0, new NextAction("stormstrike", ACTION_NORMAL + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "lightning strike",
-        NextAction::array(0, new NextAction("lightning strike", ACTION_NORMAL + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "totemic slam",
-        NextAction::array(0, new NextAction("totemic slam", ACTION_NORMAL + 1), NULL)));
 
     // Chain Lightning only into a 2+ pack (the trigger gates the count) so
     // it never burns mana single-target. Sits with the builders: above the

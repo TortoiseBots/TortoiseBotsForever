@@ -162,15 +162,13 @@ namespace ai
         }
         bool isUseful() override
         {
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
             if (!ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)))
                 return false;
-#endif
             Group* group = bot->GetGroup();
             if (ShouldSkipThunderClapForArms(ai->IsTank(bot),
                 ai->HasStrategy("arms", BotState::BOT_STATE_COMBAT),
                 group && !group->isBGGroup(),
-                bot->InBattleGround() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
+                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
                 return false;
             return CastMeleeDebuffSpellAction::isUseful();
         }
@@ -181,15 +179,13 @@ namespace ai
         CastThunderClapSnareAction(PlayerbotAI* ai) : CastSnareSpellAction(ai, "thunder clap") {}
         bool isUseful() override
         {
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
             if (!ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)))
                 return false;
-#endif
             Group* group = bot->GetGroup();
             if (ShouldSkipThunderClapForArms(ai->IsTank(bot),
                 ai->HasStrategy("arms", BotState::BOT_STATE_COMBAT),
                 group && !group->isBGGroup(),
-                bot->InBattleGround() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
+                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
                 return false;
             return CastSnareSpellAction::isUseful();
         }
@@ -199,6 +195,9 @@ namespace ai
     // Forever's Arms strike (talent node, 20 s cooldown, 15 rage): a plain
     // weapon-damage hit that the core refuses outside Battle Stance.
     MELEE_ACTION(CastSpearingStrikeAction, "spearing strike");
+    // Forever's kill-window strike: the trigger reads the 402975 aura, the row
+    // is a plain melee spender with the melee reach step.
+    MELEE_ACTION(CastVictoryRushAction, "victory rush");
     // The second taunt: never at a subject the taunt gate refuses (a Shade of Jin'do, a taunt-immune boss). Stands down at cast time when the mob is already on another tank (TauntHeldTargetPolicy.h).
     class CastMockingBlowAction : public CastMeleeSpellAction
     {
@@ -232,7 +231,7 @@ namespace ai
                     continue;
 
                 attackers.push_back({attacker->IsAlive(), attacker->GetVictim() == bot,
-                                     GetDistanceCompat(bot, attacker, SizeFactor::CombatReach) <= ATTACK_DISTANCE});
+                                     bot->GetDistance(attacker) <= ATTACK_DISTANCE});
             }
             return RetaliationWorthCooldown(attackers);
         }
@@ -286,7 +285,7 @@ namespace ai
             // the 30s cooldown as a silent no-op.
             if (!CastMeleeSpellAction::isPossible())
                 return false;
-            return GetWeaponForAttackCompat(bot, BASE_ATTACK, true, true) != nullptr;
+            return bot->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
         }
     };
     // fury
@@ -593,7 +592,7 @@ namespace ai
                 // Establish and refresh the stack before spending rage on other attacks.
                 Aura* sunder = ai->GetAura("sunder armor", target);
                 if (!target->IsPlayer() && (!sunder || sunder->GetStackAmount() < 5 ||
-                    (sunder->GetAuraDuration() >= 0 && sunder->GetAuraDuration() <= 6000)))
+                    (sunder->GetDuration() >= 0 && sunder->GetDuration() <= 6000)))
                     return true;
             }
 
@@ -605,9 +604,9 @@ namespace ai
                 Group* group = bot->GetGroup();
                 if (group)
                 {
-                    for (GroupReference* ref = GroupFirstMemberCompat(group); ref; ref = GroupNextMemberCompat(group, ref))
+                    for (GroupReference const& ref : group->GetMembers())
                     {
-                        Player* member = ref->GetSource();
+                        Player* member = ref.GetSource();
                         if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
                             member->GetMapId() != bot->GetMapId())
                             continue;
@@ -623,7 +622,7 @@ namespace ai
             // Stack to 5, then only refresh an expiring stack (donor
             // CastSunderArmorAction::isUseful: stack < 5 or <=6s left).
             Aura* aura = ai->GetAura("sunder armor", target, false);
-            return !aura || aura->GetStackAmount() < 5 || aura->GetAuraDuration() <= 6000;
+            return !aura || aura->GetStackAmount() < 5 || aura->GetDuration() <= 6000;
         }
     };
 

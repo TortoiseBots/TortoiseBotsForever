@@ -4,6 +4,7 @@
 // it again for gold. The purchase applies the original aura with the recruiter as caster, so the aura-credit script can
 // tell a bought blessing from an earned one by the caster guid. Everything core-facing sits behind TORTOISEBOTS_SLICE1;
 // the default build answers the contract with "not visible" and registers nothing.
+#include "host/TbCoreGlue.h"
 #include "host/hire/TbHireWorldBuffs.h"
 #include "host/hire/TbHire.h"
 
@@ -27,7 +28,6 @@
 #include "SpellScript.h"
 #include "WorldSession.h"
 
-#include "compat/botpch_forever.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/ChatHelper.h"
 #include "playerbot/PlayerbotAI.h"
@@ -422,7 +422,7 @@ void ApplyUnlockFees()
         for (bool horde : { false, true })
         {
             uint32 const questId = UnlockQuestFor(purchase, horde);
-            if (Quest* quest = const_cast<Quest*>(sObjectMgr.GetQuestTemplate(questId)))
+            if (Quest* quest = const_cast<Quest*>(sObjectMgr->GetQuestTemplate(questId)))
                 quest->SetClassicMoney(-static_cast<int32>(fee), 0);
         }
     }

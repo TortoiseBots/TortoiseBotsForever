@@ -5,7 +5,7 @@
 #include "playerbot/strategy/NamedObjectContext.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/TravelNode.h"
-#include "Movement/WaypointMovementGenerator.h"
+#include "WaypointMovementGenerator.h"
 #include "playerbot/strategy/values/HazardsValue.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "../../policy/loot/CreatureAuraKeepoutPolicy.h"
@@ -50,14 +50,11 @@ namespace ai
         friend bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float radius,
                                     bool requireHealer);
 
-        static bool MoveOnTransport(PlayerbotAI* ai, GenericTransport* transport, bool doTeleport);
-        static bool MoveOffTransport(PlayerbotAI* ai, WorldPosition exitPos, bool doTeleport);
-
         bool ChaseTo(WorldObject *obj, float distance = 0.0f, float angle = 0.0f);
         bool MoveNear(uint32 mapId, float x, float y, float z, float distance = sPlayerbotAIConfig.contactDistance);
         bool FlyDirect(const WorldPosition &startPosition,  const WorldPosition &endPosition , WorldPosition& movePosition, TravelPath movePath);
 
-        inline bool MoveTo(const WorldLocation& location, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr)
+        inline bool MoveTo(const WorldPosition& location, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr)
         {
            return MoveTo(location.mapId, location.x, location.y, location.z, idle, react, noPath, ignoreEnemyTargets, castCancelSite);
         }

@@ -5,16 +5,24 @@
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerCommander.h"
+#include "host/player/TbPlayerCommanderPure.h"
+#include "host/player/TbPlayerGotoPure.h"
+#include "host/player/TbPlayerGotoRefund.h"
+#include "host/player/TbPlayerOps.h"
+#include "host/player/TbPlayerReviveRulePure.h"
 #include "host/player/TbUpkeep.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbHostAltBots.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/TbHostQuestOffer.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/cmd/TbPlace.h"
 #include "host/run/TbRunHooks.h"
 
 #include "CharacterCache.h"
@@ -26,6 +34,9 @@
 #include "Define.h"
 #include "GitRevision.h"
 #include "Group.h"
+#include "Log.h"
+#include "Map.h"
+#include "MapManager.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -33,9 +44,13 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "Util.h"
+#include "World.h"
 #include "WorldSession.h"
 #include "host/TbAddonInfo.h"
+#include "host/TbArmory.h"
+#include "host/TbHostAhBot.h"
 #include "host/TbText.h"
+#include "host/TbHostRaidChat.h"
 #include "host/TbTextPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbHostLfgFill.h"
@@ -43,12 +58,14 @@
 #include "host/hire/TbHire.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/HireLifecycle.h"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -58,11 +75,11 @@ namespace TortoiseBots
 {
 namespace player
 {
-// Who the caller is as an owner: the Battle.net account of the caller's own session. Whether a game account is one of its own is
-// asked of the core's Battlenet::AccountMgr::GetIdByGameAccount (the core's own login-DB read, no module query) for each game
-// account the line touches, memoised only inside this one scope (one `.bot` line), never kept across lines: a `.bnetaccount
-// link`/`unlink` takes effect for the next line, so a game account moved to another Battle.net account stops being "owned" at
-// once (fail closed: bnet 0 or an unlinked account owns nothing).
+// Who the caller is as an owner: the Battle.net account of the caller's own session. A game account is one of its own when the
+// login DB says so (Battlenet::AccountMgr::GetIdByGameAccount, the core's own read, no module query), memoised only inside this
+// one scope (one `.bot` line), never kept across lines: a `.bnetaccount link`/`unlink` takes effect for the next line (fail
+// closed: bnet 0 or an unlinked account owns nothing). Answers about a logged-in bot never ask the login DB: its own Battle.net
+// account is cached by the bot manager at its login (BotMgr::OwnerBnetOf), so the two session ids are compared (OwnsBnet).
 struct OwnerScope
 {
     std::uint32_t bnet = 0;
@@ -126,14 +143,18 @@ bool CaptureReply(std::string const& line)
 namespace
 {
 bool s_commands = true;
+bool s_revive = true;            // TortoiseBots.Player.Revive: whether players may `.bot revive` (a GM always may)
+bool s_reviveTestMode = false;   // TortoiseBots.Player.ReviveTestMode: lifts the caller-side rules for a non-GM caller
 [[maybe_unused]] std::uint32_t s_maxBots = 4;   // TortoiseBots.Player.MaxBots: the owned-login cap of round 2's `add`
 // AiPlayerbot.OwnedBotSummonCooldown (the legacy key, wired by round 3): the per-bot wait between `.bot summon`s, read the way the legacy
 // config reads it (default 300 s, capped at 3600; 0 = no wait). The other OwnedBotSummon* keys stay unread (spec D-8, D-13).
 std::uint32_t s_summonCooldown = 300;
 
-// The caller's Battle.net account is the one its session logged in with (the core's own identity of the player); its game
-// accounts are checked against the login DB now (see OwnerScope).
-OwnerScope ScopeOf(Player const* player)
+// The caller's Battle.net account is the one its session logged in with (the core's own identity of the player). `freshLink`
+// asks the login DB whether the caller's own game account is still one of that Battle.net account's now; the revive and summon
+// verbs pass false so they never block the world thread on it (they only judge logged-in bots, whose own Battle.net account
+// their session carries, see FactsOf).
+OwnerScope ScopeOf(Player const* player, bool freshLink = true)
 {
     OwnerScope scope;
     WorldSession* session = player ? player->GetSession() : nullptr;
@@ -142,7 +163,7 @@ OwnerScope ScopeOf(Player const* player)
     scope.bnet = session->GetBattlenetAccountId();
     // The session keeps its login Battle.net id after a live unlink or move of its own game account: that id is the caller's
     // only while the caller's game account is still one of its game accounts now, else the caller owns nothing.
-    if (!scope.Owns(session->GetAccountId()))
+    if (freshLink && !scope.Owns(session->GetAccountId()))
         return OwnerScope{};
     return scope;
 }
@@ -228,23 +249,47 @@ bool HandleHelp(Player* player, Caller const& caller)
 {
     Say(player, "TortoiseBots: help: .bot help - this list");
     Say(player, "TortoiseBots: help: .bot who [all] - the bots you may order, one line each");
+    Say(player, "TortoiseBots: help: .bot armory [botName] - spec, hit and defense progress and the equipped slots of your bots");
     if (caller.gm)
+    {
         Say(player, "TortoiseBots: help: .bot who all - every bot in the world (GameMasters)");
+        Say(player, "TortoiseBots: help: .bot ah status|reload|empty|update - the auction-house seller (GameMasters)");
+    }
     Say(player, "TortoiseBots: help: .bot follow <bot> [member] - follow a member or your target");
     Say(player, "TortoiseBots: help: .bot stay <bot> - stand where it is");
     Say(player, "TortoiseBots: help: .bot attack <bot> - attack your selected target");
     Say(player, "TortoiseBots: help: .bot flee <bot> - run from the fight");
+    Say(player, "TortoiseBots: help: .bot action <intent> - TB's party orders (attack, pull, stance, engage, sell, repair, rest, use, trade, ...)");
+    Say(player, "TortoiseBots: help: .bot raid status|tankface|douse - raid tactics for your bots");
+    Say(player, "TortoiseBots: help: .bot guard <bot> - hold the spot it stands on");
+    Say(player, "TortoiseBots: help: .bot place <shape> [gap] [here|target|cursor|tank|at:x,y] [who...] - put your bots in a shape and keep them there");
+    Say(player, "TortoiseBots: help: .bot rally [here|clear] - set or clear the point a fall back runs to");
+    Say(player, "TortoiseBots: help: .bot fallback - every bot drops its target and forms up at the rally point");
+    Say(player, "TortoiseBots: help: .bot resume - end a fall back or a placement: back to follow");
+    Say(player, "TortoiseBots: help: .bot free <bot> - let it move on its own");
+    Say(player, "TortoiseBots: help: .bot interrupt <bot> - it interrupts your selected caster");
+    Say(player, "TortoiseBots: help: .bot pullback - the tank opens from range and returns to you");
+    Say(player, "TortoiseBots: help: .bot repair | .bot sell | .bot rest (also drink, eat) - the camp chores at a nearby vendor");
+    Say(player, "TortoiseBots: help: .bot formation [bot] <default|melee|queue|chaos|circle|line|shield|arrow|near|far> - party formation");
+    Say(player, "TortoiseBots: help: .bot strategy <+/-/~>name[,name...] [@tank|@heal|@dps|@melee|@ranged|bot] | reset - the bot's strategies");
+    Say(player, "TortoiseBots: help: .bot use [bot] - the nearest usable object is used for you");
+    Say(player, "TortoiseBots: help: .bot trade [bot] - open a trade window with the bot");
     Say(player, "TortoiseBots: help: .bot stats - your bot fleet in one line");
     Say(player, "TortoiseBots: help: .bot stats <bot> - its level, class, health, mana, money, zone and movement");
     Say(player, "TortoiseBots: help: .bot version - module version and credits");
     Say(player, "TortoiseBots: help: .bot features - the server's player-facing switches");
     Say(player, "TortoiseBots: help: .bot offers on|off|status - bots on your quest target may offer you a group (off stops them, until the server restarts)");
     Say(player, "TortoiseBots: help: .bot language auto|en|status - bot whispers in your client's language or in English (until the server restarts)");
-    Say(player, "TortoiseBots: help: .bot summon <bot> - bring it to your side (its master only; a short per-bot wait)");
+    Say(player, "TortoiseBots: help: .bot raidchat off|on|status - stop or restore the bots' party/raid mechanic calls for you (until the server restarts)");
+    Say(player, "TortoiseBots: help: .bot summon <bot> - bring your own bot or your hire to your side (a short per-bot wait; not in a battleground)");
+    Say(player, "TortoiseBots: help: .bot revive <bot|all> [here] - raise a dead bot of yours with full health and mana (out of combat; a short per-bot wait)");
+    Say(player, "TortoiseBots: help: .bot goto <bot> - travel to one of your own bots (the server's switch, wait and fee apply)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
-    Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party)");
+    Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
     Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
+    Say(player, "TortoiseBots: help: .bot alts - your alts playing on their own, and what they did since your last logout");
     Say(player, "TortoiseBots: help: .bot maintenance <bot> - refresh your bot's kit and repair (when enabled)");
+    Say(player, "TortoiseBots: help: .bot regear <bot|all> - re-roll a companion's gear (varied companion gear; needs the switch)");
     Say(player, "TortoiseBots: help: .bot totem <bot|party> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | mode <auto|prepull|manual> | status - a shaman's totems, until logout");
     Say(player, "TortoiseBots: help: .bot behavior <bot|party> <loot|aoe|autocc|savemana|boost|threat|potions|mimic|spread|hold|noblink|offheal|offdps> <on|off> | status - behaviour toggles, until logout");
     Say(player, "TortoiseBots: help: .bot blessing <bot|party> <warrior|paladin|hunter|rogue|priest|shaman|mage|warlock|druid> <might|wisdom|kings|salvation|sanctuary|light|auto> | player <name> <blessing|auto> | status - a paladin's blessing orders, until logout");
@@ -252,6 +297,14 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot service <bot> [portal <spellId> | conjure <food|water|healthstone>] - what a bot can conjure or portal");
     Say(player, "TortoiseBots: help: .bot hire <class> [race] [male/female] [tank/healer/dps|spec] [tier] [level=<n>] - hire a companion (recruiter unless HireAnywhere)");
     Say(player, "TortoiseBots: help: .bot lfg join <dungeon id> <tank|healer|dps> | status | leave - the dungeon fill for your own character");
+    if (cmdr::SurfaceOn())
+    {
+        Say(player, "TortoiseBots: help: .bot commander bind <LeadBot> [<Bot> ...] [inparty] - command your own bots from outside their party, or from inside it");
+        Say(player, "TortoiseBots: help: .bot commander unbind - release them; they keep you as master and hold where they stand");
+        Say(player, "TortoiseBots: help: .bot commander status - the group you command");
+        Say(player, "TortoiseBots: help: .bot cmd <order> [arguments] - order the group you command (tokens and cursor are for .tb)");
+        Say(player, "TortoiseBots: help: .bot cmd orders: " + cmdr::PlayerCmdVerbList());
+    }
     return true;
 }
 
@@ -408,7 +461,9 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
         return true;
     }
     ObjectGuid const guid = entry->Guid;
-    if (ObjectAccessor::FindConnectedPlayer(guid))
+    Player* online = ObjectAccessor::FindConnectedPlayer(guid);
+    bool const takeBack = online && BotMgr::Instance().IsBot(guid) && tbhost::altbots::IsAutonomous(guid);
+    if (online && !takeBack)
     {
         Refuse(player, "add", "already-online", "that character is already in the world");
         return true;
@@ -416,6 +471,18 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
     if (Group* group = player->GetGroup(); group && group->GetLeaderGUID() != player->GetGUID())
     {
         Refuse(player, "add", "not-leader", "you are in a group led by someone else");
+        return true;
+    }
+    if (takeBack)
+    {
+        // An owned alt playing on its own comes back as a companion without a relog (TB TakeBack).
+        std::string const error = tbhost::altbots::TakeBack(player, online, caller.gm);
+        if (!error.empty())
+        {
+            Refuse(player, "add", "takeback-refused", error);
+            return true;
+        }
+        Say(player, "TortoiseBots: add " + entry->Name + ": ok taken back into your party");
         return true;
     }
     std::uint32_t const gameAccount = entry->AccountId;
@@ -429,13 +496,31 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
             Refuse(player, "add", code.c_str(), "that character is not yours");
         return true;
     }
-    std::string const error = BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true);
+    // A cap above the party's four may fill a raid (the raid feature still gates it): the fifth owned bot converts the party
+    // instead of being refused, and the host caps the raid at 40 members.
+    bool const allowRaid = OwnedLoginMayRaid(s_maxBots, BotMgr::Instance().RaidsEnabled());
+    std::string const error = BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true, false, allowRaid);
     if (!error.empty())
     {
         Refuse(player, "add", "login-refused", error);
         return true;
     }
     Say(player, "TortoiseBots: add " + entry->Name + ": ok queued for login; it joins your party");
+    return true;
+}
+
+bool HandleAlts(Player* player)
+{
+    if (!player || !player->GetSession())
+        return true;
+    auto const lines = tbhost::altbots::AwayLines(player->GetSession()->GetBattlenetAccountId());
+    if (lines.empty())
+    {
+        Say(player, "TortoiseBots: alts: no alt of yours is playing on its own.");
+        return true;
+    }
+    for (auto const& line : lines)
+        Say(player, line.second);
     return true;
 }
 
@@ -634,16 +719,24 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     BotFacts const facts = FactsOf(player, bot, scope);
-    Verdict const verdict = Decide(caller, facts, Tier::Owner);   // D-4: owner or GM, and a running dungeon run refuses everyone
+    // D-4: owner or GM, a hired companion's recorded hirer, and a running dungeon run refuses everyone. Ownership is the whole
+    // permission: the bot needs no place in the caller's party or raid, and no current master binding (BotMgr::Ungroup clears the
+    // binding of a bot its owner still owns).
+    Verdict const verdict = DecideOwnerOrHirer(caller, facts);
     if (verdict != Verdict::Allowed)
     {
         Refuse(player, "summon", CodeOf(verdict), "you may not summon that bot");
         return true;
     }
-    // The bot would walk back to its own master, so only that master (or a GM) may bring it over.
-    if (!caller.gm && (facts.master == 0 || facts.master != caller.guid))
+    if (player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena()) || bot->InBattleground() ||
+        (bot->GetMap() && bot->GetMap()->IsBattlegroundOrArena()))
     {
-        Refuse(player, "summon", "not-master", "that bot follows another master; only its master may summon it");
+        Refuse(player, "summon", "in-battleground", "a battleground is not a place to summon to or from");
+        return true;
+    }
+    if (!bot->IsAlive())
+    {
+        Refuse(player, "summon", "dead", "that bot is dead; raise it first with `.bot revive <bot>`");
         return true;
     }
     // The destination must hold still: the shared teleport refuses its own cases (combat, dead, instances), not these two.
@@ -681,6 +774,557 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     return true;
 }
 
+// The live facts of one raise (TbPlayerReviveRulePure.h): the bot's body and its map, the caller's side, and the realm rule.
+ReviveFacts ReviveFactsOf(Player* player, Player* bot)
+{
+    ReviveFacts facts;
+    facts.botAlive = bot->IsAlive();
+    Map* const botMap = bot->GetMap();
+    facts.botInBattleground = bot->InBattleground() || (botMap && botMap->IsBattlegroundOrArena());
+    facts.botTeleporting = bot->IsBeingTeleported();
+    facts.callerAlive = player->IsAlive();
+    facts.callerInCombat = player->IsInCombat();
+    facts.botInCombat = bot->IsInCombat();
+    facts.hardcoreRealm = sWorld->getBoolConfig(CONFIG_CLASSIC_HARDCORE);
+    return facts;
+}
+
+// The destination rules `revive ... here` shares with `.bot summon`, for the caller as the landing side. True = refused, with the
+// code and text set; the raise happens only after every one of them passed, so a refused `here` raises nothing. Ownership was
+// already answered for the raise itself and is not asked again: a bot needs no master binding to be brought over.
+bool HereDestinationRefused(Player* player, Player* bot, Caller const& caller, ReviveFacts const& live, std::uint64_t nowMs,
+                            std::string& code, std::string& text)
+{
+    if (!player->IsAlive())
+    {
+        code = "requester-dead";
+        text = "you are dead; you must be alive to bring a bot here";
+        return true;
+    }
+    if (player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena()) || live.botInBattleground)
+    {
+        code = "in-battleground";
+        text = "a battleground is not a place to summon to or from";
+        return true;
+    }
+    if (player->IsBeingTeleported())
+    {
+        code = "teleporting";
+        text = "you are being teleported; bring it over when you land";
+        return true;
+    }
+    if (player->IsInFlight())
+    {
+        code = "in-flight";
+        text = "you ride a taxi; bring it over when you land";
+        return true;
+    }
+    std::uint32_t left = 0;
+    if (SummonCooldownLeft(nowMs, SummonStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
+    {
+        code = "on-cooldown";
+        text = "that bot was summoned moments ago; try again in " + std::to_string(left) + " s";
+        return true;
+    }
+    return false;
+}
+
+char const* ReviveText(ReviveRefusal refusal)
+{
+    switch (refusal)
+    {
+        case ReviveRefusal::Off:            return "revive is off on this server";
+        case ReviveRefusal::NotDead:        return "nothing to raise";
+        case ReviveRefusal::Hardcore:       return "death is permanent on this realm";
+        case ReviveRefusal::InBattleground: return "a battleground is no place to raise a bot";
+        case ReviveRefusal::Teleporting:    return "that bot is being teleported; try again when it lands";
+        case ReviveRefusal::RequesterDead:  return "you are dead; you must be alive to revive";
+        case ReviveRefusal::InCombat:       return "revive is out of combat for both of you";
+        case ReviveRefusal::None:           break;
+    }
+    return "";
+}
+
+namespace
+{
+// The body is converted where it lies. A released ghost can stand on another map than its corpse (a graveyard row on another
+// map, Player::RepopAtGraveyard), and Player::SpawnCorpseBones and Player::GetCorpse only ask the map the bot stands on now. One
+// map id can hold several copies (a split-by-faction pair, every instance of a dungeon) and the stored corpse location carries no
+// instance id, so every loaded copy is asked; the corpse's object and its saved row then go together. A copy that is gone (an
+// unloaded instance) keeps neither, and a corpse on the standing map is SpawnCorpseBones's own.
+void ClearCorpse(Player* bot)
+{
+    Map* const standingMap = bot->GetMap();
+    ObjectGuid const guid = bot->GetGUID();
+    bool convertedElsewhere = false;
+    if (standingMap && bot->HasCorpse() && !standingMap->GetCorpseByPlayer(guid))
+    {
+        std::uint32_t const corpseMapId = bot->GetCorpseLocation().GetMapId();
+        sMapMgr->DoForAllMapsWithMapId(corpseMapId, [&](Map* map)
+        {
+            if (!convertedElsewhere && map != standingMap && map->GetCorpseByPlayer(guid))
+            {
+                map->ConvertCorpseToBones(guid);
+                convertedElsewhere = true;
+            }
+        });
+    }
+    bot->SpawnCorpseBones(false);
+    // The raise is saved here, once, whatever the body's state: SpawnCorpseBones's own save runs only when it converted the body
+    // on the standing map, and a raise with no body at the stored location (killed but not yet released, or the body's map copy
+    // gone) would otherwise wait for the next autosave and could come back dead after a restart.
+    bot->SaveToDB();
+}
+
+// The per-bot revive wait, in the shape and lifetime of the summon stamps: per bot guid, in this process only (world thread only),
+// and a restart forgets it. A raise that the core leaves dead stamps nothing.
+std::unordered_map<std::uint64_t, std::uint64_t>& ReviveStamps()
+{
+    static std::unordered_map<std::uint64_t, std::uint64_t> stamps;
+    return stamps;
+}
+
+std::uint64_t ReviveStampOf(std::uint64_t guid)
+{
+    auto const it = ReviveStamps().find(guid);
+    return it == ReviveStamps().end() ? 0 : it->second;
+}
+}
+
+// `.bot revive <bot|all> [here]`: raise a dead bot of yours (or a hire's hirer, or any bot for a GM), or every dead bot of yours,
+// where its body or ghost stands, with full health and mana at once and no resurrection sickness. `here` then brings it over
+// through the one teleport path; a raise that stays is still a success and the line says what was not done.
+bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    ReviveArgs const args = ParseReviveArgs(tail);
+    if (!args.error.empty())
+    {
+        Refuse(player, "revive", "usage", ".bot revive <bot|all> [here]");
+        return true;
+    }
+    if (!caller.gm && !s_revive)
+    {
+        Refuse(player, "revive", "revive-off", "revive is off on this server");
+        return true;
+    }
+
+    struct ReviveTarget
+    {
+        Player* bot;
+        BotFacts facts;   // read once, in the sweep; the loop judges the same bot with the same facts
+    };
+    std::vector<ReviveTarget> bots;
+    if (args.all)
+    {
+        // Every online dead bot this caller may raise (`ReviveAllCandidate`): its own bots, its hires, and for a GM the bots bound
+        // to it. The master binding alone would miss an owned bot whose binding was cleared (BotMgr::Ungroup). The living are
+        // dropped before their facts are read: `FactsOf` asks the login database once per game account (the session's own copy)
+        // and the alive majority never needs an answer. A GM reads no account at all: an empty scope answers the facts the
+        // sweep and the raise actually use (the bot, its run, its binding).
+        for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
+        {
+            Player* bot = BotMgr::Instance().FindBot(guid);   // null for a bot still loading or off the world
+            if (!bot || bot->IsAlive())
+                continue;
+            bool const boundToCaller = BotMgr::Instance().MasterOf(guid) == player->GetGUID();
+            BotFacts const facts = caller.gm ? FactsOf(player, bot, OwnerScope{}) : FactsOf(player, bot, scope);
+            if (ReviveAllCandidate(caller, facts, boundToCaller))
+                bots.push_back({bot, facts});
+        }
+        std::sort(bots.begin(), bots.end(), [](ReviveTarget const& left, ReviveTarget const& right) { return left.bot->GetName() < right.bot->GetName(); });
+        if (bots.size() > 40)
+            bots.resize(40);
+        if (bots.empty())
+        {
+            Refuse(player, "revive", "no-dead-bots", "none of your bots is dead");
+            return true;
+        }
+    }
+    else
+    {
+        Player* bot = nullptr;
+        std::string code;
+        if (!ResolveBot(args.target, bot, code))
+        {
+            Refuse(player, "revive", code.c_str(), code == "not-found" ? "no such online bot" : "that character is not a bot");
+            return true;
+        }
+        bots.push_back({bot, FactsOf(player, bot, scope)});
+    }
+
+    ReviveSettings const settings{s_revive, s_reviveTestMode};
+    std::uint64_t const nowMs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    std::uint32_t raised = 0, refused = 0;
+    std::vector<std::string> rows;
+    std::string singleCode, singleText, singleNote;
+    for (ReviveTarget const& target : bots)
+    {
+        Player* bot = target.bot;
+        BotFacts const& facts = target.facts;
+        std::string code, text, note;
+        ReviveFacts const live = ReviveFactsOf(player, bot);
+        Verdict const verdict = DecideOwnerOrHirer(caller, facts);
+        ReviveRefusal const refusal = DecideRevive(caller.gm, live, settings);
+        std::uint32_t waitLeft = 0;
+        if (verdict != Verdict::Allowed)
+        {
+            code = CodeOf(verdict);
+            text = "you may not revive that bot";
+        }
+        else if (refusal != ReviveRefusal::None)
+        {
+            code = ReviveCodeOf(refusal);
+            text = ReviveText(refusal);
+        }
+        else if (!caller.gm && !s_reviveTestMode &&
+                 SummonCooldownLeft(nowMs, ReviveStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, waitLeft))
+        {
+            code = "on-cooldown";
+            text = "that bot was raised moments ago; try again in " + std::to_string(waitLeft) + " s";
+        }
+        else if (args.here && HereDestinationRefused(player, bot, caller, live, nowMs, code, text))
+        {
+            // A refused destination raises nothing: every `here` rule ran before any state changed.
+        }
+        else
+        {
+            bot->ResurrectPlayer(1.0f, false);
+            if (!bot->IsAlive())
+            {
+                code = "other";
+                text = "the core left the bot dead";
+            }
+            else
+            {
+                // Only a raise that happened clears the body: a core refusal (a realm rule) leaves the corpse for its map's
+                // own cleanup.
+                ClearCorpse(bot);
+                ReviveStamps()[bot->GetGUID().GetCounter()] = nowMs;
+                BotMgr::Instance().MarkPractice(bot->GetGUID());
+                TC_LOG_INFO("tortoisebots", "PRACTICE: `.bot revive` raised {} for {}", bot->GetName(), player->GetName());
+                if (args.here)
+                {
+                    h3::Rec rec("teleport");
+                    if (h4::TeleportBotNextTo(bot, player, false, rec))
+                    {
+                        SummonStamps()[bot->GetGUID().GetCounter()] = nowMs;   // a `here` is a summon: no chaining
+                        note = "; it arrives next to you";
+                    }
+                    else
+                    {
+                        std::string why, reason;
+                        TeleportRefusal(rec, why, reason);
+                        note = "; not brought: " + why + ": " + reason;
+                    }
+                }
+            }
+        }
+
+        if (code.empty())
+        {
+            ++raised;
+            if (args.all)
+                rows.push_back("TortoiseBots: revive-row " + bot->GetName() + ": ok raised" + note);
+            else
+                singleNote = note;
+        }
+        else
+        {
+            ++refused;
+            if (args.all)
+                rows.push_back("TortoiseBots: revive-row " + bot->GetName() + ": refused " + code);
+            else
+            {
+                singleCode = code;
+                singleText = text;
+            }
+        }
+    }
+
+    if (args.all)
+    {
+        if (raised >= 1)
+            Say(player, "TortoiseBots: revive: ok " + std::to_string(raised) + " raised, " + std::to_string(refused) + " refused");
+        else
+            Refuse(player, "revive", "none-raised", std::to_string(refused) + " refused; see the lines below");
+        for (std::string const& row : rows)
+            Say(player, row);
+    }
+    else if (singleCode.empty())
+        Say(player, "TortoiseBots: revive " + bots.front().bot->GetName() + ": ok raised with full health and mana" + singleNote);
+    else
+        Refuse(player, "revive", singleCode.c_str(), singleText);
+    return true;
+}
+
+namespace
+{
+// The started trips and the waits are settled from a save as well, and the core saves from its map threads: with more than one map
+// thread two saves can be inside these two maps at the same time. One mutex makes every access whole; the player calls that follow a
+// settlement (money, chat, mail) stay outside it.
+std::mutex& GotoLock()
+{
+    static std::mutex lock;
+    return lock;
+}
+
+// AiPlayerbot.PlayerGotoOwnBotCooldown: when each caller last travelled, per character guid, in this process only (guarded by
+// GotoLock). A restart forgets the waits, which is right for a courtesy cooldown.
+std::unordered_map<std::uint64_t, std::uint64_t>& GotoStamps()
+{
+    static std::unordered_map<std::uint64_t, std::uint64_t> stamps;
+    return stamps;
+}
+
+// The monotonic millisecond clock the waits are stamped with (64-bit, no getMSTime wrap).
+std::uint64_t NowMs()
+{
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// One started trip: the pure record, the fee already taken when it started, whether the destination's map admitted the caller, and
+// the words its settlement replies use.
+struct PendingGoto
+{
+    GotoTrip trip;
+    ObjectGuid caller;
+    std::uint32_t paidCopper = 0;
+    bool admitted = false;
+    std::string botName;
+};
+
+// The started trips, per caller guid counter, in this process only (guarded by GotoLock).
+std::unordered_map<std::uint64_t, PendingGoto>& GotoTrips()
+{
+    static std::unordered_map<std::uint64_t, PendingGoto> trips;
+    return trips;
+}
+
+// The wait left for one caller, 0 = ready: the stamps are written by a settlement on a map thread too.
+std::uint32_t GotoCooldownLeft(std::uint64_t guid, std::uint64_t nowMs, std::uint32_t cooldownS, bool gm)
+{
+    std::lock_guard lock(GotoLock());
+    auto const it = GotoStamps().find(guid);
+    std::uint32_t left = 0;
+    SummonCooldownLeft(nowMs, it == GotoStamps().end() ? 0 : it->second, cooldownS, gm, left);
+    return left;
+}
+
+bool GotoTripPending(std::uint64_t guid)
+{
+    std::lock_guard lock(GotoLock());
+    return GotoTrips().count(guid) != 0;
+}
+
+// The map-entry record: the core adds the caller to the destination map and instance through the worldport answer, then may move
+// them again before the character is written (a raid's pending bind repops a logging-out caller at the graveyard). The arrival is
+// therefore recorded here, once, and a later save reads the record instead of the caller's map.
+void RecordGotoAdmission(Player* player)
+{
+    std::uint32_t const mapId = player->GetMapId();
+    std::uint32_t const instanceId = player->GetInstanceId();
+    std::lock_guard lock(GotoLock());
+    auto const it = GotoTrips().find(player->GetGUID().GetCounter());
+    if (it == GotoTrips().end() || it->second.admitted)
+        return;
+    if (it->second.trip.pending && it->second.trip.mapId == mapId && it->second.trip.instanceId == instanceId)
+        it->second.admitted = true;
+}
+
+// One trip claimed under the lock, ready for its player calls.
+struct ClaimedGoto
+{
+    bool settled = false;
+    TripOutcome outcome = TripOutcome::None;
+    std::uint32_t paidCopper = 0;
+    std::string botName;
+};
+
+// Claims the caller's trip: decides its outcome from the recorded admission and the caller's live state, erases the record and
+// stamps the wait on an arrival. Holding the lock here rather than around the settlement is what keeps the maps whole while a
+// player call (money, chat, mail) runs.
+ClaimedGoto ClaimGotoTrip(Player* player, bool landed)
+{
+    std::uint64_t const guid = player->GetGUID().GetCounter();
+    bool const travelling = landed ? false : (player->IsBeingTeleported() || !player->IsInWorld());
+    std::uint32_t const mapId = player->GetMapId();
+    std::uint32_t const instanceId = player->GetInstanceId();
+    ClaimedGoto claimed;
+    std::lock_guard lock(GotoLock());
+    auto const it = GotoTrips().find(guid);
+    if (it == GotoTrips().end())
+        return claimed;
+    TripOutcome const outcome = SettleGotoTrip(it->second.trip, it->second.admitted, travelling, mapId, instanceId);
+    if (outcome == TripOutcome::Waiting)
+        return claimed;
+    claimed.settled = true;
+    claimed.outcome = outcome;
+    claimed.paidCopper = it->second.paidCopper;
+    claimed.botName = it->second.botName;
+    GotoTrips().erase(it);
+    if (outcome == TripOutcome::Arrived)
+        GotoStamps()[guid] = NowMs();
+    return claimed;
+}
+
+// Returns the exact fee taken at the start, once. Player::ModifyMoney refuses a credit that would pass the money cap and changes
+// nothing then, so a purse that cannot take the fee today gets it by mail instead of losing it; which of the three things happened is
+// the pure rule's answer (RefundRoute), so the reply and the test describe the code that runs.
+TripRefund ReturnGotoFee(Player* player, TripOutcome outcome, std::uint32_t paidCopper)
+{
+    std::uint32_t const copper = TripRefundCopper(outcome, paidCopper);
+    if (!copper)
+        return TripRefund::Nothing;
+    // No client error on a refused credit: the mail and the reply already say what happened to the fee.
+    bool const credited = player->ModifyMoney(static_cast<int64>(copper), false);
+    TripRefund const refund = RefundRoute(outcome, paidCopper, credited);
+    if (refund == TripRefund::Mailed)
+        MailGotoRefund(player, copper);
+    return refund;
+}
+
+// Ends one started trip: a landing on the destination map and instance keeps the fee taken at the start and stamps the wait, a
+// landing anywhere else (the core sent the caller to its bind) returns exactly that fee. `landed` is the save reading: SaveToDB
+// writes the teleport destination for a same-map trip still waiting for its client answer, so the caller is saved on the destination
+// the trip gave them. Returns true when the record was settled and erased.
+bool SettleGotoTripFor(Player* player, bool landed, bool announce)
+{
+    ClaimedGoto const claimed = ClaimGotoTrip(player, landed);
+    if (!claimed.settled)
+        return false;
+    if (claimed.outcome == TripOutcome::Arrived)
+    {
+        if (announce)
+            Say(player, "TortoiseBots: goto " + claimed.botName + ": ok arrived");
+        return true;
+    }
+    TripRefund const refund = ReturnGotoFee(player, claimed.outcome, claimed.paidCopper);
+    if (announce)
+        Refuse(player, "goto", "arrival-refused", TripRefundText(refund));
+    return true;
+}
+
+// Settles every started trip, once per world tick: the landing and the refusal are both read here, and nothing runs while no trip is
+// in the air. The record is never written off on a guess: the fee it holds is kept only by a landing on the destination and returned
+// by a landing elsewhere; a save that ends the session settles it before the character is written.
+void SettleGotoTrips()
+{
+    std::vector<ObjectGuid> callers;
+    {
+        std::lock_guard lock(GotoLock());
+        callers.reserve(GotoTrips().size());
+        for (auto const& entry : GotoTrips())
+            callers.push_back(entry.second.caller);
+    }
+    for (ObjectGuid const& caller : callers)
+    {
+        // FindConnectedPlayer still returns a player whose far teleport is in the air (out of the world); a player that is gone
+        // altogether means the trip died with the session, and only a save could have written its fee.
+        Player* player = ObjectAccessor::FindConnectedPlayer(caller);
+        if (!player)
+        {
+            std::lock_guard lock(GotoLock());
+            GotoTrips().erase(caller.GetCounter());
+            continue;
+        }
+        SettleGotoTripFor(player, false, true);
+    }
+}
+
+// A trip cannot outlive the session it belongs to. The logout save settles it first; this drops only the record a save-less logout
+// would leave behind, whose fee was never written either.
+void ForgetGotoTrip(ObjectGuid caller)
+{
+    std::lock_guard lock(GotoLock());
+    GotoTrips().erase(caller.GetCounter());
+}
+}
+
+// `.bot goto <bot>`: the caller travels to one of its own bots. Source and destination are the reverse of `.bot summon`,
+// so every map, instance, party and core entry rule stays TeleportBotNextTo's. Who may go to which bot, the switch, the caller's
+// own state, the battleground rule, the wait and the fee are the pure rule's (TbPlayerGotoPure.h).
+bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::string_view const name = FirstWord(tail);
+    if (name.empty())
+    {
+        Refuse(player, "goto", "usage", ".bot goto <bot>");
+        return true;
+    }
+    Player* bot = nullptr;
+    std::string code;
+    if (!ResolveBot(name, bot, code))
+    {
+        Refuse(player, "goto", code.c_str(), code == "not-found" ? "no such online bot" : "that character is not a bot");
+        return true;
+    }
+    BotFacts const facts = FactsOf(player, bot, scope);
+    std::uint64_t const nowMs = NowMs();
+    GotoFacts in;
+    in.ownership = Decide(caller, facts, Tier::Owner);   // the same owner rule `.bot summon` uses (and its run refusal)
+    // A hire stands on a module hire account, so the account test alone never sees it as the hirer's. The hire's durable record
+    // is the authority, never the runtime master binding: a stranger's group invite adopts a bot as its master (AcceptInvitationAction),
+    // while the recorded hirer never changes.
+    ObjectGuid const hireMaster = HireLifecycle::Instance().GetMaster(bot->GetGUID());
+    in.hiredByCaller = !hireMaster.IsEmpty() && hireMaster.GetCounter() == caller.guid;
+    in.enabled = sPlayerbotAIConfig.playerGotoOwnBot;
+    in.inCombat = player->IsInCombat();
+    in.dead = !player->IsAlive();
+    in.inFlight = player->IsInFlight();
+    in.teleporting = player->IsBeingTeleported();
+    in.tripPending = GotoTripPending(player->GetGUID().GetCounter());
+    // A battleground instance id is not the whole rule: a character placed on a battleground map without one (a GM's teleport) is
+    // there too, which is what `.bot summon` and `.bot revive ... here` test.
+    in.playerInBattleground = player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena());
+    in.botInBattleground = bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsBattlegroundOrArena());
+    in.cooldownLeftS = GotoCooldownLeft(player->GetGUID().GetCounter(), nowMs, sPlayerbotAIConfig.playerGotoOwnBotCooldown, caller.gm);
+    in.costCopper = caller.gm ? 0 : sPlayerbotAIConfig.playerGotoOwnBotCostCopper;
+    in.money = player->GetMoney();
+    GotoRefusal const refusal = DecideGoto(in);
+    if (refusal != GotoRefusal::None)
+    {
+        Refuse(player, "goto", CodeOf(refusal), TextOf(refusal, in));
+        return true;
+    }
+    // The fee is taken before the teleport starts, from the balance the rule above already saw: a later balance change can never
+    // make the landing collect less than the fee the player was told. A refused start gives it straight back.
+    std::uint32_t const fee = in.costCopper;
+    if (fee)
+        player->ModifyMoney(-static_cast<int64>(fee));
+    h3::Rec rec("goto");
+    bool const started = h4::TeleportBotNextTo(player, bot, false, rec);
+    if (!started)
+    {
+        if (fee)
+            player->ModifyMoney(static_cast<int64>(fee));
+        std::string refusal, text;
+        TeleportRefusal(rec, refusal, text);
+        Refuse(player, "goto", refusal.c_str(), text);
+        return true;
+    }
+    // A far teleport answers started before the client has loaded the map, and the worldport answer can still refuse the instance and
+    // land the caller at its bind. The record holds the destination and the fee already taken; the tick that sees the caller land
+    // keeps it on the destination map and instance and returns it anywhere else, and a save settles the record before the character
+    // is written.
+    TeleportLocation const& dest = player->GetTeleportDest();
+    PendingGoto pending;
+    pending.trip.pending = true;
+    pending.trip.mapId = dest.Location.GetMapId();
+    pending.trip.instanceId = dest.InstanceId ? *dest.InstanceId : 0;
+    pending.caller = player->GetGUID();
+    pending.paidCopper = fee;
+    pending.botName = bot->GetName();
+    {
+        std::lock_guard lock(GotoLock());
+        GotoTrips()[player->GetGUID().GetCounter()] = pending;
+    }
+    std::string cost = fee ? "; it cost " + CopperText(fee) + ", returned if the destination refuses you" : std::string();
+    Say(player, "TortoiseBots: goto " + bot->GetName() + ": ok started" + cost);
+    return true;
+}
+
 // TB's `.bot version` / `.bot about` / `.bot credits` (commands/Info.cpp HandleVersion): the build id, the
 // addon version line and the author notice NOTICE.md requires.
 bool HandleVersion(Player* player)
@@ -703,6 +1347,7 @@ bool HandleFeatures(Player* player)
 // the host service's RAM (kept across logouts and Stop) until the server restarts.
 bool HandleOffers(Player* player, std::string_view tail)
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     WorldSession* session = player->GetSession();
     std::uint32_t const bnet = session ? session->GetBattlenetAccountId() : 0;
     if (!bnet)
@@ -729,6 +1374,59 @@ bool HandleOffers(Player* player, std::string_view tail)
     else
         Refuse(player, "offers", "usage", ".bot offers on|off|status");
     return true;
+#else
+    (void)tail;
+    Refuse(player, "offers", "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)");
+    return true;
+#endif
+}
+
+// `.bot raidchat off|on|status`, the account's opt-out from the bots' party/raid mechanic calls. The set lives
+// in the host service's RAM until the server restarts, like `.bot language`; a group keeps hearing the calls while a
+// real player in it has not opted out.
+bool HandleRaidChat(Player* player, std::string_view tail)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    WorldSession* const session = player ? player->GetSession() : nullptr;
+    std::uint32_t const bnet = session ? session->GetBattlenetAccountId() : 0;
+    if (!bnet)
+    {
+        static constexpr char const* kNoBnetCode = "no-account";
+        static constexpr char const* kNoBnetText = "no Battle.net session";
+        Refuse(player, "raidchat", kNoBnetCode, kNoBnetText);
+        return true;
+    }
+    if (!FirstWord(AfterFirstWord(tail)).empty())
+    {
+        Refuse(player, "raidchat", "usage", ".bot raidchat off|on|status");
+        return true;
+    }
+    std::string const mode = Lower(FirstWord(tail));
+    if (mode == "off")
+    {
+        raidchat::SetOptOut(bnet, true);
+        Say(player, "TortoiseBots: raidchat: off (no bot call lines in your groups until you type .bot raidchat on)");
+        return true;
+    }
+    if (mode == "on")
+    {
+        raidchat::SetOptOut(bnet, false);
+        Say(player, "TortoiseBots: raidchat: on");
+        return true;
+    }
+    if (mode.empty() || mode == "status")
+    {
+        Say(player, "TortoiseBots: raidchat: " + std::string(raidchat::OptedOut(bnet) ? "off" : "on") +
+            " feature=" + (raidchat::Enabled() ? "on" : "off"));
+        return true;
+    }
+    Refuse(player, "raidchat", "usage", ".bot raidchat off|on|status");
+    return true;
+#else
+    (void)tail;
+    Refuse(player, "raidchat", "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)");
+    return true;
+#endif
 }
 
 bool HandleLanguage(Player* player, std::string_view tail)
@@ -834,6 +1532,62 @@ bool HandleStats(Player* player, Caller const& caller, OwnerScope const& scope, 
     return true;
 }
 
+// `.bot ah <status|reload|empty|update>` (alias `ahbot`): TB's player-facing form of the auction-house
+// seller. TB gates it on a GameMaster session (IsBotAdministrator); on ForeverCore the gate is the command
+// permission the `.tb` table asks for, the same one every other GM row uses.
+bool HandleAhBot(Player* player, Caller const& caller, std::string_view tail)
+{
+    if (!caller.gm)
+    {
+        Refuse(player, "ah", "not-admin", "only GameMasters may manage the AH bot");
+        return true;
+    }
+    std::string const action = Lower(FirstWord(tail));
+    if (action.empty() || action == "help")
+    {
+        Say(player, "TortoiseBots: ah: .bot ah status - the seller's characters, houses and counters");
+        Say(player, "TortoiseBots: ah: .bot ah reload - re-read AiPlayerbot.AhBot.*, the item pool and prices");
+        Say(player, "TortoiseBots: ah: .bot ah empty - remove every seller listing (a bidder is refunded)");
+        Say(player, "TortoiseBots: ah: .bot ah update - run the expiry sweep and one sell cycle now");
+        return true;
+    }
+    if (action == "status")
+    {
+        Say(player, "TortoiseBots: " + tbhost::ahbot::Status());
+        return true;
+    }
+    if (action == "reload")
+    {
+        std::string const error = tbhost::ahbot::Reload();
+        if (!error.empty())
+        {
+            Refuse(player, "ah", "reload-failed", error);
+            return true;
+        }
+        Say(player, "TortoiseBots: ah: reloaded the seller configuration, item pool and prices");
+        return true;
+    }
+    if (action == "empty")
+    {
+        std::uint32_t const removed = tbhost::ahbot::Empty();
+        Say(player, "TortoiseBots: ah: removed " + std::to_string(removed) + " seller listing(s)");
+        return true;
+    }
+    if (action == "update")
+    {
+        if (!tbhost::ahbot::Enabled())
+        {
+            Say(player, "TortoiseBots: ah: the seller is off (AiPlayerbot.AhBot.Enabled = 0 or the engine is not configured)");
+            return true;
+        }
+        tbhost::ahbot::ForceUpdate();
+        Say(player, "TortoiseBots: ah: cycle triggered");
+        return true;
+    }
+    Refuse(player, "ah", "unknown-verb", "try .bot ah help");
+    return true;
+}
+
 // Fills the pure rule's facts from the live objects: the bot table for the guid and the master, the character cache's game
 // account checked against the caller's Battle.net account, the commander binding, the bot's party and the run gate.
 // `account` is the bot's Battle.net account when it is the caller's, else 0 ("not the caller's": never an owner match).
@@ -844,8 +1598,9 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
         return facts;
     ObjectGuid const guid = bot->GetGUID();
     facts.isBot = BotMgr::Instance().IsBot(guid);
-    std::uint32_t const gameAccount = sCharacterCache->GetCharacterAccountIdByGuid(guid);
-    if (scope.Owns(gameAccount))
+    // The bot's own Battle.net account is cached at its login from its session (BotSession asked the login DB once, there), so a
+    // judgement about it never queries the world thread; 0 when it has no Battle.net account or the guid is no bot.
+    if (OwnsBnet(scope.bnet, BotMgr::Instance().OwnerBnetOf(guid)))
         facts.account = scope.bnet;
     facts.master = BotMgr::Instance().MasterOf(guid).GetCounter();
     facts.commandedByCaller = requester && cmd::IsCommandedBy(requester, bot);
@@ -856,15 +1611,50 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    if (HireLifecycle::Instance().IsHired(guid))
+        facts.hirer = HireLifecycle::Instance().GetMaster(guid).GetCounter();
     return facts;
+}
+
+Verdict CallerVerdict(Player* requester, Player* bot, Tier tier)
+{
+    WorldSession* session = requester ? requester->GetSession() : nullptr;
+    if (!session)
+        return Verdict::NotYours;
+    OwnerScope const scope = ScopeOf(requester);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return Decide(caller, FactsOf(requester, bot, scope), tier);
 }
 
 void LoadConfig()
 {
     s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
-    s_maxBots = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4), 0, 4));
+    s_revive = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Revive", true);
+    s_reviveTestMode = sConfigMgr->GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false);
+    std::int32_t const configuredMaxBots = sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4);
+    s_maxBots = MaxBotsCap(configuredMaxBots);
+    if (configuredMaxBots > 39)
+        TC_LOG_WARN("server.loading", "TortoiseBots: TortoiseBots.Player.MaxBots is {}; clamped to 39 (0..39)", configuredMaxBots);
     // The legacy key, with the legacy read's own default and cap (PlayerbotAIConfig.cpp:1156-1158): one key, one meaning.
     s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300), 0, 3600));
+}
+
+bool VisibleToCaller(Player* requester, Player* bot)
+{
+    if (!requester || !bot)
+        return false;
+    WorldSession* session = requester->GetSession();
+    if (!session)
+        return false;
+    OwnerScope const scope = ScopeOf(requester);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return Visible(caller, FactsOf(requester, bot, scope));
 }
 
 bool Dispatch(Player* player, std::string_view rest)
@@ -892,14 +1682,20 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleOffers(player, AfterFirstWord(rest));
     if (verb == "language")
         return HandleLanguage(player, AfterFirstWord(rest));
+    // The raid chat opt-out answers with player commands off too, like the quest-offer one.
+    if (verb == "raidchat")
+        return HandleRaidChat(player, AfterFirstWord(rest));
     if (!s_commands && !caller.gm)
     {
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
         return true;
     }
 
-    OwnerScope const scope = ScopeOf(player);
-    caller.account = scope.bnet;   // 0 when the session's Battle.net id no longer holds the caller's game account
+    // Revive and summon judge only logged-in bots, whose Battle.net account their own sessions carry: they take the caller's
+    // session id as is, so no blocking login-DB read runs on the world thread for them (a sweep can meet a crowd of strangers).
+    bool const cachedOwnership = verb == "revive" || verb == "summon";
+    OwnerScope const scope = ScopeOf(player, !cachedOwnership);
+    caller.account = scope.bnet;   // 0 when the caller has no Battle.net account (or, for other verbs, when its link is gone)
 
     if (verb.empty() || verb == "help")
         return HandleHelp(player, caller);
@@ -909,8 +1705,29 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleAdd(player, caller, scope, AfterFirstWord(rest));
     if (verb == "logout" || verb == "remove")
         return HandleLogout(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "alts")
+        return HandleAlts(player);
     if (verb == "follow" || verb == "stay" || verb == "attack" || verb == "flee")
         return HandleOrderVerb(player, caller, scope, verb, AfterFirstWord(rest));
+    if (place::IsBotFormVerb(verb))
+        return place::HandleBotCommand(player, std::string(rest));
+    if (verb == "action")
+        return playerops::HandleAction(player, AfterFirstWord(rest));
+    if (verb == "raid")
+        return playerops::HandleAction(player, std::string("raid ") + std::string(AfterFirstWord(rest)));
+    if (verb == "guard" || verb == "free" || verb == "interrupt" || verb == "pullback" || verb == "repair" ||
+        verb == "sell" || verb == "rest" || verb == "drink" || verb == "eat")
+        return playerops::HandleOrder(player, verb, AfterFirstWord(rest));
+    if (verb == "formation")
+        return playerops::HandleFormation(player, AfterFirstWord(rest));
+    if (verb == "strategy")
+        return playerops::HandleStrategy(player, AfterFirstWord(rest));
+    if (verb == "use")
+        return playerops::HandleUse(player, AfterFirstWord(rest));
+    if (verb == "trade")
+        return playerops::HandleTrade(player, AfterFirstWord(rest));
+    if (verb == "downtime")
+        return playerops::HandleDowntime(player, AfterFirstWord(rest));
     if (verb == "maintenance")
         return HandleMaintenance(player, caller, scope, AfterFirstWord(rest));
     if (verb == "totem")
@@ -925,14 +1742,28 @@ bool Dispatch(Player* player, std::string_view rest)
         return choice::HandleService(player, caller, scope, AfterFirstWord(rest));
     if (verb == "autogear")
         return autogear::HandleBotAutogear(player, caller.gm, scope, AfterFirstWord(rest));
+    if (verb == "regear")
+        return autogear::HandleBotRegear(player, caller.gm, scope, AfterFirstWord(rest));
     if (verb == "summon")
         return HandleSummon(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "revive")
+        return HandleRevive(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "goto")
+        return HandleGoto(player, caller, scope, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "armory")
+        return armory::HandleArmory(player, AfterFirstWord(rest));
+    if (verb == "ah" || verb == "ahbot")
+        return HandleAhBot(player, caller, AfterFirstWord(rest));
     if (verb == "hire")
         return HandleHire(player, AfterFirstWord(rest));
     if (verb == "lfg")
         return lfg::HandlePlayerLfg(player, AfterFirstWord(rest));
+    if (verb == "commander")
+        return cmdr::HandleCommander(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "cmd")
+        return cmdr::HandleCmdOrder(player, caller, scope, AfterFirstWord(rest));
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;
@@ -953,6 +1784,44 @@ public:
             return false;   // not ours: the core answers the command
         return Dispatch(player, rest);
     }
+
+    // The core finishes a pending far transfer and writes the character before it calls OnPlayerLogout, and a same-map trip
+    // still waiting for its client answer is written at its destination. The trip is therefore settled before the save: the exact
+    // fee taken at the start is kept or returned by the same save, never charged after it.
+    void OnSave(Player* player) override
+    {
+        if (player)
+            SettleGotoTripFor(player, true, false);
+    }
+
+    // The arrival itself: the map that admits the caller is the destination the trip was started for. Recorded here because a save
+    // may read a map the caller left afterwards (a raid's pending bind repops a logging-out caller at the graveyard).
+    void OnMapChanged(Player* player) override
+    {
+        if (player)
+            RecordGotoAdmission(player);
+    }
+
+    // A trip cannot outlive the session it belongs to. The save above settled it; this drops only a record a save-less logout
+    // would leave behind.
+    void OnLogout(Player* player) override
+    {
+        if (player)
+        {
+            ForgetGotoTrip(player->GetGUID());
+            cmdr::ForgetOrderBudget(player->GetGUID().GetCounter());
+        }
+    }
+};
+
+// The world tick that settles a started `.bot goto` trip: the landing and the refusal are both read here, once per tick, and nothing
+// runs while no trip is in the air.
+class tortoisebots_player_goto_tick final : public WorldScript
+{
+public:
+    tortoisebots_player_goto_tick() : WorldScript("tortoisebots_player_goto_tick") { }
+
+    void OnUpdate(uint32 /*diff*/) override { SettleGotoTrips(); }
 };
 }
 
@@ -969,6 +1838,7 @@ bool CallerOwnsBotForChat(Player const& sender, Player const& bot)
 void AddScripts()
 {
     new tortoisebots_player_cmd();
+    new tortoisebots_player_goto_tick();
 }
 }
 }
@@ -982,6 +1852,7 @@ namespace player
 void LoadConfig() { }
 void AddScripts() { }
 bool Dispatch(Player*, std::string_view) { return false; }
+Verdict CallerVerdict(Player*, Player*, Tier) { return Verdict::NotYours; }
 bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
 void SetReplySink(std::vector<std::string>*) { }
 bool CaptureReply(std::string const&) { return false; }

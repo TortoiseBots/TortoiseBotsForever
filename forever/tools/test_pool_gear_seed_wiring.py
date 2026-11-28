@@ -33,7 +33,6 @@ MIX = (ROOT / "runtime/GearSeedMixPolicy.h").read_text()
 SPAWN_POLICY = (ROOT / "runtime/PoolSpawnPolicy.h").read_text()
 CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
 CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
-TEMPLATE = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
 
 
 def body(text, start, end):
@@ -51,31 +50,37 @@ def check_seed_caps(seed_src):
         "TortoiseBots::SeedChooseUpgradedSlots(upgradedEligible,",
         "TortoiseBots::SeedCandidatePickCount(scores)",
         "TortoiseBots::SeedFallbackQuality(plan.baseQuality)",
-        "TortoiseBots::GearItemLevelCap(level,",
-        "sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel",
+        "PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel",
         "sPlayerbotAIConfig.randomGearMaxLevel",
+        "win.maxIlvl",
+        "PoolWindowWidenedMin(curMin, ai::LevelBracketForLevel(level).minItemLevel)",
         "ai::FilterCandidatesForSlot(",
-        "SourceGateAllows(c.itemId)",
+        "SourceGateAllowsAtLevel(c.itemId, level)",
         "GearBlacklistBlocks(sPlayerbotAIConfig.randomGearBlacklist, c.itemId)",
-        "c.quality < plan.baseQuality || c.itemLevel > maxItemLevel",
+        "c.quality < qualityFloor || c.itemLevel < minIlvl || c.itemLevel > win.maxIlvl",
         "if (slot == EQUIPMENT_SLOT_MAINHAND)\n                    mainHandIsTwoHanded = twoHander;",
         "target->CanEquipNewItem(",
         "target->EquipNewItem(",
-        "target->DestroyItem(",
+        "TortoiseBots::ReleaseReplacedItem(target, worn)",
+        "TortoiseBots::ReleaseReplacedItem(target, off)",
     ):
         if needle not in fn:
             raise AssertionError("SeedGearForTarget missing: %s" % needle)
-    # The starter outfit is spent, not stashed; the kit is not a bag-transfer of the core's level-1 items.
-    if "StoreNewItem(" in fn:
-        raise AssertionError("SeedGearForTarget must not stash the replaced starter outfit")
+    # The starter outfit is spent through the replaced-gear rule (a fresh spawn is throwaway gear), never stashed.
+    if "DestroyItem(worn->GetBagSlot()" in fn or "DestroyItem(off->GetBagSlot()" in fn:
+        raise AssertionError("SeedGearForTarget must release the replaced starter outfit through the seam")
 
 
 def check_spawn_host(src):
     for needle in (
         "BotMgr::Instance().IsPoolBot(guid)",
         "BotMgr::Instance().MasterOf(guid)",
+        "pool::lineage::store::IsAlt(",
         "PoolSpawnSubject(",
-        "bot->GetTotalPlayedTime() == 0 && NeedsPoolSpawn(0, StoredSpawn(key))",
+        "engine::ConfigReady()",
+        "engine::EnsureConfig()",
+        "DecidePoolSpawn(",
+        "bot->SaveToDB();",
         "MarkSpawned(key)",
         "Store().state[key] = SpawnState::No;",
         "NormalizeSpawnLevelRange(",
@@ -90,6 +95,8 @@ def check_spawn_host(src):
     ):
         if needle not in src:
             raise AssertionError("TbPoolSpawn.cpp missing: %s" % needle)
+    if src.index("bot->SaveToDB();") >= src.index("MarkSpawned(key);"):
+        raise AssertionError("TbPoolSpawn.cpp must save the spawned bot before MarkSpawned")
 
 
 class SpawnGearWiring(unittest.TestCase):
@@ -110,8 +117,9 @@ class SpawnGearWiring(unittest.TestCase):
 
     def test_pool_only_and_once(self):
         check_spawn_host(SPAWN)
-        self.assertIn("bool PoolSpawnSubject(bool isPoolBot, bool hasMaster)", SPAWN_POLICY)
+        self.assertIn("bool PoolSpawnSubject(bool isPoolBot, bool hasMaster, bool isLineageAlt = false)", SPAWN_POLICY)
         self.assertIn("return playedTimeSeconds == 0 && !spawnFlag;", SPAWN_POLICY)
+        self.assertIn("PoolSpawnDecision DecidePoolSpawn(", SPAWN_POLICY)
         # The persisted row and the in-process set both feed the answer.
         self.assertIn("char const* const kFlag = \"pool-spawn\";", SPAWN)
         self.assertIn("StoredSpawn(key)", SPAWN)
@@ -122,7 +130,7 @@ class SpawnGearWiring(unittest.TestCase):
         self.assertIn("GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg);", GEAR_GEN_H)
 
     def test_quality_mix_bands(self):
-        for line in ("CheckBand(5, 1, 0, 1);", "CheckBand(10, 1, 1, 2);", "CheckBand(15, 1, 2, 3);",
+        for line in ("CheckBand(5, 1, 0, 1);", "CheckBand(10, 1, 3, 5);", "CheckBand(15, 1, 5, 8);",
                      "CheckBand(20, 2, 0, 2);", "CheckBand(30, 2, 3, 5);", "CheckBand(50, 2, 6, 9);"):
             self.assertIn(line, (ROOT / "tools/test_gear_seed_mix_policy.cpp").read_text())
         self.assertIn("inline constexpr std::uint32_t kSpawnSeedMinLevel = 5;", MIX)
@@ -143,24 +151,22 @@ class SpawnGearWiring(unittest.TestCase):
 
     def test_same_band_and_gate_on_the_other_generators(self):
         topup = body(GEAR_GEN, "GearSetOutcome TopUpGearForTarget(", "\nGearSetOutcome SeedGearForTarget(")
-        self.assertIn("SourceGateAllows(c.itemId)", topup)
+        self.assertIn("SourceGateAllowsAtLevel(c.itemId, level)", topup)
         # A 1H replacing a 2H clears the main-hand flag, so the off hand is offered again.
         self.assertIn("if (slot == EQUIPMENT_SLOT_MAINHAND)\n                    mainHandIsTwoHanded = twoHander;",
                       topup)
-        self.assertIn("SourceGateAllows(c.itemId)",
+        self.assertIn("SourceGateAllowsAtLevel(",
                       body(GEAR_GEN, "GearSetOutcome SetGearForTarget(", "\n}\n"))
-        self.assertIn("gear::SourceGateAllows(c.itemId)", AUTOGEAR)
+        self.assertIn("gear::SourceGateAllowsAtLevel(c.itemId, level)", AUTOGEAR)
 
     def test_start_level_defaults(self):
-        # Forever's code fallback is the guarded constant; the generated config ships 1.
-        self.assertRegex(CONFIG, r"kRandomBotStartLevelMinDefault = 1;")
+        # Forever matches TB's 5..60 start range so fresh pool bots do not skip the level-5+ spawn kit.
+        self.assertRegex(CONFIG, r"kRandomBotStartLevelMinDefault = 5;")
         self.assertRegex(CONFIG, r'"AiPlayerbot\.RandomBotStartLevelMax",\s*60\)')
-        self.assertRegex(TEMPLATE, r"(?m)^AiPlayerbot\.RandomBotStartLevelMin = 5$")
-        self.assertRegex(TEMPLATE, r"(?m)^AiPlayerbot\.RandomBotStartLevelMax = 60$")
-        self.assertIn('"AiPlayerbot.RandomBotStartLevelMin": "1",',
+        self.assertIn('"AiPlayerbot.RandomBotStartLevelMin": "5",',
                       (ROOT / "forever/tools/gen_aiplayerbot_conf.py").read_text())
         self.assertRegex((ROOT / "forever/conf/aiplayerbot.conf.dist").read_text(),
-                         r"(?m)^AiPlayerbot\.RandomBotStartLevelMin = 1$")
+                         r"(?m)^AiPlayerbot\.RandomBotStartLevelMin = 5$")
 
     def test_spawn_key_is_shipped_and_read(self):
         self.assertIn("TortoiseBots.Pool.GearOnCreate = 1", CONF)
@@ -187,6 +193,6 @@ class SpawnGearWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
-        check_seed_caps(GEAR_GEN.replace("SourceGateAllows(c.itemId)", "true"))
+        check_seed_caps(GEAR_GEN.replace("SourceGateAllowsAtLevel(c.itemId, level)", "true"))
         sys.exit(0)
     unittest.main()

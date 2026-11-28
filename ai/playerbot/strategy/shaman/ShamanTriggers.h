@@ -159,7 +159,7 @@ namespace ai
             // or force-rebuff window). Combat rows always fire.
             if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
                 return false;
-            if (!inMovement && IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            if (!inMovement && bot->isMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
             {
                 return false;
             }
@@ -287,7 +287,7 @@ namespace ai
         {
             if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
                 return false;
-            if (!inMovement && IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            if (!inMovement && bot->isMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
             {
                 return false;
             }
@@ -363,7 +363,7 @@ namespace ai
         {
             if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
                 return false;
-            if (!inMovement && IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            if (!inMovement && bot->isMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
             {
                 return false;
             }
@@ -452,7 +452,7 @@ namespace ai
         {
             if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
                 return false;
-            if (!inMovement && IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            if (!inMovement && bot->isMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
             {
                 return false;
             }
@@ -611,7 +611,7 @@ namespace ai
                         linkUp = true;
             }
             Unit* target = GetTarget();
-            float health = target ? target->GetHealthPercent() : 100.0f;
+            float health = target ? target->GetHealthPct() : 100.0f;
             return ShouldSpiritLink(linkUp, BuffOnTankTrigger::IsActive(),
                 ai->IsStateActive(BotState::BOT_STATE_COMBAT),
                 health > 100.0f ? 100 : (unsigned)health, sPlayerbotAIConfig.lowHealth);
@@ -642,15 +642,15 @@ namespace ai
 
             for (uint32 type = SPELL_AURA_NONE; type < TOTAL_AURAS; ++type)
             {
-                // One aura effect at a time through the both-core walk (T: one Aura per effect, F: one AuraEffect per effect).
-                if (ForEachAuraOfTypeCompat(target, (AuraType)type, [this](AuraOfTypeCompat const& aura) -> bool
+                for (AuraEffect const* aura : target->GetAuraEffectsByType((AuraType)type))
                 {
-                    const SpellEntry* entry = aura.spell;
-                    if (!entry)
-                        return false;
+                    // The legacy 3-slot view: an effect past the third is not visited.
+                    if (aura->GetEffIndex() >= 3)
+                        continue;
+                    SpellInfo const* entry = aura->GetSpellInfo();
+                    if (!entry || !entry->IsPositive())
+                        continue;
                     uint32 spellId = entry->Id;
-                    if (!IsPositiveSpell(spellId))
-                        return false;
 
                     std::vector<uint32> ignoreSpells;
                     ignoreSpells.push_back(17627);
@@ -669,14 +669,14 @@ namespace ai
                     ignoreSpells.push_back(17539);
 
                     if (find(ignoreSpells.begin(), ignoreSpells.end(), spellId) != ignoreSpells.end())
-                        return false;
+                        continue;
 
                     /*if (sPlayerbotAIConfig.dispelAuraDuration && aura->GetAuraDuration() && aura->GetAuraDuration() < (int32)sPlayerbotAIConfig.dispelAuraDuration)
-                        return false;*/
+                        continue;*/
 
-                    return ai->canDispel(entry, DISPEL_MAGIC);
-                }))
-                    return true;
+                    if (ai->canDispel(entry, DISPEL_MAGIC))
+                        return true;
+                }
             }
             return false;
         }
@@ -872,16 +872,16 @@ namespace ai
             // elsewhere, and must not suppress windfury for whole fights on
             // casts it cannot answer (DeflectSpellTrigger pattern).
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!target || !target->IsNonMeleeSpellCasted(true))
+            if (!target || !target->IsNonMeleeSpellCast(true))
                 return false;
-            ObjectGuid victim = target->GetTargetGuid();
-            if (victim == bot->getObjectGuid())
+            ObjectGuid victim = target->GetTarget();
+            if (victim == bot->GetGUID())
                 return true;
             Group* group = bot->GetGroup();
             if (!group)
                 return false;
             for (Player* member : LiveGroupMembers(group))
-                if (member && member->getObjectGuid() == victim)
+                if (member && member->GetGUID() == victim)
                     return true;
             return false;
         }
@@ -923,7 +923,7 @@ namespace ai
                 if (ai->HasAuraToDispel(member, DISPEL_POISON))
                     return true;
                 Pet* pet = member->GetPet();
-                if (pet && !PetIsMiniPetCompat(pet) && sServerFacade.IsAlive(pet) &&
+                if (pet && sServerFacade.IsAlive(pet) &&
                     ai->HasAuraToDispel(pet, DISPEL_POISON))
                     return true;
             }
@@ -965,7 +965,7 @@ namespace ai
                 if (ai->HasAuraToDispel(member, DISPEL_DISEASE))
                     return true;
                 Pet* pet = member->GetPet();
-                if (pet && !PetIsMiniPetCompat(pet) && sServerFacade.IsAlive(pet) &&
+                if (pet && sServerFacade.IsAlive(pet) &&
                     ai->HasAuraToDispel(pet, DISPEL_DISEASE))
                     return true;
             }
@@ -998,7 +998,7 @@ namespace ai
             // fear breaks) or a snared party member needing the slow.
             Unit* target = AI_VALUE(Unit*, "current target");
             if (target && sServerFacade.IsAlive(target) &&
-                target->HasUnitState(UNIT_STAT_FLEEING | UNIT_STAT_CONFUSED))
+                target->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED))
                 return true;
             return AI_VALUE(Unit*, "party member to remove roots") != nullptr;
         }

@@ -21,6 +21,7 @@
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -67,6 +68,59 @@ inline uint32_t FlagsOf(bool inParty, bool raid, bool playerLed, bool system)
 inline bool MayCommand(bool bindingStands, bool releasePending, bool boundToCommander, bool inLeadGroup)
 {
     return bindingStands && !releasePending && boundToCommander && inLeadGroup;
+}
+
+// May a NEW bind stand? Only when the commander holds no binding at all. Three sources count, any of them enough: a release a group hook recorded
+// and the next 1 Hz tick has not run (the binding is on its way out; a bind taken in that window is judged against the new party alone and its
+// record write drops the pending cleanup, so the old bots ride along), a bot h3 still binds to the commander, or a record that holds a lead or a
+// member (a stored row whose party is not back yet).
+struct PresentFacts
+{
+    bool releasePending = false;
+    std::size_t boundCount = 0;
+    bool recordHolds = false;
+};
+
+inline bool BindingPresent(PresentFacts const& facts)
+{
+    return facts.releasePending || facts.boundCount != 0 || facts.recordHolds;
+}
+
+// The bots an explicit unbind releases: the record's members AS SAVED and h3's live pairs, the lead first, each guid once. The record is what a
+// restart restores (it keeps a member that left the lead's party or is offline); h3's table is what the engine commands by. An order's view
+// (ResolveBinding) filters both to the lead's live party on purpose; an unbind must not, or the entries it skips stay in the stored row and the
+// player is told a binding ended that can come back.
+inline std::vector<uint64_t> ReleaseSet(uint64_t lead, std::vector<uint64_t> const& record, std::vector<uint64_t> const& bound)
+{
+    std::vector<uint64_t> out;
+    auto const add = [&out](uint64_t bot)
+    {
+        if (bot && std::find(out.begin(), out.end(), bot) == out.end())
+            out.push_back(bot);
+    };
+    add(lead);
+    for (uint64_t bot : record)
+        add(bot);
+    for (uint64_t bot : bound)
+        add(bot);
+    return out;
+}
+
+// May a release clear this bot's entry in h3's table? Only an entry the releasing commander really wrote. The filtered read (CommanderGuid) is not
+// the answer: it reads empty while the bot is offline, and the entry the release wrote outlives that read - the pair reads valid again when the
+// member is back under the same master, so "you no longer command" would be false and a fresh bind would answer already-bound. An entry another
+// commander holds now is theirs: the record forgets the bot, that bind stays.
+inline bool ReleaseClearsEntry(uint64_t storedCommander, uint64_t commander)
+{
+    return commander != 0 && storedCommander == commander;
+}
+
+// May a released binding still tell its lead to hold where it stands? Only the lead this release really took: a record lead another commander took
+// since is no member of this release, and a stay order queued for it would be owned by that commander and interrupt their bot. The caller must also
+// still be the bot's host master (the engine can move a master under the entry).
+inline bool MayHoldAfterRelease(bool leadReleased, bool callerIsMaster)
+{
+    return leadReleased && callerIsMaster;
 }
 
 // A battleground bind's authorisation (BG2 live row 5): the same question for a bot that stands in a match, read from its own live facts. The
@@ -421,6 +475,14 @@ inline bool ReleaseReachesParty(Kind kind, uint32_t flags)
     return kind == Kind::Normal && (flags & FlagInParty) != 0;
 }
 
+// May the end of a commander's binding take this bot out of the party, and clear its master? Every host bot of it, except a companion the
+// commander hired: the hire ledger records the hirer, the hire lifecycle reads a removed hire as a dismissal (the character is deleted), and
+// the master is what the hire follows. A hire of anybody else is no bot of this binding and is taken as before.
+inline bool ReleaseTakes(bool isHostBot, bool hiredByCommander)
+{
+    return isHostBot && !hiredByCommander;
+}
+
 // What the world says about one standing binding now. Timers are in milliseconds; a grace of 0 releases at once.
 struct Facts
 {
@@ -650,6 +712,27 @@ inline RestorePlan PlanRestore(Stored const& stored, bool commanderInWorld, std:
             plan.bind.push_back(member);
         }
     return plan;
+}
+
+// `gone`: the stored members whose character the server no longer holds (deleted from the characters table, or marked deleted). No login can ever
+// bring them back, so waiting for one - what PlanRestore does with every offline member - would hold the row pending forever: a stored lead that is
+// gone ends the row whole (a restore is never ready without it, and the pending row answers `already-bound` to every later bind), another member's
+// end drops only that member. A member that is merely offline is not gone and keeps the retry path.
+struct EndedRow
+{
+    bool leadEnded = false;
+    std::vector<uint64_t> members;      // stored order, the lead first; the gone members are not in it
+};
+
+inline EndedRow DropEnded(Stored const& stored, std::vector<uint64_t> const& gone)
+{
+    EndedRow out;
+    auto const isGone = [&](uint64_t guid) { return guid && std::find(gone.begin(), gone.end(), guid) != gone.end(); };
+    out.leadEnded = isGone(stored.lead);
+    for (uint64_t member : stored.members)
+        if (!isGone(member))
+            out.members.push_back(member);
+    return out;
 }
 
 // ---- which bot leads the binding ----

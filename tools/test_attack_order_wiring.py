@@ -46,7 +46,7 @@ class AttackOrderWiringTest(unittest.TestCase):
     def test_melee_useless_while_swinging_and_facing(self):
         fn = body(GENERIC, "bool MeleeAction::isUseful()", "\n}\n")
         self.assertIn("bot->GetVictim() == target", fn)
-        self.assertIn("TortoiseBots::IsAlreadyAttackingTarget(true, ArmsMeleeSwing(), bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING))", fn)
+        self.assertIn("TortoiseBots::IsAlreadyAttackingTarget(true, ArmsMeleeSwing(), bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))", fn)
         self.assertIn("isInFront(bot, target", fn)
         self.assertIn("return false;", fn)
 

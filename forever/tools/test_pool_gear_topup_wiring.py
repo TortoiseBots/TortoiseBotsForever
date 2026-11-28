@@ -16,9 +16,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ACTION = (ROOT / "ai/playerbot/strategy/actions/PoolGearTopUpAction.cpp").read_text()
 POLICY = (ROOT / "runtime/PoolGearTopUpPolicy.h").read_text()
-TURTLE = (ROOT / "ai/cmangos-compat-poolgear.h").read_text()
-FOREVER = (ROOT / "forever/src/compat/TbCompat_PoolGear.h").read_text()
-SELECTOR = (ROOT / "ai/playerbot/TbCompatPoolGear.h").read_text()
+FOREVER = (ROOT / "forever/src/host/TbPoolGearHelpers.h").read_text()
+SELECTOR = (ROOT / "forever/src/host/TbPoolGearHelpers.h").read_text()
 HOST = (ROOT / "forever/src/host/TbHostPoolGear.cpp").read_text()
 GEAR_GEN = (ROOT / "forever/src/host/gear/TbGearGen.cpp").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
@@ -34,20 +33,21 @@ def check_caps(gear_src):
     fn = gear_src[start:end]
     for needle in (
         "TortoiseBots::GearQualityFloor(level, false)",   # TB quality floor of the incremental seed band
-        "TortoiseBots::GearItemLevelCap(level,",          # owner's pool cap: level + above-level allowance...
-        "sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel",
+        "PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel",   # gear of the bot's own level
         "sPlayerbotAIConfig.randomGearMaxLevel",          # ...never above AiPlayerbot.RandomGearMaxLevel
-        "c.quality < minQuality || c.itemLevel > maxItemLevel",
+        "PoolWindowWidenedMin(curMin, ai::LevelBracketForLevel(level).minItemLevel)",
+        "c.quality < minQuality || c.itemLevel < curMin || c.itemLevel > win.maxIlvl",
         "ai::FilterCandidatesForSlot(",
         "ai::TargetMaxQualityForLevel(level)",
         "target->CanEquipNewItem(",
         "target->EquipNewItem(",
-        "target->DestroyItem(",
+        "TortoiseBots::ReleaseReplacedItem(target, worn)",
+        "TortoiseBots::ReleaseReplacedItem(target, off)",
     ):
         if needle not in fn:
             raise AssertionError("TopUpGearForTarget missing: %s" % needle)
-    if "StoreNewItem(" in fn:
-        raise AssertionError("TopUpGearForTarget must not stash the replaced grey/white (TB destroys it)")
+    if "DestroyItem(worn->GetBagSlot()" in fn or "DestroyItem(off->GetBagSlot()" in fn:
+        raise AssertionError("TopUpGearForTarget must release the replaced grey/white through the seam")
 
 
 def check_host_mask(host_src):
@@ -72,32 +72,23 @@ class PoolGearTopUpWiring(unittest.TestCase):
         self.assertIn('#include "playerbot/strategy/actions/PoolGearTopUpAction.h"', SLICE_CTX)
 
     def test_action_asks_the_compat_layer_not_the_facade(self):
-        self.assertIn('#include "playerbot/TbCompatPoolGear.h"', ACTION)
+        self.assertIn('#include "host/TbPoolGearHost.h"', ACTION)
         for helper in (
-            "PoolGearTopUpIsPoolBotCompat(bot)",
-            "PoolGearTopUpIsHiredCompat(bot)",
-            "PoolGearTopUpIsClaimedCompat(bot)",
-            "PoolGearTopUpLastLevelCompat(bot)",
-            "PoolGearTopUpMarkLevelCompat(bot, level)",
-            "PoolGearTopUpRunCompat(bot, level)",
+            "tbs_poolgear::IsPoolBot(bot)",
+            "tbs_poolgear::IsHired(bot)",
+            "tbs_poolgear::LastLevel(bot)",
+            "tbs_poolgear::MarkLevel(bot, level)",
+            "tbs_poolgear::TopUp(bot, level)",
         ):
             self.assertIn(helper, ACTION)
         self.assertNotIn("sRandomBotFacade", ACTION)
         self.assertNotIn("PlayerbotFactory", ACTION)
         # Mark first: one attempt per level even when no slot found a candidate.
-        self.assertLess(ACTION.index("PoolGearTopUpMarkLevelCompat"), ACTION.index("PoolGearTopUpRunCompat"))
+        self.assertLess(ACTION.index("tbs_poolgear::MarkLevel"), ACTION.index("tbs_poolgear::TopUp"))
         self.assertIn("TortoiseBots::PoolGearTopUpEligible", ACTION)
         self.assertIn("TortoiseBots::PoolGearTopUpDue", ACTION)
 
-    def test_selector_and_both_cores(self):
-        self.assertIn('#if __has_include("TbCompat_PoolGear.h")', SELECTOR)
-        self.assertIn('#include "cmangos-compat-poolgear.h"', SELECTOR)
-        # Turtle keeps the action's original calls.
-        self.assertIn("sRandomBotFacade.IsRandomBot(bot)", TURTLE)
-        self.assertIn("factory.TopUpPoolGear()", TURTLE)
-        self.assertIn("kPoolGearTopUpLevelValue", TURTLE)
-        self.assertIn("HireLifecycle::Instance().IsHired", TURTLE)
-        self.assertIn("ClaimLifecycle::Instance().IsClaimed", TURTLE)
+    def test_selector_and_forever(self):
         # Forever: the host's pool flag, never the legacy facade's random-bot answer.
         self.assertIn("tbs_poolgear::IsPoolBot(bot)", FOREVER)
         self.assertIn("tbs_poolgear::TopUp(bot, level)", FOREVER)
@@ -111,7 +102,7 @@ class PoolGearTopUpWiring(unittest.TestCase):
         self.assertIn("return itemLevel + kPoolGearOutdatedItemLevelGap <= botLevel;", POLICY)
 
     def test_caps_mutation_fails(self):
-        mutated = GEAR_GEN.replace("c.quality < minQuality || c.itemLevel > maxItemLevel", "false")
+        mutated = GEAR_GEN.replace("c.quality < minQuality || c.itemLevel < curMin || c.itemLevel > win.maxIlvl", "false")
         with self.assertRaises(AssertionError):
             check_caps(mutated)
         mutated_host = HOST.replace("TortoiseBots::PoolGearTopUpSlot(", "PoolGearTopUpSlotRemoved(")
@@ -125,6 +116,6 @@ class PoolGearTopUpWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
-        check_caps(GEAR_GEN.replace("c.quality < minQuality || c.itemLevel > maxItemLevel", "false"))
+        check_caps(GEAR_GEN.replace("c.quality < minQuality || c.itemLevel < curMin || c.itemLevel > win.maxIlvl", "false"))
         sys.exit(0)
     unittest.main()

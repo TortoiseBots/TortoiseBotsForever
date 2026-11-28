@@ -1,5 +1,5 @@
 // Standalone test of W0's pool scheduler decisions (ai/playerbot/policy/world/PoolSchedulePolicy.h):
-//   g++ -std=c++17 -O1 -Wall -Wextra -If. forever/tools/test_pool_schedule_policy.cpp -o /tmp/test_pool_schedule_policy && /tmp/test_pool_schedule_policy
+//   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_schedule_policy.cpp -o /tmp/test_pool_schedule_policy && /tmp/test_pool_schedule_policy
 //
 // The round's five cases, in the spec's words (FOREVER-W0-W4-SPEC.md, row W0-B):
 //   1. 200 due logins with LoginsPerMinute 20 start at most 20 in any 60 s;
@@ -34,10 +34,18 @@ namespace
 constexpr std::int64_t kSecond = 1000;
 constexpr std::int64_t kMinute = w::kPoolMinuteMs;
 
+// The pick-order cases below read one login per pass; the shipped pace has its own case.
+w::PoolScheduleSettings OnePerPass()
+{
+    w::PoolScheduleSettings s;
+    s.loginsPerPass = 1;
+    return s;
+}
+
 struct Sim
 {
     std::vector<w::PoolBotState> bots;
-    w::PoolScheduleSettings settings;
+    w::PoolScheduleSettings settings = OnePerPass();
     std::vector<std::int64_t> logins;
     std::vector<std::int64_t> logouts;
     w::PoolFaction next = w::PoolFaction::Alliance;
@@ -232,6 +240,25 @@ int main()
         // No burst: one login per pass, whatever the window allows.
         for (std::size_t i = 1; i < sim.logins.size(); ++i)
             CHECK(sim.logins[i] != sim.logins[i - 1]);
+    }
+
+    // (1b) the shipped pace (the Turtle module's 30 logins a second): 1000 due bots fill in about 34 s, never more
+    // than 30 in one pass.
+    {
+        Sim sim;
+        sim.settings = w::PoolScheduleSettings();
+        sim.settings.targetOnline = 1000;
+        for (std::uint64_t i = 0; i < 1000; ++i)
+            sim.bots.push_back(OfflineBot(i + 1, std::uint8_t(1 + i % 8), 0));
+        for (int second = 0; second < 40; ++second)
+        {
+            sim.now = second * kSecond;
+            sim.Sync();
+            std::size_t const before = sim.logins.size();
+            sim.Apply(sim.Pass());
+            CHECK(sim.logins.size() - before <= 30);
+        }
+        CHECK(sim.logins.size() == 1000);
     }
 
     // (2) a session past its end logs out once.
@@ -430,6 +457,16 @@ int main()
         CHECK(std::find(order.begin(), order.end(), std::uint64_t(21)) == order.end());
     }
 
+    // (5c) the countdown a shutdown drain needs: five a second plus two passes of margin. A long restart warning therefore
+    // keeps the pool playing until the last seconds instead of emptying the world an hour early.
+    {
+        CHECK(w::PoolShutdownDrainSeconds(0) == 2);
+        CHECK(w::PoolShutdownDrainSeconds(1) == 3);
+        CHECK(w::PoolShutdownDrainSeconds(5) == 3);
+        CHECK(w::PoolShutdownDrainSeconds(17) == 6);            // the live shutdown row: four passes, five a second
+        CHECK(w::PoolShutdownDrainSeconds(500) == 102);
+    }
+
     // (6) the dead wait: a corpse keeps ten minutes after its session's end, then the pool logs it out.
     {
         Sim sim;
@@ -621,7 +658,7 @@ int main()
     // (8f) the phase transitions the host asks the policy for: a master seen on the switch to Online, a bot freed again with a
     // fresh session, and a bound bot that left the world (the master's grace) back in the pool's count.
     {
-        w::PoolScheduleSettings settings;
+        w::PoolScheduleSettings settings = OnePerPass();
         std::uint32_t roll = 0;
         auto nextRoll = [&roll] { return roll++; };
 
@@ -690,7 +727,7 @@ int main()
     // is deferred, the pass logs it out only after it comes out, and `.tb pool stop` skips it (the battleground module's
     // Bg.MaxMinutes bring it out, the next stop pass drains it).
     {
-        w::PoolScheduleSettings settings;
+        w::PoolScheduleSettings settings = OnePerPass();
         settings.targetOnline = 1;
         auto roll = [] { return 0u; };
 
@@ -910,7 +947,7 @@ int main()
 
     // (8k) the level the host feeds the track: a known level is clamped into 1..maxLevel, an unknown one keeps the track's.
     {
-        w::PoolScheduleSettings settings;
+        w::PoolScheduleSettings settings = OnePerPass();
         w::PoolBotState bot = OfflineBot(1, 1, 0);
         bot.level = 7;
         w::PoolBotFacts facts;
@@ -1002,6 +1039,83 @@ int main()
         double const average = total / passes;
         std::printf("pass cost over 2500 bots with the ladder: average %.1f us, worst %.1f us\n", average, worst);
         CHECK(average < 500.0);
+    }
+
+    // (11) auto-start at world boot: enabled module + enabled pool + available (no reset) + positive target starts
+    // unless already running, stopping, or explicitly stopped by the operator.
+    {
+        w::PoolAutoStartInput base;
+        base.moduleEnabled = true;
+        base.poolEnabled = true;
+        base.poolAvailable = true;
+        base.targetOnline = 50;
+        CHECK(w::PoolShouldAutoStart(base));
+
+        auto off = [&](auto mutate) {
+            w::PoolAutoStartInput copy = base;
+            mutate(copy);
+            return !w::PoolShouldAutoStart(copy);
+        };
+        CHECK(off([](w::PoolAutoStartInput& in) { in.moduleEnabled = false; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.poolEnabled = false; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.poolAvailable = false; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.targetOnline = 0; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.operatorStopped = true; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.running = true; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.stopping = true; }));
+    }
+
+    // (12) server restart offline windows: bots loaded from the registry start due immediately regardless of prior
+    // session stamps (whether they came down online with the server or logged out just before the restart), while
+    // normal in-session logouts via PoolGoOffline still enforce [OfflineMinutes.Min, .Max].
+    {
+        std::int64_t const nowSec = 1700000000;
+        std::int64_t const nowMs = nowSec * 1000;
+        std::int64_t const offlineMinMs = 5 * kMinute;
+
+        // Bot that was online when the server stopped (lastLogin > lastLogout).
+        CHECK(w::PoolInitialOfflineUntilMs(nowSec - 60, nowSec - 3600, nowMs, offlineMinMs) == 0);
+        // Bot that logged out 30 s before the restart (lastLogout > lastLogin, within offlineMinMs).
+        CHECK(w::PoolInitialOfflineUntilMs(nowSec - 1800, nowSec - 30, nowMs, offlineMinMs) == 0);
+        // Fresh bot (never logged in or out).
+        CHECK(w::PoolInitialOfflineUntilMs(0, 0, nowMs, offlineMinMs) == 0);
+
+        Sim sim;
+        sim.settings.targetOnline = 10;
+        sim.settings.loginsPerMinute = 20;
+        sim.settings.offlineMinMs = offlineMinMs;
+        sim.now = nowMs;
+
+        // Simulate 4 bots loaded after a restart: 2 came down online, 2 logged out just before restart.
+        for (std::uint64_t i = 0; i < 4; ++i)
+        {
+            w::PoolBotState bot;
+            bot.guid = i + 1;
+            bot.accountId = std::uint32_t(i + 1);
+            bot.faction = (i % 2 == 0) ? w::PoolFaction::Alliance : w::PoolFaction::Horde;
+            bot.phase = w::PoolPhase::Offline;
+            std::int64_t const lastLoginSec = (i < 2) ? (nowSec - 60) : (nowSec - 1800);
+            std::int64_t const lastLogoutSec = (i < 2) ? (nowSec - 3600) : (nowSec - 30);
+            bot.lastLogoutMs = lastLogoutSec * 1000;
+            bot.offlineUntilMs = w::PoolInitialOfflineUntilMs(lastLoginSec, lastLogoutSec, nowMs, offlineMinMs);
+            sim.bots.push_back(bot);
+        }
+        w::PoolPass const afterRestart = sim.Pass();
+        CHECK(afterRestart.eligible == 4);
+        CHECK(afterRestart.logins.size() == 1);
+
+        // Once that bot logs in and later goes offline during this run, OfflineMinutes.Min still holds.
+        sim.Apply(afterRestart);
+        sim.Sync();
+        w::PoolBotState* logged = sim.Find(afterRestart.logins[0]);
+        CHECK(logged != nullptr);
+        if (logged)
+        {
+            w::PoolGoOffline(*logged, sim.settings, nowMs + 10 * kMinute, 0);
+            CHECK(logged->offlineUntilMs == nowMs + 10 * kMinute + offlineMinMs);
+            CHECK(!w::PoolDueOffline(*logged, nowMs + 10 * kMinute + offlineMinMs - 1, {}));
+            CHECK(w::PoolDueOffline(*logged, nowMs + 10 * kMinute + offlineMinMs, {}));
+        }
     }
 
     if (g_fail)

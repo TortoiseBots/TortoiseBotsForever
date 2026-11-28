@@ -1,4 +1,5 @@
 #pragma once
+#include "ItemTemplate.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/BattleShoutPolicy.h"
 #include "playerbot/WarriorRageGatePolicy.h"
@@ -52,10 +53,12 @@ namespace ai
                 return false;
 
             if (Player* playerTarget = target->ToPlayer())
-                return GetWeaponForAttackCompat(playerTarget, BASE_ATTACK, true, true) != nullptr;
+                return playerTarget->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
 
             Creature* creatureTarget = target->ToCreature();
-            return creatureTarget && CreatureHasWeaponCompat(creatureTarget);
+            uint32 const mainHandId = creatureTarget ? creatureTarget->GetVirtualItemId(0) : 0;
+            ItemTemplate const* mainHand = mainHandId ? sObjectMgr->GetItemTemplate(mainHandId) : nullptr;
+            return mainHand && mainHand->GetClass() == ITEM_CLASS_WEAPON;
         }
     };
     DEBUFF_TRIGGER(DemoralizingShoutDebuffTrigger, "demoralizing shout");
@@ -109,6 +112,15 @@ namespace ai
             return ai->HasAura("battle stance", bot) && SpellCanBeCastedTrigger::IsActive();
         }
     };
+    // Victory Rush (402927, class-line taught): free damage and a self heal, but
+    // only inside the window a killing blow opens (aura 402975). The window is
+    // the spell's own usable state, so it is read by id rather than by name.
+    class VictoryRushTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        VictoryRushTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "victory rush") {}
+        bool IsActive() override;
+    };
     class MockingBlowTauntTrigger : public LoseAggroTrigger
     {
     public:
@@ -128,7 +140,7 @@ namespace ai
                 bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
             return ShouldMockingBlow(ai->HasSpell("mocking blow"), LoseAggroTrigger::IsActive(),
                 taunt && sServerFacade.IsSpellReady(bot, taunt), mocking && sServerFacade.IsSpellReady(bot, mocking),
-                target && bot->CanReachWithMeleeAutoAttack(target),
+                target && bot->IsWithinMeleeRange(target),
                 RageAfterStanceSwap(ai->HasAura("battle stance", bot), rage, tmRank));
         }
     };
@@ -208,12 +220,12 @@ namespace ai
                 BattleShoutAttackPower(AI_VALUE2(uint32, "spell id", "battle shout")), talentBonus);
             if (Aura* might = ai->GetAura("blessing of might", bot))
             {
-                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(GetSpellEntryCompat(might->GetSpellProto())->Id)))
+                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(might->GetSpellInfo()->Id)))
                     return false;
             }
             if (Aura* greaterMight = ai->GetAura("greater blessing of might", bot))
             {
-                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(GetSpellEntryCompat(greaterMight->GetSpellProto())->Id)))
+                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(greaterMight->GetSpellInfo()->Id)))
                     return false;
             }
             return true;
@@ -306,7 +318,7 @@ namespace ai
             Unit* target = GetTarget();
             if (!target || !target->IsAlive())
                 return false;
-            return GetWeaponForAttackCompat(bot, BASE_ATTACK, true, true) != nullptr;
+            return bot->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
         }
     };
 }

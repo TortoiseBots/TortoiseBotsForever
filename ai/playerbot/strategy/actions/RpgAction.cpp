@@ -16,7 +16,7 @@ bool RpgAction::Execute(Event& event)
 
     if (!guidP && ai->GetMaster())
     {
-        guidP = GuidPosition(ai->GetMaster()->GetSelectionGuid(), ai->GetMaster());
+        guidP = GuidPosition(ai->GetMaster()->GetTarget(), ai->GetMaster());
         if (guidP)
         {
             RemIgnore(guidP);

@@ -1,10 +1,12 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "ListSpellsAction.h"
-#include "playerbot/TbCompatCH.h"
+#include "DB2Stores.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/policy/class/SpellListNamePolicy.h"
 #include "playerbot/ServerFacade.h"
+#include "host/TbSpellHelpers.h"
 
 using namespace ai;
 
@@ -13,25 +15,25 @@ std::set<uint32> ListSpellsAction::vendorItems;
 
 bool CompareSpells(std::pair<uint32, std::string>& s1, std::pair<uint32, std::string>& s2)
 {
-    const SpellEntry* const si1 = sServerFacade.LookupSpellInfo(s1.first);
-    const SpellEntry* const si2 = sServerFacade.LookupSpellInfo(s2.first);
-    int p1 = si1->School * 20000;
-    int p2 = si2->School * 20000;
+    SpellInfo const* const si1 = sSpellMgr->GetSpellInfo(s1.first, DIFFICULTY_NONE);
+    SpellInfo const* const si2 = sSpellMgr->GetSpellInfo(s2.first, DIFFICULTY_NONE);
+    int p1 = TbSpellHelpers::SchoolId(si1->SchoolMask) * 20000;
+    int p2 = TbSpellHelpers::SchoolId(si2->SchoolMask) * 20000;
 
     uint32 skill1 = 0, skill2 = 0;
     uint32 skillValue1 = 0, skillValue2 = 0;
     for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
     {
         SkillLineAbilityEntry const* skillLine = sSkillLineAbilityStore.LookupEntry(j);
-        if (skillLine && SkillLineAbilitySpellCompat(skillLine) == s1.first)
+        if (skillLine && uint32(skillLine->Spell) == s1.first)
         {
-            skill1 = SkillLineAbilitySkillCompat(skillLine);
-            skillValue1 = SkillLineAbilityMinCompat(skillLine);
+            skill1 = skillLine->SkillLine;
+            skillValue1 = uint32(skillLine->MinSkillLineRank);
         }
-        if (skillLine && SkillLineAbilitySpellCompat(skillLine) == s2.first)
+        if (skillLine && uint32(skillLine->Spell) == s2.first)
         {
-            skill2 = SkillLineAbilitySkillCompat(skillLine);
-            skillValue2 = SkillLineAbilityMinCompat(skillLine);
+            skill2 = skillLine->SkillLine;
+            skillValue2 = uint32(skillLine->MinSkillLineRank);
         }
         if (skill1 && skill2) break;
     }
@@ -44,7 +46,7 @@ bool CompareSpells(std::pair<uint32, std::string>& s1, std::pair<uint32, std::st
 
     if (p1 == p2)
     {
-        return strcmp(si1->SpellName[0].c_str(), si1->SpellName[1].c_str()) > 0;
+        return strcmp(TbSpellHelpers::SpellName(si1, LOCALE_enUS), TbSpellHelpers::SpellName(si1, LocaleConstant(1))) > 0;
     }
 
     return p1 > p2;
@@ -58,7 +60,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
         {
             SkillLineAbilityEntry const* skillLine = sSkillLineAbilityStore.LookupEntry(j);
             if (skillLine)
-                skillSpells[SkillLineAbilitySpellCompat(skillLine)] = skillLine;
+                skillSpells[uint32(skillLine->Spell)] = skillLine;
         }
     }
 
@@ -124,22 +126,23 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
     for (PlayerSpellMap::iterator itr = bot->GetSpellMap().begin(); itr != bot->GetSpellMap().end(); ++itr) {
         const uint32 spellId = itr->first;
 
-        if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled || IsPassiveSpell(spellId))
+        if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled || TbSpellHelpers::IsPassive(spellId))
             continue;
 
-        const SpellEntry* const pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* const pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!pSpellInfo)
             continue;
 
         SkillLineAbilityEntry const* skillLine = skillSpells[spellId];
-        if (skill != SKILL_NONE && (!skillLine || SkillLineAbilitySkillCompat(skillLine) != skill))
+        if (skill != SKILL_NONE && (!skillLine || skillLine->SkillLine != skill))
             continue;
 
-        std::string comp = pSpellInfo->SpellName[0];
+        char const* spellName = TbSpellHelpers::SpellName(pSpellInfo);
+        std::string comp = spellName;
         if (ai::SpellListHasName(ignoreList, comp) || ai::SpellListHasName(alreadySeenList, comp))
             continue;
 
-        if (!filter.empty() && !strstri(pSpellInfo->SpellName[0], filter.c_str()))
+        if (!filter.empty() && !strstri(spellName, filter.c_str()))
             continue;
 
         bool first = true;
@@ -152,11 +155,11 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                 continue;
             }
 
-            uint32 itemid = pSpellInfo->Reagent[x];
-            uint32 reagentsRequired = pSpellInfo->ReagentCount[x];
+            uint32 itemid = uint32(pSpellInfo->Reagent[x]);
+            uint32 reagentsRequired = pSpellInfo->ReagentCount[x] < 0 ? 0u : uint32(pSpellInfo->ReagentCount[x]);
             if (itemid)
             {
-                ItemPrototype const* proto = GetItemProtoByIdCompat(itemid);
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid);
                 if (proto)
                 {
                     if (first) { materials << ": "; first = false; }
@@ -187,24 +190,27 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
         bool filtered = false;
         if (skillLine)
         {
-            for (int i = 0; i < 3; ++i)
+            auto const& effects = pSpellInfo->GetEffects();
+            size_t const effectCount = std::min<size_t>(3, effects.size());
+            for (size_t i = 0; i < effectCount; ++i)
             {
-                if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM)
+                if (effects[i].Effect == SPELL_EFFECT_CREATE_ITEM)
                 {
-                    ItemPrototype const* proto = GetItemProtoByIdCompat(pSpellInfo->EffectItemType[i]);
+                    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(effects[i].ItemType);
                     if (proto)
                     {
                         if (craftCount)
                             out << "|cffffff00(x" << craftCount << ")|r ";
                         out << chat->formatItem(proto);
 
-                        if ((minLevel || maxLevel) && (!proto->RequiredLevel || (int)proto->RequiredLevel < minLevel || (int)proto->RequiredLevel > maxLevel))
+                        uint32 const reqLevel = tbhost::GetItemRequiredLevel(proto);
+                        if ((minLevel || maxLevel) && (!reqLevel || (int)reqLevel < minLevel || (int)reqLevel > maxLevel))
                         {
                             filtered = true;
                             break;
                         }
 
-                        if (slot != EQUIPMENT_SLOT_END && !ItemProtoFitsSlotCompat(bot, proto, slot))
+                        if (slot != EQUIPMENT_SLOT_END && !false)
                         {
                             filtered = true;
                             break;
@@ -225,12 +231,12 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
 
         out << materials.str();
 
-        if (skillLine && SkillLineAbilitySkillCompat(skillLine))
+        if (skillLine && skillLine->SkillLine)
         {
-            int GrayLevel = (int)SkillLineAbilityMaxCompat(skillLine),
-                GreenLevel = (int)(SkillLineAbilityMaxCompat(skillLine) + SkillLineAbilityMinCompat(skillLine)) / 2,
-                YellowLevel = (int)SkillLineAbilityMinCompat(skillLine),
-                SkillValue = (int)bot->GetSkillValue(SkillLineAbilitySkillCompat(skillLine));
+            int GrayLevel = (int)uint32(skillLine->TrivialSkillLineRankHigh),
+                GreenLevel = (int)(uint32(skillLine->TrivialSkillLineRankHigh) + uint32(skillLine->MinSkillLineRank)) / 2,
+                YellowLevel = (int)uint32(skillLine->MinSkillLineRank),
+                SkillValue = (int)bot->GetSkillValue(skillLine->SkillLine);
 
             out << " - ";
             if (SkillValue >= GrayLevel)
@@ -248,7 +254,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
             continue;
 
         spells.push_back(std::pair<uint32, std::string>(spellId, out.str()));
-        alreadySeenList += pSpellInfo->SpellName[0];
+        alreadySeenList += spellName;
         alreadySeenList += ",";
     }
 

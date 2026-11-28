@@ -8,6 +8,7 @@
 #include "PlayerbotTextMgr.h"
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
+#include <queue>
 #include <stack>
 #include "strategy/IterateItemsMask.h"
 #include "BotDiagnostics.h"
@@ -22,7 +23,6 @@
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/BotAreaTriggerPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
-#include "playerbot/TbCompatCL.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "../../runtime/BotManager.h"
 
@@ -68,12 +68,7 @@ public:
     explicit PlayerbotChatHandler(Player* pMasterPlayer) : ChatHandler(pMasterPlayer->GetSession()) {}
     void sysmessage(std::string str) { SendSysMessage(str.c_str()); }
     uint32 extractQuestId(std::string str);
-    uint32 extractSpellId(std::string str) { return ExtractSpellIdCompat(this, str); }
-    // The core's chat link extractors are protected; a helper outside the class reaches them as a friend, on either core.
-    template <class Handler>
-    friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);
-    template <class Handler>
-    friend std::uint32_t ExtractQuestIdCompat(Handler*, std::string);
+    uint32 extractSpellId(std::string str);
 };
 
 class ChannelAcces
@@ -492,9 +487,9 @@ public:
     Creature* GetCreature(ObjectGuid guid) const;
     Creature* GetAnyTypeCreature(ObjectGuid guid) const;
     Unit* GetUnit(ObjectGuid guid);
-    static Unit* GetUnit(CreatureDataPair const* creatureDataPair);
+    static Unit* GetUnit(std::pair<ObjectGuid::LowType const, CreatureData> const* creatureDataPair);
     GameObject* GetGameObject(ObjectGuid guid);
-    static GameObject* GetGameObject(GameObjectDataPair const* gameObjectDataPair);
+    static GameObject* GetGameObject(std::pair<ObjectGuid::LowType const, GameObjectData> const* gameObjectDataPair);
     WorldObject* GetWorldObject(ObjectGuid guid);
     std::vector<Player*> GetPlayersInGroup();
     void DropQuest(uint32 questId);
@@ -570,18 +565,18 @@ public:
     virtual bool HasAura(std::string spellName, Unit* player, bool maxStack = false, bool checkIsOwner = false, int maxAmount = -1, bool hasMyAura = false, int minDuration = 0, int auraTypeId = TOTAL_AURAS);
     virtual bool HasAnyAuraOf(Unit* player, ...);
     virtual bool HasMyAura(std::string spellName, Unit* player) { return HasAura(spellName, player, false, false, -1, true); }
-    uint8 GetHealthPercent(const Unit& target) const;
-    uint8 GetHealthPercent() const;
+    uint8 GetHealthPct(const Unit& target) const;
+    uint8 GetHealthPct() const;
     uint8 GetManaPercent(const Unit& target) const;
     uint8 GetManaPercent() const;
 
     virtual bool IsInterruptableSpellCasting(Unit* player, std::string spell, uint8 effectMask);
     virtual bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override = nullptr);
     bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override, bool* outHasSpreading);
-    bool canDispel(const SpellEntry* entry, uint32 dispelType, const DispelOverride* override = nullptr);
+    bool canDispel(SpellInfo const* entry, uint32 dispelType, const DispelOverride* override = nullptr);
     static bool IsNeverDispelSpell(uint32 spellId);
-    static bool IsSpreadingAura(const SpellEntry* entry);
-    static bool IsHealSpell(const SpellEntry* entry);
+    static bool IsSpreadingAura(SpellInfo const* entry);
+    static bool IsHealSpell(SpellInfo const* spell);
 
     static bool IsMiningNode(const GameObject* go);
     static bool IsHerb(const GameObject* go);
@@ -596,7 +591,7 @@ public:
     bool HasSpellItems(uint32 spellId, const Item* castItem) const;
     void DurabilityLoss(Item* item, double percent);
 
-    SpellCastResult CheckSpellTargetAlignment(SpellEntry const* spellInfo, Unit* target);
+    SpellCastResult CheckSpellTargetAlignment(SpellInfo const* spellInfo, Unit* target);
 
     virtual bool CanCastSpell(std::string name, Unit* target, uint8 effectMask = 0, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
     bool CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask = 0, bool checkHasSpell = true, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
@@ -635,7 +630,7 @@ public:
 
     void InventoryIterateItems(IterateItemsVisitor* visitor, IterateItemsMask mask);
     void InventoryTellItems(Player* player, std::map<uint32, int> items, std::map<uint32, bool> soulbound);
-    void InventoryTellItem(Player* player, ItemPrototype const* proto, int count, bool soulbound);
+    void InventoryTellItem(Player* player, ItemTemplate const* tpl, int count, bool soulbound);
     std::list<Item*> InventoryParseItems(std::string text, IterateItemsMask mask);
     uint32 InventoryGetItemCount(FindItemVisitor* visitor, IterateItemsMask mask);
     std::string InventoryParseOutfitName(std::string outfit);
@@ -654,8 +649,8 @@ public:
     std::vector<Item*> GetInventoryItems();
     uint32 GetInventoryItemsCountWithId(uint32 itemId);
     bool HasItemInInventory(uint32 itemId);
-    bool HasNotFullStacksInBagsForLootItems(LootItemList const& questLootItemList);
-    bool HasQuestItemsInLootList(LootItemList const& questLootItemList);
+    bool HasNotFullStacksInBagsForLootItems(std::vector<LootItem> const& questLootItemList);
+    bool HasQuestItemsInLootList(std::vector<LootItem> const& questLootItemList);
     bool HasQuestItemsInWOLootList(WorldObject* wo);
     bool CanLootSomethingFromWO(WorldObject* wo);
 private:
@@ -764,7 +759,7 @@ public:
     //Bot has a master that is actively playing.
     bool HasActivePlayerMaster() { Player* m = GetLiveMaster(); return m && m->GetSession() && HasNetworkTransportCompat(m->GetSession()); }
     //Checks if the bot is summoned as alt of a player
-    bool IsAlt() { return HasRealPlayerMaster() && !TortoiseBots::BotManager::Instance().IsRandomBot(bot->GetObjectGuid()); }
+    bool IsAlt() { return HasRealPlayerMaster() && !TortoiseBots::BotManager::Instance().IsRandomBot(bot->GetGUID()); }
     // Module-owned characters keep their saved build and class defaults. This
     // identity is available before the adapter binds the transient master
     // pointer, which is important while PlayerbotAI constructs its engines.
@@ -776,7 +771,7 @@ public:
     //Get the group leader or the master of the bot.
     Player* GetGroupMaster();
 
-    bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGuid() == bot->GetObjectGuid(); }
+    bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGUID() == bot->GetGUID(); }
 
     //Check if player is safe to use.
     static bool IsSafe(Player* player, WorldObject* obj) {return obj && obj->GetMapId() == player->GetMapId() && obj->GetInstanceId() == player->GetInstanceId() && (!obj->IsPlayer() || !((Player*)obj)->IsBeingTeleported() || !((Player*)obj)->GetSession()->GetPlayer()); }
@@ -823,7 +818,7 @@ public:
     void SetMaster(Player* m)
     {
         this->master = m;
-        this->masterGuid = m ? m->GetObjectGuid() : ObjectGuid();
+        this->masterGuid = m ? m->GetGUID() : ObjectGuid();
     }
     // Clear only the raw pointer after a human logout. Keep masterGuid so the
     // module can rebind the same owned bot when that character reconnects.
@@ -922,7 +917,7 @@ public:
     // SpellGlobalCooldownRemainingMs); duration 0 = none yet.
     uint32 spellGcdStartMs_ = 0;
     uint32 spellGcdDurationMs_ = 0;
-    void NoteSpellGlobalCooldown(SpellEntry const* spellInfo);
+    void NoteSpellGlobalCooldown(SpellInfo const* spellInfo);
     uint32 prevKillerEntry_ = 0; // the kind that killed the bot before (lethal-kind rule in OnDeath)
     uint32 prevKillerMs_ = 0;
     // Death-cluster escape (see OnDeath): deaths inside one small area within a
@@ -1092,8 +1087,22 @@ public:
         // strategy in AiFactory, and survives ResetStrategies() - which is the
         // whole point, since that runs whenever the master changes, i.e. right
         // when the bot joins the player's group.
-        void SetForcedRole(uint8 role) { m_forcedRole = role; }
+        void SetForcedRole(uint8 role)
+        {
+            if (m_forcedRole == role)
+                return;
+            m_forcedRole = role;
+            ClearCachedItemUsage();
+        }
         uint8 GetForcedRole() const { return m_forcedRole; }
+        // Item usage is scored against the spec the gear passes read, so a
+        // role or spec change must not leave the old verdicts cached for the
+        // bags and the loot until they expire.
+        void ClearCachedItemUsage()
+        {
+            if (aiObjectContext)
+                aiObjectContext->ClearValues("item usage");
+        }
         // Denied crowd-control kinds as CcPermissions bits. 0 allows everything; a side that never sets the mask keeps
         // today's behaviour exactly (the cast check below returns before reading any kind).
         void SetCcDeniedMask(uint32 mask) { m_ccDeniedMask = mask; }

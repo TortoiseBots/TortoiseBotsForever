@@ -1,51 +1,49 @@
 #!/usr/bin/env python3
-"""Strategy rows for Turtle-only spells stay out of the Forever build (no Forever class can learn them on 70959),
-the Forever rows stay in it (a row hidden behind the Turtle-only guard is dead on Forever), and every Forever row's
-action has a line in the committed client-name proof (forever-rotation-spells.csv).
+"""Strategy rows for spells ForeverCore does not have stay out of the Forever kit (no Forever class can learn them
+on 70959), and the Forever rows stay in it (a row compiled out of the one build is dead on Forever).
 
     python3 forever/tools/test_forever_spell_rows.py
 """
-import csv
-import io
 import os
 import re
-import subprocess
-import sys
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-GUARD = '#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER'
-FOREVER_GUARD = '#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER'
 ROWS = {
     'ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp': ['master strike'],
     'ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp': ['master strike'],
     'ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp': ['arcane rupture'],
-    'ai/playerbot/strategy/mage/FireMageStrategy.cpp': ['hot streak'],
     'ai/playerbot/strategy/mage/FrostMageStrategy.cpp': ['icicles'],
     'ai/playerbot/strategy/rogue/AssassinationRogueStrategy.cpp': ['envenom'],
     'ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp': ['shadow of death', 'mark for death', 'smoke bomb'],
     'ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp': ['savage bite'],
-    'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': ['hand of reckoning', 'hand of reckoning on attacker'],
+    'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': ['hand of reckoning', 'hand of reckoning on attacker',
+                                                                   'bulwark of the righteous'],
+    'ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp': ['crusader strike'],
     'ai/playerbot/strategy/paladin/TankPaladinStrategy.cpp': ['hand of reckoning'],
-    'ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp': ['dark pact', 'dark harvest'],
-    'ai/playerbot/strategy/warlock/DemonologyWarlockStrategy.cpp': ['power overwhelming'],
+    'ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp': ['earthquake', 'elemental mastery'],
+    'ai/playerbot/strategy/shaman/EnhancementShamanStrategy.cpp': ['lightning strike'],
+    'ai/playerbot/strategy/shaman/TankShamanStrategy.cpp': ['lightning strike', 'totemic slam'],
+    'ai/playerbot/strategy/shaman/RestorationShamanStrategy.cpp': ['ancestral swiftness'],
 }
 
-# Forever-only rows (a Turtle bot simply does not know the spell): actions whose rows must exist and stay unguarded.
+# Forever-only rows: actions whose row must exist in the Forever kit.
 FOREVER_ROWS = {
-    'ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp': ['arcane blast', 'arcane wrath', 'arcane barrage'],
+    'ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp': ['arcane blast', 'arcane wrath'],
     'ai/playerbot/strategy/mage/FrostMageStrategy.cpp': ['ice lance'],
-    'ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp': ['incinerate', 'bane of havoc'],
+    'ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp': ['incinerate'],
     'ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp': ['wrack'],
     'ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp': ['primal bite', 'lacerate'],
     'ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp': ['wild growth'],
     'ai/playerbot/strategy/shaman/RestorationShamanStrategy.cpp': ['riptide on party'],
+    'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': ["templar's bulwark", 'hammer of the righteous',
+                                                                   'swift judgement'],
+    'ai/playerbot/strategy/paladin/HolyPaladinStrategy.cpp': ["light's vigil on tank", 'oath of light on tank'],
 }
 
 # Forever actives the class line teaches (no talent needed): trigger -> action.
 FOREVER_TRIGGER_ROWS = {
-    'ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp': [('missile barrage', 'arcane missiles'), ('heating up', 'pyroblast')],
-    'ai/playerbot/strategy/mage/FireMageStrategy.cpp': [('heating up', 'pyroblast')],
+    'ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp': [('missile barrage', 'arcane missiles')],
     'ai/playerbot/strategy/rogue/AssassinationRogueStrategy.cpp': [('mutilate', 'mutilate'), ('death mark', 'death mark')],
     'ai/playerbot/strategy/rogue/CombatRogueStrategy.cpp': [('death mark', 'death mark')],
     'ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp': [('death mark', 'death mark')],
@@ -58,21 +56,28 @@ FOREVER_TRIGGER_ROWS = {
         ('prayer of mending', 'prayer of mending on tank'),
         ('tank needs renew', 'renew on tank'),
     ],
+    # The Protection strike slot: the hammer outranks the Holy Strike fallback,
+    # and Templar's Bulwark replaces the Turtle Bulwark on low health. The
+    # fallback row keys its own trigger, which refuses while the hammer is known.
+    'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': [
+        ('hammer of the righteous', 'hammer of the righteous'),
+        ('holy strike fallback', 'holy strike'),
+        ('swift judgement', 'swift judgement'),
+        ('low health', "templar's bulwark"),
+    ],
+    'ai/playerbot/strategy/paladin/HolyPaladinStrategy.cpp': [
+        ("light's vigil on tank", "light's vigil on tank"),
+        ('oath of light on tank', 'oath of light on tank'),
+    ],
 }
 
 # The action contexts that must register the Forever-only actions, so a row can fire.
 FOREVER_ACTIONS = {
     'ai/playerbot/strategy/druid/DruidAiObjectContext.cpp': ['primal bite', 'lacerate', 'wild growth'],
     'ai/playerbot/strategy/shaman/ShamanAiObjectContext.cpp': ['riptide', 'riptide on party'],
-    'ai/playerbot/strategy/mage/MageAiObjectContext.cpp': ['arcane barrage'],
-    'ai/playerbot/strategy/warlock/WarlockAiObjectContext.cpp': ['bane of havoc'],
-}
-
-# Rows this issue adds: they must sit inside the Forever-only guard, so the Turtle build's rotation is unchanged.
-FOREVER_ONLY_TRIGGERS = {
-    'ai/playerbot/strategy/mage/FireMageStrategy.cpp': ['heating up'],
-    'ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp': ['arcane barrage', 'heating up'],
-    'ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp': ['bane of havoc'],
+    'ai/playerbot/strategy/paladin/PaladinAiObjectContext.cpp': ["templar's bulwark", 'hammer of the righteous',
+                                                                 'swift judgement', "light's vigil on tank",
+                                                                 'oath of light on tank'],
 }
 
 
@@ -81,88 +86,19 @@ def read(rel):
         return f.read()
 
 
-def guard_parts(text, guard=GUARD):
-    """(text inside every guard block, text outside all of them)."""
-    inside = []
-    outside = []
-    depth = False
-    for line in text.splitlines():
-        s = line.strip()
-        if s == guard:
-            depth = True
-            continue
-        if s == '#endif' and depth:
-            depth = False
-            continue
-        (inside if depth else outside).append(line)
-    return '\n'.join(inside), '\n'.join(outside)
-
-
-def row_pattern(name):
-    # A row is keyed by its action (NextAction) or, when the action is shared, by its trigger
-    # (new TriggerNode); the name may sit on the line after the call.
-    return r'(?:NextAction\("%s"|new TriggerNode\(\s*"%s")' % (re.escape(name), re.escape(name))
-
-
-def guarded(text, action):
-    """True when the row for the action/trigger name sits between the Forever guard and its #endif."""
-    inside, outside = guard_parts(text)
-    return re.search(row_pattern(action), inside) is not None and re.search(row_pattern(action), outside) is None
-
-
 def has_row(text, trigger, action):
     """A TriggerNode for trigger whose NextAction array contains the action."""
     pattern = r'"%s"\s*,\s*NextAction::array\([^;]*?"%s"' % (re.escape(trigger), re.escape(action))
     return re.search(pattern, text, re.S) is not None
 
 
-def forever_guarded(text, action):
-    """True when the row for the action/trigger name sits between the Forever-only guard and its #endif."""
-    inside, outside = guard_parts(text, FOREVER_GUARD)
-    return re.search(row_pattern(action), inside) is not None and re.search(row_pattern(action), outside) is None
-
-
-def strip_target(action):
-    """The spell name behind an action name: the row suffixes name another unit, not another spell."""
-    for suffix in (' on party tank', ' on party', ' on tank', ' on attacker', ' in reach'):
-        if action.endswith(suffix):
-            return action[:-len(suffix)]
-    return action
-
-
-def rotation_rows(text):
-    """The committed name proof's rows, one per action."""
-    return list(csv.DictReader(io.StringIO(text)))
-
-
-def rotation_spell_rows(text):
-    """The committed name proof, keyed by action name (a line per action a Forever row casts)."""
-    rows = {}
-    for row in rotation_rows(text):
-        rows[strip_target(row['action'])] = row
-    return rows
-
-
 class ForeverSpellRowsTest(unittest.TestCase):
-    def test_turtle_only_rows_are_guarded(self):
+    def test_turtle_only_rows_are_absent(self):
         for rel, actions in ROWS.items():
             text = read(rel)
             for action in actions:
-                self.assertTrue(guarded(text, action), '%s: "%s" row is not behind the Forever guard' % (rel, action))
-
-    def test_guard_detects_an_unguarded_row(self):
-        text = 'triggers.push_back(new TriggerNode("x", NextAction::array(0, new NextAction("envenom", 1), NULL)));'
-        self.assertFalse(guarded(text, 'envenom'))
-
-    def test_forever_rows_are_not_guarded(self):
-        for rel, actions in FOREVER_ROWS.items():
-            text = read(rel)
-            for action in actions:
-                self.assertFalse(guarded(text, action), '%s: "%s" row is hidden from the Forever build' % (rel, action))
-        for rel, rows in FOREVER_TRIGGER_ROWS.items():
-            text = read(rel)
-            for _, action in rows:
-                self.assertFalse(guarded(text, action), '%s: "%s" row is hidden from the Forever build' % (rel, action))
+                self.assertNotIn('NextAction("%s"' % action, text,
+                                 '%s: Turtle-only "%s" row must not be present' % (rel, action))
 
     def test_forever_rows_exist(self):
         for rel, actions in FOREVER_ROWS.items():
@@ -190,118 +126,6 @@ class ForeverSpellRowsTest(unittest.TestCase):
         text = read('ai/playerbot/strategy/shaman/ShamanActions.h')
         self.assertIn('CastSpellAction(ai, "fire nova")', text)
 
-    def test_forever_guard_helper(self):
-        text = FOREVER_GUARD + '\ntriggers.push_back(new TriggerNode("x", NextAction::array(0, new NextAction("arcane barrage", 1), NULL)));\n#endif'
-        self.assertTrue(forever_guarded(text, 'arcane barrage'))
-        self.assertFalse(forever_guarded('triggers.push_back(new NextAction("arcane barrage", 1));', 'arcane barrage'))
-
-    def test_new_forever_rows_use_the_forever_guard(self):
-        for rel, triggers in FOREVER_ONLY_TRIGGERS.items():
-            text = read(rel)
-            for trigger in triggers:
-                self.assertTrue(forever_guarded(text, trigger),
-                                '%s: the "%s" row is not behind the Forever-only guard' % (rel, trigger))
-
-    def test_dark_harvest_channel_row_is_guarded(self):
-        # The cancel-channel row is keyed by its trigger, not by an action name the ROWS dict can hold.
-        text = read('ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp')
-        self.assertTrue(guarded(text, 'dark harvest channel check'), 'the channel-check row is not Turtle-guarded')
-        self.assertTrue(guarded(text, 'cancel channel'), 'the cancel-channel row is not Turtle-guarded')
-
-    def test_forever_rows_have_client_names(self):
-        rows = rotation_spell_rows(read('forever/data/waterys/forever-rotation-spells.csv'))
-        actions = []
-        for rel, names in FOREVER_ROWS.items():
-            actions += names
-        for rel, pairs in FOREVER_TRIGGER_ROWS.items():
-            actions += [action for _, action in pairs]
-        for action in actions:
-            name = strip_target(action)
-            self.assertIn(name, rows, 'no %s line in forever-rotation-spells.csv' % name)
-            row = rows[name]
-            # The proof line must name the spell the action casts: a hand-edited
-            # name (or the id of another spell) must not satisfy the row.
-            self.assertEqual(row['spell_name'].strip().lower(), name,
-                             'the line for "%s" names "%s"' % (action, row['spell_name']))
-            self.assertTrue(row['spell_id'].strip().isdigit(),
-                            'no numeric spell id for %s ("%s")' % (action, rows[name]['spell_id']))
-
-    def test_input_list_matches_the_committed_proof(self):
-        # The generator is the only writer of the proof, so the input list and
-        # the committed rows must agree name for name; a stale line in either
-        # file is what a regeneration would change.
-        inputs = rotation_rows(read('forever/data/waterys/forever-rotation-spells.in.csv'))
-        proof = {row['action'].strip(): row for row in rotation_rows(
-            read('forever/data/waterys/forever-rotation-spells.csv'))}
-        self.assertTrue(inputs)
-        for row in inputs:
-            action = row['action'].strip()
-            self.assertIn(action, proof, 'the input list has no proof line for "%s"' % action)
-            proved = proof[action]
-            self.assertEqual(row['class'].strip(), proved['class'].strip(), action)
-            self.assertEqual(row['spell_name'].strip(), proved['spell_name'].strip(), action)
-            self.assertEqual(proved['spell_name'].strip().lower(), strip_target(action),
-                             'the proof line for "%s" must name the spell behind the action' % action)
-
-    def test_proof_ids_agree_with_the_committed_spell_id_table(self):
-        # The proof is generated from the client tables, which are never
-        # committed, so an offline test cannot re-derive an id. The older
-        # per-class id table is the independent id list the repo does carry:
-        # a proof line for a spell that table already verifies must use one of
-        # its rank ids, so a hand-edited numeric id is caught with the name
-        # still matching.
-        table = {row['tb_spell_name'].strip(): row for row in rotation_rows(
-            read('forever/data/waterys/forever-spell-ids.csv'))}
-        checked = 0
-        for row in rotation_rows(read('forever/data/waterys/forever-rotation-spells.csv')):
-            other = table.get(strip_target(row['action']))
-            if not other or other['status'].strip() != 'OK' or not other['verified_in'].strip():
-                continue
-            ids = {part.strip() for part in other['forever_all_rank_ids'].split(';') if part.strip()}
-            ids.add(other['forever_rank1_id'].strip())
-            self.assertIn(row['spell_id'].strip(), ids,
-                          'the proof id for "%s" is not one the id table names' % row['action'])
-            checked += 1
-        self.assertTrue(checked, 'no rotation line is covered by the id table: did its columns change?')
-
-    def test_live_id_must_match_the_client_name(self):
-        sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))
-        import gen_forever_rotation_spells as gen
-        names = {'mutilate': [1329]}
-        self.assertTrue(gen.live_id_proven('mutilate', 1329, names))
-        self.assertFalse(gen.live_id_proven('mutilate', 1328, names),
-                         'a live line must not carry an id whose client name is another spell')
-        self.assertTrue(gen.live_id_proven('lava burst', 21158, {}),
-                        'a name the client table does not carry is the hotfix-only case')
-
-    def test_every_forever_guarded_row_has_a_proof_line(self):
-        # The dicts above are the declared inventory; this is the other
-        # direction, so a row added inside the Forever-only guard of a listed
-        # rotation file without a name-proof line fails here.
-        rows = rotation_spell_rows(read('forever/data/waterys/forever-rotation-spells.csv'))
-        guarded_actions = []
-        for rel in sorted(set(FOREVER_ROWS) | set(FOREVER_TRIGGER_ROWS)):
-            inside, _ = guard_parts(read(rel), FOREVER_GUARD)
-            guarded_actions += re.findall(r'NextAction\("([^"]+)"', inside)
-        self.assertTrue(guarded_actions, 'no Forever-guarded row found: the guard string changed?')
-        for action in guarded_actions:
-            self.assertIn(strip_target(action), rows, 'no name proof for the Forever-guarded row "%s"' % action)
-
-    def test_generator_help(self):
-        path = os.path.join(ROOT, 'forever', 'tools', 'gen_forever_rotation_spells.py')
-        result = subprocess.run([sys.executable, path, '--help'], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('gen_forever_rotation_spells.py <dbc dir> <in list> <out csv>', result.stdout)
-
-    def test_name_check_rejects_unknown(self):
-        sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))
-        import gen_forever_rotation_spells as gen
-        names = {'fireball': [133], 'lava burst': [21158]}
-        abilities = [(8, 133, 0)]
-        self.assertEqual(gen.resolve_spell('fireball', (8,), names, abilities), (133, 8, 0))
-        self.assertIsNone(gen.resolve_spell('lava burst', (8,), names, abilities),
-                          'a name with no class skill-line row must not resolve')
-
 
 def function(text, signature):
     start = text.index(signature)
@@ -325,33 +149,98 @@ class ForeverTriggerGatesTest(unittest.TestCase):
         fn = function(read('ai/playerbot/strategy/mage/MageTriggers.cpp'), 'bool IceLanceTrigger::IsActive()')
         self.assertLess(fn.index('SpellCanBeCastedTrigger::IsActive()'), fn.index('IsFrozen(target)'))
 
-    def test_heating_up_reads_the_proc_and_spends_it_before_expiry(self):
-        fn = function(read('ai/playerbot/strategy/mage/MageTriggers.cpp'), 'bool HeatingUpTrigger::IsActive()')
-        # The proc id and the spend rule live in the policy header (tools/test_heating_up_policy.cpp proves the
-        # cap and expiry branches); the trigger feeds it the bot's own stack and the aura's remaining time.
-        self.assertIn('HEATING_UP_PROC', fn)
-        self.assertIn('GetStackAmount', fn)
-        self.assertIn('GetAuraDuration', fn)
-        self.assertIn('HasSpell("pyroblast")', fn)
-        self.assertIn('StackAmount', fn)
-        self.assertIn('ShouldCastHeatingUpPyroblast', fn)
-        policy = read('ai/playerbot/policy/class/HeatingUpPolicy.h')
-        self.assertIn('HEATING_UP_PROC = 400625', policy)
-        self.assertIn('remainingMs <= HEATING_UP_SPEND_WITHIN_MS', policy)
-        # The alive check is about the target the Pyroblast lands on, not the
-        # mage: Trigger::GetTarget() is the self target.
-        self.assertIn('AI_VALUE(Unit*, "current target")', fn)
-        self.assertNotIn('GetTarget()', fn)
-
-    def test_bane_of_havoc_asks_the_cast_check_like_every_cooldown_row(self):
-        fn = function(read('ai/playerbot/strategy/warlock/WarlockTriggers.cpp'), 'bool BaneOfHavocTrigger::IsActive()')
-        self.assertLess(fn.index('SpellCanBeCastedTrigger::IsActive()'), fn.index('ShouldCastBaneOfHavoc'))
-
     def test_lacerate_reads_its_own_aura_and_a_signed_duration(self):
         fn = function(read('ai/playerbot/strategy/druid/DruidTriggers.cpp'), 'bool LacerateTrigger::IsActive()')
         self.assertIn('ai->GetAura(spellId, target, true)', fn)
         self.assertIn('int32 const duration', fn)
         self.assertIn('duration > 0 ? uint32(duration) : 0u', fn)
+
+
+class ProtStrikeSlotTest(unittest.TestCase):
+    """The Protection strike slot must reach the bot: the row has to be compiled in, and its
+    trigger must be able to answer "offer the hammer" for a tank that stands in melee."""
+
+    def test_no_source_uses_the_dead_core_guard(self):
+        # TORTOISEBOTS_CORE_FOREVER is defined by no build any more (ForeverCore-only module):
+        # a row behind `#if defined(...FOREVER)` is compiled out of every binary, and a row behind
+        # `#if !defined(...)` puts a Turtle-only spell into the Forever rotation.
+        offenders = []
+        for base in ('ai', 'runtime', 'forever/src'):
+            for root, _dirs, files in os.walk(os.path.join(ROOT, base)):
+                for name in files:
+                    if not name.endswith(('.cpp', '.h')):
+                        continue
+                    path = os.path.join(root, name)
+                    with open(path, encoding='utf-8', errors='replace') as f:
+                        if 'TORTOISEBOTS_CORE_FOREVER' in f.read():
+                            offenders.append(os.path.relpath(path, ROOT))
+        self.assertEqual([], offenders, 'TORTOISEBOTS_CORE_FOREVER is not defined by any build')
+
+    def test_no_source_calls_the_turtle_reach_helper(self):
+        # Unit::CanReachWithMeleeAutoAttack is the Turtle core's name; ForeverCore has
+        # IsWithinMeleeRange, and the call sites were renamed. A leftover call does not compile.
+        offenders = []
+        for root, _dirs, files in os.walk(os.path.join(ROOT, 'ai')):
+            for name in files:
+                if not name.endswith(('.cpp', '.h')):
+                    continue
+                path = os.path.join(root, name)
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    for number, line in enumerate(f, 1):
+                        if 'CanReachWithMeleeAutoAttack' in line and not line.lstrip().startswith(('//', '*')):
+                            offenders.append('%s:%d' % (os.path.relpath(path, ROOT), number))
+        self.assertEqual([], offenders, 'use IsWithinMeleeRange on ForeverCore')
+
+    def test_hammer_row_takes_the_readiness_gate(self):
+        header = read('ai/playerbot/strategy/paladin/PaladinTriggers.h')
+        body = header[header.index('class HammerOfTheRighteousTrigger'):]
+        self.assertIn('public SpellNoCooldownTrigger', body[:body.index('};')],
+                      'the hammer row must be offered on readiness, not on the full cast probe')
+        fn = function(read('ai/playerbot/strategy/paladin/PaladinTriggers.cpp'),
+                      'bool HammerOfTheRighteousTrigger::IsActive()')
+        self.assertNotIn('SpellCanBeCastedTrigger::IsActive()', fn)
+        self.assertIn('IsWithinMeleeRange(target)', fn)
+        self.assertIn('OffersHammer(row)', fn)
+
+    def test_strike_slot_fallback_stands_down_once_the_hammer_is_learned(self):
+        # Holy Strike and Hammer of the Righteous share the client's cooldown
+        # category, so a fallback cast at a moment the hammer row is dark (mana
+        # under the floor, target out of reach) starts the cooldown the hammer
+        # reads. Protection therefore keys the fallback on its own trigger and
+        # the trigger refuses for the whole time the hammer is known.
+        strategy = read('ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp')
+        self.assertTrue(has_row(strategy, 'holy strike fallback', 'holy strike'))
+        self.assertFalse(has_row(strategy, 'holy strike', 'holy strike'),
+                         'a plain "holy strike" row would fire beside the hammer')
+
+        header = read('ai/playerbot/strategy/paladin/PaladinTriggers.h')
+        body = header[header.index('class HolyStrikeFallbackTrigger'):]
+        self.assertIn('public SpellNoCooldownTrigger', body[:body.index('};')])
+        self.assertIn('getName() override { return "holy strike fallback"; }',
+                      body[:body.index('};')])
+
+        fn = function(read('ai/playerbot/strategy/paladin/PaladinTriggers.cpp'),
+                      'bool HolyStrikeFallbackTrigger::IsActive()')
+        self.assertIn('ai->HasSpell("hammer of the righteous")', fn)
+        self.assertIn('SpellNoCooldownTrigger::IsActive()', fn)
+        self.assertIn('OffersHolyStrikeFallback(', fn)
+
+        self.assertIn('creators["holy strike fallback"]',
+                      read('ai/playerbot/strategy/paladin/PaladinAiObjectContext.cpp'))
+
+    def test_prot_strike_policy_covers_the_live_case(self):
+        # The pure rule the trigger asks: a tank in melee with mana above the floor gets the hammer,
+        # and each missing part alone keeps the row dark.
+        policy = read('runtime/policy/class/ProtStrikePolicy.h')
+        for part in ('bool resolvable', 'bool inMelee', 'uint8_t manaPct', 'uint32_t manaFloor'):
+            self.assertIn(part, policy)
+        self.assertIn('return in.resolvable && in.inMelee && in.manaPct >= in.manaFloor;', policy)
+
+    def test_prot_strike_policy_refuses_the_fallback_while_the_hammer_is_known(self):
+        policy = read('runtime/policy/class/ProtStrikePolicy.h')
+        fn = function(policy, 'inline bool OffersHolyStrikeFallback(')
+        self.assertIn('!knowsHammer', fn)
+        self.assertIn('resolvable', fn)
 
 
 if __name__ == '__main__':

@@ -52,7 +52,7 @@ public:
         if (creature->IsCreature())
         {
             bool const totem = static_cast<Creature*>(creature)->IsTotem();
-            bool const npcSummoned = creature->GetOwnerGuid().IsCreature() || creature->GetCreatorGuid().IsCreature();
+            bool const npcSummoned = creature->GetOwnerGUID().IsCreature() || creature->GetCreatorGUID().IsCreature();
             bool const runKillFirst = inRun && npcSummoned &&
                 TortoiseBots::BotCommands::IsRunKillFirst(bot, creature->GetEntry());
             if (TortoiseBots::CcLeavesOut(totem, npcSummoned, inRun, runKillFirst))
@@ -150,7 +150,7 @@ public:
         if (AI_VALUE(Unit*,"rti target") == creature)
             return;
 
-        uint8 health = creature->GetHealthPercent();
+        uint8 health = creature->GetHealthPct();
         if (health < sPlayerbotAIConfig.mediumHealth)
             return;
 
@@ -161,8 +161,8 @@ public:
 
         if (AI_VALUE(uint8,"aoe count") > 2)
         {
-            WorldLocation aoe = AI_VALUE(WorldLocation,"aoe position");
-            if (sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(creature, aoe.x, aoe.y), sPlayerbotAIConfig.aoeRadius))
+            WorldPosition aoe = AI_VALUE(WorldPosition,"aoe position");
+            if (sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(creature, aoe.x, aoe.y), sPlayerbotAIConfig.aoeRadius))
                 return;
         }
 
@@ -183,14 +183,14 @@ public:
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {
-            Player *member = GetPlayerCompat(itr->guid);
+            Player *member = ObjectAccessor::FindPlayer(itr->guid);
             if(!member || !sServerFacade.IsAlive(member) || member == bot || bot->GetMapId() != member->GetMapId())
                 continue;
 
             if (!ai->IsTank(member))
                 continue;
 
-            float distance = sServerFacade.getDistance2d(member, creature);
+            float distance = sServerFacade.GetDistance2d(member, creature);
             if (distance < minDistance)
                 minDistance = distance;
         }
@@ -218,13 +218,13 @@ private:
         if (!group)
             return bot->GetVictim() == creature;
 
-        const ObjectGuid guid = creature->getObjectGuid();
+        const ObjectGuid guid = creature->GetGUID();
         for (Player* member : LiveGroupMembers(group))
         {
             if (!member || !sServerFacade.IsAlive(member) || member->GetMapId() != bot->GetMapId())
                 continue;
             if (member->GetVictim() == creature ||
-                (member != bot && member->GetSelectionGuid() == guid))
+                (member != bot && member->GetTarget() == guid))
                 return true;
             if (Unit* pet = member->GetPet())
                 if (pet->GetVictim() == creature)
@@ -248,7 +248,7 @@ private:
         {
             if (!member || !sServerFacade.IsAlive(member) || member->GetMapId() != bot->GetMapId())
                 continue;
-            for (Unit* attacker : member->GetAttackers())
+            for (Unit* attacker : member->getAttackers())
                 if (attacker && sServerFacade.IsAlive(attacker))
                     liveEnemies.insert(attacker);
             if (liveEnemies.size() > 1)
@@ -281,7 +281,7 @@ private:
             return false;
 
         // Not skull-marked (focus fire stays sacred).
-        if (group->GetTargetIcon(7) == creature->getObjectGuid())
+        if (group->GetTargetIcon(7) == creature->GetGUID())
             return false;
 
         return true;

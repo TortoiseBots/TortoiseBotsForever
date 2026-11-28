@@ -121,6 +121,8 @@ public:
         int64 created = 0;
         int64 lastLogin = 0;
         int64 lastLogout = 0;
+        uint32 lineageParent = 0;
+        uint32 lineageFounder = 0;
     };
 
     // The core's own `characters` table: what the pool reads to confirm a creation, and never the character cache.
@@ -132,9 +134,23 @@ public:
         bool online = false;
     };
 
+    // The lineage table (host/pool/TbPoolLineageStore.cpp): one row per level 1 alt a level 60 pool character rolled.
+    struct LineageRow
+    {
+        uint64 guid = 0;
+        uint64 parentGuid = 0;
+        uint64 founderGuid = 0;
+        std::string name;
+        uint8 race = 0;
+        uint8 klass = 0;
+        uint64 createdAt = 0;
+        uint64 reached60At = 0;
+    };
+
     std::vector<AccountRow> accounts;
     std::vector<CharacterRow> characters;
     std::vector<CoreCharacterRow> coreCharacters;
+    std::vector<LineageRow> lineageRows;
 
     // The startup reset's world: the guild tables, auctions, the module's row tables and the reset's own state table.
     // `extraTables` is the information_schema answer for those (a table absent from the map is missing).
@@ -169,11 +185,12 @@ public:
     bool failAuctionReads = false;
 
     std::set<std::string> accountColumns = { "username", "account_id", "stamp", "state", "created" };
-    std::set<std::string> characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout" };
+    std::set<std::string> characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout", "lineage_parent", "lineage_founder" };
     bool haveAccountTable = true;
     bool haveCharacterTable = true;
     bool failAccountInserts = false;
     bool failCharacterInserts = false;
+    bool failLineageInserts = false;
     int failUpdateNumber = 0;        // 1-based: this UPDATE and every one after it do not land (0 = none)
     bool failDeletes = false;
     bool failCharacterUpdate = false;
@@ -296,12 +313,12 @@ public:
                     Num(uint64(row.created)), Num(uint64(row.lastLogin)), Num(uint64(row.lastLogout)) });
             return MakeResult(std::move(out));
         }
-        if (sql.rfind("SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout` FROM `tb_pool_character`", 0) == 0 && haveCharacterTable)
+        if (sql.rfind("SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`, `lineage_parent`, `lineage_founder` FROM `tb_pool_character`", 0) == 0 && haveCharacterTable)
         {
             std::vector<std::vector<Field>> out;
             for (CharacterRow const& row : characters)
                 out.push_back({ Text(row.name), Num(row.hasGuid ? row.guid : 0), Num(row.accountId), Num(row.race), Num(row.klass), Num(row.gender),
-                    Text(row.state), Num(uint64(row.created)), Num(uint64(row.lastLogin)), Num(uint64(row.lastLogout)) });
+                    Text(row.state), Num(uint64(row.created)), Num(uint64(row.lastLogin)), Num(uint64(row.lastLogout)), Num(row.lineageParent), Num(row.lineageFounder) });
             return MakeResult(std::move(out));
         }
 
@@ -362,6 +379,25 @@ public:
                     return MakeResult({ { Text(row.appliedGeneration) } });
             return nullptr;
         }
+        // The lineage table (TbPoolLineageStore.cpp).
+        if (sql.rfind("SELECT `guid`, `parent_guid`, `founder_guid`, `name`, `race`, `class`, `created_at`, `reached_60_at` FROM `tortoise_bots_lineage`", 0) == 0
+            && HasExtraTable("tortoise_bots_lineage"))
+        {
+            std::vector<std::vector<Field>> out;
+            for (LineageRow const& row : lineageRows)
+                out.push_back({ Num(row.guid), Num(row.parentGuid), Num(row.founderGuid), Text(row.name), Num(row.race),
+                    Num(row.klass), Num(row.createdAt), Num(row.reached60At) });
+            return MakeResult(std::move(out));
+        }
+        if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_lineage` WHERE `guid` = ", 0) == 0 && HasExtraTable("tortoise_bots_lineage"))
+        {
+            uint64 const guid = uint64(std::strtoull(WhereValue(sql, "guid").c_str(), nullptr, 10));
+            uint64 count = 0;
+            for (LineageRow const& row : lineageRows)
+                if (row.guid == guid)
+                    ++count;
+            return MakeResult({ { Num(count) } });
+        }
         return nullptr;
     }
 
@@ -396,6 +432,9 @@ public:
     void DirectCommitTransaction(CharacterDatabaseTransaction const& /*trans*/)
     {
     }
+
+    // The real worker queues it; the fake applies it at once, which is what the queue does by the next read.
+    void Execute(char const* text) { DirectExecute(text); }
 
     bool DirectExecute(char const* text)
     {
@@ -449,6 +488,15 @@ public:
                 return false;
             return UpdateCharacter(sql);
         }
+        if (sql.rfind("ALTER TABLE `tb_pool_character` ADD COLUMN", 0) == 0)
+        {
+            fakePoolEvents.push_back("ALTER tb_pool_character");
+            if (sql.find("`lineage_parent`") != std::string::npos)
+                characterColumns.insert("lineage_parent");
+            if (sql.find("`lineage_founder`") != std::string::npos)
+                characterColumns.insert("lineage_founder");
+            return true;
+        }
         if (sql.rfind("DELETE FROM `tb_pool_character`", 0) == 0)
         {
             fakePoolEvents.push_back("DELETE tb_pool_character " + WhereValue(sql, "name"));
@@ -492,12 +540,62 @@ public:
                 found->completedAt = completed;
             return true;
         }
-        if (sql.rfind("DELETE FROM `tb_pool_lineage`", 0) == 0)
+        if (sql.rfind("DELETE FROM `tortoise_bots_lineage`", 0) == 0)
         {
-            fakePoolEvents.push_back("DELETE tb_pool_lineage");
-            if (!HasExtraTable("tb_pool_lineage"))
+            fakePoolEvents.push_back("DELETE tortoise_bots_lineage");
+            if (!HasExtraTable("tortoise_bots_lineage"))
                 return false;
-            extraTables["tb_pool_lineage"] = extraTables["tb_pool_lineage"];
+            lineageRows.clear();
+            return true;
+        }
+        if (sql.rfind("CREATE TABLE IF NOT EXISTS `tortoise_bots_lineage`", 0) == 0)
+        {
+            ++creates;
+            fakePoolEvents.push_back("CREATE tortoise_bots_lineage");
+            if (!HasExtraTable("tortoise_bots_lineage"))
+                extraTables["tortoise_bots_lineage"] = { "guid", "parent_guid", "founder_guid", "name", "race", "class", "created_at", "reached_60_at" };
+            return true;
+        }
+        if (sql.rfind("INSERT INTO `tortoise_bots_lineage`", 0) == 0)
+        {
+            fakePoolEvents.push_back("INSERT tortoise_bots_lineage " + FirstQuoted(sql));
+            if (!HasExtraTable("tortoise_bots_lineage") || failLineageInserts)
+                return false;
+            std::size_t const valuesAt = sql.find("VALUES (");
+            if (valuesAt == std::string::npos)
+                return false;
+            std::string const values = sql.substr(valuesAt + std::string("VALUES (").size());
+            std::vector<std::string> const parts = Split(values.substr(0, values.find(')')));
+            if (parts.size() < 8)
+                return false;
+            LineageRow row;
+            row.guid = uint64(std::strtoull(ParseValue(parts[0]).text.c_str(), nullptr, 10));
+            row.parentGuid = uint64(std::strtoull(ParseValue(parts[1]).text.c_str(), nullptr, 10));
+            row.founderGuid = uint64(std::strtoull(ParseValue(parts[2]).text.c_str(), nullptr, 10));
+            row.name = ParseValue(parts[3]).text;
+            row.race = uint8(std::strtoul(ParseValue(parts[4]).text.c_str(), nullptr, 10));
+            row.klass = uint8(std::strtoul(ParseValue(parts[5]).text.c_str(), nullptr, 10));
+            row.createdAt = uint64(std::strtoull(ParseValue(parts[6]).text.c_str(), nullptr, 10));
+            row.reached60At = uint64(std::strtoull(ParseValue(parts[7]).text.c_str(), nullptr, 10));
+            lineageRows.erase(std::remove_if(lineageRows.begin(), lineageRows.end(),
+                [&](LineageRow const& existing) { return existing.guid == row.guid; }), lineageRows.end());
+            lineageRows.push_back(row);
+            return true;
+        }
+        if (sql.rfind("UPDATE `tortoise_bots_lineage`", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(WhereValue(sql, "guid").c_str(), nullptr, 10));
+            fakePoolEvents.push_back("UPDATE tortoise_bots_lineage " + std::to_string(guid));
+            if (!HasExtraTable("tortoise_bots_lineage"))
+                return false;
+            for (LineageRow& row : lineageRows)
+            {
+                if (row.guid != guid)
+                    continue;
+                if (sql.find("`reached_60_at` = ") != std::string::npos)
+                    row.reached60At = uint64(std::strtoull(WhereValue(sql, "reached_60_at").c_str(), nullptr, 10));
+                return true;
+            }
             return true;
         }
         if (sql.rfind("DELETE FROM `ai_playerbot_db_store`", 0) == 0)
@@ -766,6 +864,8 @@ private:
             else if (column == "created") row.created = int64(std::strtoll(value.text.c_str(), nullptr, 10));
             else if (column == "last_login") row.lastLogin = int64(std::strtoll(value.text.c_str(), nullptr, 10));
             else if (column == "last_logout") row.lastLogout = int64(std::strtoll(value.text.c_str(), nullptr, 10));
+            else if (column == "lineage_parent") row.lineageParent = uint32(std::strtoul(value.text.c_str(), nullptr, 10));
+            else if (column == "lineage_founder") row.lineageFounder = uint32(std::strtoul(value.text.c_str(), nullptr, 10));
         }
         auto const found = std::find_if(characters.begin(), characters.end(), [&](CharacterRow const& other) { return other.name == row.name; });
         if (found != characters.end())
@@ -821,6 +921,8 @@ private:
             else if (column == "`race`") found->race = uint8(std::strtoul(value.text.c_str(), nullptr, 10));
             else if (column == "`class`") found->klass = uint8(std::strtoul(value.text.c_str(), nullptr, 10));
             else if (column == "`gender`") found->gender = uint8(std::strtoul(value.text.c_str(), nullptr, 10));
+            else if (column == "`lineage_parent`") found->lineageParent = uint32(std::strtoul(value.text.c_str(), nullptr, 10));
+            else if (column == "`lineage_founder`") found->lineageFounder = uint32(std::strtoul(value.text.c_str(), nullptr, 10));
         }
         return true;
     }
@@ -911,3 +1013,4 @@ private:
 
 inline FakePoolDatabase CharacterDatabase;
 inline FakePoolDatabase LoginDatabase;
+inline FakePoolDatabase WorldDatabase;

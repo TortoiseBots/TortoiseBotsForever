@@ -1,4 +1,5 @@
 #pragma once
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
 
@@ -155,7 +156,7 @@ namespace ai
 
         bool IsActive() override
         {
-            if (ai->HasAura("stealth", bot) && !bot->InBattleGround())
+            if (ai->HasAura("stealth", bot) && !bot->InBattleground())
             {
                 if (!AI_VALUE(bool, "has attackers") && !AI_VALUE(bool, "has enemy player targets"))
                 {
@@ -214,13 +215,13 @@ namespace ai
                 distance -= 10;
             }
 
-            if (bot->InBattleGround())
+            if (bot->InBattleground())
             {
                 distance += 20;
             }
 
 
-            return (target && sServerFacade.getDistance2d(bot, target) < distance);
+            return (target && sServerFacade.GetDistance2d(bot, target) < distance);
         }
     };
 
@@ -285,7 +286,7 @@ namespace ai
             }
 
             // use sprint on players
-            if (enemyPlayer && !bot->CanReachWithMeleeAutoAttack(enemyPlayer))
+            if (enemyPlayer && !bot->IsWithinMeleeRange(enemyPlayer))
             {
                 return true;
             }
@@ -318,8 +319,8 @@ namespace ai
         const bool cheat = ai->HasCheat(BotCheatMask::item);
         for (const uint32 itemId : itemIds)
         {
-            const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
-            if (proto && (bot->GetLevel() >= proto->RequiredLevel))
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+            if (proto && (bot->GetLevel() >= tbhost::GetItemRequiredLevel(proto)))
             {
                 if (cheat || bot->HasItemCount(itemId, 1))
                     return true;

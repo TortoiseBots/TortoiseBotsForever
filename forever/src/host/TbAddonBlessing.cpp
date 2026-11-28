@@ -2,13 +2,13 @@
 // per-player paladin blessing orders, `auto` reset, and `status` (`TBM:BLESSING`),
 // gated by `TbPlayerAuthPure.h` (`Tier::Owner` for changes, `Tier::Tactical` for
 // status) and persisted via `manual saved string` + `sPlayerbotDbStore.Save(ai)`.
+#include "host/TbCoreGlue.h"
 #include "host/TbAddonBlessing.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/TbAddonBlessingPure.h"
 
-#include "compat/botpch_forever.h"
 #include "host/TbAddonChannel.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"

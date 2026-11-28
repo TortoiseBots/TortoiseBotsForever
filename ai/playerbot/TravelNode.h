@@ -4,15 +4,12 @@
 #include <shared_mutex>
 #include <unordered_map>
 #include "WorldPosition.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 
 // The Deeprun Tram map: crossed only by riding the train, which bots cannot board.
 static constexpr uint32 MAP_DEEPRUN_TRAM = 369;
 
 class PlayerbotAI;
-// Moves a masterless pool bot stranded on the tram map out through the
-// station exit nearest to `goal` (any exit when goal is off map 0).
-bool LeaveDeeprunTram(PlayerbotAI* ai, Player* bot, ai::WorldPosition const& goal);
 
 //THEORY
 //
@@ -224,7 +221,7 @@ namespace ai
         bool isAreaTriggerTarget(uint32 areaTriggerId = 0);
         bool IsAreaTriggerTarget(uint32 areaTriggerId = 0) { return isAreaTriggerTarget(areaTriggerId); }
 
-        //WorldLocation shortcuts
+        //WorldPosition shortcuts
         uint32 getMapId() { return point.getMapId(); }
         uint32 GetMapId() { return getMapId(); }
         float getX() { return point.getX(); }
@@ -533,7 +530,7 @@ namespace ai
         void generateNodes();                     //Call all above methods.
 
         void generateWalkPathMap(uint32 mapId, BarGoLink* bar);   //Pathfind from all nodes to all nodes in a specific map. Create a path for all attemps and a link for all paths that actually reach the end node.
-        void generateWalkPathMapSync(uint32 mapId, uint32& donePairs, uint32& linkedPairs, uint32 logEvery, uint32& sinceLog, uint32 totalPairs); // The first-boot pass: Detour straight on the navmesh, no bot.
+        void generateWalkPathMapSync(uint32 mapId, uint32& doneNodes, uint32 totalNodes, uint32& donePairs, uint32& linkedPairs, uint32& loggedNodes, uint32 startMs); // The first-boot pass: Detour straight on the navmesh, no bot. Progress is counted in finished nodes.
         void generateWalkPaths();                 //Call above method for all maps async.
 
         //Helper nodes take a long time to generate and have limited impact. Disable is generation time becomes an issue. It does make some places connected to the network though like some caves and tauren start.
@@ -573,6 +570,7 @@ namespace ai
         bool hasToSave = false;
         bool hasToGen = false;
         bool hasToFullGen = false;
+        bool builtFromEmptyStore = false;
     };
 }
 

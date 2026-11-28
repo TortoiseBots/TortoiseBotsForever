@@ -7,18 +7,20 @@
 #include "PlayerbotAI.h"
 #include "BotDiagnostics.h"  // for SC_LOG + IsActionLogEnabled
 #include "PlayerbotAIConfig.h"
-#include "Objects/Player.h"
-#include "Objects/Unit.h"
+#include "Player.h"
+#include "Unit.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
-#include "Spells/SpellAuraDefines.h"  // MAX_AURAS
-#include "Spells/SpellMgr.h"
+#include "SpellAuraDefines.h"  // MAX_AURAS
+#include "SpellMgr.h"
+#include "host/TbSpellHelpers.h"
 #include "Log.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/CommandedGroupQuery.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdarg>
 #include <cstring>
@@ -47,9 +49,17 @@ std::unordered_set<uint32> BotActionLog::sRetired;
 // engaged when AiPlayerbot.EnableActionLog=1; default-off path takes no lock.
 static std::mutex sFilesMutex;
 
-// Bytes the bots wrote since the last cleanup; Maintain() sweeps early when
-// the bots wrote a quarter of the size limit.
-static std::atomic<uint64> sWrittenSinceSweep{0};
+// Set by BeginShutdown: no new line or file is written, and an open file is
+// left to the OS instead of being flushed and closed, so saving bots never
+// waits on the log volume.
+static std::atomic<bool> sShuttingDown{false};
+
+// A destination that failed to open is left alone until this brake runs out,
+// and the first failure of an outage is the only one reported. GetHandle()
+// reaches Open() from every eligible event, so a persistent bad folder would
+// otherwise put a mkdir+fopen and an error line on the bot's update.
+static std::atomic<int64> sOpenRetryAtMs{0};
+static std::atomic<bool> sOpenFailureReported{false};
 
 static int64 NowMs()
 {
@@ -57,21 +67,46 @@ static int64 NowMs()
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-static void MakeDirIdempotent(const char* path)
+// Writes one file's footer, flushes and closes it. At shutdown it does none of
+// that: a stalled log volume must not hold the thread that saves the bots, nor
+// the process exit that flushes the same stream, so the file is left open for
+// the OS to reclaim.
+static void DisposeHandle(std::FILE* handle, char const* footer)
+{
+    if (!handle || sShuttingDown.load(std::memory_order_relaxed))
+        return;
+    std::fputs(footer, handle);
+    std::fflush(handle);
+    std::fclose(handle);
+}
+
+static int MakeDirIdempotent(const char* path)
 {
 #ifdef _WIN32
-    _mkdir(path);
+    return _mkdir(path);
 #else
-    mkdir(path, 0755);
+    return mkdir(path, 0755);
 #endif
 }
 
-void BotActionLog::EnsureLogDir()
+std::string BotActionLog::EnsureLogDir()
 {
-    // mangosd's CWD depends on how it was launched. The typical live-server
-    // layout puts it in bin/ (so logs/ is at ../logs), but CMake test-runs
-    // launch it from the build dir where logs/ is adjacent. Try both;
-    // MakeDirIdempotent silently ignores EEXIST.
+    // LogsDir is resolved once at config load; empty means the server has no
+    // logs folder configured and the working-directory layouts below apply.
+    std::string const& configured = sPlayerbotAIConfig.actionLogDir;
+    if (!configured.empty())
+    {
+        // LogsDir itself may be missing on a fresh install, so create both
+        // levels. A file wearing either name fails here with its reason; the
+        // caller reports it once and brakes.
+        std::error_code ec;
+        std::filesystem::create_directories(configured, ec);
+        return ec ? ec.message() : std::string();
+    }
+    // Without LogsDir, mangosd's CWD depends on how it was launched. The
+    // typical live-server layout puts it in bin/ (so logs/ is at ../logs), but
+    // CMake test-runs launch it from the build dir where logs/ is adjacent. Try
+    // both; MakeDirIdempotent silently ignores EEXIST.
     const char* roots[] = { "../logs", "logs", nullptr };
     for (int i = 0; roots[i]; ++i)
     {
@@ -79,6 +114,7 @@ void BotActionLog::EnsureLogDir()
         std::string sub = std::string(roots[i]) + "/bots";
         MakeDirIdempotent(sub.c_str());
     }
+    return std::string();
 }
 
 std::string BotActionLog::BuildPath(Player* bot, uint32 seq)
@@ -101,8 +137,9 @@ std::string BotActionLog::BuildPath(Player* bot, uint32 seq)
 
     uint32 sessionId = bot->GetSession() ? bot->GetSession()->GetAccountId() : 0u;
 
+    std::string const& dir = sPlayerbotAIConfig.actionLogDir;
     std::ostringstream oss;
-    oss << "../logs/bots/"
+    oss << (dir.empty() ? std::string("../logs/bots") : dir) << "/"
         << bot->GetName() << "_acc" << sessionId << "_" << tsBuf;
     if (seq)
         oss << "-" << seq;   // a rotation in the same second as the file it follows
@@ -146,7 +183,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
     if (!bot)
         return;
 
-    uint32 const guid = bot->GetGUIDLow();
+    uint32 const guid = bot->GetGUID().GetCounter();
     int64 const now = NowMs();
     bool traced = false;
     {
@@ -158,7 +195,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
     }
 
     bool const commanded = TortoiseBots::BotCommands::IsInCommandedGroup(bot);
-    bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid());
+    bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     bool const allowed = ActionLogScopeAllows(ActionLogScope::Commanded, commanded, hired, traced);
 
     std::FILE* toClose = nullptr;
@@ -169,8 +206,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
         st.nextCheckMs = now + kActionLogScopeRecheckMs;
         if (!allowed)
         {
-            // Left the scope: stop writing and let go of the file, which then
-            // counts for the retention cleanup like any other.
+            // Left the scope: stop writing and let go of the file.
             auto f = sFiles.find(guid);
             if (f != sFiles.end())
             {
@@ -180,11 +216,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
         }
     }
     if (toClose)
-    {
-        fprintf(toClose, "# end-of-log (bot left the action log scope)\n");
-        fflush(toClose);
-        fclose(toClose);
-    }
+        DisposeHandle(toClose, "# end-of-log (bot left the action log scope)\n");
 }
 
 std::FILE* BotActionLog::Open(PlayerbotAI* ai)
@@ -192,11 +224,13 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     // Gate: when AiPlayerbot.EnableActionLog is off, never open log files.
     // All Write* methods route through Open and become silent no-ops.
     if (!ai::botdiag::IsActionLogEnabled()) return nullptr;
+    // Shutdown: bot saves come first, so no new file is created now.
+    if (sShuttingDown.load(std::memory_order_relaxed)) return nullptr;
     if (!ai) return nullptr;
     Player* bot = ai->GetBot();
     if (!bot) return nullptr;
 
-    uint32 guid = bot->GetGUIDLow();
+    uint32 guid = bot->GetGUID().GetCounter();
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         auto it = sFiles.find(guid);
@@ -210,13 +244,30 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
             return nullptr;
     }
 
-    EnsureLogDir();
+    // A destination that failed is not touched again until the brake runs out:
+    // this point is reached from every eligible event.
+    int64 const now = NowMs();
+    if (!ActionLogOpenRetryDue(now, sOpenRetryAtMs.load(std::memory_order_relaxed)))
+        return nullptr;
+
+    std::string const mkdirError = EnsureLogDir();
+    if (!mkdirError.empty())
+    {
+        sOpenRetryAtMs.store(now + kActionLogOpenRetryMs, std::memory_order_relaxed);
+        if (!sOpenFailureReported.exchange(true))
+            sLog.outError("BotActionLog: cannot create %s (%s); bot action logs are paused for %d s",
+                          sPlayerbotAIConfig.actionLogDir.c_str(), mkdirError.c_str(),
+                          int(kActionLogOpenRetryMs / 1000));
+        return nullptr;
+    }
 
     // A file of the same name (a rotation within the same second) is never
     // appended to: the next free "-N" name is taken instead, so a full file is
     // not reopened just to rotate again.
     FILE* f = nullptr;
     std::string path;
+    bool const legacyLayout = sPlayerbotAIConfig.actionLogDir.empty();
+    int lastOpenErr = 0;
     for (uint32 seq = 0; seq < 100 && !f; ++seq)
     {
         path = BuildPath(bot, seq);
@@ -224,15 +275,21 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
         FILE* candidate = fopen(path.c_str(), "a");
         if (!candidate)
         {
-            // Fallback: mangosd may have been launched from the layout root rather
-            // than from bin/, in which case ../logs/bots/ doesn't exist but
-            // logs/bots/ does. Retry with the bare path.
+            lastOpenErr = errno;
+            // Fallback for the LogsDir-less layout only: mangosd may have been
+            // launched from the layout root rather than from bin/, in which
+            // case ../logs/bots/ doesn't exist but logs/bots/ does. With
+            // LogsDir set the path is the configured one, and a guessed
+            // fallback would write somewhere nobody expects.
+            if (!legacyLayout)
+                break;
             const char* prefix = "../logs/bots/";
             std::string alt = path;
             if (alt.compare(0, std::strlen(prefix), prefix) == 0)
                 alt = alt.substr(3); // drop the "../"
             candidate = fopen(alt.c_str(), "a");
             if (candidate) path = alt;
+            else lastOpenErr = errno;
         }
         if (!candidate)
             break;
@@ -246,11 +303,21 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     }
     if (!f)
     {
-        SC_LOG("BotActionLog::Open FAILED for bot=%s path=%s",
-               CStrCompat(bot->GetName()), path.c_str());
+        int const error = lastOpenErr ? lastOpenErr : errno;
+        sOpenRetryAtMs.store(now + kActionLogOpenRetryMs, std::memory_order_relaxed);
+        if (!sOpenFailureReported.exchange(true))
+            sLog.outError("BotActionLog: cannot open %s (%s); bot action logs are paused for %d s",
+                          path.c_str(), strerror(error), int(kActionLogOpenRetryMs / 1000));
         return nullptr;
     }
 
+    // The destination works again: clear the brake and let a later outage
+    // report itself once more.
+    sOpenRetryAtMs.store(0, std::memory_order_relaxed);
+    sOpenFailureReported.store(false, std::memory_order_relaxed);
+
+    bool adopted = false;
+    std::FILE* existing = nullptr;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         // Another thread may have raced us through the open()+fopen window
@@ -258,22 +325,27 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
         // Either way, close our handle instead of registering a live fd.
         auto race = sFiles.find(guid);
         if ((race != sFiles.end() && race->second.file) || sRetired.count(guid))
+            existing = (race != sFiles.end()) ? race->second.file : nullptr;
+        else
         {
-            fclose(f);
-            return (race != sFiles.end()) ? race->second.file : nullptr;
+            OpenFile& entry = sFiles[guid];
+            entry.file = f;
+            entry.bytes = 0;
+            adopted = true;
         }
-        OpenFile& entry = sFiles[guid];
-        entry.file = f;
-        entry.path = path;
-        entry.bytes = 0;
     }
-    SC_LOG("BotActionLog opened bot=%s path=%s", CStrCompat(bot->GetName()), path.c_str());
+    if (!adopted)
+    {
+        fclose(f);
+        return existing;
+    }
+    SC_LOG("BotActionLog opened bot=%s path=%s", bot->GetName().c_str(), path.c_str());
 
     // Header line: human-readable; subsequent lines are tag-prefixed
     // events.
     char header[512];
     int n = snprintf(header, sizeof(header), "# BotActionLog v1 — bot=%s guid=%u accountId=%u opened=%s\n",
-            CStrCompat(bot->GetName()), guid,
+            bot->GetName().c_str(), guid,
             bot->GetSession() ? bot->GetSession()->GetAccountId() : 0u,
             path.c_str());
     if (n > 0)
@@ -286,7 +358,6 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
             fwrite(header, 1, len, f);
             fflush(f);
             it->second.bytes += len;
-            sWrittenSinceSweep += len;
         }
     }
 
@@ -298,8 +369,8 @@ void BotActionLog::Close(PlayerbotAI* ai)
     if (!ai) return;
     Player* bot = ai->GetBot();
     if (!bot) return;
-    SC_LOG("BotActionLog closed bot=%s", CStrOrCompat(bot->GetName(), "?"));
-    Close(bot->GetGUIDLow());
+    SC_LOG("BotActionLog closed bot=%s", bot->GetName().c_str());
+    Close(bot->GetGUID().GetCounter());
 }
 
 void BotActionLog::NoteLogin(uint32 botGuidLow)
@@ -322,11 +393,7 @@ void BotActionLog::Close(uint32 guid)
         sFiles.erase(it);
     }
     if (handle)
-    {
-        fprintf(handle, "# end-of-log (Close called)\n");
-        fflush(handle);
-        fclose(handle);
-    }
+        DisposeHandle(handle, "# end-of-log (Close called)\n");
 }
 
 void BotActionLog::CloseAll()
@@ -343,11 +410,7 @@ void BotActionLog::CloseAll()
         sFiles.clear();
     }
     for (std::FILE* handle : handles)
-    {
-        fprintf(handle, "# end-of-log (CloseAll called)\n");
-        fflush(handle);
-        fclose(handle);
-    }
+        DisposeHandle(handle, "# end-of-log (CloseAll called)\n");
 }
 
 std::FILE* BotActionLog::GetHandle(PlayerbotAI* ai)
@@ -359,9 +422,9 @@ std::FILE* BotActionLog::GetHandle(PlayerbotAI* ai)
     if (!bot) return nullptr;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
-        if (!ScopeAllowedLocked(bot->GetGUIDLow()))
+        if (!ScopeAllowedLocked(bot->GetGUID().GetCounter()))
             return nullptr;
-        auto it = sFiles.find(bot->GetGUIDLow());
+        auto it = sFiles.find(bot->GetGUID().GetCounter());
         if (it != sFiles.end() && it->second.file)
             return it->second.file;
     }
@@ -414,9 +477,12 @@ void BotActionLog::Write(PlayerbotAI* ai, const char* tag, const char* fmt, ...)
 // closed with a note and the line starts the next file.
 void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
 {
+    // Shutdown saves bots first: a stalled write must not hold up the pass,
+    // so no new line is written once BeginShutdown ran.
+    if (sShuttingDown.load(std::memory_order_relaxed)) return;
     Player* bot = ai->GetBot();
     if (!bot) return;
-    uint32 const guid = bot->GetGUIDLow();
+    uint32 const guid = bot->GetGUID().GetCounter();
 
     for (int attempt = 0; attempt < 2; ++attempt)
     {
@@ -440,7 +506,6 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
                 fputc('\n', entry.file);
                 fflush(entry.file);
                 entry.bytes += len + 1;
-                sWrittenSinceSweep += len + 1;
                 return;
             }
         }
@@ -467,17 +532,17 @@ void BotActionLog::LogState(PlayerbotAI* ai, const char* reason)
     uint32 mp     = maxMana ? (manaCur * 100u / maxMana) : 0u;
     bool inCombat = bot->IsInCombat();
     Unit* tgt     = bot->GetVictim();
-    const char* tgtName = tgt ? CStrCompat(tgt->GetName()) : "(none)";
+    const char* tgtName = tgt ? tgt->GetName().c_str() : "(none)";
 
     Write(ai, "STATE",
           "reason=%s hp=%u%% mp=%u%% combat=%d alive=%d level=%u "
           "pos=%.1f,%.1f,%.1f,%.1f map=%u zone=%u "
-          "target=%s targetGuid=0x%llx",
+          "target=%s targetGuid=%s",
           reason ? reason : "tick",
           hp, mp, (int)inCombat, (int)bot->IsAlive(), bot->GetLevel(),
-          bot->getPositionX(), bot->getPositionY(), bot->getPositionZ(), bot->getOrientation(),
-          bot->GetMapId(), ZoneIdCompat(bot),
-          tgtName, (unsigned long long)(tgt ? GuidKeyCompat(tgt->getObjectGuid()) : 0));
+          bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation(),
+          bot->GetMapId(), bot->GetZoneId(),
+          tgtName, tgt ? tgt->GetGUID().ToString().c_str() : "0");
 
     // Aura snapshot: dump every aura currently
     // on the bot from m_spellAuraHolders. This lets us correlate what the user *sees*
@@ -492,20 +557,20 @@ void BotActionLog::LogState(PlayerbotAI* ai, const char* reason)
     {
         std::string holders;
         holders.reserve(256);
-        for (uint32 spellId : AuraSpellIdsCompat(bot))
+        for (auto const& applied : bot->GetAppliedAuras())
         {
             char buf[64];
-            snprintf(buf, sizeof(buf), "%u,", spellId);
+            snprintf(buf, sizeof(buf), "%u,", applied.first);
             holders += buf;
         }
         if (holders.empty()) holders = "(none)";
 
         std::string slots;
         slots.reserve(256);
-        for (auto const& slotAndSpell : VisibleAuraSlotsCompat(bot))
+        for (AuraApplication const* application : bot->GetVisibleAuras())
         {
             char buf[64];
-            snprintf(buf, sizeof(buf), "[%u]=%u ", slotAndSpell.first, slotAndSpell.second);
+            snprintf(buf, sizeof(buf), "[%u]=%u ", uint32(application->GetSlot()), application->GetBase()->GetId());
             slots += buf;
         }
         if (slots.empty()) slots = "(none)";
@@ -516,19 +581,19 @@ void BotActionLog::LogState(PlayerbotAI* ai, const char* reason)
 
 void BotActionLog::LogCastStart(PlayerbotAI* ai, uint32 spellId, ObjectGuid targetGuid, uint32 castTimeMs)
 {
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    char const* spellName = info ? TbSpellHelpers::SpellName(info) : "?";
     Write(ai, "CAST_START",
-          "spell=%s(%u) targetGuid=0x%llx castTime=%ums",
+          "spell=%s(%u) targetGuid=%s castTime=%ums",
           spellName, spellId,
-          (unsigned long long)GuidKeyCompat(targetGuid),
+          targetGuid.ToString().c_str(),
           castTimeMs);
 }
 
 void BotActionLog::LogCastResult(PlayerbotAI* ai, uint32 spellId, uint8 result, const char* phase)
 {
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    char const* spellName = info ? TbSpellHelpers::SpellName(info) : "?";
     // REVIEW-FIX (M1 review): SPELL_CAST_OK is 0xFF on this core
     // (SpellDefines.h), not 0 — 0x00 is SPELL_FAILED_AFFECTING_COMBAT.
     // Comparing against the symbol keeps the tag truthful.
@@ -543,242 +608,27 @@ void BotActionLog::LogAuraApply(PlayerbotAI* ai, uint32 spellId, int32 durationM
     if (!force && durationMs > 0 && durationMs < 3000)
         return;
 
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    char const* spellName = info ? TbSpellHelpers::SpellName(info) : "?";
     Write(ai, "AURA_APPLY",
-          "spell=%s(%u) duration=%dms caster=0x%llx",
+          "spell=%s(%u) duration=%dms caster=%s",
           spellName, spellId, durationMs,
-          (unsigned long long)GuidKeyCompat(casterGuid));
+          casterGuid.ToString().c_str());
 }
 
 void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid casterGuid, bool force)
 {
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    char const* spellName = info ? TbSpellHelpers::SpellName(info) : "?";
     Write(ai, "AURA_REMOVE",
-          "spell=%s(%u) caster=0x%llx",
+          "spell=%s(%u) caster=%s",
           spellName, spellId,
-          (unsigned long long)GuidKeyCompat(casterGuid));
+          casterGuid.ToString().c_str());
 }
 
-// ---------------------------------------------------------------------------
-// Retention. logs/bots holds one file per summoned bot; left on, a busy realm
-// wrote ~8 GB a day. Sweep() deletes the oldest files until both
-// ActionLogMaxAgeDays and ActionLogMaxTotalMB hold (ActionLogPolicy.h picks
-// them), and never a file a bot has open. It lists one folder and deletes, so
-// it runs at startup and then hourly from Maintain(), never per tick.
-// ---------------------------------------------------------------------------
-namespace fs = std::filesystem;
-
-static fs::path ResolveBotLogDir()
+void BotActionLog::BeginShutdown()
 {
-    // Same two layouts as EnsureLogDir/Open: bin/ as the working directory
-    // ("../logs") or the layout root ("logs").
-    const char* roots[] = { "../logs/bots", "logs/bots", nullptr };
-    for (int i = 0; roots[i]; ++i)
-    {
-        std::error_code ec;
-        if (fs::is_directory(roots[i], ec))
-            return roots[i];
-    }
-    return fs::path();
+    sShuttingDown.store(true, std::memory_order_relaxed);
 }
 
-void BotActionLog::Sweep()
-{
-    sWrittenSinceSweep = 0;
-
-    fs::path const dir = ResolveBotLogDir();
-    if (dir.empty())
-        return;   // nothing was ever written here
-
-    std::unordered_set<std::string> liveNames;
-    {
-        std::lock_guard<std::mutex> g(sFilesMutex);
-        for (auto const& kv : sFiles)
-            liveNames.insert(fs::path(kv.second.path).filename().string());
-    }
-
-    int64 const nowSec = static_cast<int64>(std::time(nullptr));
-    auto const fsNow = fs::file_time_type::clock::now();
-
-    std::vector<ActionLogFile> files;
-    std::vector<fs::path> paths;
-    std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-    {
-        std::error_code fileEc;
-        // symlink_status does not follow links: a symlink is never a regular file here.
-        fs::file_status const status = it->symlink_status(fileEc);
-        if (fileEc || !ActionLogEntryDeletable(it->path().filename().string(),
-                                               fs::is_regular_file(status), fs::is_symlink(status)))
-            continue;   // not a file this log wrote: never listed, never deleted
-        uintmax_t const size = it->file_size(fileEc);
-        if (fileEc) continue;
-        auto const written = it->last_write_time(fileEc);
-        if (fileEc) continue;
-
-        ActionLogFile f;
-        f.name = it->path().filename().string();
-        f.bytes = size;
-        f.mtime = nowSec - std::chrono::duration_cast<std::chrono::seconds>(fsNow - written).count();
-        f.live = liveNames.count(f.name) != 0;
-        files.push_back(f);
-        paths.push_back(it->path());
-    }
-    if (ec)
-        return;
-
-    std::vector<size_t> const picked = PickActionLogDeletions(files, nowSec,
-        sPlayerbotAIConfig.actionLogMaxAgeDays, sPlayerbotAIConfig.actionLogMaxTotalMB);
-
-    uint64 freed = 0;
-    uint32 removed = 0;
-    for (size_t i : picked)
-    {
-        std::error_code rmEc;
-        if (fs::remove(paths[i], rmEc) && !rmEc)
-        {
-            freed += files[i].bytes;
-            ++removed;
-        }
-    }
-
-    uint64 kept = 0;
-    uint32 live = 0;
-    for (ActionLogFile const& f : files)
-    {
-        kept += f.bytes;
-        if (f.live) ++live;
-    }
-    kept -= std::min(kept, freed);
-
-    sLog.outString("[BotActionLog] cleanup: %u of %zu files removed (%.1f MB), %zu files / %.1f MB kept (%u open), limits %u days / %u MB",
-        removed, files.size(), double(freed) / double(kActionLogMB),
-        files.size() - removed, double(kept) / double(kActionLogMB), live,
-        sPlayerbotAIConfig.actionLogMaxAgeDays, sPlayerbotAIConfig.actionLogMaxTotalMB);
-}
-
-void BotActionLog::Maintain()
-{
-    static bool everSwept = false;
-    static int64 lastSweepSec = 0;
-    static bool wasEnabled = false;
-    static ActionLogScope lastScope = ActionLogScope::Commanded;
-    static bool haveLastScope = false;
-
-    bool const enabled = ai::botdiag::IsActionLogEnabled();
-    ActionLogScope const scope = sPlayerbotAIConfig.actionLogScope;
-    if (ActionLogNeedsCloseAll(wasEnabled, enabled, lastScope, scope, haveLastScope))
-        CloseAll();
-    wasEnabled = enabled;
-    lastScope = scope;
-    haveLastScope = true;
-
-    int64 const nowSec = static_cast<int64>(std::time(nullptr));
-    if (!ActionLogSweepDue(everSwept, nowSec - lastSweepSec, sWrittenSinceSweep.load(),
-                           sPlayerbotAIConfig.actionLogMaxTotalMB))
-        return;
-    everSwept = true;
-    lastSweepSec = nowSec;
-    Sweep();
-}
-
-}}  // namespace ai::botdiag — close so wrappers below are at global
-    // scope where the host's forward-declarations expect them.
-
-// ============================================================================
-// Host-code hook wrappers. game.lib (Unit.cpp, Spell.cpp, etc.) calls these
-// without #including the cmangos/playerbots header chain. Symbols resolve
-// at the final mangosd.exe link step — same pattern as SC_PHASE.
-//
-// Bot-only filtering is done HERE so the host-code hooks just call the
-// wrapper unconditionally and pay only the (very cheap) bot-AI null check
-// when the player is a real human.
-// ============================================================================
-using ai::botdiag::BotActionLog;
-
-namespace {
-    inline PlayerbotAI* AiFor(Unit* u) {
-        if (!u || !u->IsPlayer()) return nullptr;
-        return PlayerbotAIStorage::Instance().GetAI(static_cast<Player*>(u));
-    }
-}
-
-void BotActionLog_LogAuraApply(Unit* target, uint32 spellId, int32 durationMs, uint64 casterGuidRaw)
-{
-    PlayerbotAI* ai = AiFor(target);
-    if (!ai) return;
-    BotActionLog::LogAuraApply(ai, spellId, durationMs, GuidFromRawCompat(casterGuidRaw), /*force*/ true);
-}
-
-// AURA_ATTEMPT: top-of-AddSpellAuraHolder hook. Logs every incoming aura BEFORE early-returns
-// (refresh, stack, dead, debuff-limit, etc). Lets us see what's *trying* to land on a bot,
-// even when it gets merged into an existing holder. Tag is AURA_ATTEMPT so the log clearly
-// distinguishes from the post-success AURA_APPLY tag.
-void BotActionLog_LogAuraAttempt(Unit* target, uint32 spellId, int32 durationMs, uint64 casterGuidRaw)
-{
-    PlayerbotAI* ai = AiFor(target);
-    if (!ai) return;
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
-    BotActionLog::Write(ai, "AURA_ATTEMPT",
-                        "spell=%s(%u) duration=%dms caster=0x%llx",
-                        spellName, spellId, durationMs,
-                        (unsigned long long)casterGuidRaw);
-}
-
-void BotActionLog_LogAuraRemove(Unit* target, uint32 spellId, uint64 casterGuidRaw)
-{
-    PlayerbotAI* ai = AiFor(target);
-    if (!ai) return;
-    BotActionLog::LogAuraRemove(ai, spellId, GuidFromRawCompat(casterGuidRaw), /*force*/ true);
-}
-
-void BotActionLog_LogCastStart(WorldObject* caster, uint32 spellId, uint64 targetGuidRaw, uint32 castTimeMs)
-{
-    if (!caster || !caster->IsPlayer()) return;
-    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(static_cast<Player*>(caster));
-    if (!ai) return;
-    BotActionLog::LogCastStart(ai, spellId, GuidFromRawCompat(targetGuidRaw), castTimeMs);
-}
-
-void BotActionLog_LogCastResult(WorldObject* caster, uint32 spellId, uint8 result, const char* phase)
-{
-    if (!caster || !caster->IsPlayer()) return;
-    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(static_cast<Player*>(caster));
-    if (!ai) return;
-    BotActionLog::LogCastResult(ai, spellId, result, phase);
-}
-
-void BotActionLog_LogDamage(Unit* attacker, Unit* victim, uint32 damage, uint32 spellId, const char* damageType)
-{
-    // Throttle: only log every Nth damage event per bot to avoid log-spam in
-    // raid-trash scenarios. Per-bot counter via thread_local map keyed by guid.
-    static thread_local std::unordered_map<uint64, uint32> sCounter;
-    constexpr uint32 kSampleEvery = 5;
-
-    PlayerbotAI* attackerAi = AiFor(attacker);
-    PlayerbotAI* victimAi   = AiFor(victim);
-    if (!attackerAi && !victimAi) return;
-
-    auto bucket = [&](Unit* who) -> bool {
-        uint64 g = who ? GuidKeyCompat(who->getObjectGuid()) : 0;
-        return ((++sCounter[g]) % kSampleEvery) == 0;
-    };
-
-    if (attackerAi && bucket(attacker)) {
-        BotActionLog::Write(attackerAi, "DMG_DEALT",
-            "victim=0x%llx victimName=%s spell=%u dmg=%u type=%s",
-            (unsigned long long)(victim ? GuidKeyCompat(victim->getObjectGuid()) : 0),
-            victim ? CStrCompat(victim->GetName()) : "?",
-            spellId, damage, damageType ? damageType : "?");
-    }
-    if (victimAi && bucket(victim)) {
-        BotActionLog::Write(victimAi, "DMG_TAKEN",
-            "attacker=0x%llx attackerName=%s spell=%u dmg=%u type=%s",
-            (unsigned long long)(attacker ? GuidKeyCompat(attacker->getObjectGuid()) : 0),
-            attacker ? CStrCompat(attacker->GetName()) : "?",
-            spellId, damage, damageType ? damageType : "?");
-    }
-}
+}}  // namespace ai::botdiag

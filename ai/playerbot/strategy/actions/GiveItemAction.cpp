@@ -2,7 +2,7 @@
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/playerbot.h"
 #include "GiveItemAction.h"
-#include "playerbot/TbCompatK8.h"
+#include "host/TbMeleeHelpers.h"
 
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "../../../../runtime/RunGivenItemRegistry.h"
@@ -34,14 +34,14 @@ bool GiveItemAction::Execute(Event& event)
         Item* item = *j;
 
         // A dungeon run's given item (key, mallet) stays with its bot until the run takes it back.
-        if (TortoiseBots::RunGivenItems::Has(item->GetGUIDLow()))
+        if (TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
             continue;
 
         // Never hand over order stock to another bot.
-        if (bot->GetGuildId() && GuildOrderConsumesItem(bot, GetItemProtoCompat(item)->ItemId))
+        if (bot->GetGuildId() && GuildOrderConsumesItem(bot, item->GetEntry()))
             continue;
 
-        if (receiver->CanUseItem(GetItemTemplateCompat(item)) != EQUIP_ERR_OK)
+        if (receiver->CanUseItem(item->GetTemplate()) != EQUIP_ERR_OK)
             continue;
 
         ItemPosCountVec dest;
@@ -51,7 +51,7 @@ bool GiveItemAction::Execute(Event& event)
             // The link first: a stack that merges into the receiver's is freed by the move.
             std::string const link = chat->formatItem(item, item->GetCount());
             bot->MoveItemFromInventory(item->GetBagSlot(), item->GetSlot(), true);
-            ItemSetOwnerCompat(item, target);
+            (item)->SetOwnerGUID((target)->GetGUID());
             // Same flags as a trade (TradeHandler.cpp): a stack the giver already saved keeps its
             // character_inventory row, so the receiver's save updates it instead of inserting a second one.
             receiver->MoveItemToInventory(dest, item, true, true);

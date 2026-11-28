@@ -55,7 +55,7 @@ def check(source, gear_gen, scripts):
         "vendorItem->Type == ITEM_VENDOR_TYPE_ITEM",
         "vendorItem->ExtendedCost == 0",
         "vendorItem->PlayerConditionId == 0",
-        "NoteSource(state.sourceTier, itemId, GEAR_SOURCE_TIER_BASE)",
+        "NoteSource(state.sourceTier, itemId, GEAR_SOURCE_TIER_BASE, state)",
         "state.vendored.insert(itemId)",
     ):
         if needle not in vendor:

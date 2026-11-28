@@ -15,12 +15,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 HOST = ROOT / "forever/src/host/TbRollWon.h"
 HOST_CPP = ROOT / "forever/src/host/TbRollWon.cpp"
 PURE = ROOT / "forever/src/host/TbRollWonPure.h"
-S9 = (ROOT / "forever/src/compat/TbCompat_S9.h").read_text()
+S9 = (ROOT / "forever/src/host/TbLootRollHelpers.h").read_text()
 CTX = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 STRATEGY = (ROOT / "ai/playerbot/strategy/generic/WorldPacketHandlerStrategy.cpp").read_text()
 ACTION = (ROOT / "ai/playerbot/strategy/actions/LootRollAction.cpp").read_text()
-TEMPLATE = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
 FOREVER_CONF = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 
@@ -35,11 +34,21 @@ class RollWonWiring(unittest.TestCase):
             if line.strip().startswith("#include"):
                 self.assertNotIn('"', line, "TbRollWonPure.h includes a quoted header: %s" % line.strip())
 
+    def test_the_inspect_header_carries_the_core_types_it_dereferences(self):
+        # TbRollWon.cpp includes the inspect header and the core's Player.h only, and Player.h forward-declares
+        # Creature and GameObject: the inspect header must name both itself, because it calls a member of each.
+        inspect = (ROOT / "forever/src/host/TbLootInspect.h").read_text()
+        self.assertIn("creature->GetLootForPlayer(player)", inspect)
+        self.assertIn("object->GetLootForPlayer(player)", inspect)
+        self.assertIn('#include "Creature.h"', inspect)
+        self.assertIn('#include "GameObject.h"', inspect)
+
     def test_the_trigger_poll_routes_to_the_won_poll(self):
-        poll = S9[S9.index("inline void PollPacketEventCompat("):]
+        loot_helpers = (ROOT / "forever/src/host/TbLootHelpers.h").read_text()
+        poll = loot_helpers[loot_helpers.index("inline void PollPacketEvent("):]
         self.assertIn('if (name == "loot roll won")', poll)
         self.assertIn("rollwon::PollRollWon(bot, [&](WorldPacket& event) { trigger.ExternalEvent(event, nullptr); });", poll)
-        self.assertIn('#include "host/TbRollWon.h"', S9)
+        self.assertIn('#include "host/TbRollWon.h"', loot_helpers)
 
     def test_trigger_and_log_action_are_registered(self):
         self.assertIn('creators["loot roll won"]', CTX)
@@ -63,7 +72,7 @@ class RollWonWiring(unittest.TestCase):
         order = ["p >> lootGuid;", "p >> slot;", "p >> itemId;", "p >> randomPropertyId;", "p >> winner;"]
         for i in range(len(order) - 1):
             self.assertLess(action.index(order[i]), action.index(order[i + 1]))
-        self.assertIn("if (winner != bot->getObjectGuid())", action)
+        self.assertIn("if (winner != bot->GetGUID())", action)
         host = HOST_CPP.read_text()
         event = host[host.index("WorldPacket event;"):]
         event = event[:event.index("raiseEvent(event);")]
@@ -72,9 +81,7 @@ class RollWonWiring(unittest.TestCase):
         for i in range(len(writes) - 1):
             self.assertLess(event.index(writes[i]), event.index(writes[i + 1]))
 
-    def test_tb_defaults_run(self):
-        self.assertIn("AiPlayerbot.AutoEquipUpgradeLoot = 1", TEMPLATE)
-        self.assertIn("# Default: 1 (enabled)", TEMPLATE)
+    def test_defaults_run(self):
         self.assertIn("AiPlayerbot.AutoEquipUpgradeLoot = 1", FOREVER_CONF)
         self.assertIn('config.GetBoolDefault("AiPlayerbot.AutoEquipUpgradeLoot", true)', CONFIG)
 

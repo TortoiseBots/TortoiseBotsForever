@@ -12,10 +12,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 IGNORE_H = (ROOT / "forever/src/host/TbIgnore.h").read_text()
 IGNORE_CPP = (ROOT / "forever/src/host/TbIgnore.cpp").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_I13.h").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-i13.h").read_text()
-SHIM_F = (ROOT / "forever/src/compat/forever-compat-shim.h").read_text()
-SHIM_T = (ROOT / "ai/cmangos-compat-shim.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/TbIgnoreHelpers.h").read_text()
+SHIM_F = (ROOT / "forever/src/host/TbCoreGlue.h").read_text()
 H3 = (ROOT / "forever/src/host/TbH3.cpp").read_text()
 ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 CC = (ROOT / "forever/src/host/TbCc.cpp").read_text()
@@ -32,8 +30,8 @@ DOCS = (ROOT / "forever/docs/TB-COMMANDS.md").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/IgnoreMobPolicy.h").read_text()
 
 
-def check_wiring(scripts, ignore_h, ignore_cpp, compat_f, compat_t,
-                 shim_f, shim_t, h3, orders, cc,
+def check_wiring(scripts, ignore_h, ignore_cpp, compat_f,
+                 shim_f, h3, orders, cc,
                  isvalid, rti, dps, grind, tval_h, tval_cpp,
                  cast, warrior, rogue, docs, policy):
     if '"ignore", TortoiseBots::i13::HandleIgnore' not in scripts:
@@ -46,13 +44,9 @@ def check_wiring(scripts, ignore_h, ignore_cpp, compat_f, compat_t,
     if "bool HandleIgnore(" not in ignore_cpp:
         raise AssertionError("TbIgnore.cpp missing the slice HandleIgnore")
     if "IsIgnoredMobCompat" not in compat_f or "i13::IsIgnored(" not in compat_f:
-        raise AssertionError("TbCompat_I13.h must forward IsIgnoredMobCompat to i13::IsIgnored")
-    if "IsIgnoredMobCompat" not in compat_t or "return false" not in compat_t:
-        raise AssertionError("ai/cmangos-compat-i13.h must answer IsIgnoredMobCompat false")
-    if "cmangos-compat-i13.h" not in shim_t:
-        raise AssertionError("ai/cmangos-compat-shim.h missing the i13 twin")
-    if "TbCompat_I13.h" not in shim_f:
-        raise AssertionError("forever-compat-shim.h missing TbCompat_I13.h")
+        raise AssertionError("TbIgnoreHelpers.h must forward IsIgnoredMobCompat to i13::IsIgnored")
+    if "host/TbIgnoreHelpers.h" not in shim_f:
+        raise AssertionError("TbCoreGlue.h missing TbIgnoreHelpers.h")
     if "i13::SelfTestRecords(reply);" not in h3:
         raise AssertionError("TbH3.cpp must call i13::SelfTestRecords in the grammar selftest")
     if orders.count("i13::NoteExplicitTarget(bot, ") < 3:
@@ -63,13 +57,13 @@ def check_wiring(scripts, ignore_h, ignore_cpp, compat_f, compat_t,
     # The engine honours the list: every target pick skips it, area spells and
     # the two swing-splash buffs spare it. Turtle behaviour is unchanged (the
     # twin answers false there).
-    if "IsIgnoredMobCompat(player, target->getObjectGuid())" not in isvalid:
+    if "TortoiseBots::i13::IsIgnored(player, target->GetGUID())" not in isvalid:
         raise AssertionError("PossibleAttackTargetsValue::IsValid must refuse ignored mobs")
-    if "IsIgnoredMobCompat(bot, unit->GetObjectGuid())" not in rti:
+    if "TortoiseBots::i13::IsIgnored(bot, unit->GetGUID())" not in rti:
         raise AssertionError("RtiTargetValue::CalculateMark must skip ignored mobs")
-    if "IsIgnoredMobCompat(bot, guid)" not in dps:
+    if "TortoiseBots::i13::IsIgnored(bot, guid)" not in dps:
         raise AssertionError("DpsTargetValue runner finish must skip ignored mobs")
-    if "IsIgnoredMobCompat(bot, unit->getObjectGuid())" not in grind:
+    if "TortoiseBots::i13::IsIgnored(bot, unit->GetGUID())" not in grind:
         raise AssertionError("GrindTargetValue must skip ignored mobs")
     if "bool IgnoredMobNear(WorldObject* blastCenter, float blastRadius);" not in tval_h:
         raise AssertionError("TargetValue.h must declare CcGuard::IgnoredMobNear")
@@ -96,26 +90,26 @@ def check_wiring(scripts, ignore_h, ignore_cpp, compat_f, compat_t,
 
 class IgnoreWiring(unittest.TestCase):
     def test_wiring_intact(self):
-        check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, COMPAT_T,
-                     SHIM_F, SHIM_T, H3, ORDERS, CC,
+        check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F,
+                     SHIM_F, H3, ORDERS, CC,
                      ISVALID, RTI, DPS, GRIND, TVAL_H, TVAL_CPP,
                      CAST, WARRIOR, ROGUE, DOCS, POLICY)
 
     def test_mutations_fail(self):
         with self.assertRaises(AssertionError):
             check_wiring(SCRIPTS.replace('"ignore", TortoiseBots::i13::HandleIgnore', '"ignore", TortoiseBots::i13::HandleNope'),
-                         IGNORE_H, IGNORE_CPP, COMPAT_F, COMPAT_T, SHIM_F, SHIM_T, H3, ORDERS, CC,
+                         IGNORE_H, IGNORE_CPP, COMPAT_F, SHIM_F, H3, ORDERS, CC,
                          ISVALID, RTI, DPS, GRIND, TVAL_H, TVAL_CPP, CAST, WARRIOR, ROGUE, DOCS, POLICY)
         with self.assertRaises(AssertionError):
-            check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, COMPAT_T, SHIM_F, SHIM_T, H3,
+            check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, SHIM_F, H3,
                          ORDERS.replace("i13::NoteExplicitTarget(bot, ", "i13::NoteNothing(bot, "),
                          CC, ISVALID, RTI, DPS, GRIND, TVAL_H, TVAL_CPP, CAST, WARRIOR, ROGUE, DOCS, POLICY)
         with self.assertRaises(AssertionError):
-            check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, COMPAT_T, SHIM_F, SHIM_T, H3, ORDERS, CC,
-                         ISVALID.replace("IsIgnoredMobCompat(player, target->getObjectGuid())", "false"),
+            check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, SHIM_F, H3, ORDERS, CC,
+                         ISVALID.replace("TortoiseBots::i13::IsIgnored(player, target->GetGUID())", "false"),
                          RTI, DPS, GRIND, TVAL_H, TVAL_CPP, CAST, WARRIOR, ROGUE, DOCS, POLICY)
         with self.assertRaises(AssertionError):
-            check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, COMPAT_T, SHIM_F, SHIM_T, H3, ORDERS, CC,
+            check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, SHIM_F, H3, ORDERS, CC,
                          ISVALID, RTI, DPS, GRIND, TVAL_H, TVAL_CPP,
                          CAST.replace("ccGuard.IgnoredMobNear(", "ccGuard.ProtectedEnemyNear("),
                          WARRIOR, ROGUE, DOCS, POLICY)
@@ -123,7 +117,7 @@ class IgnoreWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
-        check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, COMPAT_T, SHIM_F, SHIM_T, H3,
+        check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, SHIM_F, H3,
                      ORDERS.replace("i13::NoteExplicitTarget(bot, ", "i13::NoteNothing(bot, "),
                      CC, ISVALID, RTI, DPS, GRIND, TVAL_H, TVAL_CPP, CAST, WARRIOR, ROGUE, DOCS, POLICY)
         sys.exit(0)

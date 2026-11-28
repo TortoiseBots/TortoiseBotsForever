@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "ItemTemplate.h"
 #include "WarlockActions.h"
 #include "WarlockTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
@@ -33,7 +34,7 @@ bool CastChoicePetAction::isPossible()
     // item cheat, so a cheat bot gets the one shard the summon consumes.
     if (OrderedPetWord(ai) != "imp" && ai->HasCheat(BotCheatMask::item) &&
         bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM) == 0)
-        AddItemCompat(bot, TortoiseBots::WARLOCK_SOUL_SHARD_ITEM, 1);
+        bot->StoreNewItemInBestSlots(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM, 1, ItemContext::NONE);
     return CastSpellAction::isPossible();
 }
 
@@ -55,7 +56,7 @@ bool EquipFirestoneAction::Execute(Event& /*event*/)
         // Only a holdable stone: Turtle's bag-consumable Spellstone and
         // Firestone share the names but cannot be equipped.
         if (stone && !stone->IsEquipped() &&
-            TortoiseBots::IsEquippableWarlockStone(GetItemProtoCompat(stone)->InventoryType))
+            TortoiseBots::IsEquippableWarlockStone(uint32(stone->GetTemplate()->GetInventoryType())))
         {
             EquipAction::EquipItem(ai, nullptr, stone, true);
             return bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) == stone;
@@ -77,7 +78,7 @@ bool EquipSpellstoneAction::Execute(Event& /*event*/)
         // Only a holdable stone: Turtle's bag-consumable Spellstone and
         // Firestone share the names but cannot be equipped.
         if (stone && !stone->IsEquipped() &&
-            TortoiseBots::IsEquippableWarlockStone(GetItemProtoCompat(stone)->InventoryType))
+            TortoiseBots::IsEquippableWarlockStone(uint32(stone->GetTemplate()->GetInventoryType())))
         {
             EquipAction::EquipItem(ai, nullptr, stone, true);
             return bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) == stone;

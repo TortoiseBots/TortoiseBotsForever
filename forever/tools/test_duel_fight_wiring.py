@@ -83,13 +83,13 @@ class Kits(unittest.TestCase):
         text = read(FACTORY)
         start = text.index("void AiFactory::AddDefaultCombatStrategies")
         block = text[start:text.index("void AiFactory::AddDefaultNonCombatStrategies", start)]
-        self.assertIn('if (!player->InBattleGround())\n        combatEngine->addStrategy("duel");', block)
+        self.assertIn('if (!player->InBattleground())\n        combatEngine->addStrategy("duel");', block)
 
     def test_the_non_combat_kit_gets_it_for_free_and_hired_bots(self):
         text = read(FACTORY)
         start = text.index("void AiFactory::AddDefaultNonCombatStrategies")
         block = text[start:text.index("void AiFactory::AddDefaultDeadStrategies", start)]
-        self.assertIn('if (player && !player->InBattleGround())\n            nonCombatEngine->addStrategy("duel");', block)
+        self.assertIn('if (player && !player->InBattleground())\n            nonCombatEngine->addStrategy("duel");', block)
         # Before the free bot's early return, so a free bot gets it too.
         self.assertLess(block.index('addStrategy("duel")'), block.index("sRandomBotFacade.IsFreeBot"))
 

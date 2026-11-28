@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "host/gear/TbGearSourceTier.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -13,8 +14,8 @@
 
 // The core keeps a LootTemplate's rows private (the core's LootMgr.h), so the module reads the drop maps through its
 // guarded copy (compat/TbCompat_V2.h: tbs9::LootTableOf, one whole-table read per table through WorldQueryCompat).
-#include "compat/botpch_forever.h"
 
+#include "host/gear/TbGearPoolPure.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/raid/RaidQuestChainPolicy.h"
 #include "runtime/policy/provision/GearBlacklistPolicy.h"
@@ -44,6 +45,7 @@ struct GearSourceRecord
     bool cosmeticSlot = false;
     uint32 itemLevel = 1;
     uint32 quality = 0;
+    uint8 questOnlyLevel = 0;   // lowest level of a quest that awards it, when no other source exists; 0 = level-free
 };
 
 struct GearSourceIndex
@@ -61,10 +63,28 @@ GearSourceIndex& Index()
 // item id -> lowest source tier over every known source.
 using SourceTierMap = std::unordered_map<uint32, uint8>;
 
-void NoteSource(SourceTierMap& tiers, uint32 itemId, uint8 tier)
+struct BuildState
+{
+    SourceTierMap sourceTier;    // every known source, lowest tier wins
+    SourceTierMap lootTier;      // corpse and chest loot only (TB's tier index, also the raid-exclusivity test)
+    std::unordered_set<uint32> otherSource;   // every non-quest source, the quest-only level rule's exclusion set
+    std::unordered_set<uint32> vendored;
+    SourceTierMap recipeTier;    // products of obtainable recipes, lowest recipe tier wins
+    std::unordered_set<uint32> repGatedProducts;
+    std::unordered_set<uint32> repGatedQuestItems;
+    std::unordered_map<uint32, std::vector<uint32>> questRewards;
+    QuestPredecessors predecessors;
+    std::unordered_map<uint32, bool> raidQuestMemo;
+    std::unordered_map<uint32, bool> raidExclusiveMemo;
+    std::unordered_set<uint32> pvpSets;
+};
+
+void NoteSource(SourceTierMap& tiers, uint32 itemId, uint8 tier, BuildState& state, bool fromQuest = false)
 {
     if (!itemId)
         return;
+    if (!fromQuest)
+        state.otherSource.insert(itemId);
     auto found = tiers.find(itemId);
     if (found == tiers.end())
         tiers.emplace(itemId, tier);
@@ -143,7 +163,7 @@ void CollectLootTemplateItems(tbs9::LootTableCopy const& copy, tbs9::LootTableCo
 // reference row's `itemid` is the child table id, never an item. `tiered` is false for templates with no spawn on the
 // map (a summoned or scripted entry cannot attest a map tier; its items stay a known source at base).
 void MarkLootTemplate(tbs9::LootTableCopy const& copy, tbs9::LootTableCopy const& references, uint32 lootId,
-    uint8 tier, bool tiered, SourceTierMap& sourceTier, SourceTierMap& lootTier)
+    uint8 tier, bool tiered, BuildState& state)
 {
     if (!lootId)
         return;
@@ -153,14 +173,14 @@ void MarkLootTemplate(tbs9::LootTableCopy const& copy, tbs9::LootTableCopy const
     CollectLootTemplateItems(copy, references, lootId, 0, visited, items);
     for (uint32 itemId : items)
     {
-        NoteSource(sourceTier, itemId, tier);
+        NoteSource(state.sourceTier, itemId, tier, state);
         if (tiered)
-            NoteSource(lootTier, itemId, tier);
+            NoteSource(state.lootTier, itemId, tier, state);
     }
 }
 
 // Containers (lockboxes, gift boxes) and open-water fishing: ordinary base sources, never a map tier.
-void MarkKnownLootItems(tbs9::LootTableCopy const& copy, tbs9::LootTableCopy const& references, SourceTierMap& sourceTier)
+void MarkKnownLootItems(tbs9::LootTableCopy const& copy, tbs9::LootTableCopy const& references, BuildState& state)
 {
     std::vector<uint32> items;
     for (auto const& entry : copy.byEntry)
@@ -169,7 +189,7 @@ void MarkKnownLootItems(tbs9::LootTableCopy const& copy, tbs9::LootTableCopy con
         items.clear();
         CollectLootTemplateItems(copy, references, entry.first, 0, visited, items);
         for (uint32 itemId : items)
-            NoteSource(sourceTier, itemId, GEAR_SOURCE_TIER_BASE);
+            NoteSource(state.sourceTier, itemId, GEAR_SOURCE_TIER_BASE, state);
     }
 }
 
@@ -178,7 +198,7 @@ void CollectCreatedItems(uint32 spellId, std::vector<uint32>& out)
 {
     if (!spellId)
         return;
-    SpellInfo const* spell = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spell)
         return;
 
@@ -189,7 +209,7 @@ void CollectCreatedItems(uint32 spellId, std::vector<uint32>& out)
             add(effect.ItemType);
         else if (effect.Effect == SPELL_EFFECT_LEARN_SPELL && effect.TriggerSpell)
         {
-            SpellInfo const* taught = sSpellMgr.GetSpellInfo(effect.TriggerSpell, DIFFICULTY_NONE);
+            SpellInfo const* taught = sSpellMgr->GetSpellInfo(effect.TriggerSpell, DIFFICULTY_NONE);
             if (!taught)
                 continue;
             for (SpellEffectInfo const& taughtEffect : taught->GetEffects())
@@ -217,21 +237,6 @@ uint8 LootTierOf(SourceTierMap const& lootTier, uint32 itemId)
     auto found = lootTier.find(itemId);
     return found == lootTier.end() ? GEAR_SOURCE_TIER_BASE : found->second;
 }
-
-struct BuildState
-{
-    SourceTierMap sourceTier;    // every known source, lowest tier wins
-    SourceTierMap lootTier;      // corpse and chest loot only (TB's tier index, also the raid-exclusivity test)
-    std::unordered_set<uint32> vendored;
-    SourceTierMap recipeTier;    // products of obtainable recipes, lowest recipe tier wins
-    std::unordered_set<uint32> repGatedProducts;
-    std::unordered_set<uint32> repGatedQuestItems;
-    std::unordered_map<uint32, std::vector<uint32>> questRewards;
-    QuestPredecessors predecessors;
-    std::unordered_map<uint32, bool> raidQuestMemo;
-    std::unordered_map<uint32, bool> raidExclusiveMemo;
-    std::unordered_set<uint32> pvpSets;
-};
 
 // A quest completes on a raid map: ZoneOrSort > 0 is an area whose map is the quest's map (a negative value is a
 // QuestSort id, not a map).
@@ -292,7 +297,7 @@ bool RaidExclusiveItem(BuildState& state, uint32 itemId)
         auto rewards = state.questRewards.find(itemId);
         if (rewards != state.questRewards.end())
             for (uint32 questId : rewards->second)
-                if (!DirectRaidQuest(state, sObjectMgr.GetQuestTemplate(questId)))
+                if (!DirectRaidQuest(state, sObjectMgr->GetQuestTemplate(questId)))
                 {
                     exclusive = false;
                     break;
@@ -308,17 +313,48 @@ bool IsRaidQuest(BuildState& state, uint32 questId)
     auto memo = state.raidQuestMemo.find(questId);
     if (memo != state.raidQuestMemo.end())
         return memo->second;
-    if (!sObjectMgr.GetQuestTemplate(questId))
+    if (!sObjectMgr->GetQuestTemplate(questId))
     {
         state.raidQuestMemo.emplace(questId, false);
         return false;
     }
     bool const raid = ReachesRaidQuest(questId,
-        [&state](uint32 id) { return DirectRaidQuest(state, sObjectMgr.GetQuestTemplate(id)); },
-        [&state](uint32 id) { return RaidChainSource(state, sObjectMgr.GetQuestTemplate(id)); },
+        [&state](uint32 id) { return DirectRaidQuest(state, sObjectMgr->GetQuestTemplate(id)); },
+        [&state](uint32 id) { return RaidChainSource(state, sObjectMgr->GetQuestTemplate(id)); },
         state.predecessors);
     state.raidQuestMemo.emplace(questId, raid);
     return raid;
+}
+
+// The lowest level of a quest that awards `itemId`, when the item has no non-quest source. One awarding quest with no
+// level data means the item is obtainable without a level requirement, so the item is level-free (0).
+uint8 QuestOnlyLevel(BuildState const& state, uint32 itemId)
+{
+    if (state.otherSource.contains(itemId))
+        return 0;
+    auto rewards = state.questRewards.find(itemId);
+    if (rewards == state.questRewards.end())
+        return 0;
+    uint32 lowest = 0;
+    bool have = false;
+    for (uint32 questId : rewards->second)
+    {
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        if (!quest || QuestSortIsSeasonal(quest->GetZoneOrSort()))
+            continue;
+        uint32 questLevel = 0;
+        if (quest->GetClassicQuestLevel() > 0)
+            questLevel = uint32(quest->GetClassicQuestLevel());
+        else if (quest->GetClassicMinLevel() > 0)
+            questLevel = uint32(quest->GetClassicMinLevel());
+        else
+            return 0;
+        lowest = have ? std::min(lowest, questLevel) : questLevel;
+        have = true;
+    }
+    if (!have)
+        return 0;
+    return static_cast<uint8>(std::min<uint32>(lowest, 255));
 }
 
 void BuildIndex()
@@ -331,8 +367,8 @@ void BuildIndex()
 
     SpawnTierMap creatureSpawns;
     SpawnTierMap gameObjectSpawns;
-    CollectSpawnTiers(sObjectMgr.GetAllCreatureData(), creatureSpawns);
-    CollectSpawnTiers(sObjectMgr.GetAllGameObjectData(), gameObjectSpawns);
+    CollectSpawnTiers(sObjectMgr->GetAllCreatureData(), creatureSpawns);
+    CollectSpawnTiers(sObjectMgr->GetAllGameObjectData(), gameObjectSpawns);
 
     tbs9::LootTableCopy const& references = tbs9::LootTableOf("reference_loot_template");
     tbs9::LootTableCopy const& creatureLoot = tbs9::LootTableOf("creature_loot_template");
@@ -340,7 +376,7 @@ void BuildIndex()
     tbs9::LootTableCopy const& itemLoot = tbs9::LootTableOf("item_loot_template");
     tbs9::LootTableCopy const& fishingLoot = tbs9::LootTableOf("fishing_loot_template");
 
-    for (auto const& entry : sObjectMgr.GetCreatureTemplates())
+    for (auto const& entry : sObjectMgr->GetCreatureTemplates())
     {
         uint32 const creatureEntry = entry.first;
         CreatureTemplate const& info = entry.second;
@@ -348,14 +384,14 @@ void BuildIndex()
         // A vendor source is independent of the creature's loot difficulty row. Only an ordinary item sold for gold
         // counts: a currency/mark vendor row, an extended-cost (PvP/raid token) row and a condition-gated row are not
         // ordinary gear, and marking them base would undo the raid/PvP classification.
-        if (VendorItemData const* vendor = sObjectMgr.GetNpcVendorItemList(creatureEntry))
+        if (VendorItemData const* vendor = sObjectMgr->GetNpcVendorItemList(creatureEntry))
             for (uint32 slot = 0; slot < vendor->GetItemCount(); ++slot)
                 if (VendorItem const* vendorItem = vendor->GetItem(slot))
                     if (uint32 const itemId = vendorItem->item)
                         if (vendorItem->Type == ITEM_VENDOR_TYPE_ITEM && vendorItem->ExtendedCost == 0 &&
                             vendorItem->PlayerConditionId == 0)
                         {
-                            NoteSource(state.sourceTier, itemId, GEAR_SOURCE_TIER_BASE);
+                            NoteSource(state.sourceTier, itemId, GEAR_SOURCE_TIER_BASE, state);
                             state.vendored.insert(itemId);
                         }
 
@@ -368,10 +404,10 @@ void BuildIndex()
         uint8 tier = spawned ? spawn->second : GEAR_SOURCE_TIER_BASE;
         if (spawned && (difficulty->TypeFlags & CREATURE_TYPE_FLAG_BOSS_MOB))
             tier = GEAR_SOURCE_TIER_RAID;
-        MarkLootTemplate(creatureLoot, references, difficulty->LootID, tier, spawned, state.sourceTier, state.lootTier);
+        MarkLootTemplate(creatureLoot, references, difficulty->LootID, tier, spawned, state);
     }
 
-    for (auto const& entry : sObjectMgr.GetGameObjectTemplates())
+    for (auto const& entry : sObjectMgr->GetGameObjectTemplates())
     {
         uint32 const gameObjectEntry = entry.first;
         GameObjectTemplate const& info = entry.second;
@@ -381,17 +417,24 @@ void BuildIndex()
         auto spawn = gameObjectSpawns.find(gameObjectEntry);
         bool const spawned = spawn != gameObjectSpawns.end();
         uint8 const tier = spawned ? spawn->second : GEAR_SOURCE_TIER_BASE;
-        MarkLootTemplate(gameObjectLoot, references, lootId, tier, spawned, state.sourceTier, state.lootTier);
+        MarkLootTemplate(gameObjectLoot, references, lootId, tier, spawned, state);
     }
 
-    MarkKnownLootItems(itemLoot, references, state.sourceTier);
-    MarkKnownLootItems(fishingLoot, references, state.sourceTier);
+    MarkKnownLootItems(itemLoot, references, state);
+    MarkKnownLootItems(fishingLoot, references, state);
 
-    for (auto const& entry : sObjectMgr.GetQuestTemplates())
+    uint32 seasonalQuestsSkipped = 0;
+    for (auto const& entry : sObjectMgr->GetQuestTemplates())
     {
         Quest const* quest = entry.second.get();
         if (!quest)
             continue;
+        // A holiday quest is not an ordinary source: its rewards are event gear, not gear a bot earns while playing.
+        if (QuestSortIsSeasonal(quest->GetZoneOrSort()))
+        {
+            ++seasonalQuestsSkipped;
+            continue;
+        }
         RecordQuestChainLinks(state.predecessors, quest->GetQuestId(), quest->GetPrevQuestId(),
             int32(quest->GetNextQuestId()), quest->GetNextQuestInChain());
         for (uint32 i = 0; i < quest->GetRewItemsCount(); ++i)
@@ -404,7 +447,7 @@ void BuildIndex()
     }
 
     // One pass over the item store for the two item-row indexes: recipes and PvP sets.
-    for (auto const& entry : sObjectMgr.GetItemTemplateStore())
+    for (auto const& entry : sObjectMgr->GetItemTemplateStore())
     {
         uint32 const itemId = entry.first;
         ItemTemplate const& proto = entry.second;
@@ -426,8 +469,8 @@ void BuildIndex()
         CollectRecipeProducts(proto, products);
         for (uint32 product : products)
         {
-            NoteSource(state.sourceTier, product, recipeSourceTier);
-            NoteSource(state.recipeTier, product, recipeSourceTier);
+            NoteSource(state.sourceTier, product, recipeSourceTier, state);
+            NoteSource(state.recipeTier, product, recipeSourceTier, state);
             if (repGated)
                 state.repGatedProducts.insert(product);
         }
@@ -440,18 +483,19 @@ void BuildIndex()
         bool reputation = false;
         for (uint32 questId : entry.second)
         {
-            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             if (!quest || !IsRaidQuest(state, questId))
                 allRaid = false;
             if (quest && quest->GetRequiredMinRepFaction())
                 reputation = true;
         }
-        NoteSource(state.sourceTier, itemId, allRaid ? GEAR_SOURCE_TIER_RAID : GEAR_SOURCE_TIER_BASE);
+        NoteSource(state.sourceTier, itemId, allRaid ? GEAR_SOURCE_TIER_RAID : GEAR_SOURCE_TIER_BASE, state,
+            /*fromQuest*/ true);
         if (reputation)
             state.repGatedQuestItems.insert(itemId);
     }
 
-    for (auto const& entry : sObjectMgr.GetTrainers())
+    for (auto const& entry : sObjectMgr->GetTrainers())
     {
         std::vector<uint32> products;
         for (Trainer::Spell const& spell : entry.second.GetSpells())
@@ -459,7 +503,7 @@ void BuildIndex()
             products.clear();
             CollectCreatedItems(spell.SpellId, products);
             for (uint32 product : products)
-                NoteSource(state.sourceTier, product, GEAR_SOURCE_TIER_BASE);
+                NoteSource(state.sourceTier, product, GEAR_SOURCE_TIER_BASE, state);
         }
     }
 
@@ -467,7 +511,9 @@ void BuildIndex()
     uint32 reputationCount = 0;
     uint32 pvpCount = 0;
     uint32 unknownCount = 0;
-    for (auto const& entry : sObjectMgr.GetItemTemplateStore())
+    uint32 questOnlyCount = 0;
+    uint32 holidayCount = 0;
+    for (auto const& entry : sObjectMgr->GetItemTemplateStore())
     {
         uint32 const itemId = entry.first;
         ItemTemplate const& proto = entry.second;
@@ -488,12 +534,18 @@ void BuildIndex()
         record.pvp = proto.HasFlag(ITEM_FLAG_NO_DISENCHANT) ||
             (proto.GetItemSet() != 0 && state.pvpSets.contains(proto.GetItemSet()));
         char const* const name = proto.GetName(LOCALE_enUS);
-        record.retired = proto.HasFlag(ITEM_FLAG_DEPRECATED) || (name && GearNameLooksRetired(name));
+        bool const holiday = proto.GetHolidayID() != 0;
+        record.retired = proto.HasFlag(ITEM_FLAG_DEPRECATED) || (name && GearNameLooksRetired(name)) || holiday;
+        record.questOnlyLevel = QuestOnlyLevel(state, itemId);
         record.cosmeticSlot = proto.GetInventoryType() == INVTYPE_BODY || proto.GetInventoryType() == INVTYPE_TABARD;
         record.itemLevel = proto.GetBaseItemLevel();
         record.quality = proto.GetQuality();
 
         ++perTier[record.tier];
+        if (record.questOnlyLevel > 0)
+            ++questOnlyCount;
+        if (holiday)
+            ++holidayCount;
         if (record.reputationGated)
             ++reputationCount;
         if (record.pvp)
@@ -505,8 +557,9 @@ void BuildIndex()
     auto const elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started).count();
     Log::instance()->OutMessage("server.loading", LOG_LEVEL_INFO,
-        "TortoiseBots: gear source index built ({} weapon/armor items: {} base, {} dungeon, {} raid, {} reputation, {} pvp, {} no known source) in {} ms",
-        index.items.size(), perTier[0], perTier[1], perTier[2], reputationCount, pvpCount, unknownCount, elapsedMs);
+        "TortoiseBots: gear source index built ({} weapon/armor items: {} base, {} dungeon, {} raid, {} reputation, {} pvp, {} quest-only, {} holiday, {} no known source; {} seasonal quests skipped) in {} ms",
+        index.items.size(), perTier[0], perTier[1], perTier[2], reputationCount, pvpCount, questOnlyCount,
+        holidayCount, unknownCount, seasonalQuestsSkipped, elapsedMs);
 }
 
 } // namespace
@@ -547,6 +600,18 @@ bool SourceGateAllows(uint32 itemId)
     // no flags (there is nothing to classify).
     return GearSourceGateAllows(facts, int32(config.randomGearMaxSourceTier),
         config.randomGearAllowReputation, config.randomGearAllowPvP);
+}
+
+bool SourceGateAllowsAtLevel(uint32 itemId, uint32 botLevel)
+{
+    if (!SourceGateAllows(itemId))
+        return false;
+    if (!Index().initialized)
+        BuildIndex();
+    auto found = Index().items.find(itemId);
+    if (found == Index().items.end())
+        return true;   // a whitelisted id with no record: SourceGateAllows already decided
+    return QuestRewardFitsLevel(found->second.questOnlyLevel, botLevel);
 }
 
 } // namespace gear

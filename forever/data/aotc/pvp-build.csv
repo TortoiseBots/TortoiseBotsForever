@@ -1,0 +1,838 @@
+class,spec,kind,slot,item,pct,count,total
+druid,balance,talent_split,38/0/13,,42,42,
+druid,balance,talent_split,30/0/21,,13,13,
+druid,balance,talent_split,35/0/16,,10,10,
+druid,balance,talent_split,36/0/15,,6,6,
+druid,balance,talent_split,37/0/14,,6,6,
+druid,balance,talent_split,41/0/10,,5,5,
+druid,balance,talent_split,27/0/24,,4,4,
+druid,balance,talent_split,33/0/18,,4,4,
+druid,balance,stat_priority,1,Spell Power,160,,
+druid,balance,stat_priority,2,Intellect,122,,
+druid,balance,stat_priority,2,Stamina,119,,
+druid,balance,stat_priority,3,Healing,100,,
+druid,balance,stat_priority,4,Spirit,69,,
+druid,balance,stat_priority,5,Crit,21,,
+druid,balance,gear,Head,Spellweaver's Turban,11,11,99
+druid,balance,gear,Hands,Feralheart Hands,28,28,99
+druid,balance,gear,Neck,Courier's Clasp,21,21,99
+druid,balance,gear,Waist,Feralheart Sash,27,27,99
+druid,balance,gear,Shoulders,Ironfeather Shoulders,14,14,99
+druid,balance,gear,Legs,Ironfeather Leggings,28,28,99
+druid,balance,gear,Back,Arcanoweave Cloak,24,24,99
+druid,balance,gear,Feet,Feralheart Galoshes,16,16,99
+druid,balance,gear,Chest,Tunic of the Crescent Moon,12,12,99
+druid,balance,gear,Ring,Eye of Orgrimmar,22,22,99
+druid,balance,gear,Wrist,Feralheart Wraps,33,33,99
+druid,balance,gear,Ring,Songstone of Ironforge,16,16,99
+druid,balance,gear,Main Hand,Witchblade,12,12,99
+druid,balance,gear,Trinket,Greater Insignia of the Horde,23,23,99
+druid,balance,gear,Off Hand,No off hand,40,40,99
+druid,balance,gear,Trinket,Greater Insignia of the Alliance,20,20,99
+druid,balance,gear,Ranged,Idol of Shifting Tides,44,44,99
+druid,feral,talent_split,9/32/10,,41,41,
+druid,feral,talent_split,8/33/10,,14,14,
+druid,feral,talent_split,9/37/5,,8,8,
+druid,feral,talent_split,0/41/10,,3,3,
+druid,feral,talent_split,7/34/10,,3,3,
+druid,feral,talent_split,9/33/9,,3,3,
+druid,feral,talent_split,9/34/8,,3,3,
+druid,feral,talent_split,0/30/21,,2,2,
+druid,feral,stat_priority,1,Stamina,156,,
+druid,feral,stat_priority,2,Agility,85,,
+druid,feral,stat_priority,2,Strength,84,,
+druid,feral,stat_priority,3,Attack Power,49,,
+druid,feral,stat_priority,4,Crit,43,,
+druid,feral,stat_priority,5,Healing,38,,
+druid,feral,gear,Head,Mask of the Unforgiven,12,12,100
+druid,feral,gear,Hands,Feralheart Grips,12,12,100
+druid,feral,gear,Neck,Woven Ivy Necklace,20,20,100
+druid,feral,gear,Waist,Shifter's Belt,35,35,100
+druid,feral,gear,Shoulders,Dark Warder's Pauldrons,11,11,100
+druid,feral,gear,Legs,Warbear Woolies,27,27,100
+druid,feral,gear,Back,Shadow Prowler's Cloak,10,10,100
+druid,feral,gear,Feet,Swiftwalker Boots,10,10,100
+druid,feral,gear,Chest,Timbermaw Tunic,18,18,100
+druid,feral,gear,Ring,Don Julio's Band,58,58,100
+druid,feral,gear,Wrist,Feralheart Bands,16,16,100
+druid,feral,gear,Ring,Cutthroat's Signet,22,22,100
+druid,feral,gear,Main Hand,The Unstoppable Force,55,55,100
+druid,feral,gear,Trinket,Blackhand's Breadth,42,42,100
+druid,feral,gear,Off Hand,No off hand,88,88,100
+druid,feral,gear,Trinket,Greater Insignia of the Horde,18,18,100
+druid,feral,gear,Ranged,Idol of Shifting Tides,39,39,100
+druid,restoration,talent_split,11/0/40,,24,24,
+druid,restoration,talent_split,18/0/33,,22,22,
+druid,restoration,talent_split,16/11/24,,9,9,
+druid,restoration,talent_split,13/0/38,,7,7,
+druid,restoration,talent_split,21/0/30,,6,6,
+druid,restoration,talent_split,16/0/35,,5,5,
+druid,restoration,talent_split,7/11/33,,3,3,
+druid,restoration,talent_split,19/0/32,,3,3,
+druid,restoration,stat_priority,1,Healing,235,,
+druid,restoration,stat_priority,2,Stamina,126,,
+druid,restoration,stat_priority,3,Intellect,108,,
+druid,restoration,stat_priority,3,Spell Power,107,,
+druid,restoration,stat_priority,4,Spirit,94,,
+druid,restoration,stat_priority,5,Agility,16,,
+druid,restoration,gear,Head,Premier Kodohide Headguard,14,14,98
+druid,restoration,gear,Hands,Feralheart Gauntlets,22,22,98
+druid,restoration,gear,Neck,Animated Chain Necklace,40,39,98
+druid,restoration,gear,Waist,Wildheart Belt,18,18,98
+druid,restoration,gear,Shoulders,Wildheart Spaulders,26,25,98
+druid,restoration,gear,Legs,Wildheart Kilt,11,11,98
+druid,restoration,gear,Back,Hide of the Wild,17,17,98
+druid,restoration,gear,Feet,Wildheart Boots,16,16,98
+druid,restoration,gear,Chest,Forest's Embrace,21,21,98
+druid,restoration,gear,Ring,Fordring's Seal,35,34,98
+druid,restoration,gear,Wrist,Feralheart Bindings,31,30,98
+druid,restoration,gear,Ring,Blessed Band of Light,29,28,98
+druid,restoration,gear,Main Hand,Gift of the Elven Magi,41,40,98
+druid,restoration,gear,Trinket,Greater Insignia of the Horde,22,22,98
+druid,restoration,gear,Off Hand,No off hand,35,34,98
+druid,restoration,gear,Trinket,Second Wind,18,18,98
+druid,restoration,gear,Ranged,Idol of Synthesis,40,39,98
+hunter,beast-mastery,talent_split,31/20/0,,73,73,
+hunter,beast-mastery,talent_split,32/19/0,,5,5,
+hunter,beast-mastery,talent_split,35/16/0,,5,5,
+hunter,beast-mastery,talent_split,33/18/0,,4,4,
+hunter,beast-mastery,talent_split,31/15/5,,2,2,
+hunter,beast-mastery,talent_split,31/16/4,,2,2,
+hunter,beast-mastery,talent_split,26/0/25,,1,1,
+hunter,beast-mastery,talent_split,28/23/0,,1,1,
+hunter,beast-mastery,stat_priority,1,Agility,167,,
+hunter,beast-mastery,stat_priority,2,Attack Power,119,,
+hunter,beast-mastery,stat_priority,3,Stamina,107,,
+hunter,beast-mastery,stat_priority,4,Intellect,46,,
+hunter,beast-mastery,stat_priority,4,Crit,46,,
+hunter,beast-mastery,stat_priority,5,Hit,42,,
+hunter,beast-mastery,gear,Head,Backwood Helm,28,27,97
+hunter,beast-mastery,gear,Hands,Devilsaur Gauntlets,44,43,97
+hunter,beast-mastery,gear,Neck,Mark of Fordring,52,50,97
+hunter,beast-mastery,gear,Waist,Ranger's Belt,33,32,97
+hunter,beast-mastery,gear,Shoulders,Premier Chain Shoulders,23,22,97
+hunter,beast-mastery,gear,Legs,Devilsaur Leggings,44,43,97
+hunter,beast-mastery,gear,Back,Cape of the Black Baron,31,30,97
+hunter,beast-mastery,gear,Feet,Beaststalker's Boots,27,26,97
+hunter,beast-mastery,gear,Chest,Dawn Armor,23,22,97
+hunter,beast-mastery,gear,Ring,Don Julio's Band,57,55,97
+hunter,beast-mastery,gear,Wrist,Beastmaster's Bindings,44,43,97
+hunter,beast-mastery,gear,Ring,Cutthroat's Signet,46,45,97
+hunter,beast-mastery,gear,Main Hand,Beastslayer's Trident,57,55,97
+hunter,beast-mastery,gear,Trinket,Blackhand's Breadth,66,64,97
+hunter,beast-mastery,gear,Off Hand,No off hand,95,92,97
+hunter,beast-mastery,gear,Trinket,Rune of the Guard Captain,36,35,97
+hunter,beast-mastery,gear,Ranged,Bloodseeker,70,68,97
+hunter,marksmanship,talent_split,5/41/5,,35,35,
+hunter,marksmanship,talent_split,0/26/25,,11,11,
+hunter,marksmanship,talent_split,0/27/24,,9,9,
+hunter,marksmanship,talent_split,0/34/17,,6,6,
+hunter,marksmanship,talent_split,5/42/4,,4,4,
+hunter,marksmanship,talent_split,0/40/11,,3,3,
+hunter,marksmanship,talent_split,5/43/3,,3,3,
+hunter,marksmanship,talent_split,0/31/20,,2,2,
+hunter,marksmanship,stat_priority,1,Agility,174,,
+hunter,marksmanship,stat_priority,2,Stamina,109,,
+hunter,marksmanship,stat_priority,2,Attack Power,109,,
+hunter,marksmanship,stat_priority,3,Intellect,55,,
+hunter,marksmanship,stat_priority,4,Crit,51,,
+hunter,marksmanship,stat_priority,5,Hit,42,,
+hunter,marksmanship,gear,Head,Backwood Helm,34,34,100
+hunter,marksmanship,gear,Hands,Devilsaur Gauntlets,35,35,100
+hunter,marksmanship,gear,Neck,Mark of Fordring,60,60,100
+hunter,marksmanship,gear,Waist,Ranger's Belt,51,51,100
+hunter,marksmanship,gear,Shoulders,Premier Chain Shoulders,19,19,100
+hunter,marksmanship,gear,Legs,Devilsaur Leggings,33,33,100
+hunter,marksmanship,gear,Back,Cape of the Black Baron,42,42,100
+hunter,marksmanship,gear,Feet,Windreaver Greaves,26,26,100
+hunter,marksmanship,gear,Chest,Dawn Armor,23,23,100
+hunter,marksmanship,gear,Ring,Don Julio's Band,58,58,100
+hunter,marksmanship,gear,Wrist,Beastmaster's Bindings,42,42,100
+hunter,marksmanship,gear,Ring,Cutthroat's Signet,57,57,100
+hunter,marksmanship,gear,Main Hand,Beastslayer's Trident,62,62,100
+hunter,marksmanship,gear,Trinket,Blackhand's Breadth,72,72,100
+hunter,marksmanship,gear,Off Hand,No off hand,97,97,100
+hunter,marksmanship,gear,Trinket,Rune of the Guard Captain,24,24,100
+hunter,marksmanship,gear,Ranged,Bloodseeker,61,61,100
+hunter,survival,talent_split,0/20/31,,39,39,
+hunter,survival,talent_split,0/21/30,,16,16,
+hunter,survival,talent_split,16/10/25,,7,7,
+hunter,survival,talent_split,0/24/27,,5,5,
+hunter,survival,talent_split,0/23/28,,4,4,
+hunter,survival,talent_split,0/25/26,,3,3,
+hunter,survival,talent_split,16/8/27,,3,3,
+hunter,survival,talent_split,5/11/35,,2,2,
+hunter,survival,stat_priority,1,Agility,164,,
+hunter,survival,stat_priority,2,Attack Power,121,,
+hunter,survival,stat_priority,3,Stamina,110,,
+hunter,survival,stat_priority,4,Intellect,56,,
+hunter,survival,stat_priority,4,Crit,54,,
+hunter,survival,stat_priority,5,Hit,35,,
+hunter,survival,gear,Head,Black Dragonscale Helm,37,37,100
+hunter,survival,gear,Hands,Devilsaur Gauntlets,48,48,100
+hunter,survival,gear,Neck,Mark of Fordring,66,66,100
+hunter,survival,gear,Waist,Ranger's Belt,59,59,100
+hunter,survival,gear,Shoulders,Bone Golem Shoulders,19,19,100
+hunter,survival,gear,Legs,Devilsaur Leggings,49,49,100
+hunter,survival,gear,Back,Cape of the Black Baron,42,42,100
+hunter,survival,gear,Feet,Windreaver Greaves,22,22,100
+hunter,survival,gear,Chest,Dawn Armor,25,25,100
+hunter,survival,gear,Ring,Cutthroat's Signet,57,57,100
+hunter,survival,gear,Wrist,Beastmaster's Bindings,44,44,100
+hunter,survival,gear,Ring,Don Julio's Band,55,55,100
+hunter,survival,gear,Main Hand,Beastslayer's Trident,36,36,100
+hunter,survival,gear,Trinket,Blackhand's Breadth,72,72,100
+hunter,survival,gear,Off Hand,No off hand,84,84,100
+hunter,survival,gear,Trinket,Heart of Wyrmthalak,29,29,100
+hunter,survival,gear,Ranged,Bloodseeker,66,66,100
+mage,arcane,talent_split,32/16/3,,51,51,
+mage,arcane,talent_split,36/12/3,,8,8,
+mage,arcane,talent_split,38/10/3,,4,4,
+mage,arcane,talent_split,31/17/3,,3,3,
+mage,arcane,talent_split,34/0/17,,3,3,
+mage,arcane,talent_split,35/13/3,,3,3,
+mage,arcane,talent_split,45/0/6,,3,3,
+mage,arcane,talent_split,31/0/20,,2,2,
+mage,arcane,stat_priority,1,Spell Power,183,,
+mage,arcane,stat_priority,2,Intellect,152,,
+mage,arcane,stat_priority,3,Stamina,112,,
+mage,arcane,stat_priority,4,Spirit,37,,
+mage,arcane,stat_priority,5,Hit,31,,
+mage,arcane,stat_priority,6,Crit,18,,
+mage,arcane,gear,Head,Crimson Felt Hat,17,17,99
+mage,arcane,gear,Hands,Sorcerer's Gauntlets,46,46,99
+mage,arcane,gear,Neck,Nacreous Shell Necklace,34,34,99
+mage,arcane,gear,Waist,Sorcerer's Belt,40,40,99
+mage,arcane,gear,Shoulders,Sorcerer's Mantle,22,22,99
+mage,arcane,gear,Legs,Sorcerer's Leggings,24,24,99
+mage,arcane,gear,Back,Arcanoweave Cloak,51,50,99
+mage,arcane,gear,Feet,Sorcerer's Sandals,23,23,99
+mage,arcane,gear,Chest,Robe of the Archmage,20,20,99
+mage,arcane,gear,Ring,Eye of Orgrimmar,43,43,99
+mage,arcane,gear,Wrist,Sorcerer's Bindings,66,65,99
+mage,arcane,gear,Ring,Channeler's Ring,32,32,99
+mage,arcane,gear,Main Hand,Witchblade,24,24,99
+mage,arcane,gear,Trinket,Eye of the Beast,35,35,99
+mage,arcane,gear,Off Hand,No off hand,33,33,99
+mage,arcane,gear,Trinket,Draconic Infused Emblem,31,31,99
+mage,arcane,gear,Ranged,Bonecreeper Stylus,31,31,99
+mage,fire,talent_split,0/29/22,,15,15,
+mage,fire,talent_split,12/36/3,,7,7,
+mage,fire,talent_split,16/32/3,,7,7,
+mage,fire,talent_split,21/28/2,,7,7,
+mage,fire,talent_split,15/33/3,,6,6,
+mage,fire,talent_split,0/26/25,,5,5,
+mage,fire,talent_split,10/38/3,,5,5,
+mage,fire,talent_split,17/31/3,,5,5,
+mage,fire,stat_priority,1,Spell Power,157,,
+mage,fire,stat_priority,2,Intellect,141,,
+mage,fire,stat_priority,3,Stamina,109,,
+mage,fire,stat_priority,4,Spirit,43,,
+mage,fire,stat_priority,5,Crit,20,,
+mage,fire,stat_priority,6,Hit,17,,
+mage,fire,gear,Head,Crimson Felt Hat,18,17,97
+mage,fire,gear,Hands,Magister's Gloves,31,30,97
+mage,fire,gear,Neck,Arcane Crystal Pendant,36,35,97
+mage,fire,gear,Waist,Magister's Belt,29,28,97
+mage,fire,gear,Shoulders,Premier Silk Spaulders,14,14,97
+mage,fire,gear,Legs,Magister's Leggings,14,14,97
+mage,fire,gear,Back,Deep Woodlands Cloak,32,31,97
+mage,fire,gear,Feet,Magister's Boots,13,13,97
+mage,fire,gear,Chest,Robe of the Archmage,14,14,97
+mage,fire,gear,Ring,Songstone of Ironforge,23,22,97
+mage,fire,gear,Wrist,Sorcerer's Bindings,42,41,97
+mage,fire,gear,Ring,Blood of the Martyr,23,22,97
+mage,fire,gear,Main Hand,Witchblade,11,11,97
+mage,fire,gear,Trinket,Eye of the Beast,29,28,97
+mage,fire,gear,Off Hand,No off hand,39,38,97
+mage,fire,gear,Trinket,Jewel of the Guard Captain,23,22,97
+mage,fire,gear,Ranged,Bonecreeper Stylus,21,20,97
+mage,frost,talent_split,17/0/34,,32,32,
+mage,frost,talent_split,18/0/33,,19,19,
+mage,frost,talent_split,20/0/31,,12,12,
+mage,frost,talent_split,11/0/40,,4,4,
+mage,frost,talent_split,14/0/37,,4,4,
+mage,frost,talent_split,16/0/35,,4,4,
+mage,frost,talent_split,7/0/44,,3,3,
+mage,frost,talent_split,9/0/42,,3,3,
+mage,frost,stat_priority,1,Spell Power,165,,
+mage,frost,stat_priority,2,Intellect,144,,
+mage,frost,stat_priority,3,Stamina,129,,
+mage,frost,stat_priority,4,Spirit,34,,
+mage,frost,stat_priority,5,Hit,23,,
+mage,frost,stat_priority,6,Crit,19,,
+mage,frost,gear,Head,Premier Magus Hood,28,28,99
+mage,frost,gear,Hands,Sorcerer's Gauntlets,28,28,99
+mage,frost,gear,Neck,Nacreous Shell Necklace,43,43,99
+mage,frost,gear,Waist,Sorcerer's Belt,24,24,99
+mage,frost,gear,Shoulders,Premier Magus Mantle,32,32,99
+mage,frost,gear,Legs,Premier Magus Pants,21,21,99
+mage,frost,gear,Back,Arcanoweave Cloak,37,37,99
+mage,frost,gear,Feet,Premier Magus Footwraps,18,18,99
+mage,frost,gear,Chest,Premier Magus Robes,34,34,99
+mage,frost,gear,Ring,Eye of Orgrimmar,36,36,99
+mage,frost,gear,Wrist,Sorcerer's Bindings,42,42,99
+mage,frost,gear,Ring,Blood of the Martyr,31,31,99
+mage,frost,gear,Main Hand,Witchblade,22,22,99
+mage,frost,gear,Trinket,Jewel of the Guard Captain,27,27,99
+mage,frost,gear,Off Hand,No off hand,25,25,99
+mage,frost,gear,Trinket,Greater Insignia of the Horde,27,27,99
+mage,frost,gear,Ranged,Wand of Biting Cold,37,37,99
+paladin,holy,talent_split,31/7/13,,27,27,
+paladin,holy,talent_split,32/7/12,,19,19,
+paladin,holy,talent_split,31/8/12,,14,14,
+paladin,holy,talent_split,34/5/12,,7,7,
+paladin,holy,talent_split,31/5/15,,5,5,
+paladin,holy,talent_split,32/5/14,,5,5,
+paladin,holy,talent_split,32/11/8,,5,5,
+paladin,holy,talent_split,31/6/14,,2,2,
+paladin,holy,stat_priority,1,Healing,209,,
+paladin,holy,stat_priority,2,Stamina,140,,
+paladin,holy,stat_priority,3,Spell Power,105,,
+paladin,holy,stat_priority,4,Intellect,94,,
+paladin,holy,stat_priority,5,Spirit,44,,
+paladin,holy,stat_priority,6,Strength,31,,
+paladin,holy,gear,Head,Premier Lamellar Headguard,13,13,98
+paladin,holy,gear,Hands,Premier Lamellar Gauntlets,22,22,98
+paladin,holy,gear,Neck,Animated Chain Necklace,24,24,98
+paladin,holy,gear,Waist,Lightforge Belt,12,12,98
+paladin,holy,gear,Shoulders,Premier Lamellar Shoulders,27,26,98
+paladin,holy,gear,Legs,Premier Lamellar Leggings,11,11,98
+paladin,holy,gear,Back,Hide of the Wild,19,19,98
+paladin,holy,gear,Feet,Premier Lamellar Sabatons,27,26,98
+paladin,holy,gear,Chest,Crownroar Chestplate,21,21,98
+paladin,holy,gear,Ring,Fordring's Seal,39,38,98
+paladin,holy,gear,Wrist,Loomguard Armbraces,28,27,98
+paladin,holy,gear,Ring,Blood of the Martyr,19,19,98
+paladin,holy,gear,Main Hand,Masterwork Crimson Hammer,35,34,98
+paladin,holy,gear,Trinket,Second Wind,20,20,98
+paladin,holy,gear,Off Hand,No off hand,30,29,98
+paladin,holy,gear,Trinket,Royal Seal of Eldre'Thalas,20,20,98
+paladin,holy,gear,Ranged,Libram of Divinity,33,32,98
+paladin,protection,talent_split,0/35/16,,59,59,
+paladin,protection,talent_split,0/34/17,,7,7,
+paladin,protection,talent_split,12/31/8,,6,6,
+paladin,protection,talent_split,0/31/20,,4,4,
+paladin,protection,talent_split,10/31/10,,3,3,
+paladin,protection,talent_split,12/32/7,,3,3,
+paladin,protection,talent_split,0/26/25,,2,2,
+paladin,protection,talent_split,0/32/19,,2,2,
+paladin,protection,stat_priority,1,Stamina,173,,
+paladin,protection,stat_priority,2,Spell Power,76,,
+paladin,protection,stat_priority,2,Intellect,73,,
+paladin,protection,stat_priority,3,Strength,64,,
+paladin,protection,stat_priority,4,Defense,27,,
+paladin,protection,stat_priority,4,Crit,26,,
+paladin,protection,gear,Head,Premier Scaled Headguard,21,21,100
+paladin,protection,gear,Hands,Soulforge Handguards,19,19,100
+paladin,protection,gear,Neck,Horn of Ve'han,24,24,100
+paladin,protection,gear,Waist,Lightforge Belt,27,27,100
+paladin,protection,gear,Shoulders,Soulforge Pauldrons,15,15,100
+paladin,protection,gear,Legs,Soulforge Legguards,16,16,100
+paladin,protection,gear,Back,Arcanoweave Cloak,21,21,100
+paladin,protection,gear,Feet,Soulforge Sabatons,15,15,100
+paladin,protection,gear,Chest,Premier Scaled Breastplate,13,13,100
+paladin,protection,gear,Ring,Don Julio's Band,42,42,100
+paladin,protection,gear,Wrist,Soulforge Wristguards,28,28,100
+paladin,protection,gear,Ring,Blood of the Martyr,28,28,100
+paladin,protection,gear,Main Hand,The Unstoppable Force,16,16,100
+paladin,protection,gear,Trinket,Sanctified Orb,17,17,100
+paladin,protection,gear,Off Hand,No off hand,29,29,100
+paladin,protection,gear,Trinket,Jewel of the Guard Captain,13,13,100
+paladin,protection,gear,Ranged,Libram of Law,33,33,100
+paladin,retribution,talent_split,12/8/31,,67,67,
+paladin,retribution,talent_split,9/11/31,,5,5,
+paladin,retribution,talent_split,0/19/32,,3,3,
+paladin,retribution,talent_split,14/6/31,,3,3,
+paladin,retribution,talent_split,0/20/31,,2,2,
+paladin,retribution,talent_split,10/8/33,,2,2,
+paladin,retribution,talent_split,11/9/31,,2,2,
+paladin,retribution,talent_split,13/3/35,,2,2,
+paladin,retribution,stat_priority,1,Stamina,151,,
+paladin,retribution,stat_priority,2,Strength,100,,
+paladin,retribution,stat_priority,3,Intellect,67,,
+paladin,retribution,stat_priority,4,Spell Power,61,,
+paladin,retribution,stat_priority,5,Crit,56,,
+paladin,retribution,stat_priority,6,Attack Power,41,,
+paladin,retribution,gear,Head,Premier Scaled Headguard,28,27,98
+paladin,retribution,gear,Hands,Soulforge Gauntlets,24,24,98
+paladin,retribution,gear,Neck,Mark of Fordring,29,28,98
+paladin,retribution,gear,Waist,Lightforge Belt,40,39,98
+paladin,retribution,gear,Shoulders,Lightforge Spaulders,22,22,98
+paladin,retribution,gear,Legs,Lightforge Legplates,13,13,98
+paladin,retribution,gear,Back,Arcanoweave Cloak,30,29,98
+paladin,retribution,gear,Feet,Premier Scaled Sabatons,19,19,98
+paladin,retribution,gear,Chest,Plate of the Shaman King,17,17,98
+paladin,retribution,gear,Ring,Don Julio's Band,57,56,98
+paladin,retribution,gear,Wrist,Soulforge Bracers,33,32,98
+paladin,retribution,gear,Ring,Don Mauricio's Band of Domination,12,12,98
+paladin,retribution,gear,Main Hand,The Unstoppable Force,46,45,98
+paladin,retribution,gear,Trinket,Blackhand's Breadth,48,47,98
+paladin,retribution,gear,Off Hand,No off hand,89,87,98
+paladin,retribution,gear,Trinket,Rune of the Guard Captain,24,24,98
+paladin,retribution,gear,Ranged,Libram of Law,33,32,98
+priest,discipline,talent_split,31/20/0,,41,41,
+priest,discipline,talent_split,32/19/0,,12,12,
+priest,discipline,talent_split,33/18/0,,8,8,
+priest,discipline,talent_split,34/17/0,,6,6,
+priest,discipline,talent_split,35/16/0,,6,6,
+priest,discipline,talent_split,29/17/5,,4,4,
+priest,discipline,talent_split,33/13/5,,3,3,
+priest,discipline,talent_split,36/15/0,,3,3,
+priest,discipline,stat_priority,1,Healing,201,,
+priest,discipline,stat_priority,2,Spell Power,124,,
+priest,discipline,stat_priority,2,Stamina,123,,
+priest,discipline,stat_priority,2,Intellect,119,,
+priest,discipline,stat_priority,3,Spirit,97,,
+priest,discipline,stat_priority,4,Mana per 5,7,,
+priest,discipline,gear,Head,Bad Hat,14,14,99
+priest,discipline,gear,Hands,Devout Gloves,18,18,99
+priest,discipline,gear,Neck,Animated Chain Necklace,30,30,99
+priest,discipline,gear,Waist,Devout Belt,25,25,99
+priest,discipline,gear,Shoulders,Premier Silken Mantle,20,20,99
+priest,discipline,gear,Legs,Senior Designer's Pantaloons,17,17,99
+priest,discipline,gear,Back,Deep Woodlands Cloak,20,20,99
+priest,discipline,gear,Feet,Devout Sandals,15,15,99
+priest,discipline,gear,Chest,Robes of the Exalted,21,21,99
+priest,discipline,gear,Ring,Fordring's Seal,27,27,99
+priest,discipline,gear,Wrist,Virtuous Bracers,26,26,99
+priest,discipline,gear,Ring,Blessed Band of Light,22,22,99
+priest,discipline,gear,Main Hand,Gift of the Elven Magi,34,34,99
+priest,discipline,gear,Trinket,Blessed Prayer Beads,29,29,99
+priest,discipline,gear,Off Hand,No off hand,17,17,99
+priest,discipline,gear,Trinket,Greater Insignia of the Horde,29,29,99
+priest,discipline,gear,Ranged,Ritssyn's Wand of Bad Mojo,19,19,99
+priest,holy,talent_split,17/34/0,,23,23,
+priest,holy,talent_split,18/33/0,,19,19,
+priest,holy,talent_split,19/32/0,,17,17,
+priest,holy,talent_split,21/30/0,,16,16,
+priest,holy,talent_split,20/31/0,,8,8,
+priest,holy,talent_split,16/35/0,,5,5,
+priest,holy,talent_split,22/29/0,,4,4,
+priest,holy,talent_split,14/32/5,,2,2,
+priest,holy,stat_priority,1,Healing,211,,
+priest,holy,stat_priority,2,Spell Power,137,,
+priest,holy,stat_priority,3,Intellect,121,,
+priest,holy,stat_priority,3,Stamina,117,,
+priest,holy,stat_priority,4,Spirit,102,,
+priest,holy,stat_priority,5,Crit,7,,
+priest,holy,gear,Head,Bad Hat,18,18,98
+priest,holy,gear,Hands,Devout Gloves,19,19,98
+priest,holy,gear,Neck,Animated Chain Necklace,34,33,98
+priest,holy,gear,Waist,Virtuous Belt,18,18,98
+priest,holy,gear,Shoulders,Mantle of the Scarlet Crusade,14,14,98
+priest,holy,gear,Legs,Devout Skirt,18,18,98
+priest,holy,gear,Back,Deep Woodlands Cloak,19,19,98
+priest,holy,gear,Feet,Faith Healer's Boots,14,14,98
+priest,holy,gear,Chest,Robes of the Exalted,24,24,98
+priest,holy,gear,Ring,Fordring's Seal,28,27,98
+priest,holy,gear,Wrist,Devout Bracers,24,24,98
+priest,holy,gear,Ring,Blood of the Martyr,24,24,98
+priest,holy,gear,Main Hand,Gift of the Elven Magi,40,39,98
+priest,holy,gear,Trinket,Blessed Prayer Beads,29,28,98
+priest,holy,gear,Off Hand,Penelope's Rose,24,24,98
+priest,holy,gear,Trinket,Serenity Field,21,21,98
+priest,holy,gear,Ranged,Ritssyn's Wand of Bad Mojo,17,17,98
+priest,shadow,talent_split,14/3/34,,20,20,
+priest,shadow,talent_split,17/3/31,,16,16,
+priest,shadow,talent_split,13/3/35,,8,8,
+priest,shadow,talent_split,14/0/37,,8,8,
+priest,shadow,talent_split,16/3/32,,8,8,
+priest,shadow,talent_split,17/0/34,,8,8,
+priest,shadow,talent_split,13/0/38,,7,7,
+priest,shadow,talent_split,15/3/33,,7,7,
+priest,shadow,stat_priority,1,Spell Power,145,,
+priest,shadow,stat_priority,1,Stamina,140,,
+priest,shadow,stat_priority,2,Intellect,120,,
+priest,shadow,stat_priority,3,Spirit,49,,
+priest,shadow,stat_priority,3,Healing,48,,
+priest,shadow,stat_priority,4,Hit,12,,
+priest,shadow,gear,Head,Premier Satin Cowl,17,17,99
+priest,shadow,gear,Hands,Felcloth Gloves,16,16,99
+priest,shadow,gear,Neck,Nacreous Shell Necklace,24,24,99
+priest,shadow,gear,Waist,Frostwolf Cloth Belt,17,17,99
+priest,shadow,gear,Shoulders,Premier Satin Shoulderpads,29,29,99
+priest,shadow,gear,Legs,Skyshroud Leggings,14,14,99
+priest,shadow,gear,Back,Deep Woodlands Cloak,31,31,99
+priest,shadow,gear,Feet,Maleki's Footwraps,14,14,99
+priest,shadow,gear,Chest,Robe of Winter Night,23,23,99
+priest,shadow,gear,Ring,Eye of Orgrimmar,31,31,99
+priest,shadow,gear,Wrist,Virtuous Wraps,16,16,99
+priest,shadow,gear,Ring,Blood of the Martyr,29,29,99
+priest,shadow,gear,Main Hand,Scepter of the Unholy,30,30,99
+priest,shadow,gear,Trinket,Greater Insignia of the Horde,36,36,99
+priest,shadow,gear,Off Hand,Tome of Shadow Force,33,33,99
+priest,shadow,gear,Trinket,Weakness Analyzer,27,27,99
+priest,shadow,gear,Ranged,Ritssyn's Wand of Bad Mojo,38,38,99
+rogue,assassination,talent_split,31/19/1,,36,36,
+rogue,assassination,talent_split,31/20/0,,16,16,
+rogue,assassination,talent_split,35/11/5,,13,13,
+rogue,assassination,talent_split,31/18/2,,7,7,
+rogue,assassination,talent_split,32/19/0,,4,4,
+rogue,assassination,talent_split,33/18/0,,4,4,
+rogue,assassination,talent_split,31/10/10,,2,2,
+rogue,assassination,talent_split,31/12/8,,2,2,
+rogue,assassination,stat_priority,1,Attack Power,139,,
+rogue,assassination,stat_priority,1,Agility,136,,
+rogue,assassination,stat_priority,2,Stamina,117,,
+rogue,assassination,stat_priority,3,Crit,56,,
+rogue,assassination,stat_priority,4,Hit,53,,
+rogue,assassination,stat_priority,5,Strength,21,,
+rogue,assassination,gear,Head,Shadowcraft Cap,22,22,99
+rogue,assassination,gear,Hands,Devilsaur Gauntlets,51,50,99
+rogue,assassination,gear,Neck,Mark of Fordring,54,53,99
+rogue,assassination,gear,Waist,Assassin's Waistguard,60,59,99
+rogue,assassination,gear,Shoulders,Shadowcraft Spaulders,24,24,99
+rogue,assassination,gear,Legs,Devilsaur Leggings,49,49,99
+rogue,assassination,gear,Back,Howler's Furs,34,34,99
+rogue,assassination,gear,Feet,Shadowcraft Boots,39,39,99
+rogue,assassination,gear,Chest,Shadowcraft Tunic,16,16,99
+rogue,assassination,gear,Ring,Don Julio's Band,67,66,99
+rogue,assassination,gear,Wrist,Darkmantle Bracers,52,51,99
+rogue,assassination,gear,Ring,Cutthroat's Signet,36,36,99
+rogue,assassination,gear,Main Hand,The Lobotomizer,38,38,99
+rogue,assassination,gear,Trinket,Blackhand's Breadth,44,44,99
+rogue,assassination,gear,Off Hand,Distracting Dagger,19,19,99
+rogue,assassination,gear,Trinket,Heart of Wyrmthalak,29,29,99
+rogue,assassination,gear,Ranged,Bloodseeker,27,27,99
+rogue,combat,talent_split,16/35/0,,59,59,
+rogue,combat,talent_split,15/36/0,,9,9,
+rogue,combat,talent_split,21/30/0,,8,8,
+rogue,combat,talent_split,13/38/0,,3,3,
+rogue,combat,talent_split,17/34/0,,3,3,
+rogue,combat,talent_split,0/34/17,,2,2,
+rogue,combat,talent_split,13/33/5,,2,2,
+rogue,combat,talent_split,18/33/0,,2,2,
+rogue,combat,stat_priority,1,Agility,138,,
+rogue,combat,stat_priority,1,Attack Power,134,,
+rogue,combat,stat_priority,2,Stamina,117,,
+rogue,combat,stat_priority,3,Crit,56,,
+rogue,combat,stat_priority,4,Hit,49,,
+rogue,combat,stat_priority,5,Strength,25,,
+rogue,combat,gear,Head,Shadowcraft Cap,30,30,100
+rogue,combat,gear,Hands,Devilsaur Gauntlets,49,49,100
+rogue,combat,gear,Neck,Mark of Fordring,56,56,100
+rogue,combat,gear,Waist,Assassin's Waistguard,49,49,100
+rogue,combat,gear,Shoulders,Shadowcraft Spaulders,22,22,100
+rogue,combat,gear,Legs,Devilsaur Leggings,48,48,100
+rogue,combat,gear,Back,Cape of the Black Baron,24,24,100
+rogue,combat,gear,Feet,Shadowcraft Boots,35,35,100
+rogue,combat,gear,Chest,Shadowcraft Tunic,21,21,100
+rogue,combat,gear,Ring,Don Julio's Band,69,69,100
+rogue,combat,gear,Wrist,Darkmantle Bracers,57,57,100
+rogue,combat,gear,Ring,Cutthroat's Signet,34,34,100
+rogue,combat,gear,Main Hand,Dal'Rend's Sacred Charge,34,34,100
+rogue,combat,gear,Trinket,Blackhand's Breadth,49,49,100
+rogue,combat,gear,Off Hand,Dal'Rend's Tribal Guardian,29,29,100
+rogue,combat,gear,Trinket,Rune of the Guard Captain,24,24,100
+rogue,combat,gear,Ranged,Bloodseeker,26,26,100
+rogue,subtlety,talent_split,16/7/28,,27,27,
+rogue,subtlety,talent_split,12/8/31,,7,7,
+rogue,subtlety,talent_split,16/5/30,,7,7,
+rogue,subtlety,talent_split,17/7/27,,7,7,
+rogue,subtlety,talent_split,14/12/25,,5,5,
+rogue,subtlety,talent_split,16/4/31,,4,4,
+rogue,subtlety,talent_split,16/12/23,,4,4,
+rogue,subtlety,talent_split,16/10/25,,3,3,
+rogue,subtlety,stat_priority,1,Attack Power,135,,
+rogue,subtlety,stat_priority,2,Stamina,125,,
+rogue,subtlety,stat_priority,2,Agility,123,,
+rogue,subtlety,stat_priority,3,Crit,50,,
+rogue,subtlety,stat_priority,4,Hit,40,,
+rogue,subtlety,stat_priority,5,Strength,26,,
+rogue,subtlety,gear,Head,Ebon Mask,29,28,97
+rogue,subtlety,gear,Hands,Devilsaur Gauntlets,42,41,97
+rogue,subtlety,gear,Neck,Mark of Fordring,29,28,97
+rogue,subtlety,gear,Waist,Assassin's Waistguard,39,38,97
+rogue,subtlety,gear,Shoulders,Premier Shadowhide Mantle,20,19,97
+rogue,subtlety,gear,Legs,Devilsaur Leggings,37,36,97
+rogue,subtlety,gear,Back,Cape of the Black Baron,19,18,97
+rogue,subtlety,gear,Feet,Shadowcraft Boots,29,28,97
+rogue,subtlety,gear,Chest,Shadowcraft Tunic,13,13,97
+rogue,subtlety,gear,Ring,Don Julio's Band,60,58,97
+rogue,subtlety,gear,Wrist,Darkmantle Bracers,36,35,97
+rogue,subtlety,gear,Ring,Masons Fraternity Ring,35,34,97
+rogue,subtlety,gear,Main Hand,The Lobotomizer,29,28,97
+rogue,subtlety,gear,Trinket,Blackhand's Breadth,29,28,97
+rogue,subtlety,gear,Off Hand,Distracting Dagger,10,10,97
+rogue,subtlety,gear,Trinket,Rune of the Guard Captain,29,28,97
+rogue,subtlety,gear,Ranged,Bloodseeker,34,33,97
+shaman,elemental,talent_split,32/11/8,,15,15,
+shaman,elemental,talent_split,35/5/11,,12,12,
+shaman,elemental,talent_split,33/18/0,,10,10,
+shaman,elemental,talent_split,31/4/16,,9,9,
+shaman,elemental,talent_split,33/17/1,,9,9,
+shaman,elemental,talent_split,31/9/11,,7,7,
+shaman,elemental,talent_split,32/3/16,,4,4,
+shaman,elemental,talent_split,33/7/11,,4,4,
+shaman,elemental,stat_priority,1,Spell Power,159,,
+shaman,elemental,stat_priority,2,Intellect,125,,
+shaman,elemental,stat_priority,3,Stamina,113,,
+shaman,elemental,stat_priority,4,Healing,54,,
+shaman,elemental,stat_priority,5,Spirit,47,,
+shaman,elemental,stat_priority,6,Crit,32,,
+shaman,elemental,gear,Head,Premier Mail Helm,12,12,98
+shaman,elemental,gear,Hands,Skyfury Gauntlets,27,26,98
+shaman,elemental,gear,Neck,Barbed Thorn Necklace,20,20,98
+shaman,elemental,gear,Waist,Cord of The Five Thunders,21,21,98
+shaman,elemental,gear,Shoulders,Pauldrons of Elements,12,12,98
+shaman,elemental,gear,Legs,Ironfeather Leggings,30,29,98
+shaman,elemental,gear,Back,Arcanoweave Cloak,29,28,98
+shaman,elemental,gear,Feet,Greaves of Withering Despair,18,18,98
+shaman,elemental,gear,Chest,Vest of Elements,13,13,98
+shaman,elemental,gear,Ring,Blood of the Martyr,31,30,98
+shaman,elemental,gear,Wrist,Bindings of The Five Thunders,36,35,98
+shaman,elemental,gear,Ring,Eye of Orgrimmar,28,27,98
+shaman,elemental,gear,Main Hand,Witchblade,14,14,98
+shaman,elemental,gear,Trinket,Royal Seal of Eldre'Thalas,24,24,98
+shaman,elemental,gear,Off Hand,Rhombeard Protector,18,18,98
+shaman,elemental,gear,Trinket,Jewel of the Guard Captain,24,24,98
+shaman,elemental,gear,Ranged,Totem of the Storm,44,43,98
+shaman,enhancement,talent_split,17/34/0,,20,20,
+shaman,enhancement,talent_split,17/26/8,,17,17,
+shaman,enhancement,talent_split,12/31/8,,7,7,
+shaman,enhancement,talent_split,17/31/3,,6,6,
+shaman,enhancement,talent_split,8/35/8,,3,3,
+shaman,enhancement,talent_split,9/34/8,,3,3,
+shaman,enhancement,talent_split,12/34/5,,3,3,
+shaman,enhancement,talent_split,0/35/16,,2,2,
+shaman,enhancement,stat_priority,1,Stamina,123,,
+shaman,enhancement,stat_priority,2,Intellect,88,,
+shaman,enhancement,stat_priority,3,Strength,79,,
+shaman,enhancement,stat_priority,4,Crit,73,,
+shaman,enhancement,stat_priority,5,Attack Power,65,,
+shaman,enhancement,stat_priority,5,Spell Power,65,,
+shaman,enhancement,gear,Head,Skyfury Helm,35,35,100
+shaman,enhancement,gear,Hands,Fists of The Five Thunders,38,38,100
+shaman,enhancement,gear,Neck,Mark of Fordring,39,39,100
+shaman,enhancement,gear,Waist,Girdle of The Five Thunders,39,39,100
+shaman,enhancement,gear,Shoulders,Pauldrons of Elements,26,26,100
+shaman,enhancement,gear,Legs,Legplates of The Five Thunders,10,10,100
+shaman,enhancement,gear,Back,Arcanoweave Cloak,39,39,100
+shaman,enhancement,gear,Feet,Bloodmail Boots,14,14,100
+shaman,enhancement,gear,Chest,Vest of Elements,16,16,100
+shaman,enhancement,gear,Ring,Don Julio's Band,69,69,100
+shaman,enhancement,gear,Wrist,Bands of The Five Thunders,67,67,100
+shaman,enhancement,gear,Ring,Channeler's Ring,30,30,100
+shaman,enhancement,gear,Main Hand,The Unstoppable Force,67,67,100
+shaman,enhancement,gear,Trinket,Blackhand's Breadth,58,58,100
+shaman,enhancement,gear,Off Hand,No off hand,88,88,100
+shaman,enhancement,gear,Trinket,Rune of the Guard Captain,24,24,100
+shaman,enhancement,gear,Ranged,Totem of Charged Flames,40,40,100
+shaman,restoration,talent_split,0/17/34,,43,43,
+shaman,restoration,talent_split,0/10/41,,31,31,
+shaman,restoration,talent_split,0/18/33,,9,9,
+shaman,restoration,talent_split,0/5/46,,5,5,
+shaman,restoration,talent_split,0/20/31,,5,5,
+shaman,restoration,talent_split,0/24/27,,2,2,
+shaman,restoration,talent_split,0/9/42,,1,1,
+shaman,restoration,talent_split,0/11/40,,1,1,
+shaman,restoration,stat_priority,1,Healing,183,,
+shaman,restoration,stat_priority,2,Stamina,124,,
+shaman,restoration,stat_priority,3,Spell Power,105,,
+shaman,restoration,stat_priority,3,Intellect,103,,
+shaman,restoration,stat_priority,4,Spirit,61,,
+shaman,restoration,stat_priority,5,Crit,33,,
+shaman,restoration,gear,Head,Skyfury Helm,16,16,98
+shaman,restoration,gear,Hands,Gilded Gauntlets,17,17,98
+shaman,restoration,gear,Neck,Tooth of Gnarr,20,20,98
+shaman,restoration,gear,Waist,Sash of The Five Thunders,14,14,98
+shaman,restoration,gear,Shoulders,Premier Ringmail Pauldrons,17,17,98
+shaman,restoration,gear,Legs,Maelstrom Leggings,9,9,98
+shaman,restoration,gear,Back,Hide of the Wild,12,12,98
+shaman,restoration,gear,Feet,Premier Ringmail Walkers,19,19,98
+shaman,restoration,gear,Chest,Robes of the Exalted,17,17,98
+shaman,restoration,gear,Ring,Fordring's Seal,23,23,98
+shaman,restoration,gear,Wrist,Loomguard Armbraces,29,28,98
+shaman,restoration,gear,Ring,Rosewine Circle,21,21,98
+shaman,restoration,gear,Main Hand,Gift of the Elven Magi,24,24,98
+shaman,restoration,gear,Trinket,Serenity Field,22,22,98
+shaman,restoration,gear,Off Hand,No off hand,33,32,98
+shaman,restoration,gear,Trinket,Second Wind,20,20,98
+shaman,restoration,gear,Ranged,Totem of Sustaining,35,34,98
+warlock,affliction,talent_split,35/11/5,,34,34,
+warlock,affliction,talent_split,40/11/0,,24,24,
+warlock,affliction,talent_split,30/21/0,,10,10,
+warlock,affliction,talent_split,27/24/0,,9,9,
+warlock,affliction,talent_split,38/11/2,,3,3,
+warlock,affliction,talent_split,30/0/21,,2,2,
+warlock,affliction,talent_split,33/7/11,,2,2,
+warlock,affliction,talent_split,33/11/7,,2,2,
+warlock,affliction,stat_priority,1,Spell Power,166,,
+warlock,affliction,stat_priority,2,Stamina,132,,
+warlock,affliction,stat_priority,3,Intellect,112,,
+warlock,affliction,stat_priority,4,Spirit,27,,
+warlock,affliction,stat_priority,5,Hit,19,,
+warlock,affliction,stat_priority,6,Crit,13,,
+warlock,affliction,gear,Head,Spellweaver's Turban,29,28,97
+warlock,affliction,gear,Hands,Felcloth Gloves,35,34,97
+warlock,affliction,gear,Neck,Anastari Heirloom,18,17,97
+warlock,affliction,gear,Waist,Dreadmist Belt,23,22,97
+warlock,affliction,gear,Shoulders,Premier Felweave Shoulders,23,22,97
+warlock,affliction,gear,Legs,Skyshroud Leggings,31,30,97
+warlock,affliction,gear,Back,Arcanoweave Cloak,43,42,97
+warlock,affliction,gear,Feet,Omnicast Boots,20,19,97
+warlock,affliction,gear,Chest,Robe of the Void,34,33,97
+warlock,affliction,gear,Ring,Eye of Orgrimmar,41,40,97
+warlock,affliction,gear,Wrist,Dreadmist Bracers,25,24,97
+warlock,affliction,gear,Ring,Don Mauricio's Band of Domination,37,36,97
+warlock,affliction,gear,Main Hand,Blade of the New Moon,26,25,97
+warlock,affliction,gear,Trinket,Abyss Shard,42,41,97
+warlock,affliction,gear,Off Hand,No off hand,38,37,97
+warlock,affliction,gear,Trinket,Weakness Analyzer,42,41,97
+warlock,affliction,gear,Ranged,Ritssyn's Wand of Bad Mojo,23,22,97
+warlock,demonology,talent_split,2/31/18,,24,24,
+warlock,demonology,talent_split,20/31/0,,14,14,
+warlock,demonology,talent_split,0/31/20,,9,9,
+warlock,demonology,talent_split,7/33/11,,6,6,
+warlock,demonology,talent_split,24/27/0,,5,5,
+warlock,demonology,talent_split,1/31/19,,3,3,
+warlock,demonology,talent_split,7/31/13,,3,3,
+warlock,demonology,talent_split,16/24/11,,3,3,
+warlock,demonology,stat_priority,1,Spell Power,158,,
+warlock,demonology,stat_priority,2,Stamina,143,,
+warlock,demonology,stat_priority,3,Intellect,121,,
+warlock,demonology,stat_priority,4,Spirit,34,,
+warlock,demonology,stat_priority,5,Hit,22,,
+warlock,demonology,stat_priority,6,Crit,13,,
+warlock,demonology,gear,Head,Premier Felweave Cowl,22,22,98
+warlock,demonology,gear,Hands,Premier Felweave Gloves,27,26,98
+warlock,demonology,gear,Neck,Courier's Clasp,27,26,98
+warlock,demonology,gear,Waist,Dreadmist Belt,37,36,98
+warlock,demonology,gear,Shoulders,Premier Felweave Shoulders,32,31,98
+warlock,demonology,gear,Legs,Skyshroud Leggings,31,30,98
+warlock,demonology,gear,Back,Arcanoweave Cloak,40,39,98
+warlock,demonology,gear,Feet,Premier Felweave Boots,20,20,98
+warlock,demonology,gear,Chest,Robes of Servitude,28,27,98
+warlock,demonology,gear,Ring,Eye of Orgrimmar,34,33,98
+warlock,demonology,gear,Wrist,Dreadmist Bracers,41,40,98
+warlock,demonology,gear,Ring,Don Mauricio's Band of Domination,31,30,98
+warlock,demonology,gear,Main Hand,Soul Harvester,23,23,98
+warlock,demonology,gear,Trinket,Abyss Shard,38,37,98
+warlock,demonology,gear,Off Hand,No off hand,42,41,98
+warlock,demonology,gear,Trinket,Weakness Analyzer,22,22,98
+warlock,demonology,gear,Ranged,Bonecreeper Stylus,31,30,98
+warlock,destruction,talent_split,0/21/30,,30,30,
+warlock,destruction,talent_split,7/11/33,,11,11,
+warlock,destruction,talent_split,7/7/37,,8,8,
+warlock,destruction,talent_split,0/11/40,,6,6,
+warlock,destruction,talent_split,5/11/35,,6,6,
+warlock,destruction,talent_split,14/4/33,,6,6,
+warlock,destruction,talent_split,16/0/35,,4,4,
+warlock,destruction,talent_split,0/17/34,,3,3,
+warlock,destruction,stat_priority,1,Spell Power,161,,
+warlock,destruction,stat_priority,2,Stamina,142,,
+warlock,destruction,stat_priority,3,Intellect,123,,
+warlock,destruction,stat_priority,4,Spirit,38,,
+warlock,destruction,stat_priority,5,Hit,23,,
+warlock,destruction,stat_priority,6,Crit,13,,
+warlock,destruction,gear,Head,Spellweaver's Turban,19,18,96
+warlock,destruction,gear,Hands,Dreadmist Wraps,38,36,96
+warlock,destruction,gear,Neck,Courier's Clasp,24,23,96
+warlock,destruction,gear,Waist,Dreadmist Belt,45,43,96
+warlock,destruction,gear,Shoulders,Premier Felweave Shoulders,40,38,96
+warlock,destruction,gear,Legs,Skyshroud Leggings,28,27,96
+warlock,destruction,gear,Back,Deep Woodlands Cloak,32,31,96
+warlock,destruction,gear,Feet,Premier Felweave Boots,29,28,96
+warlock,destruction,gear,Chest,Robes of Servitude,26,25,96
+warlock,destruction,gear,Ring,Eye of Orgrimmar,26,25,96
+warlock,destruction,gear,Wrist,Dreadmist Bracers,43,41,96
+warlock,destruction,gear,Ring,Don Mauricio's Band of Domination,25,24,96
+warlock,destruction,gear,Main Hand,Witchblade,21,20,96
+warlock,destruction,gear,Trinket,Abyss Shard,41,39,96
+warlock,destruction,gear,Off Hand,No off hand,41,39,96
+warlock,destruction,gear,Trinket,Greater Insignia of the Horde,30,29,96
+warlock,destruction,gear,Ranged,Ritssyn's Wand of Bad Mojo,22,21,96
+warrior,arms,talent_split,35/16/0,,34,34,
+warrior,arms,talent_split,32/19/0,,19,19,
+warrior,arms,talent_split,32/18/1,,8,8,
+warrior,arms,talent_split,33/18/0,,8,8,
+warrior,arms,talent_split,34/17/0,,6,6,
+warrior,arms,talent_split,32/17/2,,5,5,
+warrior,arms,talent_split,31/20/0,,4,4,
+warrior,arms,talent_split,31/18/2,,3,3,
+warrior,arms,stat_priority,1,Stamina,149,,
+warrior,arms,stat_priority,2,Strength,115,,
+warrior,arms,stat_priority,3,Attack Power,82,,
+warrior,arms,stat_priority,4,Crit,59,,
+warrior,arms,stat_priority,5,Hit,45,,
+warrior,arms,stat_priority,6,Agility,41,,
+warrior,arms,gear,Head,Fury Visor,39,38,98
+warrior,arms,gear,Hands,Devilsaur Gauntlets,19,19,98
+warrior,arms,gear,Neck,Mark of Fordring,32,31,98
+warrior,arms,gear,Waist,Valiant's Waistguard,21,21,98
+warrior,arms,gear,Shoulders,Razorsteel Shoulders,43,42,98
+warrior,arms,gear,Legs,Devilsaur Leggings,19,19,98
+warrior,arms,gear,Back,Howler's Furs,39,38,98
+warrior,arms,gear,Feet,Boots of Valor,17,17,98
+warrior,arms,gear,Chest,Premier Mortarplate Armor,12,12,98
+warrior,arms,gear,Ring,Don Julio's Band,52,51,98
+warrior,arms,gear,Wrist,Battleborn Armbraces,19,19,98
+warrior,arms,gear,Ring,Blackstone Ring,19,19,98
+warrior,arms,gear,Main Hand,The Unstoppable Force,18,18,98
+warrior,arms,gear,Trinket,Blackhand's Breadth,38,37,98
+warrior,arms,gear,Off Hand,No off hand,58,57,98
+warrior,arms,gear,Trinket,Rune of the Guard Captain,28,27,98
+warrior,arms,gear,Ranged,Bloodseeker,26,25,98
+warrior,fury,talent_split,17/34/0,,47,47,
+warrior,fury,talent_split,18/33/0,,11,11,
+warrior,fury,talent_split,20/31/0,,7,7,
+warrior,fury,talent_split,0/31/20,,6,6,
+warrior,fury,talent_split,4/31/16,,6,6,
+warrior,fury,talent_split,11/40/0,,5,5,
+warrior,fury,talent_split,17/32/2,,4,4,
+warrior,fury,talent_split,17/33/1,,3,3,
+warrior,fury,stat_priority,1,Stamina,139,,
+warrior,fury,stat_priority,2,Strength,107,,
+warrior,fury,stat_priority,3,Attack Power,98,,
+warrior,fury,stat_priority,4,Crit,66,,
+warrior,fury,stat_priority,5,Hit,52,,
+warrior,fury,stat_priority,6,Agility,47,,
+warrior,fury,gear,Head,Fury Visor,42,42,99
+warrior,fury,gear,Hands,Devilsaur Gauntlets,35,35,99
+warrior,fury,gear,Neck,Mark of Fordring,44,44,99
+warrior,fury,gear,Waist,Valiant's Waistguard,38,38,99
+warrior,fury,gear,Shoulders,Razorsteel Shoulders,33,33,99
+warrior,fury,gear,Legs,Devilsaur Leggings,35,35,99
+warrior,fury,gear,Back,Howler's Furs,56,55,99
+warrior,fury,gear,Feet,Boots of Valor,20,20,99
+warrior,fury,gear,Chest,Timbermaw Tunic,22,22,99
+warrior,fury,gear,Ring,Don Julio's Band,72,71,99
+warrior,fury,gear,Wrist,Battleborn Armbraces,27,27,99
+warrior,fury,gear,Ring,Cutthroat's Signet,27,27,99
+warrior,fury,gear,Main Hand,Dal'Rend's Sacred Charge,25,25,99
+warrior,fury,gear,Trinket,Blackhand's Breadth,45,45,99
+warrior,fury,gear,Off Hand,The Immovable Object,15,15,99
+warrior,fury,gear,Trinket,Heart of Wyrmthalak,27,27,99
+warrior,fury,gear,Ranged,Bloodseeker,42,42,99
+warrior,protection,talent_split,4/15/32,,29,29,
+warrior,protection,talent_split,5/15/31,,11,11,
+warrior,protection,talent_split,3/16/32,,7,7,
+warrior,protection,talent_split,0/19/32,,6,6,
+warrior,protection,talent_split,0/16/35,,5,5,
+warrior,protection,talent_split,2/17/32,,5,5,
+warrior,protection,talent_split,4/16/31,,5,5,
+warrior,protection,talent_split,0/20/31,,4,4,
+warrior,protection,stat_priority,1,Stamina,170,,
+warrior,protection,stat_priority,2,Strength,115,,
+warrior,protection,stat_priority,3,Attack Power,62,,
+warrior,protection,stat_priority,4,Hit,49,,
+warrior,protection,stat_priority,5,Agility,40,,
+warrior,protection,stat_priority,5,Crit,40,,
+warrior,protection,gear,Head,Helm of the Executioner,28,28,100
+warrior,protection,gear,Hands,Gauntlets of Heroism,20,20,100
+warrior,protection,gear,Neck,Horn of Ve'han,32,32,100
+warrior,protection,gear,Waist,Brigam Girdle,21,21,100
+warrior,protection,gear,Shoulders,Razorsteel Shoulders,37,37,100
+warrior,protection,gear,Legs,Legplates of Valor,14,14,100
+warrior,protection,gear,Back,Howler's Furs,35,35,100
+warrior,protection,gear,Feet,Boots of Valor,26,26,100
+warrior,protection,gear,Chest,Burnished Pridescales,16,16,100
+warrior,protection,gear,Ring,Don Julio's Band,73,73,100
+warrior,protection,gear,Wrist,Wristguards of Heroism,31,31,100
+warrior,protection,gear,Ring,Blackstone Ring,27,27,100
+warrior,protection,gear,Main Hand,Dal'Rend's Sacred Charge,16,16,100
+warrior,protection,gear,Trinket,Blackhand's Breadth,24,24,100
+warrior,protection,gear,Off Hand,The Immovable Object,33,33,100
+warrior,protection,gear,Trinket,Rune of the Guard Captain,21,21,100
+warrior,protection,gear,Ranged,Bloodseeker,33,33,100

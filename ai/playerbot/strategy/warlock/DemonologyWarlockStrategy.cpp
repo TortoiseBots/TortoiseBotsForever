@@ -26,7 +26,7 @@ DemonologyWarlockStrategy::DemonologyWarlockStrategy(PlayerbotAI* ai) : WarlockS
 
 ai::NextAction** DemonologyWarlockStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("shadow bolt", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("shadow bolt filler", ACTION_IDLE), NULL);
 }
 
 void DemonologyWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -42,11 +42,6 @@ void DemonologyWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         NextAction::array(0, new NextAction("immolate on attacker", ACTION_NORMAL), NULL)));
 
     // No Forever spell carries this name: the row stays for the Turtle build only.
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "power overwhelming",
-        NextAction::array(0, new NextAction("power overwhelming", ACTION_NORMAL + 3), NULL)));
-#endif
 
     // Spec-level DoT spreading (WAR-10, donor parity): corruption rides at
     // NORMAL with the aoe strategy off; the aoe HIGH-1 row wins when on.

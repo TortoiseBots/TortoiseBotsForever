@@ -7,6 +7,7 @@
 // fighting invitee still accepts, the caps refuse only once a limit dropped below the bots already held, and a leftover queue
 // entry of a running match is not a second instance.
 #include "ai/playerbot/policy/bg/BgQueuePolicy.h"
+#include "runtime/policy/pvp/HumanBgDemandPolicy.h"
 
 #include <cstdio>
 #include <string>
@@ -81,6 +82,120 @@ int main()
     botsOnly.autonomous = false;
     botsOnly.moduleBots = false;                     // a human's own premade leftovers: not the module's to hold
     CHECK(!bg::BgVetoCreate(botsOnly));
+
+    // R1: a map whose core minimum is above the module's own (AV: 10 per side in BattlemasterList) must never be filled below
+    // it, and never above the template's team size. The fill's target is still this plus its one-bot margin.
+    CHECK(bg::BgSideMin(5, 10, 40) == 10);           // AV with the module minimum at 5: the core's 10 wins
+    CHECK(bg::BgSideMin(5, 1, 10) == 5);             // WSG/AB: the module minimum stands
+    CHECK(bg::BgSideMin(50, 10, 40) == 40);          // never above a full side
+    CHECK(TortoiseBots::HumanBgSideTarget(bg::BgSideMin(10, 10, 40), 40) == 11);  // AV, module 10: target 11
+    CHECK(TortoiseBots::HumanBgSideTarget(bg::BgSideMin(5, 1, 10), 10) == 6);     // WSG unchanged
+    CHECK(TortoiseBots::HumanBgSideTarget(bg::BgSideMin(0, 10, 40), 40) == 11);   // 0 uses the core's minimum
+
+    // R1 fix: a bucket is only filled when both sides can reach the core's own minimum with the pool it has. One Alliance human,
+    // five Alliance bots and six Horde bots can never start an AV (10 a side), so it takes none of them: the same bots stay free
+    // for a WSG or AB queue in that level range that can form. A bucket at the minimum on both sides is worth filling.
+    CHECK(!bg::BgBucketCanMatch(10, 1, 5, 0, 6));     // the review's short AV pool: six a side at best
+    CHECK(!bg::BgBucketCanMatch(10, 10, 0, 9, 0));    // one side one short, no candidate left
+    CHECK(bg::BgBucketCanMatch(10, 10, 0, 9, 1));     // ... and one candidate is enough
+    CHECK(bg::BgBucketCanMatch(10, 1, 9, 0, 10));     // exactly ten a side: it can start
+    CHECK(bg::BgBucketCanMatch(10, 10, 0, 10, 0));    // everyone already held
+    CHECK(bg::BgBucketCanMatch(1, 1, 0, 0, 1));       // WSG/AB: the core starts at one a side
+    CHECK(bg::BgBucketCanMatch(0, 0, 0, 0, 0));       // no core minimum: never a reason to hold back
+    CHECK(!bg::BgBucketCanMatch(1, 0, 0, 0, 1));      // and a side nobody can fill still stops it
+
+    // R2: the fill also counts the shared Bg.MaxBots budget. One Alliance human, ten a side needed by the core (AV) and a cap of
+    // ten leaves nineteen bots needed against ten allowed: nothing is reserved (they would spend the cap on a side that still
+    // cannot start) and a WSG or AB queue keeps them.
+    bg::BgBucketFacts oneHuman = Bucket();
+    oneHuman.target = 11;
+    oneHuman.waiting[0] = 1;
+    CHECK(!bg::BgPlanFill(oneHuman, 10, 10).fit);
+    CHECK(!bg::BgPlanFill(oneHuman, 10, 18).fit);      // 9 + 10 core bots do not fit eighteen either
+    // With nineteen the core minimums fit exactly, and the margin waits for a later pass.
+    bg::BgFillPlan tight = bg::BgPlanFill(oneHuman, 10, 19);
+    CHECK(tight.fit);
+    CHECK(tight.side[0] == 9 && tight.side[1] == 10);
+    // The margin goes last, and only when the budget leaves room for it.
+    CHECK(bg::BgPlanFill(oneHuman, 10, 21).side[0] == 10 && bg::BgPlanFill(oneHuman, 10, 21).side[1] == 11);
+    CHECK(bg::BgPlanFill(oneHuman, 10, 2000).side[0] == 10 && bg::BgPlanFill(oneHuman, 10, 2000).side[1] == 11);
+    // A side already at its target wants no more, and a bucket whose every side is held needs no budget at all.
+    bg::BgBucketFacts half = oneHuman;
+    half.waiting[0] = 11;
+    CHECK(!bg::BgPlanFill(half, 10, 0).fit);           // Horde still needs its ten
+    CHECK(bg::BgPlanFill(half, 10, 10).fit);
+    CHECK(bg::BgPlanFill(half, 10, 10).side[0] == 0);
+    CHECK(bg::BgPlanFill(half, 10, 10).side[1] == 10);
+    bg::BgBucketFacts held = half;
+    held.waiting[1] = 11;
+    CHECK(bg::BgPlanFill(held, 10, 0).fit);
+    CHECK(bg::BgPlanFill(held, 10, 0).side[0] == 0 && bg::BgPlanFill(held, 10, 0).side[1] == 0);
+    // WSG/AB: the core starts at one a side, so a ten-bot budget pays both minimums and then the margin side by side (6 + 4).
+    bg::BgBucketFacts wsg = Bucket();
+    wsg.target = 6;
+    CHECK(bg::BgPlanFill(wsg, 1, 10).fit);
+    CHECK(bg::BgPlanFill(wsg, 1, 10).side[0] == 6 && bg::BgPlanFill(wsg, 1, 10).side[1] == 4);
+    CHECK(!bg::BgPlanFill(wsg, 1, 1).fit);             // one bot cannot cover both minimums
+
+    // R2 fix: the core picks a new match from uninvited groups only (BattlegroundQueue.cpp CheckNormalMatch skips a group whose
+    // IsInvitedToBGInstanceGUID is set), so a player already invited to another instance is not selectable here and does not
+    // close the gap to the core minimum. The target still counts him, so an existing instance is never overfilled.
+    bg::BgBucketFacts invitedOut = Bucket();
+    invitedOut.target = 11;
+    invitedOut.waiting[0] = 1;                         // one Alliance player waiting
+    invitedOut.invited[0] = 1;                         // another Alliance player invited to another instance
+    CHECK(bg::BgSideNeed(invitedOut, 0) == 9);         // the overfill guard still counts the invitation
+    CHECK(!bg::BgBucketCanMatch(10, invitedOut.waiting[0], 8, invitedOut.waiting[1], 9));   // nine selectable, not ten
+    CHECK(!bg::BgPlanFill(invitedOut, 10, 18).fit);    // nine + ten to queue, not eight + ten
+    CHECK(bg::BgPlanFill(invitedOut, 10, 19).fit);     // nineteen bots is what the queue really needs
+
+    // R2 fix: `.reload config` can lower Bg.MaxBots under reservations already made, and the plan alone cannot see it (nothing
+    // more is needed, so it fits). A bucket's own waiting reservations are charged against what the cap leaves for it: a cap below
+    // the pair the match needs takes them all back, a cap that only trims the margin takes exactly that.
+    bg::BgBucketFacts waitingAv = Bucket();            // one Alliance human, nine Alliance bots and ten Horde bots queued
+    waitingAv.target = 11;
+    waitingAv.waiting[0] = 10;
+    waitingAv.waiting[1] = 10;
+    waitingAv.queuedBots[0] = 9;
+    waitingAv.queuedBots[1] = 10;
+    waitingAv.heldBots = 19;
+    bg::BgBucketCharge belowFloor = bg::BgChargeBucket(waitingAv, 10, 10);
+    CHECK(!belowFloor.fit);                            // nineteen bots cannot start under a ten-bot cap
+    CHECK(belowFloor.release[0] == 0 && belowFloor.release[1] == 0);   // the caller takes the bucket back whole
+    CHECK(bg::BgChargeBucket(waitingAv, 10, 19).fit);
+    CHECK(!bg::BgChargeBucket(waitingAv, 10, 18).fit);  // eighteen is still below the pair
+
+    bg::BgBucketFacts overCap = Bucket();              // twelve a side: two above the core minimum on each
+    overCap.target = 13;
+    overCap.waiting[0] = 12;
+    overCap.waiting[1] = 12;
+    overCap.queuedBots[0] = 12;
+    overCap.queuedBots[1] = 12;
+    overCap.heldBots = 24;
+    bg::BgBucketCharge trim = bg::BgChargeBucket(overCap, 10, 20);
+    CHECK(trim.fit);                                   // ten a side still starts
+    CHECK(trim.release[0] == 2 && trim.release[1] == 2);   // exactly the margin above the minimum
+    bg::BgBucketCharge intact = bg::BgChargeBucket(overCap, 10, 24);
+    CHECK(intact.fit && !intact.release[0] && !intact.release[1]);
+    CHECK(!bg::BgChargeBucket(overCap, 10, 19).fit);   // two minimums do not fit nineteen
+
+    // An invitation in flight cannot be taken back: a cap lowered under it trims only the waiting margin of the side that has
+    // one, and BgAcceptCapsOver handles what is left of the invitations.
+    bg::BgBucketFacts invitedHeld = Bucket();
+    invitedHeld.target = 13;
+    invitedHeld.waiting[0] = 12;
+    invitedHeld.invited[1] = 10;
+    invitedHeld.queuedBots[0] = 12;
+    invitedHeld.heldBots = 22;
+    bg::BgBucketCharge invitedTrim = bg::BgChargeBucket(invitedHeld, 10, 20);
+    CHECK(invitedTrim.fit);
+    CHECK(invitedTrim.release[0] == 2 && invitedTrim.release[1] == 0);
+
+    // The core removes only the queue a player enters; every other queue slot stays (BattleGroundHandler.cpp:527), so a bot
+    // inside a match of another map can still hold a slot for the map being dropped. Only the match it is inside keeps its slot.
+    CHECK(bg::BgDrainKeepsActiveMatch(3, 3));          // playing Arathi Basin, AB dropped: the match and its slot stay
+    CHECK(!bg::BgDrainKeepsActiveMatch(3, 1));         // playing Arathi Basin, AV dropped: the AV slot goes
+    CHECK(!bg::BgDrainKeepsActiveMatch(0, 1));         // not inside: the slot goes
 
     // Orphan and timeout: a module bot leaves a bucket that lost its human after the grace, and leaves any queue on the hard
     // timeout; neither fires before its own time.

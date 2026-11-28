@@ -1,6 +1,6 @@
 #pragma once
 #include "playerbot/PlayerbotAI.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbTownHelpers.h"
 #include "GenericActions.h"
 
 namespace ai

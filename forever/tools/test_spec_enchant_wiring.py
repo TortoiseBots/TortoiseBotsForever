@@ -54,16 +54,6 @@ class TestSpecEnchantWiring(unittest.TestCase):
         self.assertIn(os.path.basename(SQL), readme)
         self.assertIn("`ai_playerbot_spec_enchant`", readme)
 
-    def test_turtle_side_is_untouched(self):
-        for rel in ("ai/playerbot/RandomItemMgr.h", "ai/playerbot/RandomItemMgr.cpp", "runtime/HireProvisionService.cpp"):
-            text = read(rel)
-            self.assertNotIn("SpecEnchant", text, rel)
-            self.assertNotIn("spec_enchant", text, rel)
-        for name in os.listdir(os.path.join(ROOT, "data", "sql", "world")):
-            if name.endswith(".sql"):
-                self.assertNotIn("ai_playerbot_spec_enchant", read("data/sql/world/" + name),
-                    "the Turtle world folder is not where the Forever table belongs")
-
     def test_startup_loads_the_table(self):
         text = startup_text()
         self.assertIn('#include "host/TbSpecEnchant.h"', text)
@@ -72,7 +62,7 @@ class TestSpecEnchantWiring(unittest.TestCase):
 
     def test_reader_reads_once_through_the_schema_guard(self):
         reader = read(READER)
-        self.assertIn("WorldQueryCompat(", reader)
+        self.assertIn("TbSqlNames::Query(", reader)
         self.assertIn("FROM `ai_playerbot_spec_enchant`", reader)
         self.assertEqual(reader.count("FROM `ai_playerbot_spec_enchant`"), 1, "one read, at startup")
         self.assertIn("std::lock_guard", reader)
@@ -103,6 +93,19 @@ class TestSpecEnchantWiring(unittest.TestCase):
         # GearSetOutcome::specName holds, so the header says so and the table is keyed by it.
         self.assertIn("GearSetOutcome::specName", read(READER_HDR))
         self.assertIn("SpecEnchantFor", read(READER_HDR))
+
+    def test_reputation_and_premium_gates_are_wired(self):
+        # Premium enchants require blue/epic; reputation and raid enchants (Zandalar, Argent Dawn, Naxxramas...)
+        # are gated to hired mercenaries whose contract tier unlocks them.
+        src = read(GEAR_SEED)
+        self.assertIn("tpl.GetRequiredReputationFaction()", src)
+        self.assertIn("recipe->GetRequiredReputationFaction()", src)
+        self.assertIn("EnchantRequiredHireTier(", src)
+        self.assertIn("IsPremiumEnchantSpell(", src)
+        self.assertIn("FallbackEnchantAllowedWithPolicy(", src)
+        self.assertIn("EnchantSpellPolicyAllowed(", src)
+        self.assertIn("HireLifecycle::Instance().IsHired(", src)
+        self.assertIn("HireLifecycle::Instance().GearTier(", src)
 
     def test_the_enchant_must_fit_the_worn_item(self):
         # The off-hand slot can hold a shield or a 1H weapon (GearSetPolicy), while the row's spell is

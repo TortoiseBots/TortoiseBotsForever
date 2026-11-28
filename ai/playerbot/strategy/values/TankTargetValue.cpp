@@ -9,6 +9,7 @@
 #include "playerbot/FourHorsemenRotationPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/MainTankPolicy.h"
+#include "host/TbGuidKey.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "../../../../runtime/PlayerbotAIStorage.h"
@@ -17,16 +18,18 @@ using namespace ai;
 
 namespace
 {
-    // Explicit raid Main Tank flag (`Group::GetMainTankGuid`): the donor's
-    // IsExplicitMainTank, which checks MEMBER_FLAG_MAINTANK in the member
-    // slots. Our core keeps the flag as a guid on Group instead.
+    // Raid Main Tank: the group keeps it as MEMBER_FLAG_MAINTANK on the holder's member slot
+    // (SetGroupMemberFlag moves it off the previous holder), so the bot is the explicit main
+    // tank when the flagged slot is its own.
     bool IsExplicitMainTank(Player* bot)
     {
         Group* group = bot ? bot->GetGroup() : nullptr;
         if (!group)
             return false;
-        ObjectGuid const mainTank = GroupMainTankGuidCompat(group);
-        return !mainTank.IsEmpty() && mainTank == bot->getObjectGuid();
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (slot.flags & MEMBER_FLAG_MAINTANK)
+                return slot.guid == bot->GetGUID();
+        return false;
     }
 
     // Living tanks on the bot's map (donor GetGroupTankNum): decides whether
@@ -174,7 +177,7 @@ public:
         if (!PossibleAttackTargetsValue::IsValid(attacker, bot))
         {
             std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
-            if (std::find(attackers.begin(), attackers.end(), attacker->getObjectGuid()) == attackers.end())
+            if (std::find(attackers.begin(), attackers.end(), attacker->GetGUID()) == attackers.end())
                 return;
         }
 
@@ -192,12 +195,12 @@ public:
         // AiPlayerbot.DungeonRunTankPostKeepsUnit: a latched `tank_post` keeps its unit, even when the raid tank order
         // moved the post's row to another slot index (its record still names the unit it arrived on), and no other
         // loose add pulls the tank off it. Neither candidate latched: the ranking below is unchanged.
-        std::uint64_t const oldGuid = oldUnit ? GuidKeyCompat(oldUnit->GetObjectGuid()) : 0;
+        std::uint64_t const oldGuid = oldUnit ? TortoiseBots::guid::Key(oldUnit->GetGUID()) : 0;
         // The record's lock is taken only with the key on: off, the pick is the pre-key comparison.
         std::uint64_t const postLatched =
             sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit ? ::ai::TankPostLatchedUnit(bot) : 0;
         int const postPick = ::ai::TankPostUnitPick(sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit, postLatched,
-            GuidKeyCompat(newUnit->GetObjectGuid()), oldGuid);
+            TortoiseBots::guid::Key(newUnit->GetGUID()), oldGuid);
         if (postPick > 0)
             return true;
         if (postPick < 0)
@@ -225,8 +228,8 @@ public:
                 return true;
         }
 
-        float newThreat = sServerFacade.GetThreatManager(newUnit).getThreat(bot);
-        float oldThreat = sServerFacade.GetThreatManager(oldUnit).getThreat(bot);
+        float newThreat = sServerFacade.GetThreatManager(newUnit).GetThreat(bot);
+        float oldThreat = sServerFacade.GetThreatManager(oldUnit).GetThreat(bot);
         if (GetIntervalLevel(newUnit) != GetIntervalLevel(oldUnit))
             return GetIntervalLevel(newUnit) > GetIntervalLevel(oldUnit);
 
@@ -254,7 +257,7 @@ public:
         if (!HasTankAggro(unit))
             return 2;
 
-        if (ai->GetBot()->CanReachWithMeleeAutoAttack(unit))
+        if (ai->GetBot()->IsWithinMeleeRange(unit))
             return 1;
 
         return 0;
@@ -278,7 +281,7 @@ public:
             return false;
         }
 
-        Unit* victim = CurrentThreatVictimCompat(unit);
+        Unit* victim = unit->GetThreatManager().GetLastVictim();
         if (victim == bot)
             return true;
         if (Player* victimPlayer = dynamic_cast<Player*>(victim))

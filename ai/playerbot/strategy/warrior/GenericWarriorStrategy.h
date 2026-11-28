@@ -9,7 +9,7 @@
 #define PLAYERBOTS_GENERICWARRIORSTRATEGY_H
 
 #include "Action.h"
-#include "CombatStrategy.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 
 class PlayerbotAI;
 

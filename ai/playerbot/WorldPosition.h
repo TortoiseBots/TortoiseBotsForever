@@ -1,11 +1,17 @@
 #pragma once
 #define DT_POLYREF64 1
 
+#include "host/TbCoreGlue.h"
+
 #include "ObjectMgr.h"
-#include "Spells/SpellMgr.h"
+#include "DB2Stores.h"
+#include "TerrainMgr.h"
+#include "SpellMgr.h"
 #include "World.h"
-#include "Maps/PathFinder.h"
+#include "ByteBuffer.h"
+#include "PathGenerator.h"
 #include <cstddef>
+#include <cmath>
 #include <atomic>
 #include <mutex>
 #include <unordered_map>
@@ -35,45 +41,61 @@ namespace ai
 
     typedef std::pair<int, int> mGridPair;
 
-    //Extension of WorldLocation with distance functions.
-    class WorldPosition : public WorldLocation
+    // The bot's position value: a map id, a point and the orientation as plain public fields.
+    // The core's WorldLocation keeps the point behind accessors and normalises the orientation
+    // on every write, so a bot position is its own type and converts explicitly.
+    class WorldPosition
     {
     public:
+        uint32 mapId = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        float o = 0.0f;
+
         //Constructors
-        WorldPosition() : WorldLocation(0,0,0,0,0) {}
-        WorldPosition(const WorldLocation& loc) : WorldLocation(loc) {}
-        WorldPosition(const WorldPosition& pos) : WorldLocation(pos) {}
+        WorldPosition() = default;
+        WorldPosition(const ::WorldLocation& loc) : mapId(loc.GetMapId()), x(loc.GetPositionX()), y(loc.GetPositionY()), z(loc.GetPositionZ()), o(loc.GetOrientation()) {}
         WorldPosition(const std::string str) {char p; std::stringstream  out(str); out >> mapId >> p >> x >> p >> y >> p >> z >> p >> o; }
-        WorldPosition(const uint32 mapId, const float x, const float y, const float z = 0, float o = 0) : WorldLocation(mapId, x, y, z, o) {}
-        WorldPosition(const uint32 mapId, const Position& pos) : WorldLocation(LocationOfCompat(mapId, pos)) {}
-        WorldPosition(const WorldObject* wo) { if (wo) { set(WorldLocation(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); } }
-        // Penqle EMBEDS WorldLocation as `position` member; cmangos has flat fields.
-        WorldPosition(const CreatureDataPair* cdPair) { if (cdPair) { set(LocationOfCompat(cdPair->second)); } }
-        WorldPosition(const GameObjectDataPair* cdPair) { if (cdPair) { set(LocationOfCompat(cdPair->second)); } }
+        WorldPosition(const uint32 mapId, const float x, const float y, const float z = 0, float o = 0) : mapId(mapId), x(x), y(y), z(z), o(o) {}
+        WorldPosition(const uint32 mapId, const Position& pos) : mapId(mapId), x(pos.GetPositionX()), y(pos.GetPositionY()), z(pos.GetPositionZ()), o(pos.GetOrientation()) {}
+        WorldPosition(const WorldObject* wo) { if (wo) { set(WorldPosition(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); } }
+        WorldPosition(const std::pair<ObjectGuid::LowType const, CreatureData>* cdPair) { if (cdPair) { set(SpawnLocation(cdPair->second)); } }
+        WorldPosition(const std::pair<ObjectGuid::LowType const, GameObjectData>* cdPair) { if (cdPair) { set(SpawnLocation(cdPair->second)); } }
         WorldPosition(const uint32 mapId, const GuidPosition& guidP, uint32 instanceId);
         WorldPosition(const std::vector<WorldPosition*>& list, const WorldPositionConst conType);
         WorldPosition(const std::vector<WorldPosition>& list, const WorldPositionConst conType);
-        WorldPosition(const uint32 mapId, const GridPair grid) : WorldLocation(mapId, (int32(grid.x_coord) - CENTER_GRID_ID - 0.5)* SIZE_OF_GRIDS + CENTER_GRID_OFFSET, (int32(grid.y_coord) - CENTER_GRID_ID - 0.5)* SIZE_OF_GRIDS + CENTER_GRID_OFFSET, 0, 0) {}
-        WorldPosition(const uint32 mapId, const CellPair cell) : WorldLocation(mapId, (int32(cell.x_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET, (int32(cell.y_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET, 0, 0) {}
-        WorldPosition(const uint32 mapId, const mGridPair grid) : WorldLocation(mapId, (32 - grid.first)* SIZE_OF_GRIDS, (32 - grid.second)* SIZE_OF_GRIDS, 0, 0) {}
-        // Penqle's SpellTargetPosition is a typedef for WorldLocation (cmangos has its own struct with target_X/Y/Z/mapId fields).
-        WorldPosition(const SpellTargetPosition* pos) : WorldLocation(LocationOfCompat(pos)) {}
-        WorldPosition(const TaxiNodesEntry* pos) : WorldLocation(LocationOfCompat(pos)) {}
-        // Penqle's WorldSafeLocsEntry has no o field; pass 0.
-        WorldPosition(const WorldSafeLocsEntry* pos) : WorldLocation(LocationOfCompat(pos)) {}
-        WorldPosition(const PlayerInfo* pos) : WorldLocation(LocationOfCompat(pos)) {}
-        WorldPosition(const Vector3& pos, const uint32 mapId = 0, float o = 0) : WorldLocation(mapId, pos.x, pos.y, pos.z, o) {}
+        WorldPosition(const uint32 mapId, const GridCoord grid) : mapId(mapId), x((int32(grid.x_coord) - CENTER_GRID_ID - 0.5)* SIZE_OF_GRIDS + CENTER_GRID_OFFSET), y((int32(grid.y_coord) - CENTER_GRID_ID - 0.5)* SIZE_OF_GRIDS + CENTER_GRID_OFFSET) {}
+        WorldPosition(const uint32 mapId, const CellCoord cell) : mapId(mapId), x((int32(cell.x_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET), y((int32(cell.y_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET) {}
+        WorldPosition(const uint32 mapId, const mGridPair grid) : mapId(mapId), x((32 - grid.first)* SIZE_OF_GRIDS), y((32 - grid.second)* SIZE_OF_GRIDS) {}
+        // SpellTargetPosition is the core's WorldLocation (the orientation is not part of it).
+        WorldPosition(const SpellTargetPosition* pos) : mapId(pos->GetMapId()), x(pos->GetPositionX()), y(pos->GetPositionY()), z(pos->GetPositionZ()) {}
+        WorldPosition(const TaxiNodesEntry* pos) : mapId(pos->ContinentID), x(pos->Pos.X), y(pos->Pos.Y), z(pos->Pos.Z) {}
+        WorldPosition(const WorldSafeLocsEntry* pos) : mapId(pos->Loc.GetMapId()), x(pos->Loc.GetPositionX()), y(pos->Loc.GetPositionY()), z(pos->Loc.GetPositionZ()) {}
+        WorldPosition(const PlayerInfo* pos) : WorldPosition(pos->createPosition.Loc) {}
+        WorldPosition(const G3D::Vector3& pos, const uint32 mapId = 0, float o = 0) : mapId(mapId), x(pos.x), y(pos.y), z(pos.z), o(o) {}
+
+        //A spawn record's map and point.
+        template <class Spawn>
+        static WorldPosition SpawnLocation(Spawn const& spawn)
+        {
+            return WorldPosition(spawn.mapId, spawn.spawnPoint.GetPositionX(), spawn.spawnPoint.GetPositionY(),
+                spawn.spawnPoint.GetPositionZ(), spawn.spawnPoint.GetOrientation());
+        }
 
         //Setters
-        void set(const WorldLocation& pos) { mapId = pos.mapId; x = pos.x; y = pos.y; z = pos.z; o = pos.o; }
         void set(const WorldPosition& pos) { mapId = pos.mapId; x = pos.x; y = pos.y; z = pos.z; o = pos.o; }
-        void set(const WorldObject* wo) { set(WorldLocation(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); }
+        void set(const WorldObject* wo) { set(WorldPosition(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); }
         void set(const ObjectGuid& guid, const uint32 mapId, const uint32 instanceId);
         void setMapId(const uint32 id) { this->mapId = id; }
         void setX(const float x) { this->x = x; }
         void setY(const float y) { this->y = y; }
         void setZ(const float z) { this->z = z; }
         void setO(const float o) {this->o = o;}
+
+        //To the core, for the calls that take its own location or point (TeleportTo, MoveJump).
+        WorldLocation ToWorldLocation() const { return WorldLocation(mapId, x, y, z, o); }
+        Position ToPosition() const { return Position(x, y, z, o); }
 
         //Operators
         operator bool() const { return  x != 0 || y != 0 || z != 0; }
@@ -125,8 +147,8 @@ namespace ai
         bool IsOverworld() const { return isOverworld(); }
         bool isBg() const { return mapId == 27 || mapId == 30 || mapId == 489 || mapId == 529; }
         bool isInstance() const { return !isOverworld() || mapId == 609;}
-        bool isInWater() const { return getTerrain() ? TerrainIsInWaterCompat(getTerrain(), x, y, z) : false; };
-        bool isUnderWater() const { return getTerrain() ? TerrainIsUnderWaterCompat(getTerrain(), x, y, z) : false; };
+        bool isInWater() const { return getTerrain() ? TerrainInWater(getTerrain(), x, y, z) : false; };
+        bool isUnderWater() const { return getTerrain() ? TerrainUnderWater(getTerrain(), x, y, z) : false; };
         bool IsUnderWater() const { return isUnderWater(); }
         // In magma by the core's own rule (MagmaHazardPolicy.h); the overload
         // takes a terrain the caller already resolved (one lookup per route).
@@ -136,8 +158,8 @@ namespace ai
         bool isInSlime(const TerrainInfo* terrain) const;
         bool setAtWaterSurface();
         bool isUnderground() const;
-        float getWaterLevel() const { return getTerrain() ? TerrainWaterLevelCompat(getTerrain(), x, y, z) : -200000.0f; };
-        float getGroundLevel() const { float ground = 0.0f; TerrainWaterLevelCompat(getTerrain(), x, y, z, &ground); return ground; };
+        float getWaterLevel() const { return getTerrain() ? TerrainWaterOrGroundLevel(getTerrain(), x, y, z) : -200000.0f; };
+        float getGroundLevel() const { float ground = 0.0f; TerrainWaterOrGroundLevel(getTerrain(), x, y, z, &ground); return ground; };
 
         WorldPosition relPoint(const WorldPosition& center) const { return WorldPosition(mapId, x - center.x, y - center.y, z - center.z, o); }
         WorldPosition offset(const WorldPosition& center) const { return WorldPosition(mapId, x + center.x, y + center.y, z + center.z, o); }
@@ -219,60 +241,54 @@ namespace ai
         }
 
         //Map functions. Player independent.
-        // cmangos uses sMapStore (DBCStorage<MapEntry>);
-        // Penqle uses sMapStorage (SQLStorage) with templated LookupEntry.
-        const MapEntry* getMapEntry() const { return MapEntryCompat(mapId); }
+        const MapEntry* getMapEntry() const { return sMapStore.LookupEntry(mapId); }
         const MapEntry* GetMapEntry() const { return getMapEntry(); }
-        uint32 getFirstInstanceId() const { return FirstInstanceIdCompat(getMapId()); }
+        uint32 getFirstInstanceId() const { return FirstInstanceId(getMapId()); }
 
-        Map* getMap(uint32 instanceId) const { if (!*this) return nullptr; loadMapAndVMap(instanceId); return sMapMgr.FindMap(mapId, instanceId ? instanceId : (getMapEntry()->Instanceable() ? getFirstInstanceId() : 0)); }
-        const TerrainInfo* getTerrain() const { return TerrainOfCompat(getMap(getFirstInstanceId()), getMapId()); }
+        Map* getMap(uint32 instanceId) const { if (!*this) return nullptr; loadMapAndVMap(instanceId); return sMapMgr->FindMap(mapId, instanceId ? instanceId : (getMapEntry()->Instanceable() ? getFirstInstanceId() : 0)); }
+        const TerrainInfo* getTerrain() const { return TerrainOf(getMap(getFirstInstanceId()), getMapId()); }
         const TerrainInfo* GetTerrain() const { return getTerrain(); }
         bool isDungeon() { return getMapEntry()->IsDungeon(); }
         bool IsDungeon() { return isDungeon(); }
-        // Penqle's AreaEntry uses Flags (capital F); cmangos uses flags.
-        bool isCity() { return AreaHasFlagsCompat(GetArea(), AREA_FLAG_CITY | AREA_FLAG_SLAVE_CAPITAL); }
-        float getVisibilityDistance() { return VisibilityDistanceCompat(getMap(0), isOverworld()); }
+        bool isCity() { AreaTableEntry const* area = GetArea(); return area && (area->Flags[0] & uint32(AreaFlags::LinkedChatSpecialArea | AreaFlags::AllowTradeChannel)) != 0; }
+        float getVisibilityDistance() { return VisibilityDistance(getMap(0), isOverworld()); }
 
         bool IsInStaticLineOfSight(WorldPosition pos, float heightMod = 0.5f) const;
-        // Penqle uses lowercase isInLineOfSight (cmangos uppercase IsInLineOfSight).
-        bool IsInLineOfSight(WorldPosition pos, float heightMod = 0.5f) const { return mapId == pos.mapId && getMap(getFirstInstanceId()) && IsInLineOfSightCompat(getMap(getFirstInstanceId()), x, y, z + heightMod, pos.x, pos.y, pos.z + heightMod, true); }
-        // Penqle's equivalent of cmangos's GetHitPosition is GetLosHitPosition (signature: srcX,Y,Z, destX,Y,Z, modifyDist).
-        bool GetHitPosition(WorldPosition& pos) { return GetLosHitPositionCompat(getMap(getFirstInstanceId()), x, y, z, pos.x, pos.y, pos.z, 0.0f);};
+        bool IsInLineOfSight(WorldPosition pos, float heightMod = 0.5f) const { return mapId == pos.mapId && getMap(getFirstInstanceId()) && MapLineOfSight(getMap(getFirstInstanceId()), x, y, z + heightMod, pos.x, pos.y, pos.z + heightMod); }
+        bool GetHitPosition(WorldPosition& pos) { return MapLineOfSightHit(getMap(getFirstInstanceId()), x, y, z, pos.x, pos.y, pos.z); };
 
 
         bool isOutside() const { WorldPosition high(*this); high.setZ(z + 500.0f); return IsInLineOfSight(high); }
-        // Penqle's Map::GetHeight signature is (x, y, z, vmap=true, maxSearchDist=...).
-        // Bot's `swim` parameter doesn't map directly; pass `true` for vmap (most common bot use case is on-map height).
-        float getHeight(bool swim = false) const { return getMap(getFirstInstanceId()) ? GetHeightCompat(getMap(getFirstInstanceId()), x, y, z, true) : z; }
+        // The bot's `swim` parameter is not part of the core's height read; the bot walks on the map's vmap height.
+        float getHeight(bool swim = false) const { return getMap(getFirstInstanceId()) ? TerrainHeight(getMap(getFirstInstanceId()), x, y, z, DEFAULT_HEIGHT_SEARCH) : z; }
         float GetHeight(bool swim = false) const { return getHeight(swim); }
-        // Penqle has no GetHeightInRange method. Approximate with GetHeight (loses range-search behavior).
-        float GetHeightInRange(float maxSearchDist = 4.0f) const { return getMap(getFirstInstanceId()) ? GetHeightCompat(getMap(getFirstInstanceId()), x, y, z, true, maxSearchDist) : z; }
+        float GetHeightInRange(float maxSearchDist = 4.0f) const { return getMap(getFirstInstanceId()) ? TerrainHeight(getMap(getFirstInstanceId()), x, y, z, maxSearchDist) : z; }
 
         float currentHeight() const { return z - getHeight(); }
 
-        std::set<GenericTransport*> getTransports(uint32 entry = 0);
-        std::set<GenericTransport*> GetTransports(uint32 entry = 0) { return getTransports(entry); }
-        void CalculatePassengerPosition(GenericTransport* transport);
-        void CalculatePassengerOffset(GenericTransport* transport);
+        std::set<Transport*> getTransports(uint32 entry = 0);
+        std::set<Transport*> GetTransports(uint32 entry = 0) { return getTransports(entry); }
+        void CalculatePassengerPosition(Transport* transport);
+        void CalculatePassengerOffset(Transport* transport);
 
         static float GetTransporFloorOffset(uint32 entry);
         void SetTranpotHeightToFloor(uint32 entry) { z += GetTransporFloorOffset(entry); }
-        bool isOnTransport(GenericTransport* transport);
-        bool SetOnTransport(GenericTransport* transport, int32 startHeight = 10, int32 endHeight = -1);
-        WorldPosition RandomPointOnTrans(GenericTransport* transport, uint32 radius, Player* botForPath, std::vector<WorldPosition>& path);
-        WorldPosition RandomPointOnTrans(GenericTransport* transport, uint32 radius = 10);
+        bool isOnTransport(Transport* transport);
+        bool SetOnTransport(Transport* transport, int32 startHeight = 10, int32 endHeight = -1);
+        WorldPosition RandomPointOnTrans(Transport* transport, uint32 radius, Player* botForPath, std::vector<WorldPosition>& path);
+        WorldPosition RandomPointOnTrans(Transport* transport, uint32 radius = 10);
 
-        GridPair getGridPair() const { return MaNGOS::ComputeGridPair(x, y); };
-        std::vector<GridPair> getGridPairs(const WorldPosition& secondPos) const;
-        static std::vector<WorldPosition> fromGridPair(const GridPair& gridPair, uint32 mapId);
+        GridCoord getGridPair() const { return Trinity::ComputeGridCoord(x, y); };
+        std::vector<GridCoord> getGridPairs(const WorldPosition& secondPos) const;
+        static std::vector<WorldPosition> fromGridPair(const GridCoord& gridPair, uint32 mapId);
 
-        CellPair getCellPair() const { return MaNGOS::ComputeCellPair(x, y); }
-        std::vector<WorldPosition> fromCellPair(const CellPair& cellPair) const;
-        std::vector<WorldPosition> gridFromCellPair(const CellPair& cellPair) const;
+        CellCoord getCellPair() const { return Trinity::ComputeCellCoord(x, y); }
+        std::vector<WorldPosition> fromCellPair(const CellCoord& cellPair) const;
+        std::vector<WorldPosition> gridFromCellPair(const CellCoord& cellPair) const;
 
         mGridPair getmGridPair() const {
-            return std::make_pair((int)(32 - x / SIZE_OF_GRIDS), (int)(32 - y / SIZE_OF_GRIDS)); }
+            return std::make_pair((int)std::floor(32.0 - double(x) / double(SIZE_OF_GRIDS)),
+                                  (int)std::floor(32.0 - double(y) / double(SIZE_OF_GRIDS))); }
 
         std::vector<mGridPair> getmGridPairs(const WorldPosition& secondPos) const;
         static std::vector<WorldPosition> frommGridPair(const mGridPair& gridPair, uint32 mapId);
@@ -283,7 +299,7 @@ namespace ai
 
         static bool isMmapLoaded(uint32 mapId, uint32 instanceId, int x, int y);
 
-        bool isMmapLoaded(uint32 instanceId) const { return isMmapLoaded(getMapId(), instanceId, getmGridPair().first, getmGridPair().second); }
+        bool isMmapLoaded(uint32 instanceId) const;
 
         static bool loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y);
         bool loadMapAndVMap(uint32 instanceId) const {return loadMapAndVMap(getMapId(), instanceId, getmGridPair().first, getmGridPair().second); }
@@ -303,7 +319,7 @@ namespace ai
         bool isValid() const { return MaNGOS::IsValidMapCoord(x, y, z, o); };
         virtual uint16 getAreaFlag() const {
             loadVMap();
-            return isValid() && isVmapLoaded() ? AreaKeyAtCompat(getMapId(), x, y, z) : 0; };
+            return isValid() && isVmapLoaded() ? AreaKeyAt(getMapId(), x, y, z) : 0; };
         AreaTableEntry const* GetArea() const;
         uint16 GetAreaFlag() const { return getAreaFlag(); }
 
@@ -336,7 +352,7 @@ namespace ai
         int32 getAreaLevel() const;
         int32 GetAreaLevel() const { return getAreaLevel(); }
 
-        bool HasAreaFlag(const AreaFlags flag = AREA_FLAG_CAPITAL) const;
+        bool HasAreaFlag(const AreaFlags flag = AreaFlags::LinkedChat) const;
         bool HasFaction(const Team team) const;
 
         std::vector<WorldPosition> fromPointsArray(const std::vector<G3D::Vector3>& path) const;
@@ -357,11 +373,11 @@ namespace ai
         // Every bot route below walks where a player could: steep polygons are
         // out through ExcludeSteepSlopes, with one permissive retry when strict
         // does not reach, kept only when a player could climb it (SteepSlopePolicy.h).
-        static void ExcludeSteepSlopes(PathFinder& pathfinder);
+        static void ExcludeSteepSlopes(PathGenerator& pathfinder);
         static bool FellBackToPermissive(PathType strictType);
-        static bool PermissivePathWalkable(PointsArray const& path);
+        static bool PermissivePathWalkable(Movement::PointsArray const& path);
         static bool PermissivePathWalkable(std::vector<WorldPosition> const& path);
-        std::vector<WorldPosition> getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathFinder>& pathfinder, const Unit* bot, bool forceNormalPath = false) const;
+        std::vector<WorldPosition> getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath = false) const;
         std::vector<WorldPosition> getPathStepFrom(const WorldPosition& startPos, const Unit* bot, bool forceNormalPath = false) const;
         std::vector<WorldPosition> GetPathStepFrom(const WorldPosition& startPos, const Unit* bot, bool forceNormalPath = false) const { return getPathStepFrom(startPos, bot, forceNormalPath); }
         std::vector<WorldPosition> getPathFromPath(const std::vector<WorldPosition>& startPath, const Unit* bot, const uint8 maxAttempt = 40) const;
@@ -386,11 +402,11 @@ namespace ai
         uint32 GetUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const { return getUnitsAggro(units, bot); }
 
         //Creatures
-        std::vector<CreatureDataPair const*> getCreaturesNear(const float radius = 0, const uint32 entry = 0) const;
-        std::vector<CreatureDataPair const*> GetCreaturesNear(const float radius = 0, const uint32 entry = 0) const { return getCreaturesNear(radius, entry); }
+        std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> getCreaturesNear(const float radius = 0, const uint32 entry = 0) const;
+        std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> GetCreaturesNear(const float radius = 0, const uint32 entry = 0) const { return getCreaturesNear(radius, entry); }
         //GameObjects
-        std::vector<GameObjectDataPair const*> getGameObjectsNear(const float radius = 0, const uint32 entry = 0) const;
-        std::vector<GameObjectDataPair const*> GetGameObjectsNear(const float radius = 0, const uint32 entry = 0) const { return getGameObjectsNear(radius, entry); }
+        std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> getGameObjectsNear(const float radius = 0, const uint32 entry = 0) const;
+        std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> GetGameObjectsNear(const float radius = 0, const uint32 entry = 0) const { return getGameObjectsNear(radius, entry); }
     private:
         // Hostile-town guard index. Rule (stated once, enforced in the build
         // worker below and the query in WorldPosition.cpp):
@@ -507,6 +523,18 @@ namespace ai
         static void EnsurePointDangerIndex();
         static std::once_flag s_pointDangerOnceFlag;
         static std::unordered_map<PointDangerCellKey, std::vector<PointDangerSpawn>, PointDangerCellKeyHash> s_pointDangerCells;
+    private:
+        //The core reads behind the position helpers. Bodies: WorldPosition.cpp.
+        static TerrainInfo const* TerrainOf(Map const* map, uint32 mapId);
+        static bool TerrainInWater(TerrainInfo const* terrain, float x, float y, float z);
+        static bool TerrainUnderWater(TerrainInfo const* terrain, float x, float y, float z);
+        static float TerrainWaterOrGroundLevel(TerrainInfo const* terrain, float x, float y, float z, float* ground = nullptr);
+        static float TerrainHeight(Map* map, float x, float y, float z, float maxSearchDist);
+        static bool MapLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2);
+        static bool MapLineOfSightHit(Map* map, float x1, float y1, float z1, float& x2, float& y2, float& z2);
+        static uint32 FirstInstanceId(uint32 mapId);
+        static float VisibilityDistance(Map const* map, bool overworld);
+        static uint16 AreaKeyAt(uint32 mapId, float x, float y, float z);
     };
     inline ByteBuffer& operator<<(ByteBuffer& b, WorldPosition& guidP)
     {
@@ -540,14 +568,14 @@ namespace ai
     public:
         FindPointCreatureData(WorldPosition point1 = WorldPosition(), float radius1 = 0, uint32 entry1 = 0) { point = point1; radius = radius1; entry = entry1; }
 
-        bool operator()(CreatureDataPair const& dataPair);
-        std::vector<CreatureDataPair const*> GetResult() const { return data; };
+        bool operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair);
+        std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> GetResult() const { return data; };
     private:
         WorldPosition point;
         float radius;
         uint32 entry;
 
-        std::vector<CreatureDataPair const*> data;
+        std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> data;
     };
 
     //Generic gameObject finder
@@ -556,14 +584,14 @@ namespace ai
     public:
         FindPointGameObjectData(WorldPosition point1 = WorldPosition(), float radius1 = 0, uint32 entry1 = 0) { point = point1; radius = radius1; entry = entry1; }
 
-        bool operator()(GameObjectDataPair const& dataPair);
-        std::vector<GameObjectDataPair const*> GetResult() const { return data; };
+        bool operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair);
+        std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> GetResult() const { return data; };
     private:
         WorldPosition point;
         float radius;
         uint32 entry;
 
-        std::vector<GameObjectDataPair const*> data;
+        std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> data;
     };
 
     // The point the core will move `mover` to at (x, y, z), and whether that

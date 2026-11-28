@@ -6,7 +6,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/policy/pull/PullReachPolicy.h"
-#include "PullStrategy.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 
 using namespace ai;
 
@@ -16,7 +16,7 @@ void ai::ReleaseHeldPartyNow(Player* tank)
         return;
     for (Player* member : LiveGroupMembers(tank->GetGroup()))
     {
-        if (!member || member == tank || !TortoiseBots::BotManager::Instance().IsBot(member->GetObjectGuid()))
+        if (!member || member == tank || !TortoiseBots::BotManager::Instance().IsBot(member->GetGUID()))
             continue;
         PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
         if (!memberAi || !memberAi->GetAiObjectContext())
@@ -97,11 +97,11 @@ namespace
 // The spell a ranged weapon fires. Built from the item, not from the strategy:
 // GetSpellName() calls back into GetPullActionName(), so asking it from inside
 // the ranged-weapon checks would recurse.
-std::string ShootSpellOf(const ItemPrototype* proto)
+std::string ShootSpellOf(ItemTemplate const* proto)
 {
     if (proto)
     {
-        switch (proto->SubClass)
+        switch (proto->GetSubClass())
         {
             case ITEM_SUBCLASS_WEAPON_GUN: return "shoot gun";
             case ITEM_SUBCLASS_WEAPON_BOW: return "shoot bow";
@@ -120,18 +120,18 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
     if (!rangedWeapon)
         return PullRangedBlocker::NoWeapon;
 
-    const ItemPrototype* proto = GetItemProtoCompat(rangedWeapon);
+    ItemTemplate const* proto = rangedWeapon->GetTemplate();
     if (proto)
     {
         // Untrained weapon skill: the shoot cast would fail CanCastSpell
         // forever, so body-pull instead of aborting the request.
         bool trained = true;
-        switch (proto->SubClass)
+        switch (proto->GetSubClass())
         {
             case ITEM_SUBCLASS_WEAPON_BOW: trained = ai->HasSkill(SKILL_BOWS); break;
             case ITEM_SUBCLASS_WEAPON_GUN: trained = ai->HasSkill(SKILL_GUNS); break;
             case ITEM_SUBCLASS_WEAPON_CROSSBOW: trained = ai->HasSkill(SKILL_CROSSBOWS); break;
-            case ITEM_SUBCLASS_WEAPON_THROWN: trained = HasThrownSkillCompat(ai); break;
+            case ITEM_SUBCLASS_WEAPON_THROWN: trained = false; break;
             case ITEM_SUBCLASS_WEAPON_WAND: trained = ai->HasSkill(SKILL_WANDS); break;
             default: break;
         }
@@ -146,7 +146,7 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
         if (!ai->HasSpell(ShootSpellOf(proto)))
             return PullRangedBlocker::NoSpell;
 
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_THROWN && proto->SubClass != ITEM_SUBCLASS_WEAPON_WAND)
+        if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND)
         {
             if (AmmoItemIdCompat(ai->GetBot()) == 0)
             {
@@ -223,10 +223,10 @@ std::string PullStrategy::GetSpellName() const
         const Item* equippedWeapon = ai->GetBot()->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
         if (equippedWeapon)
         {
-            const ItemPrototype* itemPrototype = GetItemProtoCompat(equippedWeapon);
+            ItemTemplate const* itemPrototype = equippedWeapon->GetTemplate();
             if (itemPrototype)
             {
-                switch (itemPrototype->SubClass)
+                switch (itemPrototype->GetSubClass())
                 {
                     case ITEM_SUBCLASS_WEAPON_GUN:
                     {
@@ -536,7 +536,7 @@ void PullStrategy::DecideOpening(Unit* target)
     input.autoEnabled = sPlayerbotAIConfig.rangedPull;
     input.meleeApproach = sPlayerbotAIConfig.rangedPullMeleeApproach;
     input.distance = bot->GetDistance(target);
-    input.inLos = IsWithinLOSInMapCompat(bot, target, true);
+    input.inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
 
     // What the tank would fire, and how far. The weapon classes shoot with the
     // spell their weapon teaches; hunters and casters use their pull spell.
@@ -544,7 +544,7 @@ void PullStrategy::DecideOpening(Unit* target)
     if (spell == "shoot")
     {
         const Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-        spell = ShootSpellOf(weapon ? GetItemProtoCompat(weapon) : nullptr);
+        spell = ShootSpellOf(weapon ? weapon->GetTemplate() : nullptr);
     }
     float maxRange = 0.0f;
     if (!spell.empty() && ai->GetSpellRange(spell, &maxRange))

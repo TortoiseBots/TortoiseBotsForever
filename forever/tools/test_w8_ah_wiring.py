@@ -29,8 +29,8 @@ def check_stackable_and_host_wiring(sell_policy, host_src, ah_action):
                      "HandleAuctionRemoveItem", "BuildListOwnedItems", "UNIT_NPC_FLAG_2_NONE"):
         if required not in host_src:
             raise AssertionError(f"TbHostAuction.cpp missing {required}")
-    if "TbCompatWL8.h" not in ah_action or "AhPostFromDecisionCompat" not in ah_action:
-        raise AssertionError("AhAction.cpp must route through TbCompatWL8.h / tbhost::ah")
+    if "host/TbAhHelpers.h" not in ah_action or "tbhost::ah::PostFromDecision" not in ah_action:
+        raise AssertionError("AhAction.cpp must route through host/TbAhHelpers.h / tbhost::ah")
 
 
 class TestW8AhWiring(unittest.TestCase):
@@ -46,12 +46,10 @@ class TestW8AhWiring(unittest.TestCase):
         for key in ('"ah"', '"ah bid"', '"ah cancel"'):
             self.assertIn(key, ctx, f"missing {key} in SliceAiObjectContext.cpp")
 
-    def test_compat_pair_and_auction_item_count(self):
-        f_hdr = read("forever/src/compat/TbCompat_WL8.h")
-        t_hdr = read("ai/cmangos-compat-wl8.h")
+    def test_compat_and_auction_item_count(self):
+        f_hdr = read("forever/src/host/TbAhActionHelpers.h")
         self.assertIn("AuctioneerIfCanInteractCompat", f_hdr)
-        self.assertIn("AuctioneerIfCanInteractCompat", t_hdr)
-        s9 = read("forever/src/compat/TbCompat_S9.h")
+        s9 = read("forever/src/host/TbLootRollHelpers.h")
         self.assertIn("GetAItem", s9)
         self.assertNotIn("return 0; }", s9.split("AuctionItemCountCompat")[1].split("\n")[0])
 

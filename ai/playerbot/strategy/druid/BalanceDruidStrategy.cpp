@@ -3,7 +3,6 @@
 #include "DruidMultipliers.h"
 #include "BalanceDruidStrategy.h"
 #include "BalanceDruidMana.h"
-#include "playerbot/TbCompatS10.h"
 
 using namespace ai;
 
@@ -37,7 +36,7 @@ BalanceDruidStrategy::BalanceDruidStrategy(PlayerbotAI* ai) : DruidStrategy(ai)
 
 NextAction** BalanceDruidStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("wrath", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("wrath filler", ACTION_IDLE), NULL);
 }
 
 void OomMeleeStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
@@ -51,7 +50,7 @@ void OomMeleeStrategy::OnStrategyRemoved(BotState state)
     if (state == BotState::BOT_STATE_COMBAT && BalanceManaForm(ai) &&
         ai->HasStrategy("close", state))
     {
-        AttackStopCompat(ai->GetBot(), true);
+        ai->GetBot()->AttackStop();
         ai->ChangeStrategy("-close,+ranged", state);
     }
 }

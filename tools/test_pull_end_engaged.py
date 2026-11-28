@@ -32,7 +32,7 @@ class PullEndEngagedTest(unittest.TestCase):
 
     def test_engaged_in_melee_ends_pull(self):
         self.assertIn("!strategy->HasPullActionCompleted() && target->GetVictim() == bot &&", self.fn)
-        self.assertIn("bot->CanReachWithMeleeAutoAttack(target)", self.fn)
+        self.assertIn("bot->IsWithinMeleeRange(target)", self.fn)
 
     def test_pullback_meet_takes_return_leg(self):
         self.assertIn("if (pullback)", self.fn)

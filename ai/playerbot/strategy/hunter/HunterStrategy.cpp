@@ -180,8 +180,12 @@ void HunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("flare", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "low ammo",
+        NextAction::array(0, new NextAction("say::low ammo", ACTION_NORMAL), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "no ammo",
-        NextAction::array(0, new NextAction("equip ammo", ACTION_EMERGENCY), NULL)));
+        NextAction::array(0, new NextAction("equip ammo", ACTION_EMERGENCY), new NextAction("say::no ammo", ACTION_NORMAL), NULL)));
 
     // PET-5: same last-resort demotion as the combat node above — the
     // HunterPetStrategy "call pet" (NORMAL+2) node wins wherever castable.
@@ -559,12 +563,6 @@ void HunterAspectStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // Opt-in (AiPlayerbot.HunterViperOnLowMana): Viper on low mana, above the
     // Hawk row; the Hawk trigger holds back until mana recovers. Row only
     // exists with the toggle on, so off is today's behaviour exactly.
-    if (sPlayerbotAIConfig.hunterViperOnLowMana)
-    {
-        triggers.push_back(new TriggerNode(
-            "aspect of the viper low mana",
-            NextAction::array(0, new NextAction("aspect of the viper", ACTION_HIGH + 6), NULL)));
-    }
 
     triggers.push_back(new TriggerNode(
         "aspect of the hawk",

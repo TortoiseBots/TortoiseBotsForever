@@ -1,7 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "UnequipAction.h"
-#include "playerbot/TbCompatPC5.h"
+#include "ItemPackets.h"
 
 #include "playerbot/strategy/values/ItemCountValue.h"
 
@@ -38,7 +38,12 @@ void UnequipAction::UnequipItem(PlayerbotAI* ai, Player* requester, Item* item, 
     uint8 slot = item->GetSlot();
     uint8 dstBag = NULL_BAG;
 
-    AutoStoreItemCompat(bot, bagIndex, slot, dstBag);
+    WorldPacket raw(CMSG_AUTO_STORE_BAG_ITEM);
+    WorldPackets::Item::AutoStoreBagItem packet(std::move(raw));
+    packet.ContainerSlotA = bagIndex;
+    packet.SlotA = slot;
+    packet.ContainerSlotB = dstBag;
+    bot->GetSession()->HandleAutoStoreBagItemOpcode(packet);
 
     RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
 

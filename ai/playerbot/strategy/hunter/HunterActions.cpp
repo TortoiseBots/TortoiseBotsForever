@@ -1,8 +1,10 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
+#include "Pet.h"
+#include "ThreatManager.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/HunterRangedTelemetry.h"
-#include "playerbot/TbCompatK11h.h"
 #include "playerbot/ServerFacade.h"
 #include "HunterActions.h"
 #include "HunterValues.h"
@@ -24,18 +26,18 @@ bool ai::HunterHasLoadedRangedWeapon(PlayerbotAI* playerbotAi)
     if (!ranged)
         return false;
 
-    if (GetItemProtoCompat(ranged)->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
+    if (ranged->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)
         return true;
 
     return HunterHasRangedAmmo(playerbotAi);
 }
 
-// Core timing (Unit::_UpdateAutoRepeatSpell, SpellEntry::GetCastTime): the
+// Core timing (Unit::_UpdateAutoRepeatSpell, SpellInfo::CalcCastTime): the
 // ranged attack timer counts down the time to the next Auto Shot and keeps
 // running while a cast pauses the repeat; on resume the core raises it to
 // 500 ms if lower. The real cast is the base cast time scaled by ranged haste
-// plus a flat 500 ms that GetCastTime adds to every SPELL_ATTR_RANGED spell.
-// Without a Spell object GetCastTime adds the 500 but skips the haste, so the
+// plus a flat 500 ms that CalcCastTime adds to every SPELL_ATTR_RANGED spell.
+// Without a Spell object CalcCastTime adds the 500 but skips the haste, so the
 // haste is applied here. Unit::Update runs spell events before
 // _UpdateSpells, so the repeat resumes in the tick the cast ends; the margin
 // is one world tick (50 ms) of slack, not a latency guess.
@@ -53,16 +55,16 @@ bool ai::HunterSteadyShotFitsAutoShotWindow(PlayerbotAI* playerbotAi, uint32 spe
         return false;
 
     // Cheapest check first: no ranged cast fits below this.
-    uint32 const timer = bot->GetAttackTimer(RANGED_ATTACK);
+    uint32 const timer = bot->getAttackTimer(RANGED_ATTACK);
     if (timer <= kRangedCastExtraMs + kAutoShotWindupMs + kResumeMarginMs)
         return false;
 
-    SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return false;
 
-    uint32 castTime = GetSpellCastTime(spellInfo, bot);
-    if ((spellInfo->Attributes & SPELL_ATTR_RANGED) && castTime >= kRangedCastExtraMs)
+    uint32 castTime = spellInfo->CalcCastTime();
+    if ((spellInfo->Attributes & SPELL_ATTR0_USES_RANGED_SLOT) && castTime >= kRangedCastExtraMs)
         castTime = uint32((castTime - kRangedCastExtraMs) * bot->m_modAttackSpeedPct[RANGED_ATTACK]) + kRangedCastExtraMs;
 
     return timer > castTime + kAutoShotWindupMs + kResumeMarginMs;
@@ -159,7 +161,7 @@ bool CastChoiceStingAction::Execute(Event& event)
 bool FeedPetAction::Execute(Event& event)
 {
     Pet* pet = bot->GetPet();
-    if (pet && pet->getPetType() == HUNTER_PET && !PetIsHappyCompat(pet))
+    if (pet && pet->getPetType() == HUNTER_PET && pet->GetHappinessState() != Pet::HAPPY)
         pet->SetPower(POWER_HAPPINESS, pet->GetMaxPower(POWER_HAPPINESS));
 
     return true;
@@ -184,7 +186,7 @@ bool HunterEquipAmmoAction::Execute(Event& event)
     uint32 ammoClass = ITEM_CLASS_PROJECTILE;
     uint32 subClass = 0;
 
-    switch (GetItemProtoCompat(ranged)->SubClass)
+    switch (ranged->GetTemplate()->GetSubClass())
     {
     case ITEM_SUBCLASS_WEAPON_GUN:
         subClass = ITEM_SUBCLASS_BULLET;
@@ -199,23 +201,23 @@ bool HunterEquipAmmoAction::Execute(Event& event)
         break;
     }
 
-    uint32 currentAmmoId = AmmoItemIdCompat(bot);
-    const ItemPrototype* bestAmmoProto = nullptr;
+    uint32 currentAmmoId = bot->GetAmmoId();
+    ItemTemplate const* bestAmmoProto = nullptr;
     auto checkAmmo = [&](Item* item)
     {
         if (!item)
             return;
-        const ItemPrototype* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item->GetTemplate();
         if (!proto)
             return;
-        if (proto->Class == ammoClass && proto->SubClass == subClass)
-            if (!bestAmmoProto || proto->ItemLevel > bestAmmoProto->ItemLevel)
+        if (proto->GetClass() == ammoClass && proto->GetSubClass() == subClass)
+            if (!bestAmmoProto || proto->GetBaseItemLevel() > bestAmmoProto->GetBaseItemLevel())
                 bestAmmoProto = proto;
     };
 
-    // Main 16-slot backpack (bag 0, slots 23..38): InitAmmo stores fresh
-    // stacks here, so ignoring it left the action blind (Issue #219).
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    // The backpack (bag 0's item slots): InitAmmo stores fresh stacks here,
+    // so ignoring it left the action blind.
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         checkAmmo(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
 
     // Equipped bags (slots 19..22)
@@ -228,12 +230,10 @@ bool HunterEquipAmmoAction::Execute(Event& event)
         }
     }
 
-    // Equip best ammo if not already equipped
-    if (bestAmmoProto && currentAmmoId != bestAmmoProto->ItemId)
-    {
-        // T sets the field and refreshes the ranged damage; F's SetAmmo does both and refuses a stack the bot does not hold or cannot use (false: nothing changed).
-        return SetAmmoCompat(bot, bestAmmoProto->ItemId);
-    }
+    // Equip best ammo if not already equipped. SetAmmo refreshes the ranged damage and refuses a stack the
+    // bot does not hold or cannot use (false: nothing changed).
+    if (bestAmmoProto && currentAmmoId != bestAmmoProto->GetId())
+        return bot->SetAmmo(bestAmmoProto->GetId());
 
     return false;
 }
@@ -262,7 +262,7 @@ bool HunterStepOutAction::Execute(Event& event)
     if (!target || !state)
         return false;
 
-    uint64 const targetRaw = GuidKeyCompat(target->GetObjectGuid());
+    uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
     uint32 const nowMs = WorldTimer::getMSTime();
 
     // A step is already under way for this mob: let it finish. A finished
@@ -286,12 +286,12 @@ bool HunterStepOutAction::Execute(Event& event)
     // an attempt, and the next one aims farther.
     BeginHunterStepOut(*state, targetRaw, nowMs);
 
-    float const edge = GetDistanceCompat(bot, target, SizeFactor::CombatReach);
-    float const center = sServerFacade.getDistance2d(bot, target);
+    float const edge = bot->GetDistance(target);
+    float const center = sServerFacade.GetDistance2d(bot, target);
     // Reach terms between centre and edge distance, constant for the step.
     float const reach = std::max(0.0f, center - edge);
     float const step = HunterStepOutLength(edge, minRange, state->stepOutAttempt);
-    float const away = GetAngleCompat(target, bot);
+    float const away = target->GetAbsoluteAngle(bot);
     WorldPosition const botPos(bot);
 
     std::list<ObjectGuid> const& possibleTargets = AI_VALUE(std::list<ObjectGuid>, "possible targets");
@@ -314,7 +314,7 @@ bool HunterStepOutAction::Execute(Event& event)
         if (unit->IsFriendlyTo(bot))
             continue;
 
-        float const currentDist = sServerFacade.getDistance2d(unit, botPos.getX(), botPos.getY());
+        float const currentDist = sServerFacade.GetDistance2d(unit, botPos.getX(), botPos.getY());
         if (currentDist > sPlayerbotAIConfig.sightDistance)
             continue;
 
@@ -353,7 +353,7 @@ bool HunterStepOutAction::Execute(Event& event)
 
         for (NearbyEnemy const& enemy : nearbyEnemies)
         {
-            float const d = sServerFacade.getDistance2d(enemy.unit, cand.getX(), cand.getY());
+            float const d = sServerFacade.GetDistance2d(enemy.unit, cand.getX(), cand.getY());
             if (enemy.isUnpulled)
             {
                 if (!IsShootingSpotSafeFromUnpulled(d, sPlayerbotAIConfig.aggroDistance))
@@ -404,16 +404,17 @@ bool CastFeignDeathAction::isUseful()
     // The mobs whose victim is the hunter (its own attacker set, no scan):
     // the others on each one's threat list.
     std::vector<uint32_t> others;
-    for (Unit* attacker : bot->GetAttackers())
+    for (Unit* attacker : bot->getAttackers())
     {
         if (!attacker || !attacker->IsAlive() || attacker->GetVictim() != bot)
             continue;
         uint32_t n = 0;
-        ForEachThreatListTargetCompat(attacker, [&](Unit* target)
+        for (ThreatReference const* ref : attacker->GetThreatManager().GetUnsortedThreatList())
         {
+            Unit* target = ref ? ref->GetVictim() : nullptr;
             if (target && target != bot && target->IsAlive())
                 ++n;
-        });
+        }
         others.push_back(n);
     }
     // Raid groups: medium threat on a tank-held mob is not a feign (it

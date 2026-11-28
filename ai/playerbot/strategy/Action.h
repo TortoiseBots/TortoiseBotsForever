@@ -87,6 +87,8 @@ namespace ai
         bool IsPossible() { return isPossible(); }
         bool IsUseful() { return isUseful(); }
         virtual bool isUsefulWhenStunned() { return false; }
+        // Side-effect-only actions (automatic chat calls) leave the tick's action budget and update delay untouched.
+        virtual bool ConsumesTurn() const { return true; }
         // Appended to the action log's "FAILED" line (Engine.cpp): why Execute
         // returned false, when the action knows (MovementAction: MoveFailNotePolicy.h).
         virtual std::string GetFailNote() { return std::string(); }
@@ -183,6 +185,13 @@ namespace ai
         // double-freed it (heap corruption, SIGABRT on .bot action commands).
         // Callers that queue or delete a node take a copy and own it; the
         // NextAction arrays are cloned so each side destroys only its own.
+        // The same node under another name (a filler row reuses the alternatives and prerequisites of the plain action's node).
+        ActionNode(ActionNode const& other, std::string const& newName) : ActionNode(other)
+        {
+            this->name = newName;
+            this->action = NULL;
+        }
+
         ActionNode(ActionNode const& other)
         {
             this->action = other.action;
@@ -226,6 +235,9 @@ namespace ai
         Event getEvent() { return event; }
         bool isSkipPrerequisites() { return skipPrerequisites; }
         void clearSkipPrerequisites() { skipPrerequisites = false; }
+        // The queue entry's request is replaced when a higher-relevance row of the same spell merges into it (Queue::Push).
+        void setAction(ActionNode* action) { this->action = action; }
+        void setSkipPrerequisites(bool skip) { skipPrerequisites = skip; }
         void AmendRelevance(float k) {relevance *= k; }
         void setRelevance(float relevance) { this->relevance = relevance; }
         void setEvent(Event event) { this->event = event; }

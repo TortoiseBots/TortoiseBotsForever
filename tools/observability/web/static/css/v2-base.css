@@ -67,11 +67,8 @@ html[data-ui="v2"] {
 
 html[data-ui="v2"] body {
   background-color: var(--v2-bg);
-  background-image:
-    radial-gradient(1100px 640px at 82% -12%, color-mix(in srgb, var(--v2-gold) 9%, transparent), transparent 62%),
-    radial-gradient(900px 560px at 4% 0%, color-mix(in srgb, var(--v2-alliance) 9%, transparent), transparent 58%),
-    radial-gradient(1000px 760px at 50% 118%, color-mix(in srgb, var(--v2-alliance) 7%, transparent), transparent 62%);
-  background-attachment: fixed;
+  background-image: linear-gradient(180deg, #0d1020 0%, var(--v2-bg) 360px);
+  background-repeat: no-repeat;
   color: var(--v2-text);
   font-family: var(--v2-font-ui);
 }
@@ -201,7 +198,7 @@ html[data-ui="v2"] .footer-link:hover {
 html[data-ui="v2"] .topbar {
   background-color: var(--bg-header);
   border-bottom: 1px solid var(--v2-line);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
 }
 
 html[data-ui="v2"] .page-title {
@@ -241,7 +238,7 @@ html[data-ui="v2"] .quick-find-key {
 html[data-ui="v2"] .quick-find-results {
   background: var(--v2-panel-solid);
   border-color: var(--v2-line-strong);
-  box-shadow: 0 16px 44px rgba(0, 0, 0, .6);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .55);
 }
 
 html[data-ui="v2"] .qf-row.active,
@@ -262,11 +259,11 @@ html[data-ui="v2"] .refresh-picker select {
 /* ---------- Cards and panels ---------- */
 html[data-ui="v2"] .card,
 html[data-ui="v2"] .kpi {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--v2-panel-solid) 96%, var(--v2-gold) 4%), var(--v2-panel-solid));
+  background: var(--v2-panel-solid);
   border: 1px solid var(--v2-line);
   border-left: 3px solid var(--v2-gold-deep);
   border-radius: var(--v2-radius);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .32), inset 0 1px 0 color-mix(in srgb, var(--v2-gold) 7%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(232, 196, 106, .07);
 }
 
 html[data-ui="v2"] .kpi {
@@ -361,18 +358,18 @@ html[data-ui="v2"] .v2-frame::before {
 html[data-ui="v2"] .data-table th,
 html[data-ui="v2"] .dgn-table th {
   background: var(--v2-panel-solid);
-  color: color-mix(in srgb, var(--v2-gold) 66%, transparent);
+  color: rgba(232, 196, 106, .66);
   letter-spacing: 0.12em;
   border-bottom: 1px solid var(--v2-line-strong);
 }
 
 html[data-ui="v2"] .data-table td {
-  border-bottom: 1px solid color-mix(in srgb, var(--v2-gold) 7%, transparent);
+  border-bottom: 1px solid rgba(232, 196, 106, .07);
 }
 
 html[data-ui="v2"] .data-table tbody tr:hover td,
 html[data-ui="v2"] .dgn-run-row:hover td {
-  background-color: color-mix(in srgb, var(--v2-gold) 5%, transparent);
+  background-color: rgba(232, 196, 106, .05);
 }
 
 html[data-ui="v2"] .data-table th.sort-active {
@@ -389,7 +386,7 @@ html[data-ui="v2"] .data-table th.sortable:focus-visible {
 }
 
 html[data-ui="v2"] .row-selected td {
-  background: color-mix(in srgb, var(--v2-gold) 9%, transparent);
+  background: rgba(232, 196, 106, .09);
 }
 
 html[data-ui="v2"] .bots-table tbody tr:hover td:first-child {
@@ -401,7 +398,7 @@ html[data-ui="v2"] .bots-table .row-selected td:first-child {
 }
 
 html[data-ui="v2"] .dgn-run-row td {
-  border-bottom: 1px solid color-mix(in srgb, var(--v2-gold) 7%, transparent);
+  border-bottom: 1px solid rgba(232, 196, 106, .07);
 }
 
 /* ---------- Controls ---------- */
@@ -516,12 +513,12 @@ html[data-ui="v2"] .close-btn:hover {
 /* ---------- Badges ---------- */
 /* Bare badges only: status and item-quality badges keep their own colours. */
 html[data-ui="v2"] .badge:not([class*="badge-"]) {
-  background: color-mix(in srgb, var(--v2-gold) 10%, transparent);
+  background: rgba(232, 196, 106, .1);
   color: var(--v2-text);
 }
 
 html[data-ui="v2"] .badge-info {
-  background: color-mix(in srgb, var(--v2-gold) 15%, transparent);
+  background: rgba(232, 196, 106, .15);
   color: var(--v2-gold-light);
 }
 

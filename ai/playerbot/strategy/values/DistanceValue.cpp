@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "host/TbCoreGlue.h"
 #include "DistanceValue.h"
 
 // DistanceValue and InsideTargetValue are fully translated inline in the

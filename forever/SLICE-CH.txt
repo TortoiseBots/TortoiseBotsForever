@@ -298,10 +298,7 @@ ai/playerbot/strategy/actions/QuestRewardActions.cpp
 # measures .cpp files).
 forever/src/host/TbChatLinkCmd.cpp
 forever/src/host/TbChatLinkCmd.h
-forever/src/compat/TbChatLinkPure.h
-forever/src/compat/TbCompat_CL.h
-ai/cmangos-compat-cl.h
-ai/playerbot/TbCompatCL.h
+forever/src/host/TbChatLinkPure.h
 ai/playerbot/ChatLinkScan.h
 # S1-R2 (chat commands in): the hook, the inbox, the pure filter and `.tb hear`; the chat strategy and its actions are in SLICE-W1.txt.
 # (The round also edits forever/src/slice/SliceAiFactory.cpp, which is the option-ON build's file: the ON gate covers it.)
@@ -321,10 +318,6 @@ ai/playerbot/strategy/actions/RtiAction.cpp
 ai/playerbot/strategy/actions/RangeAction.cpp
 ai/playerbot/strategy/actions/SaveManaAction.cpp
 ai/playerbot/strategy/actions/TellLosAction.cpp
-# The both-core helpers this round's legacy files need (headers, listed for the record).
-forever/src/compat/TbCompat_CH.h
-ai/cmangos-compat-ch.h
-ai/playerbot/TbCompatCH.h
 ai/playerbot/TravelMgr.cpp
 ai/playerbot/strategy/values/TravelValues.cpp
 ai/playerbot/strategy/actions/AhAction.cpp

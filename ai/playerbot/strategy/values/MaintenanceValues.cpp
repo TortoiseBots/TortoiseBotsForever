@@ -4,8 +4,9 @@
 #include <unordered_set>
 #include "playerbot/strategy/actions/SellAction.h"
 #include "runtime/policy/provision/NearbyServicePolicy.h"
-#include "Mail/Mail.h"
-#include "MapNodes/MasterPlayer.h"
+#include "Mail.h"
+#include "Player.h"
+#include "host/TbBackpackSlots.h"
 #include "runtime/GuildOrderStore.h"
 #include "playerbot/strategy/values/GuildValues.h"
 #include "TrainerValues.h"
@@ -17,8 +18,8 @@
 #include "playerbot/policy/gear/VendorWeaponUpgradePolicy.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatWL4.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbGuidKey.h"
+#include "host/TbTownActionHelpers.h"
 #include "SharedValueContext.h"
 #include "playerbot/WorldPosition.h"
 
@@ -109,7 +110,7 @@ bool ai::AhBuyerTripNeeded(PlayerbotAI* ai)
         return false;
     if (!sRandomBotFacade.IsRandomBot(bot))
         return false;
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return false;
     // Never pull a grouped / LFT / BG / instance bot off to shop. No
     // sLFTMgr include in this TU (the LFT seam lives behind the module
@@ -118,10 +119,10 @@ bool ai::AhBuyerTripNeeded(PlayerbotAI* ai)
     // alone - but fail closed here on what this TU can see.
     if (bot->GetGroup())
         return false;
-    if (bot->InBattleGround() || bot->InBattleGroundQueue())
+    if (bot->InBattleground() || bot->InBattlegroundQueue())
         return false;
     if (Map* map = bot->GetMap())
-        if (map->IsDungeon() || MapIsBattlegroundCompat(map))
+        if (map->IsDungeon() || map->IsBattleground())
             return false;
     AiObjectContext* context = ai->GetAiObjectContext();
 
@@ -204,7 +205,7 @@ bool CanBuyValue::CanAffordVendorWeaponUpgrade(PlayerbotAI* ai)
         return false;
     if (!sRandomBotFacade.IsRandomBot(bot))
         return false;
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return false;
     RESET_AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
     uint32 spellReserve = AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
@@ -256,10 +257,10 @@ bool ai::HasRewardableFinishedQuest(PlayerbotAI* ai)
 
     for (auto& [questId, status] : bot->getQuestStatusMap())
     {
-        if (!QuestStatusCompleteWL4(status))
+        if (status.Status != QUEST_STATUS_COMPLETE)
             continue;
 
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
         if (quest && bot->CanRewardQuest(quest, false))
             return true;
@@ -278,7 +279,7 @@ GuidPosition ai::NearbyServiceTarget(PlayerbotAI* ai)
     //service NPCs on their own: they follow their master (the ledger check,
     //not master presence, so the strip holds through grace-period guard duty
     //while owned alts keep their orders).
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return GuidPosition();
     if (!sRandomBotFacade.IsFreeBot(bot) || ai->HasRealPlayerMaster())
         return GuidPosition();
@@ -346,15 +347,15 @@ GuidPosition ai::NearbyServiceTarget(PlayerbotAI* ai)
         // (indoor NPC, unreachable ledge): the NPC is skipped for all verbs
         // until the park expires instead of failing at tick speed with no
         // verb park to trip.
-        if (parks.Parked(GuidKeyCompat(guidP), NearbyServiceRankOf(NearbyServiceKind::Approach), time(0)))
+        if (parks.Parked(TortoiseBots::guid::Key(guidP), NearbyServiceRankOf(NearbyServiceKind::Approach), time(0)))
             continue;
 
         if (needsTurnIn && isQuestGiver && AI_VALUE2(bool, "can turn in quest npc", guidP.GetEntry()) &&
-            !parks.Parked(GuidKeyCompat(guidP), NearbyServiceRankOf(NearbyServiceKind::TurnIn), time(0)))
+            !parks.Parked(TortoiseBots::guid::Key(guidP), NearbyServiceRankOf(NearbyServiceKind::TurnIn), time(0)))
             kind = NearbyServiceKind::TurnIn;
         else if (needsAccept && isQuestGiver && AI_VALUE2(bool, "can accept quest npc", guidP.GetEntry()) &&
             AcceptAllQuestsAction::OffersAcceptableQuest(ai, bot, guidP.GetWorldObject(bot->GetInstanceId())) &&
-            !parks.Parked(GuidKeyCompat(guidP), NearbyServiceRankOf(NearbyServiceKind::Accept), time(0)))
+            !parks.Parked(TortoiseBots::guid::Key(guidP), NearbyServiceRankOf(NearbyServiceKind::Accept), time(0)))
             kind = NearbyServiceKind::Accept;
         else if (needsVendor && guidP.HasNpcFlag(UNIT_NPC_FLAG_VENDOR))
         {
@@ -363,13 +364,13 @@ GuidPosition ai::NearbyServiceTarget(PlayerbotAI* ai)
             // verbs on the same NPC (turn-in/accept above) are untouched.
             Creature* vendorCreature = serviceCreature;
             if (vendorCreature && SellAction::HasVendorStock(vendorCreature) &&
-                !parks.Parked(GuidKeyCompat(guidP), NearbyServiceRankOf(NearbyServiceKind::Vendor), time(0)))
+                !parks.Parked(TortoiseBots::guid::Key(guidP), NearbyServiceRankOf(NearbyServiceKind::Vendor), time(0)))
                 kind = NearbyServiceKind::Vendor;
         }
         else if (needsTrainer && guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER) &&
             RpgTrainTrigger::IsTrainerOf(guidP, bot) &&
             RpgTrainTrigger::TeachesAffordableSpell(ai, guidP, bot) &&
-            !parks.Parked(GuidKeyCompat(guidP), NearbyServiceRankOf(NearbyServiceKind::Trainer), time(0)))
+            !parks.Parked(TortoiseBots::guid::Key(guidP), NearbyServiceRankOf(NearbyServiceKind::Trainer), time(0)))
             kind = NearbyServiceKind::Trainer;
 
         nearby.push_back(guidP);
@@ -425,14 +426,14 @@ static bool VendorWithinNearbyServiceRange(PlayerbotAI* ai)
 //errand is read here too: the old request ignored it and re-armed on the very
 //next tick.
 
-//Slot counts the BagSpaceValue way (StatsValues.cpp): backpack 16 slots plus
+//Slot counts the BagSpaceValue way (StatsValues.cpp): the backpack's real slots plus
 //each equipped plain container bag. Used by the order-stock valve below to
 //decide whether a vendor sale actually relieves the bags.
 static void CountBagSlots(Player* bot, uint32& used, uint32& total)
 {
     used = 0;
-    total = 16;
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
+    total = bot->GetInventorySlotCount();
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); slot++)
     {
         if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             used++;
@@ -443,8 +444,8 @@ static void CountBagSlots(Player* bot, uint32& used, uint32& total)
         Bag const* pBag = (Bag const*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
         if (pBag)
         {
-            ItemPrototype const* pBagProto = GetItemProtoCompat(pBag);
-            if (pBagProto && pBagProto->Class == ITEM_CLASS_CONTAINER && pBagProto->SubClass == ITEM_SUBCLASS_CONTAINER)
+            ItemTemplate const* pBagProto = pBag->GetTemplate();
+            if (pBagProto && pBagProto->GetClass() == ITEM_CLASS_CONTAINER && pBagProto->GetSubClass() == ITEM_SUBCLASS_CONTAINER)
             {
                 total += pBag->GetBagSize();
                 uint32 const free = pBag->GetFreeSlots();
@@ -463,9 +464,9 @@ static uint32 SellableVendorSlots(PlayerbotAI* ai)
 
     for (Item* item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_VENDOR)))
     {
-        ItemPrototype const* proto = item ? GetItemProtoCompat(item) : nullptr;
+        ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
 
-        if (proto && proto->SellPrice > 0)
+        if (proto && proto->GetSellPrice() > 0)
             sellable++;
     }
 
@@ -495,7 +496,7 @@ bool ai::BagPressureVendorTrip(PlayerbotAI* ai)
     // Bags held full by a running guild order: walk only for a sale that
     // relieves them, or every looted grey sends the bot to town again.
     std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
-        TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
     if (order && !order->cancelled && !TortoiseBots::GuildOrders::IsFinished(order->state))
     {
         uint32 used = 0, total = 0;
@@ -520,9 +521,9 @@ static bool OutOfRations(PlayerbotAI* ai)
 
     for (Item* item : AI_VALUE2(std::list<Item*>, "inventory items", "inventory"))
     {
-        ItemPrototype const* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
 
-        if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE || bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+        if (!proto || proto->GetClass() != ITEM_CLASS_CONSUMABLE || bot->CanUseItem(proto) != EQUIP_ERR_OK)
             continue;
 
         if (ItemUsageValue::IsHpFoodOrDrink(proto))
@@ -635,9 +636,9 @@ bool ai::SellableStockWorthAVendorTrip(PlayerbotAI* ai)
     uint32 sellableCount = 0;
     for (Item* item : SellAction::VendorSaleStock(ai))
     {
-        ItemPrototype const* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item->GetTemplate();
 
-        sellValue += proto->SellPrice * item->GetCount();
+        sellValue += proto->GetSellPrice() * item->GetCount();
         sellableCount += item->GetCount();
     }
 
@@ -672,7 +673,7 @@ bool ShouldSellValue::GroupMemberLeavingForVendor(PlayerbotAI* ai)
 
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
-        Player* player = GetPlayerCompat(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
 
         if (!player || !ai->IsSafe(player))
             continue;
@@ -707,7 +708,7 @@ bool ShouldAHSellValue::Calculate()
 
     for (auto& item : items)
     {
-        if (!ItemDurabilityCompat(item)) //Fully broken or no durability: skipped, as before.
+        if (!*item->m_itemData->Durability) //Fully broken or no durability: skipped, as before.
             continue;
 
         //What repairing it would cost now: the damage only, 0 when nothing is
@@ -721,7 +722,7 @@ bool ShouldAHSellValue::Calculate()
         if (bot->GetMoney() && (costs * 100) / bot->GetMoney() <= 1) //Would repairing this item use more than 1% of our current gold?
             continue;
 
-        if (!WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) && //We are not in a city so not easy to repair now.
+        if (!WorldPosition(bot).HasAreaFlag(AreaFlags::LinkedChat) && //We are not in a city so not easy to repair now.
             bot->GetMoney() && (costs * 100) / bot->GetMoney() <= 10) //Would repairing this item use more than 10% of our current gold?
             continue;
 
@@ -737,6 +738,12 @@ bool ShouldAHSellValue::Calculate()
 }
 
 
+//A mail that carries items in its attachment list.
+static bool MailHasItems(Mail const* mail)
+{
+    return mail && !mail->items.empty();
+}
+
 bool CanGetMailValue::Calculate() {
     if (!ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT))
         return false;
@@ -745,16 +752,16 @@ bool CanGetMailValue::Calculate() {
         return false;
 
     time_t cur_time = time(0);
-    MasterPlayer* master = MailOwnerCompat(bot);
+    Player* master = bot;
     if (!master)
         return false;
 
-    for (auto itr = MailBeginCompat(master); itr != MailEndCompat(master); ++itr)
+    for (auto itr = master->GetMails().begin(); itr != master->GetMails().end(); ++itr)
     {
         if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
             continue;
 
-        if (MailHasItemsCompat(*itr) || (*itr)->money)
+        if (MailHasItems(*itr) || (*itr)->money)
         {
             return true;
         }
@@ -766,12 +773,12 @@ bool CanGetMailValue::Calculate() {
 bool ShouldGetMailValue::Calculate() {
     time_t cur_time = time(0);
 
-    MasterPlayer* master = MailOwnerCompat(bot);
+    Player* master = bot;
     if (!master)
         return false;
 
     std::optional<TortoiseBots::GuildOrders::OrderRecord> stored =
-        TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
     bool hasBuyOrder = stored && stored->type == TortoiseBots::GuildOrders::OrderType::Buy &&
         !TortoiseBots::GuildOrders::IsFinished(stored->state);
     // A relist still on the auction house collects its sale gold or returned
@@ -779,25 +786,25 @@ bool ShouldGetMailValue::Calculate() {
     // the normal mailbox hibernation below. A claimed row also wakes the
     // read: its mail may already be gone, and the read settles it.
     std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> relistRows =
-        TortoiseBots::GuildOrders::RelistEntries(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::RelistEntries(bot->GetGUID().GetCounter());
     bool hasRelistLedger = !relistRows.empty();
     if (TortoiseBots::GuildOrders::RelistClaimPending(relistRows))
         return true;
 
-    for (auto itr = MailBeginCompat(master); itr != MailEndCompat(master); ++itr)
+    for (auto itr = master->GetMails().begin(); itr != master->GetMails().end(); ++itr)
     {
         if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
             continue;
 
         int32 waitingInBoxTime = cur_time - (*itr)->deliver_time;
 
-        if (hasBuyOrder && MailHasItemsCompat(*itr) && (*itr)->stationery == MAIL_STATIONERY_AUCTION)
+        if (hasBuyOrder && MailHasItems(*itr) && (*itr)->stationery == MAIL_STATIONERY_AUCTION)
         {
             return true;
         }
 
         if (hasRelistLedger && (*itr)->stationery == MAIL_STATIONERY_AUCTION &&
-            (MailHasItemsCompat(*itr) || (*itr)->money))
+            (MailHasItems(*itr) || (*itr)->money))
         {
             return true;
         }
@@ -807,7 +814,7 @@ bool ShouldGetMailValue::Calculate() {
             return false;
         }
 
-        if (MailHasItemsCompat(*itr) && waitingInBoxTime > HOUR * 4) //Items are allowed to sit in the mail for max 4 hours.
+        if (MailHasItems(*itr) && waitingInBoxTime > HOUR * 4) //Items are allowed to sit in the mail for max 4 hours.
         {
             return true;
         }

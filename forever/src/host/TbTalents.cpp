@@ -3,6 +3,7 @@
 // and commits via Player::UpdateTraitConfig so the 1.60 client tab and #122 spec choice stay in sync.
 #include "host/TbTalents.h"
 
+#include "host/TbAutogear.h"
 #include "host/TbTalentsPure.h"
 #include "slice/SliceSpecPolicy.h"
 #include "TbBotMgr.h"
@@ -30,7 +31,9 @@
 #include "TraitMgr.h"
 #include "TraitPacketsCommon.h"
 
-#include "compat/TbSpellEntry.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
+#include "host/TbSpellHelpers.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "PlayerbotAIStorage.h"
@@ -439,8 +442,8 @@ std::vector<SpentTalent> ReadSpentTalents(Player* bot)
         }
 
         if (row.spellId)
-            if (SpellEntry const* spell = tbcompat::SpellProto(row.spellId))
-                row.name = spell->SpellName[LOCALE_enUS];
+            if (SpellInfo const* spell = sSpellMgr->GetSpellInfo(row.spellId, DIFFICULTY_NONE))
+                row.name = TbSpellHelpers::SpellName(spell);
         rows.push_back(std::move(row));
     }
 
@@ -534,6 +537,7 @@ bool HandleTalentsCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args
     }
 
     SyncReport const r = ApplyTalents(bot, "command", true);
+    autogear::RefitRecordedGearMode(bot);
     if (r.tab < 0)
     {
         handler->PSendSysMessage("TortoiseBots: %s (level %u): spec=none spent=%d (%d/%d/%d) free=%d applied=%u.",

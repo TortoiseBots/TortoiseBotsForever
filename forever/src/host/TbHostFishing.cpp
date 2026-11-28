@@ -1,4 +1,5 @@
 #include "host/TbHostFishing.h"
+#include "host/TbBackpackSlots.h"
 
 #include "host/TbFishingGearPure.h"
 #include "host/TbHostCapitalErrands.h"
@@ -7,7 +8,7 @@
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderEnchant.h"
 #include "host/TbHostGuildOrderFish.h"
-#include "compat/TbCompat_Fishing.h"
+#include "host/TbFishingStore.h"
 #include "runtime/GuildOrderFishingPolicy.h"
 
 #include "Bag.h"
@@ -145,7 +146,7 @@ void ForEachBagItem(Player* bot, Visitor&& visit)
 {
     if (!bot)
         return;
-    for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             visit(item);
     for (std::uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
@@ -1201,7 +1202,7 @@ void TickIdle(Player* bot, std::uint32_t diffMs, bool enabled)
         return;
     }
 
-    std::uint32_t const areaId = sTerrainMgr.GetAreaId(bot->GetPhaseShift(), bot->GetMapId(), cast.x, cast.y, cast.z);
+    std::uint32_t const areaId = TerrainMgr::Instance().GetAreaId(bot->GetPhaseShift(), bot->GetMapId(), cast.x, cast.y, cast.z);
     std::int32_t const zoneSkill = tbcompat::FishingBaseSkill(areaId);
     if (!ai::FishingZoneSkillOk(zoneSkill, bot->GetSkillValue(SKILL_FISHING)))
     {

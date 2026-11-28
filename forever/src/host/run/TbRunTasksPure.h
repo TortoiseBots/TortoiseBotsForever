@@ -195,6 +195,20 @@ inline LootMasterTarget ChooseLootMaster(int policyMethod, bool boundHumanMaster
     return boundHumanMasterInGroup ? LootMasterTarget::BoundMaster : LootMasterTarget::GroupLeader;
 }
 
+// Whose session sends the loot-method packet: the core's handler acts for the session's own character and only when it leads the
+// group. A remote binding's lead bot leads; an in-party binding's caller leads and the lead bot does not, so the caller's own
+// session must speak for it. `None` when neither leads: the order is refused rather than sent into a handler that would ignore it.
+enum class LootMethodActor : uint8_t { None, Caller, Lead };
+
+inline LootMethodActor LootMethodActorFor(bool callerLeads, bool leadLeads)
+{
+    if (callerLeads)
+        return LootMethodActor::Caller;
+    if (leadLeads)
+        return LootMethodActor::Lead;
+    return LootMethodActor::None;
+}
+
 // The loot method of a core group as the policy reads it (Facts::lootMethod): the five 1.12 methods keep their numbers; anything else (the core's
 // PERSONAL_LOOT = 5, a method the 1.12 policy does not know) reads as "no" (-1): the loot step then pauses instead of guessing.
 inline int PolicyLootMethod(uint32_t coreMethod)

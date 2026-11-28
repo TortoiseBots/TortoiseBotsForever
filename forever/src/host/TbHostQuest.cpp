@@ -1,11 +1,11 @@
 // W3: `.tb quest <bot> status|accept|turnin|share|drop|reward` command handler.
 // Compiled only when TORTOISEBOTS_SLICE1 is ON (`TbHost*.cpp` glob in CMakeLists.txt);
 // TbH3Off.cpp answers `error code=engine-not-built cmd=quest` when OFF.
+#include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 
-#include "compat/botpch_forever.h"
 
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -133,7 +133,7 @@ bool HandleQuest(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             uint32 const qId = GetQuestSlotIdCompat(bot, slot);
             if (!qId)
                 continue;
-            Quest const* q = sObjectMgr.GetQuestTemplate(qId);
+            Quest const* q = sObjectMgr->GetQuestTemplate(qId);
             if (!q)
                 continue;
             ++quests;
@@ -172,7 +172,7 @@ bool HandleQuest(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         {
             if (!ParseQuestId(target, questId))
                 return Fail(handler, args, "quest", "bad-id", "invalid quest id: " + target);
-            Quest const* q = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* q = sObjectMgr->GetQuestTemplate(questId);
             if (!q || !QuestIsVanillaEligibleCompat(q))
             {
                 std::vector<Rec> lines;

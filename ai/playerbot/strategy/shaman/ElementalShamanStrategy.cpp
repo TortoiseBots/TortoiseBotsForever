@@ -38,7 +38,7 @@ ElementalShamanStrategy::ElementalShamanStrategy(PlayerbotAI* ai)
 
 NextAction** ElementalShamanStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("lightning bolt", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("lightning bolt filler", ACTION_IDLE), NULL);
 }
 
 void ElementalShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -157,9 +157,6 @@ void ElementalShamanAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
         "ranged light aoe",
         NextAction::array(0, new NextAction("chain lightning", ACTION_HIGH), NULL)));
 
-    triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
-        NextAction::array(0, new NextAction("earthquake", ACTION_HIGH + 1), NULL)));
 }
 
 void ElementalShamanAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -520,9 +517,6 @@ void ElementalShamanBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
     ShamanBoostStrategy::InitCombatTriggers(triggers);
 
     // Tortoise 16166: damage + mana-reduction buff, 3min. DBC-driven.
-    triggers.push_back(new TriggerNode(
-        "elemental mastery",
-        NextAction::array(0, new NextAction("elemental mastery", ACTION_HIGH), NULL)));
 }
 
 void ElementalShamanBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

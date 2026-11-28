@@ -9,6 +9,12 @@ using namespace ai;
 void SurvivalHunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     HunterStrategy::InitCombatTriggers(triggers);
+
+    // Forever's Survival melee kick: at the ranged-shot band, its trigger stands
+    // down outside melee so the ranged kit keeps the tick.
+    triggers.push_back(new TriggerNode(
+        "strider kick",
+        NextAction::array(0, new NextAction("strider kick", ACTION_NORMAL + 2), NULL)));
 }
 
 void SurvivalHunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

@@ -60,7 +60,6 @@ void AddScripts()
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "Map.h"
 #include "MapManager.h"
@@ -68,7 +67,8 @@ void AddScripts()
 #include "SharedDefines.h"
 #include "Unit.h"
 
-#include "compat/TbCompat_Unit.h"
+#include "host/TbCoreGlue.h"
+#include "host/TbUnitHelpers.h"
 
 namespace TortoiseBots
 {
@@ -173,7 +173,7 @@ bool Resolve(Side const& side, Player* sender, Unit* other, Resolved& out)
 // that unit's own instance instead.
 Map* FindLoadedMap(std::uint32_t mapId)
 {
-    return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));
+    return sMapMgr->FindMap(mapId, FirstInstanceIdCompat(mapId));
 }
 
 // Who may read this side: the shared `.tb run` pair, exactly as `.tb run start` checks its leader. Every resolved unit is

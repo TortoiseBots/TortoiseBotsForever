@@ -27,8 +27,8 @@
 #include "Player.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbItemPrototype.h"
-#include "compat/TbSpellEntry.h"
+#include "SpellMgr.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/data/TbResistData.gen.h"
 #include "ai/playerbot/policy/raid/ResistArmPolicy.h"
 
@@ -117,17 +117,20 @@ void Reset()
     auto junk = std::make_unique<ItemTemplate>();
     junk->equipSlot = 1;
     g_templates.push_back(std::move(junk));
-
-    ItemPrototype fire;
-    fire.FireRes = 40;
-    tbcompat::ItemProtoTable()[kFireNeckEntry] = fire;
-    ItemPrototype shadow;
-    shadow.ShadowRes = 40;
-    tbcompat::ItemProtoTable()[kShadowNeckEntry] = shadow;
+    auto fireNeck = std::make_unique<ItemTemplate>();
+    fireNeck->equipSlot = 1;
+    fireNeck->fireRes = 40;
+    g_templates.push_back(std::move(fireNeck));
+    auto shadowNeck = std::make_unique<ItemTemplate>();
+    shadowNeck->equipSlot = 1;
+    shadowNeck->shadowRes = 40;
+    g_templates.push_back(std::move(shadowNeck));
 }
 
 ItemTemplate const* NeckTemplate() { return g_templates[0].get(); }
 ItemTemplate const* JunkTemplate() { return g_templates[1].get(); }
+ItemTemplate const* FireNeckTemplate() { return g_templates[2].get(); }
+ItemTemplate const* ShadowNeckTemplate() { return g_templates[3].get(); }
 
 Item* NewItem(uint32 entry, ItemTemplate const* tmpl)
 {
@@ -137,14 +140,14 @@ Item* NewItem(uint32 entry, ItemTemplate const* tmpl)
 
 Item* ResistNeck(Player* bot, uint8 slot)
 {
-    Item* item = NewItem(kFireNeckEntry, NeckTemplate());
+    Item* item = NewItem(kFireNeckEntry, FireNeckTemplate());
     bot->Place(item, INVENTORY_SLOT_BAG_0, slot);
     return item;
 }
 
 Item* ShadowNeck(Player* bot, uint8 slot)
 {
-    Item* item = NewItem(kShadowNeckEntry, NeckTemplate());
+    Item* item = NewItem(kShadowNeckEntry, ShadowNeckTemplate());
     bot->Place(item, INVENTORY_SLOT_BAG_0, slot);
     return item;
 }
@@ -171,14 +174,16 @@ void UnloadCreature(Creature* creature)
         it = it->second == creature ? store.erase(it) : std::next(it);
 }
 
-// The generated table checked against a spell mirror that agrees with every row: the index the boss facts need.
+// The generated table checked against sSpellMgr agreeing with every row: the index the boss facts need.
 void SeedSpellMirror()
 {
-    tbcompat::SpellProtoTable().clear();
+    sSpellMgr->Table().clear();
     for (size_t i = 0; i < tbdata::resist::kResistRowCount; ++i)
     {
         tbdata::resist::BossResistRow const& row = tbdata::resist::kBossResist[i];
-        tbcompat::SpellProtoTable()[row.evidenceSpell].School = uint32(row.school);
+        SpellInfo& info = sSpellMgr->Table()[row.evidenceSpell];
+        info.Id = row.evidenceSpell;
+        info.SchoolMask = 1u << uint32(row.school);
     }
     R::BuildIndex();
 }

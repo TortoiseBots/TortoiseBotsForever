@@ -23,16 +23,38 @@ int main()
         CHECK(out.detail == "started; it arrives next to you");
     }
 
-    // Exactly the nine verbs the player layer answers ride natively; everything else stays unsupported (f-chan).
+    // Exactly the verbs the player layer answers ride natively; everything else stays unsupported (f-chan).
     // case: registered_verbs_are_the_player_layer_verbs
     {
-        for (char const* verb : {"add", "logout", "remove", "summon", "stats", "who", "maintenance", "autogear", "hire"})
+        for (char const* verb : {"add", "logout", "remove", "summon", "revive", "stats", "who", "maintenance", "autogear",
+                                 "hire", "formation", "strategy", "downtime", "armory"})
             CHECK(v::IsPassthroughVerb(verb));
-        for (char const* verb : {"roster", "list", "alts", "action", "invite", "uninvite", "role", "strategy",
-                                 "formation", "downtime", "command", "cc", "run", "features", "config", "help",
+        for (char const* verb : {"roster", "list", "alts", "action", "invite", "uninvite", "role",
+                                 "command", "cc", "run", "features", "config", "help",
                                  "follow", "stay", "attack", "flee"})
             CHECK(!v::IsPassthroughVerb(verb));
-        CHECK(v::PassthroughVerbs().size() == 9);
+        CHECK(v::PassthroughVerbs().size() == 14);
+    }
+
+    // A revive of one bot acks that bot; the `all` aggregate line acks the party and counts the bots it raised, and the
+    // per-bot row lines after it are data, not a second verdict.
+    // case: revive_ack_scope_and_count
+    {
+        v::Outcome const one = v::Summarize("revive", {"TortoiseBots: revive Foo: ok raised with full health and mana"});
+        CHECK(one.answered && one.ok);
+        CHECK(one.scope == "bot:Foo");
+        CHECK(one.count == 1);
+        CHECK(one.detail == "raised with full health and mana");
+        v::Outcome const many = v::Summarize("revive", {"TortoiseBots: revive: ok 3 raised, 1 refused",
+                                                       "TortoiseBots: revive-row A: ok raised"});
+        CHECK(many.answered && many.ok);
+        CHECK(many.scope == "party");
+        CHECK(many.count == 3);
+        CHECK(many.detail == "3 raised, 1 refused");
+        v::Outcome const refused = v::Summarize("revive", {"TortoiseBots: revive: refused on-cooldown: that bot was raised moments ago; try again in 30 s"});
+        CHECK(refused.answered && !refused.ok);
+        CHECK(refused.code == "on-cooldown");
+        CHECK(refused.message == "that bot was raised moments ago; try again in 30 s");
     }
 
     // `remove` is the alias: the player layer prints `logout` lines, the intent stays the sent word.
@@ -77,6 +99,21 @@ int main()
         CHECK(out.detail == "-");
         v::Outcome const refused = v::Summarize("who", {"TortoiseBots: who: refused usage: .bot who [all]"});
         CHECK(refused.answered && !refused.ok && refused.code == "usage");
+    }
+
+    // The armory snapshot forwards its protocol rows and acks the roster scope with the row count its closing line names.
+    // case: armory_rows_forward_with_roster_ack
+    {
+        v::Outcome const out = v::Summarize("armory", {"TBM:ARMORY_BEGIN|2",
+                                                      "TBM:ARMORY|Foo|1|60|1|1|tank|Protection|65|8.0|0.0|0.0|300|0+0+0+0+0|9.0|440|ap=1200,crit=10.0,armor=6000,sta=500,sp=0,heal=0,scrit=0.0,mp5=0,int=40",
+                                                      "TBM:ARMORY_EQ|Foo|1/1|0:12345:0:1:3,1:0:0:2:0",
+                                                      "TortoiseBots: armory: ok 2 bot(s)"});
+        CHECK(out.answered && out.ok);
+        CHECK(out.scope == "roster");
+        CHECK(out.count == 2);
+        CHECK(out.detail == "-");
+        v::Outcome const refused = v::Summarize("armory", {"TortoiseBots: armory: refused no-bot: 'Baz' is not in your armory (the bots you can order)."});
+        CHECK(refused.answered && !refused.ok && refused.code == "no-bot");
     }
 
     // `stats` and `maintenance` forward their one data line; the Ack detail repeats the ok tail.

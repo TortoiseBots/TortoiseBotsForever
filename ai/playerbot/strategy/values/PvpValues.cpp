@@ -1,167 +1,41 @@
 
 #include "playerbot/playerbot.h"
 #include "PvpValues.h"
-#include "playerbot/TbCompatBg.h"
+#include "playerbot/policy/bg/BgIds.h"
 #include "playerbot/ServerFacade.h"
-#if TB_BG_BATTLEMASTER_PATH
-#include "playerbot/TravelMgr.h"
-#include "SharedValueContext.h"
-#endif
 
 using namespace ai;
 
-#if TB_BG_BATTLEMASTER_PATH
-
-std::list<CreatureDataPair const*> BgMastersValue::Calculate()
+Unit* ai::BgFlagCarrier(Player* bot, bool sameTeam, float sightDistance, bool ignoreRange)
 {
-    BattleGroundTypeId bgTypeId = (BattleGroundTypeId)stoi(qualifier);
+    Battleground* battleground = bot ? bot->GetBattleground() : nullptr;
+    if (!battleground || bot->GetBattlegroundTypeId() != BATTLEGROUND_WS)
+        return nullptr;
 
-    std::vector<uint32> entries;
-    std::map<Team, std::map<BattleGroundTypeId, std::list<uint32>>> battleMastersCache = sRandomBotFacade.GetBattleMastersCache();
-    entries.insert(entries.end(), battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId].begin(), battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId].end());
-    entries.insert(entries.end(), battleMastersCache[ALLIANCE][bgTypeId].begin(), battleMastersCache[ALLIANCE][bgTypeId].end());
-    entries.insert(entries.end(), battleMastersCache[HORDE][bgTypeId].begin(), battleMastersCache[HORDE][bgTypeId].end());
-
-    std::list<CreatureDataPair const*> bmGuids;
-
-    for (auto entry : entries)
+    Team const side = sameTeam ? bot->GetBGTeam() : (bot->GetBGTeam() == ALLIANCE ? HORDE : ALLIANCE);
+    // Alliance players carry the Horde's flag (Warsong), Horde players the Alliance's (Silverwing): the mapping is pure (BgIds.h).
+    uint32 const aura = TortoiseBots::bg::WsgCarrierAuraOf(side == ALLIANCE ? TortoiseBots::bg::BgSide::Alliance : TortoiseBots::bg::BgSide::Horde);
+    for (auto const& entry : battleground->GetPlayers())
     {
-        for(auto creaturePair : WorldPosition().GetCreaturesNear(0, entry))
-        {
-            bmGuids.push_back(creaturePair);
-        }
+        if (entry.second.Team != side)
+            continue;
+        Player* carrier = ObjectAccessor::GetPlayer(*bot, entry.first);
+        if (!carrier || !carrier->HasAura(aura))
+            continue;
+        if (ignoreRange || bot->IsWithinDistInMap(carrier, sightDistance))
+            return carrier;
+        return nullptr;
     }
-
-    return bmGuids;
+    return nullptr;
 }
 
-CreatureDataPair const* BgMasterValue::Calculate()
+bool ai::BgBotCarriesFlag(Player* bot)
 {
-    CreatureDataPair const* bmPair = NearestBm(false);
-
-    if (!bmPair)
-        bmPair = NearestBm(true);
-
-    return bmPair;
+    return bot && bot->GetBattleground() && bot->GetBattlegroundTypeId() == BATTLEGROUND_WS &&
+        (bot->HasAura(TortoiseBots::bg::kWsgCarrierAuraWarsong) || bot->HasAura(TortoiseBots::bg::kWsgCarrierAuraSilverwing));
 }
-
-CreatureDataPair const* BgMasterValue::NearestBm(bool allowDead)
-{
-    WorldPosition botPos(bot);
-
-    std::list<CreatureDataPair const*> bmPairs = GAI_VALUE2(std::list<CreatureDataPair const*>, "bg masters", qualifier);
-
-    float rDist;
-    CreatureDataPair const* rbmPair = nullptr;
-
-    for (auto& bmPair : bmPairs)
-    {
-        ObjectGuid bmGuid(HIGHGUID_UNIT, bmPair->second.creature_id[0], bmPair->first);
-
-        if (!bmPair)
-            continue;
-
-        WorldPosition bmPos(bmPair);
-
-        float dist = botPos.distance(bmPos); //This is the aproximate travel distance.
-
-        // Skip battlemasters that are not on the same map
-        if (bot->GetMapId() != bmPos.GetMapId())
-            continue;
-
-        //Did we already find a closer unit that is not dead?
-        if (rbmPair && rDist <= dist)
-            continue;
-
-        CreatureInfo const* bmTemplate = sObjectMgr.GetCreatureTemplate(bmPair->second.creature_id[0]);
-
-        if (!bmTemplate)
-            continue;
-
-        FactionTemplateEntry const* bmFactionEntry = sFactionTemplateStore.LookupEntry(bmTemplate->faction);
-
-        //Is the unit hostile?
-        if (ai->getReaction(bmFactionEntry) < REP_NEUTRAL)
-            continue;
-
-        AreaTableEntry const* area = bmPos.GetArea();
-
-        if (!area)
-            continue;
-
-        //Is the area hostile?
-        if (area->Team == 4 && bot->GetTeam() == ALLIANCE)
-            continue;
-        if (area->Team == 2 && bot->GetTeam() == HORDE)
-            continue;
-
-        if (!allowDead)
-        {
-            Unit* unit = ai->GetUnit(bmPair);
-
-            if (!unit)
-                continue;
-
-            //Is the unit dead?
-            if (unit->GetDeathState() == DEAD)
-                continue;
-        }
-
-        rbmPair = bmPair;
-        rDist = dist;
-    }
-
-    return rbmPair;
-}
-
-
-BattleGroundTypeId RpgBgTypeValue::Calculate()
-{
-    GuidPosition guidPosition = AI_VALUE(GuidPosition, "rpg target");
-
-    // check Deserter debuff
-    if (!bot->CanJoinToBattleground())
-        return BATTLEGROUND_TYPE_NONE;
-
-    // check if has free queue slots
-    if (!bot->HasFreeBattleGroundQueueId())
-        return BATTLEGROUND_TYPE_NONE;
-
-    if(guidPosition)
-        for (uint32 i = 1; i < MAX_BATTLEGROUND_QUEUE_TYPES; i++)
-        {
-            BattleGroundQueueTypeId queueTypeId = (BattleGroundQueueTypeId)i;
-
-            BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
-
-            BattleGround* bg = sBattleGroundMgr.GetBattleGroundTemplate(bgTypeId);
-            if (!bg)
-                continue;
-
-            if (bot->GetLevel() < bg->GetMinLevel())
-                continue;
-
-            // check if already in queue
-            if (bot->InBattleGroundQueueForBattleGroundQueueType(queueTypeId))
-                continue;
-
-            std::map<Team, std::map<BattleGroundTypeId, std::list<uint32>>> battleMastersCache = sRandomBotFacade.GetBattleMastersCache();
-
-            for (auto& entry : battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId])
-                if (entry == guidPosition.GetEntry())
-                    return bgTypeId;
-
-            for (auto& entry : battleMastersCache[bot->GetTeam()][bgTypeId])
-                if (entry == guidPosition.GetEntry())
-                    return bgTypeId;
-        }
-
-    return BATTLEGROUND_TYPE_NONE;
-}
-
-#endif // TB_BG_BATTLEMASTER_PATH
 
 Unit* FlagCarrierValue::Calculate()
 {
-    return BgFlagCarrierCompat(bot, sameTeam, sPlayerbotAIConfig.sightDistance, ignoreRange);
+    return BgFlagCarrier(bot, sameTeam, sPlayerbotAIConfig.sightDistance, ignoreRange);
 }

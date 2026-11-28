@@ -1,7 +1,10 @@
 // Slice 3, host package H3: what the bots are doing, as an interface (`.tb state`, `.tb party`, `.tb threat`) and the party forming
 // (`.tb party <leader> <member>...`). The line grammar is in forever/docs/TB-COMMANDS.md; every reply goes to the sender of the command
 // through the core's ChatHandler (TbH3.h, Say).
+#include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
+#include "host/TbItemTemplateHelpers.h"
+#include "ObjectMgr.h"
 #include "host/TbResistGear.h"     // #20: the resist set a bot holds (rgear=)
 #include "host/TbRaidConsumables.h"   // #22: cons= / consmiss= (the raid consumables a bot holds and lacks)
 #include "host/TbRaidLayout.h"
@@ -10,6 +13,8 @@
 #include "host/TbHostTaxi.h"
 #include "host/TbHostTown.h"
 #include "host/gear/TbGearGen.h"
+#include "host/gear/TbGearMode.h"
+#include "host/gear/TbGearPoolPure.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTransport.h"
 #include "host/TbHostAuction.h"
@@ -27,7 +32,6 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <array>
@@ -45,10 +49,10 @@
 #include "Unit.h"
 
 #include "TbBotSession.h"
-#include "compat/TbCompat_Unit.h"
-#include "compat/TbCompat_P.h"
-#include "compat/TbCompat_V.h"
-#include "compat/TbCompat_W6.h"
+#include "host/TbUnitHelpers.h"
+#include "host/TbAiHelpers.h"
+#include "host/TbValueHelpers.h"
+#include "host/TbEquipHelpers.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/RandomItemMgr.h"
@@ -328,7 +332,7 @@ Rec StateRec(Player* bot, Readiness& ready)
         // The body (not yet released) lies where the bot is; a released ghost has a corpse, which may be on another map.
         if (bot->HasCorpse())
         {
-            auto const& corpse = bot->GetCorpseLocation();   // (WorldLocation is a legacy alias in this file: take the core type by auto)
+            WorldLocation const& corpse = bot->GetCorpseLocation();
             rec.Coord("corpse", corpse.GetPositionX(), corpse.GetPositionY(), corpse.GetPositionZ()).N("corpsemap", corpse.GetMapId());
         }
         else
@@ -816,12 +820,13 @@ char const* UsageName(ai::ItemUsage usage)
 void AppendItemScanEngine(Player* bot, uint32 itemId, Rec& rec)
 {
     ai::ItemQualifier qual(itemId);
-    if (PlayerbotAIStorage::Instance().GetAI(bot))
-        rec.S("usage", UsageName(ai::ItemUsageValue::QueryItemUsageForEquip(qual, bot)));
-    rec.N("w", sRandomItemMgr.ItemStatWeight(bot, qual));
-    ItemPrototype const* botProto = tbcompat::ItemProto(itemId);
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (ai)
+        rec.S("usage", UsageName(ai::ItemUsageValue::QueryItemUsageForEquip(qual, bot, ai)));
+    rec.N("w", sRandomItemMgr.ItemStatWeight(bot, qual, ai));
+    ItemTemplate const* botProto = sObjectMgr->GetItemTemplate(itemId);
     if (Item* worn = botProto ? ai::ItemUsageValue::CurrentItemInSlot(botProto, bot) : nullptr)
-        rec.N("worn", worn->GetEntry()).N("wornw", sRandomItemMgr.ItemStatWeight(bot, worn));
+        rec.N("worn", worn->GetEntry()).N("wornw", sRandomItemMgr.ItemStatWeight(bot, worn, ai));
 }
 
 // ---- `.tb gear <bot|party [leader]> upgrade [#token]` | `.tb gear <who> set [spec] [level] [quality] [#token]` | `.tb gear audit [level] [#token]` ----
@@ -973,6 +978,9 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             }
             totalEquipped += outcome.equipped;
             totalFailed += outcome.failed;
+            if (BotMgr::Instance().IsBot(target->GetGUID()))
+                TortoiseBots::gear::RememberGearMode(uint32(target->GetGUID().GetCounter()),
+                    TortoiseBots::GearMode{ 0, 0 });
             for (auto const& sr : outcome.slots)
             {
                 Rec rec("gear");
@@ -1013,20 +1021,43 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
                 if (!item)
                     continue;
-                ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
-                if (!proto)
+                ItemTemplate const* tpl = item->GetTemplate();
+                if (!tpl)
                     continue;
                 ItemSpecType itSpec;
-                uint32 const score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                uint32 const score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
                 Rec rec("gear");
                 rec.S("bot", bot->GetName())
                    .N("slot", slot)
                    .N("item", item->GetEntry())
-                   .N("ilvl", proto->ItemLevel)
+                   .N("ilvl", tpl->GetBaseItemLevel())
                    .N("score", score);
-                rec.Csv("res", { proto->HolyRes, proto->FireRes, proto->NatureRes, proto->FrostRes, proto->ShadowRes, proto->ArcaneRes });
+                rec.Csv("res", {
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_HOLY),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_FIRE),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_NATURE),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_FROST),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_SHADOW),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_ARCANE)
+                });
                 reply.Line(rec);
             }
+            // The shared equipment metric of #26: the mean item level of the worn pieces, one record per bot.
+            std::array<uint16, EQUIPMENT_SLOT_END> ilvls{};
+            size_t worn = 0;
+            for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            {
+                if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
+                    continue;
+                Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                ItemTemplate const* proto = item ? sObjectMgr->GetItemTemplate(item->GetEntry()) : nullptr;
+                if (proto)
+                    ilvls[worn++] = static_cast<uint16>(proto->GetBaseItemLevel());
+            }
+            Rec avg("gear");
+            avg.S("bot", bot->GetName()).S("verb", "avg").N("level", bot->GetLevel())
+               .N("avg_ilvl10", TortoiseBots::gear::MeanItemLevelX10(ilvls.data(), worn)).N("slots", worn);
+            reply.Line(avg);
         }
         Rec end("gear");
         end.N("bots", who.bots.size()).P("target", LabelParts(who.label));
@@ -1064,8 +1095,10 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
         {
             // Explicit order: allow commanded bots through MayAutoEquipUpgradesCompat for this call only.
+            // The sender is the event owner, so a pass that equips nothing can say why.
             tbs_w6::ScopedExplicitEquipOrder explicitOrder;
-            ai->DoSpecificAction("equip upgrades", Event("tb gear", std::string(), bot), true);
+            Player* sender = SenderPlayer(handler);
+            ai->DoSpecificAction("equip upgrades", Event("tb gear", std::string(), sender ? sender : bot), true);
         }
 
         uint32 botChanged = 0;

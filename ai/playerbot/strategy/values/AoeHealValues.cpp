@@ -26,8 +26,8 @@ uint8 AoeHealValue::Calculate()
 	Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
 	for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
 	{
-		Player *player = GetPlayerCompat(itr->guid);
-		if( !player || !sServerFacade.IsAlive(player) || sServerFacade.getDistance2d(bot, player) > 30.0f)
+		Player *player = ObjectAccessor::FindPlayer(itr->guid);
+		if( !player || !sServerFacade.IsAlive(player) || sServerFacade.GetDistance2d(bot, player) > 30.0f)
 			continue;
 
         if (bot->GetClass() == CLASS_PRIEST && !IsInGroup_Helper(bot, player, true))

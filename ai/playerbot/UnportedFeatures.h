@@ -1,6 +1,5 @@
-// The closed list of "not ported yet" features of slice 1 (package R6A). Core-free: ForeverCore counts the calls of the helpers
-// that answer for one of these (forever/src/compat/TbCompat_Unported.h); the Turtle side (ai/cmangos-compat-unported.h) names the
-// same features so a call site reads the same on both cores, and there the helpers are the original calls. One row per feature:
+// The closed list of "not ported yet" features (package R6A). Core-free: ForeverCore counts the calls of the helpers
+// that answer for one of these (forever/src/compat/TbCompat_Unported.h). One row per feature:
 // id (the enumerator), name (the text of the log line, the boot line and forever/docs/UNPORTED.md), what it is.
 // Add a row here, never a string at a call site.
 #pragma once
@@ -13,11 +12,11 @@
     X(ItemRandomProperties, "item random properties", "the random property / suffix of an item (1.12 ItemRandomProperties.dbc); ForeverCore uses item bonus lists") \
     X(KeyringAndBankSlots, "bank and keyring slots", "the 1.12 keyring slots and bank item slots; ForeverCore has neither (keys live in bags, the bank is bank bags)") \
     X(LootObjects, "loot objects", "the loot of a creature or game object as a public member (1.12 Creature::loot); ForeverCore keeps loot per looting player") \
-    X(ItemDisplayId, "item display id", "ItemPrototype::DisplayInfoID, used to find consumables that look the same; the mirror prototype has no display id") \
+    X(ItemDisplayId, "item display id", "ItemTemplate display id, used to find consumables that look the same; not ported") \
     X(ItemSlotOfPrototype, "equip slot of an item prototype", "Player::FindEquipSlot on a prototype; ForeverCore asks about an Item (W6b gear generation uses GearSetPolicy::InventoryTypeFitsSlot)") \
     X(Companions, "companions", "spells with the summon critter effect (1.12 SPELL_EFFECT_SUMMON_CRITTER); ForeverCore has no such effect") \
     X(IncomingTaxi, "incoming: taxi", "activate taxi and taxi node packets") \
-    X(IncomingGroup, "incoming: group and party", "group invite, uninvite, set leader, party command, ready check, summon request and duel request packets") \
+    X(IncomingGroup, "incoming: group and party", "group invite, uninvite, set leader, party command, summon request and duel request packets") \
     X(IncomingTradeAndItems, "incoming: trade and item errors", "trade status, buy errors, item push, inventory change failure, master use item packets") \
     X(IncomingBattleground, "incoming: battleground status", "the battleground status packet") \
     X(IncomingGuildPetition, "incoming: guild and petition", "guild invite and petition signature packets") \
@@ -44,11 +43,11 @@
     X(SpawnIdOfGuid, "spawn id of a creature", "the spawn record of a creature or game object found by the guid counter (T GetCreatureDataPair(guid.GetCounter()), GetGODataPair); ForeverCore's guid counter is not a spawn id (findings item 20)") \
     X(CreatureLevels, "creature template level", "CreatureInfo::level_max (T); ForeverCore templates scale levels per difficulty") \
     X(PoolsAndEvents, "pools and game events", "the pool and game event of a creature or game object found by its guid counter (PoolMgr::IsPartOfAPool, GameEventMgr::GetGameEventId); ForeverCore keys both by spawn id") \
-    X(SpellData, "spell data (icon ids)", "SpellEntry::SpellIconID on the mirror spell entry (paladin heal classification, icon comparison); ForeverCore keeps IconFileDataId, not the 1.12 icon index. The item charges are real: ItemSpellChargesCompat maps the legacy slot index to the item's ItemEffectEntry") \
+    X(SpellData, "spell data (icon ids)", "the 1.12 spell icon index (paladin heal classification, icon comparison); ForeverCore keeps IconFileDataId, not that index. The item charges are real: ItemSpellChargesCompat maps the legacy slot index to the item's ItemEffectEntry") \
     X(BossTactics, "boss and raid tactics", "boss-specific hold, taunt, heal, position and spawn rules (BossTacticsActions, Fankriss, Patchwerk, Viscidus, Solnius, meet-and-heal holds, boss stands, boss tactics and dungeon plan tables); the link stand-ins answer: no boss rule applies (R6B)") \
     X(TravelMgr, "travel and exploration", "TravelMgr, the travel node map, paths, travel targets and destinations, area levels, quest travel table, taxi node zones; nothing is loaded and every query answers: no route, no target (R6B)") \
     X(RandomItems, "random item tables", "RandomItemMgr food picks, reagent and vendor tables; gear generation is handled by W6b TbGearGen + GearSetPolicy") \
-    X(BotTexts, "bot texts and help", "PlayerbotTextMgr and PlayerbotHelpMgr (ai_playerbot_texts, help topics); the text lookups answer the text name itself (R6B)") \
+    X(BotTexts, "help topics", "PlayerbotHelpMgr (help topics and the list formatters); a whispered `help` lists the commands and strategies only. The engine texts are real (ai_playerbot_texts behind TortoiseBots.BotTexts.Enable)") \
     X(TalentSpecs, "talent spec tables", "TalentSpec and ClassSpecs, the premade talent specs and their checks; no spec is read (R6B)") \
     X(PoolServices, "pool and hire services", "the random-bot pool tables (RandomBotFacade caches, RandomBotAccountRegistry, AhBotSellerAccount), HireLifecycle, ClaimLifecycle, BotGearService (pinned cap), AltBotService (autonomous alts), the activity leases and the guild order store (TortoiseBots::GuildOrders); answers: not a pool bot, not hired, not claimed, no pinned cap, not autonomous, no order (R6B)") \
     X(Tracing, "trace and observability services", "WhyTraceService, RunTraceService and ObservabilityEmitter are switched off on ForeverCore, every hook a no-op (R6B); the combat monitor is ported (host/cmd/TbCmdCombat.cpp)") \

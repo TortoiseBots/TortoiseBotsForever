@@ -42,13 +42,23 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.Enable` | 1 | Send the roster to the dashboard. Only while `TortoiseBots.Enable = 1`. |
 | `TortoiseBots.Dashboard.Host` | `127.0.0.1` | Where the daemon listens. A host name is resolved at config load. |
 | `TortoiseBots.Dashboard.Port` | 9195 | The daemon's `-udp-port`. |
+| `TortoiseBots.Dashboard.AutoStart` | 1 | Start the dashboard program with the server. Only while `TortoiseBots.Enable = 1` and `TortoiseBots.Dashboard.Enable = 1`. |
+| `TortoiseBots.Dashboard.HttpPort` | 8095 | The dashboard's `-http-port`. A busy port moves it to the next free one (up to nine later). |
+| `TortoiseBots.Dashboard.HttpHost` | empty | The dashboard's `-http-host`. Empty = `127.0.0.1`, or `0.0.0.0` inside a container. A busy-port check probes this address. |
+| `TortoiseBots.Dashboard.Bin` | empty | The dashboard program to start. Empty = look next to `worldserver`. |
+| `TortoiseBots.Dashboard.DataDir` | empty | The dashboard's `-data-dir`: where it reads the remaining tables and writes `dashboard.log` and its counters. Empty = the folder of `ItemsFile` (normally `LogsDir`). |
+| `TortoiseBots.Dashboard.ArtDir` | empty | The dashboard's `-art-dir`: the ForeverCore art folder (`maps/`, `icons/`) from `gen_forever_art.py`. Empty = no client art. |
+| `TortoiseBots.Dashboard.Ui3D` | 1 | The dashboard's `-ui-3d` 3D model viewer. It loads model data from Wowhead. |
 | `TortoiseBots.Dashboard.IntervalMs` | 2000 | How often the roster is sent (at least 500). |
-| `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. Point the daemon's `-data-dir` at that folder. |
+| `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. The auto-start passes `ItemsFile` and `UiMapsFile` as the daemon's `-items-file` and `-uimaps-file`; a hand-started daemon needs those flags (or a `-data-dir` holding files with the default names). |
 | `TortoiseBots.Dashboard.Runs` | 1 | Send dungeon runs to the Commanders tab. Engine build only, and only while the dashboard is enabled. |
 | `TortoiseBots.Dashboard.RunSummaryDir` | empty | Folder for `<run>.summary.json` files (Dungeon runs tab). Empty = no summary files. |
+| `TortoiseBots.Dashboard.Behaviour` | 1 | Count bot deaths, trips and item uses next to the players' published shares for the Server tab. Engine build only. In memory, no database; lost on restart. 0 stops counting and hides the panels. |
 | `TortoiseBots.Dashboard.TraceDir` | empty | Folder for a summary of every dungeon or raid run with bots. Empty = `<LogsDir>/runs`. |
 
-Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder.
+Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder when you start it by hand.
+
+ForeverCore's shipped `LogsDir` is empty, which means its working folder. The module's files follow it: `dashboard.log`, `tortoisebots-*.json` and `runs/` land beside `worldserver` then, and a non-empty `LogsDir` puts them in that folder.
 
 ## Quick setup
 
@@ -58,7 +68,30 @@ What you need:
 - A game account with GM rank 2 or higher. You sign in to the dashboard with the same name and password you use in the game.
 - The daemon binary and the database login the server uses.
 
-### The Forever start script
+### Automatic start with `worldserver`
+
+The server starts the dashboard by itself. Build the program once and put it next to `worldserver`:
+
+```bash
+cd tools/observability
+go build -o tortoise-observability ./cmd/server                     # Windows: -o tortoise-observability.exe
+cp tortoise-observability /path/to/the/folder/holding/worldserver/
+```
+
+Then start the server as usual. With `TortoiseBots.Enable = 1`, `TortoiseBots.Dashboard.Enable = 1` and `TortoiseBots.Dashboard.AutoStart = 1` (all default), the server:
+
+- passes its own database login from `worldserver.conf` and the ForeverCore flavor, so sign-in uses the realm's Battle.net accounts and GM rank; a sixth `;ssl` value in a database setting is not part of the database name, though the dashboard connects without TLS;
+- reads the module's tables from the exact `TortoiseBots.Dashboard.ItemsFile` and `UiMapsFile` files (wherever they are) and the rest from `TortoiseBots.Dashboard.DataDir`, and the client art from `TortoiseBots.Dashboard.ArtDir`, so items show icons and the map shows pictures;
+- runs in the server's working folder, so a relative `LogsDir` or catalog setting names the same folder the module wrote to;
+- listens on `TortoiseBots.Dashboard.HttpPort` and the address in `TortoiseBots.Dashboard.HttpHost`. It checks that address for an existing listener: another program holding the port moves the dashboard to the next free one (up to nine later), and a dashboard already answering there is reused instead of starting a second copy;
+- writes its output to `dashboard.log` in the data folder, and a GM sees the address in chat after logging in;
+- stops the dashboard when the server shuts down, giving it up to 15 seconds to finish its own shutdown and save queued fights. A dashboard that was already running when the server started is left alone.
+
+Inside a container the dashboard binds all interfaces (`0.0.0.0`) so a published port is reachable; `TortoiseBots.Dashboard.HttpHost` overrides that. The auto-started dashboard listens for telemetry on loopback: when `TortoiseBots.Dashboard.Host` names another machine (a dashboard container, for example), start that dashboard yourself instead.
+
+If the program is somewhere else, set `TortoiseBots.Dashboard.Bin` (an absolute path, or a path relative to the `worldserver` folder). Without the program the server logs one line and runs without a dashboard.
+
+### The Forever start script (by hand)
 
 `tools/observability/run-dashboard-forever.sh` starts the binary with ForeverCore's defaults and accepts extra flags:
 
@@ -96,7 +129,7 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 | "invalid username or password" | The dashboard shows this for every sign-in problem. Check the database login first, then the GM rank, then that the account belongs to this realm. |
 | Blocked after 5 attempts | Wait 5 minutes or restart the daemon. |
 | Page opens but stays empty | `TortoiseBots.Enable = 1`, `TortoiseBots.Dashboard.Enable = 1`, and the host/port match the daemon. |
-| Page does not open | The daemon is not running; check its log. |
+| Page does not open | The daemon is not running. A hand-started daemon prints to its terminal; when the server starts it, read `dashboard.log` in the module's data folder, and the server log says why it could not start. |
 
 ## What the dashboard shows
 
@@ -117,11 +150,39 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 | **Issues** | Which bots are stuck? | Navigation stalls, long deaths, unreachable targets. |
 | **Server** | What settings are live? | Rates and the engine's live configuration flags. |
 
-**What the Forever sender does not send:** per-bot AI visit counters and pool lineage/level-band health. Those panels read empty or say so; the Forever pool has no lineages and no AI visit counter. Everything else in the roster is filled from the live engine and the core.
+**What the Forever sender does not send:** per-bot AI visit counters. That panel reads empty or says so; everything else in the roster is filled from the live engine and the core. The pool's level-band health and lineages are sent in `SERVER_INFO.pool` (below).
+
+### Pool health and lineages (Server tab)
+
+The Forever sender also builds a `pool` block into `SERVER_INFO` once a minute, from the pool registry and the character cache in memory (no character-table read): `total` and `ceiling` with `ceiling_reached`, `low_pool`/`low_wanted` (the stock the lineages keep below the level cap), `per_hour`, `sixty`, the alt counters (`alts`, `alts_24h`, `alts_alliance`, `alts_horde`), `oldest_sixty_unseen_sec` against `sixty_cycle_sec` (a level 60's expected turn through the ladder), `character_db_bytes` (one `information_schema` read every ten minutes) and `bands` (`name`, `pool`, `online`, `target` per level-ladder band). It is absent while the pool is off. The Server tab draws it as POOL · LINEAGES; each character's profile page shows its line from the `tortoise_bots_lineage` rows.
 
 ### Pool vs census (Server tab)
-
 The Forever sender also builds a `pool_census` block into `SERVER_INFO` once a minute, from the pool registry in memory — its class, race, gender and rolled spec counts, plus the live shares the pool picker uses. The Server tab draws it as three panels: class, race, and gender with the per-class spec mix. Each row shows the pool count and share next to the census share, so the pool can be checked against the live game. The level row is a reference only: a fresh pool bot rolls a start level between 1 and 60 and then levels by playing, so its levels are not expected to match the census's. Nothing here reads the characters table.
+
+### Bot behaviour vs players (Server tab)
+
+The module counts what the bots do and shows each share next to the players' published behaviour ([the behaviour statistics data set](../../forever/data/aotc/behaviour-stats.csv)). The player numbers are used exactly as published and never renormalised, so the shares add to 99-101% where the site itself rounds. The counts live in memory: nothing here reads or writes the database. The tally runs only in the engine build (every event hook is engine-only); with the engine off the key is ignored and no block is sent. The tally starts at world start (the first time the switch is on), is not reset by a config reload, by a bot logging out or by turning the dashboard feed off, and is lost on a server restart. Turning `TortoiseBots.Dashboard.Behaviour` back on resumes the old tally. The daemon keeps the newest configuration packet of a server session and ignores an older one that arrives late, so a delayed block cannot reappear after the switch was turned off.
+
+The Server tab draws the three groups plus the far-off note from the `behaviour` block of `SERVER_INFO` (sent once a minute, so no extra request), and `GET /api/v1/behaviour` returns the same block.
+
+**What is counted**, one call at each event site, for bots without an active player master and not in a battleground (the engine's own rule for its death count):
+
+| Group | Kinds | Counted where |
+| :--- | :--- | :--- |
+| Deaths by cause | Monsters · Dungeons and raids · Other players · Environment | The bot's death handling, once per death, from the killer it already recorded |
+| Trips | Flight paths taken · Times hearthed | A taxi path that activated · a hearthstone whose cast started |
+| Items used | Beverages · Food · Health potions · Bandages · Mana potions · Elixirs · Healthstones | Every successful item use, plus a "free meal" the item cheat gives a bot without taking it from a bag |
+
+**How to read the numbers**
+
+- **Deaths:** the environment (a fall, drowning, fatigue) wins first; then a player killer, which stays "other players" even inside a dungeon; then a creature inside a dungeon or raid, which reads as "dungeons and raids" because the published category means "died in a dungeon or raid"; every other creature is a monster. A death with no known killer is counted apart (`unknown_deaths`) and is not in the group's total. A player's pet or guardian that lands the killing blow has a creature entry, so it counts as a monster or an instance kill.
+- **Trips:** a hearth counts when the cast starts; a fight that interrupts it is not subtracted. Summons and mage portals are listed with their player share but never counted: the engine cannot accept a summon on this core, and it has no bot portal handler. The page shows them as "not possible on this build", and they stay out of the shares and out of the far-off note. A bot following its master's flight is not counted either: that route requires an active player master, which the counted-bot rule excludes.
+- **Items:** a use counts when the item's on-use spell started. Flasks, scrolls and protection potions are consumables too, but they are not one of the published kinds and are not counted. A free meal (item cheat) counts as the meal kind it replaces and is also reported as `cheat_meals`.
+- **Use check:** from one hour of counting on the switch the block names any of bandages, health potions and mana potions that are still at zero. It answers "do bots use these at all", not how the share compares; a zero there is the finding. The clock starts when counting starts, so a key turned on after hours of uptime is not warned about at once.
+
+**Shares and the far-off note.** A bot share is its count over the group's wired kinds, in per mille, rounded half up. A kind is judged only once its group has 50 events; before that it reads "collecting". A kind is far below when the players use it at 5% or more and the bots reach less than a third of that, or when it is 10 points behind whatever the player share; far above is the same with triple and leading. The far-off block lists the kinds that trip those rules, and the diagnostic report repeats them.
+
+**The log.** Once an hour the module logs one line per group and the far-off list under the `tortoisebots` logger at INFO, and at WARN when the use check still misses a kind, for example `behaviour use check: bandage=0 health_potion=12 mana_potion=4 MISSING bandage`.
 
 ### State census
 
@@ -180,6 +241,7 @@ Selected REST endpoints (login required, same GM rank):
 
 - `GET /api/v1/status`, `/api/v1/bots`, `/api/v1/issues`
 - `GET /api/v1/armory/bots`, `/api/v1/armory/bot/{guid}`
+- `GET /api/v1/behaviour`
 - `GET /api/v1/commanders`, `/api/v1/dungeons`, `/api/v1/raids`
 - `GET /api/v1/dungeon-runs`, `/api/v1/dungeon-runs/<map>/runs`
 - `GET /api/v1/activity`, `/api/v1/activity/loot`, `/api/v1/activity/quests`

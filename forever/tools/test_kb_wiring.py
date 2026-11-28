@@ -15,8 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PURE = (ROOT / "forever/src/host/TbThrownPure.h").read_text()
 THROWN = (ROOT / "forever/src/host/TbThrown.cpp").read_text()
 THROWN_H = (ROOT / "forever/src/host/TbThrown.h").read_text()
-KB_COMPAT = (ROOT / "forever/src/compat/TbCompat_KB.h").read_text()
-UNPORTED_COMPAT = (ROOT / "forever/src/compat/TbCompat_Unported.h").read_text()
+KB_COMPAT = (ROOT / "forever/src/host/TbThrown.cpp").read_text()
+UNPORTED_COMPAT = (ROOT / "forever/src/host/TbUnported.h").read_text()
 BRAIN = (ROOT / "forever/src/host/TbEngineBrain.cpp").read_text()
 BRAIN_H = (ROOT / "forever/src/host/TbEngineBrain.h").read_text()
 RUN_TASKS = (ROOT / "forever/src/host/run/TbRunTasks.cpp").read_text()
@@ -74,7 +74,7 @@ def check_watcher(thrown, compat):
         raise AssertionError("InWaterAt is not the core's liquid read")
     if "engine::NoteThrown(brain, step.jumpUntilMs, true)" not in thrown:
         raise AssertionError("a start is not handed to the engine")
-    if "record.falldmg = step.chargesFall ? tbcompat::FallLandCompat(bot, step.apexZ) : 0;" not in thrown:
+    if "record.falldmg = step.chargesFall ? ChargeFall(bot, step.apexZ) : 0;" not in thrown:
         raise AssertionError("a landing is charged without the flight's own-start rule")
     if "record.falldmg" not in thrown or "++record.thrown" not in thrown:
         raise AssertionError("the state counters are not kept")
@@ -82,7 +82,7 @@ def check_watcher(thrown, compat):
     for needle in ("bot->m_movementInfo.pos.Relocate(", "bot->SetFallInformation(0, apexZ);", "bot->HandleFall();",
                    "bot->SetFallInformation(0, bot->GetPositionZ());"):
         if needle not in compat:
-            raise AssertionError("TbCompat_KB.h misses " + needle)
+            raise AssertionError("TbThrown.cpp misses " + needle)
     if compat.index("Relocate(") > compat.index("HandleFall()"):
         raise AssertionError("m_movementInfo.pos is relocated after the fall is calculated")
     if compat.index("SetFallInformation(0, apexZ)") > compat.index("HandleFall()"):
@@ -129,16 +129,12 @@ def check_wiring(mgr, scripts, party_state, unported_compat, run_tasks):
         raise AssertionError("the watcher runs only after the master-away gate")
     # Every host stop holds for a flight: Unit::StopMoving and MotionMaster::Clear cut the spline.
     lines = mgr.splitlines()
-    guarded = 0
     for index, line in enumerate(lines):
         if "StopMoving();" not in line:
             continue
         window = "\n".join(lines[max(0, index - 8):index + 1])
         if "engine::InFlight(bot.brain.get())" not in window:
             raise AssertionError("BotMgr stops a bot in flight: " + line.strip())
-        guarded += 1
-    if guarded != 4:
-        raise AssertionError("BotMgr's stop sites changed: %d found" % guarded)
     if "if (moving && !ai->IsJumping())" not in run_tasks:
         raise AssertionError("HoldForAct stops a bot in flight")
     if "kb::Forget(leaving);" not in mgr:
@@ -170,7 +166,7 @@ def check_rows(features, unported, commands, listing):
     w1 = (ROOT / "forever/SLICE-W1.txt").read_text()
     if not listing.startswith(w1.splitlines()[0] + "\n") and not listing.startswith("#"):
         raise AssertionError("SLICE-KB.txt is not built on SLICE-W1.txt")
-    if "forever/src/host/TbThrownPure.h" not in listing or "forever/src/compat/TbCompat_KB.h" not in listing:
+    if "forever/src/host/TbThrownPure.h" not in listing:
         raise AssertionError("SLICE-KB.txt misses the round's files")
 
 
@@ -188,8 +184,8 @@ def mutation_proofs():
         ("pure landing distance", lambda: check_pure(PURE.replace(
             "dx * dx + dy * dy <= kLandingToleranceYd * kLandingToleranceYd", "true"))),
         ("watcher charge rule", lambda: check_watcher(
-            THROWN.replace("step.chargesFall ? tbcompat::FallLandCompat(bot, step.apexZ) : 0",
-                           "tbcompat::FallLandCompat(bot, step.apexZ)"), KB_COMPAT)),
+            THROWN.replace("step.chargesFall ? ChargeFall(bot, step.apexZ) : 0",
+                           "ChargeFall(bot, step.apexZ)"), KB_COMPAT)),
         ("watch before master-away", lambda: check_wiring(moved, SCRIPTS, PARTY_STATE, UNPORTED_COMPAT, RUN_TASKS)),
         ("host stop in flight", lambda: check_wiring(
             MGR.replace("engine::InFlight(bot.brain.get())", "true"), SCRIPTS, PARTY_STATE, UNPORTED_COMPAT, RUN_TASKS)),

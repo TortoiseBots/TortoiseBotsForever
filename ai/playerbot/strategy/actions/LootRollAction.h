@@ -3,12 +3,28 @@
 #include "QueryItemUsageAction.h"
 #include "LootAction.h"
 #include "GenericActions.h"
+#include "host/TbLootHelpers.h"
 
 namespace ai
 {
+    // The vote the bot's loot-roll code carries: the core's own RollType (pass, need, greed).
+    using BotRollVote = RollType;
+
     // Frees bag room for a guild order's loot by destroying grey or white
     // junk, the same picks as for a won roll. False when nothing may go.
     bool MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
+
+    // Frees bag room for an item this bot won on a group roll. The same picks as
+    // a guild order's, but an autonomous alt throws nothing out (issue #872).
+    bool MakeRoomForWonLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
+
+    // Read-only check matching MakeRoomForWonLoot: true when the won item fits
+    // now or enough disposable junk exists to make room without touching bags.
+    bool CanMakeRoomForWonLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
+
+    // Queues the source of every pending won roll still waiting on its corpse
+    // or chest without modifying inventory. False when nothing was queued.
+    bool ServicePendingWonLoot(PlayerbotAI* ai, bool explicitPlayerOrder = false);
 
     class LootStartRollAction : public ChatCommandAction
     {
@@ -79,11 +95,11 @@ namespace ai
         virtual ItemQualifier GetRollItem(ObjectGuid lootGuid, uint32 slot);
         virtual BotRollVote CalculateRollVote(ItemQualifier& itemQualifier, BotRollVote* finalVote = nullptr, std::string* reasonOut = nullptr, bool log = true);
         virtual bool RollOnItemInSlot(BotRollVote type, ObjectGuid lootGuid, uint32 slot);
-        bool RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = ROLL_NOT_VALID);
+        bool RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = MAX_ROLL_TYPE);
         bool RealPlayerMayNeed(ObjectGuid lootGuid, ItemQualifier& itemQualifier, ObjectGuid seenVoter, uint8 seenVote);
         bool ShouldWaitForPlayers(ObjectGuid lootGuid, uint32 slot);
         bool AllRealRollersVoted(ObjectGuid lootGuid, uint32 slot);
-        Player* FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, ItemQualifier& itemQualifier, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = ROLL_NOT_VALID);
+        Player* FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, ItemQualifier& itemQualifier, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = MAX_ROLL_TYPE);
     };
 
     class LootRollAction : public RollAction
@@ -118,7 +134,7 @@ namespace ai
             return "This action logs an item the bot won from a group-loot roll.\n";
         }
         virtual std::vector<std::string> GetUsedActions() { return {}; }
-        virtual std::vector<std::string> GetUsedValues() { return {}; }
+        virtual std::vector<std::string> GetUsedValues() { return { "pending won loot" }; }
 #endif
     };
 

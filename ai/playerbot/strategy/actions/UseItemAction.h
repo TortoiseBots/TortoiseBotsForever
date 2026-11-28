@@ -1,4 +1,5 @@
 #pragma once
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/BandageSafetyPolicy.h"
 #include "playerbot/policy/combat/HealerItemPolicy.h"
@@ -7,37 +8,14 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "host/TbBehaviourStats.h"
 
 namespace ai
 {
-    //This class bypasses the requirement for a bot to have a key item in their inventory when opening a lock.
-    class BotUseItemSpell : public ItemCastSpellBaseCompat
-    {
-    public:
-        BotUseItemSpell(WorldObject* caster, SpellEntry const* info, uint32 triggeredFlags, ObjectGuid originalCasterGUID = ObjectGuid(), SpellEntry const* triggeredBy = nullptr, bool itemCheats = false)
-            : ItemCastSpellBaseCompat(caster->ToUnit() ? caster->ToUnit() : (Unit*)nullptr, info, triggeredFlags != 0, originalCasterGUID, triggeredBy), itemCheats(itemCheats) {};
-
-        static BotUseItemSpell* Create(WorldObject* caster, SpellEntry const* info, uint32 triggeredFlags, ObjectGuid originalCasterGUID = ObjectGuid(), SpellEntry const* triggeredBy = nullptr, bool itemCheats = false)
-        {
-            if (!caster || !info)
-                return nullptr;
-
-            if (info != GetSpellEntryCompat(info->Id))
-                return nullptr;
-
-            return new BotUseItemSpell(caster, info, triggeredFlags, originalCasterGUID, triggeredBy, itemCheats);
-        }
-
-        SpellCastResult ForceSpellStart(SpellCastTargets const* targets, Aura* triggeredByAura = nullptr);
-        bool OpenLockCheck();
-
-    private:
-        // OpenLockCheck reads the Spell's lock-target internals: its body is a friend template of the per-core compat header
-        // (T: cmangos-compat-s2i.h, F: a stub that counts the feature, TbCompat_I2.h).
-        template <class SpellType> friend bool ::BotUseItemOpenLockCheckCompat(SpellType*);
-
-        bool itemCheats;
-    };
+    // The hand-built Spell of the Turtle item-cheat paths (a lock opened without its key, a poison cast onto the weapon).
+    // ForeverCore casts an item through Player::CastItemUseSpell, so no such Spell exists here and no compiled path builds
+    // one: the call sites that still name it (the poison item cheat, the mimic consumable) answer "not cast" first.
+    class BotUseItemSpell;
 
     class UseAction : public ChatCommandAction, public Qualified
     {
@@ -97,18 +75,19 @@ namespace ai
             uint32 bestItemLevel = 0;
             for (Item* item : items)
             {
-                ItemPrototype const* proto = GetItemProtoCompat(item);
-                if (!proto || HasItemCooldown(proto->ItemId))
+                ItemTemplate const* proto = item->GetTemplate();
+                uint32 const requiredLevel = tbhost::GetItemRequiredLevel(proto);
+                if (!proto || HasItemCooldown(proto->GetId()))
                     continue;
-                if (!bestId || proto->RequiredLevel > bestReqLevel ||
-                    (proto->RequiredLevel == bestReqLevel && proto->ItemLevel > bestItemLevel))
+                if (!bestId || requiredLevel > bestReqLevel ||
+                    (requiredLevel == bestReqLevel && proto->GetBaseItemLevel() > bestItemLevel))
                 {
-                    bestId = proto->ItemId;
-                    bestReqLevel = proto->RequiredLevel;
-                    bestItemLevel = proto->ItemLevel;
+                    bestId = proto->GetId();
+                    bestReqLevel = requiredLevel;
+                    bestItemLevel = proto->GetBaseItemLevel();
                 }
             }
-            return bestId ? bestId : GetItemProtoCompat(items.front())->ItemId;
+            return bestId ? bestId : items.front()->GetTemplate()->GetId();
         }
     };
 
@@ -171,27 +150,24 @@ namespace ai
             else
             {
                 // Force potion cooldown to prevent spamming this action
-                const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
                 if (proto)
                 {
-                    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                    for (ItemEffectEntry const* effect : proto->Effects)
                     {
-                        _Spell const& spellData = proto->Spells[i];
-                        if (spellData.SpellId)
-                        {
-                            // wrong triggering type
-                            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-                            {
-                                continue;
-                            }
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (!spellId)
+                            continue;
 
-                            const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
-                            if (spellInfo)
+                        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                        if (spellInfo)
+                        {
+                            if (SpellHistory* history = bot->GetSpellHistory())
                             {
-                                bot->RemoveSpellCooldown(spellInfo->Id, false);
-                                AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
-                                break;
+                                history->ResetCooldown(spellInfo->Id, false);
+                                history->StartCooldown(spellInfo, proto->GetId());
                             }
+                            break;
                         }
                     }
                 }
@@ -297,27 +273,24 @@ namespace ai
             else
             {
                 // Force potion cooldown to prevent spamming this action
-                const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
                 if (proto)
                 {
-                    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                    for (ItemEffectEntry const* effect : proto->Effects)
                     {
-                        _Spell const& spellData = proto->Spells[i];
-                        if (spellData.SpellId)
-                        {
-                            // wrong triggering type
-                            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-                            {
-                                continue;
-                            }
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (!spellId)
+                            continue;
 
-                            const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
-                            if (spellInfo)
+                        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                        if (spellInfo)
+                        {
+                            if (SpellHistory* history = bot->GetSpellHistory())
                             {
-                                bot->RemoveSpellCooldown(spellInfo->Id, false);
-                                AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
-                                break;
+                                history->ResetCooldown(spellInfo->Id, false);
+                                history->StartCooldown(spellInfo, proto->GetId());
                             }
+                            break;
                         }
                     }
                 }
@@ -476,7 +449,7 @@ namespace ai
             if (!UseItemIdAction::isUseful())
                 return false;
 
-            if (!bot->InBattleGround() || bot->GetLevel() < 60 || !bot->IsInCombat())
+            if (!bot->InBattleground() || bot->GetLevel() < 60 || !bot->IsInCombat())
                 return false;
 
             std::list<ObjectGuid> units = *context->GetValue<std::list<ObjectGuid> >("nearest npcs no los");
@@ -537,7 +510,7 @@ namespace ai
         for (const ObjectGuid& attackerGuid : attackers)
         {
             Unit* attacker = ai->GetUnit(attackerGuid);
-            if (attacker && sServerFacade.IsAlive(attacker) && attacker->CanReachWithMeleeAutoAttack(bot))
+            if (attacker && sServerFacade.IsAlive(attacker) && attacker->IsWithinMeleeRange(bot))
                 return true;
         }
         return false;
@@ -623,7 +596,7 @@ namespace ai
             if (!UseTargetedItemIdAction::isUseful())
                 return false;
 
-            if (!target->IsNonMeleeSpellCasted(false) && target->IsStopped())
+            if (!target->IsNonMeleeSpellCast(false) && target->IsStopped())
                 return false;
 
             if (bot->GetSkillValue(202) < 175)
@@ -722,7 +695,7 @@ namespace ai
             if (!target || !target->IsPlayer())
                 return false;
 
-            if (!bot->InBattleGround() && urand(0, 1))
+            if (!bot->InBattleground() && urand(0, 1))
                 return false;
 
             return true;
@@ -764,7 +737,7 @@ namespace ai
 
             // A seated bot already drinking keeps that drink: a new one would
             // stand it up first, and standing ends the drink.
-            if (bot->IsSittingDown() && ai->HasSeatedMeal(true))
+            if (bot->IsSitState() && ai->HasSeatedMeal(true))
             {
                 SetDuration(SitFor());
                 SET_AI_VALUE(bool, "drink unfinished", true);
@@ -773,21 +746,24 @@ namespace ai
 
             if (ai->HasCheat(BotCheatMask::item))
             {
-                if (bot->IsNonMeleeSpellCasted(true))
+                bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+
+                if (bot->IsNonMeleeSpellCast(true))
                     return false;
 
                 // Seated over food: the drink joins the meal, a cast would
                 // stand the bot up and end it.
-                if (bot->IsSittingDown() && ai->HasSeatedMeal(false))
+                if (bot->IsSitState() && ai->HasSeatedMeal(false))
                 {
-                    ai->AddAura(bot, 24355);
+                    if (ai->AddAura(bot, 24355))
+                        tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
                     SetDuration(SitFor());
                     SET_AI_VALUE(bool, "drink unfinished", true);
                     return true;
                 }
 
-                bot->ClearUnitState(UNIT_STAT_CHASE);
-                bot->ClearUnitState(UNIT_STAT_FOLLOW);
+                bot->ClearUnitState(UNIT_STATE_CHASE);
+                bot->ClearUnitState(UNIT_STATE_FOLLOW);
 
                 if (ai->GetBot()->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
                 {
@@ -806,26 +782,28 @@ namespace ai
 
                 float drinkDuration = SitFor();
 
-                const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(24355);
+                SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(24355, DIFFICULTY_NONE);
                 if (!pSpellInfo)
                     return false;
 
                 ai->Unmount();
 
-                ai->CastSpell(24355, bot);
+                if (ai->CastSpell(24355, bot))
+                    tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
                 SetDuration(drinkDuration);
-                bot->RemoveSpellCooldown(pSpellInfo->Id);
+                bot->GetSpellHistory()->ResetCooldown(pSpellInfo->Id);
                 SET_AI_VALUE(bool, "drink unfinished", true);
 
                 // Eat and drink at the same time
 
                 if (AI_VALUE(bool, "should eat"))
                 {
-                    const SpellEntry* pSpellInfo2 = sServerFacade.LookupSpellInfo(24005);
+                    SpellInfo const* pSpellInfo2 = sSpellMgr->GetSpellInfo(24005, DIFFICULTY_NONE);
                     if (pSpellInfo2)
                     {
-                        ai->AddAura(bot, 24005);
-                        bot->RemoveSpellCooldown(pSpellInfo2->Id);
+                        if (ai->AddAura(bot, 24005))
+                            tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
+                        bot->GetSpellHistory()->ResetCooldown(pSpellInfo2->Id);
                     }
                 }
 
@@ -871,7 +849,7 @@ namespace ai
             if (sServerFacade.IsInCombat(bot))
                 return false;
 
-            if (bot->IsSittingDown() && ai->HasSeatedMeal(false))
+            if (bot->IsSitState() && ai->HasSeatedMeal(false))
             {
                 SetDuration(SitFor());
                 return true;
@@ -879,18 +857,21 @@ namespace ai
 
             if (ai->HasCheat(BotCheatMask::item))
             {
-                if (bot->IsNonMeleeSpellCasted(true))
+                bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+
+                if (bot->IsNonMeleeSpellCast(true))
                     return false;
 
-                if (bot->IsSittingDown() && ai->HasSeatedMeal(true))
+                if (bot->IsSitState() && ai->HasSeatedMeal(true))
                 {
-                    ai->AddAura(bot, 24005);
+                    if (ai->AddAura(bot, 24005))
+                        tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
                     SetDuration(SitFor());
                     return true;
                 }
 
-                bot->ClearUnitState(UNIT_STAT_CHASE);
-                bot->ClearUnitState(UNIT_STAT_FOLLOW);
+                bot->ClearUnitState(UNIT_STATE_CHASE);
+                bot->ClearUnitState(UNIT_STATE_FOLLOW);
 
                 if (ai->GetBot()->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
                 {
@@ -909,24 +890,26 @@ namespace ai
 
                 float eatDuration = SitFor();
 
-                const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(24005);
+                SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(24005, DIFFICULTY_NONE);
                 if (!pSpellInfo)
                     return false;
 
                 ai->Unmount();
 
-                ai->CastSpell(24005, bot);
+                if (ai->CastSpell(24005, bot))
+                    tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
                 SetDuration(eatDuration);
-                bot->RemoveSpellCooldown(pSpellInfo->Id);
+                bot->GetSpellHistory()->ResetCooldown(pSpellInfo->Id);
 
                 // Eat and drink at the same time
                 if (AI_VALUE(bool, "should drink"))
                 {
-                    const SpellEntry* pSpellInfo2 = sServerFacade.LookupSpellInfo(24355);
+                    SpellInfo const* pSpellInfo2 = sSpellMgr->GetSpellInfo(24355, DIFFICULTY_NONE);
                     if (pSpellInfo2)
                     {
-                        ai->AddAura(bot, 24355);
-                        bot->RemoveSpellCooldown(pSpellInfo2->Id);
+                        if (ai->AddAura(bot, 24355))
+                            tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
+                        bot->GetSpellHistory()->ResetCooldown(pSpellInfo2->Id);
                     }
                 }
 

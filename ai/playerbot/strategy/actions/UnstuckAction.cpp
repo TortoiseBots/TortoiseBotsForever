@@ -7,7 +7,7 @@
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/policy/combat/CombatStuckPolicy.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatW1.h"
+#include "host/TbPoolHelpers.h"
 
 using namespace ai;
 
@@ -28,7 +28,7 @@ static bool HearthLeadsSomewhereUseful(PlayerbotAI* ai, Player* bot)
     // hearthstone cooldown. 0 disables the gate.
     if (sPlayerbotAIConfig.unstuckHearthMinDistance > 0.0f)
     {
-        WorldPosition const home(HomeBindLocationCompat(bot));
+        WorldPosition const home(bot->m_homebind);
         if (home.isValid() && WorldPosition(bot).fDist(home) < sPlayerbotAIConfig.unstuckHearthMinDistance)
             return false;
     }
@@ -37,7 +37,7 @@ static bool HearthLeadsSomewhereUseful(PlayerbotAI* ai, Player* bot)
         return true;
 
     int32 homeLevel = 0;
-    if (!sTravelMgr.TryGetValidatedAreaLevel(HomeBindAreaIdCompat(bot), homeLevel))
+    if (!sTravelMgr.TryGetValidatedAreaLevel(bot->m_homebindAreaId, homeLevel))
         return false;
 
     return homeLevel + 10 >= (int32)bot->GetLevel();
@@ -69,22 +69,21 @@ static bool LongStuckFallbackTeleport(PlayerbotAI* ai, Player* bot, Player* mast
     // Battleground bots and bots that belong to a real player (owned alts and
     // hires, even while the player is offline) are their player's business:
     // never yank them.
-    if (bot->InBattleGround() || ai->HasRealPlayerMaster())
+    if (bot->InBattleground() || ai->HasRealPlayerMaster())
         return false;
 
     WorldPosition const botPos(bot);
-    WorldPosition home(HomeBindLocationCompat(bot));
-    WorldSafeLocsEntry const* grave = ClosestGraveyardCompat(bot, bot->GetMapId(),
-        bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetTeam());
+    WorldPosition home(bot->m_homebind);
+    WorldSafeLocsEntry const* grave = sObjectMgr->GetClosestGraveyard(WorldLocation(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()), bot->GetTeam(), bot);
     // Same guard as RepopAction: the core lookup can return a graveyard on
     // another map (entryFar) or thousands of yards away when the bot's zone
     // links nothing usable (GraveyardTeleportPolicy.h). Such a pick is not a
     // rescue target - drop it so the policy below degrades to homebind.
-    if (grave && !IsUsableGraveyardTarget(true, SafeLocMapIdCompat(grave) == bot->GetMapId(),
+    if (grave && !IsUsableGraveyardTarget(true, grave->Loc.GetMapId() == bot->GetMapId(),
         botPos.fDist(WorldPosition(grave))))
     {
         sLog.outDetail("Unstuck: nearest graveyard for bot #%u <%s> is off-map/far (map %u), using homebind instead",
-            uint32(bot->GetGUIDLow()), CStrCompat(bot->GetName()), SafeLocMapIdCompat(grave));
+            uint32(bot->GetGUID().GetCounter()), (bot->GetName()).c_str(), grave->Loc.GetMapId());
         grave = nullptr;
     }
     float const graveDist = grave
@@ -115,32 +114,27 @@ static bool LongStuckFallbackTeleport(PlayerbotAI* ai, Player* bot, Player* mast
     SET_AI_VALUE(Unit*, "current target", nullptr);
     SET_AI_VALUE(Unit*, "pull target", nullptr);
     RESET_AI_VALUE(bool, "combat::self target");
-    bot->SetSelectionGuid(ObjectGuid());
+    bot->SetSelection(ObjectGuid());
 
     // Leave a transport first: RemovePassenger keeps MOVEFLAG_ONTRANSPORT, and a
     // stale flag with no transport freezes the bot (issue #216).
     if (bot->GetTransport())
     {
         bot->GetTransport()->RemovePassenger(bot);
-        RemoveOnTransportFlagCompat(bot);
     }
 
     bool moved = false;
     if (grave)
     {
-        moved = bot->TeleportTo(SafeLocMapIdCompat(grave), SafeLocXCompat(grave), SafeLocYCompat(grave),
-            SafeLocZCompat(grave), 0.0f);
+        moved = bot->TeleportTo(grave->Loc.GetMapId(), grave->Loc.GetPositionX(), grave->Loc.GetPositionY(),
+            grave->Loc.GetPositionZ(), 0.0f);
         if (moved)
             sPlayerbotAIConfig.logEvent(ai, "LongStuckFallback", "graveyard", master ? master->GetName() : "");
-        // A sub-10 pool bot landed above its level (valley GY in the next
-        // town) goes straight home (LowbieGraveyardPolicy.h).
-        if (moved)
-            SendStrandedLowbieHomeCompat(bot);
     }
     else
     {
         // A rescue, not a hearth: keep the hearthstone cooldown untouched.
-        moved = TeleportToHomebindCompat(bot, false);
+        moved = bot->TeleportTo(bot->m_homebind);
         if (moved)
             sPlayerbotAIConfig.logEvent(ai, "LongStuckFallback", "homebind", master ? master->GetName() : "");
     }
@@ -195,14 +189,14 @@ static void GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot)
 
     uint32 const nowMs = WorldTimer::getMSTime();
     uint32 const expiresAt = CombatStuckBlacklistExpiry(nowMs);
-    context->GetValue<std::map<ObjectGuid, uint32>&>("unreachable targets")->Get()[target->getObjectGuid()] = expiresAt;
+    context->GetValue<std::map<ObjectGuid, uint32>&>("unreachable targets")->Get()[target->GetGUID()] = expiresAt;
     if (ShouldBlacklistCombatStuckEntry(target->IsCreature()))
         context->GetValue<std::map<uint32, uint32>&>("unreachable entries")->Get()[target->GetEntry()] = expiresAt;
 
     std::string const targetName = target->GetName();
     uint32 const targetEntry = target->IsCreature() ? target->GetEntry() : 0;
     float const distanceToTarget = bot->GetDistance(target);
-    bool const inLos = IsWithinLOSInMapCompat(bot, target, true);
+    bool const inLos = (bot)->IsWithinLOSInMap(target, true ? LINEOFSIGHT_ALL_CHECKS : LINEOFSIGHT_CHECK_VMAP);
     context->GetValue<ObjectGuid>("attack target")->Set(ObjectGuid());
     context->GetValue<ObjectGuid>("explicit attack target")->Set(ObjectGuid());
     context->GetValue<Unit*>("current target")->Set(nullptr);

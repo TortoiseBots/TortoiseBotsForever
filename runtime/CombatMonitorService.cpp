@@ -12,10 +12,9 @@
 #ifdef COMBAT_MONITOR_TEST_CONFIG
 #include "playerbot/PlayerbotAIConfig.h"
 #else
+#include "host/TbCoreGlue.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
-#include "Database/DatabaseEnv.h"
-#include "Log.h"
-#include "../ai/playerbot/TbCompatC5.h"
+#include "host/TbWorldQueryHelpers.h"   // WorldQueryCompat: the timeline watch table is optional on a database without it
 #endif
 
 #include <memory>
@@ -243,9 +242,11 @@ void CombatMonitorService::LoadTimelineWatch()
 #else
 void CombatMonitorService::LoadTimelineWatch()
 {
-    // One pass at startup: the watch list is data (world table ai_combat_aura_watch), never a spell id in code.
+    // One pass at startup: the watch list is data (world table ai_combat_aura_watch), never a spell id in code. The
+    // read goes through the world schema guard: a database without the table answers "no rows" after one log line
+    // instead of aborting the server.
     std::vector<uint32_t> ids;
-    auto result = AuraWatchRowsCompat();
+    auto result = WorldQueryCompat("SELECT `spell_id` FROM `ai_combat_aura_watch`");
     if (result)
     {
         do
@@ -256,7 +257,7 @@ void CombatMonitorService::LoadTimelineWatch()
         } while (result->NextRow());
     }
     SetTimelineWatch(std::move(ids));
-    CombatMonitorLogCompat(false, ">> Loaded " + std::to_string(static_cast<uint32_t>(
+    TC_LOG_INFO("server", "{}", ">> Loaded " + std::to_string(static_cast<uint32_t>(
         std::atomic_load(&m_watchedAuras)->size())) + " combat timeline aura watch rows");
 }
 #endif
@@ -638,7 +639,7 @@ void CombatMonitorService::TakePayloads(std::vector<std::string>& out, int proto
         (void)id;
         g_oversizeDrops.fetch_add(1, std::memory_order_relaxed);
 #else
-        CombatMonitorLogCompat(true, "TortoiseBots: combat monitor dropped fight " + id + ": no payload form fits " +
+        TC_LOG_ERROR("server", "{}", "TortoiseBots: combat monitor dropped fight " + id + ": no payload form fits " +
             std::to_string(CombatMonitor::kPayloadByteBudget) + " bytes");
 #endif
     }

@@ -38,15 +38,27 @@ int main()
         ++passed;
     }
 
-    // 3. Missing reagent not craftable, gatherable -> Gather.
+    // 3. Missing reagent not craftable, buyable and gatherable -> BuyAh: a
+    //    craft's own farm is its last resort (bags/mail, own craft, AH, farm).
     {
         std::vector<ReagentRequirement> reqs = {
-            { 2770, 2, 0, false, true, true }, // Copper Ore: gather preferred over AH
+            { 2770, 2, 0, false, true, true }, // Copper Ore: the AH goes before the node
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs);
+        assert(d.action == CraftReagentAction::BuyAh);
+        assert(d.reagentItemId == 2770);
+        assert(d.missingCount == 2);
+        ++passed;
+    }
+
+    // 3b. Gatherable but not on the auction house -> Gather.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2770, 2, 0, false, true, false },
         };
         CraftReagentDecision const d = DecideCraftReagentStep(reqs);
         assert(d.action == CraftReagentAction::Gather);
         assert(d.reagentItemId == 2770);
-        assert(d.missingCount == 2);
         ++passed;
     }
 

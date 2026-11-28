@@ -28,11 +28,11 @@ std::string LogLevelAction::logLevel2string(LogLevel level)
 {
     switch (level)
     {
-    case LOG_LVL_BASIC:
+    case LOG_LEVEL_INFO:
         return "basic";
-    case LOG_LVL_MINIMAL:
+    case LOG_LEVEL_DISABLED:
         return "minimal";
-    case LOG_LVL_DETAIL:
+    case LOG_LEVEL_DEBUG:
         return "detail";
     default:
         return "debug";
@@ -41,11 +41,11 @@ std::string LogLevelAction::logLevel2string(LogLevel level)
 LogLevel LogLevelAction::string2logLevel(std::string level)
 {
     if (level == "debug")
-        return LOG_LVL_DEBUG;
+        return LOG_LEVEL_TRACE;
     else if (level == "minimal")
-        return LOG_LVL_MINIMAL;
+        return LOG_LEVEL_DISABLED;
     else if (level == "detail")
-        return LOG_LVL_DETAIL;
+        return LOG_LEVEL_DEBUG;
     else
-        return LOG_LVL_BASIC;
+        return LOG_LEVEL_INFO;
 }

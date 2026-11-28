@@ -297,9 +297,6 @@ void RestorationDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
     // except while the opt-in offdps kit is running (donor "no healer dps
     // strategy" gate): otherwise exit/re-enter livelocks, tick N shifting
     // out for a nuke and tick N+1 shifting back before it casts.
-    triggers.push_back(new TriggerNode(
-        "tree form and no offdps",
-        NextAction::array(0, new NextAction("tree form", ACTION_HIGH), NULL)));
 }
 
 void RestorationDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

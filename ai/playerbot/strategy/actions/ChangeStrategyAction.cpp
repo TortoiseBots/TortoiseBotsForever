@@ -18,21 +18,17 @@ bool ChangeCombatStrategyAction::Execute(Event& event)
        if (event.getSource() == "co")
        {
           std::vector<std::string> splitted = split(text, ',');
-          if (DbStoreBeginCompat(PlayerbotDbStore::DB_SERIAL_ID))
+          for (std::vector<std::string>::iterator i = splitted.begin(); i != splitted.end(); i++)
           {
-              for (std::vector<std::string>::iterator i = splitted.begin(); i != splitted.end(); i++)
-              {
-                 const char* name = i->c_str();
-                 switch (name[0])
-                 {
-                 case '+':
-                 case '-':
-                 case '~':
-                    sPlayerbotDbStore.Save(ai);
-                    break;
-                 }
-              }
-             DbStoreCommitCompat();
+             const char* name = i->c_str();
+             switch (name[0])
+             {
+             case '+':
+             case '-':
+             case '~':
+                sPlayerbotDbStore.Save(ai);
+                break;
+             }
           }
        }
     }
@@ -58,21 +54,17 @@ bool ChangeNonCombatStrategyAction::Execute(Event& event)
        if (event.getSource() == "nc")
        {
           std::vector<std::string> splitted = split(text, ',');
-          if (DbStoreBeginCompat(PlayerbotDbStore::DB_SERIAL_ID))
+          for (std::vector<std::string>::iterator i = splitted.begin(); i != splitted.end(); i++)
           {
-              for (std::vector<std::string>::iterator i = splitted.begin(); i != splitted.end(); i++)
-              {
-                 const char* name = i->c_str();
-                 switch (name[0])
-                 {
-                 case '+':
-                 case '-':
-                 case '~':
-                    sPlayerbotDbStore.Save(ai);
-                    break;
-                 }
-              }
-             DbStoreCommitCompat();
+             const char* name = i->c_str();
+             switch (name[0])
+             {
+             case '+':
+             case '-':
+             case '~':
+                sPlayerbotDbStore.Save(ai);
+                break;
+             }
           }
        }
     }
@@ -130,23 +122,17 @@ bool ChangeAllStrategyAction::Execute(Event& event)
        if (event.getSource() == "nc" || event.getSource() == "co")
        {
           std::vector<std::string> splitted = split(text, ',');
-          if (DbStoreBeginCompat(PlayerbotDbStore::DB_SERIAL_ID))
+          for (std::vector<std::string>::iterator i = splitted.begin(); i != splitted.end(); i++)
           {
-              for (std::vector<std::string>::iterator i = splitted.begin(); i != splitted.end(); i++)
-              {
-                 const char* name = i->c_str();
-                 switch (name[0])
-                 {
-                 case '+':
-                 case '-':
-                 case '~':
-                 {
-                    sPlayerbotDbStore.Save(ai);
-                    break;
-                 }
-                 }
-              }
-             DbStoreCommitCompat();
+             const char* name = i->c_str();
+             switch (name[0])
+             {
+             case '+':
+             case '-':
+             case '~':
+                sPlayerbotDbStore.Save(ai);
+                break;
+             }
           }
        }
     }

@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "Player.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "DruidActions.h"
@@ -27,9 +28,9 @@ Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot)
     {
         if (!member || member == bot || !sServerFacade.IsAlive(member))
             continue;
-        if (member->GetMapId() != bot->GetMapId() || PlayerHiddenGmCompat(member))
+        if (member->GetMapId() != bot->GetMapId() || !member->isGMVisible())
             continue;
-        if (member->GetHealthPercent() >= sPlayerbotAIConfig.almostFullHealth)
+        if (member->GetHealthPct() >= sPlayerbotAIConfig.almostFullHealth)
             continue;
         if (ai->HasMyAura("rejuvenation", member))
             continue;
@@ -41,10 +42,10 @@ Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot)
             continue;
         if (!bot->IsWithinLOSInMap(member))
             continue;
-        if (!best || member->GetHealthPercent() < bestHealth)
+        if (!best || member->GetHealthPct() < bestHealth)
         {
             best = member;
-            bestHealth = (float)member->GetHealthPercent();
+            bestHealth = (float)member->GetHealthPct();
         }
     }
     return best;

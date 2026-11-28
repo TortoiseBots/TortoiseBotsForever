@@ -2,6 +2,8 @@
 // bots with sellable loot either post at the auctioneer they stand next to or walk to one within 500 yd of their
 // own zone, then post through the priced seller action (`ah vendor`, AhSellPolicy). No item is created and no
 // auction is written directly: the existing host seam and the core handlers do the work.
+#include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbHostAhMarket.h"
 #include "host/TbHostAhMarketBuy.h"
 
@@ -16,7 +18,6 @@
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostProfession.h"
 
-#include "compat/botpch_forever.h"
 #include "slice/SliceLog.h"
 
 #include "Bag.h"
@@ -79,7 +80,7 @@ SweepCycle& Cycle()
 template <typename Fn>
 void ForEachBagItem(Player* bot, Fn&& fn)
 {
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
     {
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             fn(item);
@@ -146,7 +147,8 @@ bool OpenWorldMap(Player* bot)
 SweepCandidateInput BuildCandidate(Player* bot)
 {
     SweepCandidateInput in;
-    in.freeBot = TortoiseBots::BotMgr::Instance().IsFreeBot(bot->GetGUID());
+    // Pool bots only: an owned alt playing on its own never uses the auction house (TB B9).
+    in.freeBot = TortoiseBots::BotMgr::Instance().IsFreePoolBot(bot->GetGUID());
     in.inWorld = bot->IsInWorld();
     in.alive = bot->IsAlive();
     in.inCombat = bot->IsInCombat();

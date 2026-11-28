@@ -2,7 +2,7 @@
 id: play-commands-commander
 title: Commander Commands
 category: play
-summary: GameMaster commands that bind bots to a commander, issue party orders, and report a binding.
+summary: The commands that bind bots to a commander, issue party orders, and report a binding, for GameMasters and for players.
 tags: [commands, commander, party-orders]
 relates_to:
   - play-commands
@@ -13,7 +13,7 @@ relates_to:
 
 # Commander Commands
 
-On ForeverCore, the commander machinery is a GameMaster command surface: `.tb` typed in chat by a GameMaster, or `tb` on the worldserver console. A normal player's bots take single-bot chat orders (`.bot follow`, `.bot stay`, `.bot attack`, `.bot flee`) and the addon's party action buttons; `.tb master` and `.tb cmd` are not open to players.
+On ForeverCore, the full commander machinery is a GameMaster command surface: `.tb` typed in chat by a GameMaster, or `tb` on the worldserver console. A player also commands its own characters through `.bot commander` (binding only, below), beside the single-bot chat orders (`.bot follow`, `.bot stay`, `.bot attack`, `.bot flee`) and the addon's party action buttons; `.tb master`, `.tb cmd` and `.tb run` stay the GameMaster's.
 
 The commander commands bind a group of bots to one commander. The commander usually stands outside the bot party and can give orders from anywhere on their map. The bots' own combat AI still fights; the orders say what to fight, where to stand, and where to walk.
 
@@ -23,6 +23,7 @@ The commander commands bind a group of bots to one commander. The commander usua
 | :--- | :--- |
 | [`.tb master`](#binding-a-party) | Binds bots (or a bot party) to a commander, or releases them. |
 | [`.tb commander status`](#reading-a-binding) | Reports every standing binding and its members. |
+| [`.bot commander`](#player-commander-bot) | A player binds, releases or reads the binding of its own bots. |
 | [`.tb cmd`](#party-orders) | Gives a party order to your bound group. |
 | [`.tb order`](#single-bot-orders) | Gives one order to one bot, or to a bot party. |
 | [`.tb run`](#bot-led-dungeon-runs) | Starts, pauses, resumes, stops and reports a dungeon run of a bot party. |
@@ -110,6 +111,86 @@ One difference from `.tb cmd`: `.tb order party loot on|off|status` is the loot 
 
 A player with no GameMaster account has the four single-bot orders in chat: `.bot follow <bot> [member]`, `.bot stay <bot>`, `.bot attack <bot>`, `.bot flee <bot>`. See [Tactical Party Actions](party-actions.md).
 
+## Player Commander (`.bot`)
+
+A player binds its **own** characters, and the companions it hired, without a GameMaster: no group is changed, nothing is invited, promoted or moved, and the bots keep the player as their master (only `.tb master none` clears that).
+
+```text
+.bot commander bind <LeadBot> [<Bot> ...] [inparty]
+.bot commander unbind
+.bot commander status
+```
+
+`bind` prints `TortoiseBots: commander bind <Lead>: ok you command <n> bots: A, B, C; orders: .bot cmd <order>`, `status` prints `TortoiseBots: commander status: you command <Lead>'s group: A, B (dead), C`, and each answer ends with one wire line, `TBM:ACTION_ACK|commander bind|party|<n>|<Lead>` or `TBM:ACTION_ERR|commander bind|<code>|<text>`. The addon's `commander` verb sends the same lines.
+
+`unbind` ends the whole binding the command saved, not only the bots that still stand in the lead's party: a member that was kicked, left the party or is logged out is released too, and its binding entry is cleared even while it is out of the world, so logging it back in under the same master does not put it back under your command. The stored binding (with `TortoiseBots.Commander.KeepBindings`) is deleted, so nothing comes back after a restart; when that delete fails or the database does not confirm it, the answer is not a success: it ends `release-incomplete` and says the saved row's delete is unconfirmed, which the server retries while a restart before it lands can still restore the binding. The bots keep you as their master and no group is changed, and the count in the answer is the bots that were really released. The lead is told to hold where it stands; when its engine refuses that order the answer says so and names `.bot stay <Lead>` to hold it by hand, and when the lead answers another commander by now no hold order is given at all (that binding is theirs). A bind is refused `already-bound` while a release of an earlier binding is still on its way through the next upkeep tick.
+
+### Shapes
+
+| Shape | Who is where | Switch |
+| :--- | :--- | :--- |
+| **Remote** (no `inparty`) | The lead bot leads its own party of two to five bots; you stand outside it. | `AiPlayerbot.RemoteCommander = 1` |
+| **InParty** (`inparty`) | You and the lead bot are in the same non-raid party of at most five, you lead it, and every other bot of it is named. Other players may be in it (the parties of their bots are refused `not-yours`). | `AiPlayerbot.RemoteCommander = 1` or `AiPlayerbot.DungeonSelfClear = 1` |
+
+To make a Remote party with the client, because the command never changes a group: invite the bots (`/invite <Bot>`), promote the lead bot (`/promote <LeadBot>`), then leave (`/leave`). Each bot must be one of your own characters (`.bot add`), which is also what makes it a host bot.
+
+A companion you hired (`.bot hire`) is accepted by the rule like an owned character: the hire ledger records you as its hirer. Bind it in the `inparty` shape and stay in the party. Making a Remote party means leaving it, and leaving the party of a hire ends the hire (its character is logged off and deleted), so a hired companion cannot be commanded from outside the party yet; that waits for the hire bind transitions. A Remote bind that would take a companion you hired answers `hire-in-party`, naming it, instead of binding it. A companion that is still in the party while its dismissal is queued (you removed it and invited it back before the dismissal ran) answers `hire-ending` in either shape, naming it: its deletion follows whatever party it stands in then, so nothing binds it. The end of a binding never takes your own hires out of the party or away from you: they keep you as their master, and the hire still ends on your logout grace or when you dismiss it.
+
+With `TortoiseBots.Commander.KeepBindings`, a saved binding is restored after a restart only while the characters it names are still there. A saved lead that is gone expires the binding (it is deleted, so the next bind is not refused `already-bound`): a character you deleted is one, and a companion whose hire the ledger already recorded as ended is the other, even when its deletion is still waiting or was abandoned. Every hire is deleted with the restart it was hired in, so a binding whose lead was a companion never comes back. A gone member is dropped from the row; a member that is only offline stays, and the binding restores when it logs back in.
+
+Named bots in the Remote shape are optional: each must be in the lead's party (`not-in-party`), and party bots you do not name are bound too.
+
+### Refusals
+
+The first that applies, in this order:
+
+| Code | When |
+| :--- | :--- |
+| `usage` | no lead bot named, or more than five names |
+| `unsupported` | `raid` (a GameMaster uses `.tb master` and `.tb layout`) |
+| `disabled` | the shape's switch is off (the text names the key) |
+| `battleground` | you or the lead bot stand in a battleground or arena |
+| `already-bound` | you already command a group (`.bot commander unbind` first) |
+| `not-found`, `not-a-bot` | the lead bot is not in the world, or is not a host bot |
+| `not-grouped` | the lead bot is in no party (or leads a party of one) |
+| `raid` | the party is a raid, or holds more than five characters |
+| `in-party` | Remote, but you are in the lead bot's party: add `inparty`, or leave first |
+| `not-in-party` | `inparty` and you are not in that party, or a named bot is not in it |
+| `not-leader` | Remote: the lead bot does not lead its party; `inparty`: you do not lead it |
+| `player-in-party` | the Remote party holds another real player |
+| `unnamed-bot` | `inparty` and a bot of the party was not named |
+| `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text: another account's bot or another player's hire, a bot inside a running run, or a character that is not a host bot |
+| `hire-ending` | a member (the lead included) is a companion you hired whose dismissal is already queued: its deletion follows whatever party it stands in, so it cannot be bound in either shape |
+| `hire-in-party` | Remote, and a member (the lead included) is a companion you hired: a hire is bound only in the `inparty` shape, because leaving its party ends it |
+| `foreign-bot`, `foreign-lead` | the first member another commander already binds |
+
+A bot inside a running dungeon run refuses the bind (`in-run`); `unbind` with no binding answers `not-bound`, and an `unbind` whose saved row's delete is not confirmed answers `release-incomplete`. A GameMaster's GM pass covers the ownership rows, but `.tb master` remains the way to bind other players' bots and pool bots.
+
+### Orders (`.bot cmd`)
+
+```text
+.bot cmd <order> [arguments]
+```
+
+The order set is the GameMaster's `.tb cmd` set, nothing more: `move`, `walk`, `attack`, `pull`, `pullback`, `focus`, `cc`, `rest`, `revive`, `stay`, `follow`, `hold`, `stop`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `aoe`, `autocc`, `sap`, `corpserun`, `loot`, `open`, `use`, `gossip`, `lootmethod`, `state`, `place`, `rally`, `fallback`, `back` and `resume`, with the arguments the [command list](../../../forever/docs/TB-COMMANDS.md) gives (sections 14, 20 and 23): `move <x> <y> <z>`, `attack <32-hex guid>`, `stance behind`, `place line here`, `rally clear`, ... The two-word forms `auto cc`, `corpse run` and `fall back` are accepted. `.bot help` prints the same list.
+
+The order runs on the same binding the bind made. The bots execute it on their next engine tick; the bot-side result (queued, done, refused) arrives in the bot's own state (`.tb state`, `.tb cmd state`), not in the order's reply: the reply says how many bots took the order — the executor's own count, so a bot that refused is not counted and the line names how many did (`ok 1 bot (2 refused)`). A refused bot row is printed as a line (`TortoiseBots: cmd <order>: cmd bot=<Name> status=refused code=<code> msg=<text>`), at most twelve then a count.
+
+| Refusal | When |
+| :--- | :--- |
+| `usage` | no order word, or a `#` token (tokens are the GameMaster `.tb` surface's) |
+| `unknown-verb` | a word outside the list above that is not a `.tb` word either: nothing answers it but the refusal |
+| `unsupported` | a `.tb` word that is not a player order (`tele`, `summon`, `enter`, `ritual`, `scout`, `master`, `layout`, `plan`, `run`): the word exists, this surface does not run it. Also `place` with the `cursor` anchor: it is not part of `.bot cmd`. Place with `here`, `target`, `tank` or `at:<x>,<y>[,<z>]` |
+| `disabled` | the player commander is off (`AiPlayerbot.RemoteCommander = 0` and `AiPlayerbot.DungeonSelfClear = 0`), or the card's own shape is off — an InParty card with `AiPlayerbot.RemoteCommander = 0` takes no orders (the run leader's own words are then the only orders) |
+| `not-bound` | you command no group (`.bot commander bind ...` first) |
+| `battleground` | you stand in a battleground or arena |
+| `rate-limited`, `busy` | you sent too many `.bot cmd` orders at once (shared between chat and addon; a refused word never counts), or the server's per-tick commander budget is full |
+| `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text: another account's bot, a bot inside a running run, or a character that is not a host bot. A hire you hired passes like an owned character. An order never pauses a run: a running run refuses every order to everyone, and a paused run accepts them (`.bot run pause`). |
+
+`.tb cmd`'s own codes pass through unchanged (`no-target`, `unreachable`, `invalid-target`, `no-bot`, ...). The answer is `TortoiseBots: cmd <order>: ok <n> bots - <result>` (`ok <n> bots (<m> refused)` when bots refused), then any bot rows, then one wire line: `TBM:ACTION_ACK|cmd <order>|<scope>|<n>|<result>` or `TBM:ACTION_ERR|cmd <order>|<code>|<text>`; the `<n>` of the line and of the wire is the same confirmed count. When zero bots take the order and at least one refuses, the refused bot rows are still printed and the wire line is `TBM:ACTION_ERR`. The addon's `cmd` verb sends the same lines.
+
+`lootmethod` sets the group's rule through whichever character leads it: the lead bot in a Remote binding, you in an `inparty` one (the client's own loot-method request, sent for you). A party led by someone else answers `lead-unavailable`.
+
 ## Not on ForeverCore Yet
 
-The Turtle player commands `.bot commander bind`, `.bot commander unbind`, `.bot commander view`, `.bot cmd` and `.bot run` do not exist here. `AiPlayerbot.RemoteCommander` is not read by any order path, so it gates nothing. The live perception feed (`TBM:VIEW`) and the GameMaster `.bot scout` path tool are not implemented.
+`.bot run ...` and `.bot commander view on|off` (the `TBM:VIEW` perception feed) are not ported yet; the GameMaster's `.tb run` and `.tb commander status` are the current surface. Raid binds (`.bot commander bind <LeadBot> raid`) answer `unsupported`, and the GameMaster `.bot scout` path tool is not implemented.

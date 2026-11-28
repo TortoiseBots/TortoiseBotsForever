@@ -2,6 +2,7 @@
 // already standing at a faction auctioneer pages the house, asks its own item-usage value about the affordable
 // weapon/armour candidates and buys a real upgrade through the existing `ah bid` action. It never teleports, walks
 // or creates an item; own and same-account listings are skipped.
+#include "host/TbCoreGlue.h"
 #include "host/TbHostAhMarketBuy.h"
 #include "host/TbHostAhMarketBuyPure.h"
 
@@ -15,7 +16,6 @@
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostProfession.h"
 
-#include "compat/botpch_forever.h"
 #include "slice/SliceLog.h"
 
 #include "Creature.h"
@@ -95,7 +95,7 @@ bool IsBuyerCandidate(Player* bot, Creature*& auctioneer)
 {
     if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->duel != nullptr || bot->isMoving())
         return false;
-    if (!TortoiseBots::BotMgr::Instance().IsFreeBot(bot->GetGUID()))
+    if (!TortoiseBots::BotMgr::Instance().IsFreePoolBot(bot->GetGUID()))
         return false;
     if (bot->GetGroup() != nullptr || !OpenWorldMap(bot) || BusyElsewhere(bot))
         return false;
@@ -208,7 +208,7 @@ void RunBuyStep()
         }
         ++scanned;
 
-        ItemTemplate const* proto = sObjectMgr.GetItemTemplate(item.itemId);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item.itemId);
         if (!proto)
             continue;
 

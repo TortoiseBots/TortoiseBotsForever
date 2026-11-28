@@ -13,9 +13,9 @@
 // Choice (c) of the R6B brief in the notes: the slice does not need the call on the warrior's follow / assist / melee path
 // (raid boss rules, travel, looting, pets, trade, guild orders), and routing every call site through a feature helper would
 // edit about two hundred sites of shared files, so the symbol is answered here once instead.
-#include "compat/botpch_forever.h"
 
 #include "playerbot/playerbot.h"
+#include "host/TbHostDowntime.h"   // the downtime gate forwards to the host window
 #include "../../../behavior/PlayerConvenience.h"
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -336,25 +336,8 @@ uint32 RandomItemMgr::GetRandomPotion(uint32, uint32) { NoteItems(); return 0; }
 uint32 RandomItemMgr::GetLiveStatWeight(Player*, uint32, uint32) { NoteItems(); return 0; }
 uint8 RandomItemMgr::GetSourceFlags(uint32) { NoteItems(); return ITEM_SOURCE_FLAG_NONE; }
 
-// With no text table the real GetBotText(name) answers the empty text (PlayerbotTextMgr.cpp:65; R9: the old stand-in answered the key, so a bot whispered raw
-// keys such as "hello"); every caller of it skips an empty text. The placeholder form falls back to the name with the placeholders replaced, as the real one does.
-// The locale priority is "none".
-PlayerbotTextMgr::PlayerbotTextMgr() {}
-PlayerbotTextMgr::~PlayerbotTextMgr() {}
-void PlayerbotTextMgr::LoadBotTexts() { NoteTexts(); }
-std::string PlayerbotTextMgr::GetBotText(std::string) { NoteTexts(); return std::string(); }
-std::string PlayerbotTextMgr::GetBotText(std::string name, std::map<std::string, std::string> placeholders)
-{
-    NoteTexts();
-    std::string text = std::move(name);
-    for (auto const& placeholder : placeholders)
-        for (std::size_t at = text.find(placeholder.first); at != std::string::npos && !placeholder.first.empty(); at = text.find(placeholder.first, at + placeholder.second.size()))
-            text.replace(at, placeholder.first.size(), placeholder.second);
-    return text;
-}
-// -1 = no locale has priority: the default (English) text and names. (The real function answers -1 too whenever a real player is online and no text locale was counted;
-// it answers 0 only when no session is online, and index 0 is a real client locale, never "none".) R9: was 0.
-int32 PlayerbotTextMgr::GetLocalePriority() { return -1; }
+// PlayerbotTextMgr is real (slice/SliceBotTexts.cpp, host/text/TbBotTexts.*): it answers the rows of `ai_playerbot_texts`
+// when TortoiseBots.BotTexts.Enable = 1 and the stand-in's empty text when it is 0.
 
 PlayerbotHelpMgr::PlayerbotHelpMgr() {}
 PlayerbotHelpMgr::~PlayerbotHelpMgr() {}
@@ -421,7 +404,7 @@ bool TortoiseBots::PlayerConvenience::NoteHoldOrder(ObjectGuid) { return false; 
 // GuildOrders, TravelMgr) are not in the slice yet (waits for W1/W4).
 // =====================================================================================================================
 #include "playerbot/strategy/values/MaintenanceValues.h"
-#include "compat/TbCompat_W2Town.h"
+#include "host/TbTownActionHelpers.h"
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/TravelMgr.h"
@@ -504,11 +487,14 @@ TortoiseBots::GuildOrders::SourcePlan PlanGuildOrderSources(Player*, uint32_t, T
 void AdvanceGuildOrderAfterAuction(PlayerbotAI*, Player*, TortoiseBots::GuildOrders::OrderRecord const&, TortoiseBots::GuildOrders::OrderReason) { NotePool(); }
 }
 
-// DowntimeService (runtime/DowntimeService.cpp) is not in the slice: no errand window is ever open, so the rpg quest
-// verbs stay on (the same answer a server without `.tb downtime` gives).
+// DowntimeService (runtime/DowntimeService.cpp) is not in the slice: the window is the host's (host/TbHostDowntime.cpp),
+// so the rpg quest verbs ask it through the same one-line gate.
 namespace TortoiseBots
 {
-bool DowntimeService::IsDowntimeActive(PlayerbotAI*) { NoteMisc(); return false; }
+bool DowntimeService::IsDowntimeActive(PlayerbotAI* ai)
+{
+    return ai && ai->GetBot() && tbhost::downtime::IsActive(ai->GetBot()->GetGUID());
+}
 }
 
 // RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): no per-bot value store and no pinned-bot set.
@@ -516,15 +502,9 @@ std::string RandomBotFacade::GetData(uint32, std::string) { NotePool(); return s
 bool RandomBotFacade::IsPinnedBot(uint32) { NotePool(); return false; }
 
 // =====================================================================================================================
-// W3 (quests): the alt-bot service and the random-bot value store are not ported, so the quest actions record nothing in
-// them: no quest is "taken by an alt" and a drop leaves no pool value behind.
+// W3 (quests): the random-bot value store is not ported, so the quest actions leave no pool value behind. The alt-bot
+// service is real since #299 (host/TbHostAltBots.cpp): AddTakenQuest/IsTakenQuest record the quests an autonomous alt took.
 // =====================================================================================================================
-#include "runtime/AltBotService.h"
-namespace TortoiseBots
-{
-void AltBotService::AddTakenQuest(Player*, uint32_t) { NotePool(); }
-bool AltBotService::IsTakenQuest(uint32_t, uint32_t) const { NotePool(); return false; }
-}
 void RandomBotFacade::SetValue(Player*, std::string, uint32, std::string, int32) { NotePool(); }
 
 // =====================================================================================================================
@@ -533,4 +513,4 @@ void RandomBotFacade::SetValue(Player*, std::string, uint32, std::string, int32)
 // =====================================================================================================================
 #include "playerbot/strategy/values/PvpValues.h"
 ai::trainableSpellMap* ai::TrainableSpellMapValue::Calculate() { NoteMisc(); return new trainableSpellMap(); }
-std::list<CreatureDataPair const*> ai::BgMastersValue::Calculate() { NoteMisc(); return {}; }
+std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*> ai::BgMastersValue::Calculate() { NoteMisc(); return {}; }

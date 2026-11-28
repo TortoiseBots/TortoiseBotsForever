@@ -11,7 +11,7 @@ namespace ai
     public:
         ItemQualifier() : itemId(0), enchantId(0), randomPropertyId(0), proto(nullptr) {}
         ItemQualifier(uint32 itemId, int32 randomPropertyId = 0, uint32 enchantId = 0) : itemId(itemId), randomPropertyId(randomPropertyId), enchantId(enchantId), proto(nullptr) {}
-        ItemQualifier(Item* item) : itemId(GetItemProtoCompat(item)->ItemId), enchantId(item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)), randomPropertyId(ItemRandomPropertyIdCompat(item)), proto(GetItemProtoCompat(item)) {}
+        ItemQualifier(Item* item) : itemId(item->GetTemplate()->GetId()), enchantId(item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)), randomPropertyId(ItemRandomPropertyIdCompat(item)), proto(item->GetTemplate()) {}
         ItemQualifier(LootItem* item) : itemId(item->itemid), enchantId(0), randomPropertyId(ItemRandomPropertyIdCompat(*item)), proto(nullptr) {}
         ItemQualifier(AuctionEntry* auction) : itemId(auction->itemTemplate), enchantId(0), randomPropertyId(0), proto(nullptr) {}
         // Penqle AuctionEntry exposes template/guid; item instance carries random properties.
@@ -27,12 +27,12 @@ namespace ai
         std::string GetLinkQualifier() { return std::to_string(itemId) + ":" + std::to_string(enchantId) + ":" + std::to_string(randomPropertyId) + ":0"; }
         std::string GetQualifier() { return std::to_string(itemId) + ((enchantId || randomPropertyId) ? ":" + std::to_string(enchantId) + ":" + std::to_string(randomPropertyId) : ""); }
 
-        ItemPrototype const* GetProto() { if (!proto) proto = sItemStorage.LookupEntry<ItemPrototype>(itemId); return proto; };
+        ItemTemplate const* GetTemplate() { if (!proto) proto = sObjectMgr->GetItemTemplate(itemId); return proto; }
     private:
         uint32 itemId;
         uint32 enchantId;
         int32 randomPropertyId;
-        ItemPrototype const* proto;
+        ItemTemplate const* proto;
     };
 
     enum class ItemUsage : uint8
@@ -72,33 +72,33 @@ namespace ai
         ItemUsageValue(PlayerbotAI* ai, std::string name = "item usage") : CalculatedValue<ItemUsage>(ai, name), Qualified() {}
         virtual ItemUsage Calculate() override;
 
-        static ItemUsage QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot);
+        static ItemUsage QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade = nullptr);
         // Gear the bot can use once it levels up (within kFutureUpgradeLevels)
         // and that would then beat what it wears: kept, and NEEDed in rolls.
-        static bool IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot);
+        static bool IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade = nullptr);
         // Equipment slots an item may legitimately occupy, primary first.
         // Core FindEquipSlot(NULL_SLOT, swap=true) only ever reports slots[0]
         // once every eligible slot is full, so a ring/trinket pair or a
         // dual-wield hand can never be reached through it. item may be null
         // for an item not yet in the player's bags (loot, vendor).
-        static std::vector<uint8> GetEquipSlotCandidates(Player* bot, Item* item, ItemPrototype const* proto);
+        static std::vector<uint8> GetEquipSlotCandidates(Player* bot, Item* item, ItemTemplate const* proto);
         // Slot the item should be compared against and equipped into: the
         // first empty candidate, else the candidate whose item is weakest (an
         // off-spec weapon counts as weakest so the spec transition can replace
         // it). NULL_SLOT when core accepts no slot.
-        static uint8 GetPreferredEquipSlot(Player* bot, Item* item, ItemPrototype const* proto);
+        static uint8 GetPreferredEquipSlot(Player* bot, Item* item, ItemTemplate const* proto, PlayerbotAI* facade = nullptr);
         static uint32 GetSmallestBagSize(Player* bot);
         static std::string ReasonForNeed(ItemUsage usage, ItemQualifier qualifier = ItemQualifier(), uint32 count = 1, Player* bot = nullptr);
-        static uint32 GetAhDepositCost(ItemPrototype const* proto, uint32 count = 1);
-        static Item* CurrentItem(ItemPrototype const* proto, Player* bot);
-        static Item* CurrentItemInSlot(ItemPrototype const* proto, Player* bot);
+        static uint32 GetAhDepositCost(ItemTemplate const* proto, uint32 count = 1);
+        static Item* CurrentItem(ItemTemplate const* proto, Player* bot);
+        static Item* CurrentItemInSlot(ItemTemplate const* proto, Player* bot);
         static uint32 ItemCreatedFrom(uint32 wantItemId);
         static bool IsNeededForQuest(Player* player, uint32 itemId, bool ignoreInventory = false);
     private:
-        bool IsItemNeededForSkill(ItemPrototype const* proto);
-        bool IsItemUsefulForSkill(ItemPrototype const* proto);
-        bool IsItemNeededForUsefullCraft(ItemPrototype const* proto, bool checkAllReagents);
-        float BetterStacks(ItemPrototype const* proto, std::string usageType = "");
+        bool IsItemNeededForSkill(ItemTemplate const* proto);
+        bool IsItemUsefulForSkill(ItemTemplate const* proto);
+        bool IsItemNeededForUsefullCraft(ItemTemplate const* proto, bool checkAllReagents);
+        float BetterStacks(ItemTemplate const* proto, std::string usageType = "");
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "item usage"; } //Must equal iternal name
@@ -124,60 +124,60 @@ namespace ai
         static std::unordered_set<uint32> m_itemIdsSoldByAnyVendorsWithLimitedMaxCount;
         static std::unordered_set<uint32> m_itemIdsSoldByAnyVendorsWithoutLimit;
 
-        static double GetLevelPriceMultiplier(ItemPrototype const* proto);
+        static double GetLevelPriceMultiplier(ItemTemplate const* proto);
 
     public:
-        static float CurrentStacks(PlayerbotAI* ai, ItemPrototype const* proto);
+        static float CurrentStacks(PlayerbotAI* ai, ItemTemplate const* proto);
         static std::vector<uint32> SpellsUsingItem(uint32 itemId, Player* bot);
 
-        static bool IsHpFoodOrDrink(ItemPrototype const* proto);
-        static bool IsManaFoodOrDrink(ItemPrototype const* proto);
-        static bool IsHealingPotion(ItemPrototype const* proto);
-        static bool IsManaPotion(ItemPrototype const* proto);
-        static bool IsBandage(ItemPrototype const* proto);
-        static bool IsAntiVenom(ItemPrototype const* proto);
+        static bool IsHpFoodOrDrink(ItemTemplate const* proto);
+        static bool IsManaFoodOrDrink(ItemTemplate const* proto);
+        static bool IsHealingPotion(ItemTemplate const* proto);
+        static bool IsManaPotion(ItemTemplate const* proto);
+        static bool IsBandage(ItemTemplate const* proto);
+        static bool IsAntiVenom(ItemTemplate const* proto);
 
-        static uint32 GetRecipeSpell(ItemPrototype const* proto);
+        static uint32 GetRecipeSpell(ItemTemplate const* proto);
 
         static void PopulateProfessionReagentIds();
         static void PopulateReagentItemIdsForCraftableItemIds();
         static void PopulateSoldByVendorItemIds();
 
         static std::vector<uint32> GetAllReagentItemIdsForCraftingSkillsVector();
-        static std::vector<std::pair<uint32, uint32>> GetAllReagentItemIdsForCraftingItem(ItemPrototype const* proto);
+        static std::vector<std::pair<uint32, uint32>> GetAllReagentItemIdsForCraftingItem(ItemTemplate const* proto);
 
-        static bool IsItemSoldByAnyVendor(ItemPrototype const* proto);
-        static bool IsItemSoldByAnyVendorButHasLimitedMaxCount(ItemPrototype const* proto);
-        static bool IsItemSoldByAnyVendorWithoutLimit(ItemPrototype const* proto);
+        static bool IsItemSoldByAnyVendor(ItemTemplate const* proto);
+        static bool IsItemSoldByAnyVendorButHasLimitedMaxCount(ItemTemplate const* proto);
+        static bool IsItemSoldByAnyVendorWithoutLimit(ItemTemplate const* proto);
 
-        static bool IsItemUsedBySkill(ItemPrototype const* proto, uint32 skillType);
-        static bool IsItemUsedToCraftAnything(ItemPrototype const* proto);
+        static bool IsItemUsedBySkill(ItemTemplate const* proto, uint32 skillType);
+        static bool IsItemUsedToCraftAnything(ItemTemplate const* proto);
 
         /*
         * Median buyout price for current listings of the item on AH
         */
-        static uint32 GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto, Player* bot = nullptr);
-        static uint32 GetAHListingLowestBuyoutPricePerItem(ItemPrototype const* proto, Player* bot = nullptr);
-        static bool AreCurrentAHListingsTooCheap(ItemPrototype const* proto);
-        static bool IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const* proto, Player* bot);
-        static bool IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply);
-        static bool IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto, uint32 totalCost, uint32 itemCount);
+        static uint32 GetAHMedianBuyoutPricePerItem(ItemTemplate const* proto, Player* bot = nullptr);
+        static uint32 GetAHListingLowestBuyoutPricePerItem(ItemTemplate const* proto, Player* bot = nullptr);
+        static bool AreCurrentAHListingsTooCheap(ItemTemplate const* proto);
+        static bool IsMoreProfitableToSellToAHThanToVendor(ItemTemplate const* proto, Player* bot);
+        static bool IsWorthBuyingFromVendorToResellAtAH(ItemTemplate const* proto, bool isLimitedSupply);
+        static bool IsWorthBuyingFromAhToResellAtAH(ItemTemplate const* proto, uint32 totalCost, uint32 itemCount);
 
-        static uint32 GetItemBaseValue(ItemPrototype const* proto, uint8 maxReagentLevel = 5);
+        static uint32 GetItemBaseValue(ItemTemplate const* proto, uint8 maxReagentLevel = 5);
 
         /*
         * bots buy at this price
         */
-        static uint32 GetBotBuyPrice(ItemPrototype const* proto, Player* bot);
+        static uint32 GetBotBuyPrice(ItemTemplate const* proto, Player* bot);
         /*
         * bots sell at this price
         */
-        static uint32 GetBotSellPrice(ItemPrototype const* proto, Player* bot);
-        static uint32 GetBotAHSellMinPrice(ItemPrototype const* proto);
-        static uint32 GetBotAHSellMaxPrice(ItemPrototype const* proto);
-        static uint32 GetCraftingFee(ItemPrototype const* proto);
+        static uint32 GetBotSellPrice(ItemTemplate const* proto, Player* bot);
+        static uint32 GetBotAHSellMinPrice(ItemTemplate const* proto);
+        static uint32 GetBotAHSellMaxPrice(ItemTemplate const* proto);
+        static uint32 GetCraftingFee(ItemTemplate const* proto);
 
-        static uint32 DesiredPricePerItem(Player* bot, const ItemPrototype* proto, uint32 count, uint32 priceModifier);
+        static uint32 DesiredPricePerItem(Player* bot, ItemTemplate const* proto, uint32 count, uint32 priceModifier);
     };
 
     class ForceItemUsageValue : public ManualSetValue<ForceItemUsage>, public Qualified

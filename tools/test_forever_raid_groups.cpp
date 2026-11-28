@@ -1,4 +1,5 @@
 #include "../forever/src/host/TbRaidGroupsPure.h"
+#include "../forever/src/host/player/TbPlayerAuthPure.h"
 #include <cassert>
 #include <iostream>
 #include <map>
@@ -30,6 +31,17 @@ int main()
     assert(PlanJoin(true, true, 39).step == JoinStep::Add);
     assert(PlanJoin(true, true, 40).step == JoinStep::Refuse && PlanJoin(true, true, 40).code == "raid-full");
     assert(MaxNamedMembers(true) == 39);
+
+    // `.bot add` with a cap above the party's four: the fifth owned bot makes the party a raid instead of being refused;
+    // a cap of four, or the raid feature off, keeps the 5-man refusal.
+    assert(PlanJoin(player::OwnedLoginMayRaid(10, true), false, 5).step == JoinStep::ConvertThenAdd);
+    assert(PlanJoin(player::OwnedLoginMayRaid(4, true), false, 5).code == "party-full");
+    assert(PlanJoin(player::OwnedLoginMayRaid(10, false), false, 5).code == "party-full");
+
+    // A full party inside a five-player instance keeps its 5-man group: a raid group gets no credit for its quests.
+    assert(PlanJoin(true, false, 5, true).step == JoinStep::Refuse && PlanJoin(true, false, 5, true).code == "party-in-instance");
+    assert(PlanJoin(true, false, 4, true).step == JoinStep::Add);      // still a party with room: no conversion needed
+    assert(PlanJoin(false, false, 5, true).code == "party-full");      // raids off answers as it always did
 
     // Main tank: the marked tank, else a tank leader, else the first tank; none without a tank.
     std::vector<MemberFacts> members = {M("Lead", Role::Damage, 11, true), M("Ta", Role::Tank, 1), M("Tb", Role::Tank, 1, false, true)};

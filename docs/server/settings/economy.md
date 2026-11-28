@@ -35,6 +35,10 @@ Administrative auction house commands are documented in [Admin commands](../admi
 | [`AiPlayerbot.LowLevelVendorMaxDistance`](#aiplayerbotlowlevelvendormaxdistance) | `600` | Maximum yard radius below level 5 bots travel to a vendor. |
 | [`AiPlayerbot.MountBreakEvenFactor`](#aiplayerbotmountbreakevenfactor) | `1.5` | Safety factor on the distance before a bot mounts up. |
 | [`AiPlayerbot.PoolGearTopUpOnLevel`](#aiplayerbotpoolgeartopuponlevel) | `0` | Opt-in: fill a pool bot's empty or outdated gear slots when it levels up. |
+| [`AiPlayerbot.AhBot.Enabled`](#aiplayerbotahbotenabled) | `1` | The standalone offline auction-house seller stocks the houses on its own. |
+| [`AiPlayerbot.AhBot.Buyer.Enabled`](#aiplayerbotahbotbuyerenabled) | `0` | The seller buys players' listings out at TB's fair price. |
+| [`AiPlayerbot.AhBot.MinutesBetweenBuyCycle`](#aiplayerbotahbotminutesbetweenbuycycle) | `1` | Minutes between buyer scans (TB "a-b" range). |
+| [`AiPlayerbot.AhBot.Buyer.IncludeBotListings`](#aiplayerbotahbotbuyerincludebotlistings) | `0` | Also buy pool bots' listings (off: players only). |
 
 ## Settings
 
@@ -205,13 +209,73 @@ A pool bot at level 5 or higher gets its empty slots, and grey or white items si
 
 </details>
 
-## Features and keys the Forever build does not use
-
 ### `AiPlayerbot.AhBot.Enabled`
-**Not on ForeverCore yet.** The offline AHBot stock service (seller account, listing pool, house targets, `AhBot.*` keys) is not built; the host answers "no auction bot sellers".
+The offline auction-house seller stocks the neutral, alliance and horde houses on its own.
+**Default:** `1` on ForeverCore (the Turtle build keeps `0`) · **Values:** `0` off, `1` on · **Restart:** no (`.tb ahbot reload`)
+
+<details>
+<summary>How it works in detail</summary>
+
+A dedicated seller account (`AiPlayerbot.AhBot.AccountName`, default `TBAHBOT`) is created on the first run with a random password that is never stored or logged; `AiPlayerbot.AhBot.SellersPerFaction` characters per faction are created on it. They never log in: they exist so a listing shows a seller name and the core has a mailbox for a sale. The characters are recorded in `tortoise_bots_ahbot_seller` (`forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql`, applied like the other module tables; without it the seller still works from the account's own character rows, but the dashboard cannot list the sellers).
+
+Every `AiPlayerbot.AhBot.MinutesBetweenSellCycle` it tops each house up to `AiPlayerbot.AhBot.<Alliance|Horde|Neutral>.MinItems` (300 per house on ForeverCore, because an average client browses a few hundred listings; the Turtle build keeps 3000) and at most `AiPlayerbot.AhBot.<Faction>.MaxItems`, with at most `.ItemsPerCycle` new listings per cycle, choosing items and prices with TB's rules: `ListedItemLevel*`, `EquipLevel*`, `ListProportions`, `PriceMultiplier.*`, `PriceMinimumCenterBase.*`, `ListingExpireTimeInSecondsMin/Max` and the rest of the `AiPlayerbot.AhBot.*` keys in [config-keys.md](../../server/config-keys.md). Unsold listings are removed about a minute before they expire, so the seller mailbox only receives sale notices, which it purges; a listing a player or bot buys lands in that buyer's mailbox as usual.
+
+The organic bot market (`AiPlayerbot.AhMarketEnabled`) keeps running beside it. The seller adds at most three copies of one item per house, and only one when another listing of that item already stands there; its unit price is capped at five times the cheapest foreign unit price and never goes below the item's vendor sell price, so it fills gaps instead of flooding a page. The neutral (1), alliance (2) and horde (6) houses are stocked, the same houses the core's own AHBot fills; with `AllowTwoSide.Interaction.Auction = 1` only the neutral house is used. The goblin houses (7) are not stocked.
+
+The core's own AuctionHouseBot is refused: while `AuctionHouseBot.Seller.Enabled` or `AuctionHouseBot.Buyer.Enabled` is on, the module's seller logs one error and does nothing. `.tb ahbot status|reload|empty|update` reads, reloads, empties or forces it.
+
+The buyer below (`AiPlayerbot.AhBot.Buyer.Enabled`) is part of the same service and uses the same seller characters.
+
+</details>
 
 ### `AiPlayerbot.AhBot.Buyer.Enabled`
-**Not on ForeverCore yet.** The offline AHBot buyer is not built either.
+The seller's characters buy players' auction listings out at TB's fair price.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** no (`.tb ahbot reload`)
+
+<details>
+<summary>How it works in detail</summary>
+
+Every [`AiPlayerbot.AhBot.MinutesBetweenBuyCycle`](#aiplayerbotahbotminutesbetweenbuycycle) each house is scanned for listings it may take, and up to [`Buyer.BuyCandidatesPerBuyCycle`](#aiplayerbotahbotbuyerbuycandidatesperbuycycle) of them are looked at under the same per-tick op cap and time budget as the seller (`.tb ahbot status` shows `Bought=`, `SkippedBid=`, `SkippedPrice=` and `Spent=`). The scan is a step of that budget, not a pass over the house: it checks the tick budget before every unit of work and resumes where it stopped on the next tick, so a large house cannot hold the world thread. A house's id index is rebuilt the same way, a chunk of ids per tick, and resumes from the last id it copied instead of copying the whole house at once. It stops on the first listing it did not examine, so a listing after an overpriced one is reached by the next cycle, and each sweep starts at a different position, so the listings after the start are reached first.
+
+A listing qualifies when a player owns it, it is older than [`Buyer.MinListingAgeSeconds`](#aiplayerbotahbotbuyerminlistingageseconds), it has a buyout, it is still running, and no seller character owns or bid on it. The owner's account has to be verified as a player (or as a pool account when [`Buyer.IncludeBotListings`](#aiplayerbotahbotbuyerincludebotlistings) is on); an owner whose account cannot be looked up is skipped, so extra gold cannot circulate back into the pool. The poster and, if there is one, the current bidder must be offline: their mail (the sale's gold, the refund of an outbid bid) is handed to an online player's mailbox the moment it is written, before the database has the sale, so their listing waits until they log off. One owner classification is made per account per scan, a few a tick at most, and an account whose lookup failed is not asked again for a minute.
+
+The price is TB's fair value for the item, [`Buyer.AcceptablePriceModifier`](#aiplayerbotahbotbuyeracceptablepricemodifier) applied; a posting whose whole price is above it is left alone. A commodity's whole price is its unit price times every item in the posting. With [`Buyer.PreventOverpayingForVendorItems`](#aiplayerbotahbotbuyerpreventoverpayingforvendoritems) on (the default), an item any vendor stocks is never bought above what a vendor pays for the whole posting (the item's sell price times every item in it); trade goods are exempt because their vendor price is meaningless as a market value.
+
+**Buyouts only, for now:** a listing the rule would bid on instead is counted in `SkippedBid=` and left untouched, so no player is outbid by the seller. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its TB place in the rule but changes nothing while bids are not placed; `Buyer.BidAgainstPlayers` is not read at all yet.
+
+A buyout follows the core's own auction-house bot: the previous bidder (if any) is mailed his money back, the poster gets the sold mail with the gold minus the house cut, and the auction delete is the transaction's last statement. Before any money moves, the listing is written to a small buyout journal in the characters database (the module creates it, like the seller registry); while that table cannot be read the buyer takes no listing at all.
+
+A lost database connection makes the core retry one statement on a new connection, which can commit the rest of a transaction one statement at a time, so the delete can land while the two payouts roll back. The journal makes that recoverable: the buyer reads back the auction row and both payout mails, and the listing is counted as bought only when the row is gone and both mails are there. A missing mail is sent again (the mail carries the auction id in its subject, so it can never be confused with another sale) and checked on the next tick; a row still there puts the listing back unchanged and pays nobody. The bought item leaves the world through the core's item deletion only once the sale is confirmed, and a restart finishes the journal rows a previous run left behind before any new buyout. The gold paid is conjured, exactly as the core's own buyer does it; it is not taken from any character's purse. If a read cannot answer, the buyer starts no new buyout, logs why, holds the settlement and retries every 30 s until the database answers; a settlement is never given up. The checks, the repaired mails and the item cleanup run inside the same per-tick time budget as the scan (at most four checks a tick), so a slow characters database cannot hold the world thread past it.
+
+`.tb ahbot reload` re-reads the keys; `Buyer.Enabled = 0` stops new purchases and leaves the queue empty.
+
+</details>
+
+### `AiPlayerbot.AhBot.MinutesBetweenBuyCycle`
+Minutes between buyer scans.
+**Default:** `1` · **Values:** `1` or a TB `"a-b"` range in minutes (1..1440) · **Restart:** no (`.tb ahbot reload`)
+
+### `AiPlayerbot.AhBot.Buyer.BuyCandidatesPerBuyCycle`
+How many listings one buyer cycle looks at.
+**Default:** `1` · **Values:** `1` or a TB `"a-b"` range, clamped 1..1000 · **Restart:** no
+
+### `AiPlayerbot.AhBot.Buyer.MinListingAgeSeconds`
+How old a listing must be before the buyer may take it.
+**Default:** `300` · **Values:** seconds, clamped 0..86400 · **Restart:** no
+
+### `AiPlayerbot.AhBot.Buyer.IncludeBotListings`
+Also buy the free pool bots' listings, TB parity.
+**Default:** `0` · **Values:** `0` players only, `1` pool bots too · **Restart:** no
+
+### `AiPlayerbot.AhBot.Buyer.PreventOverpayingForVendorItems`
+Never buy a vendored item above its vendor sell price.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** no
+
+### `AiPlayerbot.AhBot.Buyer.AcceptablePriceModifier`
+Multiplier on the buyer's fair value.
+**Default:** `1.0` · **Values:** float, `0` = buy nothing · **Restart:** no (`.tb ahbot reload`)
+
+## Features and keys the Forever build does not use
 
 ### `AiPlayerbot.PoolMoneyTopUp`
 **Not on ForeverCore yet.** The level-up money top-up for pool bots is not built.
@@ -222,5 +286,7 @@ A pool bot at level 5 or higher gets its empty slots, and grey or white items si
 ### Unused economy keys
 
 `AiPlayerbot.AhMarketBuyValue` and `AiPlayerbot.AhMarketVariance` are read into the settings object and appear in the shipped template, but no code the Forever build compiles uses them: the organic buyer prices with the fixed three-times-unit-value ceiling above. Setting either changes nothing.
+
+`AiPlayerbot.AhBot.Buyer.BidAgainstPlayers` is not read by the Forever build while the buyer only buys out, and `AiPlayerbot.AhBot.Buyer.AlwaysBidMaxCalculatedPrice` only affects a bid, so neither changes anything yet.
 
 Legacy synthetic-supply keys (`AiPlayerbot.AhMarketSyntheticSupply`, `AhMarketChanceSell`, `AhMarketMaxQuality`, `AhMarketMaxLevel`, `AhMarketDynamicLevel`, `AhMarketLevelRefresh`, `AhMarketBidMin`, `AhMarketBidMax`, `AhMarketTimeMin`, `AhMarketTimeMax`) are not read by any build here; the config reader ignores unknown keys, so old lines load cleanly and do nothing.

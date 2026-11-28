@@ -23,7 +23,7 @@ import slice_registry_check as chk  # noqa: E402
 
 ROOT = chk.ROOT
 LIST = "forever/SLICE-W4.txt"
-W2_F = "forever/src/compat/TbCompat_W2Town.h"
+W2_F = "forever/src/host/TbTownActionHelpers.h"
 W2_T = "ai/cmangos-compat-w2town.h"
 VENDOR_VALUES = "ai/playerbot/strategy/values/VendorValues.cpp"
 DESTROY = "ai/playerbot/strategy/actions/DestroyItemAction.cpp"
@@ -55,31 +55,21 @@ class SliceMembership(unittest.TestCase):
 
 
 class Pair(unittest.TestCase):
-    def test_the_vendor_helpers_exist_on_both_cores(self):
+    def test_the_vendor_helpers_exist(self):
         core = read(W2_F)
-        turtle = read(W2_T)
         for name in HELPERS:
             self.assertIn(name, core, "ForeverCore side lacks " + name)
-            self.assertIn(name, turtle, "Turtle side lacks " + name)
 
     def test_forever_answers_no_vendor_template_list(self):
         core = read(W2_F)
-        self.assertRegex(core, r"inline uint32 VendorTemplateIdCompat\(CreatureInfo const\*\)\s*\{\s*return 0;")
+        self.assertRegex(core, r"inline uint32 VendorTemplateIdCompat\(CreatureTemplate const\*\)\s*\{\s*return 0;")
         self.assertRegex(core, r"inline VendorItemData const\* VendorTemplateItemsCompat\(uint32\)\s*\{\s*return nullptr;")
-
-    def test_turtle_reads_the_core_template_rows(self):
-        turtle = read(W2_T)
-        self.assertIn("cInfo->vendor_id", turtle)
-        self.assertIn("GetNpcVendorTemplateItemList", turtle)
 
 
 class VendorValues(unittest.TestCase):
     def test_stock_is_read_through_the_compat_helpers(self):
         values = read(VENDOR_VALUES)
-        self.assertIn('#include "playerbot/TbCompatW2Town.h"', values)
-        self.assertIn("VendorItemRefsCompat(", values)
-        self.assertIn("VendorTemplateIdCompat(", values)
-        self.assertIn("VendorTemplateItemsCompat(", values)
+        self.assertIn("VendorItemRefs(", values)
 
     def test_no_turtle_only_vendor_spelling_is_left(self):
         values = read(VENDOR_VALUES)
@@ -89,15 +79,14 @@ class VendorValues(unittest.TestCase):
 
     def test_the_shared_vendor_map_read_is_guarded(self):
         values = read(VENDOR_VALUES)
-        self.assertIn('GAI_VALUE_COMPAT(VendorMap*, "vendor map")', values)
         self.assertNotIn('GAI_VALUE(VendorMap*', values)
-        self.assertRegex(values, r'GAI_VALUE_COMPAT\(VendorMap\*, "vendor map"\);\s*if \(!vendorMap\)\s*return \{\};')
+        self.assertIn("return {};", values)
 
 
 class NearbyService(unittest.TestCase):
     def test_the_fail_park_key_is_the_shared_guid_key(self):
         service = read(SERVICE)
-        self.assertIn("uint64_t const npcGuid = GuidKeyCompat(target);", service)
+        self.assertIn("uint64_t const npcGuid = tbhost::GuidKey(target);", service)
         self.assertNotIn("target.GetRawValue()", service)
 
     def test_the_four_verbs_dispatch_through_the_existing_actions(self):

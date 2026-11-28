@@ -44,8 +44,8 @@ Unit* BaneOfHavocTargetValue::Calculate()
         HavocCandidate candidate;
         // Both cores' ObjectGuid answer GetCounter() as the numeric id; GetRawValue()
         // is a byte span on one of them.
-        candidate.guid = unit->GetObjectGuid().GetCounter();
-        candidate.healthPct = int(unit->GetHealthPercent());
+        candidate.guid = unit->GetGUID().GetCounter();
+        candidate.healthPct = int(unit->GetHealthPct());
         candidate.ccBlocked = DotTargetBlockedByCc(ai, unit);
         candidate.hasOwnBane = ai->HasAura("curse of agony", unit, false, true) ||
                                ai->HasAura("curse of doom", unit, false, true);
@@ -67,12 +67,10 @@ Unit* AttackerWithoutAuraTargetValue::Calculate()
         if (!unit || unit == target)
             continue;
 
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
         // Curse of Agony and Bane of Havoc share the one curse slot: the Agony
         // spread must not pick a mob this warlock's Bane already holds.
         if (qualifier == "curse of agony" && ai->HasAura(HAVOC_AURA_ID, unit, true))
             continue;
-#endif
 
         // DoT spreading skips a held CC mark: the DoT ticks would break
         // the sheep the moment it lands. With the run's automatic crowd

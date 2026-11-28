@@ -33,7 +33,9 @@ class LogOpenRotationTest(unittest.TestCase):
 #include <zlib.h>
 #include "LogFileRotation.h"
 using namespace std;
-struct Config { string dir; string GetStringDefault(char const*, char const*) { return dir; } } sConfig;
+struct Config { string dir; string GetStringDefault(char const*, char const*) { return dir; } };
+static Config sConfig;
+static Config* sConfigMgr = &sConfig;
 struct Log { unsigned errors=0; void outError(char const*, ...) { ++errors; } } sLog;
 // Synchronous twin of the production background packer: same .gz output, no
 // detached thread, so the assertions below stay deterministic.

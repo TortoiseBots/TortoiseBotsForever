@@ -5,11 +5,12 @@
 
 # TortoiseBots for ForeverCore
 
-The **ForeverCore port** of [TortoiseBots](https://github.com/Sagiroth/TortoiseBots), the native PlayerBots module for
-Tortoise WoW 1.18.1. This repository runs the same bot brain on **ForeverCore**
+The native PlayerBots module for **ForeverCore**
 ([`Karrz1/TrinityCore`](https://github.com/Karrz1/TrinityCore), branch `forever`), the server for the WoW Forever
-(Classic 1.60.1) client. This is an unofficial, community-driven project made for educational purposes, not affiliated
-with Blizzard Entertainment, Turtle WoW or the WoW Forever project.
+(Classic 1.60.1) client. It is a standalone module: [TortoiseBots](https://github.com/Sagiroth/TortoiseBots), the module
+for Tortoise WoW 1.18.1, is a separate repository and the source of the ported behaviour, not a second build of this one.
+This is an unofficial, community-driven project made for educational purposes, not affiliated with Blizzard
+Entertainment, Turtle WoW or the WoW Forever project.
 
 The module plugs into the core's module system (`src/modules/`) and does not change the core: it uses only the core's
 public game API and script hooks. Bots are ordinary characters that the module logs in as headless sessions, with no
@@ -108,7 +109,6 @@ See [Install](docs/server/install.md) and [Configuration & Tuning](docs/server/c
 - [`forever/docs/CENSUS.md`](forever/docs/CENSUS.md): the compile check of the bot brain on ForeverCore (the state
   today on top, then the history of the port).
 - [`forever/docs/UNPORTED.md`](forever/docs/UNPORTED.md): engine parts that still answer "not ported yet".
-- The Tortoise WoW 1.18.1 build (`TortoiseBots.cmake`) must stay green: a change that breaks it is not finished.
 
 ## 🙏 Credit
 

@@ -2,7 +2,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "PerformanceMonitor.h"
 
-#include "Database/DatabaseEnv.h"
+#include "DatabaseEnv.h"
 #include "PlayerbotAI.h"
 
 namespace bot_perf {

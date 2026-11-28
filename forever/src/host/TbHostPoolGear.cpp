@@ -1,7 +1,6 @@
 // Host answers for the pool gear top-up (forever/src/compat/TbCompat_PoolGear.h): the pool identity, the in-memory
 // per-level marker and the incremental gear pass over the W6b gear index. Built only with TORTOISEBOTS_SLICE1
 // (CMakeLists.txt compiles forever/src/host/TbHost*.cpp in that build only).
-#include "compat/botpch_forever.h"
 
 #include "TbBotMgr.h"
 #include "host/gear/TbGearGen.h"
@@ -26,26 +25,26 @@ std::map<uint32, uint32> s_lastTopUpLevel;
 
 bool IsPoolBot(Player* bot)
 {
-    return bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetObjectGuid());
+    return bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID());
 }
 
 bool IsHired(Player* bot)
 {
-    return bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid());
+    return bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
 }
 
 uint32 LastLevel(Player* bot)
 {
     if (!bot)
         return 0;
-    auto const it = s_lastTopUpLevel.find(bot->GetGUIDLow());
+    auto const it = s_lastTopUpLevel.find(bot->GetGUID().GetCounter());
     return it == s_lastTopUpLevel.end() ? 0 : it->second;
 }
 
 void MarkLevel(Player* bot, uint32 level)
 {
     if (bot)
-        s_lastTopUpLevel[bot->GetGUIDLow()] = level;
+        s_lastTopUpLevel[bot->GetGUID().GetCounter()] = level;
 }
 
 uint32 TopUp(Player* bot, uint32 level)

@@ -13,7 +13,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TRIGGERS = ROOT / "ai/playerbot/strategy/hunter/HunterTriggers.h"
 CONFIG = ROOT / "ai/playerbot/PlayerbotAIConfig.cpp"
-CONF = ROOT / "ai/playerbot/aiplayerbot.conf.dist.in"
+CONF = ROOT / "forever/conf/aiplayerbot.conf.dist"
 STRATEGY = ROOT / "ai/playerbot/strategy/hunter/SurvivalHunterStrategy.cpp"
 ACTIONS = ROOT / "ai/playerbot/strategy/hunter/HunterActions.h"
 DOCS = ROOT / "docs/server/settings/class-behaviour.md"
@@ -25,7 +25,7 @@ class HunterCarveWiringTest(unittest.TestCase):
         start = code.index("class CarveTrigger")
         body = code[start:code.index("\n    };", start)]
         for needle in ("bool IsActive", "HunterCarveAllowed",
-                       "hunterCarveInReachOnly", "SizeFactor::CombatReach"):
+                       "hunterCarveInReachOnly", "bot->GetDistance(target)"):
             self.assertIn(needle, body)
 
     def test_config_key(self):

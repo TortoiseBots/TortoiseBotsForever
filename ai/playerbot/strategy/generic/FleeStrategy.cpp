@@ -17,7 +17,7 @@ float FleeMultiplier::GetValue(Action* action)
 
     // Never let a flee interrupt a cast that is already underway: finishing the spell takes
     // priority. (Same predicate MoveTo() uses before it calls InterruptSpell().)
-    if (bot->IsNonMeleeSpellCasted(true))
+    if (bot->IsNonMeleeSpellCast(true))
         return 0.0f;
 
     // The subsequent-flee loop break only applies to ranged casters (mage/warlock/priest).

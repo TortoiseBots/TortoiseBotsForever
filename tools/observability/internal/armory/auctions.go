@@ -325,7 +325,7 @@ func (s *Service) ListAuctionsForever(f AuctionFilter, items *foreveritems.Store
 	}
 	page := buildAuctionPage(all, f, ahbot)
 	if !ahbot.TablePresent {
-		page.AhBot.Health.Note = "AH bot is not available on ForeverCore"
+		page.AhBot.Health.Note = "AH bot registry table tortoise_bots_ahbot_seller is missing; seller health and rates unavailable"
 	}
 	for i := range page.Rows {
 		r := &page.Rows[i]
@@ -732,20 +732,23 @@ func (s *Service) loadAhBotData() (ahBotData, error) {
 	}
 
 	// Indexed lookup via idx_receiver on mail (InnoDB); if seller mail is purged,
-	// totalMail stays 0 and Rates.Derivable stays false.
+	// totalMail stays 0 and Rates.Derivable stays false. Two schema differences are handled here:
+	//   * a 1.12 auction subject ends at `:0:<type>`, ForeverCore appends `:auctionId:itemCount:...`,
+	//     so both endings match;
+	//   * `isDeleted` exists on the 1.12 mail table only. The seller never reads (or deletes) its
+	//     mail, so the filter is not needed on either core.
 	cutoff := time.Now().Unix() - 3600
 	mailArgs := make([]interface{}, 0, 2+len(guidArgs))
 	mailArgs = append(mailArgs, cutoff, cutoff)
 	mailArgs = append(mailArgs, guidArgs...)
 	if err := s.db.QueryRow(
 		`SELECT
-			COALESCE(SUM(CASE WHEN deliver_time >= ? AND subject LIKE '%:0:2' THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN deliver_time >= ? AND subject LIKE '%:0:1' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN deliver_time >= ? AND (subject LIKE '%:0:2' OR subject LIKE '%:0:2:%') THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN deliver_time >= ? AND (subject LIKE '%:0:1' OR subject LIKE '%:0:1:%') THEN 1 ELSE 0 END), 0),
 			COUNT(*)
 		FROM mail
 		WHERE receiver IN (`+guidPlaceholders+`)
-			AND messageType = 2
-			AND (isDeleted IS NULL OR isDeleted = 0)`,
+			AND messageType = 2`,
 		mailArgs...,
 	).Scan(&out.Sold1h, &out.Bought1h, &out.TotalMail); err != nil {
 		return out, err

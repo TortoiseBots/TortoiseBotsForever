@@ -18,11 +18,11 @@ bool TankRenewTrigger::IsActive()
     Unit* tank = AI_VALUE(Unit*, "main tank");
     if (!tank || tank == bot || !sServerFacade.IsAlive(tank) || tank->GetMapId() != bot->GetMapId())
         return false;
-    if (tank->GetHealthPercent() >= sPlayerbotAIConfig.almostFullHealth)
+    if (tank->GetHealthPct() >= sPlayerbotAIConfig.almostFullHealth)
         return false;
     if (ai->HasAura("renew", tank))
         return false;
-    if (sServerFacade.getDistance2d(bot, tank) > ai->GetRange("heal") || !sServerFacade.IsWithinLOSInMap(bot, tank))
+    if (sServerFacade.GetDistance2d(bot, tank) > ai->GetRange("heal") || !sServerFacade.IsWithinLOSInMap(bot, tank))
         return false;
 
     return HealTopUpAllowedFor(ai, bot, tank);
@@ -35,7 +35,7 @@ bool PrayerOfMendingTrigger::IsActive()
 
     Unit* tank = GetTarget();
     if (!tank || tank->GetMapId() != bot->GetMapId() ||
-        sServerFacade.getDistance2d(bot, tank) > ai->GetRange("heal") || !sServerFacade.IsWithinLOSInMap(bot, tank))
+        sServerFacade.GetDistance2d(bot, tank) > ai->GetRange("heal") || !sServerFacade.IsWithinLOSInMap(bot, tank))
         return false;
 
     // Out of combat the prayer is a pre-pull cast, not a buff refreshed on an idle party: it waits for the tank to be fighting, for the
@@ -232,7 +232,7 @@ bool PriestWandBlocksCastTrigger::IsActive()
         {
             uint8 const health = AI_VALUE2(uint8, "health", "party member to heal");
             if (ShadowformOffhealYields(ai->HasAura("shadowform", bot), healerSpec,
-                member->GetHealthPercent() < float(sPlayerbotAIConfig.lowHealth),
+                member->GetHealthPct() < float(sPlayerbotAIConfig.lowHealth),
                 AnotherHealerCoversAlly(ai, member, HealReachLimit(ai))))
             {
                 // D1 leaves this Renew to the covering healer, so the wand
@@ -300,7 +300,7 @@ bool PriestWandBlocksCastTrigger::IsActive()
 bool PriestHealerWandNotAllowedTrigger::IsActive()
 {
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    if (!autoRepeat || !GetSpellEntryCompat(autoRepeat->m_spellInfo) || GetSpellEntryCompat(autoRepeat->m_spellInfo)->Category != WAND_SHOOT_CATEGORY)
+    if (!autoRepeat || !autoRepeat->m_spellInfo || autoRepeat->m_spellInfo->GetCategory() != WAND_SHOOT_CATEGORY)
         return false;
     if (!IsGroupedHealer(ai))
         return false;

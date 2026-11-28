@@ -3,15 +3,23 @@
 #include "PossibleRpgTargetsValue.h"
 
 #include "playerbot/ServerFacade.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 #include "NearestUnitsValue.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatW1.h"
+#include "host/TbGridHelpers.h"
 
 using namespace ai;
 using namespace MaNGOS;
+
+namespace
+{
+bool HasNpcFlag(Unit* unit, uint32 flag)
+{
+    return unit && unit->HasNpcFlag(static_cast<NPCFlags>(flag));
+}
+}
 
 std::vector<uint32> PossibleRpgTargetsValue::allowedNpcFlags;
 
@@ -40,7 +48,7 @@ PossibleRpgTargetsValue::PossibleRpgTargetsValue(PlayerbotAI* ai, float range) :
 void PossibleRpgTargetsValue::FindUnits(std::list<Unit*> &targets)
 {
     AnyUnitInObjectRangeCheck u_check(bot, range);
-    VisitUnitsCompat(bot, targets, u_check, range);
+    TortoiseBots::units::VisitUnits(bot, targets, u_check, range);
 }
 
 bool PossibleRpgTargetsValue::AcceptUnit(Unit* unit)
@@ -53,12 +61,12 @@ bool PossibleRpgTargetsValue::AcceptUnit(Unit* unit)
     if (sServerFacade.IsHostileTo(unit, bot) || dynamic_cast<Player*>(unit))
         return false;
 
-	if (UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_SPIRITHEALER))
+	if (HasNpcFlag(unit, UNIT_NPC_FLAG_SPIRIT_HEALER))
 		return false;
 
     for (std::vector<uint32>::iterator i = allowedNpcFlags.begin(); i != allowedNpcFlags.end(); ++i)
     {
-		if (UnitHasNpcFlagW1Compat(unit, *i)) return true;
+		if (HasNpcFlag(unit, *i)) return true;
     }
 
     if (urand(1, 100) < 25 && sServerFacade.IsFriendlyTo(unit, bot))

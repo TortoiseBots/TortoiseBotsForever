@@ -63,29 +63,26 @@ class TestCombatItemsWiring(unittest.TestCase):
         self.assertIn('"potions"', factory)
         self.assertIn('"poisons"', factory)
 
-    def test_compat_item_cast_seam_uses_core_cast(self):
-        i2 = read("forever/src/compat/TbCompat_I2.h")
-        for sym in ("CastItemSpellCompat", "CastItemOnTargetCompat", "QueueUseItemPacketCompat", "ItemProtoHasDisplayIdCompat"):
-            self.assertIn(sym, i2)
-        self.assertIn("CastItemUseSpell", i2)
+    def test_item_cast_seam_uses_core_cast(self):
+        cast = read("forever/src/host/TbItemCast.h")
+        self.assertIn("CastItemUseSpell", cast)
         # The cast's target kind, movement stop and action duration are the pure policy the C++ test pins.
         for sym in ("DecideItemCastTargetKind", "ShouldStopMovingForItemCast", "ItemCastDurationMs"):
-            self.assertIn(sym, i2)
-        # The family-wide refusal gate is gone: every family is decided per item in CastItemSpellCompat.
-        self.assertNotIn("ItemUseUnportedCompat", i2)
-        self.assertNotIn("ItemUseUnportedCompat", read("ai/cmangos-compat-s2i.h"))
+            self.assertIn(sym, cast)
+        # The family-wide refusal gate is gone: every family is decided per item in the core cast.
         self.assertNotIn("ItemUseUnportedCompat", read("ai/playerbot/strategy/actions/UseItemAction.cpp"))
 
     def test_potion_family_casts_through_core(self):
         # Family 1: a potion/healthstone/mana consumable from the bags is an owned ON_USE effect; the helper casts it and
         # the PvP "do not spend it" branch starts the item's own cooldowns through SpellHistory.
-        i2 = read("forever/src/compat/TbCompat_I2.h")
-        self.assertIn("if (!itemUsed)", i2)
-        self.assertIn("bot->CastItemUseSpell(itemUsed, spellData.SpellId, targets", i2)
-        unported = read("forever/src/compat/TbCompat_Unported.h")
-        cooldown = unported.split("AddSpellAndCategoryCooldownsCompat")[1].split("}")[0]
-        self.assertIn("StartCooldown", cooldown)
-        self.assertNotIn("Unported", cooldown)
+        cast = read("forever/src/host/TbItemCast.h")
+        self.assertIn("if (!itemUsed)", cast)
+        self.assertIn("bot->CastItemUseSpell(itemUsed, spellId, targets", cast)
+        # The item's own cooldown rows start through SpellHistory, the same numbers a real use gets.
+        action = read("ai/playerbot/strategy/actions/UseItemAction.h")
+        cooldown = action.split("// Force potion cooldown")[1].split("}")[0]
+        self.assertIn("ResetCooldown(spellInfo->Id, false);", cooldown)
+        self.assertIn("StartCooldown(spellInfo, proto->GetId());", cooldown)
         features = read("ai/playerbot/UnportedFeatures.h")
         self.assertNotIn("ItemUsePacket", features)
         self.assertIn("Player::CastItemUseSpell", features)
@@ -99,7 +96,7 @@ class TestCombatItemsWiring(unittest.TestCase):
         self.assertIn('"use bandage"', action)
         self.assertIn('"self target"', bandage)
         self.assertIn("GetItemId() override", bandage)
-        self.assertIn("SetUnitTarget(unit)", read("forever/src/compat/TbCompat_I2.h"))
+        self.assertIn("SetUnitTarget(unit)", read("forever/src/host/TbItemCast.h"))
         self.assertIn('"use bandage"', read("forever/src/slice/SliceAiObjectContext.cpp"))
 
     def test_buff_family_casts_through_core(self):

@@ -4,7 +4,7 @@
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include "WorldPosition.h"
-#include "AuctionHouse/AuctionHouseMgr.h"
+#include "AuctionHouseMgr.h"
 
 #include <list>
 #include <map>
@@ -14,7 +14,6 @@
 #include <vector>
 
 class Player;
-struct ItemPrototype;
 
 using PlayerBotMap = std::map<uint32, Player*>;
 
@@ -57,8 +56,8 @@ public:
     bool ProcessBot(Player* player);
     void ChangeStrategy(Player* player);
 
-    bool GetNamedLocation(std::string const& name, WorldLocation& location);
-    bool getNamedLocation(std::string const& name, WorldLocation& location)
+    bool GetNamedLocation(std::string const& name, ai::WorldPosition& location);
+    bool getNamedLocation(std::string const& name, ai::WorldPosition& location)
     {
         return GetNamedLocation(name, location);
     }
@@ -70,7 +69,7 @@ public:
     void RefreshAuctionPrices(uint32 diff);
 
     static InventoryResult CanEquipUnseenItem(Player* player, uint8 slot, uint16& dest, uint32 item);
-    const std::map<Team, std::map<BattleGroundTypeId, std::list<uint32>>>& GetBattleMastersCache() const
+    const std::map<Team, std::map<BattlegroundTypeId, std::list<uint32>>>& GetBattleMastersCache() const
     {
         return battleMastersCache;
     }
@@ -87,7 +86,7 @@ private:
     PlayerBotMap players;
     bool m_nativePlayersDirty = true;
     uint32 m_nativePlayersLastSyncMs = 0;
-    std::map<Team, std::map<BattleGroundTypeId, std::list<uint32>>> battleMastersCache;
+    std::map<Team, std::map<BattlegroundTypeId, std::list<uint32>>> battleMastersCache;
     std::unordered_map<uint32, std::vector<AuctionEntry>> ahMirror;
 };
 

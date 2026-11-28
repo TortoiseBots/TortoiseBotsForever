@@ -1,7 +1,7 @@
+#include "host/TbCoreGlue.h"
 #include "host/TbOnyxiaGround.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-#include "compat/botpch_forever.h"
 #include "host/TbH3.h"
 #include "host/TbOnyxiaGroundPolicy.h"
 #include "Creature.h"
@@ -211,7 +211,7 @@ public:
         if (auto* cast=dynamic_cast<ai::CastSpellAction*>(action))
         {
             uint32 id=ai->GetAiObjectContext()->GetValue<uint32>("spell id",cast->GetSpellName())->Get();
-            area=area || ai::IsEnemyAreaSpell(sServerFacade.LookupSpellInfo(id));
+            area=area || ai::IsEnemyAreaSpell(sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE));
         }
         if (area) return 0; // This increment owns single-target ground combat only.
         Unit* target=action->GetTarget();

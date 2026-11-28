@@ -1,8 +1,8 @@
 // #24 host service: see TbHostShareMobs.h. World thread only, memory only, no database read: the rows are built from the online
 // players the core already holds, and the loot question is the core's own LootStore answer. Slice OFF: not compiled.
+#include "host/TbCoreGlue.h"
 #include "host/TbHostShareMobs.h"
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <chrono>
@@ -24,7 +24,7 @@
 #include "WorldSession.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "host/TbHostGuildOrders.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/TravelMgr.h"
@@ -166,7 +166,7 @@ void CollectQuestNeeds(Player* player, PlayerRow& row)
         std::uint32_t const questId = player->GetQuestSlotQuestId(slot);
         if (!questId)
             continue;
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
         if (!quest)
             continue;
         for (QuestObjective const& objective : quest->GetObjectives())
@@ -199,7 +199,7 @@ void CollectObjectiveIds(Player* player, std::vector<std::uint32_t>& ids)
         std::uint32_t const questId = player->GetQuestSlotQuestId(slot);
         if (!questId)
             continue;
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
         if (!quest)
             continue;
         for (QuestObjective const& objective : quest->GetObjectives())
@@ -254,7 +254,7 @@ std::unordered_map<std::uint64_t, TortoiseBots::world::GiveUpBook>& Books()
 // storage slot. 0 when the quest or the slot is unknown - nothing is booked then, so a bad id can never block anything.
 std::uint32_t ObjectiveRowId(std::uint32_t questId, std::uint8_t index)
 {
-    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
     if (!quest)
         return 0;
     for (QuestObjective const& objective : quest->GetObjectives())

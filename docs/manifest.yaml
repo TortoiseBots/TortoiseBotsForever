@@ -95,7 +95,7 @@ nodes:
   - id: play-commands-commander
     path: play/commands/commander.md
     category: play
-    summary: GameMaster commands that bind bots to a commander, issue party orders, and report a binding.
+    summary: The commands that bind bots to a commander, issue party orders, and report a binding, for GameMasters and for players.
   - id: play-commands-roster-and-hiring
     path: play/commands/roster-and-hiring.md
     category: play
@@ -165,7 +165,7 @@ nodes:
   - id: world-queues
     path: world/queues.md
     category: world
-    summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch and Arathi Basin.
+    summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch, Arathi Basin and Alterac Valley.
   - id: world-economy
     path: world/economy.md
     category: world
@@ -219,7 +219,7 @@ nodes:
   - id: server-settings-queues
     path: server/settings/queues.md
     category: server
-    summary: Settings for the module's dungeon-party fill and the Warsong Gulch / Arathi Basin bot round.
+    summary: Settings for the module's dungeon-party fill and the Warsong Gulch, Arathi Basin and Alterac Valley bot round.
   - id: server-settings-performance
     path: server/settings/performance.md
     category: server
@@ -300,3 +300,7 @@ nodes:
     path: reference/hire-gear.md
     category: reference
     summary: Static level-60 hire sets per class/spec/tier from the offline generator.
+  - id: reference-forever-instances
+    path: reference/forever-instances.md
+    category: reference
+    summary: Generated table of the Forever instances the bots can enter, with their bosses, spawns, entrance kind and verdict.

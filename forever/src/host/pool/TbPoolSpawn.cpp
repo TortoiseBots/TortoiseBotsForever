@@ -1,15 +1,17 @@
 // Pool bot spawn (owner's design, Oct 2026): the start level and the one-time gear kit of a fresh pool bot.
+#include "host/TbCoreGlue.h"
 #include "host/pool/TbPoolSpawn.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_CharStore.h"
+#include "host/TbCharStore.h"
+#include "host/TbEngineBrain.h"
 #include "host/gear/TbGearGen.h"
+#include "host/pool/TbPoolLineageStore.h"
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
 // core's `sLog`, so the lines below log through Log::instance() as TbCompat_W2.h does.
-#include "compat/botpch_forever.h"
 
 #include "Config.h"
 #include "Log.h"
@@ -19,6 +21,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/GearSeedMixPolicy.h"
 #include "runtime/PoolSpawnPolicy.h"
+#include "runtime/ReplacedGear.h"
 
 #include <cstdint>
 #include <ctime>
@@ -82,10 +85,10 @@ void EnsureStore()
     if (!s.storeTried)
     {
         s.storeTried = true;
-        CharacterExecuteGuardedCompat(kCreate);
+        TbCharStore::Execute(kCreate);
     }
     std::set<std::string> const columns = { "guid", "flag", "set_at" };
-    s.storeReady = CharacterSchemaHasCompat(kTable, columns);
+    s.storeReady = TbCharStore::HasColumns(kTable, columns);
     if (!s.storeReady && !s.storeWarned)
     {
         s.storeWarned = true;
@@ -98,9 +101,8 @@ bool StoredSpawn(uint64_t key)
     State& s = Store();
     if (!s.storeReady)
         return false;
-    QueryResult const result = CharacterQueryGuardedCompat(
-        "SELECT `guid` FROM `tortoise_bots_player_flag` WHERE `guid` = " + std::to_string(key)
-        + " AND `flag` = '" + kFlag + "'");
+    QueryResult const result = TbCharStore::Query("SELECT `guid` FROM `tortoise_bots_player_flag` WHERE `guid` = " + std::to_string(key)
+    + " AND `flag` = '" + kFlag + "'");
     return static_cast<bool>(result);
 }
 
@@ -108,9 +110,8 @@ void MarkSpawned(uint64_t key)
 {
     State& s = Store();
     if (s.storeReady)
-        CharacterExecuteGuardedCompat(
-            "INSERT IGNORE INTO `tortoise_bots_player_flag` (`guid`, `flag`, `set_at`) VALUES ("
-            + std::to_string(key) + ", '" + kFlag + "', " + std::to_string(NowSeconds()) + ")");
+        TbCharStore::Execute("INSERT IGNORE INTO `tortoise_bots_player_flag` (`guid`, `flag`, `set_at`) VALUES ("
+        + std::to_string(key) + ", '" + kFlag + "', " + std::to_string(NowSeconds()) + ")");
     s.done.insert(key);
 }
 
@@ -130,11 +131,23 @@ SpawnState Resolve(Player* bot)
     ObjectGuid const guid = bot->GetGUID();
     bool const pool = BotMgr::Instance().IsPoolBot(guid);
     bool const hasMaster = !BotMgr::Instance().MasterOf(guid).IsEmpty();
+    bool const lineageAlt = pool::lineage::store::IsAlt(static_cast<std::uint32_t>(key));
     // Check the cheap facts first: StoredSpawn runs a synchronous SELECT on the world thread, and only a fresh spawn
     // subject can ever need it.
-    bool const subject = PoolSpawnSubject(pool, hasMaster);
-    bool const fresh = subject && bot->GetTotalPlayedTime() == 0 && NeedsPoolSpawn(0, StoredSpawn(key));
-    SpawnState const state = subject && fresh ? SpawnState::Yes : SpawnState::No;
+    bool const subject = PoolSpawnSubject(pool, hasMaster, lineageAlt);
+    bool const spawnFlag = subject && bot->GetTotalPlayedTime() == 0 ? StoredSpawn(key) : false;
+    bool configReady = engine::ConfigReady();
+    if (subject && bot->GetTotalPlayedTime() == 0 && !spawnFlag && !configReady)
+    {
+        (void)engine::EnsureConfig();
+        configReady = engine::ConfigReady();
+    }
+    PoolSpawnDecision const decision = DecidePoolSpawn(
+        pool, hasMaster, lineageAlt, bot->GetTotalPlayedTime(), spawnFlag, configReady);
+    if (decision == PoolSpawnDecision::DeferConfig)
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_WARN,
+            "TortoiseBots: deferring spawn for fresh pool bot {} because aiplayerbot.conf is not loaded", bot->GetName());
+    SpawnState const state = decision == PoolSpawnDecision::Spawn ? SpawnState::Yes : SpawnState::No;
     s.state.emplace(key, state);
     return state;
 }
@@ -198,6 +211,8 @@ void SeedSpawnKit(Player* bot)
     }
     else
     {
+        // A fresh character's starting outfit is throwaway: the kit replaces it, and nothing of it belongs to a player.
+        TortoiseBots::ThrowawayGearScope throwawayGear(bot, true);
         gear::GearSetOutcome const outcome = gear::SeedGearForTarget(bot, level);
         if (outcome.ok)
             Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: spawned pool bot {} at level {} with {} kit piece(s) ({} slot(s) left empty)",
@@ -207,6 +222,9 @@ void SeedSpawnKit(Player* bot)
                 bot->GetName(), level, outcome.errorCode, outcome.errorDetail);
     }
 
+    // Persist the start level, synced spells/talents/professions and spawn kit before stamping the flag, so a crash
+    // before the periodic character save cannot leave the bot at level 1 with pool-spawn already recorded.
+    bot->SaveToDB();
     MarkSpawned(key);
 }
 

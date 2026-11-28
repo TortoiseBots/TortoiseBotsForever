@@ -19,7 +19,7 @@ public:
     virtual bool Check(Unit* unit) override
     {
         Pet* pet = dynamic_cast<Pet*>(unit);
-        if (pet && (PetIsMiniPetCompat(pet) || pet->getPetType() == SUMMON_PET))
+        if (pet && pet->getPetType() == SUMMON_PET)
             return false;
 
         if (!sServerFacade.IsAlive(unit)) return false;
@@ -46,12 +46,12 @@ public:
                 uint32 beginMs = rebuffContext ? rebuffContext->GetValue<int32>("manual int", "force rebuff begin ms")->Get() : 0;
                 uint32 nowMs = WorldTimer::getMSTime();
                 if (beginMs && ai::ForceRebuffPending(beginMs, nowMs) &&
-                    ai::ForceRebuffBelowTarget(true, aura->GetAuraDuration(),
-                        aura->GetAuraMaxDuration(), beginMs, nowMs))
+                    ai::ForceRebuffBelowTarget(true, aura->GetDuration(),
+                        aura->GetMaxDuration(), beginMs, nowMs))
                     continue;
             }
-            if (ai::BuffNeedsRefresh(aura != nullptr, aura ? aura->GetAuraDuration() : 0,
-                aura ? aura->GetAuraMaxDuration() : 0))
+            if (ai::BuffNeedsRefresh(aura != nullptr, aura ? aura->GetDuration() : 0,
+                aura ? aura->GetMaxDuration() : 0))
                 continue;
 
             return false;
@@ -106,11 +106,11 @@ public:
     virtual bool Check(Unit* unit) override
     {
         Pet* pet = dynamic_cast<Pet*>(unit);
-        if (pet && (PetIsMiniPetCompat(pet) || pet->getPetType() == SUMMON_PET))
+        if (pet && pet->getPetType() == SUMMON_PET)
             return false;
 
         if (!sServerFacade.IsAlive(unit)) return false;
-        if (sServerFacade.getDistance2d(unit, ai->GetBot()) > 30.0f) return false;
+        if (sServerFacade.GetDistance2d(unit, ai->GetBot()) > 30.0f) return false;
 
         for (std::vector<std::string>::iterator i = auras.begin(); i != auras.end(); ++i)
         {

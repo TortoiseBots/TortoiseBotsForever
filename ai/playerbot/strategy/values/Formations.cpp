@@ -8,11 +8,13 @@
 #include "playerbot/FollowSpotSafetyPolicy.h"
 #include "playerbot/RaidFollowWedgePolicy.h"
 #include "Arrow.h"
+#include "Map.h"
+#include "PhasingHandler.h"
 #include "../../../../runtime/BotManager.h"
 
 using namespace ai;
 
-WorldLocation Formation::NullLocation = WorldLocation();
+WorldPosition Formation::NullLocation = WorldPosition();
 unsigned int Formation::lastSerial = 0;
 
 // Follow-spot ground safety (issue #217): a missed floor lookup must not drag
@@ -22,6 +24,34 @@ unsigned int Formation::lastSerial = 0;
 // formation (FollowSpotSafetyPolicy.h).
 static constexpr float kMaxGroundDrop = ai::kFollowSpotMaxGroundDropYd;
 static constexpr float kStairSearchHeadroom = ai::kFollowSpotStairHeadroomYd;
+
+// Height of the floor at a point in the empty phase shift, searched from two
+// yards above the given elevation; a vmap miss at the default search distance
+// is retried with a 10000.0f reach.
+static float TerrainHeight(Map* map, float x, float y, float z, bool vmap = true, float maxSearchDist = DEFAULT_HEIGHT_SEARCH)
+{
+    PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+    float height = map->GetHeight(phaseShift, x, y, z + 2.0f, vmap, maxSearchDist);
+    if (vmap && height <= INVALID_HEIGHT)
+        height = map->GetHeight(phaseShift, x, y, z + 2.0f, vmap, 10000.0f);
+    return height;
+}
+
+// Where a ray from the source to the destination first meets terrain, within
+// modifyDist of the destination; on a hit the destination is pulled back to
+// the meeting point.
+static bool LosHitPosition(Map* map, float srcX, float srcY, float srcZ, float& destX, float& destY, float& destZ, float modifyDist)
+{
+    float hitX = destX, hitY = destY, hitZ = destZ;
+    bool const hit = map->getObjectHitPos(PhasingHandler::GetEmptyPhaseShift(), srcX, srcY, srcZ, destX, destY, destZ, hitX, hitY, hitZ, modifyDist);
+    if (hit)
+    {
+        destX = hitX;
+        destY = hitY;
+        destZ = hitZ;
+    }
+    return hit;
+}
 
 // The raid/dungeon wedge (AiPlayerbot.RaidFollowWedge) is on for a group inside
 // an instance. Outside it the configured formation and the open-world follow
@@ -48,7 +78,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     if (!map || !bot)
         return false;
 
-    float const ground = GetHeightCompat(map, x, y, fromZ + kStairSearchHeadroom);
+    float const ground = TerrainHeight(map, x, y, fromZ + kStairSearchHeadroom);
     // A spot with no floor under it hangs over a void: the formations that always refused one keep refusing it.
     if (refuseVoid && ground <= INVALID_HEIGHT)
         return false;
@@ -58,9 +88,9 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
         z = ground;
 
     // Prevent going into terrain.
-    GetLosHitPositionCompat(map, fromX, fromY, fromZ + bot->GetCollisionHeight(), x, y, z, -0.5f);
+    LosHitPosition(map, fromX, fromY, fromZ + bot->GetCollisionHeight(), x, y, z, -0.5f);
 
-    if (!bot->IsFlying() && !bot->IsSwimming())
+    if (!bot->IsFlying() && !bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING))
     {
         z += CONTACT_DISTANCE;
         bot->UpdateAllowedPositionZ(x, y, z);
@@ -79,7 +109,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     return true;
 }
 
-bool IsSameLocation(WorldLocation const &a, WorldLocation const &b)
+bool IsSameLocation(WorldPosition const &a, WorldPosition const &b)
 {
 	return a.x == b.x && a.y == b.y && a.z == b.z && a.mapId == b.mapId;
 }
@@ -89,20 +119,20 @@ float Formation::GetMaxDistance()
     return ai->GetRange("follow");
 }
 
-bool Formation::IsNullLocation(WorldLocation const& loc)
+bool Formation::IsNullLocation(WorldPosition const& loc)
 {
 	return IsSameLocation(loc, Formation::NullLocation);
 }
 
 float Formation::GetAngle()
 {
-    WorldLocation loc = GetLocation();
+    WorldPosition loc = GetLocation();
     if (Formation::IsNullLocation(loc) || loc.mapId == -1)
         return 0.0f;
 
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
-    float angle = WorldPosition(followTarget).GetAngleTo(loc) - followTarget->getOrientation();
+    float angle = WorldPosition(followTarget).GetAngleTo(loc) - followTarget->GetOrientation();
     if (angle < 0) angle += 2 * M_PI_F;
 
     return angle;
@@ -110,7 +140,7 @@ float Formation::GetAngle()
 
 float Formation::GetOffset()
 {
-    WorldLocation loc = GetLocation();
+    WorldPosition loc = GetLocation();
     if (Formation::IsNullLocation(loc) || loc.mapId == -1)
         return 0.0f;
 
@@ -121,7 +151,7 @@ float Formation::GetOffset()
     return distance;
 }
 
-WorldLocation FollowFormation::GetLocation()
+WorldPosition FollowFormation::GetLocation()
 {
     float range = ai->GetRange("follow");
 
@@ -130,24 +160,24 @@ WorldLocation FollowFormation::GetLocation()
         return Formation::NullLocation;
 
     float angle = GetFollowAngle();
-    float x = followTarget->getPositionX() + cos(angle) * range;
-    float y = followTarget->getPositionY() + sin(angle) * range;
-    float z = followTarget->getPositionZ();
+    float x = followTarget->GetPositionX() + cos(angle) * range;
+    float y = followTarget->GetPositionY() + sin(angle) * range;
+    float z = followTarget->GetPositionZ();
 
     if (UsesRaidFollowWedge(ai) && !FinalizeFollowSpot(bot, followTarget->GetMap(),
-            followTarget->getPositionX(), followTarget->getPositionY(), followTarget->getPositionZ(), x, y, z))
+            followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
         return Formation::NullLocation;
 
-    return WorldLocation(bot->GetMapId(), x, y, z);
+    return WorldPosition(bot->GetMapId(), x, y, z);
 }
 
-WorldLocation MoveAheadFormation::GetLocation()
+WorldPosition MoveAheadFormation::GetLocation()
 {
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
     if (!followTarget)
-        return WorldLocation();
+        return WorldPosition();
 
-    WorldLocation loc = GetLocationInternal();
+    WorldPosition loc = GetLocationInternal();
 
     return loc;
 
@@ -179,7 +209,7 @@ WorldLocation MoveAheadFormation::GetLocation()
 
     //z += CONTACT_DISTANCE;
     //bot->UpdateAllowedPositionZ(x, y, z);
-    return WorldLocation(master->GetMapId(), x, y, z);
+    return WorldPosition(master->GetMapId(), x, y, z);
     */
 }
 
@@ -207,13 +237,13 @@ namespace ai
     {
     public:
         NearFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "near") {}
-        virtual WorldLocation GetLocationInternal() override
+        virtual WorldPosition GetLocationInternal() override
         {
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
             if (!ai->IsSafe(followTarget))
-                return WorldLocation();
+                return WorldPosition();
 
-            float range = ai->GetRange("follow") + followTarget->GetObjectBoundingRadius();
+            float range = ai->GetRange("follow") + followTarget->GetBoundingRadius();
             if (UsesRaidFollowWedge(ai))
             {
                 int index = 1, total = 1;
@@ -221,18 +251,18 @@ namespace ai
                 int const followers = total > 0 ? total - 1 : 0;
                 range = sPlayerbotAIConfig.raidFollowDistance +
                     RaidFollowWedgeRingOffset(followers, ai->IsTank(bot), ai->IsHeal(bot)) +
-                    followTarget->GetObjectBoundingRadius();
+                    followTarget->GetBoundingRadius();
             }
             float angle = GetFollowAngle();
-            float x = followTarget->getPositionX() + cos(angle) * range;
-            float y = followTarget->getPositionY() + sin(angle) * range;
-            float z = followTarget->getPositionZ();
+            float x = followTarget->GetPositionX() + cos(angle) * range;
+            float y = followTarget->GetPositionY() + sin(angle) * range;
+            float z = followTarget->GetPositionZ();
 
-            if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->getPositionX(),
-                    followTarget->getPositionY(), followTarget->getPositionZ(), x, y, z))
-                return WorldLocation();
+            if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
+                    followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
+                return WorldPosition();
 
-            return WorldLocation(followTarget->GetMapId(), x, y, z);
+            return WorldPosition(followTarget->GetMapId(), x, y, z);
         }
 
         virtual float GetMaxDistance() override
@@ -254,11 +284,11 @@ namespace ai
     {
     public:
         ChaosFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "chaos"), lastChangeTime(0) {}
-        virtual WorldLocation GetLocationInternal() override
+        virtual WorldPosition GetLocationInternal() override
         {
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
             if (!ai->IsSafe(followTarget))
-                return WorldLocation();
+                return WorldPosition();
 
             float range = ai->GetRange("follow");
 			float angle = GetFollowAngle();
@@ -272,15 +302,15 @@ namespace ai
                 dr = sqrt(dx*dx + dy*dy);
             }
 
-            float x = followTarget->getPositionX() + cos(angle) * range + dx;
-            float y = followTarget->getPositionY() + sin(angle) * range + dy;
-            float z = followTarget->getPositionZ();
+            float x = followTarget->GetPositionX() + cos(angle) * range + dx;
+            float y = followTarget->GetPositionY() + sin(angle) * range + dy;
+            float z = followTarget->GetPositionZ();
 
             if (UsesRaidFollowWedge(ai))
             {
-                if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->getPositionX(),
-                        followTarget->getPositionY(), followTarget->getPositionZ(), x, y, z))
-                    return WorldLocation();
+                if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
+                        followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
+                    return WorldPosition();
             }
             else if (!bot->IsFlying())
             {
@@ -288,7 +318,7 @@ namespace ai
                 bot->UpdateAllowedPositionZ(x, y, z);
             }
 
-            return WorldLocation(followTarget->GetMapId(), x, y, z);
+            return WorldPosition(followTarget->GetMapId(), x, y, z);
         }
 
         virtual float GetMaxDistance() override { return ai->GetRange("follow") + dr; }
@@ -302,7 +332,7 @@ namespace ai
     {
     public:
         CircleFormation(PlayerbotAI* ai) : MoveFormation(ai, "circle") {}
-        virtual WorldLocation GetLocation() override
+        virtual WorldPosition GetLocation() override
         {
             float range = ai->GetRange("follow");
 
@@ -315,15 +345,15 @@ namespace ai
 				return Formation::NullLocation;
 
             float angle = GetFollowAngle();
-            float x = target->getPositionX() + cos(angle) * range;
-            float y = target->getPositionY() + sin(angle) * range;
-            float z = target->getPositionZ();
+            float x = target->GetPositionX() + cos(angle) * range;
+            float y = target->GetPositionY() + sin(angle) * range;
+            float z = target->GetPositionZ();
 
-            if (!FinalizeFollowSpot(bot, target->GetMap(), target->getPositionX(),
-                    target->getPositionY(), target->getPositionZ(), x, y, z, true))
+            if (!FinalizeFollowSpot(bot, target->GetMap(), target->GetPositionX(),
+                    target->GetPositionY(), target->GetPositionZ(), x, y, z, true))
                 return Formation::NullLocation;
 
-            return WorldLocation(bot->GetMapId(), x, y, z);
+            return WorldPosition(bot->GetMapId(), x, y, z);
         }
     };
 
@@ -331,7 +361,7 @@ namespace ai
     {
     public:
         LineFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "line") {}
-        virtual WorldLocation GetLocationInternal() override
+        virtual WorldPosition GetLocationInternal() override
         {
             Group* group = bot->GetGroup();
             if (!group)
@@ -343,10 +373,10 @@ namespace ai
             if (!followTarget)
                 return Formation::NullLocation;
 
-            float x = followTarget->getPositionX();
-            float y = followTarget->getPositionY();
-            float z = followTarget->getPositionZ();
-            float orientation = followTarget->getOrientation();
+            float x = followTarget->GetPositionX();
+            float y = followTarget->GetPositionY();
+            float z = followTarget->GetPositionZ();
+            float orientation = followTarget->GetOrientation();
 
             std::vector<Player*> players;
             for (Player* member : LiveGroupMembers(group))
@@ -366,7 +396,7 @@ namespace ai
     {
     public:
         ShieldFormation(PlayerbotAI* ai) : MoveFormation(ai, "shield") {}
-        virtual WorldLocation GetLocation() override
+        virtual WorldPosition GetLocation() override
         {
             Group* group = bot->GetGroup();
             if (!group)
@@ -378,10 +408,10 @@ namespace ai
             if (!followTarget)
                 return Formation::NullLocation;
 
-            float x = followTarget->getPositionX();
-            float y = followTarget->getPositionY();
-            float z = followTarget->getPositionZ();
-            float orientation = followTarget->getOrientation();
+            float x = followTarget->GetPositionX();
+            float y = followTarget->GetPositionY();
+            float z = followTarget->GetPositionZ();
+            float orientation = followTarget->GetOrientation();
 
             std::vector<Player*> tanks;
             std::vector<Player*> dps;
@@ -433,7 +463,7 @@ namespace ai
         {
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
-            float currentAngle = WorldPosition(followTarget).GetAngleTo(bot) - followTarget->getOrientation();
+            float currentAngle = WorldPosition(followTarget).GetAngleTo(bot) - followTarget->GetOrientation();
             float followAngle = currentAngle;
 
             if(bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
@@ -473,7 +503,7 @@ namespace ai
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
-            if (!ai->IsSafe(followTarget) || sServerFacade.getDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
+            if (!ai->IsSafe(followTarget) || sServerFacade.GetDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
             {
                 WorldPosition pos(bot->GetMapId(), cos(GetFollowAngle()) * ai->GetRange("follow"), sin(GetFollowAngle()) * ai->GetRange("follow"), 0);
                 followPosition.Set(pos);
@@ -482,7 +512,7 @@ namespace ai
             {
                 WorldPosition relPos(bot);
                 relPos -= WorldPosition(ai->GetMaster());
-                relPos.rotateXY(-1 * ai->GetMaster()->getOrientation());
+                relPos.rotateXY(-1 * ai->GetMaster()->GetOrientation());
 
                 followPosition.Set(relPos.getX(), relPos.getY(), relPos.getZ(), relPos.GetMapId());
             }
@@ -490,7 +520,7 @@ namespace ai
             posMap["follow"] = followPosition;
         }
 
-        virtual WorldLocation GetLocationInternal() override
+        virtual WorldPosition GetLocationInternal() override
         {
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
@@ -505,14 +535,14 @@ namespace ai
 
             WorldPosition relPos(followPosition.mapId, followPosition.x, followPosition.y, followPosition.z);
 
-            relPos.rotateXY(followTarget->getOrientation());
+            relPos.rotateXY(followTarget->GetOrientation());
 
             WorldPosition spot = WorldPosition(followTarget) + relPos;
             if (!UsesRaidFollowWedge(ai))
                 return spot;
             float z = spot.getZ();
-            if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->getPositionX(),
-                    followTarget->getPositionY(), followTarget->getPositionZ(),
+            if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
+                    followTarget->GetPositionY(), followTarget->GetPositionZ(),
                     spot.getX(), spot.getY(), z))
                 return Formation::NullLocation;
 
@@ -532,7 +562,7 @@ void Formation::GetFollowSlot(int& index, int& total)
 
     if (!group && followTarget && !PlayerbotAIStorage::Instance().GetAI(followTarget))
     {
-        for (Player* player : TortoiseBots::BotManager::Instance().GetBotsForMaster(followTarget->GetObjectGuid()))
+        for (Player* player : TortoiseBots::BotManager::Instance().GetBotsForMaster(followTarget->GetGUID()))
         {
             if (player == bot) index = total;
             total++;
@@ -585,7 +615,7 @@ float Formation::GetFollowAngle()
     int index = 1, total = 1;
     GetFollowSlot(index, total);
 
-    float start = (followTarget ? followTarget->getOrientation() : 0.0f);
+    float start = (followTarget ? followTarget->GetOrientation() : 0.0f);
     if (UsesRaidFollowWedge(ai) && GetName() == "near" && followTarget && total > 1)
         return RaidFollowWedgeAngle(start, index - 1, total - 1);
 
@@ -712,7 +742,7 @@ bool SetFormationAction::Execute(Event& event)
 
     if (formation == "show")
     {
-        WorldLocation loc = value->Get()->GetLocation();
+        WorldPosition loc = value->Get()->GetLocation();
         if (!Formation::IsNullLocation(loc))
             ai->Ping(loc.x, loc.y);
 
@@ -746,7 +776,7 @@ bool SetFormationAction::Execute(Event& event)
     return true;
 }
 
-WorldLocation MoveFormation::MoveLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range)
+WorldPosition MoveFormation::MoveLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range)
 {
     if (line.size() < 5)
     {
@@ -766,7 +796,7 @@ WorldLocation MoveFormation::MoveLine(std::vector<Player*> line, float diff, flo
             line.pop_back();
         }
 
-        WorldLocation loc = MoveSingleLine(singleLine, diff, x, y,cz, orientation, range);
+        WorldPosition loc = MoveSingleLine(singleLine, diff, x, y,cz, orientation, range);
         if (!Formation::IsNullLocation(loc))
             return loc;
     }
@@ -774,7 +804,7 @@ WorldLocation MoveFormation::MoveLine(std::vector<Player*> line, float diff, flo
     return Formation::NullLocation;
 }
 
-WorldLocation MoveFormation::MoveSingleLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range)
+WorldPosition MoveFormation::MoveSingleLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range)
 {
     float count = line.size();
     float angle = orientation - M_PI / 2.0f;
@@ -798,7 +828,7 @@ WorldLocation MoveFormation::MoveSingleLine(std::vector<Player*> line, float dif
             if (!FinalizeFollowSpot(bot, bot->GetMap(), cx, cy, cz, lx, ly, lz, true))
                 return Formation::NullLocation;
 
-            return WorldLocation(bot->GetMapId(), lx, ly, lz);
+            return WorldPosition(bot->GetMapId(), lx, ly, lz);
         }
 
         index++;

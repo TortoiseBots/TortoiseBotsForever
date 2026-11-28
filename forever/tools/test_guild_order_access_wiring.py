@@ -54,9 +54,9 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
         if MUTATE:
             access = access.replace("QueryGuarded(sql, \"guild_rank\")", "CharacterDatabase.Query(sql)")
-        self.assertIn("CharacterSchemaHasCompat", access)
-        self.assertIn("CharacterQueryGuardedCompat", access)
-        self.assertIn("CharacterExecuteGuardedCompat", access)
+        self.assertIn("TbCharStore::HasColumns", access)
+        self.assertIn("TbCharStore::Query", access)
+        self.assertIn("TbCharStore::Execute", access)
         self.assertNotIn("CharacterDatabase.Query", access)
         self.assertNotIn("CharacterDatabase.PQuery", access)
         self.assertNotIn("CharacterDatabase.DirectExecute", access)
@@ -92,11 +92,13 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
     def test_reassign_moves_the_row_and_the_children(self):
         reassign = read("forever/src/host/TbHostGuildOrderReassign.cpp")
         if MUTATE:
-            reassign = reassign.replace("if (!GiveOrder(moved))", "if (false)")
+            reassign = reassign.replace("if (!MoveOrderRow(", "if (false)")
         self.assertIn("guild_order_access::CheckReassign", reassign)
-        self.assertIn("GiveOrder(stub)", reassign)
-        self.assertIn("GiveOrder(moved)", reassign)
+        self.assertIn("MoveOrderRow(moved, sourceStub, fromBotGuidLow, children)", reassign)
         self.assertIn("child.parentBotGuidLow = toBotGuidLow", reassign)
+        # The child links land in the move's own write, not a later one.
+        self.assertLess(reassign.index("child.parentBotGuidLow = toBotGuidLow"),
+                        reassign.index("MoveOrderRow(moved"))
         self.assertIn("SetOrderWorking(fromBotGuidLow, false)", reassign)
         self.assertIn("SetOrderWorking(toBotGuidLow, wasWorking)", reassign)
         # The goal and the progress already handed over survive; the bot's own work state does not.

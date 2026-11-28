@@ -1,7 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "AiObject.h"
-#include "Objects/Player.h"
+#include "Player.h"
 
 AiObject::AiObject(PlayerbotAI* ai) :
     PlayerbotAIAware(ai),

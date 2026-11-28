@@ -53,6 +53,25 @@ func TestBossTacticsRouteWired(t *testing.T) {
 	}
 }
 
+// TestBehaviourRouteWired guards the behaviour projection of the latest SERVER_INFO: GET only, behind the GM
+// session, and 503 before the module has sent a block.
+func TestBehaviourRouteWired(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"// GET /api/v1/behaviour",
+		`mux.HandleFunc("/api/v1/behaviour", requireAuth(`,
+		"info.Behaviour",
+		"no behaviour data yet",
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("main.go does not contain %q", want)
+		}
+	}
+}
+
 // TestHistoryRoutesWired guards the fight history's wiring: the three routes, the handlers behind them, the store opened from
 // its flag and handed to the listener before Start, and the detail route's fallback to disk.
 func TestHistoryRoutesWired(t *testing.T) {

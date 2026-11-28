@@ -3,12 +3,13 @@
 #include <array>
 #include <string>
 #include <unordered_set>
-#include "Config/Config.h"
+#include "host/TbCoreGlue.h"
+#include "host/TbLegacyConfig.h"
 #include "Talentspec.h"
 #include "ActionLogPolicy.h"
 #include "LogFileRotation.h"
 #include "SharedDefines.h"
-#include "SystemConfig.h"
+#include "GitRevision.h"
 
 class Player;
 class ChatHandler;
@@ -99,7 +100,7 @@ public:
     bool ReloadAhBotConfig();
     bool IsInRandomAccountList(uint32 id);
     bool IsFreeAltBot(uint32 guid);
-    bool IsFreeAltBot(Player* player) {return IsFreeAltBot(player->GetGUIDLow());}
+    bool IsFreeAltBot(Player* player) {return IsFreeAltBot(player->GetGUID().GetCounter());}
     bool IsInRandomQuestItemList(uint32 id);
 	bool IsInPvpProhibitedZone(uint32 id);
 	bool IsExtraTownGuard(uint32 entry) const;
@@ -348,6 +349,8 @@ public:
     bool ahBotBuyerAlwaysBidMaxCalculatedPrice = false;
     bool ahBotBuyerPreventOverpayingForVendorItems = true;
     bool ahBotBuyerBidAgainstPlayers = false;
+    bool ahBotBuyerIncludeBotListings = false;
+    uint32 ahBotBuyerMinListingAgeSeconds = 300;
     uint32 ahBotTickBudgetUs = 2000;
     uint32 ahBotMaxListingsPerTick = 10;
     //
@@ -600,7 +603,7 @@ public:
     bool hireLoot = true;
     // Issue #1125: the experimental 7.3 shaman tank build. 0 withholds it from
     // the recruiter spec menu, `.bot hire`, raid hire and the random pool roll.
-    bool shamanTankEnabled = true;
+    bool shamanTankEnabled = false;
 
     // Autonomous bots setting up Traveler's Tent + campfire at camp spots.
     bool campEnabled = true;
@@ -684,6 +687,10 @@ public:
     bool ownedBotAutogearEnabled = false;
     uint32 ownedBotAutogearQualityCap = 2;
     uint32 ownedBotAutogearIlvlCap = 0;
+    // `.bot regear` and the other varied-gear paths for companions of one class and spec, when the switch is on;
+    // the wait before the same bot may be re-geared again.
+    bool variedCompanionGear = false;
+    uint32 companionRegearCooldown = 300;
     // `.autogear` on real players: 0 = GM-only, 1 = every player may gear
     // only themselves. GMs are never restricted.
     bool playerAutogearForAll = false;
@@ -697,6 +704,11 @@ public:
     // minutes). An uninvite/invite cycle inside the window is refused, so it
     // cannot be macroed into a free in-combat rez/repair.
     uint32 ownedBotSummonCooldown = 300;
+    // `.bot goto <bot>`: off by default; the wait between two trips of the same character in seconds (0 = none)
+    // and the fee in copper (0 = free).
+    bool playerGotoOwnBot = false;
+    uint32 playerGotoOwnBotCooldown = 0;
+    uint32 playerGotoOwnBotCostCopper = 0;
     // Issue #884: remote commander. A GM or the owner of every bot binds a
     // bot-only group of up to five to themselves (`.bot commander bind`) and
     // leads it from anywhere with GUID-targeted orders (`.bot cmd`). Off by
@@ -777,7 +789,7 @@ public:
     ClassSpecs classSpecs[MAX_CLASSES];
     bool gearProgressionSystemEnabled;
     uint32 gearProgressionSystemItemLevels[MAX_GEAR_PROGRESSION_LEVEL][2];
-    int32 gearProgressionSystemItems[MAX_GEAR_PROGRESSION_LEVEL][MAX_CLASSES][4][SLOT_EMPTY];
+    int32 gearProgressionSystemItems[MAX_GEAR_PROGRESSION_LEVEL][MAX_CLASSES][4][EQUIPMENT_SLOT_END];
     std::string commandPrefix, commandSeparator;
     std::string randomBotAccountPrefix;
     // AiPlayerbot.RandomBotPoolReset (issue #265): 'off', 'once:<token>' or
@@ -1359,16 +1371,19 @@ public:
     bool randomBotGuildNearby;
     bool randomBotFormGuild;
     // Opt-in diagnostic logging: when true, [BOT] log lines and per-bot action
-    // log files (logs/bots/<name>_acc<id>_<timestamp>.log) are emitted. Default
-    // off so production servers don't pay disk I/O / branch overhead.
+    // log files (<LogsDir>/bots/<name>_acc<id>_<timestamp>.log, or logs/bots/
+    // when LogsDir is empty) are emitted. Default off so production servers
+    // don't pay disk I/O / branch overhead.
     bool enableActionLog;
     // Which bots get a per-bot file while enableActionLog is on (all |
-    // commanded | none), and how much the files may hold. Cleanup runs at
-    // startup and hourly; see ActionLogPolicy.h. 0 switches a limit off.
+    // commanded | none), and the size at which one file rotates. See
+    // ActionLogPolicy.h. 0 switches the cap off.
     ai::botdiag::ActionLogScope actionLogScope;
-    uint32 actionLogMaxAgeDays;
-    uint32 actionLogMaxTotalMB;
     uint32 actionLogMaxFileMB;
+    // Folder the per-bot action log files go to: "<LogsDir>/bots" when the
+    // server sets LogsDir, "" when it does not (the files then go to logs/bots
+    // relative to the working directory). Resolved once in Initialize().
+    std::string actionLogDir;
     // Opt-in aggregate counter of executed bot actions (Engine OK/FAILED/
     // IMPOSSIBLE outcomes keyed by bot class + action name), dumped every 5
     // minutes to logs/action_counts.csv. Default off so production servers

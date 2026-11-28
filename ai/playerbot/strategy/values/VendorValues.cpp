@@ -7,10 +7,23 @@
 #include "runtime/HireLifecycle.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/PlayerbotAI.h"
-#include "playerbot/TbCompatW2Town.h"
 #include "SharedValueContext.h"
 
 using namespace ai;
+
+namespace
+{
+// A vendor list as pointers: the entries live in the list as values.
+std::vector<VendorItem const*> VendorItemRefs(VendorItemData const* list)
+{
+    std::vector<VendorItem const*> out;
+    if (!list)
+        return out;
+    for (VendorItem const& item : list->m_items)
+        out.push_back(&item);
+    return out;
+}
+}
 
 VendorMap* VendorMapValue::Calculate()
 {
@@ -19,25 +32,17 @@ VendorMap* VendorMapValue::Calculate()
 
     for (uint32 entry = 0; entry < sCreatureStorage.GetMaxEntry(); entry++)
     {
-        CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
+        CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(entry);
 
         if (!cInfo)
             continue;
 
-        VendorItemData const* vItems = sObjectMgr.GetNpcVendorItemList(entry);
+        // A vendor's stock is keyed by the creature entry alone, so there is no template-level vendor list.
+        VendorItemData const* vItems = sObjectMgr->GetNpcVendorItemList(entry);
 
-        for (VendorItem const* vItem : VendorItemRefsCompat(vItems))
+        for (VendorItem const* vItem : VendorItemRefs(vItems))
             if (!vItem->maxcount) //Ignore limited amount items.
                 vendorpMap->insert(std::make_pair(vItem->item, entry));
-
-        uint32 vendorId = VendorTemplateIdCompat(cInfo);
-        if (vendorId)
-        {
-            vItems = VendorTemplateItemsCompat(vendorId);
-            for (VendorItem const* vItem : VendorItemRefsCompat(vItems))
-                if (!vItem->maxcount) //Ignore limited amount items.
-                    vendorpMap->insert(std::make_pair(vItem->item, entry));
-        }
     }
 
     return vendorpMap;
@@ -46,39 +51,21 @@ VendorMap* VendorMapValue::Calculate()
 //What items does this entry have in its loot list?
 std::list<int32> ItemVendorListValue::Calculate()
 {
-    uint32 itemId = stoi(getQualifier());
-
-    VendorMap* vendorMap = GAI_VALUE_COMPAT(VendorMap*, "vendor map");
-    if (!vendorMap)
-        return {};
-
-    std::list<int32> entries;
-
-    auto range = vendorMap->equal_range(itemId);
-
-    for (auto itr = range.first; itr != range.second; ++itr)
-        entries.push_back(itr->second);
-
-    return entries;
+    // The shared value context is not built on this core, so the vendor map is always absent and the answer empty.
+    return {};
 }
 
 bool VendorHasUsefulItemValue::Calculate()
 {
     uint32 entry = std::stoi(this->GetQualifier());
-    CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
+    CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(entry);
 
     if (!cInfo)
         return false;
 
     std::vector<VendorItem const*> vendorItems;
-    for (VendorItem const* vItem : VendorItemRefsCompat(sObjectMgr.GetNpcVendorItemList(entry)))
+    for (VendorItem const* vItem : VendorItemRefs(sObjectMgr->GetNpcVendorItemList(entry)))
         vendorItems.push_back(vItem);
-
-    uint32 vendorId = VendorTemplateIdCompat(cInfo);
-
-    if (vendorId)
-        for (VendorItem const* vItem : VendorItemRefsCompat(VendorTemplateItemsCompat(vendorId)))
-            vendorItems.push_back(vItem);
 
     std::unordered_map <ItemUsage, uint32> freeMoney;
 
@@ -90,11 +77,13 @@ bool VendorHasUsefulItemValue::Calculate()
 
     for (auto vendorItem : vendorItems)
     {
-        ItemPrototype const* proto = GetItemProtoByIdCompat(vendorItem->item);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(vendorItem->item);
+        if (!proto)
+            continue;
 
         ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", vendorItem->item);
 
-        if (freeMoney.find(usage) == freeMoney.end() || proto->BuyPrice > freeMoney[usage])
+        if (freeMoney.find(usage) == freeMoney.end() || proto->GetBuyPrice() > freeMoney[usage])
         {
             // Vendor stock the bot does not own yet never scores EQUIP (the
             // classifier only evaluates items it has seen), so a real weapon or
@@ -106,24 +95,24 @@ bool VendorHasUsefulItemValue::Calculate()
             // is deleted at hire end, even mid grace period) never spend.
             if (ai->HasActivePlayerMaster() || ai->HasRealPlayerMaster() ||
                 !sRandomBotFacade.IsRandomBot(bot) ||
-                TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+                TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
                 continue;
-            if (!IsVendorWeaponUpgradeCandidate(proto->Class, proto->SubClass))
+            if (!IsVendorWeaponUpgradeCandidate(proto->GetClass(), proto->GetSubClass()))
                 continue;
             // A shield spec never buys an off-hand weapon (same veto as the
             // BuyAction pass: it would only ping-pong the shield).
-            uint32 vendorSpecId = sRandomItemMgr.GetPlayerSpecId(bot);
+            uint32 vendorSpecId = sRandomItemMgr.GetPlayerSpecId(bot, ai);
             if (!vendorSpecId)
                 vendorSpecId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
-            if (proto->Class == ITEM_CLASS_WEAPON &&
+            if (proto->GetClass() == ITEM_CLASS_WEAPON &&
                 ai::SpecUsesShieldOffHand(bot->GetClass(), sRandomItemMgr.GetSpecName(vendorSpecId)))
                 continue;
             ItemQualifier weaponQualifier(vendorItem->item);
-            if (ItemUsageValue::QueryItemUsageForEquip(weaponQualifier, bot) != ItemUsage::ITEM_USAGE_EQUIP)
+            if (ItemUsageValue::QueryItemUsageForEquip(weaponQualifier, bot, ai) != ItemUsage::ITEM_USAGE_EQUIP)
                 continue;
             RESET_AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
             uint32 spellReserve = AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
-            if (!VendorWeaponUpgradeAffordable(proto->BuyPrice, bot->GetMoney(), spellReserve))
+            if (!VendorWeaponUpgradeAffordable(proto->GetBuyPrice(), bot->GetMoney(), spellReserve))
                 continue;
         }
 

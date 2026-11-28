@@ -1,16 +1,26 @@
 
 #include "playerbot/playerbot.h"
+#include "GridDefines.h"
+#include "Map.h"
+#include "PhasingHandler.h"
 #include "RogueActions.h"
 #include "RogueTriggers.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 
 using namespace ai;
 
 namespace
 {
+    // Ground under a point, probed from 4 yd above the reference (the caller's
+    // 2 yd slack plus the search's own 2), with one 10 km retry when the static
+    // map carries no floor there.
     float SapGroundZ(Map* map, float x, float y, float refZ)
     {
-        float const z = GetHeightCompat(map, x, y, refZ + 2.0f, true);
+        float const probe = refZ + 4.0f;
+        PhaseShift const& phases = PhasingHandler::GetEmptyPhaseShift();
+        float z = map->GetHeight(phases, x, y, probe, true, DEFAULT_HEIGHT_SEARCH);
+        if (z <= INVALID_HEIGHT)
+            z = map->GetHeight(phases, x, y, probe, true, 10000.0f);
         return z > INVALID_HEIGHT ? z : refZ;
     }
 }
@@ -39,7 +49,7 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
         if (unit == target || !unit->IsAlive())
             continue;
         // A stunned unit (a Sapped mate) detects nothing (CanDetectStealthOf).
-        if (StunnedOrPendingStunCompat(unit))
+        if (unit->HasUnitState(UNIT_STATE_STUNNED))
             continue;
 
         int32 const detectorLevel = static_cast<int32>(unit->GetLevelForTarget(bot));
@@ -50,7 +60,7 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
         mate.x = unit->GetPositionX();
         mate.y = unit->GetPositionY();
         mate.clearance = SapStealthClearance(detect,
-            unit->GetObjectBoundingRadius() + bot->GetObjectBoundingRadius());
+            unit->GetBoundingRadius() + bot->GetBoundingRadius());
         widest = std::max(widest, mate.clearance + SapDist(SapPoint{mate.x, mate.y}, targetAt));
         mates.push_back(mate);
     }
@@ -61,12 +71,13 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
     {
         bool const fromBot = SapDist(from, here) < 0.01f;
         float const fromZ = fromBot ? botZ : SapGroundZ(map, from.x, from.y, targetZ);
-        PathFinder path(bot);
+        PathGenerator path(bot);
         WorldPosition::ExcludeSteepSlopes(path);
-        PathCalculateCompat(path, Vector3(from.x, from.y, fromZ), Vector3(to.x, to.y, SapGroundZ(map, to.x, to.y, targetZ)), false);
-        if (PathTypeCompat(path) & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE))
+        G3D::Vector3 const to3(to.x, to.y, SapGroundZ(map, to.x, to.y, targetZ));
+        path.CalculatePath(from.x, from.y, fromZ, to3.x, to3.y, to3.z, false);
+        if (path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE))
             return false;
-        for (auto const& p : PathPointsCompat(path))
+        for (G3D::Vector3 const& p : path.GetPath())
             out.push_back(SapPoint{p.x, p.y});
         return !out.empty();
     };
@@ -74,15 +85,15 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
     // The detour ring runs outside the widest clearance of the pack.
     float const waypointRadius = std::max(standDist, widest) + kSapClearanceMargin;
     bool replanned = false;
-    SapApproachPlan const& plan = SapPlanFor(planCache, target->GetObjectGuid().GetCounter(), here, targetAt,
+    SapApproachPlan const& plan = SapPlanFor(planCache, target->GetGUID().GetCounter(), here, targetAt,
         standDist, waypointRadius, mates, now, pathFn, &replanned);
 
     if (!plan.found)
     {
         if (replanned)
             sLog.outBasic("TortoiseBots: %s skips Sap on %s (entry %u): no approach stays clear of its %u pack-mates",
-                CStrCompat(bot->GetName()), CStrCompat(target->GetName()), target->GetEntry(), static_cast<uint32>(mates.size()));
-        context->GetValue<int32>("manual int", kSapSkipTargetKey)->Set(static_cast<int32>(target->GetObjectGuid().GetCounter()));
+                bot->GetName().c_str(), target->GetName().c_str(), target->GetEntry(), static_cast<uint32>(mates.size()));
+        context->GetValue<int32>("manual int", kSapSkipTargetKey)->Set(static_cast<int32>(target->GetGUID().GetCounter()));
         context->GetValue<int32>("manual int", kSapSkipUntilKey)->Set(static_cast<int32>(now + kSapSkipMs));
         return false;
     }

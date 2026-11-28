@@ -2,11 +2,11 @@
 //
 // Every read is the core's public API on the world thread, plain data out: the anchor and the engaged list are what the Turtle glue reads
 // (commands/Commander.cpp ReadPlayerLedAnchor / ReadPlayerLedEngaged / the pick's path check), spelled for ForeverCore.
+#include "host/TbCoreGlue.h"
 #include "host/run/TbRunPlayerLed.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <unordered_set>
 
@@ -18,7 +18,7 @@
 #include "PathGenerator.h"
 #include "Unit.h"
 
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 
@@ -145,7 +145,7 @@ PlayerLed::Anchor PlayerLedPick(RunRec& rec, Player* tank)
             return true;
         float x = 0.0f, y = 0.0f, z = 0.0f;
         PlayerLed::StepSpot(run, step, x, y, z);
-        PathFinder path(tank);
+        PathGenerator path(tank);
         PathCalculateCompat(path, x, y, z, false);
         uint32 const type = PathTypeCompat(path);
         G3D::Vector3 const end = PathActualEndCompat(path);

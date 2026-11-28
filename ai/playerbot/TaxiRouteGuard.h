@@ -18,7 +18,7 @@ namespace ai
         {
             uint32 path = 0;
             uint32 cost = 0;
-            sObjectMgr.GetTaxiPath(nodes[i - 1], nodes[i], path, cost);
+            sObjectMgr->GetTaxiPath(nodes[i - 1], nodes[i], path, cost);
             if (!TaxiPathAllowed(path, sPlayerbotAIConfig.allowRepairedTaxiPaths))
                 return false;
         }
@@ -34,7 +34,7 @@ namespace ai
     // flight flying as normal.
     inline bool BotInstantFlightFinish(Player* bot, std::vector<uint32> const& nodes)
     {
-        uint32 destNode = BotInstantFlightDestNode(sPlayerbotAIConfig.botInstantFlight, bot->IsTaxiFlying(), nodes);
+        uint32 destNode = BotInstantFlightDestNode(sPlayerbotAIConfig.botInstantFlight, bot->IsInFlight(), nodes);
         if (!destNode)
             return false;
         return TaxiInstantFinishCompat(bot, destNode);

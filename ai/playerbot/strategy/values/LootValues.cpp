@@ -1,7 +1,11 @@
 #include "playerbot/playerbot.h"
+#include "host/TbGuidKey.h"
+#include "host/TbItemTemplateHelpers.h"
+#include "host/TbLootInspect.h"
 #include "SharedValueContext.h"
 #include "LootValues.h"
 #include "playerbot/strategy/actions/LootAction.h"
+#include "playerbot/strategy/actions/LootRollAction.h"
 #include "../../policy/loot/SkinningLootPolicy.h"
 #include "../../policy/loot/LootViewRulePolicy.h"
 
@@ -20,11 +24,7 @@ LootType LootAccess::lootType() const
 
 std::vector<LootItem*> LootAccess::GetLootContentFor(Player* player) const
 {
-	// The walk over the loot's own item lists is a both-core helper (T: the original walk; F: no items, feature "loot: items").
-	return LootContentForCompat(loot, player, [](bool freeforall, bool turnAssigned, bool viewerHoldsTurn, bool holderHasCopies)
-	{
-		return ai::PersonalCopyVisible(freeforall, turnAssigned, viewerHoldsTurn, holderHasCopies);
-	});
+	return TortoiseBots::loot::LootContentFor(loot, player);
 }
 
 // Get loot status for a specified player.
@@ -35,7 +35,7 @@ std::vector<LootItem*> LootAccess::GetLootContentFor(Player* player) const
 // permission sentinel.
 uint32 LootAccess::GetLootStatusFor(Player const* player) const
 {
-	return LootStatusForCompat(loot, player, [this](Player* p) { return GetLootContentFor(p); });
+	return TortoiseBots::loot::LootStatusFor(loot, player, [this](Player* p) { return GetLootContentFor(p); });
 }
 
 // Is there is any loot available for provided player
@@ -64,8 +64,7 @@ bool LootAccess::IsLootedForAll() const
 
 LootTemplateAccess const* DropMapValue::GetLootTemplate(ObjectGuid guid, LootType type)
 {
-	// T reads the creature / game object / item loot tables and casts the core's template to LootTemplateAccess; F keeps the rows of a
-	// loot template private, so the helper answers nullptr there (feature "loot tables (drop maps)").
+	// ForeverCore keeps a loot template's rows private, so the template is built from the copy of the world's loot tables.
 	return LootTemplateOfGuidCompat<LootTemplateAccess>(guid, type);
 }
 
@@ -73,17 +72,12 @@ DropMap* ItemDropMapValue::Calculate()
 {
 	DropMap* dropMap = new DropMap;
 
-	for (uint32 itemId = 0; itemId < sItemStorage.GetMaxEntry(); itemId++)
+	for (auto const& [itemId, tpl] : sObjectMgr->GetItemTemplateStore())
 	{
-		ItemPrototype const* proto = sItemStorage.LookupEntry<ItemPrototype>(itemId);
-
-		if (!proto)
+		if (!tpl.HasFlag(ITEM_FLAG_HAS_LOOT))
 			continue;
 
-		if (!(proto->Flags & ITEM_FLAG_HAS_LOOT))
-			continue;
-
-		LootTemplateAccess const* lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_ITEM, itemId, uint32(1)), LOOT_CORPSE);
+		LootTemplateAccess const* lTemplateA = DropMapValue::GetLootTemplate(TortoiseBots::guid::FromNumbers(HighGuid::Item, itemId, uint32(1)), LOOT_CORPSE);
 
 		if (lTemplateA)
 		{
@@ -114,7 +108,7 @@ DropMap* DropMapValue::Calculate()
 	{
 		sEntry = entry;
 
-		LootTemplateAccess const* lTemplateA = GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_UNIT, entry, uint32(1)), LOOT_CORPSE);
+		LootTemplateAccess const* lTemplateA = GetLootTemplate(TortoiseBots::guid::FromNumbers(HighGuid::Creature, entry, uint32(1)), LOOT_CORPSE);
 
 		if (lTemplateA)
 		{
@@ -136,7 +130,7 @@ DropMap* DropMapValue::Calculate()
 	{
 		sEntry = entry;
 
-		LootTemplateAccess const* lTemplateA = GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_GAMEOBJECT, entry, uint32(1)), LOOT_CORPSE);
+		LootTemplateAccess const* lTemplateA = GetLootTemplate(TortoiseBots::guid::FromNumbers(HighGuid::GameObject, entry, uint32(1)), LOOT_CORPSE);
 
 		if (lTemplateA)
 		{
@@ -154,45 +148,15 @@ DropMap* DropMapValue::Calculate()
 		}
 	}
 
-	DropMap* itemDropMap = GAI_VALUE_COMPAT(DropMap*, "item drop map");
-	if (!itemDropMap)
-		return dropMap;
-
-	//Add items that drop from items.
-	// Stage the new pairs first: inserting into dropMap while iterating a range from the same
-	// unordered_multimap can trigger a rehash, which invalidates the range iterators (itr /
-	// range.second) and crashes on the next ++itr. Build the additions, then apply them once.
-	std::vector<std::pair<uint32, int32>> itemSourcedDrops;
-	for (auto& [lootItemId, sourceItemId] : *itemDropMap)
-	{
-		auto range = dropMap->equal_range(sourceItemId);
-		for (auto itr = range.first; itr != range.second; ++itr)
-			itemSourcedDrops.emplace_back(lootItemId, itr->second);
-	}
-
-	for (auto& drop : itemSourcedDrops)
-		dropMap->insert(drop);
-
+	// No item-sourced drops are merged: the shared "item drop map" context is not built here.
 	return dropMap;
 }
 
 //What items does this entry have in its loot list?
 std::list<int32> ItemDropListValue::Calculate()
 {
-	uint32 itemId = stoi(getQualifier());
-
-	DropMap* dropMap = GAI_VALUE_COMPAT(DropMap*, "drop map");
-	if (!dropMap)
-		return {};
-
-	std::list<int32> entries;
-
-	auto range = dropMap->equal_range(itemId);
-
-	for (auto itr = range.first; itr != range.second; ++itr)
-		entries.push_back(itr->second);
-
-	return entries;
+	// The shared "drop map" context is not built here: no entry's loot list is known.
+	return {};
 }
 
 //What items does this entry have in its loot list?
@@ -225,9 +189,9 @@ float LootChanceValue::Calculate()
 	LootTemplateAccess const* lTemplateA;
 
 	if (entry > 0)
-		lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_UNIT, entry, uint32(1)), LOOT_CORPSE);
+		lTemplateA = DropMapValue::GetLootTemplate(TortoiseBots::guid::FromNumbers(HighGuid::Creature, entry, uint32(1)), LOOT_CORPSE);
 	else
-		lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_GAMEOBJECT, entry, uint32(1)), LOOT_CORPSE);
+		lTemplateA = DropMapValue::GetLootTemplate(TortoiseBots::guid::FromNumbers(HighGuid::GameObject, entry, uint32(1)), LOOT_CORPSE);
 
 	if (lTemplateA)
 	{
@@ -254,31 +218,13 @@ float LootChanceValue::Calculate()
 
 itemUsageMap EntryLootUsageValue::Calculate()
 {
-	itemUsageMap items;
-
-	for (auto itemId : GAI_VALUE2_COMPAT(std::list<uint32>, "entry loot list", getQualifier()))
-	{
-		items[AI_VALUE2(ItemUsage, "item usage", itemId)].push_back(itemId);
-	}
-
-	return items;
+	// The shared "entry loot list" context is not built here.
+	return itemUsageMap();
 }
 
 bool HasUpgradeValue::Calculate()
 {
-	for (auto itemId : GAI_VALUE2_COMPAT(std::list<uint32>, "entry loot list", getQualifier()))
-	{
-		ForceItemUsage forceUsage = AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", itemId, ForceItemUsage::FORCE_USAGE_NONE);
-
-		if (forceUsage == ForceItemUsage::FORCE_USAGE_NEED)
-			return true;
-
-		ItemQualifier qualifier(itemId);
-
-		ItemUsage equip = ItemUsageValue::QueryItemUsageForEquip(qualifier, bot);
-		if (equip == ItemUsage::ITEM_USAGE_EQUIP)
-			return true;
-	}
+	// No entry's loot list is known here (the shared context is not built), so no upgrade is chased.
 	return false;
 }
 
@@ -289,13 +235,13 @@ uint32 StackSpaceForItem::Calculate()
 
 	uint32 itemId = stoi(getQualifier());
 
-	ItemPrototype const* proto = sItemStorage.LookupEntry<ItemPrototype>(itemId);
+	ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
 	if (!proto)
 		return maxValue;
 
-	if (proto->MaxCount > 0)
-		return proto->MaxCount - AI_VALUE2(uint32, "item count", proto->Name1);
+	if (proto->GetMaxCount() > 0)
+		return proto->GetMaxCount() - AI_VALUE2(uint32, "item count", proto->GetDefaultLocaleName());
 
 	if (ai->HasActivePlayerMaster())
 		return maxValue;
@@ -303,7 +249,7 @@ uint32 StackSpaceForItem::Calculate()
 	if (AI_VALUE(uint8, "bag space") <= 80)
 		return maxValue;
 
-	uint32 maxStack = proto->GetMaxStackSize();
+	uint32 maxStack = tbhost::GetItemStackable(proto);
 	if (maxStack == 1)
 		return 0;
 
@@ -320,7 +266,7 @@ uint32 StackSpaceForItem::Calculate()
 
 bool ShouldLootObject::Calculate()
 {
-	GuidPosition guid(GuidFromQualifierCompat(getQualifier()), WorldPosition(bot));
+	GuidPosition guid(TortoiseBots::loot::GuidFromQualifier(getQualifier()), WorldPosition(bot));
 
 	if (!guid)
 		return false;
@@ -332,11 +278,11 @@ bool ShouldLootObject::Calculate()
 
 	// Loot is stored directly on Creature/GameObject on T; F keeps it per looting player (a creature's loot for this bot, nullptr when it
 	// has none; a game object's loot is not read).
-	Loot* objLoot = LootOfObjectCompat(object, bot);
+	Loot* objLoot = TortoiseBots::loot::LootOfObject(object, bot);
 	if (!objLoot)
     {
 		// F: a creature with no loot for this bot, or a game object (not ported): nothing to take. T: never.
-		if (AbsentLootMeansNothingToTakeCompat(object))
+		if (TortoiseBots::loot::AbsentLootMeansNothingToTake(object))
 			return false;
 
 		if (!object->IsGameObject())
@@ -352,12 +298,12 @@ bool ShouldLootObject::Calculate()
 		if (!spellId)
             return true;
 
-		SpellEntry const* lootSpell = GetSpellStore()->LookupEntry<SpellEntry>(spellId);
+		SpellInfo const* lootSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
-		if (!lootSpell || lootSpell->Effect[0] != SPELL_EFFECT_CREATE_ITEM)
+		if (!lootSpell || lootSpell->GetEffects().empty() || lootSpell->GetEffects()[0].Effect != SPELL_EFFECT_CREATE_ITEM)
             return true;
 
-		uint32 itemId = lootSpell->EffectItemType[0];
+		uint32 itemId = lootSpell->GetEffects()[0].ItemType;
 
 		if (!AI_VALUE2(uint32, "stack space for item", itemId))
             return false;
@@ -386,6 +332,17 @@ bool ShouldLootObject::Calculate()
 	{
 		if (!lItem->itemid)
 			continue;
+
+		// A roll this bot won: the core keeps the slot for the winner alone, and the win already
+		// decided the item is wanted (a greed win need not pass the loot filter). Ask without
+		// modifying inventory whether it fits or disposable junk can make room once opened.
+		if (!lItem->is_looted && !lItem->is_blocked && !lItem->rollWinnerGUID.IsEmpty() &&
+			lItem->rollWinnerGUID == bot->GetGUID())
+		{
+			if (ai::CanMakeRoomForWonLoot(ai, bot, lItem->itemid, lItem->count))
+				return true;
+			continue;
+		}
 
 		uint32 canLootAmount = AI_VALUE2(uint32, "stack space for item", lItem->itemid);
 
@@ -419,7 +376,7 @@ void ActiveRolls::CleanUp(Player* bot, LootRollMap& rollMap, ObjectGuid guid, ui
 			continue;
 		}
 
-		Loot* loot = LootOfGuidCompat(bot, roll->first);
+		Loot* loot = TortoiseBots::loot::LootOfGuid(bot, roll->first);
 		if (!loot || roll->second >= loot->items.size() || loot->items[roll->second].is_looted)
 		{
 			roll = rollMap.erase(roll);
@@ -447,18 +404,18 @@ std::string ActiveRolls::Format()
 		if (wo)
 			out << wo->GetName();
 		else
-			out << GuidTextCompat(roll.first);
+			out << roll.first.ToString();
 
 		std::string itemLink;
 
-		Loot* loot = LootOfGuidCompat(bot, roll.first);
+		Loot* loot = TortoiseBots::loot::LootOfGuid(bot, roll.first);
 		if (loot)
 		{
 			LootItem* item = roll.second < loot->items.size() ? &loot->items[roll.second] : nullptr;
 
 			if (item)
 			{
-				const ItemPrototype* proto = sItemStorage.LookupEntry<ItemPrototype>(item->itemid);
+				ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item->itemid);
 
 				if (proto)
 				{
@@ -483,8 +440,18 @@ std::string SeenNeedRolls::Format()
     std::ostringstream out;
 
     for (auto& roll : value)
-        out << GuidKeyCompat(std::get<0>(roll.first)) << ":" << std::get<1>(roll.first) << ":" <<
-            GuidKeyCompat(std::get<2>(roll.first)) << "=" << (uint32)roll.second << ",";
+        out << TortoiseBots::guid::Key(std::get<0>(roll.first)) << ":" << std::get<1>(roll.first) << ":" <<
+            TortoiseBots::guid::Key(std::get<2>(roll.first)) << "=" << (uint32)roll.second << ",";
+
+    return out.str();
+}
+
+std::string PendingWonLoot::Format()
+{
+    std::ostringstream out;
+
+    for (auto const& entry : value)
+        out << TortoiseBots::guid::Key(entry.lootGuid) << ":" << entry.slot << ":" << entry.itemId << "x" << entry.itemCount << ",";
 
     return out.str();
 }

@@ -1,19 +1,56 @@
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "BudgetValues.h"
 #include "ItemUsageValue.h"
 #include "MountValues.h"
-#include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbAltBotHelpers.h"
+#include "host/TbTownActionHelpers.h"
 
 using namespace ai;
 
+namespace
+{
+// An item's durability and its maximum.
+uint32 ItemDurability(Item const* item) { return *item->m_itemData->Durability; }
+uint32 ItemMaxDurability(Item const* item) { return *item->m_itemData->MaxDurability; }
+
+// The cost column of the durability cost table for an item class/subclass: weapons in rows 0..20, armour in 21..30.
+uint8 ItemSubClassToDurabilityMultiplierId(uint32 itemClass, uint32 itemSubClass)
+{
+    switch (itemClass)
+    {
+        case ITEM_CLASS_WEAPON: return uint8(itemSubClass);
+        case ITEM_CLASS_ARMOR:  return uint8(itemSubClass + 21);
+        default: break;
+    }
+    return 0;
+}
+
+uint32 DurabilityCostMultiplier(DurabilityCostsEntry const* dcost, uint32 itemClass, uint32 itemSubClass)
+{
+    uint32 const idx = ItemSubClassToDurabilityMultiplierId(itemClass, itemSubClass);
+    if (idx < 21)
+        return dcost->WeaponSubClassCost[idx];
+    uint32 const armorIdx = idx - 21;
+    if (armorIdx < 8)
+        return dcost->ArmorSubClassCost[armorIdx];
+    return 0;
+}
+
+// The quality multiplier of the durability cost table.
+float DurabilityQualityMod(DurabilityQualityEntry const* dQualitymodEntry)
+{
+    return dQualitymodEntry->Data;
+}
+}
+
 uint32 RepairCostValue::RepairCost(const Item* item, bool fullCost)
 {
-    uint32 maxDurability = ItemMaxDurabilityCompat(item);
+    uint32 maxDurability = ItemMaxDurability(item);
     if (!maxDurability)
         return 0;
 
-    uint32 curDurability = ItemDurabilityCompat(item);
+    uint32 curDurability = ItemDurability(item);
 
     uint32 LostDurability = maxDurability;
 
@@ -25,26 +62,26 @@ uint32 RepairCostValue::RepairCost(const Item* item, bool fullCost)
             return 0;
     }
 
-    ItemPrototype const* ditemProto = GetItemProtoCompat(item);
+    ItemTemplate const* ditemProto = item->GetTemplate();
 
-    DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->ItemLevel);
+    DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->GetBaseItemLevel());
     if (!dcost)
         return 0;
 
-    uint32 dQualitymodEntryId = (ditemProto->Quality + 1) * 2;
+    uint32 dQualitymodEntryId = (ditemProto->GetQuality() + 1) * 2;
     DurabilityQualityEntry const* dQualitymodEntry = sDurabilityQualityStore.LookupEntry(dQualitymodEntryId);
     if (!dQualitymodEntry)
         return 0;
 
-    uint32 dmultiplier = DurabilityCostMultiplierCompat(dcost, ditemProto->Class, ditemProto->SubClass);
+    uint32 dmultiplier = DurabilityCostMultiplier(dcost, ditemProto->GetClass(), ditemProto->GetSubClass());
 
-    return uint32(LostDurability * dmultiplier * double(DurabilityQualityModCompat(dQualitymodEntry)));
+    return uint32(LostDurability * dmultiplier * double(DurabilityQualityMod(dQualitymodEntry)));
 }
 
 uint32 RepairCostValue::Calculate()
 {
     uint32 TotalCost = 0;
-    for (int i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = EQUIPMENT_SLOT_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         uint16 pos = ((INVENTORY_SLOT_BAG_0 << 8) | i);
 
@@ -62,7 +99,7 @@ uint32 RepairCostValue::Calculate()
 uint32 MaxGearRepairCostValue::Calculate()
 {
     uint32 TotalCost = 0;
-    for (int i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = EQUIPMENT_SLOT_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         uint16 pos = ((INVENTORY_SLOT_BAG_0 << 8) | i);
         Item* item = bot->GetItemByPos(pos);
@@ -70,11 +107,11 @@ uint32 MaxGearRepairCostValue::Calculate()
         if (!item)
             continue;
 
-        uint32 maxDurability = ItemMaxDurabilityCompat(item);
+        uint32 maxDurability = ItemMaxDurability(item);
         if (!maxDurability)
             continue;
 
-        uint32 curDurability = ItemDurabilityCompat(item);
+        uint32 curDurability = ItemDurability(item);
 
         if (i >= EQUIPMENT_SLOT_END && curDurability >= maxDurability) //Only count items equiped or already damanged.
             continue;
@@ -98,11 +135,11 @@ uint32 MinRepairCostValue::Calculate()
         if (!item)
             continue;
 
-        uint32 maxDurability = ItemMaxDurabilityCompat(item);
+        uint32 maxDurability = ItemMaxDurability(item);
         if (!maxDurability)
             continue;
 
-        uint32 curDurability = ItemDurabilityCompat(item);
+        uint32 curDurability = ItemDurability(item);
 
         if (curDurability > 0)
             continue;
@@ -150,7 +187,7 @@ uint32 MoneyNeededForValue::Calculate()
         moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_CLASS);
         break;
     case NeedMoneyFor::travel:
-        moneyWanted = bot->IsTaxiCheater() ? 0 : 1500; //15s for traveling half a continent. Todo: Add better calculation (Should be ???)
+        moneyWanted = bot->isTaxiCheater() ? 0 : 1500; //15s for traveling half a continent. Todo: Add better calculation (Should be ???)
         break;
     case NeedMoneyFor::gear:
         moneyWanted = level * level * level; //Or level^3 (10s @ lvl10, 3g @ lvl30, 20g @ lvl60, 50g @ lvl80): Todo replace (Should be ~total cost of all >green gear equiped)
@@ -181,7 +218,7 @@ uint32 MoneyNeededForValue::Calculate()
         float totalDeposit = 0;
         for (auto item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_AH)))
         {
-            float deposit = float(GetItemProtoCompat(item)->SellPrice * item->GetCount() * (time / MIN_AUCTION_TIME));
+            float deposit = float(item->GetTemplate()->GetSellPrice() * item->GetCount() * (time / MIN_AUCTION_TIME));
 
             deposit = deposit * 15 * 3.0f / 100.0f;
 
@@ -190,14 +227,14 @@ uint32 MoneyNeededForValue::Calculate()
             if (deposit < min_deposit)
                 deposit = min_deposit;
 
-            deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+            deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
             totalDeposit += deposit;
         }
 
         for (auto item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_BROKEN_AH)))
         {
-            float deposit = float(GetItemProtoCompat(item)->SellPrice * item->GetCount() * (time / MIN_AUCTION_TIME));
+            float deposit = float(item->GetTemplate()->GetSellPrice() * item->GetCount() * (time / MIN_AUCTION_TIME));
 
             deposit = deposit * 15 * 3.0f / 100.0f;
 
@@ -206,34 +243,34 @@ uint32 MoneyNeededForValue::Calculate()
             if (deposit < min_deposit)
                 deposit = min_deposit;
 
-            deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+            deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
             totalDeposit += deposit;
 
-            uint32 maxDurability = ItemMaxDurabilityCompat(item);
+            uint32 maxDurability = ItemMaxDurability(item);
             if (!maxDurability)
                 continue;
 
-            uint32 curDurability = ItemDurabilityCompat(item);
+            uint32 curDurability = ItemDurability(item);
 
             uint32 LostDurability = maxDurability - curDurability;
 
             if (LostDurability == 0)
                 continue;
 
-            ItemPrototype const* ditemProto = GetItemProtoCompat(item);
+            ItemTemplate const* ditemProto = item->GetTemplate();
 
-            DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->ItemLevel);
+            DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->GetBaseItemLevel());
             if (!dcost)
                 continue;
 
-            uint32 dQualitymodEntryId = (ditemProto->Quality + 1) * 2;
+            uint32 dQualitymodEntryId = (ditemProto->GetQuality() + 1) * 2;
             DurabilityQualityEntry const* dQualitymodEntry = sDurabilityQualityStore.LookupEntry(dQualitymodEntryId);
             if (!dQualitymodEntry)
                 continue;
 
-            uint32 dmultiplier = DurabilityCostMultiplierCompat(dcost, ditemProto->Class, ditemProto->SubClass);
-            uint32 costs = uint32(LostDurability * dmultiplier * double(DurabilityQualityModCompat(dQualitymodEntry)));
+            uint32 dmultiplier = DurabilityCostMultiplier(dcost, ditemProto->GetClass(), ditemProto->GetSubClass());
+            uint32 costs = uint32(LostDurability * dmultiplier * double(DurabilityQualityMod(dQualitymodEntry)));
 
             totalDeposit += costs;
         }

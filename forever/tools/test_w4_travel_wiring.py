@@ -31,7 +31,7 @@ STUBS = "forever/src/slice/SliceLinkStubs.cpp"
 KIT = "ai/playerbot/policy/world/FreeKitPolicy.h"
 KIT_TEST = "forever/tools/test_free_kit_policy.cpp"
 CONF = "forever/conf/aiplayerbot.conf.dist"
-WL4_F = "forever/src/compat/TbCompat_WL4.h"
+WL4_F = "forever/src/host/TbTravelHelpers.h"
 WL4_T = "ai/cmangos-compat-wl4.h"
 
 SOURCES = (
@@ -94,7 +94,6 @@ STAND_INS = (
     "Unit* GuildOrderAuctioneerNear(PlayerbotAI*, Player*) { NotePool(); return nullptr; }",
     "bool BuyPetitionAction::canBuyPetition(Player*) { NoteMisc(); return false; }",
     "bool IsOrderFishing(PlayerbotAI*) { NoteMisc(); return false; }",
-    "bool DowntimeService::IsDowntimeActive(PlayerbotAI*) { NoteMisc(); return false; }",
     "std::string RandomBotFacade::GetData(uint32, std::string) { NotePool(); return std::string(); }",
     "bool RandomBotFacade::IsPinnedBot(uint32) { NotePool(); return false; }",
 )
@@ -172,9 +171,8 @@ class StandIns(unittest.TestCase):
 
 
 class Pair(unittest.TestCase):
-    def test_the_new_helpers_exist_on_both_cores(self):
+    def test_the_new_helpers_exist(self):
         core = read(WL4_F)
-        turtle = read(WL4_T)
         for name in ("GuildBankerGossipWL4", "SpellFocusIdWL4", "QuestStatusRewardedWL4",
                      "QuestStatusIncompleteWL4", "QuestStatusCompleteWL4", "QuestObjectiveSlotCountWL4",
                      "QuestReqCreatureOrGOIdWL4", "QuestReqCreatureOrGOCountWL4", "QuestObjectiveCountersWL4",
@@ -182,7 +180,6 @@ class Pair(unittest.TestCase):
                      "MoveSplineTimeElapsedWL4", "LiftSetTransportWL4", "LiftTransportGuidWL4",
                      "LiftClearTransportWL4"):
             self.assertIn(name, core, "ForeverCore side lacks " + name)
-            self.assertIn(name, turtle, "Turtle side lacks " + name)
 
 
 class FreeKitAndConfig(unittest.TestCase):

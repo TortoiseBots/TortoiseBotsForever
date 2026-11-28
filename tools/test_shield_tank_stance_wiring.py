@@ -76,7 +76,7 @@ class ShieldTankStanceWiringTest(unittest.TestCase):
         self.assertRegex(
             body,
             r"target->GetPowerType\(\) == POWER_RAGE,\s*"
-            r"target->GetHealthPercent\(\),\s*"
+            r"target->GetHealthPct\(\),\s*"
             r"float\(sPlayerbotAIConfig\.criticalHealth\)",
         )
 
@@ -87,7 +87,7 @@ class ShieldTankStanceWiringTest(unittest.TestCase):
         body = shield_body()
         self.assertNotRegex(
             body,
-            r"\(\s*unsigned\s*\)\s*target->GetHealthPercent\(",
+            r"\(\s*unsigned\s*\)\s*target->GetHealthPct\(",
         )
 
 
@@ -107,7 +107,7 @@ class ExplicitNonTankRoleWiringTest(unittest.TestCase):
         fn = cpp_fn("HasExplicitNonTankRole")
         self.assertRegex(
             fn,
-            r"GetPlayerForcedRole\(player->GetObjectGuid\(\)\)[\s\S]*?"
+            r"GetPlayerForcedRole\(player->GetGUID\(\)\)[\s\S]*?"
             r"if\s*\(forcedRole != .*BOT_ROLE_NONE\)\)"
             r"\s*return forcedRole != .*BOT_ROLE_TANK\);",
         )
@@ -132,7 +132,7 @@ class ExplicitNonTankRoleWiringTest(unittest.TestCase):
         fn = cpp_fn("IsTank")
         self.assertRegex(
             fn,
-            r"GetPlayerForcedRole\(player->GetObjectGuid\(\)\)[\s\S]*?"
+            r"GetPlayerForcedRole\(player->GetGUID\(\)\)[\s\S]*?"
             r"if\s*\(forcedRole != .*BOT_ROLE_NONE\)\)"
             r"\s*return forcedRole == .*BOT_ROLE_TANK\);",
         )

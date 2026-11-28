@@ -25,32 +25,32 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 | Missing | What to do instead |
 | :--- | :--- |
 | Hired companions, recruiters, contracts and recruiter world buffs | Use your own characters (`.bot add`) or the free bots the pool logs in. |
-| Autonomous alt-bots (an alt that leaves your group keeps playing) | Log it out with `.bot logout`; it does not start playing on its own. |
 | Claiming a pool bot into your guild as your own companion | A free bot can accept a guild invite, but it keeps its own life and is not yours to order with `.bot`. |
-| Boss and raid tactics (per-boss interrupts, positioning, add rules, Fankriss/Patchwerk roles) | Fight the encounter with your own calls. `AiPlayerbot.RaidReactions` is off and the boss-tactic tables are not loaded. |
+| Boss and raid tactics (per-boss interrupts, positioning, add rules, Fankriss/Patchwerk roles) | Fight the encounter with your own calls. `AiPlayerbot.RaidReactions` is off and the boss-tactic tables are not loaded. `.bot raid tankface` and `.bot raid douse` work as player orders (see [Party Actions](commands/party-actions.md#raid-tactics)). |
 | Turtle custom raids, dungeons, spells and races | None of that content exists on the Forever client. |
-| Travel destinations outside the reduced set (trainer, auction house, mailbox, boss, gathering node) | Bots travel for grind spots, towns, vendors, repairs and leaving an outgrown zone; walk or fly to the other NPCs yourself. |
+| Travel destinations outside the reduced set (auction house, mailbox, boss, gathering node) | Bots travel for grind spots, towns, vendors, repairs, a class trainer and leaving an outgrown zone; walk or fly to the other NPCs yourself. |
 | Camp spots and Traveler's Tents | None. The camp tables are not loaded. |
-| The separate offline auction-house seller (`AiPlayerbot.AhBot.*`) | The organic bot market and its settings still exist. |
-| Pool lineages and adopting old bot accounts | The Forever pool creates its own characters and resets only its own rows. |
-| Alterac Valley, arenas and the random queue | Battleground fill covers Warsong Gulch and Arathi Basin only, and only when `TortoiseBots.Bg.Enable = 1`. |
-| Assigning a party crowd-control mark (`cc <mark>`) | `cc clear` works. A GameMaster can set one mark with `.tb cc`. |
+| The offline auction-house buyer (`AiPlayerbot.AhBot.Buyer.*`) | Off by default. When on, the seller buys players' listings out below TB's fair price (never bids, and never pool bots' listings unless `Buyer.IncludeBotListings = 1`). A listing is only taken while its poster and any bidder are offline, and the scan reaches a few hundred listings a cycle, so a busy house is worked through over several cycles. The organic bot buyer still runs when `TortoiseBots.World.Auction = 1` and `AiPlayerbot.AhMarketBuyer = 1`. |
+| Adopting old bot accounts | The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. (Its level 60s do roll level-1 lineage alts.) |
+| Arenas and the random queue | Battleground fill covers Warsong Gulch and Arathi Basin, and Alterac Valley when `av` is added to `TortoiseBots.Bg.Maps`; it all runs only when `TortoiseBots.Bg.Enable = 1`. |
 | Herbs and ore looted by the bot brain | The host gathers them when `TortoiseBots.World.Professions = 1` (off by default). |
+| Bot suggestions, channel posts and AI conversation | The broadcast suggestion engine, its text tables and the language-model bridge are not built. Short battle calls in `/say` are opt-in with `TortoiseBots.Chat.Say` (off by default). |
 | Engines that use game objects through the old use packet, item casts without an owned item, and the old taxi/transport model | The host provides its own flight, ride, fishing, lockbox, profession errands and multi-user object use where it needs them. |
 
-The `not ported yet` list also covers internals with no player-visible switch: the 1.12 packet tables, random item properties, keyring/bank slot assumptions, creature/game-object loot as a public member, emotes, talent-spec tables, bot texts and help topics, chat filters, and the old pool, hire, claim and guild-order stores. A server admin can see which ones the engine actually reached with `.tb unported`; the first reach also writes one `TortoiseBots: not ported yet: ...` line to the server log.
+The `not ported yet` list also covers internals with no player-visible switch: the 1.12 packet tables, random item properties, keyring/bank slot assumptions, creature/game-object loot as a public member, emotes, talent-spec tables, help topics, chat filters, and the old pool, hire, claim and guild-order stores. A server admin can see which ones the engine actually reached with `.tb unported`; the first reach also writes one `TortoiseBots: not ported yet: ...` line to the server log. Bot reply lines are not in that list: their table ships with the module and is read when `TortoiseBots.BotTexts.Enable = 1`.
 
 ## Timers and behaviour you will notice
 
 | Situation | What happens | What to do |
 | :--- | :--- | :--- |
 | Your master character logs out | A bot waits `TortoiseBots.Slice.MasterGraceSeconds` (300 s) for you to come back, then logs out. `0` logs it out at once. | Log back in within the grace, or use `.bot logout`. |
-| A commanded bot dies in a dungeon | Its body waits `TortoiseBots.Slice.DeadBackstopSeconds` (180 s); if nothing raises it, it releases and returns at the entrance. | Revive it yourself if you can. |
+| A commanded bot dies in a dungeon | Its body waits `TortoiseBots.Slice.DeadBackstopSeconds` (180 s); if nothing raises it, it releases and returns at the entrance. | Raise it with `.bot revive <bot>` while you are alive and out of combat. |
 | You summon the same bot twice | The second summon waits out `AiPlayerbot.OwnedBotSummonCooldown` (300 s). A GameMaster is not held by the wait. | Wait, or walk to the bot. |
-| You summon a bot that is dead, in combat, or in another instance | The shared teleport refuses; the reason comes back as a code in the `.bot summon` reply. | Wait until it is alive and out of combat, or enter its instance. |
+| You summon a bot that is dead, in combat, or in another instance | The shared teleport refuses; the reason comes back as a code in the `.bot summon` reply. | Raise a dead bot with `.bot revive`, wait until it is out of combat, or enter its instance. |
+| You revive a bot | Revive is out of combat on both sides and needs you alive; the same bot has the same wait as a summon (`AiPlayerbot.OwnedBotSummonCooldown`, 300 s); a battleground and a hardcore realm refuse it for everybody. | Leave combat, wait out the reply's seconds, or use `.bot revive <bot> here` to raise and bring it in one step. |
 | A bound (commanded) pool bot | The pool stops counting it and never logs it out; the account stays in use until the binding ends. | End the binding to return the bot to the pool. |
 | The pool is reset | Only at world startup, and only with `TortoiseBots.Pool.Reset`. `.reload config` never starts one and there is no live reset command. | Restart the world. |
-| A bot leaves your party | Nothing special: your own alt keeps following you, a free bot goes back to its own life. There is no alt-bot mode. | `.bot logout` an alt you no longer want. |
+| A bot leaves your party | With `AiPlayerbot.AltBots = 1` your own alt starts playing on its own, and with `TortoiseBots.AltBots.LevelZone = 1` (the default) it is moved once to a fitting zone's graveyard when it stands outside its level band; otherwise your alt keeps following you, and a free bot goes back to its own life. | `.bot logout` an alt you no longer want. |
 | The engine is not built in | `.tb engine <bot> on` refuses with `the engine is not built in`; every engine command answers the same. | Rebuild with `TORTOISEBOTS_SLICE1=ON`. |
 
 ## What bots cannot do
@@ -58,4 +58,4 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
 - Chat with players on their own. They answer orders and the questions the engine knows; there is no conversation model.
 - Hold a raid together without a player or a GameMaster: the run leader is a GameMaster command, and the boss rules it would need are not ported.
-- Play on the opposite faction's side of a battleground queue, or fill Alterac Valley.
+- Play on the opposite faction's side of a battleground queue, or run Warsong Gulch's flags and Arathi Basin's nodes (Alterac Valley's own tactics are behind `TortoiseBots.Bg.Av.Tactics`).

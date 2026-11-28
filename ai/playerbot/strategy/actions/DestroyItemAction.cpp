@@ -1,6 +1,7 @@
 
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "DestroyItemAction.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
@@ -32,7 +33,7 @@ void DestroyItemAction::DestroyItem(FindItemVisitor* visitor, Player* requester)
     {
 		Item* item = *i;
         // Never destroy order stock on an explicit id call.
-        if (item && bot->GetGuildId() && GuildOrderConsumesItem(bot, GetItemProtoCompat(item)->ItemId))
+        if (item && bot->GetGuildId() && GuildOrderConsumesItem(bot, item->GetEntry()))
             continue;
         std::ostringstream out; out << chat->formatItem(item) << " destroyed";
         bot->DestroyItem(item->GetBagSlot(),item->GetSlot(), true);
@@ -50,10 +51,10 @@ bool SmartDestroyItemAction::DestroyGreyJunk(Player* requester)
     std::map<uint32, uint32> valueById;
     for (Item* item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_VENDOR)))
     {
-        ItemPrototype const* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item->GetTemplate();
 
-        if (proto && proto->Quality == ITEM_QUALITY_POOR)
-            valueById[proto->ItemId] += proto->SellPrice * item->GetCount();
+        if (proto && proto->GetQuality() == ITEM_QUALITY_POOR)
+            valueById[proto->GetId()] += proto->GetSellPrice() * item->GetCount();
     }
 
     std::list<std::pair<uint32, uint32>> cheapestFirst(valueById.begin(), valueById.end());
@@ -108,7 +109,7 @@ bool SmartDestroyItemAction::DestroyUsages(Player* requester, std::vector<ItemUs
 bool SmartDestroyItemAction::Execute(Event& event)
 {
     // Issue #872: an alt-bot never destroys the player's items.
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
@@ -151,7 +152,7 @@ bool SmartDestroyItemAction::Execute(Event& event)
         FindItemsToTradeByQualityVisitor visitor(ITEM_QUALITY_POOR, 5);
         ai->InventoryIterateItems(&visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
         for (Item* item : visitor.GetResult())
-            itemIds.insert(GetItemProtoCompat(item)->ItemId);
+            itemIds.insert(item->GetEntry());
 
         for (auto& itemId : itemIds)
         {
@@ -205,7 +206,7 @@ bool DestroyAllGrayItemsAction::Execute(Event& event)
 {
     // Issue #872: an autonomous alt never destroys the player's items,
     // including grey trash (B14-adjacent footprint rule).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
@@ -219,11 +220,11 @@ bool DestroyAllGrayItemsAction::Execute(Event& event)
             {
                 if (Item* pItem = pBag->GetItemByPos(j))
                 {
-                    if (const ItemPrototype* proto = GetItemProtoCompat(pItem))
+                    if (ItemTemplate const* proto = pItem->GetTemplate())
                     {
-                        if (proto->Quality == ITEM_QUALITY_POOR)
+                        if (proto->GetQuality() == ITEM_QUALITY_POOR)
                         {
-                            std::ostringstream out; out << ai->GetChatHelper()->formatItem(GetItemProtoCompat(pItem)) << " destroyed";
+                            std::ostringstream out; out << ai->GetChatHelper()->formatItem(proto) << " destroyed";
                             sLog.outDetail("%s via DestroyAllGrayItemsAction", out.str().c_str());
                             bot->DestroyItem(pItem->GetBagSlot(), pItem->GetSlot(), true);
                             ai->TellPlayer(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
@@ -236,15 +237,15 @@ bool DestroyAllGrayItemsAction::Execute(Event& event)
         }
     }
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
-            if (const ItemPrototype* proto = GetItemProtoCompat(pItem))
+            if (ItemTemplate const* proto = pItem->GetTemplate())
             {
-                if (proto->Quality == ITEM_QUALITY_POOR)
+                if (proto->GetQuality() == ITEM_QUALITY_POOR)
                 {
-                    std::ostringstream out; out << ai->GetChatHelper()->formatItem(GetItemProtoCompat(pItem)) << " destroyed";
+                    std::ostringstream out; out << ai->GetChatHelper()->formatItem(proto) << " destroyed";
                     sLog.outDetail("%s via DestroyAllGrayItemsAction", out.str().c_str());
                     bot->DestroyItem(pItem->GetBagSlot(), pItem->GetSlot(), true);
                     ai->TellPlayer(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);

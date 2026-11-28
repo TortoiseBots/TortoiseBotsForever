@@ -1,11 +1,13 @@
 
 #include "playerbot/playerbot.h"
+#include "CreatureData.h"
 #include "PaladinTriggers.h"
 #include "PaladinActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
+#include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
 
 using namespace ai;
@@ -61,7 +63,7 @@ bool SealInMeleeTrigger::IsActive()
 	if (!SealTrigger::IsActive())
 		return false;
 	Unit* target = AI_VALUE(Unit*, "current target");
-	return target && bot->CanReachWithMeleeAutoAttack(target);
+	return target && bot->IsWithinMeleeRange(target);
 }
 
 bool ProtPaladinSealTrigger::IsActive()
@@ -73,7 +75,7 @@ bool ProtPaladinSealTrigger::IsActive()
     Unit* const target = AI_VALUE(Unit*, "current target");
     Creature* const creature = target && target->IsCreature() ? static_cast<Creature*>(target) : nullptr;
     bool const targetIsBoss = creature &&
-        (creature->IsWorldBoss() || ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry()));
+        (creature->isWorldBoss() || ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry()));
     bool const inFiveMan = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid();
     bool const lowMana = AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana;
     bool const knowsWisdom = ai->HasSpell("seal of wisdom");
@@ -123,9 +125,11 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
         return state;
 
     Creature* creature = dynamic_cast<Creature*>(target);
-    CreatureInfo const* info = creature ? creature->GetCreatureInfo() : nullptr;
-    bool const eliteOrBoss = info && (CreatureRankCompat(creature) == CREATURE_ELITE_ELITE || CreatureRankCompat(creature) == CREATURE_ELITE_RAREELITE ||
-        CreatureRankCompat(creature) == CREATURE_ELITE_WORLDBOSS);
+    CreatureTemplate const* info = creature ? creature->GetCreatureTemplate() : nullptr;
+    CreatureClassifications const classification =
+        creature ? creature->GetCreatureClassification() : CreatureClassifications::Normal;
+    bool const eliteOrBoss = info && (creature->isWorldBoss() || classification == CreatureClassifications::Elite ||
+        classification == CreatureClassifications::RareElite);
     bool const inInstance = bot->GetMap() && bot->GetMap()->IsDungeon();
     bool const inFiveMan = inInstance && !bot->GetMap()->IsRaid();
     if (!eliteOrBoss && !inInstance)
@@ -137,7 +141,7 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     if (healer)
     {
         Unit* toHeal = AI_VALUE(Unit*, "party member to heal");
-        partyNeedsHealing = toHeal && toHeal->GetHealthPercent() < (float)sPlayerbotAIConfig.mediumHealth;
+        partyNeedsHealing = toHeal && toHeal->GetHealthPct() < (float)sPlayerbotAIConfig.mediumHealth;
     }
     if (!JudgementUpkeepAffordable(healer, mana, (uint8)sPlayerbotAIConfig.mediumMana, partyNeedsHealing))
         return state;
@@ -161,7 +165,7 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
                 tankTarget = memberTarget == target;
             }
             else
-                tankTarget = member->GetSelectionGuid() == target->getObjectGuid();
+                tankTarget = member->GetTarget() == target->GetGUID();
         }
 
         if (member->GetClass() != CLASS_PALADIN || paladinCount >= kMaxJudgementPaladins)
@@ -172,18 +176,18 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
         if (member != bot && (member->GetMapId() != bot->GetMapId() || bot->GetDistance(member) > 100.0f))
             continue;
         JudgementPaladin& entry = paladins[paladinCount++];
-        entry.id = GuidKeyCompat(member->GetObjectGuid());
+        entry.id = GuidKeyCompat(member->GetGUID());
         entry.healer = PlayerbotAI::IsHeal(member);
         entry.tank = PlayerbotAI::IsTank(member);
         entry.canWisdom = paladinAi->HasSpell("seal of wisdom");
         entry.canLight = paladinAi->HasSpell("seal of light");
     }
 
-    if (!IsJudgementUpkeepTarget(true, eliteOrBoss, tankTarget && inInstance, (uint8)target->GetHealthPercent()))
+    if (!IsJudgementUpkeepTarget(true, eliteOrBoss, tankTarget && inInstance, (uint8)target->GetHealthPct()))
         return state;
 
     bool const tankMayOwnWisdom = sPlayerbotAIConfig.protPaladinDungeonWisdom && inFiveMan;
-    state.kind = JudgementKindFor(GuidKeyCompat(bot->GetObjectGuid()), paladins, paladinCount, tankMayOwnWisdom);
+    state.kind = JudgementKindFor(GuidKeyCompat(bot->GetGUID()), paladins, paladinCount, tankMayOwnWisdom);
     if (state.kind == JudgementKind::None)
         return state;
 
@@ -191,11 +195,11 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     // The debuff counts whoever applied it: a player paladin's still-fresh
     // Judgement is left alone and refreshed only once it is about to lapse.
     Aura* debuff = ai->GetAura(wisdom ? "judgement of wisdom" : "judgement of light", target);
-    state.needsRefresh = JudgementNeedsRefresh(debuff != nullptr, debuff ? debuff->GetAuraDuration() : 0);
+    state.needsRefresh = JudgementNeedsRefresh(debuff != nullptr, debuff ? debuff->GetDuration() : 0);
     state.anySealUp = ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", NULL);
     state.wantedSealUp = ai->HasAura(wisdom ? "seal of wisdom" : "seal of light", bot);
     uint32 const judgementId = AI_VALUE2(uint32, "spell id", "judgement");
-    state.judgementReady = judgementId && !bot->HasSpellCooldown(judgementId);
+    state.judgementReady = judgementId && !bot->GetSpellHistory()->HasCooldown(judgementId);
     return state;
 }
 } // namespace
@@ -270,7 +274,7 @@ bool GreaterBlessingTrigger::IsActive()
     Unit* target = GetTarget();
     if (target)
     {
-        if (!bot->GetMap()->IsDungeon() && !MapIsBattlegroundCompat(bot->GetMap()))
+        if (!bot->GetMap()->IsDungeon() && !bot->GetMap()->IsBattleground())
             return false;
 
         std::vector<std::string> altBlessings;
@@ -355,7 +359,7 @@ Unit* FindBlessingCandidate(PlayerbotAI* ai, Player* bot, bool greaterOnly)
             continue;
         // Hidden GM masters can never land a spell (see the action-side
         // scan): skip them so they never wedge the trigger either.
-        if (member != bot && PlayerHiddenGmCompat(member))
+        if (member != bot && !member->isGMVisible())
             continue;
         if (member == bot)
         {
@@ -391,7 +395,7 @@ Unit* FindBlessingCandidate(PlayerbotAI* ai, Player* bot, bool greaterOnly)
     {
         for (Player* member : *bucket)
         {
-            if (sServerFacade.getDistance2d(member, bot) > 30.0f)
+            if (sServerFacade.GetDistance2d(member, bot) > 30.0f)
                 continue;
             if (CouldBless(member) && sServerFacade.IsWithinLOSInMap(bot, member))
                 return member;
@@ -425,7 +429,7 @@ Unit* FindBlessingCandidate(PlayerbotAI* ai, Player* bot, bool greaterOnly)
             Pet* pet = member->GetPet();
             if (!pet || !pet->IsInWorld() || !pet->IsAlive())
                 continue;
-            if (sServerFacade.getDistance2d(pet, bot) > 30.0f)
+            if (sServerFacade.GetDistance2d(pet, bot) > 30.0f)
                 continue;
             if (CouldBlessPet(pet) && sServerFacade.IsWithinLOSInMap(bot, pet))
                 return pet;
@@ -442,7 +446,7 @@ bool BlessingOnPartyTrigger::IsActive()
 
 bool GreaterBlessingOnPartyTrigger::IsActive()
 {
-    if (!bot->GetMap()->IsDungeon() && !MapIsBattlegroundCompat(bot->GetMap()))
+    if (!bot->GetMap()->IsDungeon() && !bot->GetMap()->IsBattleground())
         return false;
 
     Unit* target = FindBlessingCandidate(ai, bot, true);
@@ -601,7 +605,7 @@ bool HolyMeleeWeaveReachTrigger::IsActive()
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!ReadHolyMeleeWeaveAllowed(ai, bot, target))
         return false;
-    return !bot->CanReachWithMeleeAutoAttack(target) || !sServerFacade.IsWithinLOSInMap(bot, target);
+    return !bot->IsWithinMeleeRange(target) || !sServerFacade.IsWithinLOSInMap(bot, target);
 }
 
 bool HolyMeleeWeaveAttackTrigger::IsActive()
@@ -609,7 +613,60 @@ bool HolyMeleeWeaveAttackTrigger::IsActive()
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!ReadHolyMeleeWeaveAllowed(ai, bot, target))
         return false;
-    if (!bot->CanReachWithMeleeAutoAttack(target))
+    if (!bot->IsWithinMeleeRange(target))
         return false;
-    return bot->GetVictim() != target || !bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING);
+    return bot->GetVictim() != target || !bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+}
+
+bool HammerOfTheRighteousTrigger::IsActive()
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+
+    TortoiseBots::protstrike::HammerRowInput row;
+    row.resolvable = SpellNoCooldownTrigger::IsActive();
+    row.inMelee = target && bot->IsWithinMeleeRange(target);
+    row.manaPct = AI_VALUE2(uint8, "mana", "self target");
+    row.manaFloor = sPlayerbotAIConfig.lowMana;
+    return TortoiseBots::protstrike::OffersHammer(row);
+}
+
+bool HolyStrikeFallbackTrigger::IsActive()
+{
+    return TortoiseBots::protstrike::OffersHolyStrikeFallback(
+        ai->HasSpell("hammer of the righteous"), SpellNoCooldownTrigger::IsActive());
+}
+
+bool SwiftJudgementTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", NULL))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && bot->GetDistance(target) <= kJudgementRangeYd;
+}
+
+bool LightsVigilTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+    if (!ai->HasSpell("holy shock"))
+        return false;
+
+    Unit* tank = GetTarget();
+    if (!tank || !tank->IsInCombat())
+        return false;
+
+    return ai->GetAura("light's vigil", tank, true) == nullptr;
+}
+
+bool OathOfLightTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* tank = GetTarget();
+    return tank && ai->GetAura("oath of light", tank, true) == nullptr;
 }

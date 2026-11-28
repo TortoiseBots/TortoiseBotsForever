@@ -321,7 +321,7 @@ namespace ai
             Unit* target = GetTarget();
             bool ok = CastSpellTargetAction::Execute(event);
             if (ok && target && bot->GetGroup() && target != bot)
-                BuffClaimRegistry::Claim(bot->GetObjectGuid(), target->GetObjectGuid(), "innervate");
+                BuffClaimRegistry::Claim(bot->GetGUID(), target->GetGUID(), "innervate");
             return ok;
         }
 
@@ -357,7 +357,7 @@ namespace ai
             float maxRange = 0.0f;
             if (!ai->GetSpellRange("innervate", &maxRange))
                 return false;
-            if (sServerFacade.getDistance2d(bot, target) > maxRange)
+            if (sServerFacade.GetDistance2d(bot, target) > maxRange)
                 return false;
             return CastSpellAction::isUseful();
         }
@@ -479,6 +479,14 @@ namespace ai
     {
     public:
         CastTigersFuryAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "tiger's fury") {}
+    };
+
+    // Forever's Feral energy refill: a self-cast with no aura, so the trigger
+    // owns the "worth it" decision (cat form, low energy, enough mana).
+    class CastShiftingPowerAction : public CastBuffSpellAction
+    {
+    public:
+        CastShiftingPowerAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "shifting power") {}
     };
 
     class CastRakeAction : public CastMeleeDebuffSpellAction

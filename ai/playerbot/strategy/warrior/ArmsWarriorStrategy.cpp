@@ -72,6 +72,12 @@ void ArmsWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "overpower",
         NextAction::array(0, new NextAction("overpower", ACTION_HIGH), NULL)));
 
+    // Forever's kill-window strike: only a kill opens the 402975 aura, and the
+    // free hit plus heal outranks the plain rotation but never the execute.
+    triggers.push_back(new TriggerNode(
+        "victory rush",
+        NextAction::array(0, new NextAction("victory rush", ACTION_HIGH + 1), NULL)));
+
     triggers.push_back(new TriggerNode(
         "instant slam",
         NextAction::array(0, new NextAction("slam", ACTION_HIGH + 2), NULL)));
@@ -89,11 +95,6 @@ void ArmsWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("spearing strike", ACTION_NORMAL + 2), NULL)));
 
     // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "master strike",
-        NextAction::array(0, new NextAction("master strike", ACTION_NORMAL + 4), NULL)));
-#endif
     triggers.push_back(new TriggerNode(
         "whirlwind",
         NextAction::array(0, new NextAction("whirlwind", ACTION_NORMAL + 2), NULL)));
@@ -276,7 +277,7 @@ void ArmsWarriorBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "feared",
-        NextAction::array(0, new NextAction("berserker rage", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("berserker rage fear", ACTION_INTERRUPT), NULL)));
 
 }
 
@@ -453,7 +454,7 @@ public:
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             ai->HasAura("battle stance", bot) &&
             bot->HasSpell(12292) &&
-            !bot->HasSpellCooldown(12292) &&
+            !bot->GetSpellHistory()->HasCooldown(12292) &&
             !bot->HasAura(12292))
         {
             return 0.0f;
@@ -464,7 +465,7 @@ public:
         if ((actionName == "battle stance") &&
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             bot->HasSpell(12292) &&
-            bot->HasSpellCooldown(12292))
+            bot->GetSpellHistory()->HasCooldown(12292))
         {
             return 0.0f;
         }
@@ -492,7 +493,7 @@ public:
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             ai->HasAura("battle stance", bot) &&
             bot->HasSpell(12292) &&
-            !bot->HasSpellCooldown(12292) &&
+            !bot->GetSpellHistory()->HasCooldown(12292) &&
             !bot->HasAura(12292))
         {
             return 0.0f;
@@ -503,7 +504,7 @@ public:
         if ((actionName == "battle stance") &&
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             bot->HasSpell(12292) &&
-            bot->HasSpellCooldown(12292))
+            bot->GetSpellHistory()->HasCooldown(12292))
         {
             return 0.0f;
         }
@@ -531,7 +532,7 @@ public:
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             ai->HasAura("battle stance", bot) &&
             bot->HasSpell(12292) &&
-            !bot->HasSpellCooldown(12292) &&
+            !bot->GetSpellHistory()->HasCooldown(12292) &&
             !bot->HasAura(12292))
         {
             return 0.0f;
@@ -542,7 +543,7 @@ public:
         if ((actionName == "battle stance") &&
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             bot->HasSpell(12292) &&
-            bot->HasSpellCooldown(12292))
+            bot->GetSpellHistory()->HasCooldown(12292))
         {
             return 0.0f;
         }

@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "playerbot/policy/class/ArcaneRupturePolicy.h"
 #include "playerbot/policy/class/FlamestrikeWindowPolicy.h"
 #include "playerbot/policy/class/MageAoeSafetyPolicy.h"
@@ -30,7 +31,7 @@ bool BlinkBackTrigger::IsActive()
     if (target->GetVictim() != bot)
         return false;
     // Inside ~8 yd melee reach of the bot: blink away, then resume nuking.
-    return sServerFacade.getDistance2d(bot, target) <= 8.0f;
+    return sServerFacade.GetDistance2d(bot, target) <= 8.0f;
 }
 
 namespace
@@ -49,10 +50,10 @@ bool ManaShortForNuke(PlayerbotAI* ai, Player* bot, std::string const& nuke)
     uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", nuke)->Get();
     if (!spellId)
         return false;
-    SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
-    if (!spellInfo || spellInfo->powerType != POWER_MANA)
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!spellInfo || TbSpellHelpers::PowerType(spellInfo) != POWER_MANA)
         return false;
-    uint32 const cost = SpellPowerCostCompat(spellInfo, bot);
+    uint32 const cost = TbSpellHelpers::PowerCost(spellInfo, bot);
     return NukeUnaffordable(true, bot->GetPower(POWER_MANA), cost);
 }
 
@@ -213,8 +214,8 @@ bool HeatingUpTrigger::IsActive()
     // The stack cap is the spell's own StackAmount (CumulativeAura, 3 on 70959); a store without the row
     // (0) accepts any stack rather than never firing. A partial stack is spent once the aura is about to
     // expire, which is the branch that makes the row fire at the bots' crit rate.
-    SpellEntry const* proc = GetSpellEntryCompat(aura->GetSpellProto());
-    HeatingUpState state{true, aura->GetStackAmount(), aura->GetAuraDuration()};
+    SpellInfo const* proc = aura->GetSpellInfo();
+    HeatingUpState state{true, aura->GetStackAmount(), aura->GetDuration()};
     return ShouldCastHeatingUpPyroblast(state, proc ? proc->StackAmount : 0);
 }
 
@@ -288,9 +289,9 @@ bool IciclesChannelCheckTrigger::IsActive()
 {
     if (Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
     {
-        if (GetSpellEntryCompat(spell->m_spellInfo))
+        if (spell->m_spellInfo)
         {
-            uint32 id = GetSpellEntryCompat(spell->m_spellInfo)->Id;
+            uint32 id = spell->m_spellInfo->Id;
             if (id == 52516 || id == 51991 || id == 51995 || id == 51997)
             {
                 Unit* target = AI_VALUE(Unit*, "current target");
@@ -305,7 +306,7 @@ bool EvocationChannelCheckTrigger::IsActive()
 {
     if (Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
     {
-        if (GetSpellEntryCompat(spell->m_spellInfo) && GetSpellEntryCompat(spell->m_spellInfo)->Id == 12051)
+        if (spell->m_spellInfo && spell->m_spellInfo->Id == 12051)
         {
             // Evocation restores mana; channeling at full mana wastes the
             // vulnerable window. Target-death does not apply (self channel).
@@ -406,7 +407,7 @@ bool FrostNovaWindowTrigger::IsActive()
             continue;
 
         // Nova reaches 10yd; a mob beyond it cannot be rooted by this cast.
-        if (!sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(bot, unit), 10.0f))
+        if (!sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, unit), 10.0f))
             continue;
 
         if (unit->GetVictim() == bot)
@@ -419,12 +420,12 @@ bool BlizzardChannelCheckTrigger::IsActive()
 {
     if (Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
     {
-        if (GetSpellEntryCompat(spell->m_spellInfo))
+        if (spell->m_spellInfo)
         {
             // Per-rank Blizzard channel ids (effect spells): 10 rank 1,
             // 6141 rank 2, 8427 rank 3, 10185/10186/10187 ranks 4-6.
             // Matches mod-playerbots BlizzardChannelCheckTrigger ids.
-            uint32 id = GetSpellEntryCompat(spell->m_spellInfo)->Id;
+            uint32 id = spell->m_spellInfo->Id;
             if (id == 10 || id == 6141 || id == 8427 ||
                 id == 10185 || id == 10186 || id == 10187)
             {

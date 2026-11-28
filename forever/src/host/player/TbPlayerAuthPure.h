@@ -3,6 +3,7 @@
 // objects is forever/src/host/player/TbPlayerCmd.cpp (`FactsOf`).
 #pragma once
 
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -60,14 +61,14 @@ inline Tier TierOf(std::string_view verb)
     if (word == "follow" || word == "stay" || word == "attack" || word == "flee" || word == "who" || word == "roster" ||
         word == "list" || word == "stats")
         return Tier::Tactical;
-    if (word == "add" || word == "logout" || word == "remove" || word == "summon")
+    if (word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "revive")
         return Tier::Owner;
     return Tier::Owner;
 }
 
 // The caller and the bot, as the host reads them. Ownership is the Battle.net account (D-1 amendment, 2026-11-22):
 // `Caller.account` is the Battle.net account of the caller's session; `BotFacts.account` is that same id when the bot
-// character's game account is one of the caller's Battle.net account's game accounts (read fresh per command), else 0.
+// character's game account belongs to the caller's Battle.net account (the bot's own is cached at its login), else 0.
 // So two game accounts of one Battle.net account own the same bots. A guid is never a guess at ownership.
 struct Caller
 {
@@ -85,6 +86,7 @@ struct BotFacts
     std::uint64_t groupLeader = 0;
     bool leaderIsBot = false;
     bool inRun = false;
+    std::uint64_t hirer = 0;   // the recorded hirer of a hired companion (HireLifecycle::GetMaster), 0 = not a hire
 };
 
 enum class Verdict
@@ -94,6 +96,13 @@ enum class Verdict
     NotYours,
     InRun,
 };
+
+// The one owner rule of every surface: two characters are one owner's when both Battle.net ids are known and equal. Account 0 is
+// "unknown" and never matches (fail closed); a guid is never compared here.
+inline bool OwnsBnet(std::uint32_t callerBnet, std::uint32_t botBnet)
+{
+    return callerBnet != 0 && botBnet != 0 && callerBnet == botBnet;
+}
 
 inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
 {
@@ -106,7 +115,7 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
     if (caller.gm)
         return Verdict::Allowed;
     // The bot's own Battle.net account. Account 0 is "unknown", never a match between two characters without one.
-    if (caller.account != 0 && bot.account != 0 && caller.account == bot.account)
+    if (OwnsBnet(caller.account, bot.account))
         return Verdict::Allowed;
     if (tier == Tier::Tactical)
     {
@@ -120,16 +129,36 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
     return Verdict::NotYours;
 }
 
+// The owner half of the rule on its own, with no answer about acting now: the bot's own Battle.net account (two game accounts
+// of one Battle.net account own the same bots) or the recorded hirer of a hire. A guid of 0 is never an owner and account 0 is
+// "unknown", never a match; a GameMaster's way in is Decide's, and `.bot revive all` asks `boundToCaller` for a GM instead.
+inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
+{
+    if (OwnsBnet(caller.account, bot.account))
+        return true;
+    return bot.hirer != 0 && bot.hirer == caller.guid;
+}
+
+// A hired companion lives on a hire account, not on its hirer's Battle.net account, so `Decide` alone answers `not-yours` to the
+// player who hired it. This is `OwnsBot` before the codes `Decide` reports; `Decide` itself is unchanged, so every other verb keeps
+// its behaviour until a ticket widens it, and a run still refuses its owner.
+inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
+{
+    if (bot.isBot && !bot.inRun && OwnsBot(caller, bot))
+        return Verdict::Allowed;
+    return Decide(caller, bot, Tier::Owner);
+}
+
 // The owner tier of the chat words (R5 fix, ADR 0005: ownership is the Battle.net account). The legacy whisper gate
 // (PlayerbotAI::IsBotOwnerOrGm) asks this for a line from a real player to a bot: `callerBnet` is the sender's Battle.net account
-// and `botOwnerBnet` is that same id when the bot character's game account is one of the sender's Battle.net account's game accounts
-// (read fresh, the way `.bot` reads it: TbPlayerCmd.cpp OwnerScope), else 0. A GM always passes; account 0 is "unknown" and never
-// matches. Two game accounts of one Battle.net account own the same bots; a stranger or a group member who is not the owner does not.
+// and `botOwnerBnet` is the bot character's own Battle.net account (cached at its login, the way `.bot` reads it: TbPlayerCmd.cpp
+// FactsOf), else 0. A GM always passes; account 0 is "unknown" and never matches. Two game accounts of one Battle.net account own
+// the same bots; a stranger or a group member who is not the owner does not.
 inline bool ChatOwnerAllowed(bool gm, std::uint32_t callerBnet, std::uint32_t botOwnerBnet)
 {
     if (gm)
         return true;
-    return callerBnet != 0 && botOwnerBnet != 0 && callerBnet == botOwnerBnet;
+    return OwnsBnet(callerBnet, botOwnerBnet);
 }
 
 inline char const* CodeOf(Verdict verdict)
@@ -164,6 +193,20 @@ inline bool ClaimsCommand(std::string_view text, std::string_view& rest)
     while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())))
         rest.remove_prefix(1);
     return true;
+}
+
+// TortoiseBots.Player.MaxBots: the configured value as the owned-login cap, 0..39 (39 is the player's own group plus a full
+// 40-player raid). A value above 39 is clamped; 0 refuses every owned login.
+inline std::uint32_t MaxBotsCap(std::int32_t configured)
+{
+    return static_cast<std::uint32_t>(std::clamp<std::int32_t>(configured, 0, 39));
+}
+
+// Whether `.bot add` may fill a raid: a configured cap above the party's four (five with the player) and the raid feature on.
+// The login path ANDs the answer with its own switch again; at a cap of four or less the party keeps the 5-man refusal.
+inline bool OwnedLoginMayRaid(std::uint32_t maxBots, bool raidsEnabled)
+{
+    return raidsEnabled && maxBots > 4;
 }
 
 // D-3/D-7: an owned login may skip the one-bot-per-account rule only for a character on the owner's Battle.net account and

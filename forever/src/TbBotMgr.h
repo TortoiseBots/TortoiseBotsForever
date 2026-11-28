@@ -49,8 +49,8 @@ public:
     // started (W0): a pool bot is always a free bot, and IsPoolBot answers for the scheduler. `engine` asks for the real brain
     // on a commanded bot that is neither free nor owned (a hire): on a server with TortoiseBots.Slice.EngineByDefault off, every
     // other commanded bot runs the follow-only spike.
-    // allowRaid: the join may make or fill a raid (TortoiseBots.Raid.Enable = 1): only the explicit `.tb login`, `.tb group` and `.tb party` pass
-    // it; every automatic join keeps the 5-man party.
+    // allowRaid: the join may make or fill a raid (TortoiseBots.Raid.Enable = 1): only the explicit `.tb login`, `.tb group`, `.tb party` and a
+    // `.bot add` under a cap above 4 pass it; every automatic join keeps the 5-man party.
     std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false, bool pool = false, bool owned = false,
         bool engine = false, bool allowRaid = false);
 
@@ -91,13 +91,21 @@ public:
     // W1: a free bot has no master and plays the grind/live kit. `.tb free <bot> on|off`; empty string = done, else the reason.
     std::string SetFree(ObjectGuid characterGuid, bool on);
     bool IsFreeBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.free; }
+    // A free bot that is the pool's or a console bot's, never a player's alt playing on its own (an owned bot that left its
+    // owner's party, host/TbHostAltBots). Pool behaviour keyed on free mode asks this, so an alt keeps the player's gear,
+    // gold, guild and PvP flag: auction house, guild mail and joining, capital errands, profession upkeep, world PvP.
+    bool IsFreePoolBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.free && !itr->second.owned; }
 
     // W0: a bot the pool scheduler logged in (Login(..., pool=true)), loading or in the world. The scheduler's own view of its
     // online count and sessions is built from this; `IsFreeBot` tells a pool bot that is still playing free from one that got a
     // master (BindMaster clears `free`, so it leaves the count and is never logged out by the pool).
     bool IsPoolBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.pool; }
-    // D-3: an owner's alt (`.bot add`). Never a free bot, so #24 never applies to one (BotFacts::owned).
+    // D-3: an owner's alt (`.bot add`). #24 never applies to one (BotFacts::owned), and once it plays on its own it is free
+    // mode without being a pool bot (IsFreePoolBot).
     bool IsOwnedBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.owned; }
+    // D-3: the Battle.net account that logged the bot in as its alt (0 when it was not an owned login). The alt-bot session's
+    // owner: `.bot alts`, the owner's logout and taking it back all key on it.
+    uint32 AddingOwnerBnetOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? 0 : itr->second.ownerBnet; }
 
     // #24: TortoiseBots.World.PoolShareMobs.*, read and clamped by LoadConfig; the host table (host/TbHostShareMobs.cpp) reads it.
     world::ShareMobsConfig GetShareMobsConfig() const { return _shareMobs; }
@@ -204,12 +212,20 @@ public:
     bool RaidsEnabled() const { return _raidsEnabled; }
     // `.tb enter`: the bot walks into the area trigger's box (its engine is down meanwhile) and the core's own area-trigger handler is called for it
     // (WorldSession::HandleAreaTriggerOpcode, MiscHandler.cpp:538), which asks the core's entry rule and teleports it. `leader` (not empty) = the
-    // party leader's guid: the bot calls the handler only after the leader stands on the trigger's target map (followers enter after their leader
-    // into the SAME instance: the group's recent instance, MapManager.cpp:300). `direct` = the D1 fallback: no walk and no handler, the same checks,
+    // party leader's guid: the bot calls the handler only after the leader stands on the trigger's target map and the instance the core
+    // would select for the bot is the leader's (MapManager.cpp:264-303: a human member's live copy first, then a lock, then the recent one).
+    // `direct` = the D1 fallback: no walk and no handler, the same checks,
     // then Player::TeleportTo to the trigger's target (the instance's entrance when it names one), exactly the handler's last step.
     // Empty `code` = started (the walk begins), else the refusal (nothing was started or changed).
     struct EntryStart { std::string code; std::string text; };
     EntryStart StartEntry(ObjectGuid botGuid, uint32 triggerId, ObjectGuid leader, bool direct);
+    // `.tb enter map <id>` through a server-side area trigger spawn (host/TbH4.h): there is no DB2 box to walk into, so the
+    // bot walks into the spawn's real shape (its box/polygon/cylinder/disk or sphere with the spawn's rotation, tested the
+    // way the core's AreaTrigger::SearchUnitIn* test it) and the core's own trigger teleports it. The host never teleports
+    // an entrance itself. `leader` as in StartEntry: a follower waits at a point outside the shape until the core would
+    // select its leader's instance for it, and a refused leader refuses the rest (`leader-refused`). `safeLocId` and
+    // `targetMap` are the index's answer.
+    EntryStart StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint32 safeLocId, uint32 targetMap, ObjectGuid leader);
     // What `.tb state` shows: the way of the last map change and its refusal. `entering` is true while a walk or a teleport of an entry is running.
     struct EntryInfo
     {
@@ -259,10 +275,21 @@ private:
     struct Entry
     {
         bool active = false;
+        bool serverAt = false;         // a server-side trigger spawn: the bot walks into its shape, the core teleports it
+        uint32 spawnId = 0;            // that spawn (areatrigger.SpawnId), when serverAt
         uint32 triggerId = 0;
         uint32 targetMap = 0;
         uint32 safeLocId = 0;          // the trigger's target safe location (world_safe_locs id)
         ObjectGuid leader;             // empty = this bot is the leader (no gate)
+        ObjectGuid group;              // the party it was ordered with: a follower whose party changed is cancelled
+        uint32 instanceId = 0;         // the instance its leader was released into (0 = none to check on arrival)
+        bool released = false;         // the follower rule admitted this bot: a landing before it is not this job's transfer
+        uint32 sourceMap = 0;          // the way back out of a landing in another copy: the order spot, or for a
+                                       // server-side entrance a point checked to be outside the spawn's shape
+        float sourceX = 0.0f;
+        float sourceY = 0.0f;
+        float sourceZ = 0.0f;
+        float sourceO = 0.0f;
         bool direct = false;
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
@@ -280,7 +307,7 @@ private:
         bool following = false;
         bool placed = false;         // moved next to the master after login
         bool wantParty = false;      // joins the master's party once both are in the world (Login with a master)
-        bool allowRaid = false;      // that join may make or fill a raid (`.tb login`, with TortoiseBots.Raid.Enable = 1)
+        bool allowRaid = false;      // that join may make or fill a raid (`.tb login`, `.bot add` above a 4 cap; TortoiseBots.Raid.Enable = 1)
         uint32 ownerLoadingMs = 0;   // how long the account's real session has been loading a character
         uint32 thinkMs = 0;
         uint32 lastTurnMs = 0;       // world time of this bot's last pass, so a budgeted bot gets the time since its last turn
@@ -350,6 +377,9 @@ private:
     // H4 private steps
     void UpdateEntry(Bot& bot, Player* me, uint32 diff);
     void FailEntry(Bot& bot, std::string code, std::string text);
+    // A landing in another copy than the leader's is undone: the bot goes back to where its entry was ordered from, and the
+    // message says whether the core took the return teleport.
+    void UndoEntryLanding(Bot& bot, Player* me, std::string text);
     void TrackLife(Bot& bot, Player* me);
     void FreeThink(Bot& bot, Player* me);
     void GhostRescue(Bot& bot, Player* me);

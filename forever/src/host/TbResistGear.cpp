@@ -8,9 +8,9 @@
 // builds (the auto-equip gate asks `Holding`), while the tank/pin questions need the engine's role rules and are
 // asked only in the engine build.
 #include "host/TbResistGear.h"
+#include "host/TbBackpackSlots.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-#include "compat/botpch_forever.h"   // the core headers, then the shim: every core include after this one is a no-op
 #endif
 
 #include "Bag.h"
@@ -24,9 +24,9 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 
-#include "compat/TbCompat_CharStore.h"
-#include "compat/TbItemPrototype.h"
-#include "compat/TbSpellEntry.h"
+#include "host/TbCharStore.h"
+#include "host/TbSpellHelpers.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/data/TbResistData.gen.h"
 #include "TbBotMgr.h"
 #include "ai/playerbot/policy/raid/ResistGearPolicy.h"
@@ -104,7 +104,7 @@ uint64 lastStoredScanMs = 0;
 
 // The characters store (forever/sql/characters/2026_11_24_11_tb_resist_hold.sql): one row per held piece, so a crash
 // or a logout that could not put everything back is restored on the next login. Read and written through the schema
-// guard (compat/TbCompat_CharStore.h): a missing table degrades to a memory-only hold with one warning.
+// guard (host/TbCharStore.h): a missing table degrades to a memory-only hold with one warning.
 char const* const kHoldTable = "tortoise_bots_resist_hold";
 char const* const kHoldCreate =
     "CREATE TABLE IF NOT EXISTS `tortoise_bots_resist_hold` ("
@@ -138,19 +138,7 @@ int32 SchoolResistance(Item* item, int school)
 {
     if (!item)
         return 0;
-    ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
-    if (!proto)
-        return 0;
-    switch (school)
-    {
-        case 1: return proto->HolyRes;
-        case 2: return proto->FireRes;
-        case 3: return proto->NatureRes;
-        case 4: return proto->FrostRes;
-        case 5: return proto->ShadowRes;
-        case 6: return proto->ArcaneRes;
-        default: return 0;
-    }
+    return tbhost::GetItemResistance(item->GetTemplate(), uint32(school));
 }
 
 // The equipment position of a slot (bag 0 = the equipment the player wears).
@@ -163,7 +151,7 @@ uint16 EquipPos(uint8 slot)
 // filled was empty before the swap, so nothing has to be recorded beyond the held tuple the spec names.
 bool FindFreeBagPos(Player* bot, uint16& out)
 {
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
         {
             out = uint16(INVENTORY_SLOT_BAG_0) << 8 | uint16(slot);
@@ -189,7 +177,7 @@ bool FindFreeBagPos(Player* bot, uint16& out)
 template<typename Fn>
 void ForEachBagItem(Player* bot, Fn&& fn)
 {
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         fn(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
     {
@@ -292,11 +280,11 @@ bool EnsureStore(bool mayCreate)
     {
         if (mayCreate)
         {
-            CharacterExecuteGuardedCompat(kHoldCreate);
+            TbCharStore::Execute(kHoldCreate);
             storeCreated = true;
         }
         static std::set<std::string> const columns = { "guid", "slot", "school", "boss_entry", "own_guid", "resist_guid", "releasing" };
-        uint64 const present = CharacterSchemaColumnCountCompat(kHoldTable, columns);
+        uint64 const present = TbCharStore::ColumnCount(kHoldTable, columns);
         storeAvailable = present == columns.size();
         storeProbed = true;
         if (!storeAvailable && present > 0 && !storeShapeWarned)
@@ -319,7 +307,7 @@ Hold ReadStoredHold(uint64 playerKey)
     Hold hold;
     if (!playerKey || !EnsureStore(config.enabled))
         return hold;
-    QueryResult result = CharacterQueryGuardedCompat("SELECT `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
+    QueryResult result = TbCharStore::Query("SELECT `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
         + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey) + " ORDER BY `slot`");
     if (!result)
         return hold;
@@ -362,7 +350,7 @@ bool PersistHold(uint64 playerKey, Hold const& hold)
         first = false;
     }
     statements.push_back(insert);
-    CharacterTransactGuardedCompat(statements);
+    TbCharStore::Transaction(statements);
 
     // A one-way transaction cannot answer, so the rows are read back (the commander binding store does the same): the
     // swap happens only after the database really holds every piece it is about to put on.
@@ -383,7 +371,7 @@ void PersistReleasing(uint64 playerKey)
 {
     if (!playerKey || !EnsureStore(config.enabled))
         return;
-    CharacterExecuteGuardedCompat("UPDATE `" + std::string(kHoldTable) + "` SET `releasing` = 1 WHERE `guid` = " + std::to_string(playerKey));
+    TbCharStore::Execute("UPDATE `" + std::string(kHoldTable) + "` SET `releasing` = 1 WHERE `guid` = " + std::to_string(playerKey));
 }
 
 // A restore was asked for this hold: that is the one state the world tick retries, and the durable row keeps it.
@@ -408,7 +396,7 @@ void ForgetPieces(uint64 playerKey, std::vector<uint8> const& slots)
             sql += (i ? "," : "") + std::to_string(slots[i]);
         sql += ")";
     }
-    CharacterExecuteGuardedCompat(sql);
+    TbCharStore::Execute(sql);
 }
 
 // Every row at startup (one query, O(rows)): the bot may already be in the world when the module starts, and a login
@@ -418,7 +406,7 @@ void LoadStoredHolds()
     storedHolds.clear();
     if (!EnsureStore(config.enabled))
         return;
-    QueryResult result = CharacterQueryGuardedCompat("SELECT `guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
+    QueryResult result = TbCharStore::Query("SELECT `guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
         + std::string(kHoldTable) + "` ORDER BY `guid`, `slot`");
     if (!result)
         return;
@@ -556,26 +544,19 @@ void BuildIndex()
 {
     schoolByEntry.clear();
     indexBuilt = false;
-    // The rows are checked against the spell mirror, which answers nothing until its store is ready and builds nothing
-    // while the module is off. Leave the index unbuilt then: SchoolFor tries again once the mirror answers (a world that
-    // started with TortoiseBots.Enable = 0 must not cache an empty table for good).
-    if (tbcompat::MaxSpellId() == 0)
-    {
-        LogAt("server.loading", LOG_LEVEL_INFO, "TortoiseBots: resist gear index left unbuilt (the spell store is not ready); the first lookup builds it");
-        return;
-    }
     for (size_t i = 0; i < tbdata::resist::kResistRowCount; ++i)
     {
         tbdata::resist::BossResistRow const& row = tbdata::resist::kBossResist[i];
-        SpellEntry const* spell = tbcompat::SpellProto(row.evidenceSpell);
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(row.evidenceSpell, DIFFICULTY_NONE);
         if (!spell)
         {
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: resist gear row {} ({}) dropped: evidence spell {} is not in the spell store", row.entry, row.name, row.evidenceSpell);
             continue;
         }
-        if (spell->School != row.school)
+        uint32 const school = TbSpellHelpers::SchoolId(spell->SchoolMask);
+        if (school != row.school)
         {
-            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: resist gear row {} ({}) dropped: evidence spell {} is school {}, the row says {}", row.entry, row.name, row.evidenceSpell, spell->School, int(row.school));
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: resist gear row {} ({}) dropped: evidence spell {} is school {}, the row says {}", row.entry, row.name, row.evidenceSpell, school, int(row.school));
             continue;
         }
         if (row.school < 1 || row.school > 6)
@@ -592,14 +573,7 @@ void BuildIndex()
 int SchoolFor(uint32 entry)
 {
     if (!indexBuilt)
-    {
-        // BuildIndex compares every row with the spell mirror, which answers nothing until its store is ready (and nothing
-        // is built while the module is off: TortoiseBots.Enable read at boot). A world started with the module off would
-        // otherwise cache an empty index for good, so the index waits for the mirror; MaxSpellId is that readiness probe.
-        if (tbcompat::MaxSpellId() == 0)
-            return 0;
         BuildIndex();
-    }
     auto const it = schoolByEntry.find(entry);
     return it == schoolByEntry.end() ? 0 : it->second;
 }

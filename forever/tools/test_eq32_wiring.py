@@ -14,7 +14,7 @@ SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 H3_HDR = (ROOT / "forever/src/host/TbH3.h").read_text()
 H3_OFF = (ROOT / "forever/src/host/TbH3Off.cpp").read_text()
 STATE = (ROOT / "forever/src/host/TbPartyState.cpp").read_text()
-W6_HDR = (ROOT / "forever/src/compat/TbCompat_W6.h").read_text()
+W6_HDR = (ROOT / "forever/src/host/TbCommandedEquipHost.h").read_text()
 DOCS = (ROOT / "forever/docs/TB-COMMANDS.md").read_text()
 
 
@@ -27,9 +27,9 @@ def check_wiring(scripts_src, h3_hdr_src, h3_off_src, state_src, w6_hdr_src, doc
         raise AssertionError('TbH3Off.cpp missing HandleGear -> NotBuilt(..., "gear")')
 
     if "ScopedExplicitEquipOrder" not in w6_hdr_src:
-        raise AssertionError("TbCompat_W6.h missing ScopedExplicitEquipOrder RAII guard")
+        raise AssertionError("TbEquipHelpers.h missing ScopedExplicitEquipOrder RAII guard")
     if "ExplicitEquipOrderFlag()" not in w6_hdr_src:
-        raise AssertionError("TbCompat_W6.h MayAutoEquipUpgradesCompat must check ExplicitEquipOrderFlag()")
+        raise AssertionError("TbEquipHelpers.h MayAutoEquipUpgradesCompat must check ExplicitEquipOrderFlag()")
     if "~ScopedExplicitEquipOrder()" not in w6_hdr_src or "ExplicitEquipOrderFlag() = prev" not in w6_hdr_src:
         raise AssertionError("ScopedExplicitEquipOrder must restore previous flag in destructor")
 

@@ -4,7 +4,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
-#include "playerbot/TbCompatW2.h"
+#include "host/TbAltBotHelpers.h"
 using namespace ai;
 
 GreetAction::GreetAction(PlayerbotAI* ai) : Action(ai, "greet")
@@ -69,11 +69,11 @@ bool GreetAction::Execute(Event& event)
     if (!sServerFacade.isInFront(bot, player, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
         sServerFacade.SetFacingTo(bot, player);
 
-    ObjectGuid oldSel = bot->GetSelectionGuid();
-    bot->SetSelectionGuid(guid);
+    ObjectGuid oldSel = bot->GetTarget();
+    bot->SetSelection(guid);
     //bot->HandleEmote(EMOTE_ONESHOT_WAVE);
-    ai->PlayEmote(TEXTEMOTE_HELLO);
-    bot->SetSelectionGuid(oldSel);
+    ai->PlayEmote(TEXT_EMOTE_HELLO);
+    bot->SetSelection(oldSel);
 
     alreadySeenPlayers.insert(guid);
 

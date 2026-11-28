@@ -26,11 +26,19 @@ struct ParsedAction
 };
 
 // RtiTargetValue::GetRtiIndex (ai/playerbot/strategy/values/RtiTargetValue.h):
-// the eight raid-icon words. "clear" is not one of them.
+// the eight raid-icon words in the group's icon order, -1 for anything else ("clear" is not one of them).
+inline int RaidMarkIndex(std::string_view mark)
+{
+    static constexpr char const* kMarks[8] = { "star", "circle", "diamond", "triangle", "moon", "square", "cross", "skull" };
+    for (int i = 0; i < 8; ++i)
+        if (mark == kMarks[i])
+            return i;
+    return -1;
+}
+
 inline bool IsRaidTargetMark(std::string_view mark)
 {
-    return mark == "star" || mark == "circle" || mark == "diamond" || mark == "triangle" || mark == "moon" ||
-        mark == "square" || mark == "cross" || mark == "skull";
+    return RaidMarkIndex(mark) >= 0;
 }
 
 inline std::string Lower(std::string_view word)
@@ -367,10 +375,9 @@ inline std::string ScopeName(bool single, std::string_view botName)
         return "bot:" + std::string(botName);
     return "party";
 }
-// How the live half runs the intent: Order queues one h3 order per scope bot,
-// Interrupt picks one bot (tactics::PickInterruptBot) and queues there,
-// FocusSkull queues a focus order, ComeAt a come order at the requester's
-// spot, CcClear runs h8::ClearCcOrder, Unsupported answers Err unsupported.
+// How the live half runs the intent: Order queues one h3 order per scope bot, Interrupt picks one bot (tactics::PickInterruptBot) and queues there,
+// FocusSkull queues a focus order, ComeAt a come order at the requester's spot, CcClear runs h8::ClearCcOrder, CcMark assigns a crowd-control mark
+// (h8::ApplyCcOrder), Toggle sets a host toggle now (tactics::ApplyToggle), Unsupported answers Err unsupported.
 enum class ExecKind
 {
     Order,
@@ -378,6 +385,12 @@ enum class ExecKind
     FocusSkull,
     ComeAt,
     CcClear,
+    CcMark,
+    Toggle,
+    Raid,        // the raid tactics verbs (status/tankface/douse): host/TbHostRaidTactics.cpp
+    UseObject,   // the nearest usable object to the requester, used by one scoped bot (the object task engine)
+    TradeWindow, // the trade window with the selected (or named) bot
+    ReadyCheck,  // the engine's own "ready check" action per scoped bot: report readiness and answer the party's check
     Unsupported,
 };
 
@@ -391,38 +404,42 @@ inline ExecKind Classify(std::string_view intent)
         return ExecKind::ComeAt;
     if (intent == "cc clear" || (intent.size() > 9 && intent.compare(0, 9, "cc clear ") == 0))
         return ExecKind::CcClear;
+    if (intent.compare(0, 3, "cc ") == 0)
+        return ExecKind::CcMark;
+    if (intent == "aoe" || intent == "loot" || intent == "auto cc" || intent == "sap")
+        return ExecKind::Toggle;
+    if (intent == "raid status" || intent == "raid tankface" || intent == "raid douse")
+        return ExecKind::Raid;
+    if (intent == "use")
+        return ExecKind::UseObject;
+    if (intent == "trade")
+        return ExecKind::TradeWindow;
+    if (intent == "ready")
+        return ExecKind::ReadyCheck;
     if (intent == "attack" || intent == "stop" || intent == "follow" || intent == "stay" || intent == "flee" ||
         intent == "guard" || intent == "stance" || intent == "engage" || intent == "rebuff" || intent == "pull" ||
         intent == "pullback" || intent == "end pull" || intent == "free" || intent == "release" || intent == "repair" ||
-        intent == "sell" || intent == "learn" || intent == "rest" || intent == "drink" || intent == "eat")
+        intent == "sell" || intent == "learn" || intent == "rest" || intent == "drink" || intent == "eat" ||
+        intent == "corpse run")
         return ExecKind::Order;
     return ExecKind::Unsupported;
 }
 
-// Why the live half refuses the intent: the TBF work that would run it.
+// Why the live half refuses the intent: the TBF work that would run it. Every intent it runs is in SupportedIntents.
 inline std::string WhyUnsupported(std::string_view intent)
 {
-    if (intent.compare(0, 3, "cc ") == 0)
-        return "party cc pick needs the M4 order work (open PR #208)";
+    if (intent.compare(0, 12, "raid custom ") == 0)
+        return "Turtle custom raids (Emerald Sanctum, Lower Karazhan, Karazhan Crypt) do not exist on ForeverCore";
     if (intent.compare(0, 5, "raid ") == 0)
-        return "raid tactics are not ported to Forever";
-    if (intent == "aoe" || intent == "auto cc" || intent == "sap" || intent == "loot")
-        return "behaviour toggles need the M3 order work (open PR #205)";
-    if (intent == "corpse run")
-        return "corpse run needs the M3 order work (open PR #205)";
-    if (intent == "trade")
-        return "trade has no Forever order";
-    if (intent == "use")
-        return "use-object has no Forever order (commander task machinery absent)";
-    if (intent == "ready")
-        return "ready check is not ported to Forever";
+        return "no Forever implementation";
     return "no Forever implementation";
 }
 
 // The h3 order the intent queues (TbOrders.cpp verbs). `option` is the parsed
 // option: stance word, engage/pull seconds text, else empty. Name kept cases:
 // learn trains, drink/eat rest, hold/comestay come to the requester, end pull
-// aborts, focus skull marks and burns.
+// aborts, focus skull marks and burns, corpse run is the engine's one-word verb, free is the free-move shortcut (h3
+// `freemove`; h3 `free` is the whole kit reset on `.tb order`).
 struct OrderMap
 {
     std::string verb;
@@ -442,6 +459,10 @@ inline OrderMap MapToOrder(std::string_view intent, std::string_view option = {}
         out.verb = "endpull";
     else if (intent == "focus skull")
         out.verb = "focus";
+    else if (intent == "corpse run")
+        out.verb = "corpserun";
+    else if (intent == "free")
+        out.verb = "freemove";
     else
         out.verb = std::string(intent);
     if (intent == "stance" || intent == "engage" || intent == "pull" || intent == "pullback")
@@ -456,16 +477,20 @@ inline std::vector<std::string> const& SupportedIntents()
     static std::vector<std::string> const intents = {
         "attack", "stop", "follow", "stay", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "pull",
         "pullback", "end pull", "come", "hold", "comestay", "free", "focus skull", "cc clear", "release", "repair",
-        "sell", "learn", "rest", "drink", "eat",
+        "sell", "learn", "rest", "drink", "eat", "aoe", "loot", "auto cc", "sap", "corpse run", "trade", "use",
+        "ready", "raid status", "raid tankface", "raid douse",
     };
     return intents;
 }
 
 inline bool IsSupported(std::string_view intent)
 {
-    // "cc clear" and "cc clear <Bot>": the name keeps its case, so only the
-    // prefix is pinned here.
+    // "cc <mark>" and "cc <mark> <Bot>", and their "cc clear" dismissals: the
+    // mark and the name keep their case in the intent, so only the words are
+    // pinned here.
     if (intent == "cc clear" || (intent.size() > 9 && intent.compare(0, 9, "cc clear ") == 0))
+        return true;
+    if (intent.size() > 3 && intent.compare(0, 3, "cc ") == 0)
         return true;
     for (std::string const& supported : SupportedIntents())
         if (supported == intent)

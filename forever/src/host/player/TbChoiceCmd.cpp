@@ -2,6 +2,7 @@
 // round 2). The pure rules are host/player/TbChoiceCmdPure.h and the class policies it reads (tested standalone by
 // forever/tools/test_choice_cmd.cpp); the bot lookup, the pure ownership decision and the reply channel are TbPlayerCmd.cpp's,
 // shared through TbPlayerCmd.h. Values live until logout: persistence is #135.
+#include "host/TbCoreGlue.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbChoiceCmdPure.h"
 #include "host/player/TbPlayerCmd.h"
@@ -16,8 +17,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 // The bot brain's headers are written against cmangos names: the ForeverCore preinclude goes in front of them, as in TbCc.cpp.
-#include "compat/botpch_forever.h"
-#include "compat/TbCompat_K11w.h"   // AddItemCompat: the portal rune, the old Player::StoreNewItemInInventorySlot
+#include "host/TbWarlockHelpers.h"   // AddItemCompat: the portal rune, the old Player::StoreNewItemInInventorySlot
 
 #include "TbBotMgr.h"
 #include "PlayerbotAIStorage.h"
@@ -26,6 +26,8 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "host/TbTactics.h"
+#include "host/TbSpellHelpers.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
 #include "playerbot/PlayerbotAI.h"
@@ -68,6 +70,15 @@ BotState StateOf(ToggleState state)
         case ToggleState::Reaction: return BotState::BOT_STATE_REACTION;
         default:                    return BotState::BOT_STATE_NON_COMBAT;
     }
+}
+
+// loot/aoe/autocc also live in the tactical order table (TbTactics.h), which the engine re-enforces every tick: a direct
+// ChangeStrategy would be undone on the bot's next tick, so those three go through the same apply the order surfaces use.
+// Empty for every other key, which keeps its direct ChangeStrategy.
+std::string TacticsToggleVerb(Toggle const& toggle)
+{
+    std::string const key = toggle.key;
+    return (key == "loot" || key == "aoe" || key == "autocc") ? key : std::string();
 }
 
 // A stored manual value ("manual saved string"), the way the strategy glue reads it. Empty without an engine.
@@ -336,15 +347,15 @@ std::uint32_t HighestSpellOfLine(Player* bot, std::string const& line)
         std::uint32_t const spellId = known.first;
         if (known.second.state == PLAYERSPELL_REMOVED || known.second.disabled)
             continue;
-        SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!info)
             continue;
-        if (player::LowerWord(info->SpellName[0]).compare(0, prefix.size(), prefix) != 0)
+        if (player::LowerWord(TbSpellHelpers::SpellName(info)).compare(0, prefix.size(), prefix) != 0)
             continue;
-        if (best == 0 || info->spellLevel > bestLevel || (info->spellLevel == bestLevel && spellId > best))
+        if (best == 0 || info->SpellLevel > bestLevel || (info->SpellLevel == bestLevel && spellId > best))
         {
             best = spellId;
-            bestLevel = info->spellLevel;
+            bestLevel = info->SpellLevel;
         }
     }
     return best;
@@ -609,7 +620,26 @@ bool HandleBehavior(Player* player, player::Caller const& caller, player::OwnerS
             ++refused;
             continue;
         }
-        botAi->ChangeStrategy(ToggleChange(enable, *toggle), StateOf(toggle->state));
+        std::string const tacticsVerb = TacticsToggleVerb(*toggle);
+        std::string writeCode, writeDetail;
+        bool wrote = false;
+        if (tacticsVerb.empty())
+        {
+            botAi->ChangeStrategy(ToggleChange(enable, *toggle), StateOf(toggle->state));
+            wrote = true;
+        }
+        else
+        {
+            bool state = false;
+            wrote = tactics::ApplyToggle(target.bot, tacticsVerb,
+                enable ? tactics::ToggleOp::On : tactics::ToggleOp::Off, state, writeCode, writeDetail);
+        }
+        if (!wrote)
+        {
+            RefuseBot(player, verb, target.bot, writeCode.empty() ? "failed" : writeCode.c_str(), writeDetail);
+            ++refused;
+            continue;
+        }
         bool const holds = IsToggleOn(botAi->HasStrategy(toggle->strategy, StateOf(toggle->state)), *toggle);
         if (holds != enable)
         {
@@ -879,7 +909,7 @@ bool HandleService(Player* player, player::Caller const& caller, player::OwnerSc
             ai::PortalCastFacts facts;
             facts.alive = target.bot->IsAlive();
             facts.inCombat = target.bot->IsInCombat();
-            facts.casting = target.bot->IsNonMeleeSpellCasted(false);
+            facts.casting = target.bot->IsNonMeleeSpellCast(false);
             facts.isMage = target.bot->GetClass() == CLASS_MAGE;
             facts.requesterGrouped = player && player->IsInSameRaidWith(target.bot);
             ai::PortalCastDecision const decision = ai::DecidePortalCast(facts, spellId, target.bot->HasSpell(spellId),

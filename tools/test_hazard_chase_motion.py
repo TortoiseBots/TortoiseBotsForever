@@ -19,35 +19,43 @@ class HazardChaseMotionTest(unittest.TestCase):
         branch = source[start:end]
         harness = r'''
 #include <cassert>
+#include <string>
 #include <vector>
 using uint32 = unsigned;
 namespace G3D { struct Vector3 {}; }
 constexpr int MOVE_RUN = 0;
+constexpr int MOTION_SLOT_DEFAULT = 0;
 struct MotionMaster {
     // d94947b: full Clear removes idle too; MoveIdle restores it.
     // UpdateMotion checks !empty() before its deferred-cleanup fallback.
-    std::vector<int> generators{0, 1};
-    void Clear(bool, bool all) {
-        assert(all);
+    // F core: the default generator (_defaultGenerator) and the active stack (_generators) are
+    // separate slots: Clear() empties the active stack, Clear(MOTION_SLOT_DEFAULT) drops the
+    // default generator, MoveIdle adds the idle one back (MotionMaster::DirectClear*).
+    bool defaultGenerator = true;
+    std::vector<int> generators{1};  // the active stack: the chase generator
+    void Clear() {
         generators.clear();
     }
-    void MoveIdle() {
-        if (generators.empty() || generators.back() != 0)
-            generators.push_back(0);
+    void Clear(int slot) {
+        assert(slot == MOTION_SLOT_DEFAULT);
+        defaultGenerator = false;
     }
-    void UpdateMotion(unsigned) { assert(!generators.empty()); }
+    void MoveIdle() {
+        defaultGenerator = true;
+    }
+    void UpdateMotion(unsigned) { assert(defaultGenerator || !generators.empty()); }
 };
 struct Transport { unsigned GetGUIDLow() const { return 1; } };
 struct Unit {
     MotionMaster motion;
     bool launchSucceeds = true, moving = false;
     Transport* GetTransport() { return nullptr; }
-    const char* GetName() const { return "fixture"; }
+    std::string GetName() const { return "fixture"; }
     bool IsStopped() const { return !moving; }
     float GetSpeed(int) const { return 7; }
 };
 using GenericTransport = Transport;
-// The both-core helpers of ai/cmangos-compat-unported.h and TbCompat_C.h (T bodies, same text).
+// The both-core helpers of ai/cmangos-compat-unported.h and TbEngineGlue.h (T bodies, same text).
 inline GenericTransport* TransportOfCompat(Unit* unit) { return unit->GetTransport(); }
 template <class Init>
 inline void SplineSetTransportCompat(Init& init, GenericTransport* transport) { init.SetTransport(transport->GetGUIDLow()); }
@@ -60,7 +68,7 @@ struct WorldPosition {
 namespace Movement {
 struct MoveSplineInit {
     Unit& unit;
-    MoveSplineInit(Unit& unit, const char*) : unit(unit) {}
+    MoveSplineInit(Unit* unit) : unit(*unit) {}
     void MovebyPath(const std::vector<G3D::Vector3>&) {}
     void SetTransport(unsigned) {}
     int Launch() {
@@ -71,7 +79,7 @@ struct MoveSplineInit {
 };
 }
 // The both-core helpers (ai/cmangos-compat-r4a.h): on Turtle each is the old call, so the mock forwards to the old mock call.
-inline void MotionClearCompat(MotionMaster& mm, bool reset, bool all) { mm.Clear(reset, all); }
+inline void MotionClearCompat(MotionMaster& mm, bool /*reset*/, bool all) { mm.Clear(); if (all) mm.Clear(MOTION_SLOT_DEFAULT); }
 using MoveSplineInitCompat = Movement::MoveSplineInit;
 inline const char* CStrCompat(const char* text) { return text; }
 struct Log { template<class... T> void outDetail(const char*, T...) {} } sLog;
@@ -94,15 +102,19 @@ int main() {
         for (bool idleOnly : {true, false}) {
             Unit bot, target;
             bot.launchSucceeds = succeeds;
-            if (idleOnly) bot.motion.generators = {0};
+            if (idleOnly) bot.motion.generators.clear();  // idle only: no active chase generator
             MovementAction action{&bot};
             assert(action.ExecuteHazardBranch(&target));
             assert(action.waited);
             assert(bot.moving == succeeds);
+            // The previous chase generator is gone: the hazard branch replaced the move with a raw spline.
+            assert(bot.motion.generators.empty());
+            // MoveIdle restored the default generator, so the next core tick is not empty.
+            assert(bot.motion.defaultGenerator);
             // This is the next core movement tick, after ChaseTo returned.
             bot.motion.UpdateMotion(50);
-            assert(bot.motion.generators.size() == 1);
-            assert(bot.motion.generators.back() == 0);
+            assert(bot.motion.generators.empty());
+            assert(bot.motion.defaultGenerator);
         }
     }
 }

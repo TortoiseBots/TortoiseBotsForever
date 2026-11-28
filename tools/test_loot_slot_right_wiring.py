@@ -3,11 +3,10 @@
 The rule is pure (ai/playerbot/policy/loot/LootSlotRightPolicy.h, tested in
 tools/test_loot_slot_right_policy.cpp). This pins the glue, which only builds
 against the core:
-- StoreLootAction::Execute asks Loot::LootItemInSlot for the quest and the
-  free-for-all copy of the slot, so the policy can tell a personal copy from a
-  shared one; the core sets is_blocked on every quest item once it enters a
-  player's quest list, and GetSlotTypeForSharedLoot answers MAX for every
-  free-for-all item, so the old "is_blocked ||" line skipped both;
+- StoreLootAction::Execute reads the slot's facts from the core's per-player
+  loot view (tbhost::loot::SlotFacts -> LootItem::GetUiTypeForPlayer), so the
+  policy can tell a personal copy from a shared one and the old
+  "is_blocked ||" line no longer skips both;
 - the policy decides, and the skip debug line names the flags;
 - LootObject::Refresh says why a creature guid was rejected ("not found" or
   "not a corpse", with the death state) and says "Go has bad lock." only for a
@@ -19,8 +18,6 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACTION = (ROOT / "ai/playerbot/strategy/actions/LootAction.cpp").read_text()
 STACK = (ROOT / "ai/playerbot/LootObjectStack.cpp").read_text()
-# Slice 2: the slot read is the Turtle helper LootSlotFactsCompat (the same lines, moved word for word).
-COMPAT = (ROOT / "ai/cmangos-compat-s2i.h").read_text()
 
 
 def body(text, start, end):
@@ -30,10 +27,7 @@ def body(text, start, end):
 
 class LootSlotRightWiringTest(unittest.TestCase):
     def test_the_slot_asks_for_its_quest_and_ffa_copies(self):
-        fn = body(COMPAT, "inline bool LootSlotFactsCompat(", "\n}\n")
-        self.assertIn("LootItemInSlot(itemindex, bot->GetGUIDLow(), &qitem, &ffaitem)", fn)
-        self.assertIn("GetSlotTypeForSharedLoot(ALL_PERMISSION, bot, lootTarget)", fn)
-        self.assertIn("LootSlotFactsCompat(bot, loot, itemindex,", ACTION)
+        self.assertIn("tbhost::loot::SlotFacts(bot, loot, itemindex, slotAllowedForPlayer, slotIsQuest, slotIsFfa, slotIsBlocked, slotSharedAllowed)", ACTION)
 
     def test_the_policy_decides(self):
         fn = body(ACTION, "bool StoreLootAction::Execute(", "\n}\n")

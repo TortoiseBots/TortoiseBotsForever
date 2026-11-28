@@ -1,5 +1,6 @@
 // Tactical orders M1: see TbTactics.h. The command surfaces and the order queue call Preflight when the order is typed and Run on the bot's
 // next tick; nothing here runs on a command's own tick.
+#include "host/TbCoreGlue.h"
 #include "host/TbTactics.h"
 #include "host/TbH3.h"
 #include "host/TbTacticsPure.h"
@@ -7,7 +8,6 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <list>
 #include <map>
@@ -20,8 +20,11 @@
 
 #include "TbBotMgr.h"
 #include "host/TbCc.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
+#include "host/cmd/TbPlace.h"
 #include "playerbot/ForceRebuffPolicy.h"
+#include "playerbot/BossStandMgr.h"
+#include "playerbot/BossTacticsMgr.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -87,6 +90,26 @@ bool Enabled()
     return sConfigMgr->GetBoolDefault("TortoiseBots.Orders.Tactical", true);
 }
 
+bool RaidStatusFacts(Player* bot, bool& bossTactics, bool& raidReactions, bool& raidConsumables, bool& resistGear)
+{
+    bossTactics = raidReactions = raidConsumables = resistGear = false;
+    PlayerbotAI* ai = AiOf(bot);
+    if (!ai || !bot->IsInWorld())
+        return false;
+    uint32 const mapId = bot->GetMapId();
+    bossTactics = ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT) &&
+        (ai::GetBossTactics().HasMap(mapId) || ai::GetBossStands().HasMap(mapId));
+    raidReactions = sPlayerbotAIConfig.raidReactions && ai->HasStrategy("react", BotState::BOT_STATE_REACTION);
+    raidConsumables = ai->HasStrategy("raid consumables", BotState::BOT_STATE_NON_COMBAT);
+    resistGear = ai->HasStrategy("resist gear", BotState::BOT_STATE_NON_COMBAT);
+    return true;
+}
+
+bool IsTankBot(Player* bot)
+{
+    return bot && PlayerbotAI::IsTank(bot);
+}
+
 bool ReadToggle(Player* bot, std::string const& verb, bool& on)
 {
     PlayerbotAI* ai = AiOf(bot);
@@ -117,6 +140,62 @@ bool ToggleStatusFault(Player* bot, std::string const& verb, std::string& code, 
         return true;
     }
     return false;
+}
+
+bool ApplyToggle(Player* bot, std::string const& verb, ToggleOp op, bool& state, std::string& code, std::string& detail)
+{
+    code.clear();
+    detail.clear();
+    if (verb != "aoe" && verb != "autocc" && verb != "sap" && verb != "loot")
+    {
+        code = "bad-argument";
+        detail = verb + " [on|off|status]";
+        return false;
+    }
+    if (op == ToggleOp::Status)
+    {
+        code = "bad-argument";
+        detail = "status is a read, not a change";
+        return false;
+    }
+    if (verb == "sap" && (!bot || bot->GetClass() != CLASS_ROGUE))
+    {
+        code = "no-rogue";
+        detail = "only a rogue has a Sap to toggle";
+        return false;
+    }
+    bool current = false;
+    if (!ReadToggle(bot, verb, current))
+    {
+        code = "no-engine";
+        detail = "the bot has no running engine (`.tb engine <bot> on`)";
+        return false;
+    }
+    PlayerbotAI* ai = AiOf(bot);
+    ToggleSettings& t = Toggles()[bot->GetGUID()];
+    bool const wanted = ToggleWanted(op, current);
+    if (verb == "aoe")
+        t.aoe = wanted;
+    else if (verb == "autocc")
+        t.autocc = wanted;
+    else if (verb == "sap")
+        t.sap = wanted;
+    else
+    {
+        t.lootSet = true;
+        t.loot = wanted;
+    }
+    BeforeTick(bot, ai);
+    // The answer is what the strategy holds now, not what was asked for: a strategy this build does not register does not take.
+    bool now = false;
+    if (!ReadToggle(bot, verb, now) || now != wanted)
+    {
+        code = "failed";
+        detail = "the engine does not hold " + verb + " as asked";
+        return false;
+    }
+    state = now;
+    return true;
 }
 
 void BeforeTick(Player* bot, PlayerbotAI* ai)
@@ -233,6 +312,18 @@ bool Preflight(Player* bot, h3::OrderSpec const& spec, std::string& code, std::s
         {
             code = "strategy-not-registered:guard";
             detail = "the `guard` strategy is not registered in this build";
+            return false;
+        }
+        return true;
+    }
+    if (verb == "freemove")
+    {
+        if (!need("free chat shortcut"))
+            return false;
+        if (!ai->GetAiObjectContext()->GetStrategy("free"))
+        {
+            code = "strategy-not-registered:free";
+            detail = "the `free` strategy is not registered in this build";
             return false;
         }
         return true;
@@ -479,13 +570,13 @@ bool TryInterruptCast(Player* bot, PlayerbotAI* ai, Unit* target, std::string co
     float spellRange = 0.0f;
     if (ai->GetSpellRange(action, &spellRange) && spellRange > reach)
         reach = spellRange;
-    if (sServerFacade.getDistance2d(bot, target) > reach)
+    if (sServerFacade.GetDistance2d(bot, target) > reach)
         return false;
     if (bot->IsNonMeleeSpellCast(false, true, true))
         bot->InterruptNonMeleeSpells(false);
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
         bot->SetStandState(UNIT_STAND_STATE_STAND);
-    bot->SetSelection(target->GetObjectGuid());
+    bot->SetSelection(target->GetGUID());
     ai::AiObjectContext* context = ai->GetAiObjectContext();
     if (ai::Value<Unit*>* current = context->GetValue<Unit*>("current target"))
         current->Set(target);
@@ -607,7 +698,12 @@ std::string Run(Player* bot, PlayerbotAI* ai, std::string const& verb, std::stri
         return act("flee chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:flee";
     }
     if (verb == "guard")
+    {
+        place::NoteBotOrdered(bot, verb);
         return act("guard chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:guard";
+    }
+    if (verb == "freemove")
+        return act("free chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:free";
     if (verb == "stance")
     {
         std::string word;
@@ -657,32 +753,17 @@ std::string Run(Player* bot, PlayerbotAI* ai, std::string const& verb, std::stri
             PendingInterrupts()[bot->GetGUID()] = pending;
         return result;
     }
-    // M3 toggles: the queued Run writes the host table entry (D7) and changes the strategy at once; BeforeTick re-enforces it.
+    // M3 toggles: the host table entry (D7) and the strategy change now; BeforeTick re-enforces it.
     if (verb == "aoe" || verb == "autocc" || verb == "sap" || verb == "loot")
     {
         bool ok = false;
         ToggleOp const op = ParseToggle(arg, ok);
         if (!ok)
             return "fail:bad-argument";
-        if (verb == "sap" && bot->GetClass() != CLASS_ROGUE)
-            return "fail:no-rogue";
-        bool current = false;
-        if (!ReadToggle(bot, verb, current))
-            return "fail:no-engine";
-        ToggleSettings& t = Toggles()[bot->GetGUID()];
-        bool const wanted = ToggleWanted(op, current);
-        if (verb == "aoe")
-            t.aoe = wanted;
-        else if (verb == "autocc")
-            t.autocc = wanted;
-        else if (verb == "sap")
-            t.sap = wanted;
-        else
-        {
-            t.lootSet = true;
-            t.loot = wanted;
-        }
-        BeforeTick(bot, ai);
+        bool state = false;
+        std::string code, detail;
+        if (!ApplyToggle(bot, verb, op, state, code, detail))
+            return "fail:" + (code.empty() ? std::string("failed") : code);
         return "ok";
     }
     // M3 corpse run: a body is the release verb with its gates (`no-entrance`, checked in Preflight), then the W1 dead engine
@@ -750,6 +831,17 @@ bool Enabled()
     return false;
 }
 
+bool RaidStatusFacts(Player*, bool& bossTactics, bool& raidReactions, bool& raidConsumables, bool& resistGear)
+{
+    bossTactics = raidReactions = raidConsumables = resistGear = false;
+    return false;
+}
+
+bool IsTankBot(Player*)
+{
+    return false;
+}
+
 bool Preflight(Player*, h3::OrderSpec const&, std::string& code, std::string& detail)
 {
     code = "engine-not-built";
@@ -792,6 +884,14 @@ Player* PickCcPlayer(std::vector<Player*> const&, Unit*, std::string const&, Pla
 bool ReadToggle(Player*, std::string const&, bool& on)
 {
     on = false;
+    return false;
+}
+
+bool ApplyToggle(Player*, std::string const&, ToggleOp, bool& state, std::string& code, std::string& detail)
+{
+    state = false;
+    code = "engine-not-built";
+    detail = "the engine is not built in";
     return false;
 }
 

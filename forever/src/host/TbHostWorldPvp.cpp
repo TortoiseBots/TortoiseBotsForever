@@ -1,10 +1,10 @@
 // Open-world PvP host service: see TbHostWorldPvp.h. The engine side (strategies, target values) is the legacy module's;
 // this file only decides who carries the /pvp flag and who holds the `world pvp` seek role.
+#include "host/TbCoreGlue.h"
 #include "host/TbHostWorldPvp.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <set>
@@ -64,17 +64,17 @@ bool GroupedWithRealPlayer(Player* bot)
     return false;
 }
 
-// The host's facts for the pure policy. A bot with a master is never free (BotMgr::BindMaster clears `free` first), and
-// every owned or hired bot has one, so `freePoolBot` alone implies "not owned, not hired".
+// The host's facts for the pure policy. `freePoolBot` is the pool's own free bot: an owned alt playing on its own is free
+// mode too, but it keeps the player's PvP choice, so it is not the host's to flag or to give a seek role.
 WorldPvpSeekInputs SeekInputs(Player* bot)
 {
     WorldPvpSeekInputs in;
     in.seekEnabled = sPlayerbotAIConfig.worldPvpSeek != 0;
-    in.freePoolBot = TortoiseBots::BotMgr::Instance().IsFreeBot(bot->GetGUID());
+    in.freePoolBot = TortoiseBots::BotMgr::Instance().IsFreePoolBot(bot->GetGUID());
     in.inBattleground = bot->InBattleground();
     in.groupedWithRealPlayer = GroupedWithRealPlayer(bot);
     in.pvpFlagged = !sPlayerbotAIConfig.randomBotForcePvp ||
-        TortoiseBots::PoolBotInPvpFlaggedShare(bot->GetGUIDLow(), sPlayerbotAIConfig.randomBotForcePvpPercent);
+        TortoiseBots::PoolBotInPvpFlaggedShare(bot->GetGUID().GetCounter(), sPlayerbotAIConfig.randomBotForcePvpPercent);
     return in;
 }
 
@@ -137,11 +137,11 @@ void OnBotLogin(Player* bot)
 {
     if (!bot || !sPlayerbotAIConfig.randomBotForcePvp)
         return;
-    if (!TortoiseBots::BotMgr::Instance().IsFreeBot(bot->GetGUID()))
+    if (!TortoiseBots::BotMgr::Instance().IsFreePoolBot(bot->GetGUID()))
         return;
 
     uint32 const percent = std::min<uint32>(sPlayerbotAIConfig.randomBotForcePvpPercent, 100);
-    if (!TortoiseBots::PoolBotInPvpFlaggedShare(bot->GetGUIDLow(), percent))
+    if (!TortoiseBots::PoolBotInPvpFlaggedShare(bot->GetGUID().GetCounter(), percent))
         return;
     if (bot->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
         return;
@@ -185,10 +185,10 @@ void Tick(Player* bot)
     if (!ai)
         return;
 
-    // Only a masterless bot is the host's to manage; a master binding is the hire and owned-bot rule, and the kit rebuild
-    // that binding does drops the role anyway. A player's own `nc +world pvp` on a commanded bot stays theirs. Forgetting
-    // the roll here means `.tb free on` rolls at once instead of waiting out an interval the commanded bot had started.
-    if (!TortoiseBots::BotMgr::Instance().IsFreeBot(bot->GetGUID()))
+    // Only a masterless pool bot is the host's to manage; a master binding is the hire rule, and an owned alt keeps the
+    // player's PvP choice. A player's own `nc +world pvp` on a commanded bot stays theirs. Forgetting the roll here means
+    // `.tb free on` rolls at once instead of waiting out an interval the commanded bot had started.
+    if (!TortoiseBots::BotMgr::Instance().IsFreePoolBot(bot->GetGUID()))
     {
         Granted().erase(bot->GetGUID());
         ai->worldPvpSeekRollMs_ = 0;

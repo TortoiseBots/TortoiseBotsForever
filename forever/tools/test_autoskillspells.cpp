@@ -78,11 +78,63 @@ static void TestHunterRangedSkill()
         CHECK(c, !S::HunterRangedSkillOwed(cls, 0, 0, 0));
 }
 
+static bool HasSkillId(std::vector<std::uint32_t> const& skills, std::uint32_t id)
+{
+    for (std::uint32_t s : skills)
+        if (s == id)
+            return true;
+    return false;
+}
+
+static void TestCombatSkillsForClass()
+{
+    char const* const c = "case 4 (weapon & defense skills maxed for level)";
+    BeginCase(c);
+
+    // Level-to-max formula: level * 5, clamped to [5, 300].
+    CHECK(c, S::CombatSkillMaxForLevel(0) == 5);
+    CHECK(c, S::CombatSkillMaxForLevel(1) == 5);
+    CHECK(c, S::CombatSkillMaxForLevel(10) == 50);
+    CHECK(c, S::CombatSkillMaxForLevel(60) == 300);
+    CHECK(c, S::CombatSkillMaxForLevel(70) == 300);
+
+    // Raise gate: raises when value or max is below target, never lowers.
+    CHECK(c, S::ShouldRaiseCombatSkill(0, 0, 5));
+    CHECK(c, S::ShouldRaiseCombatSkill(1, 300, 300));
+    CHECK(c, S::ShouldRaiseCombatSkill(299, 300, 300));
+    CHECK(c, S::ShouldRaiseCombatSkill(250, 250, 255));
+    CHECK(c, !S::ShouldRaiseCombatSkill(300, 300, 300));
+    CHECK(c, !S::ShouldRaiseCombatSkill(305, 305, 300));
+
+    // Every Classic class gets Defense, Unarmed, and its usable weapons.
+    std::uint8_t const classes[] = { 1, 2, 3, 4, 5, 7, 8, 9, 11 };
+    for (std::uint8_t cls : classes)
+    {
+        auto const& skills = S::CombatSkillsForClass(cls);
+        CHECK(c, HasSkillId(skills, S::kSkillDefense));
+        CHECK(c, HasSkillId(skills, S::kSkillUnarmed));
+        CHECK(c, skills.size() >= 6);
+    }
+
+    // Spot-check class boundaries (no forbidden weapon types).
+    CHECK(c, HasSkillId(S::CombatSkillsForClass(1), S::kSkillPolearms));
+    CHECK(c, !HasSkillId(S::CombatSkillsForClass(1), S::kSkillWands));
+    CHECK(c, HasSkillId(S::CombatSkillsForClass(5), S::kSkillWands));
+    CHECK(c, !HasSkillId(S::CombatSkillsForClass(5), S::kSkillSwords));
+    CHECK(c, HasSkillId(S::CombatSkillsForClass(8), S::kSkillSwords));
+    CHECK(c, HasSkillId(S::CombatSkillsForClass(8), S::kSkillWands));
+    CHECK(c, HasSkillId(S::CombatSkillsForClass(11), S::kSkill2HMaces));
+    CHECK(c, !HasSkillId(S::CombatSkillsForClass(11), S::kSkillBows));
+    CHECK(c, S::CombatSkillsForClass(0).empty());
+    CHECK(c, S::CombatSkillsForClass(99).empty());
+}
+
 int main()
 {
     TestClassLevels();
     TestOwedAtLevel();
     TestHunterRangedSkill();
+    TestCombatSkillsForClass();
 
     int failed = 0;
     for (auto const& [name, ok] : g_cases)

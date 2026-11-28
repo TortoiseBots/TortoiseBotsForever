@@ -8,7 +8,7 @@
 #ifndef PLAYERBOTS_PALADINPULLSTRATEGY_H
 #define PLAYERBOTS_PALADINPULLSTRATEGY_H
 
-#include "PullStrategy.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 
 class PaladinPullStrategy : public PullStrategy
 {

@@ -53,10 +53,10 @@
 // "pet auto", "buff", "follow", "food", "default"; reaction "affliction". "pet auto" is the default demon choice (the strongest demon the warlock knows, the Imp at
 // level 1); the manual "pet voidwalker" here would be read as a player order and would stand the spec pet rows down. Left out on purpose (the spec's list): the full
 // kits' "cc" (Scare Beast, Freezing Trap through Feign Death, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
-#include "compat/botpch_forever.h"
-#include "compat/TbCompat_Unit.h"
-#include "compat/TbCompat_Resist.h"
 #include "playerbot/playerbot.h"
+#include "host/TbUnitHelpers.h"
+#include "host/TbBotSay.h"
+#include "host/TbResistHelpers.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/ReactionEngine.h"
@@ -191,7 +191,7 @@ uint8 OrderedRole(Player const* player, PlayerbotAI* const facade)
 {
     if (!player)
         return 0;
-    uint8 const stored = PlayerbotAIStorage::Instance().GetPlayerForcedRole(player->GetObjectGuid());
+    uint8 const stored = PlayerbotAIStorage::Instance().GetPlayerForcedRole(player->GetGUID());
     if (stored != static_cast<uint8>(BOT_ROLE_NONE))
         return stored;
     uint8 const own = facade ? facade->GetForcedRole() : 0;       // 1 = tank, 2 = healer, anything else = damage (PlayerbotAI.cpp:4263)
@@ -202,9 +202,9 @@ uint8 OrderedRoleNoFacade(Player const* player)
 {
     if (!player)
         return static_cast<uint8>(BOT_ROLE_NONE);
-    uint8 ordered = PlayerbotAIStorage::Instance().GetPlayerForcedRole(player->GetObjectGuid());
+    uint8 ordered = PlayerbotAIStorage::Instance().GetPlayerForcedRole(player->GetGUID());
     if (ordered == static_cast<uint8>(BOT_ROLE_NONE))
-        if (PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(player->GetObjectGuid()))
+        if (PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(player->GetGUID()))
             ordered = botAi->GetForcedRole() == 1 ? static_cast<uint8>(BOT_ROLE_TANK) :
                       botAi->GetForcedRole() == 2 ? static_cast<uint8>(BOT_ROLE_HEALER) :
                       botAi->GetForcedRole() ? static_cast<uint8>(BOT_ROLE_DPS) : static_cast<uint8>(BOT_ROLE_NONE);
@@ -226,8 +226,8 @@ bool HasTankSignal(Player const* player)
             if (player->GetShapeshiftForm() == FORM_DEFENSIVE_STANCE)
                 return true;
             Item const* offhand = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
-            ItemPrototype const* proto = offhand ? GetItemProtoCompat(offhand) : nullptr;
-            return proto && proto->Class == ITEM_CLASS_ARMOR && proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD;
+            ItemTemplate const* tpl = offhand ? offhand->GetTemplate() : nullptr;
+            return tpl && tpl->GetClass() == ITEM_CLASS_ARMOR && tpl->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD;
         }
         default:
             return false;
@@ -242,7 +242,7 @@ bool ClassCanHeal(uint8 classId)
 TortoiseBots::slice::hybrid::GroupMemberRoleInfo BuildMemberRoleInfo(Player const* player, uint8 forcedRole, Group const* group)
 {
     TortoiseBots::slice::hybrid::GroupMemberRoleInfo info;
-    info.guid = GuidKeyCompat(player->GetObjectGuid());
+    info.guid = GuidKeyCompat(player->GetGUID());
     info.classId = unsigned(player->GetClass());
     info.forcedRole = forcedRole;
     if (group)
@@ -288,7 +288,7 @@ int KitSpecTab(Player const* player, PlayerbotAI* const facade)
 {
     if (!player)
         return 0;
-    int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetObjectGuid());
+    int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetGUID());
     std::map<uint32, int32> const tabs = AiFactory::GetPlayerSpecTabs(player);
     uint8 const role = EffectiveRole(player, facade);
     return TortoiseBots::slice::spec::ResolveKitSpecTab(
@@ -306,12 +306,31 @@ int AiFactory::GetPlayerSpecTab(const Player* player)
 {
     if (!player)
         return 0;
-    int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetObjectGuid());
+    int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetGUID());
     std::map<uint32, int32> const tabs = GetPlayerSpecTabs(player);
     return TortoiseBots::slice::spec::PickSpecTab(
         unsigned(player->GetClass()),
         player->GetLevel(),
         forced,
+        tabs.at(0),
+        tabs.at(1),
+        tabs.at(2));
+}
+
+int AiFactory::GetKitSpecTab(const Player* player, PlayerbotAI* const facade)
+{
+    if (!player)
+        return 0;
+    int8 const forced = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(player->GetGUID());
+    std::map<uint32, int32> const tabs = GetPlayerSpecTabs(player);
+    // Use explicit forced/ordered role only, not group-inferred tank signals (such as a starter shield on a low-level warrior).
+    // A facade that belongs to another player must not lend its role (the loot roll reads every member's AI in turn).
+    uint8 const ordered = facade && facade->GetBot() == player ? OrderedRole(player, facade) : OrderedRoleNoFacade(player);
+    return TortoiseBots::slice::spec::ResolveKitSpecTab(
+        unsigned(player->GetClass()),
+        player->GetLevel(),
+        forced,
+        ordered,
         tabs.at(0),
         tabs.at(1),
         tabs.at(2));
@@ -323,7 +342,7 @@ int AiFactory::GetPlayerSpecTab(const Player* player)
 // host: none; SLICE3-P-NOTES.md section 6).
 bool AiFactory::KeepsPartyThreatBackoff(Player* player, PlayerbotAI* const facade)
 {
-    if (!player || !facade || player->InBattleGround())
+    if (!player || !facade || player->InBattleground())
         return false;
     bool const isTank = PlayerbotAI::IsTank(player);
     if (facade->HasRealPlayerMaster())
@@ -333,10 +352,10 @@ bool AiFactory::KeepsPartyThreatBackoff(Player* player, PlayerbotAI* const facad
     // N8: one line per bot per CHANGE of the answer (the kit is rebuilt on every `.tb role`, `.tb master` and `free`), not one per rebuild.
     static std::map<ObjectGuid, int> logged;
     int const state = (commanded ? 1 : 0) | (isTank ? 2 : 0);
-    auto itr = logged.find(player->GetObjectGuid());
+    auto itr = logged.find(player->GetGUID());
     if (itr == logged.end() || itr->second != state)
     {
-        logged[player->GetObjectGuid()] = state;
+        logged[player->GetGUID()] = state;
         ai::slice::LogInfo(std::string("slice: threat back-off for ") + player->GetName() + ": commanded=" + (commanded ? "yes" : "no") + " tank=" + (isTank ? "yes" : "no"));
     }
     return keeps;
@@ -411,6 +430,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });
     if (!player)
         return;
+    // TBF #335: the generic say rows are a player's opt-in (TortoiseBots.Chat.Say, off by default); the action checks
+    // the same key again, so a strategy edit (or the hunter ammo rows) cannot turn the lines on while the key is off.
+    if (tbhost::botsay::Enabled())
+        combatEngine->addStrategy("say");
     combatEngine->addStrategy("dungeon");
     combatEngine->addStrategy("racials");
     // TB gives every bot `pvp` (AiFactory.cpp:664-671). Outside a battleground its `enemy player near` row only sees
@@ -418,7 +441,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     combatEngine->addStrategy("pvp");
     // A duel is fought in the combat state, so the combat engine needs the duel strategy too: TB adds it to the
     // combat kit of every bot outside a battleground (AiFactory.cpp:664-671).
-    if (!player->InBattleGround())
+    if (!player->InBattleground())
         combatEngine->addStrategy("duel");
     int const tab = KitSpecTab(player, facade);
 
@@ -542,7 +565,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         nonCombatEngine->addStrategy("mount");
         // TB gives every bot outside a battleground the duel strategy (AiFactory.cpp:1489-1495): its rows answer the
         // challenge and take the duel's own opponent as the target, for a free bot and a hired one alike.
-        if (player && !player->InBattleGround())
+        if (player && !player->InBattleground())
             nonCombatEngine->addStrategy("duel");
     }
     // A free bot plays the world on its own: grind targets, food, loot, rolls, the class spec and the engine's default handler.

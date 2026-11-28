@@ -25,19 +25,23 @@ inline std::string Lower(std::string_view text)
 
 // Every `.bot` word the addon sends that the player layer answers. `remove` is the logout alias (the layer prints `logout`
 // lines for both). `follow`/`stay`/`attack`/`flee` ride the `action` verb (f-actions); `roster`/`list`/`alts` ride f-roster;
-// `action`, `cc`, `run`, `features`, `config` ride f-actions/f-info; `invite`/`uninvite`, `role`, `strategy`, `formation`,
-// `downtime`, `command` and the rest have no player-layer handler, so the channel answers those `unsupported` (f-chan).
+// `action`, `cc`, `run`, `features`, `config` ride f-actions/f-info; `invite`/`uninvite`, `role`, `command` and the rest have
+// no player-layer handler, so the channel answers those `unsupported` (f-chan). `formation`, `strategy`, `downtime` and
+// `armory` are the player entry's own words (host/player/TbPlayerOps.cpp, host/TbArmory.cpp), so the channel passes them
+// through.
 inline bool IsPassthroughVerb(std::string_view verb)
 {
     std::string const word = Lower(verb);
-    return word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "stats" ||
-           word == "who" || word == "maintenance" || word == "autogear" || word == "hire";
+    return word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "revive" ||
+           word == "stats" || word == "who" || word == "maintenance" || word == "autogear" || word == "hire" ||
+           word == "formation" || word == "strategy" || word == "downtime" || word == "armory";
 }
 
 // The advertised TBM:VERBS tokens: one per registered word, sorted. Registering the word advertises the bare verb itself.
 inline std::vector<std::string> PassthroughVerbs()
 {
-    return {"add", "autogear", "hire", "logout", "maintenance", "remove", "stats", "summon", "who"};
+    return {"add", "armory", "autogear", "downtime", "formation", "hire", "logout", "maintenance", "remove", "revive",
+        "stats", "strategy", "summon", "who"};
 }
 
 // The word the player layer prints for a sent verb (`remove` answers with `logout` lines).
@@ -242,10 +246,39 @@ inline Outcome Summarize(std::string_view verb, std::vector<std::string> const& 
         out.detail = "-";
         return out;
     }
+    if (canonical == "armory")
+    {
+        // The closing line of the snapshot names the row count (`ok 3 bot(s)`).
+        out.scope = "roster";
+        std::uint32_t leading = 0;
+        std::size_t digits = 0;
+        while (digits < out.detail.size() && std::isdigit(static_cast<unsigned char>(out.detail[digits])))
+        {
+            leading = leading * 10 + static_cast<std::uint32_t>(out.detail[digits] - '0');
+            ++digits;
+        }
+        out.count = leading;
+        out.detail = "-";
+        return out;
+    }
     if (canonical == "add")
     {
         out.scope = "party";
         out.count = 1;
+        return out;
+    }
+    if (canonical == "revive" && name.empty())
+    {
+        // The `all` aggregate line names no bot: the leading integer of its detail (`3 raised, 1 refused`) is the count.
+        out.scope = "party";
+        std::uint32_t leading = 0;
+        std::size_t digits = 0;
+        while (digits < out.detail.size() && std::isdigit(static_cast<unsigned char>(out.detail[digits])))
+        {
+            leading = leading * 10 + static_cast<std::uint32_t>(out.detail[digits] - '0');
+            ++digits;
+        }
+        out.count = digits ? leading : 1;
         return out;
     }
     out.scope = name.empty() ? "party" : "bot:" + name;

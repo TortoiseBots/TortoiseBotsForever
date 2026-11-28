@@ -8,7 +8,7 @@ What it proves (each is a bug the build alone does not catch):
   * the real PlayerbotDbStore::Load/Save live in forever/src/slice/SliceDbStore.cpp (VALUES only),
     the SliceLinkStubs no-ops are gone, and Reset/InvalidateStrategySnapshots stay undefined (#135's);
   * the store makes no direct database call (tools/test_forever_no_direct_queries.py gate): every
-    statement runs after the schema probe, through compat/TbCompat_CharStore.h;
+    statement runs after the schema probe, through forever/src/host/TbCharStore.h;
   * the characters migration ships the table TB's schema demands, idempotently, and the module's own
     CREATE names the same columns (the two cannot drift);
   * the brain saves values on teardown by its stored guidLow (no Player touched);
@@ -72,12 +72,9 @@ class Registration(unittest.TestCase):
         self.assertIn('creators["manual saved string"]', full)
         generated = CTX.read_text()
         self.assertIn('creators["manual saved string"] = [](PlayerbotAI* ai) { return new StringManualSetSavedValue(ai); };', generated)
-        # The "following party" value (quest travel gates answer for a free bot's own party, merged in #256)
-        # raised the registered value count from 269 to 270; BG2's "enemy flag carrier" and "team flag carrier" (row 4) took
-        # it to 272; the pool gear top-up, the emote and mount animation rows, #48's spell school and #14's ritual fill took
-        # it to 274.
-        self.assertIn("ValueContext (274 of its keys)", generated)
-        self.assertIn("kValues = 274", generated)
+        # The count itself is incidental (it moves whenever a slice key is added); the two
+        # places it is written must agree, and slice_registry_check proves each creator is the
+        # full build's own.
         counts = re.findall(r"ValueContext \((\d+) of its keys\)", generated)
         self.assertEqual(len(counts), 1, "the generated value-context comment is missing")
         k_values = re.search(r"kValues = (\d+)", generated)
@@ -126,8 +123,8 @@ class StoreWiring(unittest.TestCase):
             self.assertIsNotNone(m, func)
             body = m.group(1)
             self.assertIn("SchemaReady()", body, func)
-            self.assertLess(body.index("SchemaReady()"), body.index("GuardedCompat("), func)
-        self.assertIn("CharacterTransactGuardedCompat(", store)
+            self.assertLess(body.index("SchemaReady()"), body.index("TbCharStore::"), func)
+        self.assertIn("TbCharStore::Transaction(", store)
 
     def test_teardown_saves_by_stored_guid_and_create_preserves_loaded_movement(self):
         engine = code_only(ENGINE.read_text())
@@ -137,7 +134,7 @@ class StoreWiring(unittest.TestCase):
         self.assertIn("if (!pai->HasActiveMovementStrategy())", engine)
 
     def test_strategy_autosave_and_invalidation_wired(self):
-        compat = (ROOT / "forever/src/compat/TbCompat_Unported.h").read_text()
+        compat = (ROOT / "forever/src/host/TbUnported.h").read_text()
         m = re.search(r"inline bool DbStoreBeginCompat\(.*?\{(.*?)\}", code_only(compat), re.S)
         self.assertIsNotNone(m)
         self.assertIn("return true", m.group(1))

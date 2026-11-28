@@ -8,7 +8,7 @@
 #ifndef PLAYERBOTS_GENERICPALADINNONCOMBATSTRATEGY_H
 #define PLAYERBOTS_GENERICPALADINNONCOMBATSTRATEGY_H
 
-#include "NonCombatStrategy.h"
+#include "playerbot/strategy/generic/NonCombatStrategy.h"
 
 class PlayerbotAI;
 

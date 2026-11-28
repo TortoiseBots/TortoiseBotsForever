@@ -2,6 +2,7 @@
 #include <mutex>
 #include <map>
 #include "playerbot/playerbot.h"
+#include "host/TbGuidKey.h"
 #include "AddLootAction.h"
 
 #include "playerbot/LootObjectStack.h"
@@ -9,11 +10,12 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/travel/TravelInstancePolicy.h"
 
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 
 #include "playerbot/strategy/actions/DestroyItemAction.h"
+#include "LootRollAction.h"
 #include "../../policy/loot/LootWindowPolicy.h"
 #include "../../policy/loot/BlockedTellPolicy.h"
 
@@ -51,12 +53,12 @@ void AddAllLootAction::TellBlocked(Player* requester, ObjectGuid objectGuid, con
     static std::map<std::pair<uint64_t, uint64_t>, time_t> blockedTold;
 
     Group* group = requester->GetGroup();
-    const uint64_t owner = BlockedTellOwner(GuidKeyCompat(requester->GetObjectGuid()),
-        group ? GroupIdKeyCompat(group) : 0);
+    const uint64_t owner = BlockedTellOwner(tbhost::GuidKey(requester->GetGUID()),
+        group ? tbhost::GuidKey(group->GetGUID()) : 0);
 
     {
         std::lock_guard<std::mutex> lock(blockedMutex);
-        if (!BlockedTellAllowed(blockedTold, owner, GuidKeyCompat(objectGuid), time(nullptr)))
+        if (!BlockedTellAllowed(blockedTold, owner, tbhost::GuidKey(objectGuid), time(nullptr)))
             return;
     }
 
@@ -68,6 +70,13 @@ bool AddAllLootAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     bool added = false;
     playerOrder = IsPlayerLootOrder(event.getSource(), event.GetOwner() != nullptr);
+
+    if (playerOrder)
+        RESET_AI_VALUE(uint8, "bag space");
+
+    // A roll this bot won whose item stayed on the corpse is the sweep's first claim: make room
+    // for it (when it can) and queue the source before the ordinary near-loot scan.
+    added |= ServicePendingWonLoot(ai, playerOrder);
 
     std::string text = event.GetParam();
 
@@ -118,12 +127,12 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
         wo = ai->GetWorldObject(guid);
 
         if (!wo)
-            ai->TellDebug(requester, "Trying to add loot from " + std::to_string(GuidKeyCompat(guid)) + " but it doesn't exists.", "debug loot");
+            ai->TellDebug(requester, "Trying to add loot from " + std::to_string(tbhost::GuidKey(guid)) + " but it doesn't exists.", "debug loot");
         else
             ai->TellDebug(requester, "for trying to add loot from " + ChatHelper::formatWorldobject(wo), "debug loot");
 
-        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (no lootable WorldObject: creature corpse not this bot's to loot (round robin/tap), already looted, or wrong type)",
-            CStrCompat(bot->GetName()), GuidKeyCompat(guid));
+        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (no lootable WorldObject: creature corpse not this bot's to loot (round robin/tap), already looted, or wrong type)",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
         return false;
     }
     else
@@ -134,24 +143,24 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
     if (loot.IsEmpty())
     {
         ai->TellDebug(requester, "Loot object is empty.", "debug loot");
-        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (loot object empty: nothing lootable for this bot)",
-            CStrCompat(bot->GetName()), GuidKeyCompat(guid));
+        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (loot object empty: nothing lootable for this bot)",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
         return false;
     }
 
-    if (abs(wo->getPositionZ() - bot->getPositionZ()) > INTERACTION_DISTANCE)
+    if (abs(wo->GetPositionZ() - bot->GetPositionZ()) > INTERACTION_DISTANCE)
     {
         ai->TellDebug(requester, "Object too high or low.", "debug loot");
-        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (z-diff %.1f > %.1f)",
-            CStrCompat(bot->GetName()), GuidKeyCompat(guid), (float)fabs(wo->getPositionZ() - bot->getPositionZ()), (float)INTERACTION_DISTANCE);
+        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (z-diff %.1f > %.1f)",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid), (float)fabs(wo->GetPositionZ() - bot->GetPositionZ()), (float)INTERACTION_DISTANCE);
         return false;
     }
 
     if (!loot.IsLootPossible(bot))
     {
         ai->TellDebug(requester, "Looting is not possible.", "debug loot");
-        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (IsLootPossible=false)",
-            CStrCompat(bot->GetName()), GuidKeyCompat(guid));
+        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (IsLootPossible=false)",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
         return false;
     }
 
@@ -191,13 +200,13 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
         lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
     }
 
-    float botDist = sServerFacade.getDistance2d(bot, wo);
-    float masterDist = sServerFacade.getDistance2d(requester, wo);
+    float botDist = sServerFacade.GetDistance2d(bot, wo);
+    float masterDist = sServerFacade.GetDistance2d(requester, wo);
     if (sServerFacade.IsDistanceGreaterThan(masterDist, lootDistanceToUse))
     {
         ai->TellDebug(requester, "Outside of loot range: " + std::to_string(lootDistanceToUse), "debug loot");
-        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (range: masterDist=%.1f > cap=%.1f; botDist=%.1f)",
-            CStrCompat(bot->GetName()), GuidKeyCompat(guid), masterDist, lootDistanceToUse, botDist);
+        sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (range: masterDist=%.1f > cap=%.1f; botDist=%.1f)",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid), masterDist, lootDistanceToUse, botDist);
         return false;
     }
 
@@ -213,8 +222,8 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
             std::ostringstream out;
             out << hostiles.front()->GetName() << " is blocking " << wo->GetName() << ", need to kill it or I will not loot";
             TellBlocked(requester, guid, out.str());
-            sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (hostile '%s' within %.0fy of corpse, count=%zu)",
-                CStrCompat(bot->GetName()), GuidKeyCompat(guid), CStrCompat(hostiles.front()->GetName()), MOB_AGGRO_DISTANCE, hostiles.size());
+            sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (hostile '%s' within %.0fy of corpse, count=%zu)",
+                (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid), (hostiles.front()->GetName()).c_str(), MOB_AGGRO_DISTANCE, hostiles.size());
             return false;
         }
     }
@@ -238,7 +247,7 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
             if (usedBagSpacePercent > 99)
             {
                 ai->TellPlayer(requester, "Can not loot quest item, my bags are full", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-                sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (bags full, quest item)", CStrCompat(bot->GetName()), GuidKeyCompat(guid));
+                sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (bags full, quest item)", (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
                 return false;
             }
 
@@ -247,7 +256,7 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
         if (usedBagSpacePercent > 99)
         {
             ai->TellError(requester, "There is some loot but I do not have free bag space, so not looting");
-            sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (bags full)", CStrCompat(bot->GetName()), GuidKeyCompat(guid));
+            sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (bags full)", (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
             return false;
         }
     }
@@ -260,8 +269,8 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
         lootStack->NotePlayerOrder(guid);
 
     bool added = lootStack->Add(guid, playerOrder);
-    sLog.outDebug("[BOT LOOT] %s: AddLoot queued guid=%lu (botDist=%.1f masterDist=%.1f cap=%.1f added=%d)",
-        CStrCompat(bot->GetName()), GuidKeyCompat(guid), botDist, masterDist, lootDistanceToUse, added ? 1 : 0);
+    sLog.outDebug("[BOT LOOT] %s: AddLoot queued guid=%llu (botDist=%.1f masterDist=%.1f cap=%.1f added=%d)",
+        (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid), botDist, masterDist, lootDistanceToUse, added ? 1 : 0);
     return added;
 }
 
@@ -323,7 +332,7 @@ bool AddGatheringLootAction::AddLoot(Player* requester, ObjectGuid guid)
         gatheringDistanceToUse = sPlayerbotAIConfig.gatheringDistance;
     }
 
-    if (sServerFacade.IsDistanceGreaterThan(sServerFacade.getDistance2d(requester, wo), gatheringDistanceToUse))
+    if (sServerFacade.IsDistanceGreaterThan(sServerFacade.GetDistance2d(requester, wo), gatheringDistanceToUse))
     {
         return false;
     }

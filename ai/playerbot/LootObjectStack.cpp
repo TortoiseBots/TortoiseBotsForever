@@ -14,6 +14,7 @@
 #include "../../runtime/policy/hire/HireLootPolicy.h"
 #include "../../runtime/RemoteCommanderTasks.h"
 #include "playerbot/GuildOrderSources.h"
+#include "host/TbBackpackSlots.h"
 
 using namespace ai;
 
@@ -99,35 +100,34 @@ LootObject::LootObject(Player* bot, ObjectGuid guid, bool playerOrder)
 // so that kill is never credited: no loot is ever rolled for the corpse and Player::SendLoot
 // refuses it (Creature::GetLootRecipient() resolves the pet guid to nothing). "Always tag the mob
 // yourself or the pet kill gives no loot and no XP" is the vanilla rule, not a module bug; making
-// such corpses lootable needs the core to credit the pet's owner, not a change here.
-// The module's personal-item rule (policy/loot/CorpseLootPolicy.h), handed to the both-core corpse helpers (TbCompat_V2.h /
-// cmangos-compat-s2v.h): T runs it, F never calls it (money only, D2). A template, so ForeverCore does not compile its body against the core's Loot.
-struct VisiblePersonalItemRule
-{
-    template <class LootT, class PlayerT>
-    bool operator()(LootT const& loot, PlayerT* viewer) const { return ai::HasVisiblePersonalItemFor(loot, viewer); }
-};
+// makes such corpses lootable needs the core to credit the pet's owner, not a change here.
 
 static bool MayLootCorpse(Player* bot, Creature* creature)
 {
-    if (!CorpseAllowedToLootCompat(bot, creature))
+    if (!bot->isAllowedToLoot(creature))
         return false;
 
     Group* group = bot->GetGroup();
     if (!group || group->isBGGroup() || group->GetLootMethod() == FREE_FOR_ALL)
         return true;                                        // the core grants every member this corpse
 
-    ObjectGuid const turn = CorpseRoundRobinGuidCompat(creature, bot);
-    if (turn.IsEmpty() || turn == bot->GetObjectGuid())
+    Loot const* loot = creature->GetLootForPlayer(bot);
+    ObjectGuid const turn = loot ? loot->roundRobinPlayer : ObjectGuid::Empty;
+    if (turn.IsEmpty() || turn == bot->GetGUID())
         return true;                                        // no turn assigned (released) or this bot's turn
 
     // The assigned master looter opens its corpses even if the turn recorded at the kill went
     // elsewhere (the turn is the tapper when the group had no looter guid yet).
-    if (group->GetLootMethod() == MASTER_LOOT && GroupMasterLooterGuidCompat(group) == bot->GetObjectGuid())
+    if (group->GetLootMethod() == MASTER_LOOT && group->GetMasterLooterGuid() == bot->GetGUID())
         return true;
 
-    // another member's turn: personal loot it will show (F: money only, none is claimed)
-    return CorpseHasVisiblePersonalItemForCompat(creature, bot, VisiblePersonalItemRule());
+    // A resolved roll keeps its item on the corpse for the winner alone (the bags were full when
+    // the roll finished), so that winner opens the corpse out of turn to take it.
+    if (loot && ai::HasWonLootFor(*loot, bot))
+        return true;
+
+    // another member's turn: personal loot it will show (money only, none is claimed)
+    return loot && loot->hasItemFor(bot);
 }
 // Collects every item an open chest can hold, following reference tables
 // one level deep. Returns false as soon as one item is better than common.
@@ -144,8 +144,8 @@ static bool CollectCommonChestLoot(LootTemplateAccess const* access, std::vector
         }
         if (!row.itemid)
             return true;
-        ItemPrototype const* proto = GetItemProtoByIdCompat(row.itemid);
-        if (!proto || proto->Quality > ITEM_QUALITY_NORMAL)
+        ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(row.itemid);
+        if (!tpl || tpl->GetQuality() > ITEM_QUALITY_NORMAL)
             return false;
         items.push_back(row.itemid);
         return true;
@@ -182,11 +182,17 @@ static bool IsCommonWorldProp(Player* bot, GameObject* go, bool playerOrder)
     facts.onlyCommonLoot = CollectCommonChestLoot(pickupLoot, items, 0);
     if (facts.onlyCommonLoot)
     {
-        facts.questObject = sObjectMgr.IsGameObjectForQuests(go->GetEntry()) || go->ActivateToQuest(bot);
+        facts.questObject = sObjectMgr->IsGameObjectForQuests(go->GetEntry()) || go->ActivateToQuest(bot);
         for (uint32 itemId : items)
             facts.questObject = facts.questObject || ItemUsageValue::IsNeededForQuest(bot, itemId);
     }
     return !ai::AllowGameObjectPickup(facts);
+}
+
+bool LootObject::HoldsWonLoot(Player* bot, GameObject* go)
+{
+    Loot const* loot = go ? go->GetLootForPlayer(bot) : nullptr;
+    return loot && ai::HasWonLootFor(*loot, bot);
 }
 
 void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
@@ -198,7 +204,7 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
 
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
     Creature* creature = ai->GetCreature(guid);
-    if (creature && sServerFacade.GetDeathState(creature) == CORPSE)
+    if (creature && sServerFacade.getDeathState(creature) == CORPSE)
     {
         // Corpse items come first: while loot is left, "open loot" must use the regular
         // CMSG_LOOT path, also on a corpse the core already flagged skinnable. Skinning such a
@@ -225,16 +231,21 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
 
             if (debug)
             {
-                CorpseRefusalFactsCompat const facts = CorpseRefusalFactsOfCompat(creature, bot, VisiblePersonalItemRule());
+                Loot const* loot = creature->GetLootForPlayer(bot);
+                bool const allowedLooter = loot && loot->HasAllowedLooter(bot->GetGUID());
+                bool const otherTurn = loot && !loot->roundRobinPlayer.IsEmpty() && loot->roundRobinPlayer != bot->GetGUID();
+                bool const hasItemFor = loot && loot->hasItemFor(bot);
                 ai->TellDebug(ai->GetMaster(), "Creature lootable but not this bot's to loot: " +
-                    ai::CorpseRefusalReason(facts.allowedLooter, facts.hasQuestItems, facts.hasItemFor, facts.otherTurn, facts.reserved),
+                    ai::CorpseRefusalReason(allowedLooter, false, hasItemFor, otherTurn, false),
                     "debug loot");
             }
         }
 
         // Skinnable only once the corpse loot is gone (same condition the core applies to the
         // Skinning spell) and only while the core would let this bot skin it.
-        if (CorpseSkinnableByCompat(bot, creature))
+        Loot* corpseLoot = creature->GetLootForPlayer(bot);
+        if (bot && creature && ai::CorpseReadyForSkinning(creature->HasUnitFlag(UNIT_FLAG_SKINNABLE), creature->IsSkinnedBy(bot),
+                corpseLoot != nullptr, corpseLoot && corpseLoot->isLooted()))
         {
             skillId = SKILL_SKINNING;
             uint32 targetLevel = creature->GetLevel();
@@ -263,11 +274,13 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
             ai->TellDebug(ai->GetMaster(), "Creature not found on the bot's map.", "debug loot");
         else
             ai->TellDebug(ai->GetMaster(), "Creature is not a corpse (death state " +
-                std::to_string((int)sServerFacade.GetDeathState(creature)) + ").", "debug loot");
+                std::to_string((int)sServerFacade.getDeathState(creature)) + ").", "debug loot");
     }
 
     GameObject* go = ai->GetGameObject(guid);
-    if (go && sServerFacade.isSpawned(go) && go->getLootState() == GO_READY && GameObjectLootAllowedCompat(go))
+    if (go && sServerFacade.isSpawned(go) && go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+        (go->getLootState() == GO_READY ||
+         ai::AllowActivatedChestLoot(true, go->getLootState() == GO_ACTIVATED, HoldsWonLoot(bot, go))))
     {
         bool isQuestItemOnly = false;
 
@@ -378,7 +391,7 @@ WorldObject* LootObject::GetWorldObject(Player* bot)
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
 
     Creature *creature = ai->GetCreature(guid);
-    if (creature && sServerFacade.GetDeathState(creature) == CORPSE)
+    if (creature && sServerFacade.getDeathState(creature) == CORPSE)
         return creature;
 
     GameObject* go = ai->GetGameObject(guid);
@@ -411,7 +424,7 @@ static bool HasBagRoomForLoot(PlayerbotAI* ai, Player* bot)
     if (AI_VALUE(uint8, "bag space") < 100)
         return true;
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
         if (item && item->GetCount() < item->GetMaxStackCount())
@@ -448,7 +461,7 @@ bool LootObject::IsLootPossible(Player* bot)
     if (guid.IsCreature())
     {
         Creature* creature = ai->GetCreature(guid);
-        if (creature && sServerFacade.GetDeathState(creature) == CORPSE)
+        if (creature && sServerFacade.getDeathState(creature) == CORPSE)
         {
             // loot.CanLoot check stubbed for Penqle baseline
             (void)bot;
@@ -474,16 +487,45 @@ bool LootObject::IsLootPossible(Player* bot)
     // Body loot stays gated, except kills of a Working skin order's mobs: the
     // corpse must be empty before the Skinning cast is legal, so their grey
     // loot queues too.
-    if (skillId == SKILL_NONE && guid.IsCreature() &&
-        !AI_VALUE2_LAZY(bool, "should loot object", GuidQualifierCompat(guid)) &&
-        !GuildOrderSkinMobFor(bot, guid.GetEntry()))
-        return false;
+    //
+    // A corpse holding this bot's own won roll (the bags were full when the roll finished) is always
+    // opened for it: the win already decided the item is wanted, and the value's cache may predate the
+    // roll's resolution (the item read as "under a roll" and so was not counted as takeable).
+    Creature* bodyCreature = guid.IsCreature() ? ai->GetCreature(guid) : nullptr;
+    Loot const* bodyLoot = bodyCreature ? bodyCreature->GetLootForPlayer(bot) : nullptr;
+    bool const holdsWonLoot = bodyLoot && ai::HasWonLootFor(*bodyLoot, bot);
+    if (skillId == SKILL_NONE && guid.IsCreature())
+    {
+        auto const qualifier = [&]() { return std::to_string(guid.GetRawValue(1)) + "/" + std::to_string(guid.GetRawValue(0)); };
+        bool const shouldLoot = (holdsWonLoot || playerOrder)
+            ? AI_VALUE2(bool, "should loot object", qualifier())
+            : AI_VALUE2_LAZY(bool, "should loot object", qualifier());
+        if (!shouldLoot && !GuildOrderSkinMobFor(bot, guid.GetEntry()))
+            return false;
+    }
+
+    GameObject* goForWon = guid.IsGameObject() ? ai->GetGameObject(guid) : nullptr;
+    Loot const* goLoot = goForWon ? goForWon->GetLootForPlayer(bot) : nullptr;
+    bool const holdsGoWonLoot = goLoot && ai::HasWonLootFor(*goLoot, bot);
+    if (holdsGoWonLoot)
+    {
+        auto const qualifier = [&]() { return std::to_string(guid.GetRawValue(1)) + "/" + std::to_string(guid.GetRawValue(0)); };
+        if (!AI_VALUE2(bool, "should loot object", qualifier()))
+            return false;
+    }
 
     // Skill objects and game objects are the two payloads "should loot object" cannot answer for,
     // and they are also the only ones that reached this point without any capacity test: body loot
-    // got one above. Queue them only when the bot has somewhere to put the loot.
-    if ((skillId != SKILL_NONE || guid.IsGameObject()) && !HasBagRoomForLoot(ai, bot))
+    // got one above. Queue them only when the bot has somewhere to put the loot, or a won roll
+    // already cleared its own check above.
+    if ((skillId != SKILL_NONE || (guid.IsGameObject() && !holdsGoWonLoot)) && !HasBagRoomForLoot(ai, bot))
+    {
+        // The node or corpse stays unqueued, but the bot may already carry
+        // enough of its order's item: hand that in instead of walking past
+        // sources until the order gives up.
+        NoteGuildOrderBagsFull(bot);
         return false;
+    }
     // Bone Chew Toy piles never queue even if ActivateToQuest says yes:
     // Refresh (the open path) already refuses them, and this Add path would
     // otherwise re-queue the same junk pile every sweep.
@@ -499,7 +541,7 @@ bool LootObject::IsLootPossible(Player* bot)
             // Ignore for mining nodes and herbs
             if (skillId != SKILL_MINING && skillId != SKILL_HERBALISM)
             {
-                if (sObjectMgr.IsGameObjectForQuests(guid.GetEntry()))
+                if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
                     if (!go->ActivateToQuest(bot))
                     {
@@ -511,7 +553,7 @@ bool LootObject::IsLootPossible(Player* bot)
             // herb-like quest objects
             if (skillId == SKILL_HERBALISM && reqSkillValue == 1)
             {
-                if (sObjectMgr.IsGameObjectForQuests(guid.GetEntry()))
+                if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
                     if (go->ActivateToQuest(bot))
                     {
@@ -528,8 +570,13 @@ bool LootObject::IsLootPossible(Player* bot)
                 }
             }
 
-            //Ignore objects that are currently in use.
-            if (go->getLootState() != GO_READY || go->GetGoState() == GO_STATE_ACTIVE)
+            //Ignore objects that are currently in use. A chest stays activated while any
+            // item is still unlooted, so the won roll the core kept there is the one
+            // activated object this bot may still open (Refresh and DoLoot agree).
+            if ((go->getLootState() != GO_READY &&
+                 !ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,
+                     go->getLootState() == GO_ACTIVATED, holdsGoWonLoot)) ||
+                go->GetGoState() == GO_STATE_ACTIVE)
                 return false;
         }
     }
@@ -585,10 +632,11 @@ bool LootObject::IsInLootRange(Player* bot)
     if (wo->IsCreature())
     {
         Creature* creature = (Creature*)wo;
-        return CorpseInLootRangeCompat(bot, creature);
+        float const reach = std::max(1.5f, bot->GetCombatReach()) + 1.333333373069763f + std::max(1.5f, creature->GetCombatReach());
+        return creature->IsWithinDistInMap(bot, std::max(float(INTERACTION_DISTANCE), reach), true, false, false);
     }
 
-    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(bot, wo), INTERACTION_DISTANCE);
+    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, wo), INTERACTION_DISTANCE);
 }
 
 void LootObjectStack::NoteApproachFailure(ObjectGuid guid)
@@ -667,7 +715,7 @@ bool LootObjectStack::TakePlayerOrder(ObjectGuid guid)
 
 bool LootObjectStack::Add(ObjectGuid guid, bool playerOrder)
 {
-    if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()),
+    if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot))
         return false;
 
@@ -732,10 +780,10 @@ bool LootObjectStack::IsWithinMasterLootRange(LootObject& loot)
         return true;
 
     Creature* creature = ai->GetCreature(loot.guid);
-    if (!creature || sServerFacade.GetDeathState(creature) != CORPSE)
+    if (!creature || sServerFacade.getDeathState(creature) != CORPSE)
         return true;
 
-    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(master, creature), sPlayerbotAIConfig.lootDistance);
+    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(master, creature), sPlayerbotAIConfig.lootDistance);
 }
 
 std::vector<LootObject> LootObjectStack::OrderByDistance(float maxDistance)
@@ -744,7 +792,7 @@ std::vector<LootObject> LootObjectStack::OrderByDistance(float maxDistance)
     availableLoot.shrink(time(0) - LOOT_OBJECT_TTL_SECONDS);
     if (availableLoot.size() < beforeShrink)
         sLog.outDebug("[BOT LOOT] %s: loot stack expired %zu corpse(s) (>%us old, dropped before looting)",
-            CStrCompat(bot->GetName()), beforeShrink - availableLoot.size(), (unsigned)LOOT_OBJECT_TTL_SECONDS);
+            bot->GetName().c_str(), beforeShrink - availableLoot.size(), (unsigned)LOOT_OBJECT_TTL_SECONDS);
 
     std::map<float, LootObject> sortedMap;
     LootTargetList safeCopy(availableLoot);

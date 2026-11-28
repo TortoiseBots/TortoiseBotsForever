@@ -21,7 +21,7 @@ of what is missing is [Known limitations](../../docs/play/known-limitations.md).
 | equip slot of an item prototype | Player::FindEquipSlot on a prototype; ForeverCore asks about an Item (W6b gear generation uses GearSetPolicy::InventoryTypeFitsSlot) |
 | companions | spells with the summon critter effect (1.12 SPELL_EFFECT_SUMMON_CRITTER); ForeverCore has no such effect |
 | incoming: taxi | activate taxi and taxi node packets |
-| incoming: group and party | group invite, uninvite, set leader, party command, ready check, summon request and duel request packets |
+| incoming: group and party | group invite, uninvite, set leader, party command, summon request and duel request packets; the ready check is answered (the bot session keeps the core's SMSG_READY_CHECK_STARTED for the `ready check` action) |
 | incoming: trade and item errors | trade status, buy errors, item push, inventory change failure, master use item packets |
 | incoming: battleground status | the battleground status packet |
 | incoming: guild and petition | guild invite and petition signature packets |
@@ -48,12 +48,12 @@ of what is missing is [Known limitations](../../docs/play/known-limitations.md).
 | spawn id of a creature | the spawn record of a creature or game object found by the guid counter (T GetCreatureDataPair(guid.GetCounter()), GetGODataPair); ForeverCore's guid counter is not a spawn id (findings item 20) |
 | creature template level | CreatureInfo::level_max (T); ForeverCore templates scale levels per difficulty |
 | pools and game events | the pool and game event of a creature or game object found by its guid counter (PoolMgr::IsPartOfAPool, GameEventMgr::GetGameEventId); ForeverCore keys both by spawn id |
-| spell data (icon ids) | SpellEntry::SpellIconID on the mirror spell entry (paladin heal classification, icon comparison); ForeverCore keeps IconFileDataId, not the 1.12 icon index. The item charges are real: ItemSpellChargesCompat maps the legacy slot index to the item's ItemEffectEntry |
+| spell data (icon ids) | the 1.12 spell icon index (paladin heal classification, icon comparison); ForeverCore keeps IconFileDataId, not that index. The item charges are real: ItemSpellChargesCompat maps the legacy slot index to the item's ItemEffectEntry |
 | boss and raid tactics | boss-specific hold, taunt, heal, position and spawn rules (BossTacticsActions, Fankriss, Patchwerk, Viscidus, Solnius, meet-and-heal holds, boss stands, boss tactics and dungeon plan tables); the link stand-ins answer: no boss rule applies (R6B) |
 | random item tables | RandomItemMgr food picks, reagent and vendor tables; gear generation is handled by W6b TbGearGen + GearSetPolicy |
-| bot texts and help | PlayerbotTextMgr and PlayerbotHelpMgr (ai_playerbot_texts, help topics); the engine text lookups return empty string (bot chatter stays disabled); module whispers use `tbtext::Whisper` and `forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1` |
+| help topics | PlayerbotHelpMgr (help topics); a whispered `help` lists the commands and strategies only. Bot texts are real since #305 R1 (`ai_playerbot_texts` behind `TortoiseBots.BotTexts.Enable`); module whispers use `tbtext::Whisper` and `forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1` |
 | talent spec tables | TalentSpec and ClassSpecs, the premade talent specs and their checks; no spec is read (R6B) |
-| pool and hire services | the random-bot pool tables (RandomBotFacade caches, RandomBotAccountRegistry, AhBotSellerAccount), HireLifecycle, ClaimLifecycle, BotGearService (pinned cap), AltBotService (autonomous alts), the activity leases and the guild order store (TortoiseBots::GuildOrders); answers: not a pool bot, not hired, not claimed, no pinned cap, not autonomous, no order (R6B) |
+| pool and hire services | the random-bot pool tables (RandomBotFacade caches, RandomBotAccountRegistry, AhBotSellerAccount), HireLifecycle, ClaimLifecycle, BotGearService (pinned cap), the activity leases and the guild order store (TortoiseBots::GuildOrders); answers: not a pool bot, not hired, not claimed, no pinned cap, no order (R6B) |
 | bot factory (ammo, pets) | PlayerbotFactory ammo and hunter pet set-up and pet training; nothing is created (R6B) |
 | chat filter chain | CompositeChatFilter, the filters that rewrite a command line before the bot reads it; the line is used as it comes (R6B) |
 | camp spots table | CampMgr, the table of camp spots (ai_playerbot_camp) and the active camp list; empty (R6B) |

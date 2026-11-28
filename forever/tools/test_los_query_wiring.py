@@ -36,7 +36,7 @@ SCRIPTS = ROOT / "forever" / "src" / "TbScripts.cpp"
 UNIT = ROOT / "forever" / "tools" / "test_los_query.cpp"
 RtiTarget = ROOT / "ai" / "playerbot" / "strategy" / "values" / "RtiTargetValue.h"
 ATTACK = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "AttackAction.cpp"
-COMPAT = ROOT / "forever" / "src" / "compat" / "TbCompat_Unit.h"
+COMPAT = ROOT / "forever" / "src" / "host" / "TbUnitHelpers.h"
 TB_DOC = ROOT / "forever" / "docs" / "TB-COMMANDS.md"
 PLAY_DOC = ROOT / "docs" / "play" / "commands" / "los-query.md"
 PLAY_INDEX = ROOT / "docs" / "play" / "commands" / "README.md"
@@ -127,7 +127,7 @@ def check_same_check_as_bots(cpp, rti, attack, compat):
     assert "if (!bot->IsWithinLOSInMap(unit))" in rti, "RtiTargetValue.h no longer filters on bot->IsWithinLOSInMap(unit)"
     assert '"I dont see my rti attack target"' in attack, "AttackAction.cpp no longer answers that line"
     assert "from->IsWithinLOSInMap(to, checkDynLos ? LINEOFSIGHT_ALL_CHECKS : LINEOFSIGHT_CHECK_VMAP)" in compat, \
-        "TbCompat_Unit.h no longer maps checkDynLos=true to LINEOFSIGHT_ALL_CHECKS"
+        "TbUnitHelpers.h no longer maps checkDynLos=true to LINEOFSIGHT_ALL_CHECKS"
     assert "IsWithinLOSInMapCompat(a.unit, b.unit, true)" in cpp
 
 
@@ -170,7 +170,7 @@ def check_instance_order(cpp):
     assert "out.state.instanceId = unit->GetInstanceId();" in cpp, "a resolved unit must carry its instance id"
     assert "a.state.instanceId = b.state.instanceId;" in cpp, "a position must inherit its unit side's instance"
     assert "b.state.instanceId = a.state.instanceId;" in cpp, "a position must inherit its unit side's instance"
-    assert "return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));" in cpp, \
+    assert "return sMapMgr->FindMap(mapId, FirstInstanceIdCompat(mapId));" in cpp, \
         "a position-position query is answered on the map's first loaded instance"
     assert "side.state.instanceId = map->GetInstanceId();" in cpp, "a position takes the loaded copy's instance"
     assert 'rec.N("same_map", SamePlace(a.state, b.state) ? 1 : 0);' in cpp, \
@@ -366,8 +366,8 @@ def run_mutations():
         ("hidden-map-leaks", "if (a.state.mapKnown && !hideWorld)", "if (a.state.mapKnown)", check_no_oracle),
         ("instance-dropped", "out.state.instanceId = unit->GetInstanceId();", "out.state.instanceId = 0;",
          check_instance_order),
-        ("first-instance-guessed", "return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));",
-         "return sMapMgr.FindMap(mapId, 0);", check_instance_order),
+        ("first-instance-guessed", "return sMapMgr->FindMap(mapId, FirstInstanceIdCompat(mapId));",
+         "return sMapMgr->FindMap(mapId, 0);", check_instance_order),
         ("gm-log-flood", "if (!isGm)\n        {", "if (true)\n        {", check_gm_skips_access),
     ]
     for name, original, mutant, check in cpp_mutants:

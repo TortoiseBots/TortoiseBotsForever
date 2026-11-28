@@ -1,7 +1,7 @@
 #pragma once
 
+#include "Unit.h"
 #include "playerbot/HunterSwitchPolicy.h"
-#include "playerbot/TbCompatK11h.h"
 #include "playerbot/HunterAoePolicy.h"
 #include "playerbot/HunterKitePolicy.h"
 #include "playerbot/GroupMembers.h"
@@ -211,6 +211,19 @@ namespace ai
         bool IsActive() override;
     };
 
+    // A grouped hunter's carried ammo under 100 rounds (and not empty): the say row warns the party before the last
+    // stack runs out. It never fires for a pool bot with the item cheat, whose ammo stack is refilled each tick.
+    class HunterLowAmmoTrigger : public AmmoCountTrigger
+    {
+    public:
+        HunterLowAmmoTrigger(PlayerbotAI* ai) : AmmoCountTrigger(ai, "ammo", 1, 30) {}
+        virtual bool IsActive() override
+        {
+            return bot->GetGroup() && (AI_VALUE2(uint32, "item count", "ammo") < 100) &&
+                   (AI_VALUE2(uint32, "item count", "ammo") > 0);
+        }
+    };
+
     class HunterNoAmmoTrigger : public AmmoCountTrigger
 {
 public:
@@ -229,7 +242,7 @@ public:
 
         lastCheckTime = now;
 
-        uint32 ammoId = AmmoItemIdCompat(bot);
+        uint32 ammoId = bot->GetAmmoId();
 
         // No ammo equipped at all
         if (ammoId == 0)
@@ -268,7 +281,7 @@ private:
         float minRange = 0.0f;
         if (!target || !ai->GetSpellRange("auto shot", &maxRange, &minRange) || minRange <= 0.0f)
             return false;
-        return GetDistanceCompat(ai->GetBot(), target, SizeFactor::CombatReach) < minRange;
+        return ai->GetBot()->GetDistance(target) < minRange;
     }
 
     // The dead-zone step-out verdict (HunterSwitchPolicy.h) for the current
@@ -280,7 +293,7 @@ private:
             return HunterDeadZoneStep::None;
         Player* bot = ai->GetBot();
         bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
-        return DecideHunterDeadZoneStep(*state, GuidKeyCompat(target->GetObjectGuid()),
+        return DecideHunterDeadZoneStep(*state, GuidKeyCompat(target->GetGUID()),
             WorldTimer::getMSTime(), HunterTargetInDeadZone(ai, target), target->GetVictim() == bot, moving);
     }
 
@@ -308,8 +321,9 @@ private:
             // 5/10 yd band gates. Telemetry logs this same call.
             float const distance = bot->GetDistance(target);
             bool const targetOffBot = target->GetVictim() != bot;
-            bool const immobilized = IsImmobilizedStateCompat(target);
-            bool const tooSlowToFollow = target->GetSpeed(MOVE_RUN) <= (bot->GetSpeed(MOVE_RUN) / 2) && !((!bot->GetPet() || bot->GetPet()->IsDead()) && target->IsCreature() && target->GetHealthPercent() < 50.f && target->GetHealth() < bot->GetHealth());
+            bool const immobilized = target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) ||
+                target->HasUnitState(UNIT_STATE_STUNNED) || target->HasAuraType(SPELL_AURA_MOD_ROOT);
+            bool const tooSlowToFollow = target->GetSpeed(MOVE_RUN) <= (bot->GetSpeed(MOVE_RUN) / 2) && !((!bot->GetPet() || bot->GetPet()->isDead()) && target->IsCreature() && target->GetHealthPct() < 50.f && target->GetHealth() < bot->GetHealth());
             // Kit dwell (HunterSwitchPolicy.h). There is no failed-step-out
             // hold any more: the ranged kit never trades into melee for a mob
             // off the hunter (#1018), so there is nothing to flip back into.
@@ -351,7 +365,7 @@ private:
             if (target->GetVictim() != bot)
                 return false;
 
-            return GetDistanceCompat(bot, target, SizeFactor::CombatReach) < minRange;
+            return bot->GetDistance(target) < minRange;
         }
     };
 
@@ -400,7 +414,7 @@ private:
     inline bool HunterShouldKite(PlayerbotAI* ai, uint8_t attackerCount)
     {
         Unit* nearest = ai->GetAiObjectContext()->GetValue<Unit*>("closest attacker targeting me")->Get();
-        float const nearestYd = nearest ? GetCombatDistanceCompat(ai->GetBot(), nearest) : 9999.0f;
+        float const nearestYd = nearest ? ai->GetBot()->GetDistance(nearest) : 9999.0f;
         return ShouldHunterKite(attackerCount, HunterKiteReady(ai), nearestYd);
     }
 
@@ -441,7 +455,7 @@ private:
                 return false;
 
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!target || !bot->CanReachWithMeleeAutoAttack(target))
+            if (!target || !bot->IsWithinMeleeRange(target))
                 return false;
 
             return AI_VALUE2(bool, "has aggro", "current target") ||
@@ -504,7 +518,7 @@ private:
             // the fight. No ammo falls through above - nothing to kite with.
             if (HunterShouldKite(ai, AI_VALUE(uint8, "my attacker count")))
                 return false;
-            bool const fastOrFinisher = (target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) / 2)) || ((!bot->GetPet() || bot->GetPet()->IsDead()) && target->GetHealthPercent() < 50.f && target->IsCreature() && target->GetHealth() < bot->GetHealth());
+            bool const fastOrFinisher = (target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) / 2)) || ((!bot->GetPet() || bot->GetPet()->isDead()) && target->GetHealthPct() < 50.f && target->IsCreature() && target->GetHealth() < bot->GetHealth());
             // Same true distance as the ranged half (see above): one call for
             // both switches and the telemetry row.
             float const distance = bot->GetDistance(target);
@@ -514,7 +528,9 @@ private:
             HunterKitState* state = GetHunterKitState(ai);
             bool const dwellElapsed = !state || HunterKitDwellElapsed(*state, WorldTimer::getMSTime());
             return ai::ShouldSwitchToMelee(true, target->GetVictim() == bot,
-                IsImmobilizedStateCompat(target), fastOrFinisher, distance, true, false, dwellElapsed);
+                target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || target->HasUnitState(UNIT_STATE_STUNNED) ||
+                    target->HasAuraType(SPELL_AURA_MOD_ROOT),
+                fastOrFinisher, distance, true, false, dwellElapsed);
         }
     };
 
@@ -581,7 +597,7 @@ private:
                 return false;
             Unit* target = GetTarget();
             return target && ai::HunterCarveAllowed(sPlayerbotAIConfig.hunterCarveInReachOnly,
-                GetDistanceCompat(bot, target, SizeFactor::CombatReach));
+                bot->GetDistance(target));
         }
     };
 
@@ -617,6 +633,35 @@ private:
                 return false;
             return ai->CanCastSpell("arcane shot", target, true, nullptr, true);
         }
+    };
+
+    // Forever's Beast Mastery dive-bomb: a shot that shares Arcane Shot's
+    // cooldown, so it only fires at a target it reaches now and never into
+    // damage-breakable crowd control (the shot would break the hold).
+    class SummonHawkTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SummonHawkTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "summon hawk") {}
+        bool IsActive() override;
+    };
+
+    // Forever's Marksmanship shot: a 4.5 s cast on its own 15 s cooldown. The
+    // mana floor keeps it from starving the survival shots the marksman still
+    // has to fire.
+    class SniperShotTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SniperShotTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sniper shot") {}
+        bool IsActive() override;
+    };
+
+    // Forever's Survival melee kick: an in-melee button that would waste its
+    // cooldown on a walk-in, so it waits until the target is in reach.
+    class StriderKickTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        StriderKickTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "strider kick") {}
+        bool IsActive() override;
     };
 
     class AimedShotTrigger : public Trigger
@@ -684,7 +729,7 @@ private:
         {
             if (AI_VALUE2(bool, "mounted", "self target"))
                 return false;
-            return !bot->GetPetGuid();
+            return !bot->GetPetGUID();
         }
     };
 

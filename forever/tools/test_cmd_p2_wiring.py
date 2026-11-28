@@ -81,7 +81,7 @@ class Wiring(unittest.TestCase):
         self.pure = text(CMD / "TbCmdBindingLifePure.h")
         self.store = text(CMD / "TbCmdBindingStore.cpp")
         self.store_hdr = text(CMD / "TbCmdBindingStore.h")
-        self.char_guard = text(ROOT / "forever" / "src" / "compat" / "TbCompat_CharStore.h")
+        self.char_guard = text(ROOT / "forever" / "src" / "host" / "TbCharStore.h")
         self.scripts = text(ROOT / "forever" / "src" / "TbScripts.cpp")
         self.dash = text(ROOT / "forever" / "src" / "dash" / "TbDashRuns.cpp")
         self.orders = text(HOST / "run" / "TbRunOrders.cpp")
@@ -124,12 +124,15 @@ class Wiring(unittest.TestCase):
         self.assertLess(maintain.index("store::RetryErases()"), maintain.index("if (s.metas.empty())"))
         release = function_body(self.cpp, r"void ReleaseCommander\(ObjectGuid commander, L::End end(?:, Group\* partyGroup = nullptr, bool partyKnown = false)?\)\s*\{")
         self.assertIn("h3::SetCommander(bot, ObjectGuid::Empty)", release)  # h3's table is the owner: a release clears its pairs
-        self.assertIn("bool const erased = store::Erase(commander.GetCounter())", release)  # and the stored row, read for its verdict
-        self.assertIn("store::PendingErase(commander.GetCounter())", release)
+        self.assertIn("store::EraseResult const erased = store::Erase(commander.GetCounter())", release)  # the stored row, read for its verdict
+        self.assertIn("erased == store::EraseResult::Pending", release)   # only an unconfirmed delete is a release-incomplete
         self.assertIn("the release is not complete", release)               # a durable row is never reported as a completed release
         self.assertIn("RestoreFollower(follower, m.lead)", release)         # the followers' own follow targets come back
         self.assertIn("ClearBotMaster(bot)", release)                       # a released bot keeps its former commander as neither master nor...
         self.assertIn("s.log.Retain(", release)                             # ...and the released card's order log goes with it at once
+        # A saved member that is offline is no live pair any more, so the release must end its table entry by the entry the table holds:
+        # left behind, the pair reads valid again on a re-login under the same master.
+        self.assertIn("L::ReleaseClearsEntry(h3::StoredCommander(member).GetCounter(), commander.GetCounter())", release)
         self.assertIn("RC::DecideReleaseParty", function_body(self.cpp, r"void ApplyPartyAction\(ObjectGuid commander, Meta const& m, L::End end, Group\* group\)\s*\{"))
         # A shutdown keeps everything (that is what the next start restores); the two timers are the only delayed releases.
         logout = function_body(self.cpp, r"void NoteLogout\(Player\* player\)\s*\{")
@@ -157,50 +160,51 @@ class Wiring(unittest.TestCase):
         self.assertIn("TortoiseBots.Commander.KeepBindings = 0", self.conf)
         self.assertIn('GetBoolDefault("TortoiseBots.Commander.KeepBindings", false)', self.store)
         # The ForeverCore schema guard: information_schema before any SELECT, and the CREATE on a synchronous connection before the check. The raw
-        # characters statements live in compat/TbCompat_CharStore.h (compat/TbCompat_S5.h is the world twin), so the store itself makes none.
+        # characters statements live in host/TbCharStore.h (host/TbWorldQueryHelpers.h is the world twin), so the store itself makes none.
         guard = function_body(self.store, r"QueryResult CharacterQueryCompat\(char const\* sql, bool\* schemaMissing = nullptr\)\s*\{")
-        self.assertIn("WorldQueryNamesCompat", guard)                       # the same single-table parser as the world guard
-        self.assertIn("CharacterSchemaHasCompat(table, columns)", guard)   # the probe, before the select
-        self.assertIn("CharacterQueryGuardedCompat(text)", guard)
+        self.assertIn("TbSqlNames::SelectNames", guard)                     # the same single-table parser as the world guard
+        self.assertIn("TbCharStore::HasColumns(table, columns)", guard)     # the probe, before the select
+        self.assertIn("TbCharStore::Query(text)", guard)
         self.assertNotIn("CharacterDatabase", code(self.store))             # no raw statement in the store: all of them go through the guard
-        table = function_body(self.store, r"bool CheckSchema\(State& s, bool create\)\s*\{")
-        self.assertIn("CharacterExecuteGuardedCompat(kCreate)", table)     # the CREATE only, once per config
-        self.assertIn("CharacterSchemaHasCompat(kTable, columns)", table)
+        table = function_body(self.store, r"Schema CheckSchema\(State& s, bool create\)\s*\{")
+        self.assertIn("TbCharStore::Execute(kCreate)", table)     # the CREATE only, once per config
+        self.assertIn("TbCharStore::HasColumns(kTable, columns, &answered)", table)
         self.assertIn("if (create && !s.tableTried)", table)               # DDL is not retried on every write
         self.assertIn("information_schema.COLUMNS", self.char_guard)       # the probe asks before it names a table
-        self.assertEqual(len(re.findall(r"CharacterDatabase\.Query\(", self.char_guard)), 2)   # probe + guarded select
+        self.assertEqual(len(re.findall(r"CharacterDatabase\.Query\(", self.char_guard)), 3)   # probe + guarded select + DB size
         self.assertIn("CharacterDatabase.DirectExecute(sql.c_str())", self.char_guard)        # the one synchronous statement shape
         # The writes are one-way statements on a synchronous connection, never queued ones (a pool may reorder them), and every one of them is
-        # preceded by the same five-column check: a cached `tableReady` is never trusted (the review's finding).
+        # preceded by the same five-column check: a cached probe answer is never trusted (the review's finding).
         self.assertNotIn("CharacterDatabase.Execute(", code(self.store))
         self.assertNotIn("PExecute", code(self.store))
         self.assertNotIn("PQuery", code(self.store))
-        writable = function_body(self.store, r"bool Writable\(State& s\)\s*\{")
+        writable = function_body(self.store, r"Schema Writable\(State& s\)\s*\{")
         self.assertIn("CheckSchema(s, true)", writable)
         for name in ("Save", "Erase", "Rows"):
-            body = function_body(self.store, rf"(?:bool|std::vector<life::Stored>) {name}\(")
+            body = function_body(self.store, rf"(?:bool|EraseResult|std::vector<life::Stored>) {name}\(")
             self.assertIn("if (!s.enabled", body, f"{name} must do nothing with the key off")
         save = function_body(self.store, r"bool Save\(life::Stored const& stored\)\s*\{")
         self.assertIn("Writable(s)", save)
         self.assertIn("ON DUPLICATE KEY UPDATE", save)                       # one atomic statement: no DELETE and INSERT to split
-        self.assertIn("CharacterExecuteGuardedCompat(sql)", save)            # one synchronous, guarded statement
+        self.assertIn("TbCharStore::Execute(sql)", save)            # one synchronous, guarded statement
         self.assertIn("ReadRows()", save)                                   # the in-memory view changes only after the read-back
-        erase = function_body(self.store, r"bool Erase\(uint64_t commander\)\s*\{")
+        erase = function_body(self.store, r"EraseResult Erase\(uint64_t commander\)\s*\{")
         self.assertIn("Writable(s)", erase)
-        self.assertIn("CharacterExecuteGuardedCompat(Trinity::StringFormat(\"DELETE FROM `tb_commander_binding`", erase)
-        self.assertIn("ReadRows()", erase)
+        self.assertIn("TbCharStore::Execute(Trinity::StringFormat(\"DELETE FROM `tb_commander_binding`", erase)
+        self.assertIn("StillStored(commander, known)", erase)   # the DELETE is confirmed by a targeted read-back, not the five-column read
+        self.assertIn("EraseResult::Pending", erase)            # an unconfirmed delete is owed, never a landed one
         # The guard only ever names this store's table: a table name can never be built from anywhere but this file.
         self.assertIn("table != kTable", guard)
         # A reload re-reads: the load state, the schema flag and the rows all start over.
         config = function_body(self.store, r"void LoadConfig\(\)\s*\{")
-        for reset in ("s.loadTried = false", "s.tableReady = false", "s.rows.clear()"):
+        for reset in ("s.loadTried = false", "s.tableWarned = false", "s.rows.clear()"):
             self.assertIn(reset, config)
         self.assertIn("CREATE TABLE IF NOT EXISTS `tb_commander_binding`", self.store)
 
     def test_a_failed_delete_is_pending_and_never_restored(self):
         # A DELETE that did not land leaves the row durable: it is marked pending, kept out of Rows(), retried by the upkeep, and cleared by a
         # later Save of the same commander (a rebind is newer than the delete it replaces).
-        erase = function_body(self.store, r"bool Erase\(uint64_t commander\)\s*\{")
+        erase = function_body(self.store, r"EraseResult Erase\(uint64_t commander\)\s*\{")
         self.assertIn("s.pendingErase.insert(commander)", erase)
         visible = function_body(self.store, r"std::vector<life::Stored> VisibleRows\(State& s\)\s*\{")
         self.assertIn("s.pendingErase.count(row.commander)", visible)
@@ -244,6 +248,35 @@ class Wiring(unittest.TestCase):
         load = function_body(self.cpp, r"void LoadBindings\(\)\s*\{")
         self.assertIn("store::Rows()", load)
         self.assertIn("m.restored = false", load)                             # a row is not a standing binding until its party is back
+
+    def test_a_pending_row_does_not_wait_for_a_deleted_character(self):
+        # A hire is deleted with the restart it was hired in, and a player's deleted alt is the same fact: a stored member the server no longer
+        # holds can never come online, so a pending row must not wait for it - it would answer `already-bound` to every later bind.
+        restore = function_body(self.cpp, r"void RestoreOne\(ObjectGuid commander\)\s*\{")
+        gone = function_body(self.cpp, r"bool CharacterGone\(ObjectGuid guid\)\s*\{")
+        self.assertIn("sCharacterCache->GetCharacterCacheByGuid(guid)", gone)   # the host's own answer, never a query per tick
+        self.assertIn("!entry || entry->IsDeleted", gone)
+        self.assertIn("if (!m.restored)", restore)                             # a standing binding is released by its own verdicts, with the party actions
+        self.assertIn("CharacterGone(member) || HireLifecycle::Instance().HireEnded(member)", restore)
+        self.assertIn("L::DropEnded(RowOf(commander, m), ended)", restore)
+        self.assertIn("if (kept.leadEnded)", restore)
+        self.assertIn('ExpireRow(commander, "its lead character is deleted, or was a hire whose hire has ended")', restore)
+        # The hire fact is the lifecycle's record of the end, not the character cache: a hire whose deletion was deferred or abandoned leaves
+        # its character behind, and the cache would keep the row pending forever. The lifecycle fills that record from the ledger at startup,
+        # so neither answer queries the database per tick.
+        lifecycle = text(ROOT / "forever" / "src" / "host" / "hire" / "TbHireLifecycle.cpp")
+        ended = function_body(lifecycle, r"bool HireLifecycle::HireEnded\(ObjectGuid botGuid\) const\s*\{")
+        self.assertIn("m_ended.find(low) != m_ended.end()", ended)
+        self.assertNotIn("sCharacterCache", ended)
+        queue = function_body(lifecycle, r"bool HireLifecycle::QueueDeletion\([^)]*\)\s*\{")
+        self.assertIn("m_ended.insert(guidLow)", queue)                        # every dismissal and the restart's recovery record the end
+        recover = function_body(lifecycle, r"bool HireLifecycle::RecoverStaleHires\(\)\s*\{")
+        self.assertIn("QueueDeletion(", recover)                          # the restart's recovery records the end through the same writer
+        # The prune runs before the commander's own presence is read: the row is gone even while the player is still logging in.
+        self.assertLess(restore.index("if (!m.restored)"), restore.index("Player* commanderPlayer = InWorld(commander);"))
+        expire = function_body(self.cpp, r"void ExpireRow\(ObjectGuid commander, char const\* why\)\s*\{")
+        self.assertIn("Get().metas.erase(commander)", expire)
+        self.assertIn("store::Erase(commander.GetCounter())", expire)
 
     def test_a_restore_never_takes_a_bot_from_another_commander(self):
         try_restore = function_body(self.cpp, r"void TryRestore\(\)\s*\{")
@@ -360,7 +393,9 @@ class Wiring(unittest.TestCase):
         check_command_gate(self.cpp)
         for old, new in (
             ("HasPending(commander->GetGUID())", "false"),
-            ("HasPending(commander)", "false"),
+            # ResolveBinding's own gate, not the same call in BindingBusy (the bind's authoritative presence also asks it).
+            ("    if (HasPending(commander))\n        return false;\n    std::vector<ObjectGuid> const bound = BoundTo(commander);",
+             "    if (false)\n        return false;\n    std::vector<ObjectGuid> const bound = BoundTo(commander);"),
             ("group->IsMember(bot->GetGUID())", "true"),
             ("group && group->IsMember(bot)", "stand"),
             ("    DropPending(commander);\n", ""),
@@ -638,6 +673,16 @@ MUTATIONS = {
                          "if (c < '0' || c > '9')"),
     "claimed-steal": ("bool const foreign = owner && ((owner->commander && owner->commander != commander) ||",
                       "bool const foreign = false && ((owner->commander && owner->commander != commander) ||"),
+    # the pre-fix release: only a pair the filtered read still answers is cleared, so an offline member's entry survives and comes back on a
+    # re-login under the same master
+    "release-keeps-an-offline-entry": ("return commander != 0 && storedCommander == commander;", "return false;"),
+    # a stay order released to a lead another commander holds now (or to one whose master moved)
+    "release-holds-a-foreign-lead": ("return leadReleased && callerIsMaster;", "return true;"),
+    # a saved lead the server no longer holds treated as merely offline: the pending row waits for a character that can never log in
+    "gone-lead-still-waits": ("out.leadEnded = isGone(stored.lead);", "out.leadEnded = false;"),
+    # every stored member kept: a gone member holds the row (and `already-bound`) as well
+    "gone-member-kept": ("    auto const isGone = [&](uint64_t guid) { return guid && std::find(gone.begin(), gone.end(), guid) != gone.end(); };",
+                         "    auto const isGone = [&](uint64_t guid) { (void)guid; return false; };"),
 }
 
 # The store check compiles TbCmdBindingStore.cpp itself, so these mutation steps edit that file; each list is applied in order.
@@ -650,6 +695,14 @@ STORE_MUTATIONS = {
     # a failed delete that is only logged: the durable row comes back through Rows() and the next start restores it
     "erase-forgotten": [
         ("        s.pendingErase.insert(commander);\n", ""),
+    ],
+    # a read-back the database never answered read as "the row is gone": the answer claims a delete nothing confirmed
+    "erase-trusts-a-failed-read": [
+        ("    if (!result)\n        return false;", "    if (!result)\n    {\n        known = true;\n        return false;\n    }"),
+    ],
+    # a schema probe that got no answer read as "the table is not there": the delete is dropped instead of owed
+    "erase-treats-unanswered-probe-as-absent": [
+        ("if (schema == Schema::Unknown && expected)", "if (false && schema == Schema::Unknown && expected)"),
     ],
     # a pending delete that is still offered to a restore
     "pending-restored": [
@@ -691,7 +744,7 @@ class Mutations(unittest.TestCase):
     def build_store(self, store_text):
         tmp = Path(tempfile.mkdtemp(prefix="cmdp2-store-"))
         for rel in ("forever/src/host/cmd/TbCmdBindingStore.h", "forever/src/host/cmd/TbCmdBindingLifePure.h",
-                    "forever/src/compat/TbSqlNames.h", "forever/src/compat/TbCompat_CharStore.h", "runtime/RemoteCommanderPolicy.h",
+                    "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h", "forever/src/host/TbCharStore.h", "runtime/RemoteCommanderPolicy.h",
                     "forever/tools/cmd_binding_store_check.cpp"):
             (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             (tmp / rel).write_text((ROOT / rel).read_text())

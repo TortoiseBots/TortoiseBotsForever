@@ -1,13 +1,13 @@
 // Host service R6B-1: the legacy bot manager's ownership questions, answered from the ForeverCore host's own bot table
 // (TortoiseBots::BotMgr, forever/src/TbBotMgr.h). Built only with TORTOISEBOTS_SLICE1 (CMakeLists.txt).
 //
-// The legacy engine asks `TortoiseBots::BotManager` (runtime/BotManager.h) who is a module-owned bot, `AltBotService` whether a
-// bot plays on its own, and `RandomBotFacade` whether it belongs to the random-bot pool. On ForeverCore every bot the engine runs
-// is a host bot: a BotMgr entry that exists from `BotMgr::Login` on, with a master (or none), never a pool bot, never an
-// autonomous alt. The functions below keep the legacy names and signatures and answer exactly that; every answer is listed in
-// forever/docs/SLICE1-R6B-NOTES.md (section 3, choice c). Nothing here keeps state of its own.
-#include "compat/botpch_forever.h"
+// The legacy engine asks `TortoiseBots::BotManager` (runtime/BotManager.h) who is a module-owned bot and `RandomBotFacade` whether
+// it belongs to the random-bot pool; `AltBotService` (whether a bot plays on its own) answers from host/TbHostAltBots.cpp. On
+// ForeverCore every bot the engine runs is a host bot: a BotMgr entry that exists from `BotMgr::Login` on, with a master (or
+// none), never a pool bot. The functions below keep the legacy names and signatures and answer exactly that; every answer is
+// listed in forever/docs/SLICE1-R6B-NOTES.md (section 3, choice c). Nothing here keeps state of its own.
 
+#include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
 
 #include "ObjectAccessor.h"
@@ -16,7 +16,6 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/RandomBotFacade.h"
 #include "PlayerbotAIStorage.h"
-#include "runtime/AltBotService.h"
 #include "runtime/BotManager.h"
 #include "runtime/PlayerbotAIAdapter.h"
 
@@ -109,18 +108,6 @@ bool BotManager::RemoveBot(ObjectGuid guid, bool /*save*/)
 {
     return BotMgr::Instance().Logout(guid, "engine asked for a logout");
 }
-
-AltBotService& AltBotService::Instance()
-{
-    static AltBotService instance;
-    return instance;
-}
-
-// No host bot is an autonomous alt (the alt-bot service is not ported): the owner-bound master rules stay on.
-bool AltBotService::IsAutonomous(uint32_t /*guidLow*/) const
-{
-    return false;
-}
 }
 
 // RandomBotFacade (ai/playerbot/RandomBotFacade.h): the pool questions. A host bot is not a random bot and not a free alt.
@@ -136,7 +123,7 @@ bool RandomBotFacade::IsRandomBot(uint32 /*guid*/)
 
 bool RandomBotFacade::IsFreeBot(Player* bot)
 {
-    return bot && IsFreeBot(bot->GetObjectGuid().GetCounter());
+    return bot && IsFreeBot(bot->GetGUID().GetCounter());
 }
 
 bool RandomBotFacade::IsFreeBot(uint32 guid)

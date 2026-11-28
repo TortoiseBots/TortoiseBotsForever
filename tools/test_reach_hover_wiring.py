@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACTIONS = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 CONFIG_H = (ROOT / "ai/playerbot/PlayerbotAIConfig.h").read_text()
-CONF = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
+CONF = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 
 
 def body(text, start, end):
@@ -39,7 +39,7 @@ class HoverReachWiringTest(unittest.TestCase):
 
     def test_hover_walk_paths_to_the_ground_under_the_target(self):
         fn = body(ACTIONS, "bool MoveIntoRangeUnderHover(Unit* target, float distance)", "\n        }")
-        self.assertIn("float const groundZ = GetHeightCompat(map, targetX, targetY, targetZ, true);", fn)
+        self.assertIn("float groundZ = map->GetHeight(hoverPhase, targetX, targetY, targetZ + 2.0f, true);", fn)
         self.assertIn("bool const groundValid = groundZ > INVALID_HEIGHT + 1.0f;", fn)
         self.assertIn("if (!HoverReachApplies(true, map->IsDungeon()", fn)
         self.assertIn("WorldPosition const ground(bot->GetMapId(), targetX, targetY, groundZ);", fn)

@@ -1,8 +1,9 @@
 // W0 (FOREVER-W0-W4-SPEC.md, round W0-A, fix round): the pool's registry in the characters database. `tb_pool_account` lists
 // the accounts the module itself created (`TBPOOL0001` ...), `tb_pool_character` the characters on them; only a registered
 // account or character is ever touched (decision D2). The migration is forever/sql/characters/2026_11_20_02_tb_pool_rows.sql
-// (it upgrades the first round's tables and creates the current shape on a database without them), and the module runs the
-// current CREATE TABLE IF NOT EXISTS statements itself, once, when TortoiseBots.Pool.Enable = 1.
+// (it upgrades the first round's tables and creates the current shape on a database without them), the lineage claim columns
+// are forever/sql/characters/2026_11_26_01_tb_pool_lineage_claim.sql, and the module runs the current CREATE TABLE IF NOT EXISTS
+// statements itself, once, when TortoiseBots.Pool.Enable = 1.
 //
 // A row carries what proves it is still about the module's account: the username, the random creation stamp (written as the
 // account's e-mail, the one field `AccountMgr` reads back) and a state. `creating` is written before the account or character
@@ -11,7 +12,7 @@
 // A creation row the reconciliation cannot finish becomes `failed`: it is never used, and only `.tb pool prune` (an explicit
 // GM command that re-verifies against the database) removes it or the account it names.
 //
-// Every statement goes through the characters-database guard of compat/TbCompat_WL0.h: a missing table or column is one error
+// Every statement goes through the characters-database guard of host/TbCharStore.h: a missing table or column is one error
 // line and the pool is off (it does less), never the core's abort (MySQLConnection.cpp).
 //
 // The rows are read once per config load, on the world thread. `last_login` / `last_logout` are the scheduler's (round W0-B).
@@ -49,6 +50,11 @@ struct Character
     std::int64_t created = 0;
     std::int64_t lastLogin = 0;
     std::int64_t lastLogout = 0;
+    // The lineage alt this claim makes: the parent that rolled it and the founder of its line (0 = an ordinary pool
+    // character). Written with the claim before the character exists, so a crash between the character and its lineage row
+    // is finished by the reconciliation at the next start.
+    std::uint32_t lineageParent = 0;
+    std::uint32_t lineageFounder = 0;
 };
 
 // One character per pool account (world::kPoolCharactersPerAccount): one session per account means a second character on
@@ -129,7 +135,7 @@ void Invalidate();
 // reconciliation of unfinished creations uses it before it adopts or removes anything.
 world::PoolAccountCheck CheckAccount(Account const& account);
 
-// The core's own `characters` table, through compat/TbCompat_WL0.h: never the character cache, which can miss a row a
+// The core's own `characters` table, through host/pool/TbPoolDb.h: never the character cache, which can miss a row a
 // queued commit has not written. `false` = the characters database did not answer, which a caller must never read as "no
 // character": it keeps its claim and retries.
 bool CharacterOwner(std::string const& name, bool& found, std::uint64_t& guid, std::uint32_t& accountId);
@@ -158,9 +164,9 @@ bool StoreCharacter(Character const& character);   // INSERT (a claim in `creati
 bool UpdateCharacter(Character const& character);  // UPDATE by name
 bool DeleteCharacterRow(std::string const& name);
 
-// The scheduler's stamps, written when a pool bot logs in and when its session has ended (unix seconds). Each writes its one
-// column through the guard and reads the row back; false = the database does not hold it (one error line), and the scheduler
-// carries on with the time it knows.
+// The scheduler's stamps, written when a pool bot logs in and when its session has ended (unix seconds). Each queues its one
+// column's write through the guard and updates the cached row; false = the pool table is not ready, and the scheduler carries on
+// with the time it knows.
 bool MarkLogin(std::string const& name, std::int64_t when);
 bool MarkLogout(std::string const& name, std::int64_t when);
 

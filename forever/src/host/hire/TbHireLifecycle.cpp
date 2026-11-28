@@ -18,9 +18,9 @@
 
 #include "TbBotMgr.h"
 
-#include "compat/TbCompat_CharStore.h"
-#include "compat/TbSqlNames.h"
-
+#include "host/TbCharStore.h"
+#include "host/gear/TbGearMode.h"
+#include "host/TbSqlNames.h"
 #include "Chat.h"
 #include "DatabaseEnv.h"
 #include "Group.h"
@@ -85,24 +85,24 @@ bool LedgerReady()
     if (!createTried)
     {
         createTried = true;
-        if (!CharacterSchemaHasCompat(kHireTable, HireColumns()))
-            CharacterExecuteGuardedCompat(kCreateTable);
+        if (!TbCharStore::HasColumns(kHireTable, HireColumns()))
+            TbCharStore::Execute(kCreateTable);
     }
-    return CharacterSchemaHasCompat(kHireTable, HireColumns());
+    return TbCharStore::HasColumns(kHireTable, HireColumns());
 }
 
 QueryResult HireQuery(std::string const& sql)
 {
     std::string table;
     std::set<std::string> columns;
-    if (!WorldQueryNamesCompat(sql, table, columns) || table != kHireTable)
+    if (!TbSqlNames::SelectNames(sql, table, columns) || table != kHireTable)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: hire query refused (not a single-table SELECT of tb_hire): {}", sql);
         return QueryResult();
     }
-    if (!CharacterSchemaHasCompat(table, columns))
+    if (!TbCharStore::HasColumns(table, columns))
         return QueryResult();
-    return CharacterQueryGuardedCompat(sql);
+    return TbCharStore::Query(sql);
 }
 
 bool HireWrite(std::string const& sql)
@@ -119,7 +119,7 @@ bool HireWrite(std::string const& sql)
     }
     if (!LedgerReady())
         return false;
-    CharacterExecuteGuardedCompat(sql);
+    TbCharStore::Execute(sql);
     return true;
 }
 
@@ -241,8 +241,7 @@ bool HireLifecycle::EnsureDeletionIntent(ObjectGuid botGuid, char const* reason)
         return QueueDeletion(low, characterAccountId, reason ? reason : "released");
     // No ledger row: the deletion already finished, or the row is gone. Only a character that is provably absent
     // counts; COUNT(*) answers one row, so a null answer is a read failure, not an absence.
-    QueryResult const count = CharacterQueryGuardedCompat(
-        "SELECT COUNT(*) FROM `characters` WHERE `guid` = " + std::to_string(low));
+    QueryResult const count = TbCharStore::Query("SELECT COUNT(*) FROM `characters` WHERE `guid` = " + std::to_string(low));
     return count && count->Fetch()[0].GetUInt64() == 0;
 }
 
@@ -255,6 +254,18 @@ ObjectGuid HireLifecycle::GetMaster(ObjectGuid botGuid) const
 {
     auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
     return it == m_hired.end() ? ObjectGuid::Empty : it->second.masterGuid;
+}
+
+bool HireLifecycle::HireEnded(ObjectGuid botGuid) const
+{
+    uint32_t const low = static_cast<uint32_t>(botGuid.GetCounter());
+    return m_ended.find(low) != m_ended.end() && m_hired.find(low) == m_hired.end();
+}
+
+bool HireLifecycle::IsDismissalPending(ObjectGuid botGuid) const
+{
+    return std::any_of(m_pendingDismissals.begin(), m_pendingDismissals.end(),
+        [botGuid](PendingDismissal const& pending) { return pending.botGuid == botGuid; });
 }
 
 bool HireLifecycle::IsBoundByHirer(ObjectGuid botGuid) const
@@ -765,6 +776,8 @@ bool HireLifecycle::QueueDeletion(uint32_t guidLow, uint32_t ledgerAccountId, ch
         [guidLow](PendingDeletion const& entry) { return entry.guidLow == guidLow; });
     if (!queued)
         m_pendingDeletions.push_back(PendingDeletion{ guidLow, reason ? reason : "released", time(nullptr), false });
+    // The hire is over from here on, deleted or not: a saved binding must not wait for a character whose hire ended.
+    m_ended.insert(guidLow);
 
     // The durable intent first: a crash between here and the deletion is resumed from this row at the next start.
     std::string const where = " WHERE `character_guid` = " + std::to_string(guidLow);
@@ -791,7 +804,7 @@ bool HireLifecycle::RecoverStaleHires()
     if (!rows)
     {
         // A null result is either "the ledger is empty" or a failed read; COUNT(*) tells them apart.
-        QueryResult const count = CharacterQueryGuardedCompat("SELECT COUNT(*) FROM `tb_hire`");
+        QueryResult const count = TbCharStore::Query("SELECT COUNT(*) FROM `tb_hire`");
         if (!count)
         {
             TC_LOG_ERROR("tortoisebots", "TortoiseBots: the hire ledger could not be read; stale hires are not recovered yet");
@@ -860,8 +873,7 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
         hiredAt = fields[1].GetInt64();
     }
 
-    QueryResult const character = CharacterQueryGuardedCompat(
-        "SELECT `account` FROM `characters` WHERE `guid` = " + std::to_string(guidLow));
+    QueryResult const character = TbCharStore::Query("SELECT `account` FROM `characters` WHERE `guid` = " + std::to_string(guidLow));
     bool const characterExists = character != nullptr;
     uint32_t const accountId = characterExists ? character->Fetch()[0].GetUInt32() : 0;
 
@@ -874,8 +886,7 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
     }
 
     // A hire never auctions; a listing would survive the core's character deletion, so its presence refuses the delete.
-    QueryResult const auctions = CharacterQueryGuardedCompat(
-        "SELECT COUNT(*) FROM `auctionhouse` WHERE `owner` = " + std::to_string(guidLow));
+    QueryResult const auctions = TbCharStore::Query("SELECT COUNT(*) FROM `auctionhouse` WHERE `owner` = " + std::to_string(guidLow));
     if (!auctions)
     {
         if (now - queuedAt >= kDeletionAbandonAfterSec)
@@ -892,8 +903,7 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
     }
 
     // Same rule for a guild it leads: the core's deletion removes the member row but leaves the guild without a leader.
-    QueryResult const guilds = CharacterQueryGuardedCompat(
-        "SELECT COUNT(*) FROM `guild` WHERE `leaderguid` = " + std::to_string(guidLow));
+    QueryResult const guilds = TbCharStore::Query("SELECT COUNT(*) FROM `guild` WHERE `leaderguid` = " + std::to_string(guidLow));
     if (!guilds || guilds->Fetch()[0].GetUInt64() != 0)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: refusing to delete dismissed hire {}: it leads a guild", guidLow);
@@ -911,6 +921,7 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
 
     Player::DeleteFromDB(guid, accountId, true, true);
     HireWrite("DELETE FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
+    gear::ForgetGearMode(guidLow);
     TC_LOG_INFO("tortoisebots", "TortoiseBots: hired character {} deleted ({})", guidLow, reason);
     return true;
 }

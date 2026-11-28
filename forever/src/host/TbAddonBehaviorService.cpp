@@ -5,16 +5,17 @@
 // - `service <bot>` and `service <bot> portal <spellId|city>`:
 //   stateless query of food/water/healthstone/portals (`TBM:SERVICE`) and
 //   MagePortalPolicy-validated portal cast.
+#include "host/TbCoreGlue.h"
 #include "host/TbAddonBehaviorService.h"
 #include "host/TbAddonBehaviorServicePure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonRosterPure.h"
 #include "host/TbH3.h"
+#include "host/TbTactics.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/run/TbRunHooks.h"
@@ -173,6 +174,32 @@ void SetBehavior(PlayerbotAI* ai, BehaviorToggle const& toggle, bool enable)
         ToEngineState(toggle.state));
 }
 
+// loot/aoe/autocc also live in the tactical order table (TbTactics.h), which the engine re-enforces every tick: a direct
+// ChangeStrategy would be undone on the bot's next tick, so those three go through the same apply the order surfaces use.
+bool TacticsToggleVerb(std::string_view key, std::string& verb)
+{
+    if (key == "loot" || key == "aoe" || key == "autocc")
+    {
+        verb = std::string(key);
+        return true;
+    }
+    return false;
+}
+
+// Writes one toggle: through the tactics table for the three shared keys, ChangeStrategy for the rest. False with code/detail
+// when the tactics table refused; the caller re-reads the state either way.
+bool WriteBehavior(Player* bot, PlayerbotAI* ai, BehaviorToggle const& toggle, bool enable, std::string& code, std::string& detail)
+{
+    std::string verb;
+    if (!TacticsToggleVerb(toggle.key, verb))
+    {
+        SetBehavior(ai, toggle, enable);
+        return true;
+    }
+    bool state = false;
+    return tactics::ApplyToggle(bot, verb, enable ? tactics::ToggleOp::On : tactics::ToggleOp::Off, state, code, detail);
+}
+
 std::string MovementWord(Player* bot, PlayerbotAI* ai)
 {
     if (ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT))
@@ -315,7 +342,9 @@ void HandleBehavior(Player* requester, std::string_view args)
             PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
             if (!ai || !ClassAllowsToggle(bot->GetClass(), *toggle))
                 continue;
-            SetBehavior(ai, *toggle, parsed.enable);
+            std::string code, detail;
+            if (!WriteBehavior(bot, ai, *toggle, parsed.enable, code, detail))
+                continue;
             sPlayerbotDbStore.Save(ai);
             if (IsBehaviorOn(ai, *toggle) == parsed.enable)
                 ++succeeded;
@@ -342,7 +371,13 @@ void HandleBehavior(Player* requester, std::string_view args)
         return;
     }
 
-    SetBehavior(ai, *toggle, parsed.enable);
+    std::string writeCode, writeDetail;
+    if (!WriteBehavior(bot, ai, *toggle, parsed.enable, writeCode, writeDetail))
+    {
+        addon::Err(requester, parsed.intent, writeCode.empty() ? "failed" : writeCode,
+            writeDetail.empty() ? "This bot does not support that behaviour." : writeDetail);
+        return;
+    }
     sPlayerbotDbStore.Save(ai);
     bool const now = IsBehaviorOn(ai, *toggle);
     if (now != parsed.enable)
@@ -361,7 +396,7 @@ bool KnowsSpellLine(Player* bot, char const* lineName)
     {
         if (playerSpell.state == PLAYERSPELL_REMOVED || playerSpell.disabled)
             continue;
-        SpellInfo const* info = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!info || !info->SpellName)
             continue;
         char const* rawName = info->SpellName->Str[LOCALE_enUS];
@@ -381,7 +416,7 @@ std::vector<std::uint32_t> KnownPortalIds(Player* bot)
     ai::MagePortalSpell const* table = ai::MagePortalTable(&count);
     for (std::size_t i = 0; i < count; ++i)
     {
-        if (sSpellMgr.GetSpellInfo(table[i].spellId, DIFFICULTY_NONE) && bot->HasSpell(table[i].spellId))
+        if (sSpellMgr->GetSpellInfo(table[i].spellId, DIFFICULTY_NONE) && bot->HasSpell(table[i].spellId))
             known.push_back(table[i].spellId);
     }
     return known;
@@ -417,7 +452,7 @@ void HandleServicePortal(Player* requester, Player* bot, PlayerbotAI* ai, std::u
     facts.isMage = (bot->GetClass() == CLASS_MAGE);
     facts.requesterGrouped = requester && requester->IsInSameRaidWith(bot);
 
-    bool const knowsSpell = listed && sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE) && bot->HasSpell(spellId);
+    bool const knowsSpell = listed && sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) && bot->HasSpell(spellId);
     ai::PortalCastDecision const decision = !listed
         ? ai::PortalCastDecision{ ai::PortalRefusal::UnknownCity, false, false }
         : ai::DecidePortalCast(facts, spellId, knowsSpell,

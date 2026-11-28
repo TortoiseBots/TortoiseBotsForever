@@ -66,16 +66,12 @@ class RunTraceWiring(unittest.TestCase):
         self.assertIn("PlayerOfGuidKeyCompat(", text("runtime/RunTrace.cpp"))
         self.assertIn("PlayerOfGuidKeyCompat(", text("runtime/WhyTrace.cpp"))
 
-    def test_both_cores_have_the_trace_helpers(self):
-        wrapper = text("ai/playerbot/TbCompatTrace.h")
-        self.assertIn('#include "TbCompat_TRACE.h"', wrapper)
-        self.assertIn('#include "cmangos-compat-trace.h"', wrapper)
-        forever = text("forever/src/compat/TbCompat_TRACE.h")
-        turtle = text("ai/cmangos-compat-trace.h")
-        for name in ("SpellCooldownDelaySecondsCompat", "ForEachThreatListEntryCompat",
-                     "TraceSendSysMessageCompat", "HarmfulGroundAuraCompat"):
-            self.assertIn(name, forever, name)
-            self.assertIn(name, turtle, name)
+    def test_forever_has_native_trace_helpers(self):
+        for rel in ("runtime/RunTrace.cpp", "runtime/WhyTrace.cpp"):
+            self.assertNotIn("TbCompatTrace.h", text(rel), rel)
+            self.assertNotIn("HarmfulGroundAuraCompat(", text(rel), rel)
+        self.assertIn("GetUnsortedThreatList()", text("runtime/RunTrace.cpp"))
+        self.assertIn("GetRemainingCooldown(info)", text("runtime/WhyTrace.cpp"))
 
     def test_the_run_summary_carries_times_and_spots(self):
         run = text("forever/src/host/run/TbRun.cpp")

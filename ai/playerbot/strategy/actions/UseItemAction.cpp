@@ -1,10 +1,14 @@
 
 #include "playerbot/strategy/ItemVisitors.h"
+#include "host/TbItemCast.h"
 #include "playerbot/playerbot.h"
 #include "FankrissFocusActions.h"
 #include "PatchwerkSoakerActions.h"
 #include "UseItemAction.h"
 #include "UseItemNamePolicy.h"
+#include "host/TbBehaviourStats.h"
+#include "host/text/TbBotTexts.h"
+#include "host/text/TbBotTextsPure.h"
 #include "playerbot/DoorLockPolicy.h"
 #include <sstream>
 // Trail (mage-mana-2): item-cast outcome logging needs the AI handle and
@@ -13,7 +17,7 @@
 #include "../../runtime/PlayerbotAIStorage.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
-#include "Database/DBCStore.h"
+#include "DB2Store.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/TravelMgr.h"
@@ -26,117 +30,31 @@
 #include "playerbot/TravelMgr.h"
 
 // The "opening object/lock" spell target flag in this core; the shim's old 0x100 was TARGET_FLAG_UNIT_UNK.
-static_assert(TARGET_FLAG_LOCKED == 0x4000, "TARGET_FLAG_LOCKED must be the core's lock-opening flag (0x4000)");
+static_assert(TARGET_FLAG_GAMEOBJECT_ITEM == 0x4000, "TARGET_FLAG_LOCKED must be the core's lock-opening flag (0x4000)");
 
 using namespace ai;
 
 constexpr std::string_view LOS_GOS_PARAM = "los gos";
 
-SpellCastResult BotUseItemSpell::ForceSpellStart(SpellCastTargets const* targets, Aura* triggeredByAura)
+bool IsFoodOrDrink(const ItemTemplate* proto, uint32 spellCategory)
 {
-    // The cast of a hand-built Spell subclass (T). ForeverCore builds a Spell from a SpellInfo and has no such class: the item cast of
-    // food and drink goes through the core's own call (CastItemSpellCompat, TbCompat_I2.h) and never reaches this method; any other
-    // caller counts the feature and gets "not cast". The body is a generic lambda over `self` (this class), so the Spell internals it
-    // reads are only looked at on T.
-    return UnportedBlockResultCompat(tbcompat::Feature::ItemCasts, SPELL_FAILED_ERROR, [&](auto* self, auto const* targets) -> SpellCastResult
-    {
-        // USE-AFTER-FREE FIX.
-        //
-        // Original bug: this method pre-queued a `SpellEvent` (lines 37-38 in
-        // the prior code) and then called `Prepare()`, which calls
-        // `Spell::prepare()`, which queues a SECOND SpellEvent for the same
-        // Spell*. When the cast finished, the first SpellEvent's destructor
-        // called `m_Spell->Delete()` (frees the Spell). The second SpellEvent
-        // remained in the EventProcessor queue with a dangling m_Spell —
-        // next tick its Execute() crashed reading m_spellState (offset 0x268)
-        // on freed memory.
-        //
-        // Symptom: ~1-2 min into bot combat with consumable use (Dark Rune
-        // mana potion / healthstone / dispel trinket) → ACCESS_VIOLATION READ
-        // at +0x268 from a freed Spell. Repro 100% under PageHeap.
-        //
-        // Fix: drop the manual SpellEvent queue. Let `prepare()` be the sole
-        // owner of the Spell + SpellEvent lifecycle. The `m_targets` assignment
-        // is kept BEFORE the pre-cast check because lock-check / reagent-check read
-        // m_targets. On the failure path we must `Delete()` ourselves since no
-        // SpellEvent owns this Spell yet.
-        self->m_targets = *targets;
-
-        if (triggeredByAura)
-            self->m_triggeredByAuraSpell = triggeredByAura->GetSpellProto();
-
-        // The pinned core exposes its real pre-cast validation publicly as
-        // CheckCast(). The inherited PreCastCheck compatibility method is a
-        // donor-only always-success stub and would let invalid item casts reach
-        // prepare() before the core rejected them a tick later.
-        SpellCastResult result = self->CheckCast(true);
-        bool failed = result != SPELL_CAST_OK;
-        if (result == SPELL_FAILED_BAD_TARGETS && self->OpenLockCheck())
-        {
-            failed = false;
-            self->m_IsTriggeredSpell = true;
-        }
-
-        if (result == SPELL_FAILED_REAGENTS && self->itemCheats)
-        {
-            failed = false;
-        }
-
-        if (failed)
-        {
-            // Trail: item casts queue silently (no CAST_START line, unlike the
-            // CastSpell path), so a pre-cast refusal (GCD, cooldown, missing
-            // item) was invisible next to the engine's bare FAILED verdict.
-            // Log spell + result code; the prepare path below logs its own.
-            if (Player* botPlayer = self->m_caster ? self->m_caster->ToPlayer() : nullptr)
-                if (PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(botPlayer))
-                    botdiag::BotActionLog::LogCastResult(botAi, GetSpellEntryCompat(self->m_spellInfo)->Id, result, "ITEM-PREPARE");
-            self->SendCastResult(result);
-            self->finish(false);
-            // No SpellEvent owns this Spell, so the standard destruction path
-            // (~SpellEvent → m_Spell->Delete()) won't fire. Delete ourselves.
-            self->Delete();
-            return result;
-        }
-
-        // Trail: the queued cast runs a tick later in Spell::cast(), where the
-        // core re-validates (power, cooldown, items) with no module-visible
-        // signal. Record the queue so a later silent fizzle is attributable.
-        if (Player* botPlayer = self->m_caster ? self->m_caster->ToPlayer() : nullptr)
-            if (PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(botPlayer))
-                botdiag::BotActionLog::LogCastStart(botAi, GetSpellEntryCompat(self->m_spellInfo)->Id,
-                    targets ? targets->getUnitTargetGuid() : ObjectGuid(), 0);
-        // Hand off to Spell::prepare which creates exactly one SpellEvent and
-        // becomes the sole owner of this Spell.
-        return self->prepare(*targets, triggeredByAura);
-    }, this, targets);
+    return proto &&
+           proto->GetClass() == ITEM_CLASS_CONSUMABLE &&
+           (proto->GetSubClass() == ITEM_SUBCLASS_FOOD_DRINK || proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE) &&
+           tbhost::GetItemEffectCategory(tbhost::GetItemEffectBySlot(proto, 0)) == spellCategory;
 }
 
-bool BotUseItemSpell::OpenLockCheck()
-{
-    // Reads the Spell's lock target internals (T). The body lives in a friend template of the class (cmangos-compat-s2i.h); F counts
-    // the feature and answers false.
-    return BotUseItemOpenLockCheckCompat(this);
-}
-
-bool IsFoodOrDrink(const ItemPrototype* proto, uint32 spellCategory)
-{
-    return proto->Class == ITEM_CLASS_CONSUMABLE &&
-           (proto->SubClass == ITEM_SUBCLASS_FOOD || proto->SubClass == ITEM_SUBCLASS_CONSUMABLE) &&
-           proto->Spells[0].SpellCategory == spellCategory;
-}
-
-bool IsFood(const ItemPrototype* proto)
+bool IsFood(const ItemTemplate* proto)
 {
     return IsFoodOrDrink(proto, 11);
 }
 
-bool IsDrink(const ItemPrototype* proto)
+bool IsDrink(const ItemTemplate* proto)
 {
     return IsFoodOrDrink(proto, 59);
 }
 
-bool RequiresItemToUse(const ItemPrototype* itemProto, PlayerbotAI* ai, Player* bot)
+bool RequiresItemToUse(const ItemTemplate* itemProto, PlayerbotAI* ai, Player* bot)
 {
     // If no item cheat
     if (!ai->HasCheat(BotCheatMask::item))
@@ -144,25 +62,25 @@ bool RequiresItemToUse(const ItemPrototype* itemProto, PlayerbotAI* ai, Player* 
 
     // Exception items                                  Jujus                                            Holy water
     const std::unordered_set<uint32> itemExceptions = { 12450, 12451, 12455, 12457, 12458, 12459, 12460, 13180, 7189 };
-    if (itemExceptions.find(itemProto->ItemId) != itemExceptions.end())
+    if (itemExceptions.find(itemProto->GetId()) != itemExceptions.end())
         return false;
 
     // The classic hearthstone must remain available even when the item-cheat
     // shortcut is enabled.
     const std::unordered_set<uint32> itemsRequired = { 6948 };
-    if (itemsRequired.find(itemProto->ItemId) != itemsRequired.end())
+    if (itemsRequired.find(itemProto->GetId()) != itemsRequired.end())
         return true;
 
     // If item must be equipped
-    if (itemProto->InventoryType != INVTYPE_NON_EQUIP)
+    if (itemProto->GetInventoryType() != INVTYPE_NON_EQUIP)
         return true;
 
     // If item starts quest
-    if (itemProto->StartQuest > 0)
+    if (itemProto->GetStartQuest() > 0)
         return true;
 
     // Quest related items
-    if (itemProto->Class == ITEM_CLASS_QUEST)
+    if (itemProto->GetClass() == ITEM_CLASS_QUEST)
         return true;
 
 
@@ -184,18 +102,19 @@ static bool CheatItemCooldownRunning(AiObjectContext* context, bool category, ui
     return readyMs && int32(readyMs - WorldTimer::getMSTime()) > 0;
 }
 
-static void StartCheatItemCooldowns(AiObjectContext* context, ItemPrototype const* proto)
+static void StartCheatItemCooldowns(AiObjectContext* context, ItemTemplate const* proto)
 {
     uint32 const now = WorldTimer::getMSTime();
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        _ItemSpell const& spell = proto->Spells[i];
-        if (!spell.SpellId)
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+        if (!spellId)
             continue;
-        if (spell.SpellCooldown > 0)
-            context->GetValue<int32>("manual int", CheatItemCooldownKey(false, proto->ItemId))->Set(int32(now + spell.SpellCooldown));
-        if (spell.SpellCategory && spell.SpellCategoryCooldown > 0)
-            context->GetValue<int32>("manual int", CheatItemCooldownKey(true, spell.SpellCategory))->Set(int32(now + spell.SpellCategoryCooldown));
+        if (effect->CoolDownMSec > 0)
+            context->GetValue<int32>("manual int", CheatItemCooldownKey(false, proto->GetId()))->Set(int32(now + effect->CoolDownMSec));
+        uint32 const category = tbhost::GetItemEffectCategory(effect);
+        if (category && effect->CategoryCoolDownMSec > 0)
+            context->GetValue<int32>("manual int", CheatItemCooldownKey(true, category))->Set(int32(now + effect->CategoryCoolDownMSec));
     }
 }
 
@@ -259,7 +178,12 @@ bool UseAction::Execute(Event& event)
         if (items.empty())
         {
             std::list<Item*> inventoryItems = AI_VALUE2(std::list<Item*>, "inventory items", useName);
-            AppendInventoryUseItemsCompat(items, inventoryItems);
+            for (Item* inventoryItem : inventoryItems)
+                if (inventoryItem)
+                {
+                    items.push_back(inventoryItem->GetEntry());
+                    break;
+                }
         }
 
         if (!items.empty())
@@ -267,7 +191,7 @@ bool UseAction::Execute(Event& event)
             itemID = items[0];
             if (items.size() > 1)
             {
-                targetItem = FindItemByEntryCompat(bot, items[1]);
+                targetItem = (bot ? (bot)->GetItemByEntry(items[1], ItemSearchLocation::Inventory) : nullptr);
             }
         }
 
@@ -334,9 +258,9 @@ bool UseAction::Execute(Event& event)
             else
             {
                 Unit* target = nullptr;
-                if (requester && ai->HasActivePlayerMaster() && !requester->GetSelectionGuid().IsEmpty())
+                if (requester && ai->HasActivePlayerMaster() && !requester->GetTarget().IsEmpty())
                 {
-                    target = ai->GetUnit(requester->GetSelectionGuid());
+                    target = ai->GetUnit(requester->GetTarget());
                 }
 
                 return UseItem(requester, itemID, target);
@@ -350,32 +274,9 @@ bool UseAction::Execute(Event& event)
 
 GameObject* UseAction::NearestLockFor(uint32 keyItemId)
 {
-    // Opening a lock with a key means using a game object: not ported on ForeverCore ("game object use"), so there is no lock to walk to.
-    if (GameObjectUseUnportedCompat())
-        return nullptr;
-
-    GameObject* nearest = nullptr;
-    float closest = 30.0f;
-    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los"))
-    {
-        GameObject* go = ai->GetGameObject(guid);
-        if (!go || !go->GetGOInfo() || !sServerFacade.isSpawned(go) || go->GetGoState() != GO_STATE_READY)
-            continue;
-        LockEntry const* lock = sLockStore.LookupEntry(go->GetGOInfo()->GetLockId());
-        if (!lock)
-            continue;
-        bool opensIt = false;
-        for (int i = 0; i < 8; ++i)
-            if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] == keyItemId)
-                opensIt = true;
-        float const distance = bot->GetDistance(go);
-        if (opensIt && distance < closest)
-        {
-            nearest = go;
-            closest = distance;
-        }
-    }
-    return nearest;
+    // Opening a lock with a key means using a game object, which ForeverCore does not do for a bot: there is no lock to walk to.
+    (void)keyItemId;
+    return nullptr;
 }
 
 bool CommanderUseAction::Execute(Event& event)
@@ -424,7 +325,7 @@ bool UseAction::UseItem(Player* requester, uint32 itemId, Item* target)
 bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, GameObject* gameObject, Item* item)
 {
     // Check for valid item ID
-    const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (!proto)
     {
         if (verbose)
@@ -437,7 +338,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         return false;
     }
 
-    if (proto->Flags & ITEM_FLAG_HAS_LOOT)
+    if (proto->HasFlag(ITEM_FLAG_HAS_LOOT))
     {
         std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatQItem(itemId));
         if (!items.empty())
@@ -469,14 +370,14 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     }
 
     // Check for items that give quests on use (must have item in inventory)
-    if (proto->StartQuest > 0)
+    if (proto->GetStartQuest() > 0)
     {
         return UseQuestGiverItem(requester, itemUsed);
     }
 
 
     // Check for item equipped, skip exceptions listed in RequiresItemToUse
-    if (proto->InventoryType != INVTYPE_NON_EQUIP && itemUsed && !itemUsed->IsEquipped())
+    if (proto->GetInventoryType() != INVTYPE_NON_EQUIP && itemUsed && !itemUsed->IsEquipped())
     {
         if (verbose)
         {
@@ -489,7 +390,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     }
 
     // Check for item usable
-    InventoryResult invResult = bot->CanUseItem(GetItemTemplateCompat(proto));
+    InventoryResult invResult = bot->CanUseItem(proto);
     if (invResult != EQUIP_ERR_OK)
     {
         if (verbose)
@@ -533,22 +434,26 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     GameObject* gameObjectTarget = nullptr;
 
     uint8 successCasts = 0;
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    // The remaining-count reply needs what the bags held before this use: a cast with a cast time takes the item when the bar
+    // lands, so the count after the loop still holds the one being used.
+    bool const countStack = itemUsed && tbhost::GetItemStackable(proto) > 1;
+    uint32 const countBeforeUse = countStack ? bot->GetItemCount(itemId) : 0;
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
         // No spell
-        const auto& spellData = proto->Spells[i];
-        if (!spellData.SpellId)
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+        if (!spellId)
         {
             continue;
         }
 
         // Wrong triggering type
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
         {
             continue;
         }
 
-        const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!spellInfo)
         {
             continue;
@@ -557,7 +462,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         if (FankrissBlocksAoe(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr))
             continue;
 
-        if (IsNonCombatSpell(spellInfo) && bot->IsInCombat())
+        if (spellInfo->HasAttribute(SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL) && bot->IsInCombat())
         {
             continue;
         }
@@ -566,10 +471,8 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         // moved word for word into cmangos-compat-s2i.h); F casts an owned item's on-use spell through the core's own item cast with
         // self, unit or item targets and answers "did not start" for a game-object target or an item without an owned Item* (TbCompat_I2.h,
         // feature "item use on a game object, openable items and a cast with no bot session").
-        ItemSpellUseCompat use = CastItemSpellCompat<BotUseItemSpell>(ai, bot, proto, spellData, spellInfo, itemId, successCasts,
-            itemUsed, unit, gameObject, item,
-            [&](uint32 forSpellId) -> Item* { return AI_VALUE2(Item*, "item for spell", forSpellId); },
-            IsFood(proto) || IsDrink(proto));
+        tbhost::itemcast::ItemSpellUse use = tbhost::itemcast::CastItemSpell(ai, bot, spellId, itemId, successCasts,
+            itemUsed, unit, gameObject, item, IsFood(proto) || IsDrink(proto));
 
         if (use.unit)
             unitTarget = use.unit;
@@ -601,7 +504,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         else
         {
             if (itemId == 13446 || itemId == 118)
-                sLog.outDebug("healing potion UseItemInternal failed bot=%s itemId=%u spellId=%u", std::string(bot->GetName()).c_str(), itemId, spellData.SpellId);
+                sLog.outDebug("healing potion UseItemInternal failed bot=%s itemId=%u spellId=%u", std::string(bot->GetName()).c_str(), itemId, spellId);
             break;
         }
     }
@@ -635,12 +538,15 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
                 replyStr << " " << BOT_TEXT("command_target_self");
             }
 
-            if (itemUsed && proto->Stackable > 1)
+            if (countStack)
             {
-                uint32 count = ItemCountAfterUseCompat(bot, itemUsed, itemId);
-                if (count > 1)
+                // What is left after this use, not the raw bag count: an instant use already took its item, a cast still in
+                // the air has not, so one less than before is the honest answer there. Only zero left is "the last one".
+                uint32 const countAfterUse = bot->GetItemCount(itemId);
+                uint32 const remaining = countAfterUse < countBeforeUse ? countAfterUse : (countBeforeUse > 0 ? countBeforeUse - 1 : 0);
+                if (remaining > 0)
                 {
-                    replyArgs["%amount"] = count;
+                    replyArgs["%amount"] = std::to_string(remaining);
                     replyStr << " " << BOT_TEXT("use_command_remaining");
                 }
                 else
@@ -651,6 +557,10 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
 
             ai->TellPlayerNoFacing(requester, BOT_TEXT2(replyStr.str(), replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
+
+        bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+        tbhost::behaviour::NoteItem(counted,
+            { proto->GetClass(), proto->GetSubClass(), IsFood(proto), IsDrink(proto), getName() });
 
         RESET_AI_VALUE2(uint32, "item count", itemId);
 
@@ -671,186 +581,17 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
 
 bool UseAction::UseGameObject(Player* requester, Event& event, GameObject* gameObject)
 {
+    (void)event;
     if (gameObject == nullptr)
     {
         ai->TellPlayerNoFacing(requester, "Invalid game object", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         return false;
     }
 
-    // Using a game object (a door, a lock, a chest, a quest giver object) is not ported on ForeverCore ("game object use"); T: false.
-    if (GameObjectUseUnportedCompat())
-    {
-        std::ostringstream out; out << "I can't use " << chat->formatGameobject(gameObject);
-        ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-        return false;
-    }
-
-    ObjectGuid guid = gameObject->getObjectGuid();
-    if (!sServerFacade.isSpawned(gameObject) || gameObject->getLootState() == GO_ACTIVATED || gameObject->GetGoState() != GO_STATE_READY)
-    {
-        std::ostringstream out; out << "I can't use " << chat->formatGameobject(gameObject);
-        ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-        return false;
-    }
-
-    // The core refuses a use of a no-interact object too (SpellHandler); the key branch below calls Use() directly.
-    if (GameObjectNoInteractCompat(gameObject))
-    {
-        std::ostringstream out; out << "I can't interact with " << chat->formatGameobject(gameObject);
-        ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-        return false;
-    }
-
-    if (bot->GetDistance(gameObject) > INTERACTION_DISTANCE)
-    {
-        std::ostringstream out; out << "I'm too far away from " << chat->formatGameobject(gameObject);
-        ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-        return false;
-    }
-
-    if (gameObject->GetGoType() == GAMEOBJECT_TYPE_CHEST)
-    {
-        // An explicit use of a chest is a loot order: a chest holding only common loot is not
-        // dropped by the automatic pickup filter.
-        SET_AI_VALUE(LootObject, "loot target", LootObject(bot, guid, true));
-
-        if (ai->DoSpecificAction("open loot", event, true))
-        {
-            std::ostringstream out; out << "Looting " << chat->formatGameobject(gameObject);
-            ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-            return true;
-        }
-        else
-        {
-            std::ostringstream out; out << "Failed to loot " << chat->formatGameobject(gameObject);
-            ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-            return false;
-        }
-    }
-    else if(gameObject->GetGoType() == GAMEOBJECT_TYPE_DOOR)
-    {
-        uint32 lockId = gameObject->GetGOInfo()->GetLockId();
-        LockEntry const* lockInfo = sLockStore.LookupEntry(lockId);
-        if (lockInfo)
-        {
-            uint32 keyRequired = 0;
-            auto CanOpenLock = [&](const SpellEntry* pSpellInfo, GameObject* go) -> bool
-            {
-                if (!pSpellInfo)
-                    return false;
-
-                for (int effIndex = 0; effIndex <= EFFECT_INDEX_2; effIndex++)
-                {
-                    if (pSpellInfo->Effect[effIndex] != SPELL_EFFECT_OPEN_LOCK && pSpellInfo->Effect[effIndex] != SPELL_EFFECT_SKINNING)
-                        return false;
-
-                    for (int j = 0; j < 8; ++j)
-                    {
-                        if (lockInfo->Type[j] == LOCK_KEY_ITEM)
-                        {
-                            keyRequired = lockInfo->Index[j];
-                        }
-                        else if (lockInfo->Type[j] == LOCK_KEY_SKILL)
-                        {
-                            if (uint32(pSpellInfo->EffectMiscValue[effIndex]) != lockInfo->Index[j])
-                            {
-                                continue;
-                            }
-
-                            uint32 skillId = SkillByLockType(LockType(lockInfo->Index[j]));
-                            if (skillId == SKILL_NONE)
-                            {
-                                continue;
-                            }
-
-                            uint32 skillValue = bot->GetSkillValue(skillId);
-                            uint32 reqSkillValue = lockInfo->Skill[j];
-                            if (skillValue >= reqSkillValue || !reqSkillValue)
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                }
-
-                return false;
-            };
-
-            // Find a spell that can open the door
-            uint32 spellId = 0;
-            for (PlayerSpellMap::iterator itr = bot->GetSpellMap().begin(); itr != bot->GetSpellMap().end(); ++itr)
-            {
-                uint32 possibleSpellId = itr->first;
-                if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled || IsPassiveSpell(possibleSpellId))
-                    continue;
-
-                if (CanOpenLock(sServerFacade.LookupSpellInfo(possibleSpellId), gameObject))
-                {
-                    spellId = possibleSpellId;
-                    break;
-                }
-            }
-
-            if (spellId)
-            {
-                uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-                if (ai->CastSpell(spellId, gameObject, nullptr, true, &spellDuration))
-                {
-                    std::ostringstream out; out << "Opening " << chat->formatGameobject(gameObject);
-                    ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-                    SetDuration(spellDuration);
-                    return true;
-                }
-            }
-            else if (keyRequired > 0)
-            {
-                std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", chat->formatQItem(keyRequired));
-                if (!items.empty())
-                {
-                    gameObject->Use(bot);
-                    std::ostringstream out; out << "Opening " << chat->formatGameobject(gameObject);
-                    ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-                    return true;
-                }
-            }
-
-            // A lock that needs no key and no skill (Uldaman's Temple Doors, lock 86: quick open) opens on a
-            // plain use, as a player's click does (an allowlist of lock types: TortoiseBots::DoorLock::OpensOnPlainUse): on to the packet below.
-            uint32 lockTypes[TortoiseBots::DoorLock::kLockSlots];
-            uint32 lockIndex[TortoiseBots::DoorLock::kLockSlots];
-            for (int j = 0; j < TortoiseBots::DoorLock::kLockSlots; ++j)
-            {
-                lockTypes[j] = lockInfo->Type[j];
-                lockIndex[j] = lockInfo->Index[j];
-            }
-            if (!TortoiseBots::DoorLock::OpensOnPlainUse(lockTypes, lockIndex))
-            {
-                std::ostringstream out; out << "I can't open " << chat->formatGameobject(gameObject);
-                ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-                return false;
-            }
-        }
-    }
-    else if (gameObject->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER)
-    {
-        if (gameObject->ActivateToQuest(bot))
-        {
-            Event event("use game object", gameObject->getObjectGuid(), bot);
-            ai->DoSpecificAction("talk to quest giver", event, true);
-        }
-    }
-
-    // The use packet (T). F does not use game objects by a plain use yet ("game object use"): nothing was done, so no "Using".
-    if (!QueueGameObjectUseCompat(bot, gameObject))
-    {
-        std::ostringstream out; out << "I can't use " << chat->formatGameobject(gameObject);
-        ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-        return false;
-    }
-
-    std::ostringstream out; out << "Using " << chat->formatGameobject(gameObject);
+    // ForeverCore has no plain game-object use for a bot: the object is not used.
+    std::ostringstream out; out << "I can't use " << chat->formatGameobject(gameObject);
     ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-    return true;
+    return false;
 }
 
 bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
@@ -858,24 +599,24 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (!item)
         return false;
 
-    const ItemPrototype* proto = GetItemProtoCompat(item);
-    if (!proto || !proto->StartQuest)
+    ItemTemplate const* proto = item->GetTemplate();
+    if (!proto || !proto->GetStartQuest())
         return false;
 
-    const Quest* quest = sObjectMgr.GetQuestTemplate(proto->StartQuest);
+    const Quest* quest = sObjectMgr->GetQuestTemplate(proto->GetStartQuest());
     if (!quest)
         return false;
 
     if (!bot->CanTakeQuest(quest, false))
         return false;
 
-    if (item->GetOwnerGuid() != bot->getObjectGuid())
+    if (item->GetOwnerGUID() != bot->GetGUID())
         return false;
 
-    if (!bot->HasItemCount(proto->ItemId, 1))
+    if (!bot->HasItemCount(proto->GetId(), 1))
         return false;
 
-    Item* validItem = bot->GetItemByGuid(item->getObjectGuid());
+    Item* validItem = bot->GetItemByGuid(item->GetGUID());
     if (!validItem || validItem != item)
         return false;
 
@@ -887,13 +628,14 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (bot->CanCompleteQuest(quest->GetQuestId()))
         bot->CompleteQuest(quest->GetQuestId());
 
-    bot->DestroyItemCount(proto->ItemId, 1, true);
+    bot->DestroyItemCount(proto->GetId(), 1, true);
 
     if (verbose)
     {
         std::map<std::string, std::string> replyArgs;
         replyArgs["%quest"] = chat->formatQuest(quest);
-        ai->TellPlayerNoFacing(requester, BOT_TEXT2("quest_accepted", replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayerNoFacing(requester, BOT_TEXT2("quest_accepted", replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+            TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
     }
 
     return true;
@@ -905,11 +647,13 @@ bool UseAction::OpenItem(Player* requester, Item* item)
         return false;
 
     uint32 spellId = 0;
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    ItemTemplate const* proto = item->GetTemplate();
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (GetItemProtoCompat(item)->Spells[i].SpellId > 0)
+        uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
+        if (effectSpellId > 0)
         {
-            spellId = GetItemProtoCompat(item)->Spells[i].SpellId;
+            spellId = effectSpellId;
             break;
         }
     }
@@ -917,53 +661,54 @@ bool UseAction::OpenItem(Player* requester, Item* item)
     if (spellId)
         return false;
 
-    if (!(GetItemProtoCompat(item)->Flags & ITEM_FLAG_HAS_LOOT))
+    if (!proto->HasFlag(ITEM_FLAG_HAS_LOOT))
         return false;
 
-        // Open quest item in inventory, containing related items (e.g Gnarlpine necklace, containing Tallonkai's Jewel)
-        // (the packet: T. F does not open items: "item use on a game object, openable items and a cast with no bot session")
-        return OpenItemCompat(bot, item);
+        // An openable item in the inventory (e.g. Gnarlpine necklace, containing Tallonkai's Jewel) is not opened.
+        return false;
 }
 
 
 bool UseAction::HasItemCooldown(uint32 itemId) const
 {
-    const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (proto)
     {
         if (CheatItemCooldownRunning(context, false, itemId))
             return true;
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            if (proto->Spells[i].SpellId && proto->Spells[i].SpellCategory &&
-                CheatItemCooldownRunning(context, true, proto->Spells[i].SpellCategory))
+            uint32 const category = tbhost::GetItemEffectCategory(effect);
+            if (tbhost::GetItemEffectSpellId(effect) && category &&
+                CheatItemCooldownRunning(context, true, category))
                 return true;
         }
 
         uint32 spellId = 0;
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
             // Same trigger set as isPossible and UseItemInternal: usable
             // spells fire on use or on no-delay use.
-            if (proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE &&
-                proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+            if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE &&
+                effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             {
                 continue;
             }
 
-            if (proto->Spells[i].SpellId > 0)
+            spellId = tbhost::GetItemEffectSpellId(effect);
+            if (spellId > 0)
             {
-                if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId))
+                if (!sServerFacade.IsSpellReady(bot, spellId))
                     return true;
 
-                if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId, itemId))
+                if (!sServerFacade.IsSpellReady(bot, spellId, itemId))
                     return true;
 
                 // The core also gates the cast on the spell's own category
                 // (healthstone, mana gem and Dark Rune share one), which an
                 // item-free use starts instead of the item's.
-                SpellEntry const* spellInfo = GetSpellEntryCompat(proto->Spells[i].SpellId);
-                if (spellInfo && spellInfo->Category && HasSpellCategoryCooldownCompat(bot, spellInfo->Category))
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                if (spellInfo && spellInfo->GetCategory() && bot->GetSpellHistory()->GetRemainingCategoryCooldown(spellInfo->GetCategory()) > SpellHistory::Duration::zero())
                     return true;
             }
         }
@@ -1031,7 +776,7 @@ bool UseItemIdAction::isPossible()
     if (!itemId)
         return false;
 
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (!proto)
         return false;
 
@@ -1052,7 +797,7 @@ bool UseItemIdAction::isPossible()
     // Level and skill (engineering, first aid) as for a player. Checked here,
     // not only at use: a reaction that is possible but then fails cut the
     // bot's cast on every tick.
-    InventoryResult canUse = bot->CanUseItem(GetItemTemplateCompat(proto));
+    InventoryResult canUse = bot->CanUseItem(proto);
     if (canUse != EQUIP_ERR_OK)
     {
         if (getName() == "healing potion")
@@ -1063,19 +808,19 @@ bool UseItemIdAction::isPossible()
 
     uint32 spellCount = 0;
 
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        _Spell const& spellData = proto->Spells[i];
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
 
         // no spell
-        if (!spellData.SpellId)
+        if (!spellId)
             continue;
 
         // wrong triggering type
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             continue;
 
-        SpellEntry const* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!spellInfo)
         {
             continue;
@@ -1099,18 +844,18 @@ bool UseItemIdAction::isUseful()
         return false;
     }
 
-    const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
     if (proto)
     {
         std::set<uint32>& skipSpells = AI_VALUE(std::set<uint32>&, "skip spells list");
         if(!skipSpells.empty())
         {
-            for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            for (ItemEffectEntry const* effect : proto->Effects)
             {
-                const _Spell& spellData = proto->Spells[i];
-                if (spellData.SpellId)
+                uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                if (spellId)
                 {
-                    if (skipSpells.find(spellData.SpellId) != skipSpells.end())
+                    if (skipSpells.find(spellId) != skipSpells.end())
                     {
                         return false;
                     }
@@ -1194,7 +939,7 @@ bool UseBossProtectionPotionAction::isUseful()
     // never reads it (fromRow false), so the entry table behaves exactly as before.
     const ProtectionPotion rowPotion = { itemId, buffSpellId };
     if (fromRow && !BossRowPotionDue(rowPotion, bot->HasAura(buffSpellId),
-            static_cast<std::uint8_t>(bot->GetHealthPercent()),
+            static_cast<std::uint8_t>(bot->GetHealthPct()),
             static_cast<std::uint8_t>(sPlayerbotAIConfig.lowHealth), bot->GetLevel()))
         return false;
 
@@ -1208,7 +953,7 @@ bool UseSpellItemAction::isUseful()
 
 bool UseHearthStoneAction::Execute(Event& event)
 {
-    if (IsMovingCompat(bot))
+    if ((bot && bot->isMoving()))
     {
         ai->StopMoving();
     }
@@ -1230,6 +975,9 @@ bool UseHearthStoneAction::Execute(Event& event)
     if (used)
     {
         sPlayerbotAIConfig.logEvent(ai, "UseHearthStoneAction", event.GetParam(), event.getSource());
+        // The cast has started; a fight that interrupts it is not subtracted (the csv counts hearthed trips too).
+        bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+        tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::THearth);
         RESET_AI_VALUE(bool, "combat::self target");
 
         // Do NOT reset "current position" here. This line runs when the cast *starts*;
@@ -1264,7 +1012,7 @@ bool UseHearthStoneAction::isUseful()
     else if (!AI_VALUE2(bool, "spell ready", spellId))
         return false;
 
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
     Player* master = ai->GetMaster();
@@ -1283,7 +1031,7 @@ bool UseRandomRecipeAction::isUseful()
 {
     // The slice adds the maintenance strategy to every bot, while TB only adds it without a real
     // player master; a commanded bot must not learn the recipes its player wanted to sell.
-   return !ai->HasRealPlayerMaster() && !bot->IsInCombat() && !bot->InBattleGround();
+   return !ai->HasRealPlayerMaster() && !bot->IsInCombat() && !bot->InBattleground();
 }
 
 bool UseRandomRecipeAction::Execute(Event& event)
@@ -1295,7 +1043,7 @@ bool UseRandomRecipeAction::Execute(Event& event)
     std::string recipeName = "";
     for (auto& recipe : recipes)
     {
-        if (bot->HasSpell(ItemUsageValue::GetRecipeSpell(GetItemProtoCompat(recipe))))
+        if (bot->HasSpell(ItemUsageValue::GetRecipeSpell(recipe->GetTemplate())))
             continue;
 
         recipeName = chat->formatItem(recipe);
@@ -1306,7 +1054,7 @@ bool UseRandomRecipeAction::Execute(Event& event)
     if (recipeName.empty())
         return false;
 
-    if (IsMovingCompat(bot))
+    if ((bot && bot->isMoving()))
     {
         ai->StopMoving();
     }
@@ -1323,7 +1071,7 @@ bool UseRandomRecipeAction::Execute(Event& event)
 
 bool OpenRandomItemAction::isUseful()
 {
-    return !bot->IsInCombat() && !ai->HasActivePlayerMaster() && !bot->InBattleGround();
+    return !bot->IsInCombat() && !ai->HasActivePlayerMaster() && !bot->InBattleground();
 }
 
 bool OpenRandomItemAction::Execute(Event& event)
@@ -1344,7 +1092,7 @@ bool OpenRandomItemAction::Execute(Event& event)
     if (itemName.empty())
         return false;
 
-    if (IsMovingCompat(bot))
+    if ((bot && bot->isMoving()))
     {
         ai->StopMoving();
     }
@@ -1362,7 +1110,7 @@ bool OpenRandomItemAction::Execute(Event& event)
 
 bool UseRandomQuestItemAction::isUseful()
 {
-    return !ai->HasActivePlayerMaster() && !bot->InBattleGround() && !bot->IsTaxiFlying();
+    return !ai->HasActivePlayerMaster() && !bot->InBattleground() && !bot->IsInFlight();
 }
 
 bool UseRandomQuestItemAction::Execute(Event& event)
@@ -1382,10 +1130,10 @@ bool UseRandomQuestItemAction::Execute(Event& event)
         std::advance(itr, urand(0, questItems.size()- 1));
         Item* questItem = *itr;
 
-        const ItemPrototype* proto = GetItemProtoCompat(questItem);
-        if (proto->StartQuest)
+        ItemTemplate const* proto = questItem->GetTemplate();
+        if (proto->GetStartQuest())
         {
-            Quest const* qInfo = sObjectMgr.GetQuestTemplate(proto->StartQuest);
+            Quest const* qInfo = sObjectMgr->GetQuestTemplate(proto->GetStartQuest());
             if (!qInfo)
                 continue;
             if (bot->CanTakeQuest(qInfo, false))
@@ -1398,7 +1146,7 @@ bool UseRandomQuestItemAction::Execute(Event& event)
         uint32 spellId = proto->Spells[0].SpellId;
         if (spellId)
         {
-            SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
             std::list<ObjectGuid> npcs = AI_VALUE(std::list<ObjectGuid>, ("nearest npcs"));
             for (auto& npc : npcs)

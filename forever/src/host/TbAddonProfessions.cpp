@@ -120,6 +120,14 @@ std::unordered_map<uint32_t, uint32_t> const& RecipeItemBySpell()
             {
                 if (!eff || eff->SpellID <= 0)
                     continue;
+                if (eff->TriggerType == ITEM_SPELLTRIGGER_ON_LEARN)
+                {
+                    uint32_t const learned = uint32_t(eff->SpellID);
+                    auto [it, inserted] = out.emplace(learned, entry);
+                    if (!inserted && entry < it->second)
+                        it->second = entry;
+                    continue;
+                }
                 SpellInfo const* use = sSpellMgr->GetSpellInfo(uint32(eff->SpellID), DIFFICULTY_NONE);
                 if (!use)
                     continue;

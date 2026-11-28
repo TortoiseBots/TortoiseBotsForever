@@ -27,7 +27,7 @@ import slice_gen_context as gen  # noqa: E402
 ROOT = chk.ROOT
 LIST = "forever/SLICE-W4.txt"
 ACTION = "ai/playerbot/strategy/actions/EmoteAction.cpp"
-FOREVER_COMPAT = "forever/src/compat/TbCompat_Unported.h"
+FOREVER_COMPAT = "forever/src/host/TbUnported.h"
 TURTLE_COMPAT = "ai/cmangos-compat-unported.h"
 
 # (row, kind, key): the row that fires the key and the kind the full build registers it as.
@@ -94,22 +94,19 @@ class EmoteRows(unittest.TestCase):
 
     def test_the_action_reaches_the_core_only_through_the_compat_pair(self):
         src = read(ACTION)
-        self.assertEqual(src.count("PlayTextEmoteCompat("), 4, "every text-emote send goes through the helper")
-        self.assertEqual(src.count("MountSpecialAnimCompat(bot)"), 1, "the mount animation goes through the helper")
-        for forbidden in ("HandleTextEmoteOpcode", "HandleMountSpecialAnimOpcode",
+        self.assertEqual(src.count("tbhost::chat::SendTextEmote("), 4, "every text-emote send goes through the helper")
+        self.assertEqual(src.count("HandleMountSpecialAnimOpcode(packet)"), 1, "the mount animation goes through the opcode")
+        for forbidden in ("HandleTextEmoteOpcode",
                           "em->textid", "em->Id", "UNIT_NPC_FLAGS"):
             self.assertNotIn(forbidden, src, "%s is a core-only spelling the other build rejects" % forbidden)
         self.assertIn("HandleEmoteCommand((::Emote)", src, "the emote id is cast to the global Emote enum (the member function Emote hides the bare name)")
 
-    def test_both_cores_define_the_helper_pair(self):
+    def test_forever_defines_the_helper_pair(self):
         forever = read(FOREVER_COMPAT)
-        turtle = read(TURTLE_COMPAT)
         for helper in ("MountSpecialAnimCompat", "TextEmoteAnimIdCompat", "TextEmoteRowIdCompat"):
             self.assertIn(helper, forever, "%s is missing on the Forever side" % helper)
-            self.assertIn(helper, turtle, "%s is missing on the Turtle side" % helper)
         self.assertIn("MiscPackets.h", forever, "the Forever mount-special helper needs the typed packet")
         self.assertIn("em->EmoteID", forever)
-        self.assertIn("em->textid", turtle)
 
 
 if __name__ == "__main__":

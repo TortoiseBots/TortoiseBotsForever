@@ -12,7 +12,9 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/TbItemPrototype.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "World.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbH3.h"
 #include "host/TbHostGuild.h"
@@ -112,8 +114,8 @@ std::string BotName(std::uint32_t guidLow)
 
 std::string ItemName(std::uint32_t itemId)
 {
-    if (ItemPrototype const* proto = tbcompat::ItemProto(itemId))
-        return proto->Name1;
+    if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemId))
+        return tpl->GetName(sWorld->GetDefaultDbcLocale());
     return "?";
 }
 
@@ -510,8 +512,12 @@ void HandleCreate(Player* requester, std::string_view tail)
     {
         GuildOrders::OrderReason reason = GuildOrders::OrderReason::NoSource;
         GuildOrders::ParseReason(verdict, reason);
-        addon::Err(requester, kIntent, verdict,
-            args.kind == "craft" ? GuildOrders::CraftOrderRefusal(reason) : "The bot cannot get that item.");
+        char const* detail = args.kind == "craft"
+            ? GuildOrders::CraftOrderRefusal(reason)
+            : (args.kind == "farm" && tbhost::guild_orders::IsUnlimitedShopItem(args.itemId)
+                ? "Every shop sells that item: a farm order only farms."
+                : "The bot cannot get that item.");
+        addon::Err(requester, kIntent, verdict, detail);
         return;
     }
     if (RefuseHandoff(requester, preview))
@@ -522,6 +528,7 @@ void HandleCreate(Player* requester, std::string_view tail)
     record.guildId = guildId;
     record.giverGuidLow = requester ? requester->GetGUID().GetCounter() : record.botGuidLow;
     record.rootGiverGuidLow = record.giverGuidLow;
+    record.giverCanWithdrawGold = tbhost::guild_orders::GiverMayDrawGuildGold(record.guildId, record.giverGuidLow);
     record.type = args.kind == "craft" ? OrderType::Craft : OrderType::Farm;
     record.itemId = args.itemId;
     record.amount = args.amount;

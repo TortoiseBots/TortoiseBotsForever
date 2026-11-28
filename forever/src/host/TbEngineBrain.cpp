@@ -7,6 +7,7 @@
 //   Tick    = PlayerbotAIAdapter::Update           (runtime/PlayerbotAIAdapter.cpp:64-77), called as BotManager.cpp:2431
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
+#include "host/TbCoreGlue.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
 #include "host/TbH3.h"
@@ -27,7 +28,6 @@
 // The ForeverCore counterpart of ai/botpch.h, first, as for every legacy source (idempotent: #pragma once, and the
 // build may already have pre-included it). It also defines the legacy `sLog`, which replaces the core's: TC_LOG_* does
 // not compile after it, so this file logs with sLog.outString/outError, as the legacy code does.
-#include "compat/botpch_forever.h"
 
 #include <chrono>
 #include <exception>
@@ -43,6 +43,7 @@
 #include "playerbot/BotActionLog.h"
 #include "playerbot/BotDiagnostics.h"
 #include "playerbot/BotState.h"
+#include "playerbot/MagePortalPolicy.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -151,7 +152,7 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
     ai::botdiag::BotActionLog::Write(pai, "CAST_FAILED_ASYNC", "spell=%u reason=%u%s", result.spellId, result.reason, result.injected ? " injected=1" : "");
     if (ai::botdiag::BotActionLog::GetHandle(pai))
     {
-        SpellEntry const* info = sServerFacade.LookupSpellInfo(result.spellId);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(result.spellId, DIFFICULTY_NONE);
         if (info && ai::FindNonCcTargetStrategy::IsCcSpell(info))
         {
             ai::LastSpellCast const& last = pai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
@@ -165,6 +166,57 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
     // "last spell cast" (PlayerbotAI.cpp:3172-3194), which is exactly this case: the wait is cut to the rest of the global cooldown (or the
     // react delay) and the next tick may plan at once. No "cast failed" trigger is fed and nothing is whispered, as on Turtle's own handler.
     RearmAfterCastFailure(brain, result.spellId);
+}
+
+bool HandleMageTeleportWhisper(Brain* brain, Player* sender, chatin::Envelope const& line)
+{
+    if (!brain || !brain->bot || !brain->ai || !sender || line.kind != chatin::KindWhisper)
+        return false;
+
+    std::string const city = ai::ParseMageTeleportWhisper(line.text);
+    if (city.empty())
+        return false;
+
+    Player* bot = brain->bot;
+    uint32_t const spellId = ai::MatchTeleportCity(city);
+    bool const knowsSpell = spellId != 0
+        && sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) != nullptr
+        && bot->HasSpell(spellId);
+
+    ai::MageTeleportWhisperFacts facts;
+    facts.isWhisper = true;
+    facts.isOwnerOrGm = brain->ai->IsBotOwnerOrGm(*sender);
+    facts.isMage = (bot->GetClass() == CLASS_MAGE);
+    facts.alive = bot->IsAlive();
+    facts.inCombat = bot->IsInCombat();
+    facts.casting = bot->IsNonMeleeSpellCast(false);
+    facts.hasRune = bot->HasItemCount(ai::TeleportRuneItemId(), 1);
+    facts.moving = bot->isMoving();
+
+    ai::MageTeleportWhisperDecision const decision = ai::DecideMageTeleportWhisper(facts, spellId, knowsSpell);
+    if (!decision.claimed)
+        return false;
+
+    if (decision.refusal != ai::PortalRefusal::None)
+    {
+        bot->Whisper(ai::PortalRefusalText(decision.refusal), LANG_UNIVERSAL, sender);
+        return true;
+    }
+
+    if (decision.needsRune)
+        bot->StoreNewItemInBestSlots(ai::TeleportRuneItemId(), 1, ItemContext::NONE);
+    if (decision.needsStop)
+        brain->ai->StopMoving();
+    if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+    if (!brain->ai->CastSpell(decision.spellId, bot))
+    {
+        bot->Whisper("The teleport fizzled; try again.", LANG_UNIVERSAL, sender);
+        return true;
+    }
+    bot->Whisper(std::string("Teleporting to ") + ai::TeleportCityName(decision.spellId) + ".", LANG_UNIVERSAL, sender);
+    return true;
 }
 
 // S1-R2: the chat lines the hook (host/chat/TbChatIn.cpp) queued for this bot since its last step. Each one goes to the engine the way the
@@ -192,6 +244,8 @@ void DeliverChat(Brain* brain)
         // The owner's guild management words (guild invite/join/leave/promote/demote/remove/leader) are
         // answered by the guild host driver; every other line keeps going to the legacy chat commands.
         if (tbhost::guildjoin::HandleWhisper(brain->bot, sender, line.text))
+            continue;
+        if (HandleMageTeleportWhisper(brain, sender, line))
             continue;
         brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang);
     }
@@ -267,10 +321,10 @@ std::string EnsureConfig()
     // (PlayerbotAIConfig.cpp:650-658; findings item 19). The CMake CONFIGS list puts the .dist file in worldserver.conf.d, where
     // the core's own parser would read it as part of the main config; the deployment copies it one directory up. Say so when it
     // is missing, instead of leaving only the engine's "No configuration file" line.
-    std::string const mainConfig = sConfig.GetFilename();
+    std::string const mainConfig = sConfigMgr->GetFilename();
     size_t const slash = mainConfig.find_last_of("/\\");
     std::string const engineConfig = (slash == std::string::npos ? std::string() : mainConfig.substr(0, slash + 1)) + "aiplayerbot.conf";
-    if (std::string(sConfig.GetStringDefault("AiPlayerbot.ConfigFile", "")).empty() && !std::filesystem::exists(engineConfig))
+    if (std::string(sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "")).empty() && !std::filesystem::exists(engineConfig))
     {
         result = "no " + engineConfig + " (copy aiplayerbot.conf.dist from worldserver.conf.d to that path)";
         return result;
@@ -298,6 +352,24 @@ uint32 DuelMinimumLevel()
 {
     // The member carries no in-class default; before the config is read the key's own default applies.
     return g_configReady ? sPlayerbotAIConfig.botAcceptDuelMinimumLevel : 10;
+}
+
+bool TryGetValidatedAreaLevel(uint32 areaId, int32& level)
+{
+    return sTravelMgr.TryGetValidatedAreaLevel(areaId, level);
+}
+
+bool AvoidHostileTowns()
+{
+    // The member's in-class default is the key's default (true); the gate keeps the answer honest before any read.
+    return !g_configReady || sPlayerbotAIConfig.avoidHostileTowns;
+}
+
+bool IsGuardedHostileTownFor(Player const* bot, uint32 mapId, float x, float y, float z, float radius)
+{
+    if (!bot)
+        return false;
+    return ai::WorldPosition(mapId, x, y, z).IsGuardedHostileTownFor(bot, radius, false);
 }
 
 std::string ServerBotsJson()
@@ -369,10 +441,10 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
     // The one thing the PlayerbotAI constructor writes to the Player is the taxi-cheat flag (PlayerbotAI.cpp:212, when the
     // `taxi` cheat is configured); the AI's other state is its own. A failed Create must leave the Player as it found it
     // (findings item 10), so the flag is read first and put back on every failure path below.
-    bool const taxiCheatBefore = bot->IsTaxiCheater();
+    bool const taxiCheatBefore = bot->isTaxiCheater();
     auto const restorePlayer = [&]()
     {
-        if (!taxiCheatBefore && bot->IsTaxiCheater())
+        if (!taxiCheatBefore && bot->isTaxiCheater())
             bot->SetTaxiCheater(false);
     };
 
@@ -667,7 +739,7 @@ std::vector<std::string> Describe(Brain const* brain)
         lines.push_back(std::string("chase gates: can move ") + (pai->CanMove() ? "yes" : "no") + ", safe(target) " +
             (pai->IsSafe(target) ? "yes" : "no") + ", jumping " + (pai->IsJumping() ? "yes" : "no") + ", falling " +
             (self->IsFalling() ? "yes" : "no") + ", lost control " + (self->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) ? "yes" : "no") +
-            ", rooted " + (self->IsRooted() ? "yes" : "no") + ", motion " + std::to_string(int(self->GetMotionMaster()->GetCurrentMovementGeneratorType())));
+            ", rooted " + (self->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) ? "yes" : "no") + ", motion " + std::to_string(int(self->GetMotionMaster()->GetCurrentMovementGeneratorType())));
     }
 
     // What the follow rule reads (strategy/triggers/RangeTriggers.h UpdateFollowTrigger): the engine's master, whether it counts
@@ -815,6 +887,9 @@ std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
 float BotXpRate() { return 1.0f; }
 uint32 DuelMinimumLevel() { return 10; }
+bool TryGetValidatedAreaLevel(uint32, int32&) { return false; }
+bool AvoidHostileTowns() { return true; }
+bool IsGuardedHostileTownFor(Player const*, uint32, float, float, float, float) { return false; }
 bool RunAction(Player*, char const*, char const*) { return false; }
 void DumpActionCounts() {}
 }

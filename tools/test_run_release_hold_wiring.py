@@ -36,12 +36,12 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         self.assertIn('#include "runtime/RunReleaseHold.h"', ACTION)
         gate = u.index("TortoiseBots::RunReleaseHold::Decide(")
         # slice 4 (P4): the ghost-flag read goes through the both-core helper (Turtle: the same HasFlag call); the gate still comes after it
-        self.assertLess(u.index("if (HasPlayerFlagCompat(bot, PLAYER_FLAGS_GHOST))"), gate)
+        self.assertLess(u.index("if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))"), gate)
         for stock in ("if (!bot->GetGroup())", "if (!ai->GetGroupMaster())", "if (!ai->HasActivePlayerMaster())",
                       'AI_VALUE2(float, "distance", "master target")'):
             self.assertLess(gate, u.index(stock), stock)
         call = body(u, "TortoiseBots::RunReleaseHold::Decide(", ";")
-        self.assertIn("BotActivityLeaseManager::Instance().GetActivity(bot->GetGUIDLow())", call)
+        self.assertIn("BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter())", call)
         self.assertIn("TortoiseBots::RunReleaseHold::HeldByRun(bot)", call)
         self.assertIn("DungeonCrewHasLivingResurrecter()", call)
         self.assertIn("DungeonCrewInCombat()", call)

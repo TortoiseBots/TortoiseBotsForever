@@ -13,7 +13,6 @@
 #include "Player.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-#include "compat/botpch_forever.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotFactory.h"
@@ -24,7 +23,7 @@
 
 // SLICE1 (the shim) redefines sObjectMgr to a reference (`.`); the full forever core keeps the pointer (`->`).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-#define UpkeepItemTemplate sObjectMgr.GetItemTemplate
+#define UpkeepItemTemplate sObjectMgr->GetItemTemplate
 #else
 #define UpkeepItemTemplate sObjectMgr->GetItemTemplate
 #endif

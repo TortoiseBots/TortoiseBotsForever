@@ -246,6 +246,7 @@ namespace ai
                 creators["devouring plague on attacker"] = [](PlayerbotAI* ai) { return new CastDevouringPlagueOnAttackerAction(ai); };
                 creators["devouring plague"] = [](PlayerbotAI* ai) { return new CastDevouringPlagueAction(ai); };
                 creators["mind flay"] = [](PlayerbotAI* ai) { return new CastMindFlayAction(ai); };
+                creators["mind flay filler"] = [](PlayerbotAI* ai) { return (new CastMindFlayAction(ai))->AsSchoolFiller("mind blast"); };
                 creators["stop wand"] = [](PlayerbotAI* ai) { return new StopWandAction(ai); };
                 creators["discipline fire"] = [](PlayerbotAI* ai) { return new CastHolyFireAction(ai); };
                 creators["smite"] = [](PlayerbotAI* ai) { return new CastSmiteAction(ai); };

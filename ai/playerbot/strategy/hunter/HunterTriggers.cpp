@@ -146,7 +146,7 @@ bool HunterMultiShotTrigger::IsActive()
         if (!unit || !sServerFacade.IsAlive(unit) || !unit->IsInCombat())
             continue;
 
-        if (sServerFacade.getDistance2d(unit, target) > kHunterMultiShotSplashYd)
+        if (sServerFacade.GetDistance2d(unit, target) > kHunterMultiShotSplashYd)
             continue;
 
         if (PossibleAttackTargetsValue::HasIgnoreCCRti(unit, bot))
@@ -253,7 +253,7 @@ bool PetHasAggroTrigger::IsActive()
         // Threat-lead reads only for the pre-aggro case: two threat lookups
         // and the tank walk stay behind the victim check. A dead or absent
         // tank reports < 0 and the pet (the fallback holder) never cowers.
-        cower.petThreat = sServerFacade.GetThreatManager(target).getThreat(pet);
+        cower.petThreat = sServerFacade.GetThreatManager(target).GetThreat(pet);
         cower.tankThreat = ThreatValue::GetTankThreat(ai, target);
     }
     return TortoiseBots::ShouldPetCower(cower);
@@ -321,9 +321,9 @@ bool VolleyChannelCheckTrigger::IsActive()
 {
     if (Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
     {
-        if (GetSpellEntryCompat(spell->m_spellInfo))
+        if (spell->m_spellInfo)
         {
-            uint32 id = GetSpellEntryCompat(spell->m_spellInfo)->Id;
+            uint32 id = spell->m_spellInfo->Id;
             if (id == 1510 || id == 14294 || id == 14295)
             {
                 // A unit under our crowd control inside the volley breaks the
@@ -336,4 +336,37 @@ bool VolleyChannelCheckTrigger::IsActive()
         }
     }
     return false;
+}
+
+bool SummonHawkTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    if (!target || PossibleAttackTargetsValue::HoldsBreakableCc(ai, target, bot))
+        return false;
+
+    // Range is checked here, unlike the base gate: the shot shares Arcane
+    // Shot's cooldown, so a shot it cannot land now must not take the slot.
+    return ai->CanCastSpell("summon hawk", target, 0, nullptr, false);
+}
+
+bool SniperShotTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    // No range probe here: the base gate ignores range by design, so the
+    // action's "reach spell" step can walk the hunter in before the cast.
+    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
+}
+
+bool StriderKickTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    return target && bot->IsWithinMeleeRange(target);
 }

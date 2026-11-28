@@ -4,6 +4,8 @@
 #include "Queue.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/SchoolSwitchCast.h"
+#include "playerbot/policy/combat/SpellSchoolChoicePolicy.h"
 
 #include <algorithm>
 
@@ -14,29 +16,79 @@ void Queue::Push(ActionBasket *action)
 {
 	if (action)
     {
-        for (std::list<ActionBasket*>::iterator iter = actions.begin(); iter != actions.end(); iter++)
+        // One entry per spell. With the switch off a kit's school-switch filler row is the plain "<spell>" row's cast, so the
+        // two share its entry as dev's merge by name had them (a plain row that failed this tick does not leave the filler
+        // retrying the same spell). With it on the filler may cast another school's nuke, so it keeps its own entry: the plain
+        // row owns only its own basket, and when it cannot land (an immune main school) the filler still gets its turn.
+        std::string const name = action->getAction()->getName();
+        bool const switchOn = SchoolSwitchOn();
+        std::string_view const entry = QueueEntry(name, switchOn);
+
+        // One basket per entry, also right after a reload flipped the switch: the same spell then sits under both "<spell>
+        // filler" and "<spell>", and the extra basket would let the cast be tried twice a tick for its lifetime. The later
+        // basket folds into the first with the same rule the merge below applies (the higher-relevance request owns the node).
+        ActionBasket* basket = nullptr;
+        for (std::list<ActionBasket*>::iterator iter = actions.begin(); iter != actions.end();)
         {
-            ActionBasket* basket = *iter;
-            if (action->getAction()->getName() == basket->getAction()->getName())
+            ActionBasket* queued = *iter;
+            if (entry != QueueEntry(queued->getAction()->getName(), switchOn))
             {
-                if (basket->getRelevance() < action->getRelevance())
-                {
-                    basket->setRelevance(action->getRelevance());
-                    basket->setEvent(action->getEvent());
-                }
-                // A fresh request (trigger, default, alternative, continuer)
-                // re-arms the prerequisites. The skip mark only belongs to the
-                // PushAgain after a prerequisite: kept across ticks, every other
-                // tick ran the action without its walk-up (out of reach, so
-                // impossible) and a lower action such as follow ran instead.
-                if (!action->isSkipPrerequisites())
-                    basket->clearSkipPrerequisites();
-				ActionNode *actionNode = action->getAction();
-				if (actionNode)
-				    delete actionNode;
-                delete action;
-                return;
+                ++iter;
+                continue;
             }
+            if (!basket)
+            {
+                basket = queued;
+                ++iter;
+                continue;
+            }
+            iter = actions.erase(iter);
+            if (basket->getRelevance() < queued->getRelevance())
+            {
+                basket->setRelevance(queued->getRelevance());
+                basket->setEvent(queued->getEvent());
+                if (basket->getAction()->getName() != queued->getAction()->getName())
+                {
+                    delete basket->getAction();
+                    basket->setAction(queued->getAction());
+                    basket->setSkipPrerequisites(queued->isSkipPrerequisites());
+                    queued->setAction(nullptr);
+                }
+            }
+            delete queued->getAction();
+            delete queued;
+        }
+
+        if (basket)
+        {
+            if (basket->getRelevance() < action->getRelevance())
+            {
+                basket->setRelevance(action->getRelevance());
+                basket->setEvent(action->getEvent());
+                // The higher-relevance request is the entry's, as if it had been pushed first (dev kept one node, the same
+                // action either way). A leftover filler basket must not run its switch where the plain row asked this tick.
+                if (name != basket->getAction()->getName())
+                {
+                    delete basket->getAction();
+                    basket->setAction(action->getAction());
+                    basket->setSkipPrerequisites(action->isSkipPrerequisites());
+                }
+            }
+            // A fresh request (trigger, default, alternative, continuer)
+            // re-arms the prerequisites. The skip mark only belongs to the
+            // PushAgain after a prerequisite: kept across ticks, every other
+            // tick ran the action without its walk-up (out of reach, so
+            // impossible) and a lower action such as follow ran instead.
+            if (!action->isSkipPrerequisites())
+                basket->clearSkipPrerequisites();
+            if (basket->getAction() != action->getAction())
+            {
+                ActionNode *actionNode = action->getAction();
+                if (actionNode)
+                    delete actionNode;
+            }
+            delete action;
+            return;
         }
 		actions.push_back(action);
     }
