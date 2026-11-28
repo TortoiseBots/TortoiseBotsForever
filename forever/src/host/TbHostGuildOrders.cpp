@@ -10,6 +10,7 @@
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderQueues.h"
 #include "host/TbHostGuildOrderSupplyPure.h"
+#include "host/TbBackpackSlots.h"
 
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -298,7 +299,7 @@ Item* FindBagItemByEntry(Player* bot, uint32_t itemId)
         if (!best || item->GetCount() < best->GetCount())
             best = item;
     };
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         checkItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8_t bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
@@ -323,7 +324,7 @@ uint32_t BagItemCount(Player* bot, uint32_t itemId)
         if (item && item->GetEntry() == itemId)
             total += item->GetCount();
     };
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         add(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8_t bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
         if (Bag* pBag = bot->GetBagByPos(bag))
@@ -343,7 +344,7 @@ bool HasBagRoomForItem(Player* bot, uint32_t itemId)
     {
         return !item || (item->GetEntry() == itemId && item->GetCount() < item->GetMaxStackCount());
     };
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (hasRoom(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot)))
             return true;
     for (uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
@@ -1102,7 +1103,7 @@ class HostDeliveryProvider final : public IDeliveryProvider
             return nullptr;
         };
 
-        for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         {
             if (Item* split = trySlot(INVENTORY_SLOT_BAG_0, slot))
                 return split;
@@ -1432,6 +1433,20 @@ bool HasOpenOrder(uint32_t botGuidLow)
 {
     std::optional<OrderRecord> const order = FindOrder(botGuidLow);
     return order && !order->cancelled && !IsFinished(order->state);
+}
+
+void NoteBagsFull(uint32_t botGuidLow)
+{
+    std::optional<OrderRecord> record = FindOrder(botGuidLow);
+    if (!record || IsFinished(record->state) || record->state == OrderState::Delivering)
+        return;
+    record->state = OrderState::Delivering;
+    record->reason = OrderReason::BagsFull;
+    record->supplyStep = SupplyStep::Deliver;
+    record->supplyItemId = record->itemId;
+    record->supplyCount = 0;
+    record->supplyGoldCount = 0;
+    GiveOrder(*record);
 }
 
 std::vector<OrderRecord> ListOrdersForGuild(uint32_t guildId)
@@ -2310,6 +2325,32 @@ void TickBotOrder(Player* bot)
                 TC_LOG_DEBUG("tortoisebots", "[W9] step id={} bot={} item={} have={} want={} action=buy result={}",
                     rec.itemId, bot->GetName(), rec.itemId, haveAfter, rec.amount, res);
             }
+            return;
+        }
+
+        case OrderStepAction::DeliverBags:
+        {
+            ReleaseAuctionGold(botGuidLow);
+            bool const changed = rec.state != OrderState::Delivering ||
+                rec.reason != OrderReason::BagsFull || rec.supplyStep != SupplyStep::Deliver ||
+                rec.supplyItemId != rec.itemId;
+            if (changed)
+            {
+                rec.state = OrderState::Delivering;
+                rec.reason = OrderReason::BagsFull;
+                rec.supplyStep = SupplyStep::Deliver;
+                rec.supplyItemId = rec.itemId;
+                rec.supplyCount = 0;
+                rec.supplyGoldCount = 0;
+                GiveOrder(rec);
+            }
+            // Stay working: the row hands its stock over as soon as a bank or
+            // mailbox is in reach, and ending the order here was what dropped
+            // the bags-full note on the first stationary tick.
+            bool const logInfo = recordTick(false, false, "bags-full");
+            if (changed || logInfo)
+                TC_LOG_INFO("tortoisebots", "[W9] deliver-wait id={} bot={} item={} have={} want={} reason=bags-full",
+                    rec.itemId, bot->GetName(), rec.itemId, dec.have, rec.amount);
             return;
         }
 

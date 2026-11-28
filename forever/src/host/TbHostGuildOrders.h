@@ -22,6 +22,9 @@ bool IsOrderStoreAvailable();
 std::optional<TortoiseBots::GuildOrders::OrderRecord> FindOrder(uint32_t botGuidLow);
 // A finished or cancelled order stays in the store until the giver collects it; only an open one keeps the bot busy.
 bool HasOpenOrder(uint32_t botGuidLow);
+// The bags filled up before the amount was reached: the next tick hands in
+// what the bot carries instead of waiting for the order to reach its amount.
+void NoteBagsFull(uint32_t botGuidLow);
 std::vector<TortoiseBots::GuildOrders::OrderRecord> ListOrdersForGuild(uint32_t guildId);
 bool GiveOrder(TortoiseBots::GuildOrders::OrderRecord record);
 // A reassignment as one write: the destination row (and the refund carry a

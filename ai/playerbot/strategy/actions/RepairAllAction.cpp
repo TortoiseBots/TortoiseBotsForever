@@ -2,6 +2,7 @@
 #include "RepairAllAction.h"
 #include "ServiceNpcsInReach.h"
 #include "host/TbTownHelpers.h"
+#include "host/TbBackpackSlots.h"
 
 #include <cmath>
 
@@ -29,7 +30,7 @@ namespace
                 missing += maxDurability - durability;
         };
 
-        for (int i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+        for (int i = EQUIPMENT_SLOT_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
             countItem(bot->GetItemByPos(uint16((INVENTORY_SLOT_BAG_0 << 8) | i)));
 
         for (int bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)

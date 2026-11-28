@@ -29,6 +29,7 @@ public:
 
     bool IsAlive() const { return _alive; }
     bool IsInCombat() const { return _inCombat; }
+    uint8 GetInventorySlotCount() const { return INVENTORY_SLOT_ITEM_END - INVENTORY_SLOT_ITEM_START; }
     // The core's cast question: a swap is deferred while the bot casts or channels.
     bool IsNonMeleeSpellCast(bool withDelayed) const { (void)withDelayed; return _casting; }
     Map* GetMap() const { return _map; }

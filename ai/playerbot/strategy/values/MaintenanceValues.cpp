@@ -6,6 +6,7 @@
 #include "runtime/policy/provision/NearbyServicePolicy.h"
 #include "Mail.h"
 #include "Player.h"
+#include "host/TbBackpackSlots.h"
 #include "runtime/GuildOrderStore.h"
 #include "playerbot/strategy/values/GuildValues.h"
 #include "TrainerValues.h"
@@ -425,14 +426,14 @@ static bool VendorWithinNearbyServiceRange(PlayerbotAI* ai)
 //errand is read here too: the old request ignored it and re-armed on the very
 //next tick.
 
-//Slot counts the BagSpaceValue way (StatsValues.cpp): backpack 16 slots plus
+//Slot counts the BagSpaceValue way (StatsValues.cpp): the backpack's real slots plus
 //each equipped plain container bag. Used by the order-stock valve below to
 //decide whether a vendor sale actually relieves the bags.
 static void CountBagSlots(Player* bot, uint32& used, uint32& total)
 {
     used = 0;
-    total = 16;
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
+    total = bot->GetInventorySlotCount();
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); slot++)
     {
         if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             used++;

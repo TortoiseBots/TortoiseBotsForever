@@ -1,4 +1,5 @@
 ﻿#include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "UseConsumableAction.h"
 #include "playerbot/ServerFacade.h"
@@ -757,7 +758,7 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
         }
     }
 
-    for (uint32 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint32 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
     {
         Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
         if (!item)

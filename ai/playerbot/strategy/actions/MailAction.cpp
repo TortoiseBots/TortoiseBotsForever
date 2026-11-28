@@ -1,6 +1,7 @@
 
 #include "Mail.h"
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "MailAction.h"
 #include "Player.h"
 #include "host/TbTownHelpers.h"
@@ -301,13 +302,13 @@ public:
 private:
     bool CheckBagSpace(Player* bot)
     {
-        uint32 totalused = 0, total = 16;
-        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
+        uint32 totalused = 0, total = bot->GetInventorySlotCount();
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); slot++)
         {
             if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 totalused++;
         }
-        uint32 totalfree = 16 - totalused;
+        uint32 totalfree = total - totalused;
         for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
         {
             if (const Bag* const pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag))
