@@ -24,7 +24,6 @@ public:
     ObjectGuid() = default;
 
     uint64 GetRawValue(std::size_t index) const { return data[index]; }
-    void SetRawValue(uint64 high, uint64 low) { data[0] = low; data[1] = high; }
     void Clear() { data = {}; }
 
     HighGuid GetHigh() const { return HighGuid((data[1] >> 58) & 0x3F); }

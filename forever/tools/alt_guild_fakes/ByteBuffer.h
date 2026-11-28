@@ -11,6 +11,7 @@
 #include <cstring>
 #include <exception>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class ByteBufferException : public std::exception
@@ -25,13 +26,12 @@ public:
     static constexpr uint8 InitialBitPos = 8;
 
     ByteBuffer() = default;
-    explicit ByteBuffer(std::vector<uint8>&& buffer) noexcept : _storage(std::move(buffer)), _wpos(_storage.size()) { }
+    explicit ByteBuffer(std::vector<uint8>&& buffer) noexcept : _storage(std::move(buffer)) { }
     ByteBuffer(ByteBuffer const& right) = default;
     ByteBuffer& operator=(ByteBuffer const& right) = default;
 
     std::size_t rpos() const { return _rpos; }
     void rpos(std::size_t pos) { _rpos = pos; }
-    std::size_t wpos() const { return _wpos; }
     std::size_t size() const { return _storage.size(); }
     uint8* data() { return _storage.data(); }
     uint8 const* data() const { return _storage.data(); }
@@ -40,13 +40,6 @@ public:
     {
         _bitpos = InitialBitPos;
         _curbitval = 0;
-    }
-
-    void append(void const* bytes, std::size_t length)
-    {
-        uint8 const* first = static_cast<uint8 const*>(bytes);
-        _storage.insert(_storage.end(), first, first + length);
-        _wpos = _storage.size();
     }
 
     void read(void* destination, std::size_t length)
@@ -114,11 +107,6 @@ public:
         return value;
     }
 
-    ByteBuffer& operator<<(uint16 value) { append(&value, sizeof(value)); return *this; }
-    ByteBuffer& operator<<(uint32 value) { append(&value, sizeof(value)); return *this; }
-    ByteBuffer& operator<<(uint64 value) { append(&value, sizeof(value)); return *this; }
-    ByteBuffer& operator<<(int32 value) { append(&value, sizeof(value)); return *this; }
-
     ByteBuffer& operator>>(uint16& value) { value = read<uint16>(); return *this; }
     ByteBuffer& operator>>(uint32& value) { value = read<uint32>(); return *this; }
     ByteBuffer& operator>>(uint64& value) { value = read<uint64>(); return *this; }
@@ -129,29 +117,9 @@ public:
 private:
     std::vector<uint8> _storage;
     std::size_t _rpos = 0;
-    std::size_t _wpos = 0;
     uint8 _bitpos = InitialBitPos;
     uint8 _curbitval = 0;
 };
-
-// ObjectGuid.cpp operator<<: a uint16 mask over the guid's sixteen bytes, then every non-zero byte in order.
-inline ByteBuffer& operator<<(ByteBuffer& buffer, ObjectGuid const& guid)
-{
-    uint16 mask = 0;
-    uint8 sent[ObjectGuid::BytesSize] = {};
-    std::size_t count = 0;
-    for (std::size_t index = 0; index < ObjectGuid::BytesSize; ++index)
-    {
-        uint8 const byte = static_cast<uint8>(guid.data[index / 8] >> (8 * (index % 8)));
-        if (!byte)
-            continue;
-        mask |= uint16(1u << index);
-        sent[count++] = byte;
-    }
-    buffer << mask;
-    buffer.append(sent, count);
-    return buffer;
-}
 
 // ObjectGuid.cpp operator>>: read the mask, read popcount(mask) bytes, and rebuild the guid's sixteen bytes through
 // the mask. A mask without bit 15 leaves an empty guid (the guid's type byte was not sent).
