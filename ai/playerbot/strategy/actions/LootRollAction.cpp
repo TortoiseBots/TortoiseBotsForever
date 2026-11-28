@@ -1203,7 +1203,8 @@ namespace
             if (!StoreFailureIsNoRoom(first))
                 return false;
         }
-        if (refuseAutonomousAlt && TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
+        bool const ownedAlt = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+        if (refuseAutonomousAlt && ownedAlt)
             return false;
 
         ItemQualifier wantedQualifier(itemId, 0);
@@ -1230,9 +1231,14 @@ namespace
             AiObjectContext* context = ai->GetAiObjectContext();
             RESET_AI_VALUE(uint8, "bag space");
 
-            ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : bot,
-                "Destroyed " + ChatHelper::formatItem(destroyedQualifier) + " to make room for " + ChatHelper::formatItem(wantedQualifier),
-                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
+            std::string const note = "Destroyed " + ChatHelper::formatItem(destroyedQualifier) +
+                " to make room for " + ChatHelper::formatItem(wantedQualifier);
+            if (ownedAlt)
+                TortoiseBots::AltBotService::Instance().TellOwner(uint32_t(bot->GetGUID().GetCounter()),
+                    std::string(bot->GetName()) + ": " + note);
+            else
+                ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : bot, note,
+                    PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
         }
 
         return true;

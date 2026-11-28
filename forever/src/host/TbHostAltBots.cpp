@@ -619,6 +619,19 @@ uint32_t OwnerBnetOf(uint32_t guidLow)
     return it == S().sessions.end() ? 0 : it->second.ownerBnet;
 }
 
+void TellOwner(uint32_t guidLow, std::string const& text)
+{
+    ObjectGuid ownerGuid;
+    {
+        std::lock_guard<std::mutex> lock(S().mutex);
+        auto it = S().sessions.find(guidLow);
+        if (it == S().sessions.end())
+            return;
+        ownerGuid = it->second.ownerGuid;
+    }
+    Tell(OnlineOwner(ownerGuid), text);
+}
+
 std::vector<std::string> Names(uint32_t ownerBnet)
 {
     std::vector<std::string> names;
@@ -873,7 +886,7 @@ void ForgetBot(ObjectGuid guid)
 
 namespace TortoiseBots
 {
-// The legacy engine's questions (runtime/AltBotService.h). Only the three the slice calls are answered here; the rest of the
+// The legacy engine's questions (runtime/AltBotService.h). Only the queries the slice calls are answered here; the rest of the
 // Turtle service has no Forever caller.
 AltBotService& AltBotService::Instance()
 {
@@ -884,6 +897,11 @@ AltBotService& AltBotService::Instance()
 bool AltBotService::IsAutonomous(uint32_t guidLow) const
 {
     return tbhost::altbots::IsAutonomous(guidLow);
+}
+
+void AltBotService::TellOwner(uint32_t altGuidLow, std::string const& text) const
+{
+    tbhost::altbots::TellOwner(altGuidLow, text);
 }
 
 void AltBotService::AddTakenQuest(Player* bot, uint32_t questId)

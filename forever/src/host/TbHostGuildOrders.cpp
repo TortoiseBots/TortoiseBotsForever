@@ -1434,6 +1434,20 @@ bool HasOpenOrder(uint32_t botGuidLow)
     return order && !order->cancelled && !IsFinished(order->state);
 }
 
+void NoteBagsFull(uint32_t botGuidLow)
+{
+    std::optional<OrderRecord> record = FindOrder(botGuidLow);
+    if (!record || IsFinished(record->state) || record->state == OrderState::Delivering)
+        return;
+    record->state = OrderState::Delivering;
+    record->reason = OrderReason::BagsFull;
+    record->supplyStep = SupplyStep::Deliver;
+    record->supplyItemId = record->itemId;
+    record->supplyCount = 0;
+    record->supplyGoldCount = 0;
+    GiveOrder(*record);
+}
+
 std::vector<OrderRecord> ListOrdersForGuild(uint32_t guildId)
 {
     StoreState& s = State();

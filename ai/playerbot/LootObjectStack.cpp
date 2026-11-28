@@ -510,7 +510,13 @@ bool LootObject::IsLootPossible(Player* bot)
     // got one above. Queue them only when the bot has somewhere to put the loot, or a won roll
     // already cleared its own check above.
     if ((skillId != SKILL_NONE || (guid.IsGameObject() && !holdsGoWonLoot)) && !HasBagRoomForLoot(ai, bot))
+    {
+        // The node or corpse stays unqueued, but the bot may already carry
+        // enough of its order's item: hand that in instead of walking past
+        // sources until the order gives up.
+        NoteGuildOrderBagsFull(bot);
         return false;
+    }
     // Bone Chew Toy piles never queue even if ActivateToQuest says yes:
     // Refresh (the open path) already refuses them, and this Add path would
     // otherwise re-queue the same junk pile every sweep.
