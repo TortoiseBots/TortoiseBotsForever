@@ -12,19 +12,25 @@ namespace ai
 
         bool Sell(Player* requester, FindItemVisitor* visitor);
         bool Sell(Player* requester, Item* item);
+        // Same sale against an already resolved vendor, so a batch pays for one
+        // reach scan instead of one per item.
+        bool Sell(Player* requester, Item* item, Creature* vendor);
 
         // True when the NPC actually has vendor stock (npc_vendor rows or template rows).
-        // Flagged-but-stockless NPCs (issue #404: entry 1650) would only print a core
-        // "empty trading item list" error on gossip, so both sell and buy skip them here.
+        // A flagged-but-stockless NPC (entry 1650) only prints a core "empty trading
+        // item list" error when an inventory is listed, so the errand, buy and gossip
+        // paths skip them here. A plain sale does not list stock.
         static bool HasVendorStock(Creature* vendor);
         // What a sell order that sold nothing says why: `.bot sell`, TBM "Sell junk".
         static std::string RefusalReason(PlayerbotAI* botAI);
 
-        // The bag items an autonomous vendor sale would actually sell: the sale's
-        // own item filter (FindVendorItemsVisitor), a real sell price, and the
-        // claimed-bot quality rule. The vendor trip need ("can sell", the batch
-        // and spell-funding rule) and the nearby-service sell verb read this same
-        // list, so a bot only walks to a vendor that will buy something.
+        // The bag items a vendor sale would actually sell: the sale's own item
+        // filter (FindVendorItemsVisitor), a real sell price, the claimed-bot
+        // quality rule and, for a player's alt, the alt vendor rule (greys and
+        // unneeded whites only, never trade goods). The vendor trip need ("can
+        // sell", the batch and spell-funding rule) and the nearby-service sell
+        // verb read this same list, so a bot only walks to a vendor that will
+        // buy something.
         // includeAH adds AH-usage stock, as the sale does now and then on full bags.
         static std::list<Item*> VendorSaleStock(PlayerbotAI* ai, bool includeAH = false);
 
@@ -40,7 +46,7 @@ namespace ai
                 "Example: sell equip \n";
         }
         virtual std::vector<std::string> GetUsedActions() { return {}; }
-        virtual std::vector<std::string> GetUsedValues() { return { "nearest npcs", "item usage" }; }
+        virtual std::vector<std::string> GetUsedValues() { return { "item usage" }; }
 #endif
     };
 }

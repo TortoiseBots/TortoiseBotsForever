@@ -29,7 +29,17 @@ bool GetMemberRankId(uint64_t guildId, ObjectGuid const& memberGuid, uint8_t& ou
 bool HasAnyRankRight(uint64_t guildId, ObjectGuid const& memberGuid, uint32_t rights);
 bool CanEditOfficerNotes(uint64_t guildId, ObjectGuid const& memberGuid);
 bool IsMemberOnline(uint64_t guildId, ObjectGuid const& memberGuid);
+// What an account-bearing character guid is known to be. A lookup that fails is Unknown, not a player: callers
+// that move gold or items must not treat a character neither cache nor login database can name as a customer.
+enum class PoolOwnership : uint8_t
+{
+    Unknown = 0,
+    Player,
+    Pool
+};
+
 // A pool (bot) character by account: the guild leader test that tells a bot-run guild from a player's own (TBF #30).
+PoolOwnership ClassifyPoolOwnership(ObjectGuid const& guid);
 bool IsPoolCharacter(ObjectGuid const& guid);
 
 // Membership and ranks.
