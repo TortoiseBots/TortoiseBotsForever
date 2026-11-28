@@ -95,19 +95,24 @@ inline bool BankerWalkOutOfTime(uint64_t nowMs, uint64_t startedMs)
 }
 
 // Guild gold may fund only an order whose giver held the guild withdraw-gold
-// right when the order was created: giving orders needs officer notes, while
-// spending the bank's money is a separate rank right.
-inline bool GuildGoldFundsOrder(bool bankGoldEnabled, bool giverCanWithdraw)
+// right when the order was created AND still holds it now: giving orders needs
+// officer notes, while spending the bank's money is a separate rank right, and
+// a demotion or a departure must stop the draw at the next banker visit. The
+// order must also carry a `gold=` cap: that cap is the giver's own bound on
+// what the bot may spend from the bank, even when the giver's rank allows only
+// a small daily withdrawal.
+inline bool GuildGoldFundsOrder(bool bankGoldEnabled, bool giverCanWithdraw, bool giverStillMayWithdraw,
+    bool hasGoldCap)
 {
-    return bankGoldEnabled && giverCanWithdraw;
+    return bankGoldEnabled && giverCanWithdraw && giverStillMayWithdraw && hasGoldCap;
 }
 
-// Guild copper a banker visit could add for the order: zero unless the giver
-// held the right, the cap still has room and the bank has money.
-inline uint64_t GuildGoldDrawableAmount(bool giverCanWithdraw, uint32_t capRemaining, uint32_t guildHeld,
-    uint64_t bankMoney)
+// Guild copper a banker visit could add for the order: zero unless every
+// funding rule holds, the cap still has room and the bank has money.
+inline uint64_t GuildGoldDrawableAmount(bool giverCanWithdraw, bool giverStillMayWithdraw, bool hasGoldCap,
+    uint32_t capRemaining, uint32_t guildHeld, uint64_t bankMoney)
 {
-    if (!giverCanWithdraw)
+    if (!giverCanWithdraw || !giverStillMayWithdraw || !hasGoldCap)
         return 0;
     uint64_t const room = capRemaining > guildHeld ? capRemaining - guildHeld : 0;
     return room < bankMoney ? room : bankMoney;
