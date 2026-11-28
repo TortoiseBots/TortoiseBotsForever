@@ -89,6 +89,8 @@ int main()
         BankerLegTick tick = StartBankerLeg(102, &bot, 42, 500, 100, 300, 1000);
         CHECK(tick.result == BankerLegResult::Withdrawn);
         CHECK(tick.copper == 200);
+        // The host puts an unrecorded draw back at this banker.
+        CHECK(tick.bankerGuid == kBankerGuid);
         CHECK(bot.money == 200);
         CHECK(tbhost::guild::BankState().withdrawals.size() == 1);
         CHECK(tbhost::guild::BankState().withdrawals[0] == 200);

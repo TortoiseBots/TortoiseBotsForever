@@ -19972,6 +19972,47 @@ static void TestRouteReturnResumesMidwayBackAfterPause()
     }
 }
 
+// A resume remembers the walk a pause dropped through a tick the member cannot walk (the glue's revive hold,
+// a boss aura's freeze): the claim waits for a free tick instead of falling into the regroup's follow.
+static void TestRouteReturnSurvivesAHoldAfterTheResume()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 50, 0, 0),
+        Step(PlanStepKind::Move, 80, 0, 0), Step(PlanStepKind::Pull, 95, {11322}) };
+    Run r = Start(&p);
+    r.step = 3;
+    r.waitFor.insert("Healer");
+    Facts f = Party(95);
+    f.reviveRouteReturn = true;
+    f.routeReturnFarYd = 60.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 95.0f;
+    MemberFact healer = Mem("Healer", 95.0f);
+    healer.x = 0.0f; // revived at the entrance
+    f.members = {tanky, healer};
+    f.maxMemberYd = 95.0f;
+    CHECK(Tick(r, f, 1000) == "walk Healer 50.0 0.0 0.0");
+    // Midway back: beyond the entrance radius (40), nearer than routeReturnFarYd (60) to the lead bot.
+    healer.x = 45.0f;
+    healer.yd = 50.0f;
+    f.members[1] = healer;
+    f.maxMemberYd = 50.0f;
+    CHECK(Tick(r, f, 1000).empty());
+    CHECK(r.routeReturn.count("Healer") == 1);
+    PausePlayer(r, "paused by .bot run pause");
+    CHECK(Resume(r));
+    // The resume's first tick finds the member under the glue's revive hold: the paused walk stays remembered.
+    healer.held = true;
+    f.members[1] = healer;
+    (void)Tick(r, f, 1000);
+    CHECK(r.routeReturnResume.count("Healer") == 1);
+    // Free again: the walk the pause remembered goes on, not a gather's follow.
+    healer.held = false;
+    f.members[1] = healer;
+    CHECK(Tick(r, f, 1000) == "walk Healer 50.0 0.0 0.0");
+    CHECK(r.routeReturn.count("Healer") == 1);
+}
+
 // #313 route return, item 2: a member resurrected where it fell, a normal resurrection's distance from the party (28 yd), is no route return:
 // it follows as before, and the run does not hold the gather for a point-by-point walk.
 static void TestRouteReturnIgnoresARezNearTheParty()
@@ -38772,6 +38813,86 @@ static void TestPlayerPauseResumeKeepsNearestRoutePoint()
     }
 }
 
+// A player pause's restore belongs to the resume's walk back. An in-place resume makes no walk back, so
+// the recovery is spent there: a later wipe's walk back must not be read as the pause's (no proximity
+// restore of the old checkpoint, no hole replay).
+static void TestInPlaceResumeSpendsThePauseRecovery()
+{
+    DungeonPlan plan;
+    plan.steps = {
+        Step(PlanStepKind::Move, 0, 0, 0),
+        Step(PlanStepKind::MoveDirect, 200, 0, 0),
+        Step(PlanStepKind::Move, 300, 0, 0),
+        Step(PlanStepKind::MoveDirect, 400, 0, 0),
+        Step(PlanStepKind::Move, 500, 0, 0),
+        Step(PlanStepKind::Pull, 520, 0, 0),
+    };
+    Run r = Start(&plan, 5);
+    NoteCheckpoint(r, 4); // the party reached step 5 (x=500), past both holes
+    r.leadSeen = true;
+    r.leadLastX = 500.0f;
+    PausePlayer(r, "paused by .bot run pause");
+    CHECK(Resume(r));
+    Facts inPlace = Party(500.0f); // the lead bot did not move: on its last point already
+    Tick(r, inPlace);
+    CHECK(!r.walkBack);
+    CHECK(!r.pausedByPlayer);
+
+    // A later wipe's walk back to the point that finds no way is its own: no pause hole replay.
+    r.walkBack = true;
+    r.walkBackDirect = true;
+    r.walkBackIdx = r.walkBackStart = 4;
+    EnterPhase(r, Phase::Begin);
+    Facts noWay = Party(500.0f);
+    noWay.seen = false;
+    noWay.approachRead = true;
+    noWay.approachKnown = false;
+    noWay.walkBackRescue = false;
+    std::string order;
+    CHECK(WalkBack(r, noWay, 1000, order));
+    CHECK(!r.walkBackRestarted);
+    CHECK(r.note.find("pause may have left") == std::string::npos);
+}
+
+// A partial navmesh way to the resumed checkpoint is as untrustworthy as no way at all: a pause may have
+// left the lead bot behind a direct step the checkpoint takes for crossed, so the hole is replayed first.
+static void TestPartialPathReplaysTheAssumedCrossedHole()
+{
+    DungeonPlan plan;
+    plan.steps = {
+        Step(PlanStepKind::Move, 0, 0, 0),
+        Step(PlanStepKind::Move, 500, 0, 0),
+        Step(PlanStepKind::MoveDirect, 600, 0, 0),
+        Step(PlanStepKind::Move, 650, 0, 0),
+        Step(PlanStepKind::Move, 150, 0, -80), // the route comes back below the near side
+        Step(PlanStepKind::Pull, 20, 0, -80),
+    };
+    Run r = Start(&plan, 5);
+    NoteCheckpoint(r, 4); // reached step 5, past the MoveDirect at step 3
+    r.leadSeen = true;
+    r.leadLastX = 150.0f;
+    r.leadLastY = 0.0f;
+    r.leadLastZ = -80.0f;
+    PausePlayer(r, "paused by .bot run pause");
+    CHECK(Resume(r));
+    Facts f = Party(150.0f); // the upper stretch, 80 yd above the reached checkpoint
+    f.leadZ = 0.0f;
+    f.seen = false;          // the checkpoint is out of sight
+    f.approachRead = true;
+    f.approachKnown = true;
+    f.approachIncomplete = true; // a partial way only
+    f.approachX = 400.0f;
+    Tick(r, f); // the walk back goes straight to the nearer checkpoint
+    CHECK(r.walkBack);
+    CHECK(r.walkBackIdx == 4);
+    Tick(r, f); // partial way: the plan's points from before the hole
+    CHECK(r.walkBackRestarted);
+    CHECK(r.checkpoint == 1);
+    CHECK(FirstUncrossedDirect(r) == 2);
+    CHECK(r.walkBack);
+    CHECK(r.walkBackIdx == 1);
+}
+
 int main()
 {
     TestZgC3HopDipsIntoThePool();
@@ -39459,6 +39580,7 @@ int main()
     TestRouteReturnStallPauses();
     TestRouteReturnClockDoesNotSurviveAPause();
     TestRouteReturnResumesMidwayBackAfterPause();
+    TestRouteReturnSurvivesAHoldAfterTheResume();
     TestRouteReturnIgnoresARezNearTheParty();
     TestRouteReturnStartsAtTheNearestPoint();
     TestRouteReturnStallIgnoresAPartyFight();
@@ -39836,6 +39958,8 @@ int main()
     TestHopUnitReachable();
     TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach();
     TestPlayerPauseResumeKeepsNearestRoutePoint();
+    TestInPlaceResumeSpendsThePauseRecovery();
+    TestPartialPathReplaysTheAssumedCrossedHole();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

@@ -371,4 +371,17 @@ namespace ai
         virtual std::string ActionName() override { return "gossip hello"; }
         virtual Event ActionEvent(Event event) override { WorldPacket p(CMSG_GOSSIP_SELECT_OPTION); p << rpg->guid(); p.rpos(0); return Event("rpg action", p); }
     };
+
+    // The role-play chat row of the Turtle RpgStrategy. The Turtle version held a language-model conversation with the
+    // rpg target; this build says one checked-in line instead. TortoiseBots.Chat.Rpg gates the row and the line.
+    class RpgAIChatAction : public RpgSubAction
+    {
+    public:
+        RpgAIChatAction(PlayerbotAI* ai, std::string name = "rpg ai chat") : RpgSubAction(ai, name) {}
+
+        virtual std::string GetRpgActionName() const override { return "chatting with"; }
+    private:
+        virtual bool isUseful() override;
+        virtual bool Execute(Event& event) override;
+    };
 }
