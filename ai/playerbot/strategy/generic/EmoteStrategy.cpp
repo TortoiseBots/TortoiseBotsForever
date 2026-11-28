@@ -31,6 +31,14 @@ void EmoteStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
         triggers.push_back(new TriggerNode(
             "seldom",
             NextAction::array(0, new NextAction("talk", 0.5f), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "often",
+            NextAction::array(0, new NextAction("suggest what to do", 0.5f), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "often",
+            NextAction::array(0, new NextAction("suggest trade", 1.0f), NULL)));
     }
 
     triggers.push_back(new TriggerNode(

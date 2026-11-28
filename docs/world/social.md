@@ -32,7 +32,23 @@ With [`TortoiseBots.Chat.Say`](../server/configuration.md) on (off by default), 
 - **When:** critically low health, low health, low mana, three or more attackers on the bot, or (for a hunter in a party) fewer than 100 rounds carried. The line is the bot's own remark, not a command.
 - **How often:** at most one line per bot per 30 seconds; each condition has three English lines and the bot picks one.
 - **Who hears it:** `/say` reaches the players near the bot, as a player's own `/say` would; it is not sent to party or raid chat. A bot that has a real player as its master keeps following that player's orders while it talks.
-- **Why off:** bots used to chatter constantly, so the default is quiet; this switch brings back only the short calls listed above. Suggestions, channel posts and AI conversations are not part of it.
+- **Why off:** bots used to chatter constantly, so the default is quiet; this switch brings back only the short calls listed above. Suggestions and role-play lines have their own switches (below); channel posts and model-driven conversations are not part of it.
+
+<a id="idle-suggestions"></a>
+## Idle suggestions
+
+With [`TortoiseBots.Chat.Suggest`](../server/configuration.md) on (off by default), a free pool bot that is not grouped and not inside an instance says one short suggestion in `/say` when a real player is close enough to hear it:
+
+- **What:** a dungeon its level can enter, an unfinished quest from its log, a general offer of help, or a stack of trade goods it carries with a price.
+- **How often:** the two rows (`suggest what to do` and `suggest trade`) share one 5-minute timer per bot, so a bot says at most one suggestion per five minutes. A bot with nothing to sell keeps quiet instead of repeating the offer.
+- **Who hears it:** `/say` reaches the players near the bot; bots do not speak in trade, general or city channels here. A commanded bot, a grouped bot and a bot whose activity is off say nothing.
+
+<a id="role-play-chatter"></a>
+## Role-play chatter
+
+With [`TortoiseBots.Chat.Rpg`](../server/configuration.md) on (off by default), a free bot paused at its rpg target (an innkeeper, vendor, trainer or quest giver) says one short role-play line in `/say` when a real player is close enough to hear it, at most once per five minutes.
+
+The Turtle build generated both sides of that exchange with a language model. This build uses a handful of checked-in lines and the NPC never answers, so it is one-sided flavour, not a conversation.
 
 ## Passing buffs
 

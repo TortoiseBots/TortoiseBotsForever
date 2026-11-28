@@ -1326,3 +1326,26 @@ TortoiseBots.RaidChat.GroupPerMinute = 6
 #
 
 TortoiseBots.Chat.Say = 0
+
+#
+#    --- Bot idle chat ---
+#
+#    TortoiseBots.Chat.Suggest
+#        Description: Free pool bots that are not grouped and not inside an instance say a suggestion in /say when a real
+#                     player is close enough to hear it: a level-appropriate dungeon, an unfinished quest, a general
+#                     offer of help, or a stack of trade goods with a price. One line per bot per 5 min across both
+#                     suggestion rows. The switch gates both the rows and the lines: with it at 0 no bot gets the rows,
+#                     and an order that adds the rows by hand still says nothing. Off by default. Read at load and on
+#                     `.reload config`.
+#        Default:     0
+#
+#    TortoiseBots.Chat.Rpg
+#        Description: A free bot standing at its rpg target with a real player close enough to hear says one short
+#                     role-play line in /say, at most once per 5 min. The Turtle version held a language-model
+#                     conversation; this build uses checked-in English lines and never makes a network call. The
+#                     switch gates both the row and the lines. Off by default. Read at load and on `.reload config`.
+#        Default:     0
+#
+
+TortoiseBots.Chat.Suggest = 0
+TortoiseBots.Chat.Rpg = 0

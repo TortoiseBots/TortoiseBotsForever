@@ -94,6 +94,28 @@ inline constexpr TextRow kTextRows[] = {
     { "tb_say_no_ammo_1", { "That's it! No ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_say_no_ammo_2", { "Need ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_say_no_ammo_3", { "I am out of ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
+
+    // TBF #335: host/TbBotChat.cpp, the idle suggestion rows (EmoteStrategy) and the role-play lines (RpgStrategy).
+    // Same /say rule as the say rows: one line to everyone nearby, so only the enUS cell is filled.
+    { "tb_suggest_instance_1", { "Anyone up for {1}?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_instance_2", { "Any groups for {1}?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_instance_3", { "Need help with {1}?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_instance_4", { "Looking for {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_quest_1", { "Anyone heading to {1}?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_quest_2", { "I could use a hand with {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_quest_3", { "Who knows where {1} is?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_something_1", { "Anyone up for an adventure?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_something_2", { "Slow day. Anyone need a hand?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_something_3", { "I have some spare time. Anyone need help?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_sell_1", { "Selling {1} for {2}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_sell_2", { "Anyone want {1}? {2}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_suggest_sell_3", { "WTS {1}, {2}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rpg_chat_1", { "Fine weather for it, isn't it?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rpg_chat_2", { "How's business these days?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rpg_chat_3", { "I heard there's trouble nearby.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rpg_chat_4", { "Have you been to the capital lately?", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rpg_chat_5", { "Stay safe out there.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_rpg_chat_6", { "Busy day, is it?", "", "", "", "", "", "", "", "", "", "", "" } },
 };
 
 } // namespace tbtext
