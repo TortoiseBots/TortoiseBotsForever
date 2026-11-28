@@ -1907,15 +1907,13 @@ void PlayerbotAI::NoteDamager(Unit* damager)
 void PlayerbotAI::SetLastKiller(Unit* killer)
 {
     lastKiller_.time = WorldTimer::getMSTime();
-    // Spirit of Redemption: the core saves the priest as a spirit (aura
-    // 27827) instead of killing it, then self-kills the spirit when the
-    // aura expires (spell 27965) - so the death hook arrives with killer
-    // == the bot itself and the real killing blow is only in the damager
-    // memory above. Fall back to it (96% of "Environment" deaths are
-    // priests 30+, Oct 2026 pool); a true self-kill with no remembered
-    // damager keeps the old Environment verdict. Only a recent damager counts
-    // (the spirit lasts 15 s), so a fall long after a fight stays Environment.
-    if ((!killer || killer == bot) && !lastDamager_.name.empty() &&
+    // Spirit of Redemption saves the priest as a spirit (aura 27827) instead
+    // of killing it, then self-kills when the aura expires - so a death hook
+    // with killer == bot while that aura is active needs the remembered recent
+    // damager. Any other self/null killer (falling, lava, drowning, fatigue) is
+    // environmental and must not credit a prior attacker.
+    if ((!killer || killer == bot) && bot && bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION) &&
+        !lastDamager_.name.empty() &&
         WorldTimer::getMSTimeDiff(lastDamager_.time, lastKiller_.time) <= 30000)
     {
         lastKiller_ = lastDamager_;
@@ -1928,6 +1926,7 @@ void PlayerbotAI::SetLastKiller(Unit* killer)
         lastKiller_.level = 0;
         lastKiller_.isEnvironment = true;
         lastKiller_.entry = 0;
+        lastKiller_.healthPct = 100.0f;
     }
     else
     {
