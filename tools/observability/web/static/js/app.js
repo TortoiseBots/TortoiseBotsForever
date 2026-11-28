@@ -6280,9 +6280,9 @@
 
       state.lastSnapshotAt = Date.now();
       applyServerStatus(data.server);
-      // Server info rides outside the refresh gate alongside server health, so a queued snapshot cannot later overwrite a newer server_info (such as a disabled Behaviour panel).
+      // Server info rides outside the refresh gate alongside server health: it keeps updating while paused, and a queued snapshot cannot later overwrite a newer server_info (such as a disabled Behaviour panel).
       applyServerInfo(data.info);
-      // The roster, the issues and what draws them follow the refresh rate (frozen while paused); the server's health above does not.
+      // The roster, the issues and what draws them follow the refresh rate (frozen while paused); the server's health and info above do not.
       refreshGate.submit('snapshot', () => {
         const prevCount = state.bots.length;
         state.bots = Array.isArray(data.bots) ? data.bots : [];
