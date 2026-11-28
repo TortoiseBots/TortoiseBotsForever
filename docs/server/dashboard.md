@@ -58,6 +58,8 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 
 Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder when you start it by hand.
 
+ForeverCore's shipped `LogsDir` is empty, which means its working folder. The module's files follow it: `dashboard.log`, `tortoisebots-*.json` and `runs/` land beside `worldserver` then, and a non-empty `LogsDir` puts them in that folder.
+
 ## Quick setup
 
 What you need:
@@ -78,7 +80,7 @@ cp tortoise-observability /path/to/the/folder/holding/worldserver/
 
 Then start the server as usual. With `TortoiseBots.Enable = 1`, `TortoiseBots.Dashboard.Enable = 1` and `TortoiseBots.Dashboard.AutoStart = 1` (all default), the server:
 
-- passes its own database login from `worldserver.conf` and the ForeverCore flavor, so sign-in uses the realm's Battle.net accounts and GM rank;
+- passes its own database login from `worldserver.conf` and the ForeverCore flavor, so sign-in uses the realm's Battle.net accounts and GM rank; a sixth `;ssl` value in a database setting is not part of the database name, though the dashboard connects without TLS;
 - reads the module's tables from `TortoiseBots.Dashboard.DataDir` and the client art from `TortoiseBots.Dashboard.ArtDir`, so items show icons and the map shows pictures;
 - listens on `TortoiseBots.Dashboard.HttpPort`, or the next free port when another program holds it, and a dashboard already answering in that range is reused instead of starting a second copy;
 - writes its output to `dashboard.log` in the data folder, and a GM sees the address in chat after logging in;

@@ -301,7 +301,8 @@ TortoiseBots.Dashboard.IntervalMs = 2000
 #    TortoiseBots.Dashboard.NamesFile
 #        Description: Where the module writes the data tables the dashboard reads (items, world maps, spells, talents,
 #                     names), at world start. Empty = <LogsDir>/tortoisebots-items.json, -uimaps.json, -spells.json,
-#                     -talents.json, -names.json. Point the dashboard's -data-dir at that folder.
+#                     -talents.json, -names.json. An empty LogsDir (the core's shipped default) means the server's
+#                     working folder. Point the dashboard's -data-dir at that folder.
 #        Default:     ""
 #
 
@@ -701,7 +702,8 @@ TortoiseBots.World.LockboxMail = 1
 #
 #    TortoiseBots.Dashboard.TraceDir
 #        Description: Where the module writes a summary of every dungeon or raid run with bots (bosses killed and when,
-#                     wipes, deaths, party, outcome) for the dashboard's Dungeon runs tab. Empty = <LogsDir>/runs.
+#                     wipes, deaths, party, outcome) for the dashboard's Dungeon runs tab. Empty = <LogsDir>/runs, and an
+#                     empty LogsDir (the core's shipped default) means the server's working folder.
 #                     Point the dashboard's -trace-dir (TBDASH_TRACE_DIR) at it.
 #        Default:     ""
 #

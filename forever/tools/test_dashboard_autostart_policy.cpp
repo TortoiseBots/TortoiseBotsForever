@@ -92,6 +92,26 @@ void TestParseDbInfo()
         CHECK(info.valid);
         CHECK(info.database == "auth");
     }
+    {
+        // The sixth field is the core's optional ssl flag, not part of the database name.
+        dash::DbInfo info = dash::ParseDbInfo("127.0.0.1;3306;trinity;trinity;auth;ssl", "auth");
+        CHECK(info.valid);
+        CHECK(info.host == "127.0.0.1");
+        CHECK(info.password == "trinity");
+        CHECK(info.database == "auth");
+
+        dash::DbInfo off = dash::ParseDbInfo("127.0.0.1;3306;trinity;trinity;characters;", "characters");
+        CHECK(off.valid);
+        CHECK(off.database == "characters");
+    }
+    {
+        // A setting the core cannot connect with (not five or six fields) keeps the shipped login and this file's
+        // default database instead of a half-parsed one.
+        dash::DbInfo info = dash::ParseDbInfo("127.0.0.1;3306;trinity", "world");
+        CHECK(!info.valid);
+        CHECK(info.host == "127.0.0.1");
+        CHECK(info.database == "world");
+    }
 }
 
 void TestPaths()
@@ -283,6 +303,67 @@ void TestLaunchPlan()
     }
 }
 
+void TestDataPaths()
+{
+    // ForeverCore's shipped LogsDir is "" ("the current path"). Every path built from it must stay relative: a
+    // leading "/" would make a non-root server fail to open its log and a root server write into the root folder.
+    CHECK(dash::EffectiveLogsDir("") == ".");
+    CHECK(dash::EffectiveLogsDir("  \t") == ".");
+    CHECK(dash::EffectiveLogsDir(" logs ") == "logs");
+
+    dash::DashPaths const shipped = dash::ResolveDashPaths("", "", "", "", false);
+    CHECK(shipped.itemsFile == "tortoisebots-items.json");
+    CHECK(shipped.dataDir == ".");
+    CHECK(shipped.traceDir == "runs");
+    CHECK(dash::LogFilePath(shipped.dataDir, false) == "dashboard.log");
+    CHECK(dash::IconCacheDir(shipped.dataDir, false) == ".icon-cache");
+
+    dash::DashPaths const logs = dash::ResolveDashPaths("/var/log/wow", "", "", "", false);
+    CHECK(logs.itemsFile == "/var/log/wow/tortoisebots-items.json");
+    CHECK(logs.dataDir == "/var/log/wow");
+    CHECK(logs.traceDir == "/var/log/wow/runs");
+
+    // An overridden ItemsFile still points -data-dir at its own folder.
+    dash::DashPaths const items = dash::ResolveDashPaths("/var/log/wow", "/srv/tables/items.json", "", "", false);
+    CHECK(items.itemsFile == "/srv/tables/items.json");
+    CHECK(items.dataDir == "/srv/tables");
+    CHECK(items.traceDir == "/var/log/wow/runs");
+
+    // Explicit settings win over both fallbacks.
+    dash::DashPaths const set = dash::ResolveDashPaths("/var/log/wow", "", "/srv/data", "/srv/traces", false);
+    CHECK(set.itemsFile == "/var/log/wow/tortoisebots-items.json");
+    CHECK(set.dataDir == "/srv/data");
+    CHECK(set.traceDir == "/srv/traces");
+
+    // Windows keeps its separator.
+    dash::DashPaths const win = dash::ResolveDashPaths("C:\\Forever\\logs", "", "", "", true);
+    CHECK(win.itemsFile == "C:\\Forever\\logs\\tortoisebots-items.json");
+    CHECK(win.dataDir == "C:\\Forever\\logs");
+    CHECK(win.traceDir == "C:\\Forever\\logs\\runs");
+}
+
+void TestWindowsCommandLine()
+{
+    // An argument without a space or quote reaches the program unchanged.
+    CHECK(dash::QuoteWindowsArgument("-ui-3d") == "-ui-3d");
+    CHECK(dash::QuoteWindowsArgument("-core=forever") == "-core=forever");
+    CHECK(dash::QuoteWindowsArgument("-data-dir=C:\\Forever\\logs") == "-data-dir=C:\\Forever\\logs");
+
+    // A space makes it one argument, not two.
+    CHECK(dash::QuoteWindowsArgument("C:\\Program Files\\Forever\\worldserver.exe") ==
+          "\"C:\\Program Files\\Forever\\worldserver.exe\"");
+    CHECK(dash::QuoteWindowsArgument("-data-dir=C:\\Program Files\\Forever\\logs") ==
+          "\"-data-dir=C:\\Program Files\\Forever\\logs\"");
+    CHECK(dash::QuoteWindowsArgument("-trace-dir=C:\\Forever runs") == "\"-trace-dir=C:\\Forever runs\"");
+
+    // The escaping CommandLineToArgvW reads: a trailing backslash is doubled before the closing quote, and a quote
+    // inside the value is escaped by the backslashes that precede it.
+    CHECK(dash::QuoteWindowsArgument("-art-dir=C:\\a b\\") == "\"-art-dir=C:\\a b\\\\\"");
+    CHECK(dash::QuoteWindowsArgument("-name=a\"b") == "\"-name=a\\\"b\"");
+    CHECK(dash::QuoteWindowsArgument("a\\\\\"b") == "\"a\\\\\\\\\\\"b\"");
+    CHECK(dash::QuoteWindowsArgument("") == "\"\"");
+}
+
 } // namespace
 
 int main()
@@ -294,6 +375,8 @@ int main()
     TestChooseHttpPort();
     TestLooksLikeDashboardMetrics();
     TestLaunchPlan();
+    TestDataPaths();
+    TestWindowsCommandLine();
     std::printf("test_dashboard_autostart_policy: %d checks passed\n", checks);
     return 0;
 }

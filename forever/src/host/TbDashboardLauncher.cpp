@@ -26,6 +26,7 @@ extern char** environ;
 
 #include "TbDashboardLauncher.h"
 #include "TbDashboardAutostartPure.h"
+#include "TbDashboardWorkerThread.h"
 #include "TbBotMgr.h"
 #include "Config.h"
 #include "Log.h"
@@ -77,8 +78,10 @@ std::atomic<bool> g_started{false};
 std::atomic<bool> g_stopping{false};
 std::atomic<bool> g_running{false};
 std::atomic<uint16_t> g_httpPort{0};
-std::thread g_worker;
+// Declared before the worker: static destruction runs in reverse, so the worker's last join cannot run after this
+// mutex is gone (the start worker locks it while spawning).
 std::mutex g_procMutex;
+WorkerThread g_worker;
 #ifdef _WIN32
 void* g_childProcess = nullptr;
 void* g_jobObject = nullptr;
@@ -444,9 +447,9 @@ void Worker(LaunchConfig cfg)
     si.hStdOutput = (hLog != INVALID_HANDLE_VALUE) ? hLog : GetStdHandle(STD_OUTPUT_HANDLE);
     si.hStdError = si.hStdOutput;
 
-    std::string cmdLine = "\"" + binPath + "\"";
+    std::string cmdLine = dashboard_autostart::QuoteWindowsArgument(binPath);
     for (auto const& arg : plan.args)
-        cmdLine += " " + arg;
+        cmdLine += " " + dashboard_autostart::QuoteWindowsArgument(arg);
     std::vector<char> cmdBuf(cmdLine.begin(), cmdLine.end());
     cmdBuf.push_back('\0');
 
@@ -601,16 +604,13 @@ void Start()
     cfg.charDbRaw = ReadConfigPair("CharacterDatabase.Info", "CharacterDatabaseInfo");
     cfg.worldDbRaw = ReadConfigPair("WorldDatabase.Info", "WorldDatabaseInfo");
 
-    std::string const logsDir = sConfigMgr->GetStringDefault("LogsDir", ".");
-    std::string itemsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "");
-    if (itemsFile.empty())
-        itemsFile = logsDir + "/tortoisebots-items.json";
-    cfg.dataDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.DataDir", "");
-    if (cfg.dataDir.empty())
-        cfg.dataDir = dashboard_autostart::DataDirFromItemsFile(itemsFile);
-    cfg.traceDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", "");
-    if (cfg.traceDir.empty())
-        cfg.traceDir = logsDir + "/runs";
+    std::string const logsDir = dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", ""));
+    dashboard_autostart::DashPaths const paths = dashboard_autostart::ResolveDashPaths(logsDir,
+        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", ""),
+        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.DataDir", ""),
+        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", ""), kIsWindows);
+    cfg.dataDir = paths.dataDir;
+    cfg.traceDir = paths.traceDir;
 
     char const* envHttpHost = std::getenv("HTTP_HOST");
     std::string const configuredHost = cfg.httpHost;
@@ -618,14 +618,16 @@ void Start()
 
     g_httpPort.store(cfg.httpPort);
     g_stopping.store(false);
-    g_worker = std::thread(Worker, std::move(cfg));
+    // A worldserver that returns before OnShutdown (a failed SOAP or socket start) never calls Stop(); without this the
+    // spawned dashboard outlives the server and the still-joinable worker aborts the process at exit.
+    std::atexit([] { Stop(); });
+    g_worker.Start(Worker, std::move(cfg));
 }
 
 void Stop()
 {
     g_stopping.store(true);
-    if (g_worker.joinable())
-        g_worker.join();
+    g_worker.Join();
 
     std::lock_guard<std::mutex> lock(g_procMutex);
 #ifdef _WIN32

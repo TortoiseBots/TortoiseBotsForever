@@ -65,6 +65,9 @@ inline std::string TrimCopy(std::string const& s)
 }
 
 // ForeverCore's own login defaults when the setting is missing: 127.0.0.1;3306;trinity;trinity;<database>.
+// The core splits the setting on every ';' and connects only with five fields, or six with the optional ssl flag as the
+// sixth (MySQLConnection.cpp: field 4 is the database); any other shape leaves the connection unconfigured, and so does
+// this parser, so the sixth field never ends up in the database name.
 inline DbInfo ParseDbInfo(std::string const& raw, std::string const& defaultDb = "")
 {
     DbInfo info;
@@ -72,7 +75,17 @@ inline DbInfo ParseDbInfo(std::string const& raw, std::string const& defaultDb =
     if (clean.size() >= 2 && clean.front() == '"' && clean.back() == '"')
         clean = clean.substr(1, clean.size() - 2);
 
-    if (clean.empty())
+    std::vector<std::string> fields;
+    for (size_t start = 0;;)
+    {
+        size_t const pos = clean.find(';', start);
+        fields.push_back(clean.substr(start, pos == std::string::npos ? std::string::npos : pos - start));
+        if (pos == std::string::npos)
+            break;
+        start = pos + 1;
+    }
+
+    if (fields.size() != 5 && fields.size() != 6)
     {
         info.host = "127.0.0.1";
         info.port = "3306";
@@ -81,20 +94,6 @@ inline DbInfo ParseDbInfo(std::string const& raw, std::string const& defaultDb =
         info.database = defaultDb;
         return info;
     }
-
-    std::vector<std::string> fields;
-    size_t start = 0;
-    while (fields.size() < 4)
-    {
-        size_t pos = clean.find(';', start);
-        if (pos == std::string::npos)
-            break;
-        fields.push_back(clean.substr(start, pos - start));
-        start = pos + 1;
-    }
-    fields.push_back(clean.substr(start));
-    while (fields.size() < 5)
-        fields.emplace_back();
 
     info.host = fields[0].empty() ? "127.0.0.1" : fields[0];
     info.port = fields[1].empty() ? "3306" : fields[1];
@@ -155,6 +154,35 @@ inline std::string IconCacheDir(std::string const& dataDir, bool isWindows)
     return JoinPath(dataDir, ".icon-cache", isWindows);
 }
 
+// ForeverCore's shipped worldserver.conf has LogsDir = "" ("log files will be stored in the current path"), and the
+// setting is present, so the core's own fallback never applies; "" means the server's working folder here too.
+inline std::string EffectiveLogsDir(std::string const& logsDir)
+{
+    std::string const trimmed = TrimCopy(logsDir);
+    return trimmed.empty() ? "." : trimmed;
+}
+
+// The folder holding the module's tables and the run summaries, from the server's LogsDir and the module settings.
+struct DashPaths
+{
+    std::string itemsFile;
+    std::string dataDir;
+    std::string traceDir;
+};
+
+// Never build these by adding "/" to LogsDir: with the shipped empty value that yields "/tortoisebots-items.json", and a
+// non-root server then fails to open its own log while root writes into the root folder.
+inline DashPaths ResolveDashPaths(std::string const& logsDir, std::string const& itemsFileSetting,
+    std::string const& dataDirSetting, std::string const& traceDirSetting, bool isWindows)
+{
+    std::string const logs = EffectiveLogsDir(logsDir);
+    DashPaths paths;
+    paths.itemsFile = itemsFileSetting.empty() ? JoinPath(logs, "tortoisebots-items.json", isWindows) : itemsFileSetting;
+    paths.dataDir = dataDirSetting.empty() ? DataDirFromItemsFile(paths.itemsFile) : dataDirSetting;
+    paths.traceDir = traceDirSetting.empty() ? JoinPath(logs, "runs", isWindows) : traceDirSetting;
+    return paths;
+}
+
 inline std::vector<std::string> CandidateFilenames(bool isWindows)
 {
     if (isWindows)
@@ -178,6 +206,44 @@ inline std::string LocateBinary(std::string const& exeDir, std::string const& co
             return path;
     }
     return std::string();
+}
+
+// One Windows command-line argument, escaped the way CommandLineToArgvW splits the line back: a value with a space or
+// a quote is wrapped, a backslash run before a quote is doubled, and a trailing backslash is doubled so it does not
+// escape the closing quote. A path with a space otherwise reaches the program as two arguments.
+inline std::string QuoteWindowsArgument(std::string const& arg)
+{
+    bool needsQuotes = arg.empty();
+    for (char const c : arg)
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '"')
+            needsQuotes = true;
+    if (!needsQuotes)
+        return arg;
+
+    std::string quoted = "\"";
+    size_t backslashes = 0;
+    for (char const c : arg)
+    {
+        if (c == '\\')
+        {
+            ++backslashes;
+            continue;
+        }
+        if (c == '"')
+        {
+            quoted.append(backslashes * 2 + 1, '\\');
+            quoted.push_back('"');
+        }
+        else
+        {
+            quoted.append(backslashes, '\\');
+            quoted.push_back(c);
+        }
+        backslashes = 0;
+    }
+    quoted.append(backslashes * 2, '\\');
+    quoted.push_back('"');
+    return quoted;
 }
 
 // A container must publish its port, so it binds all interfaces; the setting wins, then an exported HTTP_HOST, then
