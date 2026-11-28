@@ -1,4 +1,5 @@
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbAutogear.h"
 #include "host/TbAutogearPure.h"
 #include "host/player/TbPlayerAuthPure.h"
@@ -111,7 +112,7 @@ bool HasAmmoInBagsFor(Player* target, uint32 weaponSubClass, bool& outHasArrows,
         for (uint32 slot = 0; slot < bagItem->GetBagSize(); ++slot)
             checkItem(bagItem->GetItemByPos(slot));
     }
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(target); ++slot)
         checkItem(target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
 
     if (weaponSubClass == ITEM_SUBCLASS_WEAPON_GUN)

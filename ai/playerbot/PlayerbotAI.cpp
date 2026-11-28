@@ -13,6 +13,7 @@
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/PerformanceMonitor.h"
@@ -1703,7 +1704,7 @@ void PlayerbotAI::EnsureAutoToolsKit()
         // The bag walk stops at two free slots: that is all the check needs, and
         // it keeps the scan off the 30 s kit pass's normal path otherwise.
         uint32 freeSlots = 0;
-        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END && freeSlots < 2; ++slot)
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot) && freeSlots < 2; ++slot)
             if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 ++freeSlots;
         for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END && freeSlots < 2; ++bagSlot)
@@ -4609,7 +4610,7 @@ uint32 PlayerbotAI::GetEquipGearScore(Player* player, bool withBags, bool withBa
     if (withBags)
     {
         // check inventory
-        for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+        for (uint8 i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(player); ++i)
         {
             if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
                 _fillGearScoreData(player, item, &gearScore, twoHandScore);

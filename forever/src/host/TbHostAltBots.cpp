@@ -6,6 +6,7 @@
 // guild joining or bank errands, no mount/bag buys, no talent spending, no gear upkeep, no forced PvP flag. The action-level
 // gates are TB's own, already compiled in the slice (they ask AltBotService::IsAutonomous).
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbHostAltBots.h"
 
 #include "TbBotMgr.h"
@@ -118,7 +119,7 @@ Player* OnlineOwner(ObjectGuid ownerGuid)
 uint32 FreeBagSlots(Player* bot)
 {
     uint32 free = 0;
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             ++free;
     for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)

@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
 #include "../../policy/loot/LootHistoryPolicy.h"
@@ -1162,7 +1163,7 @@ namespace
             candidates.push_back(BuildReliefCandidate(ai, bot, item, bagFits));
         };
 
-        for (int slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
             visitItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot), true);
 
         for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)

@@ -14,6 +14,7 @@
 #include "../../runtime/policy/hire/HireLootPolicy.h"
 #include "../../runtime/RemoteCommanderTasks.h"
 #include "playerbot/GuildOrderSources.h"
+#include "host/TbBackpackSlots.h"
 
 using namespace ai;
 
@@ -415,7 +416,7 @@ static bool HasBagRoomForLoot(PlayerbotAI* ai, Player* bot)
     if (AI_VALUE(uint8, "bag space") < 100)
         return true;
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
         if (item && item->GetCount() < item->GetMaxStackCount())
