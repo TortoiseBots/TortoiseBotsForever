@@ -1320,6 +1320,11 @@ uint32 ReserveOrderSeq()
     return ++SeqCounter();
 }
 
+uint32 LatestOrderSeq()
+{
+    return SeqCounter();
+}
+
 void PublishOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, std::string const& result)
 {
     PushOrderOutcome(bot, seq, verb, result);

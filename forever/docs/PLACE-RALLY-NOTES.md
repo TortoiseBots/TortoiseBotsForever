@@ -55,15 +55,18 @@ what decides what, why, and what has to be checked live.
    (`kSlotToleranceYd`) from the slot, not casting, not moving, at most a fresh `come` every 5 s. A bot that leaves the map/instance, dies, is unbound or
    logs out drops out of the hold, and so does a bot a dungeon run drives (the run owns its movement; a walk-back `come` would read as an outside order and
    pause the run) or one a newer order of someone else left off its stay — a whisper shortcut (`follow`, `free`, …) counts: it runs in the engine's chat path and advances no order number, so the row ends on the stay being gone (only its own `come` still in the queue is exempt, #316). Any other loss of the stay ends the row the same way, including a rebuilt tank kit: `ApplyKit` (`.tb role`, and the 1 Hz check that re-applies the kit the bot's spec asks for) resets the strategies, so the bot gets a new kit and is not walked back against it. A place command typed while a run goes on still moves the bots — the run pauses
-   itself with `outside-order`, exactly as for a hand-typed `.tb cmd` order. `follow` and `place follow` release the hold; `attack`/`pull`/`pullback` do not (the placed bots must keep their slots
-   through every fight).
+   itself with `outside-order`, exactly as for a hand-typed `.tb cmd` order. `follow`, `place follow` and `resume` release the hold; `attack`/`pull`/`pullback` do not (the placed bots must keep their slots
+   through every fight). `guard` on one placed bot replaces that bot's row (team decision: the latest player order wins): `place::NoteBotOrdered`
+   drops the row before the guard runs (`TbTactics` guard branch), so no walk back pulls the bot off its guard spot, and a fall back row's passive is
+   released with it.
 7. **Fall back.** The rally point is memory per commander (`rally here`: the player's position, map, instance). `fallback` uses it while the player is on the
    same map and instance, else the player's position; the reply says which (`from=memory|commander`). The formation is `FallbackSlots` (pure): a tank row
    half a gap ahead of the point, a melee row half a gap behind, ranged and healers on a 140° arc behind them (the healers at the ends), so nobody stands on
    the rally point. The front is the direction from a stored rally point towards the commander (the side the group came from, so the tanks are nearest the
    enemy); without a stored point it is the commander's facing. Rows run through the same floor/path judgement and the same `come` order. The hold is
    flagged `fallback`: `attack`, `pull`, `pullback`, `resume` or `follow` ends it (the first four by `place::NoteOrdered`, queued nothing; `resume` sends
-   `follow` to every bot that formed up after re-checking that it still answers to this commander).
+   `follow` to every bot that formed up after re-checking that it still answers to this commander). `resume` ends a placement the same way
+   (team decision): any hold, not only a fall back (`ResumeHasWork`).
 8. **Only the commander's own bots.** `cmd::ResolveBinding` is the binding (the existing commander check `.tb cmd` uses) and every bot is re-checked with
    `cmd::IsCommandedBy` before it may take a slot; a bound bot that fails it (or is not in the world) is a refused row, never placed. The chat form only
    counts for a commander's own chat: a whisper to one of its own bots, or party/raid chat that holds at least one of the commander's bots; it runs
@@ -155,7 +158,18 @@ Builds and the Turtle build: see the "Gate lines" section at the end (copied ver
 ## Open items
 
 * The add-on "Positions" tab (issue #15's addon line) — later add-on round.
-* `resume` is accepted by `.tb cmd` only for the fall back; the run's own `resume` is `.tb run resume` and is untouched.
+* `resume` ends a fall back or a placement; the run's own `resume` is `.tb run resume` and is untouched.
+* `.bot place|rally|fallback|resume` (team decisions): the same words go to `place::Handle` through `place::HandleBotCommand` (`.bot` dispatch in
+  `TbPlayerCmd.cpp`), with the chat form's control check, and the `cursor` anchor allowed (the player's own session sends the ping).
+  Who may use it (decided on #383): only the bots bound to the player (`.tb master`), the same as chat; a group member who commands
+  no bots is refused `not-bound` (wiring `test_bot_form_refuses_an_unbound_player`).
+* Review #383: a late ping never beats a newer order. The cursor request stores the order queue's newest number when it is parked
+  (`h3::LatestOrderSeq`); on the ping, `PickBots` refuses (`newer-order`) a bot whose last order is newer (`OrderedSincePark`; the walk
+  back of the commander's earlier hold is not a newer order). A whispered order runs in the engine's chat path and advances no order
+  number, so it is not seen here; the hold's stay check still ends such a bot's row.
+* Review #383: `resume` keeps each released row until its `follow` has run (`HoldRow::resumeSeq`, `ResumeProgress`): no walk back
+  meanwhile; `ok` or a newer order drops the row (`RowEnd::Resumed`: only its own stay and passive are cleared), a failed follow leaves
+  the hold as it was.
 * A `place` hold is memory only: a server restart forgets the slots (the bots keep their stay positions for the life of the engine session).
 
 ## Gate lines

@@ -21,6 +21,7 @@
 #include "TbBotMgr.h"
 #include "host/TbCc.h"
 #include "host/TbUnitHelpers.h"
+#include "host/cmd/TbPlace.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -697,7 +698,10 @@ std::string Run(Player* bot, PlayerbotAI* ai, std::string const& verb, std::stri
         return act("flee chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:flee";
     }
     if (verb == "guard")
+    {
+        place::NoteBotOrdered(bot, verb);
         return act("guard chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:guard";
+    }
     if (verb == "freemove")
         return act("free chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:free";
     if (verb == "stance")
