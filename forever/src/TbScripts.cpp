@@ -2,6 +2,7 @@
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
 #include "TbDashboard.h"
+#include "host/TbDashboardLauncher.h"
 #include "dash/TbDashRuns.h"
 #include "host/bg/TbBgMapData.h"
 #include "host/bg/TbBgQueue.h"
@@ -400,6 +401,8 @@ public:
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
         TortoiseBots::Dashboard::WriteItemsFile();
+        // After the tables: the dashboard reads them when it comes up.
+        TortoiseBots::dashboard_launch::Start();
         // The spell store is loaded too (World.cpp:1487). The chain table reads it, so it is built here, once: a rank
         // question asked from an earlier hook would otherwise build the table from a half-loaded store.
         TortoiseBots::spells::MarkStoreReady();
@@ -580,6 +583,8 @@ public:
 #endif
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
+        // After the last roster: a dashboard this server started goes down with it, one that was already running stays.
+        TortoiseBots::dashboard_launch::Stop();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         // TBF-B1 third review finding 8: only now, AFTER every bot is logged out and its last events are in the run table/flush buffer,
         // does the provider answer available() == false (the engine empties its snapshot; nothing of the shutdown is lost).
@@ -751,6 +756,16 @@ public:
 #endif
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
+        // A GM can open the dashboard that this server runs; the port is the one it actually picked (the next free one
+        // when another program holds the configured port).
+        if (!BotMgr::Instance().IsBot(player->GetGUID()) && player->GetSession() &&
+            player->GetSession()->GetSecurity() >= SEC_GAMEMASTER &&
+            TortoiseBots::dashboard_launch::Enabled() && TortoiseBots::dashboard_launch::Running())
+        {
+            ChatHandler(player->GetSession()).PSendSysMessage(
+                "|cff00ff00[TortoiseBots]|r Dashboard: http://localhost:%u/dashboard",
+                uint32(TortoiseBots::dashboard_launch::HttpPort()));
+        }
 #ifdef TORTOISEBOTS_SLICE1
         // A hire's master is back inside the disconnect grace: its companions rejoin the party (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().OnMasterLogin(player);

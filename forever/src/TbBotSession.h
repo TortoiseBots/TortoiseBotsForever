@@ -94,8 +94,9 @@ public:
     ObjectGuid GetCharacterGuid() const { return _characterGuid; }
 
     // Bots have no client: everything the server sends is dropped here, except (in a build with the engine, for a session
-    // whose cast-result sink is on) the asynchronous cast results and pushbacks, which are copied into the queue below. Called by the core
-    // from any thread that sends to this player, so everything it touches is the queue's mutex or an atomic.
+    // whose cast-result sink is on) the asynchronous cast results and pushbacks, which are copied into the queue below, and the
+    // opcode of a quest-share offer (QuestShareOfferOpcode). Called by the core from any thread that sends to this player, so
+    // everything it touches is a mutex or an atomic.
     void SendPacket(WorldPacket const* packet, bool forced = false) override;
 
     // The cast-result queue (SMSG_SPELL_FAILURE of the bot's own casts, SMSG_CAST_FAILED, and SMSG_SPELL_DELAYED whose caster is the bot).
@@ -119,6 +120,12 @@ public:
     // Player::SendDirectMessage -> SendPacket, the path Spell::Delayed takes, so the reader and the queue are exercised end to end. World
     // thread. Empty string = sent, else why not.
     std::string InjectSpellDelay(uint32 delayMs);
+
+    // The opcode of the last quest-share offer the core sent to this bot for `questId`, or 0 when the last offer was for another quest
+    // or there was none. The core writes the same pending share record for a hand share (SMSG_QUEST_GIVER_QUEST_DETAILS with a sharing
+    // player) and for the game's automatic party offer (SMSG_QUEST_CONFIRM_ACCEPT), and both are otherwise dropped: the answer needs
+    // to know which one it was. Any thread (SendPacket) writes it; the world thread reads it.
+    uint32 QuestShareOfferOpcode(uint32 questId) const;
 
     // While one of these lives on the world thread, an SMSG_CAST_FAILED sent to `session` is a refusal of the engine's own
     // call (Spell::prepare answers synchronously and the engine reads the same result from its call): it is counted, not queued.
@@ -151,6 +158,7 @@ private:
     void AcknowledgeTeleports();
     void CaptureCastResult(WorldPacket const& packet);
     void CaptureSpellDelay(WorldPacket const& packet);
+    void CaptureQuestShareOffer(WorldPacket const& packet);
     void CaptureReadyCheckStart(WorldPacket const& packet);
     void CapturePartyUpdate(WorldPacket const& packet);
 
@@ -170,5 +178,9 @@ private:
     CastResultCounts _castResultCounts;
     CastResult _inTickRefusal;
     bool _hasInTickRefusal = false;
+
+    mutable std::mutex _questShareOfferLock;            // guards the two fields below
+    uint32 _questShareOfferOpcode = 0;
+    uint32 _questShareOfferQuestId = 0;
 };
 }

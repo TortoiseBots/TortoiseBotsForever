@@ -12,6 +12,7 @@
 
 #include <cstdint>
 
+#include "ai/playerbot/policy/bg/BgLimits.h"
 #include "host/bg/TbBgMapData.h"
 
 class GameObject;
@@ -36,6 +37,18 @@ struct BgObjectiveStep
     std::int32_t clickNode = -1;      // the node whose banner is used; -1 for a plain point
     BgObjectiveResult* result = nullptr;
 };
+
+// Whether a step that cannot walk to its own point (no route, or backing off the last failed search) keeps the walk this layer
+// started to another point. A walk to another objective is still the bot's way to an objective it can reach: cancelling it would
+// leave the bot standing until the selector asks for that objective again.
+inline constexpr bool BgStepKeepsObjectiveWalk(bool walkActive, BgPoint const& walkTarget, BgPoint const& stepTarget)
+{
+    if (!walkActive)
+        return false;
+    float const dx = walkTarget.x - stepTarget.x;
+    float const dy = walkTarget.y - stepTarget.y;
+    return dx * dx + dy * dy > kAvObjectiveMoveYd * kAvObjectiveMoveYd;
+}
 
 // Writes the objective, walks and clicks as the step asks. True when it moved the bot or used a banner.
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step);
