@@ -1915,7 +1915,7 @@ void BotMgr::Update(uint32 diff)
             tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickBotOrder(me);
-        if (me->IsAlive() && !me->IsInCombat() && !me->isMoving())
+        if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickGuildOrderQueues(me);
         tbhost::guild_orders::TickEnchantOrder(me);
         if (bot.free && _professionsEnabled)

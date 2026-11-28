@@ -1,0 +1,113 @@
+// Pure unit tests for the guild-order money rules in
+// forever/src/host/TbHostGuildOrderSupplyPure.h plus the auction decision the
+// host feeds (ai::DecideAhBuy): guild gold needs the giver's withdraw-gold
+// right, an uncapped order still walks away from an absurd listing, and a COD
+// mail never supplies an order.
+// Build & run from repo root:
+//   g++ -std=c++17 -O1 -Wall -Wextra -I . forever/tools/test_guild_order_money.cpp
+//       -o /tmp/test_guild_order_money && /tmp/test_guild_order_money
+
+#include "ai/playerbot/policy/ah/AhBuyPolicy.h"
+#include "forever/src/host/TbHostGuildOrderSupplyPure.h"
+
+#include <cstdio>
+#include <cstdint>
+#include <limits>
+#include <string>
+
+namespace
+{
+int g_failures = 0;
+#define CHECK(cond)                                                                 \
+    do                                                                              \
+    {                                                                               \
+        if (!(cond))                                                                \
+        {                                                                           \
+            ++g_failures;                                                           \
+            std::printf("FAIL: %s (line %d)\n", #cond, __LINE__);                   \
+        }                                                                           \
+    } while (0)
+
+} // namespace
+
+int main()
+{
+    using namespace tbhost::guild_order_supply;
+
+    // 1. Guild bank gold funds an order only when its giver held the guild
+    //    withdraw-gold right. A row written before the right was recorded keeps
+    //    the false default: own gold only.
+    {
+        CHECK(!GuildGoldFundsOrder(true, false));
+        CHECK(!GuildGoldFundsOrder(false, true));
+        CHECK(GuildGoldFundsOrder(true, true));
+    }
+
+    // 2. What a banker visit could add: nothing without the right, nothing at
+    //    the cap, never more than the bank holds.
+    {
+        CHECK(GuildGoldDrawableAmount(false, 1000, 0, 500000) == 0);
+        CHECK(GuildGoldDrawableAmount(true, 1000, 0, 500000) == 1000);
+        CHECK(GuildGoldDrawableAmount(true, 1000, 400, 500000) == 600);
+        CHECK(GuildGoldDrawableAmount(true, 0, 0, 500000) == 0);
+        CHECK(GuildGoldDrawableAmount(true, 1000, 0, 0) == 0);
+        CHECK(GuildGoldDrawableAmount(true, 1000, 0, 5) == 5);
+        CHECK(GuildGoldDrawableAmount(true, 1000, 1200, 500000) == 0);
+    }
+
+    // 3. The price ceiling the buy loop sets: 3x the item's market unit value,
+    //    so an order with no `gold=` cap (an unlimited budget) still refuses a
+    //    listing far above the reference.
+    {
+        std::uint64_t const unitValue = 100;   // 1 silver per unit
+        std::uint64_t const ceiling = ai::AhComputeMaxUnitPrice(unitValue, 0, 0);
+        CHECK(ceiling == 300);
+
+        ai::AhBuyInput in;
+        in.auctionId = 1;
+        in.itemId = 2770; // Copper Ore
+        in.isCommodity = true;
+        in.isNeededMatOrExplicit = true;
+        in.count = 20;
+        in.budgetCopper = std::numeric_limits<std::uint64_t>::max(); // no gold= cap
+        in.maxUnitPrice = ceiling;
+
+        in.buyoutOrUnitPrice = 500000; // 5000 gold per unit: an absurd listing
+        ai::AhBuyDecision const absurd = ai::DecideAhBuy(in);
+        CHECK(!absurd.shouldBuy);
+        CHECK(std::string(absurd.reason) == "over-price-ceiling");
+
+        in.buyoutOrUnitPrice = 300; // at the reference: allowed
+        ai::AhBuyDecision const fair = ai::DecideAhBuy(in);
+        CHECK(fair.shouldBuy);
+        CHECK(std::string(fair.reason) == "ok");
+
+        // A single (non-commodity) item is judged by its per-unit buyout.
+        in.isCommodity = false;
+        in.count = 1;
+        in.buyoutOrUnitPrice = 500000;
+        CHECK(!ai::DecideAhBuy(in).shouldBuy);
+        in.buyoutOrUnitPrice = ceiling;
+        CHECK(ai::DecideAhBuy(in).shouldBuy);
+
+        // Vendor prices are the fallback reference when no market value exists.
+        CHECK(ai::AhComputeMaxUnitPrice(0, 250, 0) == 1000);
+        CHECK(ai::AhComputeMaxUnitPrice(0, 0, 25) == 250);
+        CHECK(ai::AhComputeMaxUnitPrice(0, 0, 0) == 10000);
+    }
+
+    // 4. Cash-on-delivery mail is never an order's supply: taking it charges
+    //    the bot the sender's price, which is not an order purchase.
+    {
+        CHECK(MailOffersOrderItem(0, 0, 2770, 2770));
+        CHECK(!MailOffersOrderItem(0, 5000, 2770, 2770)); // COD
+        CHECK(!MailOffersOrderItem(2, 0, 2770, 2770));    // deleted
+        CHECK(!MailOffersOrderItem(0, 0, 2771, 2770));    // another item
+    }
+
+    if (g_failures == 0)
+        std::printf("PASS: test_guild_order_money\n");
+    else
+        std::printf("FAIL: test_guild_order_money (%d failed)\n", g_failures);
+    return g_failures ? 1 : 0;
+}

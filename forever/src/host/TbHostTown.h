@@ -47,6 +47,7 @@ struct MailView
     std::string subject;
     std::string body;
     uint64_t money = 0;
+    uint32_t cod = 0;
     bool hasItems = false;
     time_t deliverTime = 0;
     uint32_t checked = 0;

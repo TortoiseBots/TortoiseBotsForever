@@ -34,12 +34,12 @@ Example: 20 Copper Ore from a bot:
 
 | Order | What the bot does |
 | :--- | :--- |
-| Farm | Gathers a herb or ore node it can see, or fishes. For a skinning item, the mobs it fights while the order runs can fill it. Works in the area it is already in; it does not plan a trip to a distant zone. |
-| Craft | Crafts the item if it knows the recipe. It collects missing reagents from its bags and mailbox, crafts a missing intermediate, gathers a reagent node in reach, or buys a missing reagent on the auction house within the order's gold cap. With no recipe, it gathers or fishes for the item itself. |
+| Farm | Only farms: it takes the item from its bags or mailbox, then gathers a herb or ore node it can see, or fishes. For a skinning item, the mobs it fights while the order runs can fill it. It never crafts, never buys at a shop or the auction house and never asks another bot. Works in the area it is already in; it does not plan a trip to a distant zone. An item every shop sells without a stock limit is refused up front with `nosource`. |
+| Craft | Crafts the item if it knows the recipe. It collects missing reagents from its bags and mailbox, crafts a missing intermediate, buys a missing reagent on the auction house, and only then gathers a reagent node in reach. With no recipe, it buys the item, then gathers or fishes for it. |
 
 The addon preview checks the order before it is created: an item the bot cannot source, or a craft it cannot make, is refused there.
 
-**Not on ForeverCore yet:** Buy orders (the server refuses them), enchant orders (refused), sub-orders to other guild bots, guild bank withdrawals and guild gold, the order time limit, keep/restock orders and the materials-you-bring option. The last three are stored but do not change what the bot does.
+**Not on ForeverCore yet:** Buy orders (the server refuses them), enchant orders (refused), sub-orders to other guild bots, guild bank item withdrawals, the order time limit, keep/restock orders and the materials-you-bring option. The last three are stored but do not change what the bot does.
 
 ## States
 
@@ -59,7 +59,9 @@ The order row shows a state and, for a refusal, a reason.
 
 ## Where the bot gets items
 
-For the ordered item, the bot checks its own bags first. It crafts when it can, otherwise it gathers a node in sight or fishes. A craft order also tries the auction house for missing materials, spending its own gold within the `gold=` cap. When nothing is left to try, the order ends `cant`.
+For the ordered item, the bot checks its own bags and mailbox first. A farm order then gathers a node in sight or fishes, and nothing else. A craft order crafts what it can, buys a missing item or reagent on the auction house, and only gathers a node when buying is not possible. When nothing is left to try, the order ends `cant`.
+
+Auction purchases spend guild gold first, up to the order's `gold=` cap, then the bot's own gold (also within that cap). The bot draws the guild gold at a guild banker near the auction house, in one visit per purchase; whatever it does not spend is paid back into the bank on its next banker visit. Bank gold is used only for an order you gave while your guild rank could withdraw gold: the officer-notes right that lets you give orders is not the same permission. With [`AiPlayerbot.GuildOrderBankGold`](../server/settings/guild-orders.md#aiplayerbotguildorderbankgold) off, without that right, or when the bot rank may not withdraw guild gold, it uses its own gold only. Purchases also walk away from listings far above the item's usual price, so an order without a `gold=` cap cannot overpay.
 
 When its bags are full and it has none of the ordered item, a farm order throws out grey or white junk to make room: grey before white, cheapest stack first, and never green or better items, quest items, tools, ammo, reagents a spell it knows uses, its hearthstone, keys or bags. With nothing it may throw out, the order stops at once as `cant` with reason `bagsfull` instead of idling at nodes it cannot loot.
 
@@ -77,7 +79,7 @@ Every bot that joins a guild with at least one real player is moved to the guild
 - **Your promotions stay:** promote or demote a bot in the normal guild window and it keeps that rank, also after a restart. A later rank change made in the addon moves every bot.
 - **Open the tabs yourself:** the server does not open any bank tab for the bots. Open the tab(s) they should use to the bot rank in the guild bank window; bots then deposit into them. If every reaching tab refuses, the bot mails the items instead.
 - **Same rules as players:** a tab open to the lowest rank is open to every guild member.
-- **Guild gold:** gold is not spent from the bank; orders use the bot's own gold only.
+- **Guild gold:** orders draw gold from the guild bank when [`AiPlayerbot.GuildOrderBankGold`](../server/settings/guild-orders.md#aiplayerbotguildorderbankgold) is on, the bot rank has the withdraw-gold right, and the order's giver had that right when giving it. Auction purchases spend it before the bot's own gold; unspent gold is repaid at the next banker visit.
 
 The addon shows the bot rank and the tabs it can reach in the order window's header. The header turns red when a bank tab is closed to the bots; open it (or pick a higher rank) before giving orders that need the bank. Guilds without an unlocked bank show no tabs.
 

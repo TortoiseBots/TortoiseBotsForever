@@ -38,7 +38,8 @@ struct CraftReagentDecision
 
 // Decide the next step for a craft order given the target recipe's reagents:
 // craft target if all reagents are in bags, else acquire the first missing
-// reagent via sub-craft -> local gather -> AH buy.
+// reagent via sub-craft -> auction house -> local gather. A craft's own farm
+// is its last resort: buying is one trip against a node search.
 inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequirement> const& reagents)
 {
     for (ReagentRequirement const& r : reagents)
@@ -48,10 +49,10 @@ inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequiremen
         uint32_t const missing = r.needPerCraft - r.inBags;
         if (r.canCraftSub)
             return { CraftReagentAction::CraftSub, r.itemId, missing };
-        if (r.canGather)
-            return { CraftReagentAction::Gather, r.itemId, missing };
         if (r.canBuyAh)
             return { CraftReagentAction::BuyAh, r.itemId, missing };
+        if (r.canGather)
+            return { CraftReagentAction::Gather, r.itemId, missing };
         return { CraftReagentAction::MissingReagents, r.itemId, missing };
     }
     return { CraftReagentAction::CraftTarget, 0, 0 };

@@ -46,9 +46,11 @@ struct OrderStepDecision
 // Pure step-choice policy for an active guild order:
 // 1. Count have = delivered + inBags against want.
 // 2. When have >= want, deliver (guild bank in reach first, else mail).
-// 3. Otherwise acquire by source order (craft -> gather -> AH buy),
-//    honouring the order's type; without W4 travel, missing local sources
-//    or delivery endpoints answer "cannot: travel" (less).
+// 3. Otherwise acquire by source order, honouring the order's type: a craft
+//    order makes the item, then buys it, then farms it (its own farm is the
+//    last resort); a farm order only gathers (or fishes); a buy order only
+//    uses the auction house. Without W4 travel, missing local sources or
+//    delivery endpoints answer "cannot: travel" (less).
 inline OrderStepDecision DecideOrderStep(OrderStepInput const& in)
 {
     OrderStepDecision out;
@@ -109,16 +111,16 @@ inline OrderStepDecision DecideOrderStep(OrderStepInput const& in)
             out.reason = "craft";
             return out;
         }
-        if (in.canGather)
-        {
-            out.action = OrderStepAction::Gather;
-            out.reason = "gather";
-            return out;
-        }
         if (in.canBuyAh)
         {
             out.action = OrderStepAction::BuyAh;
             out.reason = "buy-ah";
+            return out;
+        }
+        if (in.canGather)
+        {
+            out.action = OrderStepAction::Gather;
+            out.reason = "gather";
             return out;
         }
     }
