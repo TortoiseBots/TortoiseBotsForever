@@ -7,6 +7,7 @@
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBagPolicy.h"
 
+#include "Bag.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
@@ -381,6 +382,17 @@ std::uint32_t Sync(Player* bot, char const* why)
     return changed;
 }
 
+} // namespace poolbags
+} // namespace TortoiseBots
+
+#else
+
+namespace TortoiseBots
+{
+namespace poolbags
+{
+void BuildCatalog() {}
+std::uint32_t Sync(Player* /*bot*/, char const* /*why*/) { return 0; }
 } // namespace poolbags
 } // namespace TortoiseBots
 
