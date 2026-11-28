@@ -139,8 +139,9 @@ function levelButtons(doc) {
   return [...doc.querySelectorAll('[role=group][aria-label="Talent level"] button')];
 }
 // One talent dump: every expected level group of the page. Clicking a level button polls until the button
-// selection holds, every tree, average-point label and split list has refreshed (unless that group was already
-// active on load), and any ruleset guard still holds; a missing, empty or stuck group drops the page.
+// selection holds, the page finished a loading cycle or every tree, average-point label and split list has
+// refreshed (unless that group was already active on load), and any ruleset guard still holds; a missing, empty
+// or stuck group drops the page.
 async function talentData(f, path, cls, spec, ruleset, opts = {}) {
   const wait = opts.sleep || sleep;
   const pollMs = opts.pollMs || LEVEL_POLL_MS;
@@ -199,6 +200,7 @@ async function talentData(f, path, cls, spec, ruleset, opts = {}) {
       let lastScope = {ok: true};
       let lastSelection = true;
       let lastBusy = false;
+      let sawBusy = false;
       let lastNonEmpty = false;
       for (let waited = 0; ; waited += pollMs) {
         doc = f.contentDocument;
@@ -206,11 +208,14 @@ async function talentData(f, path, cls, spec, ruleset, opts = {}) {
         const curBtn = buttons.find(x => x.textContent.trim() === group);
         if (!curBtn) throw new Error('level group "' + group + '" is missing');
         lastBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+        sawBusy = sawBusy || lastBusy;
         lastSelection = levelSelectionOk(buttons, curBtn);
         lastScope = ruleset ? pageScope({want: ruleset, title: doc.title, filter: visibleFilterText(doc)}) : {ok: true};
         const now = grabSnapshot(doc);
         lastNonEmpty = sectionsComplete(now, before.data.trees.length);
-        const changed = alreadyActive || allSectionsRefreshed(before, now);
+        // A completed loading cycle proves the grid was re-rendered even when the new bracket's numbers are the same
+        // as the previous one's; requiring a value change alone would reject a valid identical bracket.
+        const changed = alreadyActive || allSectionsRefreshed(before, now) || (sawBusy && !lastBusy);
         if (!lastBusy && lastSelection && lastScope.ok && lastNonEmpty && changed) {
           accepted = now.data;
           break;
@@ -510,6 +515,7 @@ async function talentsPvp(cls, spec, ruleset) {
 // parser miss, not a page the site serves, so it is refused instead of filed with the section silently missing.
 function buildDataOk(o) {
   if (!(o.splits || []).length) return {ok: false, why: 'the page lists no talent point splits'};
+  if (!(o.stat_tokens || []).length) return {ok: false, why: 'the page lists no stat priority'};
   if (!(o.gear || []).length) return {ok: false, why: 'the page lists no gear'};
   return {ok: true};
 }

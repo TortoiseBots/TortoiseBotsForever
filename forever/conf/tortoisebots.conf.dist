@@ -909,6 +909,25 @@ TortoiseBots.Run.GmObserver = 1
 TortoiseBots.Run.SelfRecover = 1
 
 #
+#    TortoiseBots.Run.EnterServerAreaTriggers
+#        Description: `.tb enter ... map <id>` for an instance whose way in is a server-side area trigger: an `areatrigger`
+#                     spawn whose action teleports the player to a `world_safe_locs` row on the instance map (Ruins of
+#                     Lordaeron, Hall of Thanes). On, a bot is walked into that spawn's real shape (box, polygon, cylinder,
+#                     disk or sphere, with the spawn's rotation, tested the way the core's own trigger tests it) - on the
+#                     spawn's map and in its phase, where the trigger's own conditions and flags would act on it - and the
+#                     CORE's trigger teleports it; the host never teleports an entrance itself. The leader goes first and
+#                     its party follows into the same instance: a member waits at a point checked to be outside the shape
+#                     until the core would select its leader's instance for it, and a member the core would land in another
+#                     copy is refused, and sent back to that outside point if the core takes it in anyway. The follower
+#                     rules (leader first, the core's instance selection, the way back out of another copy) are the same
+#                     for a client area trigger's entry. The reply says via=server-at. Off, such a map keeps the old
+#                     no-trigger answer.
+#        Default:     0
+#
+
+TortoiseBots.Run.EnterServerAreaTriggers = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable
@@ -1254,9 +1273,10 @@ TortoiseBots.Texts.Localize = 0
 #        Description: Load the engine's own reply lines from the world table `ai_playerbot_texts` (the 52 rows shipped
 #                     in forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql): the quest answers, the equip, loot
 #                     and use replies, the stay, grind and attack lines and the travel waits. The rows are English; a
-#                     name with several rows answers one at random. With 0 the table is not read and every lookup
-#                     answers the empty text, exactly as before (no bot reply line is sent). Read when the bot engine
-#                     loads its configuration (a restart applies a change).
+#                     name with several rows answers one at random. With 0 the table is not read: every lookup answers
+#                     the empty text, so those reply lines are not sent; a placeholder lookup still answers the
+#                     engine's literal English lines, never an internal key. Read when the bot engine loads its configuration (a restart applies a
+#                     change).
 #        Default:     0
 #
 

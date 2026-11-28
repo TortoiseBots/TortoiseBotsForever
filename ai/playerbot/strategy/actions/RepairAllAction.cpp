@@ -2,6 +2,7 @@
 #include "RepairAllAction.h"
 #include "ServiceNpcsInReach.h"
 #include "host/TbTownHelpers.h"
+#include "host/TbBackpackSlots.h"
 
 #include <cmath>
 #include <algorithm>
@@ -18,7 +19,7 @@ namespace
     template <typename Visit>
     void ForEachRepairItem(Player* bot, Visit visit)
     {
-        for (int i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+        for (int i = EQUIPMENT_SLOT_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
             if (Item* item = bot->GetItemByPos(uint16((INVENTORY_SLOT_BAG_0 << 8) | i)))
                 visit(item);
 
