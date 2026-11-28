@@ -12,6 +12,7 @@
 #include "host/TbHostAhMarket.h"
 #include "host/TbHostGuildMail.h"
 #include "host/TbHostGuildJoin.h"
+#include "host/TbHostAltGuild.h"
 #include "host/TbHostTransport.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -281,6 +282,10 @@ void BotMgr::LoadConfig()
     _professionsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", false);
     _fishingEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Fishing", true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    tbhost::altguild::LoadConfig();
+    for (auto& entry : _bots)
+        if (entry.second.session)
+            entry.second.session->SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled());
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
     tbhost::downtime::LoadConfig(); // TortoiseBots.World.Downtime.* (off by default)
 #endif
@@ -440,6 +445,11 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     bot.pool = pool;
     bot.owned = owned;
     bot.ownerBnet = ownerBnet;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // Only an owned alt's guild offers are captured, and only while the switch is on.
+    if (owned)
+        bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());
+#endif
     // TBF-B1 (review finding 5): the API's `owner` is the Battle.net account that owns the bot's CHARACTER: the session already
     // carries it (BotSession hands WorldSession Battlenet::AccountMgr::GetIdByGameAccount(accountId) once, at login), so every path
     // (`.bot add` by the owner or a GM, `.tb login`, the pool) reports the character's own account, never the adder's and never 0.
@@ -909,6 +919,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     tbhost::ah_market::ClearBotAhMarket(leaving);
     tbhost::guild_mail::ClearBotGuildMail(leaving);
     tbhost::guildjoin::ForgetBot(leaving);
+    tbhost::altguild::Forget(leaving);
     tbhost::thievery::ForgetBot(leaving.GetCounter());
     tbhost::sharemobs::ForgetBot(leaving.GetCounter());
 #endif
@@ -2134,6 +2145,10 @@ void BotMgr::Update(uint32 diff)
         // A player's alt playing on its own is free mode without being a pool bot: the pool's market, guild, capital, upkeep
         // and PvP behaviour stays off it (TB's B9-B16 + footprint rules), while the leisure kit keeps running.
         bool const freePool = bot.free && !bot.owned;
+        // A player's own alt answers the owner's guild invite / charter here, before the engine turn: a brainless
+        // owned bot (or one on a spike) still gets its offer. Pool bots keep the guildjoin path below.
+        if (bot.owned)
+            tbhost::altguild::Tick(me);
         tbhost::prof::TickErrands(me, diff);
         tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);
         if (bot.free)
@@ -2259,6 +2274,7 @@ void BotMgr::Update(uint32 diff)
         tbhost::ah_market::ClearBotAhMarket(guid);
         tbhost::guild_mail::ClearBotGuildMail(guid);
         tbhost::guildjoin::ForgetBot(guid);
+        tbhost::altguild::Forget(guid);
         tbhost::thievery::ForgetBot(guid.GetCounter());
         tbhost::sharemobs::ForgetBot(guid.GetCounter());
         tbhost::altbots::ForgetBot(guid);

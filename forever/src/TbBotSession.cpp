@@ -1,4 +1,5 @@
 #include "TbBotSession.h"
+#include "host/TbHostAltGuild.h"
 #include "host/TbPerfGuard.h"
 #include "BattlenetAccountMgr.h"
 #include "ByteBuffer.h"
@@ -79,6 +80,18 @@ bool BotSession::BeginLogin(ObjectGuid characterGuid)
 
 void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 {
+    // The guild offers are copied before the engine test, in both builds: an owned alt may have no brain yet (the
+    // login is still loading) or run without the engine, and its invite must not be lost. Only the copy happens
+    // here; the world tick decides and acts.
+    if (packet && _guildOfferSink.load(std::memory_order_relaxed))
+    {
+        uint32 const opcode = packet->GetOpcode();
+        if (opcode == SMSG_GUILD_INVITE)
+            tbhost::altguild::NoteGuildInvite(_characterGuid, *packet);
+        else if (opcode == SMSG_PETITION_SHOW_SIGNATURES)
+            tbhost::altguild::NotePetitionOffer(_characterGuid, *packet);
+    }
+
     // A pending quest share's offer is not a cast result and is needed by a build without the engine too (the quest helpers are
     // compiled in both): record it before the slice-only cast capture below.
     if (packet && (packet->GetOpcode() == SMSG_QUEST_CONFIRM_ACCEPT || packet->GetOpcode() == SMSG_QUEST_GIVER_QUEST_DETAILS))

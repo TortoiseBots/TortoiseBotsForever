@@ -19,7 +19,6 @@
     X(IncomingGroup, "incoming: group and party", "group invite, uninvite, set leader, party command, summon request and duel request packets") \
     X(IncomingTradeAndItems, "incoming: trade and item errors", "trade status, buy errors, item push, inventory change failure, master use item packets") \
     X(IncomingBattleground, "incoming: battleground status", "the battleground status packet") \
-    X(IncomingGuildPetition, "incoming: guild and petition", "guild invite and petition signature packets") \
     X(IncomingExperience, "incoming: experience and honor", "level up, xp gain and honor gain packets") \
     X(IncomingEmotes, "incoming: emotes", "text emote and emote packets") \
     X(IncomingObjectUse, "incoming: gossip, game object and area trigger", "gossip hello, game object use and area trigger packets") \

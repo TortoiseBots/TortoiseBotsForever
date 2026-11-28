@@ -46,6 +46,10 @@ inline constexpr TextRow kTextRows[] = {
     { "tb_guild_owner_only", { "Only my owner can manage my guild.", "제 길드는 제 주인만 관리할 수 있어요.", "Seul mon propriétaire peut gérer ma guilde.", "Nur mein Besitzer kann meine Gilde verwalten.", "只有我的主人才能管理我的公会。", "只有我的主人才能管理我的公會。", "Solo mi dueño puede gestionar mi hermandad.", "Solo mi dueño puede gestionar mi hermandad.", "Только мой владелец может управлять моей гильдией.", "", "Só o meu dono pode gerenciar minha guilda.", "Solo il mio proprietario può gestire la mia gilda." } }, // draft: unchecked translations, for native speakers to check
     { "tb_guild_cannot_do", { "I cannot do that: {1}.", "그건 할 수 없어요: {1}.", "Je ne peux pas faire ça : {1}.", "Das kann ich nicht tun: {1}.", "我做不到：{1}。", "我做不到：{1}。", "No puedo hacer eso: {1}.", "No puedo hacer eso: {1}.", "Я не могу это сделать: {1}.", "", "Não posso fazer isso: {1}.", "Non posso farlo: {1}." } }, // draft: unchecked translations, for native speakers to check
 
+    // R2: host/TbHostAltGuild.cpp
+    { "tb_alt_guild_joined", { "Joined {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_alt_charter_signed", { "Signed your charter.", "", "", "", "", "", "", "", "", "", "", "" } },
+
     // R2: host/TbHostRitualFill.cpp
     { "tb_ritual_using", { "using {1}", "{1} 사용 중", "utilise {1}", "benutze {1}", "正在使用{1}", "正在使用{1}", "usando {1}", "usando {1}", "использую {1}", "", "usando {1}", "uso {1}" } }, // draft: unchecked translations, for native speakers to check
 

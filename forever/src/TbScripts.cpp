@@ -58,6 +58,7 @@
 #include "host/TbHostAltBots.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
+#include "host/TbHostAltGuild.h"
 #include "host/TbHostRitualFill.h"
 #include "runtime/PassingBuffsService.h"
 #include "runtime/HireLifecycle.h"
@@ -885,6 +886,8 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // #14: a real player's use of a multi-user object; the packet is only read here (host/TbHostRitualFill.h).
         tbhost::ritualfill::OnPacket(session, packet);
+        // #359: a charter offer names its sender only on the sending session (host/TbHostAltGuild.cpp).
+        tbhost::altguild::OnPacket(session, packet);
 #endif
     }
 };

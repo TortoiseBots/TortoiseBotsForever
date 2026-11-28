@@ -14,7 +14,7 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 `TortoiseBots.BotTexts.Enable`, and the module's own whispers go through `tbtext::Whisper` and
 `forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1`.
 
-## Still answered "not ported yet" (47)
+## Still answered "not ported yet" (46)
 
 | Feature | What it is |
 |---|---|
@@ -28,7 +28,6 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 | incoming: group and party | group invite, uninvite, set leader, party command, summon request and duel request packets; the ready check is answered (the bot session keeps the core's SMSG_READY_CHECK_STARTED for the `ready check` action) |
 | incoming: trade and item errors | trade status, buy errors, item push, inventory change failure, master use item packets |
 | incoming: battleground status | the battleground status packet |
-| incoming: guild and petition | guild invite and petition signature packets |
 | incoming: experience and honor | level up, xp gain and honor gain packets |
 | incoming: emotes | text emote and emote packets |
 | incoming: gossip, game object and area trigger | gossip hello, game object use and area trigger packets |
