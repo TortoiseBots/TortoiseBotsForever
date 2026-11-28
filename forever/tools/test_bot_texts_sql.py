@@ -8,8 +8,8 @@ The engine asks `PlayerbotTextMgr` for 46 text names; 44 of them have rows in th
 Checks:
   * forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql: an `INSERT ... SELECT` guarded by `NOT EXISTS` on
     (name, English text) of exactly 52 rows over 44 names, no fixed row id (so an existing id cannot hide a reply), the
-    CREATE in utf8mb4 with no `_chance` table, the item-use row carrying `%target`, and the file ends with a statement
-    and one newline;
+    CREATE in utf8mb4 with no `_chance` table, the item-use row carrying `%target`, the French quest cells `%quest`
+    (not `%quête`), and the file ends with a statement and one newline;
   * every name the engine asks for is either in the file or on the two-name allow list (mutation: drop a used row);
   * the generator reproduces the file byte for byte (`--check`; mutation: hand-edit the rows);
   * the loader is a guarded single-table query with the 20000-row cap (mutation: a direct WorldDatabase query, which
@@ -202,6 +202,18 @@ class BotTextsSql(unittest.TestCase):
         for name, text, _say, _reply, *locales in rows:
             for cell in [text, *locales]:
                 self.assertNotIn("<target>", cell, "%s carries the seed's raw <target>" % name)
+
+    def test_french_quest_placeholder_is_respelled(self):
+        rows = parse_rows(self.sql)
+        by_name = {name: cells for name, *cells in rows}
+        for name in ("quest_error_completed", "quest_accepted", "quest_status_available"):
+            cells = [cell for cell in by_name[name] if isinstance(cell, str)]
+            self.assertTrue(any("%quest" in cell for cell in cells),
+                            "%s must fill %%quest in the French cell" % name)
+            for cell in cells:
+                self.assertNotIn("%quête", cell, "%s carries the seed's raw %%quête" % name)
+        # Only the placeholder is respelled; the French noun keeps its accent.
+        self.assertIn("quête", by_name["quest_error_talk"][4])
 
     def test_insert_is_idempotent_and_file_ends_with_one_newline(self):
         self.assertIn("INSERT INTO `ai_playerbot_texts`", self.sql)

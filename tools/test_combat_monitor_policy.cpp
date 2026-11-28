@@ -528,9 +528,9 @@ static void TestCloseOnFullWipe()
     CHECK(events.back().kept == false);   // 1.5 s: shorter than kMinFightMs
 }
 
-// A Spirit of Redemption expiry is a core self-kill: the death hook names the priest as its own killer. The recap and
-// the live death event name the newest other attacker of the last 30 s instead (ZG walk 9: Grimcaller "killed by
-// Grimcaller" 11 s after Jeklik's last hit); with nobody else in that window the killer is left blank, never the victim.
+// A core self-kill reports the dead player as its own killer. The recap and the live death event name the newest other
+// attacker of the last 30 s instead (ZG walk 9: Grimcaller "killed by Grimcaller" 11 s after Jeklik's last hit); with
+// nobody else in that window the killer is left blank, never the victim.
 static void TestSelfKillNamesLastAttacker()
 {
     Book b;
