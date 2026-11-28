@@ -234,6 +234,20 @@ class TestBotSayWiring(unittest.TestCase):
         self.assertEqual(ran2, ["say::low mana", "melee"],
                          f"battle call must not consume the turn before melee, got {ran2}")
 
+    def test_a_successful_chat_call_releases_the_node_once(self):
+        engine = read(ENGINE_CPP)
+        # A say row succeeds without consuming the turn, so the loop keeps going and reaches
+        # its common cleanup (`if (actionNode) delete actionNode;`). The success branch frees
+        # the popped node before that point, so it must clear the pointer: otherwise the
+        # normal, everyday path frees the same node twice.
+        branch = engine[engine.index('MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");'):]
+        branch = branch[:branch.index('LogAction("A:%s - FAILED')]
+        self.assertIn("delete actionNode;", branch, "the true branch no longer frees the popped node")
+        after_delete = branch[branch.index("delete actionNode;") + len("delete actionNode;"):]
+        self.assertIn("actionNode = nullptr;", after_delete,
+                      "a successful non-turn action leaves actionNode dangling for the loop cleanup to free again")
+        self.assertRegex(engine, r"if \(actionNode\)\s*\n\s*delete actionNode;")
+
     def test_one_cooldown_per_bot_across_different_conditions(self):
         action = read(ACTION_CPP)
         action = action[:action.index("bool SpeakAction::Execute")]

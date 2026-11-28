@@ -513,6 +513,9 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                             MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
                             lastRelevance = relevance;
                             delete actionNode;
+                            // A non-turn action falls through to the loop's common cleanup, which
+                            // frees a non-null node again.
+                            actionNode = nullptr;
                             if (action->ConsumesTurn())
                                 break;
                         }
