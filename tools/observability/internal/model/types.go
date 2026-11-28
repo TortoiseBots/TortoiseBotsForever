@@ -24,9 +24,13 @@ var AcceptedAnomalyTypes = map[string]bool{
 // position, group) and leave bot-only detail empty; GroupID is the core
 // group id (0 = ungrouped).
 type BotSnapshot struct {
-	Name   string `json:"name"`
-	GUID   uint32 `json:"guid"`
-	Player bool   `json:"player,omitempty"`
+	Name string `json:"name"`
+	// Surname is the character's surname, additive to the roster: the page
+	// shows "Name Surname", while Name stays the identity the fight and
+	// commander datagrams carry. An older module omits it and it reads empty.
+	Surname string `json:"surname,omitempty"`
+	GUID    uint32 `json:"guid"`
+	Player  bool   `json:"player,omitempty"`
 	// Alt marks an autonomous owned alt-bot (Issue #872). Additive since
 	// protocol v10; an older module omits it and it reads false.
 	Alt bool `json:"alt,omitempty"`
@@ -556,6 +560,7 @@ type SnapshotPayload struct {
 type MapPositionRow struct {
 	GUID     uint32  `json:"guid"`
 	Name     string  `json:"name"`
+	Surname  string  `json:"surname,omitempty"`
 	Player   bool    `json:"player,omitempty"`
 	Kind     string  `json:"kind,omitempty"`
 	Class    string  `json:"class,omitempty"`
@@ -1025,15 +1030,17 @@ type DungeonMobsMember struct {
 // DungeonMember is one unit (bot or real player) inside a dungeon run: the
 // fields the Dungeons tab shows (party list, map dots, state line).
 type DungeonMember struct {
-	Name   string `json:"name"`
-	GUID   uint32 `json:"guid"`
-	Player bool   `json:"player"` // a real online player, drawn apart from the bots
-	Kind   string `json:"kind"`
-	Class  string `json:"class"`
-	Role   string `json:"role"`
-	Level  uint32 `json:"level"`
-	HP     uint32 `json:"hp"`
-	MaxHP  uint32 `json:"max_hp"`
+	Name string `json:"name"`
+	// Surname is display only; Name stays what the raid telemetry names.
+	Surname string `json:"surname,omitempty"`
+	GUID    uint32 `json:"guid"`
+	Player  bool   `json:"player"` // a real online player, drawn apart from the bots
+	Kind    string `json:"kind"`
+	Class   string `json:"class"`
+	Role    string `json:"role"`
+	Level   uint32 `json:"level"`
+	HP      uint32 `json:"hp"`
+	MaxHP   uint32 `json:"max_hp"`
 	// Power is the unit's resource, the same fields the Bots tab's bar
 	// draws (issue #1112): current, max and type (mana, rage, energy,
 	// focus, happiness — the tab colours mana blue, rage red, energy

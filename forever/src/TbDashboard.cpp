@@ -1279,7 +1279,9 @@ void SendCycle()
                     target = unit->GetName();
                 Group* group = player->GetGroup();
                 TortoiseBots::engine::Telemetry const noEngine;
-                ss << "{\"name\":\"" << Escape(player->GetName()) << "\",\"guid\":" << player->GetGUID().GetCounter()
+                ss << "{\"name\":\"" << Escape(player->GetName()) << "\",\"surname\":\""
+                   << Escape(sCharacterCache->GetCharacterSurnameByGuid(player->GetGUID()))
+                   << "\",\"guid\":" << player->GetGUID().GetCounter()
                    << ",\"player\":true,\"kind\":\"player\",\"class\":\"" << ClassName(player->GetClass()) << "\",\"role\":\"\""
                    << ",\"group\":" << (group ? group->GetGUID().GetCounter() : 0)
                    << ",\"subgroup\":" << (group ? uint32(group->GetMemberGroup(player->GetGUID())) : 0)
@@ -1308,7 +1310,9 @@ void SendCycle()
             Sender::BrainInfo const& brain = s.brains[bot->GetGUID()];
             TortoiseBots::engine::Telemetry const& engineState = telemetry[bot->GetGUID()];
             uint8 const botState = s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].state : uint8(TortoiseBots::dashboard_state::Idle);
-            ss << "{\"name\":\"" << Escape(bot->GetName()) << "\",\"guid\":" << bot->GetGUID().GetCounter()
+            ss << "{\"name\":\"" << Escape(bot->GetName()) << "\",\"surname\":\""
+               << Escape(sCharacterCache->GetCharacterSurnameByGuid(bot->GetGUID()))
+               << "\",\"guid\":" << bot->GetGUID().GetCounter()
                << ",\"player\":false"
                << ",\"kind\":\"" << (mgr.MasterOf(bot->GetGUID()).IsEmpty() ? "pool" : "hired") << "\""
                << ",\"class\":\"" << ClassName(bot->GetClass()) << "\",\"role\":\"" << Escape(brain.role) << "\""

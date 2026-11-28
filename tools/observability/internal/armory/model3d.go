@@ -27,11 +27,57 @@ type ModelAppearance struct {
 // ErrModelUnsupported marks cores whose appearance data the viewer cannot use.
 var ErrModelUnsupported = errors.New("3D model preview is only available on ForeverCore")
 
-// modelEquipSlots maps equipment slots to the viewer's inventory types.
-// Neck, fingers and trinkets have no visual slot.
+// Character equipment slots the preview reads.
+const (
+	slotMainHand uint8 = 15
+	slotOffHand  uint8 = 16
+	slotRanged   uint8 = 17
+)
+
+// modelEquipSlots maps armour and accessory slots to the viewer's inventory
+// types. Neck, fingers and trinkets have no visual slot. The weapon slots read
+// the item instead: the viewer derives the hand and the shield forearm from
+// the inventory type it receives (see modelItemFor).
 var modelEquipSlots = map[uint8]uint32{
 	0: 1, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10,
-	14: 16, 15: 21, 16: 22, 17: 26, 18: 19,
+	14: 16, 18: 19,
+}
+
+// modelItem is one equipped piece on its way to the viewer.
+type modelItem struct {
+	slot    uint8
+	invType uint32
+	display uint32
+}
+
+// modelItemFor reads one equipped piece: armour through the slot table, a
+// weapon through its own inventory type so the viewer draws it on the right
+// attachment. The off-hand slot keeps its hand explicit — the viewer reads
+// inventory type 13 as a main-hand weapon, so a one-hander in the left hand
+// must arrive as an off-hand weapon — except for a shield, which has its own
+// forearm attachment.
+func modelItemFor(slot uint8, invType, display uint32) (modelItem, bool) {
+	switch slot {
+	case slotMainHand:
+		invType = 21
+	case slotOffHand:
+		if invType != 14 {
+			invType = 22
+		}
+	case slotRanged:
+		// The bow, gun or thrown weapon's own type: the viewer puts a bow
+		// (15) in the left hand and a ranged-right weapon (26) in the right.
+	default:
+		mapped, ok := modelEquipSlots[slot]
+		if !ok {
+			return modelItem{}, false
+		}
+		if invType == 20 { // a robe replaces the chest visual
+			mapped = 20
+		}
+		invType = mapped
+	}
+	return modelItem{slot: slot, invType: invType, display: display}, true
 }
 
 // modelIDForRace maps a race/gender to Wowhead's ChrModelId. Forever's custom
@@ -109,58 +155,55 @@ func (s *Service) ModelAppearance(guid uint32) (*ModelAppearance, error) {
 	}
 	defer rows.Close()
 	seen := map[uint32]bool{}
+	var items []modelItem
 	for rows.Next() {
 		var slot uint8
 		var entry uint32
 		if err := rows.Scan(&slot, &entry); err != nil {
 			return nil, err
 		}
-		invType, ok := modelEquipSlots[slot]
-		if !ok {
-			continue
-		}
 		item, ok := s.cfg.Items.Get(entry)
 		if !ok || item.DisplayID == 0 {
 			continue
 		}
-		if item.InvType == 20 { // robes replace the chest visual
-			invType = 20
-		}
-		if seen[invType] {
+		piece, ok := modelItemFor(slot, item.InvType, item.DisplayID)
+		if !ok || seen[piece.invType] {
 			continue
 		}
-		seen[invType] = true
-		out.Items = append(out.Items, [2]uint32{invType, item.DisplayID})
+		seen[piece.invType] = true
+		items = append(items, piece)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out.Items = hunterRangedOnly(out.Class, out.Items)
+	out.Items = previewItems(out.Class, items)
 	return &out, nil
 }
 
-// hunterRangedOnly keeps a hunter's bow, gun or crossbow as its only weapon in
-// the preview: the viewer would otherwise draw the ranged weapon in one hand
-// and the melee weapon in the other.
-func hunterRangedOnly(class uint8, items [][2]uint32) [][2]uint32 {
-	const classHunter, invMainHand, invOffHand, invRanged = 3, 21, 22, 26
-	if class != classHunter {
-		return items
-	}
+// previewItems turns the equipped pieces into the viewer's [inventory type,
+// display id] pairs and applies its one-item-per-hand limit: the viewer draws
+// one item per hand and the ranged slot shares the main-hand attachment with a
+// main-hand weapon, so the later item (the ranged one) would replace the
+// sword. Every class but a hunter therefore keeps only its melee pair; a
+// hunter with a ranged weapon keeps only that, the way it fights.
+func previewItems(class uint8, items []modelItem) [][2]uint32 {
+	const classHunter = 3
 	hasRanged := false
 	for _, it := range items {
-		if it[0] == invRanged {
+		if it.slot == slotRanged {
 			hasRanged = true
+			break
 		}
 	}
-	if !hasRanged {
-		return items
-	}
-	kept := items[:0]
+	out := make([][2]uint32, 0, len(items))
 	for _, it := range items {
-		if it[0] != invMainHand && it[0] != invOffHand {
-			kept = append(kept, it)
+		switch {
+		case it.slot == slotRanged && class != classHunter:
+			continue
+		case hasRanged && class == classHunter && it.slot != slotRanged:
+			continue
 		}
+		out = append(out, [2]uint32{it.invType, it.display})
 	}
-	return kept
+	return out
 }
