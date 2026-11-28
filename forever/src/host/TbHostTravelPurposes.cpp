@@ -1,5 +1,6 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/travel/TbClassTrainerSearch.h"
 #include "host/travel/TbTrainerTripPlan.h"
 
 #include "playerbot/PlayerbotAI.h"
@@ -7,6 +8,7 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/rpg/LocalPickPolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
+#include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/policy/town/TownErrandPolicy.h"
@@ -280,6 +282,12 @@ uint32_t LearnableClassSpells(Player const* bot)
     return uint32_t(spells.size());
 }
 
+ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai::PlayerTravelInfo const& info,
+    std::vector<int32> const& entries, float window)
+{
+    return sTravelMgr.GetPartitions(center, ai::travelPartitions, info, kTrainerPurpose, entries, false, window);
+}
+
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier, ai::TravelProbeCache& reachProbe)
 {
     if (qualifier != "trainer class" || !ai || !bot)
@@ -304,19 +312,24 @@ bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifi
     if (!TrainerTripWorthProbing(facts))
         return false;
 
-    // Reach, as the Turtle need asked (activeTrainerProbe): an active trainer of the payable ones inside the same window the
-    // search uses (ChooseTravelTargetAction: ClassTrainerRequestMaxDistance, the onlyPossible destinations). Without it a
-    // bot far from its trainers asked, found nothing and parked a minute, every minute. Kept for TravelProbeCache::kTtlSec.
+    // Reach, as the Turtle need asked (activeTrainerProbe): an active trainer of the payable ones that the chooser's own
+    // search (ClassTrainerSearch: the same window, partitions and IsLocationLevelValid area rule) returns from here.
+    // Without it a bot far from its trainers, or near one in an area rated above its level (a capital at 10, a starter
+    // zone at 6-8 for a level 5-9 bot), asked, found nothing and parked a minute, every minute. Kept for
+    // TravelProbeCache::kTtlSec.
     std::vector<int32_t> const entries = AvailableClassTrainers(bot, facts.spendable);
     float const window = ai::ClassTrainerRequestMaxDistance(facts.freeBot && !facts.realPlayerMaster, bot->GetLevel(),
         LearnableClassSpells(bot), 10000.0f);
     facts.trainerInReach = !entries.empty() && reachProbe.Get([&]()
     {
         ai::PlayerTravelInfo const info(bot);
-        ai::DestinationList const trainers = sTravelMgr.GetDestinations(info, kTrainerPurpose,
-            std::vector<int32>(entries.begin(), entries.end()), true, window);
-        return std::any_of(trainers.begin(), trainers.end(),
-            [&](ai::TravelDestination* trainer) { return trainer && trainer->IsActive(bot, info); });
+        ai::PartitionedTravelList const found = ClassTrainerSearch(ai::WorldPosition(bot), info,
+            std::vector<int32>(entries.begin(), entries.end()), window);
+        for (auto const& [partition, points] : found)
+            for (ai::TravelPoint const& point : points)
+                if (ai::TravelDestination* trainer = std::get<0>(point); trainer && trainer->IsActive(bot, info))
+                    return true;
+        return false;
     });
     return TrainerTripNeeded(facts);
 }

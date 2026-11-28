@@ -122,13 +122,56 @@ class TravelTrainerWiring(unittest.TestCase):
         probe = need.index("facts.trainerInReach = !entries.empty() && reachProbe.Get(")
         self.assertLess(cheap, probe)
         self.assertIn("ai::ClassTrainerRequestMaxDistance(", need)
-        self.assertIn("sTravelMgr.GetDestinations(info, kTrainerPurpose,", need)
-        self.assertRegex(need, r"GetDestinations\([^;]*true, window\)")
         self.assertIn("trainer->IsActive(bot, info)", need)
         self.assertIn("return TrainerTripNeeded(facts);", need)
         self.assertIn("return TrainerTripWorthProbing(f) && f.trainerInReach;", PLAN)
         body = function(VALUES, "bool ShouldTravelNamedValue::Calculate()")
         self.assertIn("tbhost::travel::NamedPurposeNeeded(ai, bot, getQualifier(), activeTrainerProbe)", body)
+
+    def test_need_and_chooser_run_the_same_trainer_search(self):
+        # Review of 52f8f6b34 (high): the probe used GetDestinations(onlyPossible=true) (IsPossible: area <= level + 5)
+        # while the chooser's GetPartitions applies IsLocationLevelValid (area <= level for a trainer). Both must now
+        # call the one ClassTrainerSearch, and it must be the chooser's GetPartitions with onlyPossible=false.
+        need = HOST[HOST.index("bool NamedPurposeNeeded("):]
+        probe = need[need.index("reachProbe.Get("):need.index("return TrainerTripNeeded(facts);")]
+        self.assertIn("ClassTrainerSearch(ai::WorldPosition(bot), info,", probe)
+        self.assertNotIn("GetDestinations(", need)
+        self.assertNotIn("GetPartitions(", need)
+        search = function(HOST, "ai::PartitionedTravelList ClassTrainerSearch(")
+        self.assertIn("sTravelMgr.GetPartitions(center, ai::travelPartitions, info, kTrainerPurpose, entries, false, window)",
+            search)
+        branch = CHOOSER[CHOOSER.index('else if (travelName.find("trainer") == 0)'):]
+        branch = branch[:branch.index('else if (travelName == "mount")')]
+        self.assertIn("return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);", branch)
+        self.assertNotIn("GetPartitions(", branch)
+        # The chooser's center for a free bot (no event owner, no master) is the bot itself, as in the probe.
+        execute = CHOOSER[CHOOSER.index("bool RequestNamedTravelTargetAction::Execute(Event& event)"):]
+        self.assertIn("WorldPosition center = event.GetOwner() ? event.GetOwner() : (GetMaster() ? GetMaster() : bot);",
+            execute[:execute.index('else if (travelName.find("trainer") == 0)')])
+
+    def test_level_5_to_9_near_capital_or_starter_trainer_is_the_case_that_split(self):
+        # The data the high was about: capitals rated 10, starter zones 6-8. For a level 5-9 bot each of them passes the
+        # old probe's rule (area <= level + 5) and fails the chooser's trainer ceiling (area <= level) somewhere in 5-9,
+        # so the two rules really split there; and the chooser's trainer ceiling is still the plain bot level.
+        sql = (ROOT / "forever/sql/world/2026_11_24_00_tortoisebots_zonelevels.sql").read_text()
+        levels = {int(a): int(b) for a, b in re.findall(r"\(\s*(\d+),\s*(-?\d+)\)", sql)}
+        capitals = {1519: "Stormwind", 1537: "Ironforge", 1657: "Darnassus", 1637: "Orgrimmar", 1638: "Thunder Bluff",
+                    1497: "Undercity"}
+        starters = {12: "Elwynn Forest", 1: "Dun Morogh", 141: "Teldrassil", 14: "Durotar", 215: "Mulgore",
+                    85: "Tirisfal Glades"}
+        for zone, name in capitals.items():
+            self.assertEqual(levels[zone], 10, name)
+        for zone, name in starters.items():
+            self.assertTrue(6 <= levels[zone] <= 8, name)
+        for zone, name in {**capitals, **starters}.items():
+            area = levels[zone]
+            split = [lvl for lvl in range(5, 10) if area <= lvl + 5 and area > lvl]
+            self.assertTrue(split, name)
+        valid = MGR[MGR.index("bool TravelMgr::IsLocationLevelValid("):]
+        valid = valid[:valid.index("\n}\n")]
+        self.assertIn("int32 areaCeiling = botLevel;", valid)
+        self.assertIn("if (!areaLevel || (uint32)areaCeiling < areaLevel)", valid)
+
 
 if __name__ == "__main__":
     unittest.main()

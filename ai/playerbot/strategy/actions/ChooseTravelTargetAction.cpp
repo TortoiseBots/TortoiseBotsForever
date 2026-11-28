@@ -1,5 +1,6 @@
 #include "host/ModuleLog.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/travel/TbClassTrainerSearch.h"
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
@@ -3127,9 +3128,10 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             ClassTrainerRequestMaxDistance(masterless, bot->GetLevel(),
                 tbhost::travel::LearnableClassSpells(bot), 10000.0f) :
             CampRequestMaxDistance(masterless, bot->GetLevel(), 10000.0f);
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = trainerEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, trainerMaxDistance]()
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = trainerEntries, travelInfo = PlayerTravelInfo(bot), center, trainerMaxDistance]()
             {
-                return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Trainer, entries, false, trainerMaxDistance);
+                // The same search the trainer need's reach probe runs (#302 review of 52f8f6b34): one area rule for both.
+                return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);
             });
     }
     else if (travelName == "mount")

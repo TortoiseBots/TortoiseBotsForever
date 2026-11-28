@@ -39,7 +39,7 @@ uint32_t LearnableClassSpells(Player const* bot);
 // The named travel need ("should travel named::<qualifier>"). "trainer class": a free pool bot (sRandomBotFacade.IsFreeBot)
 // with no real player master, not parked by its last trainer visit (the "no travel purpose until::trainer class" stamp
 // TrainerAction sets), with a class trainer above that teaches it a spell the money its visit may spend pays for, and one
-// such trainer active inside the window the search uses (asked through `reachProbe`, the value's 30 s cache). Every other
+// such trainer active in what the chooser's own search returns (ClassTrainerSearch, through `reachProbe`, the value's 30 s cache). Every other
 // qualifier: false (not ported on this core yet). The learnable list is cached per bot on its level, known spells and
 // required skills.
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier, ai::TravelProbeCache& reachProbe);
