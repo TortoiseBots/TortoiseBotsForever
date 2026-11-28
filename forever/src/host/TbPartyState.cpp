@@ -13,6 +13,7 @@
 #include "host/TbHostTaxi.h"
 #include "host/TbHostTown.h"
 #include "host/gear/TbGearGen.h"
+#include "host/gear/TbGearMode.h"
 #include "host/gear/TbGearPoolPure.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTransport.h"
@@ -977,6 +978,9 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             }
             totalEquipped += outcome.equipped;
             totalFailed += outcome.failed;
+            if (BotMgr::Instance().IsBot(target->GetGUID()))
+                TortoiseBots::gear::RememberGearMode(uint32(target->GetGUID().GetCounter()),
+                    TortoiseBots::GearMode{ 0, 0 });
             for (auto const& sr : outcome.slots)
             {
                 Rec rec("gear");

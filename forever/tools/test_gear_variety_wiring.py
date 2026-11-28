@@ -72,7 +72,8 @@ def check_provision(src):
     provision = body(src, "void Provision(Player* bot, Pending const& pending)", "\nvoid SendIntro(")
     for needle in (
         "gear::VarietyContext const variety{ sPlayerbotAIConfig.variedCompanionGear, 0, false, false };",
-        "gear::SetGearForTarget(bot, specArg, pending.level, -1, variety)",
+        "TierKitPoolFillMask(bot, pending.gearTier, pending.specIndex, 0)",
+        "gear::SetGearForTarget(bot, specArg, pending.level, -1, variety, poolSlots)",
         "EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)",
     ):
         if needle not in provision:
@@ -200,7 +201,7 @@ def check_regear_contract_hire(src):
     for needle in (
         "uint8 const tier = HireLifecycle::Instance().GearTier(bot->GetGUID());",
         "uint32 ownedSlots = 0;",
-        "if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety, &ownedSlots))",
+        "if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety, &ownedSlots, true))",
         "uint32 const levelledSlots = gear::kGearAllSlots & ~ownedSlots;",
         'gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety, levelledSlots);',
     ):
@@ -242,8 +243,8 @@ def check_tier_owned_slots(src):
     ):
         if needle not in equip:
             raise AssertionError("EquipTierSet missing: %s" % needle)
-    if equip.count("own(slot);") != 4:
-        raise AssertionError("EquipTierSet must mark every slot it leaves with a set piece (four sites)")
+    if equip.count("own(slot);") != 5:
+        raise AssertionError("EquipTierSet must mark every slot it leaves with a set piece or a kept cosmetic (five sites)")
 
 
 def check_tier_main_hand_before_offhand(src):

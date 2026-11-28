@@ -62,6 +62,7 @@
 #include "host/TbLuaBots.h"
 #endif
 #endif
+#include "host/gear/TbGearMode.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
 #include "AccountMgr.h"
@@ -441,6 +442,7 @@ public:
                 TortoiseBots::hire::AdvertiseAddonCaps();   // TBM:CAPS after the engine config, not at script registration
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised
                 TortoiseBots::gear::InitGearIndex();
+                TortoiseBots::gear::LoadGearModes();
                 TortoiseBots::gear::InitGearSourceIndex();
                 TortoiseBots::enchant::LoadSpecEnchants();   // the level-60 enchant choice, one world table read
                 TortoiseBots::hire::LoadAtStartup();   // P4: the contract gear sets (a missing table leaves tier sets off)
@@ -640,6 +642,14 @@ class tortoisebots_player : public PlayerScript
 {
 public:
     tortoisebots_player() : PlayerScript("tortoisebots_player") { }
+
+    // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
+    // inherit the old one's remembered gear mode.
+    void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
+    {
+        if (guid && guid.IsPlayer())
+            TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+    }
 
     void OnCreatureKill(Player* killer, Creature* killed) override
     {

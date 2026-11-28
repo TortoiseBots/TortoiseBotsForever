@@ -15,6 +15,7 @@
 
 #include "host/hire/TbHireAccounts.h"   // P1: a hire account with room for one more character
 #include "host/gear/TbGearGen.h"
+#include "host/gear/TbGearMode.h"
 #include "host/TbTalents.h"
 
 #include "runtime/HireLifecycle.h"
@@ -183,6 +184,7 @@ void DeleteUnclaimed(ObjectGuid guid, uint32_t accountId)
     if (guid.IsEmpty() || !accountId)
         return;
     Player::DeleteFromDB(guid, accountId, true, true);
+    gear::ForgetGearMode(uint32(guid.GetCounter()));
     LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: unclaimed companion {} on account {} removed", guid.ToString(), accountId);
 }
 
@@ -237,10 +239,17 @@ void Provision(Player* bot, Pending const& pending)
     talents::Sync(bot, "hire");
     std::string const specArg = GearSpecWord(bot->GetClass(), pending.specTab, pending.role);
     gear::VarietyContext const variety{ sPlayerbotAIConfig.variedCompanionGear, 0, false, false };
-    gear::SetGearForTarget(bot, specArg, pending.level, -1, variety);
+    // The pool pass fills only the slots the kit leaves alone: a slot the kit covers belongs to the kit, and filling it
+    // first would leave the levelled piece in the bags with the kit's copy equipped over it.
+    uint32 const poolSlots = pending.gearTier > 0
+        ? TierKitPoolFillMask(bot, pending.gearTier, pending.specIndex, 0)
+        : gear::kGearAllSlots;
+    if (poolSlots)
+        gear::SetGearForTarget(bot, specArg, pending.level, -1, variety, poolSlots);
     if (pending.gearTier > 0 && !EquipTierSet(bot, pending.gearTier, pending.specIndex, variety))
         LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: no tier {} set for {} ({}); the levelled kit stays",
             pending.gearTier, bot->GetName(), specArg.empty() ? "auto" : specArg);
+    gear::RememberGearMode(uint32(bot->GetGUID().GetCounter()), GearMode{ pending.gearTier, 0 });
     bot->SaveToDB();
 }
 
