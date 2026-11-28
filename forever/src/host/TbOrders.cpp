@@ -20,6 +20,7 @@
 #include "MiscPackets.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbAutogear.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbLuaBotsOrdersPure.h"
 #include "host/TbOrderQueuePure.h"
@@ -821,6 +822,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(bot->GetGUID(), tab);
         sPlayerbotDbStore.InvalidateStrategySnapshots(ai);
         ApplyKit(ai, ai->GetForcedRole(), false);
+        autogear::RefitRecordedGearMode(bot);
         return "ok";
     }
     // ---- O6: the verbs the run leader needs (run/TbRunOrders.cpp), reached through QueueOrder only ----

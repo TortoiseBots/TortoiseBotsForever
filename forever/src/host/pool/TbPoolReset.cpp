@@ -27,6 +27,7 @@
 #include "runtime/policy/infra/PoolResetPolicy.h"
 
 #include "host/TbCharStore.h"
+#include "host/gear/TbGearMode.h"
 #include "host/pool/TbPoolDb.h"
 #include "DatabaseEnv.h"
 #include "ObjectAccessor.h"
@@ -449,6 +450,8 @@ void DeleteModuleRows(std::uint64_t guid)
         TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `{}` = {}",
             table.table, table.column, guid));
     }
+    // The recycled guid must not inherit the old character's gear mode, and the in-memory copy has to go with the row.
+    gear::ForgetGearMode(static_cast<std::uint32_t>(guid));
 }
 
 // The kept characters of the pool's accounts, one query: the reset reports them and never touches them.

@@ -57,6 +57,13 @@ inline bool TierSetEligible(uint8_t level, bool tiersEnabled, uint8_t tier)
     return tiersEnabled && level == kTierHireLevel && tier >= 1 && tier <= kTierMax;
 }
 
+// A tier already remembered for the bot (a `.bot gear` pin or the hire kit it was provisioned with) stays usable when
+// the master switch is off: the switch gates new hires and new pins, not refitting a kit the bot wears.
+inline bool RecordedTierUsable(uint8_t level, uint8_t tier)
+{
+    return level == kTierHireLevel && tier >= 1 && tier <= kTierMax;
+}
+
 // The recruiter menu (runtime/HireSpecPolicy.h) index a talent tab means, per class. The menu order is not the tab
 // order (a warrior's first row is Protection, his third tab; a mage's first row is Frost, his third tab). Druid feral
 // is one tab for two menu rows: the role picks Bear (tank) or Cat.
@@ -107,6 +114,8 @@ struct TierGearRow
     uint8_t tier = 0;
     uint8_t slot = 0;
     uint32_t itemId = 0;
+    // Read from item_template at load; 0 when the prototype is missing. Only the item-level cap needs it.
+    uint32_t itemLevel = 0;
 };
 
 // The row that answers (class, spec, race, tier, slot): the race-specific row wins, else the race-0 row. False when
@@ -147,6 +156,61 @@ inline bool HasTierSet(TierGearRow const* rows, size_t count, uint8_t classId, c
         if (rows[i].classId == classId && rows[i].tier == tier && std::strcmp(rows[i].spec, spec) == 0)
             return true;
     return false;
+}
+
+// One bit per equipment slot a pool gear pass visits (0..17); a mask bit means "the pool may fill this slot".
+constexpr size_t kTierGearPoolSlots = 18;
+// `EQUIPMENT_SLOT_END` on Forever: the kit pass and the worn-copy scan walk 0..18.
+constexpr uint8_t kTierEquipSlotCount = 19;
+constexpr uint8_t kTierNoSlot = kTierEquipSlotCount;
+
+// The slots the kit leaves alone at this tier and cap: no row, or a row whose item is above the cap. A row with item 0
+// is the kit's own (it clears the slot). Only these may a pool pass touch before the kit runs; a covered slot is the
+// kit's, and filling it first would leave the worn piece in the bags with a fresh copy equipped over it.
+inline uint32_t TierPoolFillSlotMask(TierGearRow const* rows, size_t count, uint8_t classId, char const* spec,
+    uint8_t race, uint8_t tier, uint32_t ilvlCap)
+{
+    uint32_t mask = 0;
+    for (uint8_t slot = 0; slot < kTierGearPoolSlots; ++slot)
+    {
+        TierGearRow const* row = nullptr;
+        if (!LookupTierGearRow(rows, count, classId, spec, race, tier, slot, row) || !row)
+        {
+            mask |= 1u << slot;
+            continue;
+        }
+        if (row->itemId == 0)
+            continue;
+        if (ilvlCap && row->itemLevel > ilvlCap)
+            mask |= 1u << slot;
+    }
+    return mask;
+}
+
+// Finger and trinket slots are two slots of one kind: a kit row may find its own copy worn in the paired slot, where a
+// second copy is refused while that one is counted. Other slots never pair.
+inline bool TierSlotsArePaired(uint8_t a, uint8_t b)
+{
+    auto const kind = [](uint8_t slot) -> int
+    {
+        if (slot == 10 || slot == 11) return 10;   // FINGER1/FINGER2
+        if (slot == 12 || slot == 13) return 12;   // TRINKET1/TRINKET2
+        return -1;
+    };
+    int const ka = kind(a);
+    return ka >= 0 && ka == kind(b);
+}
+
+// The paired equipment slot that already wears `itemId`, or kTierNoSlot. `wornItemIds` is kTierEquipSlotCount entries,
+// 0 for an empty slot. The caller moves that copy into the row's slot instead of skipping the row.
+inline uint8_t TierWornCopySlot(uint32_t const* wornItemIds, uint8_t slot, uint32_t itemId)
+{
+    if (!wornItemIds || !itemId)
+        return kTierNoSlot;
+    for (uint8_t other = 0; other < kTierEquipSlotCount; ++other)
+        if (other != slot && TierSlotsArePaired(slot, other) && wornItemIds[other] == itemId)
+            return other;
+    return kTierNoSlot;
 }
 
 // ---- Unlock contracts ----

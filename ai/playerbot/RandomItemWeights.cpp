@@ -11,6 +11,8 @@
 #include "policy/item/ClassicItemStatPolicy.h"
 #include "host/TbSpellHelpers.h"
 
+#include <initializer_list>
+
 void RandomItemMgr::InitWeightLinks()
 {
     if (!weightStatLink.empty())
@@ -181,30 +183,70 @@ bool RandomItemMgr::CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemTem
     return true;
 }
 
-bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield)
+namespace
+{
+// One slot's spec weapon subclasses as a bitmask. This runs for every candidate of a gear pass, so the sets must stay
+// off the heap; the per-call std::unordered_set rebuilds showed up in the seed loops.
+struct WeaponSubclassMask
+{
+    uint32 mask = 0;
+
+    WeaponSubclassMask() = default;
+    WeaponSubclassMask(std::initializer_list<uint32> subclasses)
+    {
+        for (uint32 subclass : subclasses)
+            mask |= 1u << subclass;
+    }
+
+    void insert(uint32 subclass) { mask |= 1u << subclass; }
+    bool contains(uint32 subclass) const { return (mask & (1u << subclass)) != 0; }
+};
+} // namespace
+
+bool RandomItemMgr::ShouldEquipWeaponForSpecInSlot(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, uint8 slot, bool canDualWield)
 {
     if (!tpl)
         return false;
 
-    EquipmentSlots slot_mh = EQUIPMENT_SLOT_START;
-    EquipmentSlots slot_oh = EQUIPMENT_SLOT_START;
-    EquipmentSlots slot_rh = EQUIPMENT_SLOT_START;
-    for (std::map<EquipmentSlots, std::set<InventoryType> >::iterator i = viableSlots.begin(); i != viableSlots.end(); ++i)
+    // Which weapon slots this prototype can occupy (inventory type only).
+    bool fitsMainHand = false;
+    bool fitsOffHand = false;
+    bool fitsRanged = false;
+    for (std::map<EquipmentSlots, std::set<InventoryType> >::const_iterator i = viableSlots.begin(); i != viableSlots.end(); ++i)
     {
-        std::set<InventoryType> slots = viableSlots[(EquipmentSlots)i->first];
-        if (slots.find(tpl->GetInventoryType()) != slots.end())
-        {
-            if (i->first == EQUIPMENT_SLOT_MAINHAND)
-                slot_mh = i->first;
-            if (i->first == EQUIPMENT_SLOT_OFFHAND)
-                slot_oh = i->first;
-            if (i->first == EQUIPMENT_SLOT_RANGED)
-                slot_rh = i->first;
-        }
+        if (i->second.find(static_cast<InventoryType>(tpl->GetInventoryType())) == i->second.end())
+            continue;
+        if (i->first == EQUIPMENT_SLOT_MAINHAND)
+            fitsMainHand = true;
+        else if (i->first == EQUIPMENT_SLOT_OFFHAND)
+            fitsOffHand = true;
+        else if (i->first == EQUIPMENT_SLOT_RANGED)
+            fitsRanged = true;
     }
 
-    if (slot_mh == EQUIPMENT_SLOT_START && slot_oh == EQUIPMENT_SLOT_START && slot_rh == EQUIPMENT_SLOT_START)
-        return false;
+    if (slot == EQUIPMENT_SLOT_MAINHAND)
+    {
+        if (!fitsMainHand)
+            return false;
+    }
+    else if (slot == EQUIPMENT_SLOT_OFFHAND)
+    {
+        if (!fitsOffHand)
+            return false;
+    }
+    else if (slot == EQUIPMENT_SLOT_RANGED)
+    {
+        if (!fitsRanged)
+            return false;
+    }
+    else
+    {
+        // Any weapon slot, or a slot no weapon can occupy.
+        if (slot != EQUIPMENT_SLOT_END)
+            return false;
+        if (!fitsMainHand && !fitsOffHand && !fitsRanged)
+            return false;
+    }
 
     if (!spec)
         spec = static_cast<uint8>(GetFallbackSpecId(playerclass));
@@ -220,9 +262,9 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
     // where its class can wield one. Hunter and enhancement shaman already list
     // theirs, and rogue cannot use any two-hander at all (CanUseItem refuses
     // it), so fury is the only set that changes below.
-    std::unordered_set<uint32> mh_weapons;
-    std::unordered_set<uint32> oh_weapons;
-    std::unordered_set<uint32> r_weapons;
+    WeaponSubclassMask mh_weapons;
+    WeaponSubclassMask oh_weapons;
+    WeaponSubclassMask r_weapons;
 
     switch (playerclass)
     {
@@ -414,20 +456,24 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
     }
     }
 
-    if (slot_mh == EQUIPMENT_SLOT_MAINHAND)
-    {
-        return mh_weapons.find(tpl->GetSubClass()) != mh_weapons.end();
-    }
-    if (slot_oh == EQUIPMENT_SLOT_OFFHAND)
-    {
-        return oh_weapons.find(tpl->GetSubClass()) != oh_weapons.end();
-    }
-    if (slot_rh == EQUIPMENT_SLOT_RANGED)
-    {
-        return r_weapons.find(tpl->GetSubClass()) != r_weapons.end();
-    }
+    if (slot == EQUIPMENT_SLOT_MAINHAND)
+        return mh_weapons.contains(tpl->GetSubClass());
+    if (slot == EQUIPMENT_SLOT_OFFHAND)
+        return oh_weapons.contains(tpl->GetSubClass());
+    if (slot == EQUIPMENT_SLOT_RANGED)
+        return r_weapons.contains(tpl->GetSubClass());
 
-    return false;
+    // Any weapon slot: the first slot the prototype fits decides, as before.
+    if (fitsMainHand)
+        return mh_weapons.contains(tpl->GetSubClass());
+    if (fitsOffHand)
+        return oh_weapons.contains(tpl->GetSubClass());
+    return r_weapons.contains(tpl->GetSubClass());
+}
+
+bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield)
+{
+    return ShouldEquipWeaponForSpecInSlot(bot, playerclass, spec, tpl, EQUIPMENT_SLOT_END, canDualWield);
 }
 
 bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield)
@@ -440,21 +486,23 @@ bool RandomItemMgr::ShouldEquipWeaponForSlot(Player const* bot, uint8 playerclas
     if (!tpl)
         return false;
 
-    // Shield specs and dual-wield/slot-constrained classes have a slot-aware
-    // policy; every other class keeps the plain any-slot answer (fail-open).
-    if (playerclass != CLASS_WARRIOR && playerclass != CLASS_PALADIN && playerclass != CLASS_SHAMAN && playerclass != CLASS_HUNTER)
-        return ShouldEquipWeaponForSpec(bot, playerclass, spec, tpl, canDualWield);
-
     if (!spec)
         spec = static_cast<uint8>(GetFallbackSpecId(playerclass));
 
     if (!m_weightScales[spec].info.id)
         return false;
 
-    // The policy header owns the sets (single source of truth with the
-    // standalone test); the scale id maps back to the spec name it loaded.
-    // Non-tank shaman specs stay fail-open inside the policy.
-    return ai::SpecWeaponAllowed(playerclass, m_weightScales[spec].info.name,
+    // Shield specs and slot-constrained classes have a slot-aware policy; every other class asks the same spec sets
+    // for the requested slot.
+    std::string const& specName = m_weightScales[spec].info.name;
+    bool const policySpec = playerclass == CLASS_WARRIOR || playerclass == CLASS_PALADIN ||
+        playerclass == CLASS_HUNTER ||
+        (playerclass == CLASS_SHAMAN && (specName == "shamantank" || specName == "enhance"));
+    if (!policySpec)
+        return ShouldEquipWeaponForSpecInSlot(bot, playerclass, spec, tpl, slot, canDualWield);
+
+    // The policy header owns the sets (single source of truth with the standalone test).
+    return ai::SpecWeaponAllowed(playerclass, specName,
         tpl->GetClass(), tpl->GetSubClass(), slot, canDualWield);
 }
 
