@@ -13,7 +13,6 @@
 #include <condition_variable>
 #include <cstdint>
 #include <ctime>
-#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -23,9 +22,7 @@
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#include <windows.h>
-#else
+#ifndef _WIN32
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -82,16 +79,21 @@ inline bool SplitActionLogDirParent(std::string const& dirPath, std::string& par
 
 // Tracks log filenames currently open or being opened by BotActionLog::Open so
 // the background sweep cannot unlink a file that became active mid-scan.
+// Filenames reserved for deletion stay out of the mutex during unlink I/O so
+// slow volumes cannot block foreground opens or closes on other files.
 class ActionLogActiveRegistry
 {
 public:
-    void Acquire(std::string const& pathOrName)
+    [[nodiscard]] bool TryAcquire(std::string const& pathOrName)
     {
         std::string const leaf = ActionLogLeafName(pathOrName);
         if (leaf.empty())
-            return;
+            return false;
         std::lock_guard<std::mutex> g(mu_);
+        if (deleting_.count(leaf) != 0)
+            return false;
         ++counts_[leaf];
+        return true;
     }
 
     void Release(std::string const& pathOrName)
@@ -120,17 +122,36 @@ public:
     }
 
     template <typename Fn>
-    bool RunIfInactive(std::string const& leaf, Fn&& fn)
+    bool RunIfInactive(std::string const& pathOrName, Fn&& fn)
     {
-        std::lock_guard<std::mutex> g(mu_);
-        if (counts_.find(leaf) != counts_.end())
+        std::string const leaf = ActionLogLeafName(pathOrName);
+        if (leaf.empty())
             return false;
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            if (counts_.find(leaf) != counts_.end() || deleting_.count(leaf) != 0)
+                return false;
+            deleting_.insert(leaf);
+        }
+
+        struct ReservationGuard
+        {
+            ActionLogActiveRegistry& reg;
+            std::string const& leaf;
+            ~ReservationGuard()
+            {
+                std::lock_guard<std::mutex> g(reg.mu_);
+                reg.deleting_.erase(leaf);
+            }
+        } guard{*this, leaf};
+
         return fn();
     }
 
 private:
     mutable std::mutex mu_;
     std::unordered_map<std::string, uint32_t> counts_;
+    std::unordered_set<std::string> deleting_;
 };
 
 class ActionLogActiveGuard
@@ -147,15 +168,15 @@ public:
     ActionLogActiveGuard(ActionLogActiveGuard const&) = delete;
     ActionLogActiveGuard& operator=(ActionLogActiveGuard const&) = delete;
 
-    void Reset(std::string const& pathOrName)
+    [[nodiscard]] bool TryReset(std::string const& pathOrName)
     {
         Release();
-        leaf_ = ActionLogLeafName(pathOrName);
-        if (!leaf_.empty())
-        {
-            reg_.Acquire(leaf_);
-            armed_ = true;
-        }
+        std::string const leaf = ActionLogLeafName(pathOrName);
+        if (leaf.empty() || !reg_.TryAcquire(leaf))
+            return false;
+        leaf_ = std::move(leaf);
+        armed_ = true;
+        return true;
     }
 
     void Release()
@@ -192,6 +213,7 @@ struct ActionLogSweepConfig
 struct ActionLogSweepHooks
 {
     std::function<void(std::string const&)> beforeUnlink;
+    std::function<void(std::string const&)> duringUnlink;
 };
 
 struct ActionLogSweepResult
@@ -321,6 +343,8 @@ inline ActionLogSweepResult SweepBotLogDir(
                 hooks->beforeUnlink(files[i].name);
 
             bool const deleted = active.RunIfInactive(files[i].name, [&]() {
+                if (hooks && hooks->duringUnlink)
+                    hooks->duringUnlink(files[i].name);
                 return ::unlinkat(dfd, files[i].name.c_str(), 0) == 0;
             });
             if (deleted)
@@ -347,133 +371,16 @@ inline ActionLogSweepResult SweepBotLogDir(
 
 #else  // _WIN32
 
-namespace fs = std::filesystem;
-
-inline bool IsWindowsDirSafe(fs::path const& dir, bool& rejectedSymlink)
-{
-    std::error_code ec;
-    fs::file_status const st = fs::symlink_status(dir, ec);
-    if (ec)
-        return false;
-    if (fs::is_symlink(st))
-    {
-        rejectedSymlink = true;
-        return false;
-    }
-    DWORD const attrs = ::GetFileAttributesW(dir.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES)
-        return false;
-    if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
-    {
-        rejectedSymlink = true;
-        return false;
-    }
-    return (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
-}
-
+// Windows deletion is disabled until enumeration and deletion can be anchored
+// to an opened directory handle that preserves directory identity across the
+// sweep (GetFileAttributesW/fs::remove re-resolves by path).
 inline ActionLogSweepResult SweepBotLogDir(
-    ActionLogSweepConfig const& cfg,
-    ActionLogActiveRegistry& active,
-    std::atomic<bool> const& cancel,
-    ActionLogSweepHooks const* hooks = nullptr)
+    ActionLogSweepConfig const& /*cfg*/,
+    ActionLogActiveRegistry& /*active*/,
+    std::atomic<bool> const& /*cancel*/,
+    ActionLogSweepHooks const* /*hooks*/ = nullptr)
 {
-    ActionLogSweepResult result;
-    std::vector<std::string> candidates;
-    if (!cfg.configuredDir.empty())
-        candidates.push_back(cfg.configuredDir);
-    else
-        candidates = cfg.legacyCandidates;
-
-    fs::path dir;
-    for (std::string const& candidate : candidates)
-    {
-        if (IsWindowsDirSafe(candidate, result.rejectedSymlink))
-        {
-            dir = candidate;
-            break;
-        }
-        if (result.rejectedSymlink)
-            return result;
-    }
-    if (dir.empty())
-        return result;
-
-    result.opened = true;
-    int64_t const nowSec = cfg.nowSec ? cfg.nowSec : static_cast<int64_t>(std::time(nullptr));
-    auto const fsNow = fs::file_time_type::clock::now();
-
-    std::vector<ActionLogFile> files;
-    std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-    {
-        if (cancel.load(std::memory_order_acquire))
-        {
-            result.cancelled = true;
-            break;
-        }
-        std::error_code fileEc;
-        fs::file_status const status = it->symlink_status(fileEc);
-        std::string name = it->path().filename().string();
-        if (fileEc || !ActionLogEntryDeletable(name, fs::is_regular_file(status), fs::is_symlink(status)))
-            continue;
-        uintmax_t const size = it->file_size(fileEc);
-        if (fileEc)
-            continue;
-        auto const written = it->last_write_time(fileEc);
-        if (fileEc)
-            continue;
-
-        ActionLogFile f;
-        f.name = std::move(name);
-        f.bytes = size;
-        f.mtime = nowSec - std::chrono::duration_cast<std::chrono::seconds>(fsNow - written).count();
-        files.push_back(std::move(f));
-    }
-
-    if (!result.cancelled)
-    {
-        std::unordered_set<std::string> const liveNames = active.Snapshot();
-        for (ActionLogFile& f : files)
-            f.live = liveNames.count(f.name) != 0;
-
-        std::vector<size_t> const picked = PickActionLogDeletions(
-            files, nowSec, cfg.maxAgeDays, cfg.maxTotalMB);
-
-        for (size_t i : picked)
-        {
-            if (cancel.load(std::memory_order_acquire))
-            {
-                result.cancelled = true;
-                break;
-            }
-            if (hooks && hooks->beforeUnlink)
-                hooks->beforeUnlink(files[i].name);
-
-            bool const deleted = active.RunIfInactive(files[i].name, [&]() {
-                bool dummy = false;
-                if (!IsWindowsDirSafe(dir, dummy))
-                    return false;
-                std::error_code rmEc;
-                return fs::remove(dir / files[i].name, rmEc) && !rmEc;
-            });
-            if (deleted)
-            {
-                result.freedBytes += files[i].bytes;
-                ++result.removed;
-            }
-        }
-    }
-
-    result.totalFiles = files.size();
-    uint64_t totalBytes = 0;
-    for (ActionLogFile const& f : files)
-    {
-        totalBytes += f.bytes;
-        if (f.live)
-            ++result.liveFiles;
-    }
-    result.keptBytes = totalBytes - std::min(totalBytes, result.freedBytes);
-    return result;
+    return ActionLogSweepResult{};
 }
 
 #endif  // _WIN32

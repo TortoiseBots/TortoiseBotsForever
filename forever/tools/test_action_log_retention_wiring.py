@@ -105,6 +105,8 @@ class Retention(unittest.TestCase):
         open_body = function_body(self.cpp_code, r"std::FILE\*\s+BotActionLog::Open\s*\(")
         self.assertIn("sActiveLogs", open_body,
                       "Open() does not register active filenames with retention")
+        self.assertIn("TryReset", open_body,
+                      "Open() does not skip filenames currently reserved for deletion")
         for fn_sig in (r"void\s+BotActionLog::Close\s*\(\s*uint32",
                        r"void\s+BotActionLog::CloseAll\s*\(",
                        r"void\s+BotActionLog::RefreshScope\s*\(",
@@ -119,6 +121,18 @@ class Retention(unittest.TestCase):
         ensure = function_body(self.cpp_code, r"std::string\s+BotActionLog::EnsureLogDir\s*\(")
         self.assertIn("create_directories(configured", ensure)
         self.assertIn("ec.message()", ensure, "a failed create does not report its OS reason")
+
+    def test_windows_retention_does_not_delete_by_path(self):
+        # Windows lacks dirfd-anchored unlinkat here; path-based fs::remove after
+        # IsWindowsDirSafe can delete from a replacement directory at the same path.
+        retention = text(AI / "ActionLogRetention.h")
+        m = re.search(r"#ifndef\s+_WIN32\b.*?#else\s*//\s*_WIN32(.*?)#endif\s*//\s*_WIN32", retention, re.DOTALL)
+        self.assertIsNotNone(m, "missing #else // _WIN32 retention block in ActionLogRetention.h")
+        win_block = code(m.group(1))
+        self.assertNotIn("fs::remove", win_block,
+                         "Windows retention still deletes files by path via fs::remove")
+        self.assertNotIn("DeleteFile", win_block,
+                         "Windows retention still deletes files by path via DeleteFile")
 
 
 class BlockedDestination(unittest.TestCase):

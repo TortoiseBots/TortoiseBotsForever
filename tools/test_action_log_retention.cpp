@@ -305,7 +305,7 @@ int main()
             if (!acquiredMidSweep && name == becameActive.filename().string())
             {
                 acquiredMidSweep = true;
-                registry.Acquire(becameActive.string());
+                CHECK(registry.TryAcquire(becameActive.string()));
             }
         };
 
@@ -325,7 +325,7 @@ int main()
     }
 
     // 7. Concurrent open/close/sweep stress: an acquired file is never unlinked
-    //    while held active.
+    //    while held active, and TryAcquire skips files reserved for deletion.
     {
         TempDir tmp("action-log-race");
         fs::path botsDir = tmp.path / "logs" / "bots";
@@ -340,7 +340,8 @@ int main()
             {
                 std::string fname = "Bot" + std::to_string(i % 8) + "_acc1_20261017-031500.log";
                 fs::path p = botsDir / fname;
-                registry.Acquire(p.string());
+                if (!registry.TryAcquire(p.string()))
+                    continue;
                 WriteOldLogFile(p, 512, oldTime);
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 if (!fs::exists(p))
@@ -367,6 +368,131 @@ int main()
         stop.store(true);
         sweeper.join();
         CHECK(disappearedWhileActive.load() == 0);
+    }
+
+    // 8. A stalled deletion must not hold the active-log mutex: foreground
+    //    operations on other filenames complete without waiting, and opens on
+    //    the reserved filename skip without waiting.
+    {
+        ActionLogActiveRegistry registry;
+        CHECK(registry.TryAcquire("fg_active.log"));
+
+        std::mutex m;
+        std::condition_variable cv;
+        bool inDelete = false;
+        bool releaseDelete = false;
+
+        std::thread worker([&]() {
+            CHECK(registry.RunIfInactive("stalled.log", [&]() {
+                {
+                    std::lock_guard<std::mutex> g(m);
+                    inDelete = true;
+                }
+                cv.notify_all();
+                std::unique_lock<std::mutex> g(m);
+                cv.wait_for(g, std::chrono::seconds(2), [&]() { return releaseDelete; });
+                return true;
+            }));
+        });
+
+        {
+            std::unique_lock<std::mutex> g(m);
+            CHECK(cv.wait_for(g, std::chrono::seconds(2), [&]() { return inDelete; }));
+        }
+
+        std::atomic<bool> fgDone{false};
+        std::atomic<bool> otherAcquired{false};
+        std::atomic<bool> reservedSkipped{false};
+        std::thread fg([&]() {
+            otherAcquired.store(registry.TryAcquire("other.log"), std::memory_order_release);
+            registry.Release("other.log");
+            registry.Release("fg_active.log");
+            (void)registry.Snapshot();
+            reservedSkipped.store(!registry.TryAcquire("stalled.log"), std::memory_order_release);
+            fgDone.store(true, std::memory_order_release);
+        });
+
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+        while (!fgDone.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+
+        CHECK(fgDone.load(std::memory_order_acquire));
+        CHECK(otherAcquired.load(std::memory_order_acquire));
+        CHECK(reservedSkipped.load(std::memory_order_acquire));
+
+        {
+            std::lock_guard<std::mutex> g(m);
+            releaseDelete = true;
+        }
+        cv.notify_all();
+        fg.join();
+        worker.join();
+
+        CHECK(registry.TryAcquire("stalled.log"));
+        registry.Release("stalled.log");
+    }
+
+    // 9. End-to-end SweepBotLogDir stalled mid-unlink via ActionLogRetentionWorker
+    //    does not block foreground registry ops on other files and skips the
+    //    file being unlinked without waiting.
+    {
+        TempDir tmp("action-log-stalled-sweep");
+        fs::path botsDir = tmp.path / "logs" / "bots";
+        fs::create_directories(botsDir);
+
+        fs::path victim = botsDir / "Stall_acc7_20261017-031500.log";
+        WriteOldLogFile(victim, 2048, oldTime);
+
+        ActionLogActiveRegistry registry;
+        ActionLogRetentionWorker worker;
+        ActionLogSweepConfig cfg;
+        cfg.configuredDir = botsDir.string();
+        cfg.maxAgeDays = 3;
+        cfg.maxTotalMB = 2048;
+        cfg.nowSec = now;
+
+        std::mutex m;
+        std::condition_variable cv;
+        bool enteredUnlink = false;
+        bool allowUnlink = false;
+        ActionLogSweepHooks hooks;
+        hooks.duringUnlink = [&](std::string const&) {
+            {
+                std::lock_guard<std::mutex> g(m);
+                enteredUnlink = true;
+            }
+            cv.notify_all();
+            std::unique_lock<std::mutex> g(m);
+            cv.wait_for(g, std::chrono::seconds(2), [&]() { return allowUnlink; });
+        };
+
+        ActionLogSweepResult res;
+        CHECK(worker.TrySchedule([&](std::atomic<bool> const& cancel) {
+            res = SweepBotLogDir(cfg, registry, cancel, &hooks);
+        }));
+
+        {
+            std::unique_lock<std::mutex> g(m);
+            CHECK(cv.wait_for(g, std::chrono::seconds(2), [&]() { return enteredUnlink; }));
+        }
+
+        auto start = std::chrono::steady_clock::now();
+        CHECK(registry.TryAcquire("Other_acc8_20261017-031500.log"));
+        registry.Release("Other_acc8_20261017-031500.log");
+        CHECK(!registry.TryAcquire(victim.string()));
+        auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start).count();
+        CHECK(elapsedMs < 50);
+
+        {
+            std::lock_guard<std::mutex> g(m);
+            allowUnlink = true;
+        }
+        cv.notify_all();
+        CHECK(worker.WaitIdleForTests(std::chrono::seconds(2)));
+        CHECK(res.removed == 1);
+        CHECK(!fs::exists(victim));
+        worker.Shutdown();
     }
 
     if (g_failed)

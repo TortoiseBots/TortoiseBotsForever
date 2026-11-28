@@ -266,14 +266,20 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     std::string path;
     bool const legacyLayout = sPlayerbotAIConfig.actionLogDir.empty();
     ActionLogActiveGuard activeGuard(sActiveLogs);
+    int lastOpenErr = 0;
     for (uint32 seq = 0; seq < 100 && !f; ++seq)
     {
         path = BuildPath(bot, seq);
         if (path.empty()) return nullptr;
-        activeGuard.Reset(path);
+        if (!activeGuard.TryReset(path))
+        {
+            lastOpenErr = EBUSY;
+            continue;
+        }
         FILE* candidate = fopen(path.c_str(), "a");
         if (!candidate)
         {
+            lastOpenErr = errno;
             // Fallback for the LogsDir-less layout only: mangosd may have been
             // launched from the layout root rather than from bin/, in which
             // case ../logs/bots/ doesn't exist but logs/bots/ does. With
@@ -287,6 +293,7 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
                 alt = alt.substr(3); // drop the "../"
             candidate = fopen(alt.c_str(), "a");
             if (candidate) path = alt;
+            else lastOpenErr = errno;
         }
         if (!candidate)
             break;
@@ -301,7 +308,7 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     if (!f)
     {
         activeGuard.Release();
-        int const error = errno;
+        int const error = lastOpenErr ? lastOpenErr : errno;
         sOpenRetryAtMs.store(now + kActionLogOpenRetryMs, std::memory_order_relaxed);
         if (!sOpenFailureReported.exchange(true))
             sLog.outError("BotActionLog: cannot open %s (%s); bot action logs are paused for %d s",
