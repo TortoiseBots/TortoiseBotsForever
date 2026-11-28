@@ -140,6 +140,9 @@ public:
         return nullptr;
     }
 
+    // The real worker queues it; the fake applies it at once, which is what the queue does by the next read.
+    void Execute(char const* text) { DirectExecute(text); }
+
     void DirectExecute(char const* text)
     {
         ++writes;
