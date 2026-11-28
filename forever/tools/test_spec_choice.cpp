@@ -66,6 +66,33 @@ int main()
     CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleHealer, 0, 11, 0) == 0);
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, 1, hy::RoleDps, 11, 0, 0) == 1);
 
+    // 3b. A forced role names the class's single tree for that role, so the
+    // role alone re-targets gear without a respec.
+    // Healer: holy/restoration, even with the points in a damage tree.
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleHealer, 0, 0, 11) == 0);  // ret -> holy
+    CHECK(sp::ResolveKitSpecTab(sp::ClassDruid, 20, -1, hy::RoleHealer, 11, 0, 0) == 2);    // balance -> restoration
+    CHECK(sp::ResolveKitSpecTab(sp::ClassDruid, 20, -1, hy::RoleHealer, 0, 11, 0) == 2);    // feral -> restoration
+    CHECK(sp::ResolveKitSpecTab(sp::ClassShaman, 20, -1, hy::RoleHealer, 11, 0, 0) == 2);   // elemental -> restoration
+    CHECK(sp::ResolveKitSpecTab(sp::ClassShaman, 20, -1, hy::RoleHealer, 0, 11, 0) == 2);   // enhancement -> restoration
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPriest, 20, -1, hy::RoleHealer, 0, 0, 11) == 1);   // shadow -> holy
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPriest, 20, -1, hy::RoleHealer, 11, 0, 0) == 0);   // discipline stays
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPriest, 20, -1, hy::RoleHealer, 0, 11, 0) == 1);   // holy stays
+    // A healer|damage bitmask never drops the priest healer into Shadow.
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPriest, 20, -1, hy::RoleHealer | hy::RoleDps, 0, 0, 11) == 1);
+    // Damage: a paladin and a priest have one damage tree; the others keep theirs.
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleDps, 11, 0, 0) == 2);    // holy -> retribution
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleDps, 0, 0, 11) == 2);    // retribution stays
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPriest, 20, -1, hy::RoleDps, 11, 0, 0) == 2);     // discipline -> shadow
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPriest, 20, -1, hy::RoleDps, 0, 11, 0) == 2);     // holy -> shadow
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPriest, 20, -1, hy::RoleDps, 0, 0, 11) == 2);     // shadow stays
+    CHECK(sp::ResolveKitSpecTab(sp::ClassShaman, 20, -1, hy::RoleDps, 11, 0, 0) == 0);     // elemental stays
+    CHECK(sp::ResolveKitSpecTab(sp::ClassShaman, 20, -1, hy::RoleDps, 0, 11, 0) == 1);     // enhancement stays
+    CHECK(sp::ResolveKitSpecTab(sp::ClassDruid, 20, -1, hy::RoleDps, 11, 0, 0) == 0);      // balance stays
+    CHECK(sp::ResolveKitSpecTab(sp::ClassDruid, 20, -1, hy::RoleDps, 0, 11, 0) == 1);      // feral stays
+    CHECK(sp::ResolveKitSpecTab(sp::ClassRogue, 20, -1, hy::RoleDps, 0, 0, 11) == 2);      // subtlety stays
+    // An explicit `.tb spec` outranks the role.
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, 2, hy::RoleHealer, 11, 0, 0) == 2);
+
     // 4. DefaultSpecRole: DPS specs on hybrid classes resolve to RoleDps, not RoleHealer
     CHECK(sp::DefaultSpecRole(sp::ClassPriest, 20, 2) == hy::RoleDps);     // shadow
     CHECK(sp::DefaultSpecRole(sp::ClassPriest, 20, 0) == hy::RoleHealer);  // disc

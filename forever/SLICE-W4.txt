@@ -279,6 +279,7 @@ ai/playerbot/RandomItemWeights.cpp
 ai/playerbot/strategy/actions/EquipAction.cpp
 ai/playerbot/strategy/generic/MaintenanceStrategy.cpp
 ai/playerbot/strategy/actions/SellAction.cpp
+ai/playerbot/strategy/actions/ServiceNpcsInReach.cpp
 ai/playerbot/strategy/actions/BuyAction.cpp
 ai/playerbot/strategy/actions/RepairAllAction.cpp
 ai/playerbot/strategy/actions/TrainerAction.cpp
@@ -412,7 +413,7 @@ ai/playerbot/strategy/values/VendorValues.cpp
 ai/playerbot/strategy/actions/DestroyItemAction.cpp
 ai/playerbot/strategy/actions/ServiceNearbyNpcAction.cpp
 # Guild participation: the owner's `speak` whisper word, so a guilded bot can talk in guild chat
-# (SayAction -> PlayerbotAI::SayToGuild -> GuildSayCompat, forever/src/compat/TbCompat_P.h). The accept, stay and
+# (SayAction -> PlayerbotAI::SayToGuild, which checks the rank's guild-speak right). The accept, stay and
 # founding drivers are host code (forever/src/host/TbHostGuildJoin.cpp), not a legacy action.
 ai/playerbot/strategy/actions/SayAction.cpp
 runtime/PassingBuffsService.cpp
@@ -421,6 +422,10 @@ runtime/PassingBuffsService.cpp
 # skipped. The masters/pool split is GreetAction's own (RandomBotGreet gates pool bots).
 ai/playerbot/strategy/actions/GreetAction.cpp
 ai/playerbot/strategy/generic/EmoteStrategy.cpp
+# Say rows (TBF #335): the four generic rows of the Turtle build, opt-in with TortoiseBots.Chat.Say. The action gets the
+# line from host/TbBotSay.cpp and the strategy is added by the slice factory only while that key is on. The hunter's two
+# ammo rows in HunterStrategy.cpp use the same action.
+ai/playerbot/strategy/generic/SayStrategy.cpp
 
 # Duels: the duel strategy (duel target -> attack duel opponent), so a bot fights a duel with its class kit.
 ai/playerbot/strategy/generic/DuelStrategy.cpp

@@ -49,6 +49,7 @@ Feature const kFeatures[] = {
     { "addon-hint", "TortoiseBots.Player.AddonHint", true, 0, "Add-on hint for new players" },
     { "quest-group-offer", "TortoiseBots.World.QuestGroupOffer", true, 0, "Quest group offers" },
     { "texts-localize", "TortoiseBots.Texts.Localize", true, 0, "Bot whispers in your language" },
+    { "bot-texts", "TortoiseBots.BotTexts.Enable", true, 0, "Bot reply lines" },
     { "max-bots", "TortoiseBots.Player.MaxBots", false, 4, "Bots per player" },
     { "ritual-fill", "TortoiseBots.RitualFill.Enable", true, 0, "Bots fill multi-user objects" },
     { "ritual-fill-range", "TortoiseBots.RitualFill.Range", false, 30, "Fill range (yd)" },

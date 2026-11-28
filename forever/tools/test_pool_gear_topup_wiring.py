@@ -41,12 +41,13 @@ def check_caps(gear_src):
         "ai::TargetMaxQualityForLevel(level)",
         "target->CanEquipNewItem(",
         "target->EquipNewItem(",
-        "target->DestroyItem(",
+        "TortoiseBots::ReleaseReplacedItem(target, worn)",
+        "TortoiseBots::ReleaseReplacedItem(target, off)",
     ):
         if needle not in fn:
             raise AssertionError("TopUpGearForTarget missing: %s" % needle)
-    if "StoreNewItem(" in fn:
-        raise AssertionError("TopUpGearForTarget must not stash the replaced grey/white (TB destroys it)")
+    if "DestroyItem(worn->GetBagSlot()" in fn or "DestroyItem(off->GetBagSlot()" in fn:
+        raise AssertionError("TopUpGearForTarget must release the replaced grey/white through the seam")
 
 
 def check_host_mask(host_src):

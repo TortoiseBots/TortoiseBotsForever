@@ -469,7 +469,7 @@ bool HandleLootMethod(ChatHandler* handler, h3::Words const& args, size_t argSta
     if (!ResolveCommanderParty(handler, std::string(), commanderGuid, lead, bots, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
 
-    run::OrderAnswer const ans = run::tasks::SetLootMethodForParty(lead, bots, order);
+    run::OrderAnswer const ans = run::tasks::SetLootMethodForParty(lead, h3::SenderPlayer(handler), bots, order);
     if (!ans.accepted)
         return h3::Fail(handler, args, "cmd", ans.code, ans.text);
 

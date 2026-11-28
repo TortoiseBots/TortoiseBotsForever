@@ -2967,7 +2967,7 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
 }
 } // namespace
 
-void TravelNodeMap::generateWalkPathMapSync(uint32 mapId, uint32& donePairs, uint32& linkedPairs, uint32 logEvery, uint32& sinceLog, uint32 totalPairs)
+void TravelNodeMap::generateWalkPathMapSync(uint32 mapId, uint32& doneNodes, uint32 totalNodes, uint32& donePairs, uint32& linkedPairs, uint32& loggedNodes, uint32 startMs)
 {
     for (auto& startNode : sTravelNodeMap.GetNodes(WorldPosition(mapId, 1, 1)))
     {
@@ -3008,15 +3008,21 @@ void TravelNodeMap::generateWalkPathMapSync(uint32 mapId, uint32& donePairs, uin
             ++donePairs;
             if (startNode->GetLinks()->size() > linksBefore)
                 ++linkedPairs;
-
-            if (logEvery && ++sinceLog >= logEvery)
-            {
-                sinceLog = 0;
-                sLog.outString("TortoiseBots: travel walk links %u/%u pairs, %u linked.", donePairs, totalPairs, linkedPairs);
-            }
         }
 
         startNode->setLinked(true);
+        ++doneNodes;
+
+        // Progress only moves with a finished node: failed attempts are aggregated into the pair counter, so a node that
+        // cannot link keeps trying and still logs at most once.
+        if (!ai::TravelGenProgressDue(doneNodes, totalNodes, loggedNodes))
+            continue;
+
+        loggedNodes = doneNodes;
+        uint32 const elapsedSec = (WorldTimer::getMSTime() - startMs) / 1000;
+        uint32 const leftNodes = totalNodes > doneNodes ? totalNodes - doneNodes : 0;
+        sLog.outString("TortoiseBots: travel walk links %u/%u nodes done, %u pairs tried, %u linked (%u min so far, about %u min left).",
+            doneNodes, totalNodes, donePairs, linkedPairs, elapsedSec / 60, ai::TravelGenEtaMinutes(elapsedSec, doneNodes, leftNodes));
     }
 }
 
@@ -3445,31 +3451,14 @@ void TravelNodeMap::generatePaths(bool helpers)
     for (auto& startNode : GetNodes())
         nodeMaps[startNode->GetMapId()] = true;
 
-    uint32 totalPairs = 0;
-    for (auto& entry : nodeMaps)
-        for (auto& startNode : GetNodes(WorldPosition(entry.first, 1, 1)))
-        {
-            if (startNode->IsLinked())
-                continue;
-            uint32 kept = 0;
-            for (auto& endNode : GetNodes(*startNode->getPosition(), ai::kTravelGenLinkRadius))
-            {
-                if (kept >= ai::kTravelGenMaxLinksPerNode)
-                    break;
-                if (startNode == endNode || startNode->GetMapId() != endNode->GetMapId())
-                    continue;
-                ++kept;
-                ++totalPairs;
-            }
-        }
+    uint32 totalNodes = 0;
+    for (auto& startNode : GetNodes())
+        if (!startNode->IsLinked())
+            ++totalNodes;
 
-    uint32 logEvery = totalPairs / 25;
-    if (logEvery < 1)
-        logEvery = 1;
-
-    uint32 donePairs = 0, linkedPairs = 0, sinceLog = 0;
+    uint32 doneNodes = 0, donePairs = 0, linkedPairs = 0, loggedNodes = 0;
     uint32 startMs = WorldTimer::getMSTime();
-    sLog.outString("TortoiseBots: travel walk links started for %u nodes (%u candidate pairs).", (uint32)GetNodes().size(), totalPairs);
+    sLog.outString("TortoiseBots: travel walk links started for %u nodes.", totalNodes);
 
     std::vector<uint32> mapIds;
     for (auto& entry : nodeMaps)
@@ -3478,10 +3467,10 @@ void TravelNodeMap::generatePaths(bool helpers)
 
     // Single-threaded: navmesh tile loading is not thread-safe.
     for (uint32 mapId : mapIds)
-        generateWalkPathMapSync(mapId, donePairs, linkedPairs, logEvery, sinceLog, totalPairs);
+        generateWalkPathMapSync(mapId, doneNodes, totalNodes, donePairs, linkedPairs, loggedNodes, startMs);
 
-    sLog.outString("TortoiseBots: travel walk links done: %u nodes, %u pairs attempted, %u linked (%us).",
-        (uint32)GetNodes().size(), donePairs, linkedPairs, (WorldTimer::getMSTime() - startMs) / 1000);
+    sLog.outString("TortoiseBots: travel walk links done: %u of %u nodes, %u pairs tried, %u linked (%us).",
+        doneNodes, totalNodes, donePairs, linkedPairs, (WorldTimer::getMSTime() - startMs) / 1000);
 
     // Taxi links run before removeLowNodes so flight-master nodes stay linked when components are counted.
     sLog.outString("-Generating taxi paths");
@@ -3519,6 +3508,9 @@ void TravelNodeMap::generateAll()
             return;
         }
 
+        builtFromEmptyStore = true;
+        sLog.outString("TortoiseBots: building the bot travel map; it can take several minutes, with long quiet stretches.");
+        sLog.outString("TortoiseBots: do not stop the server; if you do, nothing is saved and the next start begins again.");
         sLog.outString("-Generating nodes");
         generateNodes();
         hasToFullGen = true;
@@ -3667,9 +3659,15 @@ void TravelNodeMap::saveNodeStore(bool force)
     if (!hasToSave && !force)
         return;
 
+    bool const fromEmptyStore = builtFromEmptyStore;
+    builtFromEmptyStore = false;
+
     if (!tbhost::travel::NodeStoreWritable())
     {
-        sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved");
+        if (ai::DecideTravelGenPersistNotice(fromEmptyStore, false, 0) == ai::TravelGenPersistNotice::NotWritable)
+            sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved and the next start will build again.");
+        else
+            sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved");
         return;
     }
 
@@ -3766,6 +3764,20 @@ void TravelNodeMap::saveNodeStore(bool force)
 
         sLog.outString(">> Saved %d travelNode Paths, %d points.", paths,points);
     }
+
+    switch (ai::DecideTravelGenPersistNotice(fromEmptyStore, true, anodes.size()))
+    {
+    case ai::TravelGenPersistNotice::SavedReuseOnNextBoot:
+        sLog.outString("TortoiseBots: travel map saved (" SIZEFMTD " nodes). This happens once, on the first start only; later starts just load it.",
+            anodes.size());
+        break;
+    case ai::TravelGenPersistNotice::EmptyStoreRemains:
+        sLog.outString("TortoiseBots: travel map build produced 0 nodes; the store remains empty and the next start will build again.");
+        break;
+    case ai::TravelGenPersistNotice::None:
+    case ai::TravelGenPersistNotice::NotWritable:
+        break;
+    }
 }
 
 void TravelNodeMap::loadNodeStore()
@@ -3775,6 +3787,8 @@ void TravelNodeMap::loadNodeStore()
     // connection aborts the server on a missing table instead of answering null.
     if (sPlayerbotAIConfig.generateTravelNodes)
         tbhost::travel::EnsureNodeTables();
+
+    builtFromEmptyStore = false;
 
     bool missing = false;
 
@@ -3788,6 +3802,7 @@ void TravelNodeMap::loadNodeStore()
         m_map_nodes.clear();
         hasToGen = false;
         hasToFullGen = false;
+        builtFromEmptyStore = false;
         sLog.outInfo("TortoiseBots: %s; the travel graph stays empty and travel does nothing", why);
     };
 

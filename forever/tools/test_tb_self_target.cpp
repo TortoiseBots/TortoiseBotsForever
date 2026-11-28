@@ -44,6 +44,11 @@ int main()
         CHECK(tg::IsPowerWord(word));
     CHECK(!tg::IsPowerWord("tank"));
     CHECK(!tg::IsPowerWord("Mtank"));
+    CHECK(tg::IsUnequipWord("guid"));
+    CHECK(!tg::IsUnequipWord("GUID"));
+    CHECK(!tg::IsUnequipWord("Mtank"));
+    CHECK(!tg::IsUnequipWord("123"));
+    CHECK(!tg::IsUnequipWord(""));
     for (char const* word : { "1", "1234", "999999999" })
         CHECK(tg::IsIdWord(word));
     CHECK(!tg::IsIdWord("0"));
@@ -79,6 +84,24 @@ int main()
             v = 7;
             CHECK(!tg::ParseIdWord(word, v));
             CHECK(v == 7);   // a refused word leaves the output alone
+        }
+    }
+
+    // `.tb unequip ... guid <guid>`: the decimal GUID low part `.tb additem` prints in created=. No sign, no space, no suffix, no zero,
+    // and a value that does not fit a uint64 is refused rather than wrapped.
+    {
+        std::uint64_t g = 0;
+        for (char const* word : { "1", "123", "4294967295", "18446744073709551615" })
+            CHECK(tg::ParseGuidCounterWord(word, g));
+        g = 0;
+        CHECK(tg::ParseGuidCounterWord("123", g) && g == 123);
+        CHECK(tg::ParseGuidCounterWord("18446744073709551615", g) && g == std::uint64_t(-1));
+        for (char const* word : { "0", "00", "-1", "+1", "1x", "x1", " 1", "1 ", "0x10", "1.5", "",
+                                  "18446744073709551616", "012345678901234567890" })
+        {
+            g = 7;
+            CHECK(!tg::ParseGuidCounterWord(word, g));
+            CHECK(g == 7);   // a refused word leaves the output alone
         }
     }
 

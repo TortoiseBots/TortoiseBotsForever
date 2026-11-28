@@ -6,19 +6,29 @@
 // Default pass, about an hour in all: classes, census, stats and Legacy Points pages, then talents (27 specs x 7 level
 // groups), stat priority, gear and enchants.
 // PvP pass: set `window.__aotcPvpOnly = 1` before pasting (or call `window.__aotcPvp({...})` in the same tab) and it
-// reads the same talent, gear and enchant pages with one PvP option of the "Region and ruleset" filter selected at a
-// time, posting each result with a `ruleset` field. The other selected options are switched off before the requested
-// one is selected, and a capture is posted only when the page's own results label names the requested ruleset and
-// the results are fresh (or the page already showed exactly it); the filter must still hold that ruleset alone. A
-// page without that evidence is skipped and logged, never filed as PvP. Steps: forever/data/aotc/README.md.
+// loads each spec's talents page at the ruleset's own URL (`/<region>/pvp` path suffix), posting the page with a
+// `ruleset` field. The site has that ruleset control on talents pages only, so gear and enchants are not read per
+// ruleset. A capture is posted only when both the page title and the value shown by the visible control whose
+// accessible name is exactly "Region and ruleset" name the requested ruleset; only that control counts, so a hidden
+// copy, another dropdown or a control that merely shows "US PvP" cannot stand in for it, and anything else is
+// logged and skipped, never filed as PvP.
+// The pass also reads each spec's PvP Build page (`/forever/<class>/<spec>/pvp`): the top 100 characters of that
+// spec by K/D across every ruleset, with their point splits, stat priority and gear. One `pvp-build-<class>-<spec>`
+// dump per spec, accepted only when the page title says it is that class and spec's PvP Build page (an ordinary spec
+// page is refused) and the page yields both its talent point splits and its gear. Steps: forever/data/aotc/README.md.
 (() => {
 const SPECS = {paladin:['retribution','protection','holy'], druid:['feral','restoration','balance'], warrior:['protection','fury','arms'],
   shaman:['enhancement','restoration','elemental'], hunter:['beast-mastery','marksmanship','survival'], priest:['shadow','holy','discipline'],
   rogue:['combat','subtlety','assassination'], mage:['frost','arcane','fire'], warlock:['affliction','demonology','destruction']};
 const PVP_RULESETS = ['US PvP', 'EU PvP', 'KR PvP', 'TW PvP'];
 const PAGE_KINDS = ['talents', 'gear', 'enchants'];
+// The site has a "Region and ruleset" control on talents pages only (gear/enchant URLs have no ruleset suffix).
+const PVP_KINDS = ['talents'];
 const TALENT_COLS = 'name,spell,row,col,pct,chars,eligible,usualRank,maxRank';
-const POLL_MS = 500, SCOPE_WAIT_MS = 10000;
+const TALENT_GROUPS = ['10\u201319', '20\u201329', '30\u201339', '40\u201349', '50\u201359', '60', 'All levels'];
+const LEVEL_POLL_MS = 500;
+const LEVEL_WAIT_MS = 10000;
+const SPLIT_RE = /^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+) of(?: ([\d,]+))?/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const post = (n, o) => fetch('http://127.0.0.1:8799/' + n, {method: 'POST', body: JSON.stringify(o)});
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -50,81 +60,264 @@ function grabTalents(doc) {
     return {avg: avgs[ti] || null, t: tal};
   });
   const splits = [...doc.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.textContent).trim())
-    .map(t => t.match(/^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+) of/)).filter(Boolean).map(m => [m[1], +m[2], +m[3].replace(/,/g, '')]);
+    .map(t => t.match(SPLIT_RE)).filter(Boolean).map(m => [m[1], +m[2], +m[3].replace(/,/g, '')]);
   return {trees, splits};
 }
-// One talent dump: every level group of the page as it stands (already filtered to a ruleset when given). With a
-// ruleset each level group must be shown for that ruleset before it is read; an unverified group drops the page.
-async function talentData(f, path, cls, spec, ruleset, guard) {
-  const doc = f.contentDocument;
+function buttonActive(b) {
+  for (const a of ['aria-pressed', 'aria-selected', 'aria-checked']) {
+    const v = b.getAttribute(a);
+    if (v === 'true') return true;
+    if (v === 'false') return false;
+  }
+  const cur = b.getAttribute('aria-current');
+  if (cur === 'false') return false;
+  if (cur) return true;
+  const ds = b.getAttribute('data-state');
+  if (ds) return /^(checked|on|active|selected)$/.test(ds) ? true : /^(unchecked|off|inactive)$/.test(ds) ? false : null;
+  return null;
+}
+function levelSelectionOk(buttons, target) {
+  if (buttonActive(target) === false) return false;
+  for (const other of buttons) {
+    if (other !== target && buttonActive(other) === true) return false;
+  }
+  return true;
+}
+function hasTalents(data) {
+  return Array.isArray(data && data.trees) && data.trees.length > 0 &&
+    data.trees.every(tr => Array.isArray(tr.t) && tr.t.length > 0);
+}
+function treeCellsSignature(tree) {
+  return JSON.stringify((tree && tree.t) || []);
+}
+function splitLabelsOf(doc) {
+  return [...doc.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.textContent).trim())
+    .filter(t => SPLIT_RE.test(t));
+}
+function avgCountOf(label) {
+  const m = String(label || '').match(/\bover ([\d,]+) characters\b/);
+  return m ? m[1].replace(/,/g, '') : null;
+}
+function splitTotalOf(label) {
+  const m = String(label || '').match(SPLIT_RE);
+  return m && m[4] ? m[4].replace(/,/g, '') : null;
+}
+function uniqueCountMatches(counts) {
+  const present = counts.filter(Boolean);
+  return new Set(present).size <= 1;
+}
+function grabSnapshot(doc) {
+  const data = grabTalents(doc);
+  const avgNodes = doc.querySelectorAll('[aria-label^="Average "]').length;
+  const splitLabels = splitLabelsOf(doc);
+  return {data, avgNodes, splitLabels};
+}
+function sectionsComplete(snap, minTrees = 1) {
+  const data = snap.data;
+  if (!hasTalents(data) || data.trees.length < minTrees) return false;
+  if (snap.avgNodes > 0 && (snap.avgNodes !== data.trees.length || data.trees.some(tr => tr.avg == null))) return false;
+  if (!uniqueCountMatches(data.trees.map(tr => avgCountOf(tr.avg)))) return false;
+  if (!uniqueCountMatches(snap.splitLabels.map(splitTotalOf))) return false;
+  return true;
+}
+function allSectionsRefreshed(before, now) {
+  if (!sectionsComplete(now, before.data.trees.length)) return false;
+  const prevTrees = before.data.trees;
+  const curTrees = now.data.trees;
+  for (let i = 0; i < prevTrees.length; i++) {
+    if (curTrees[i].t.length < prevTrees[i].t.length) return false;
+    if (treeCellsSignature(curTrees[i]) === treeCellsSignature(prevTrees[i])) return false;
+    if (prevTrees[i].avg != null && (curTrees[i].avg == null || curTrees[i].avg === prevTrees[i].avg)) return false;
+  }
+  if (before.splitLabels.length > 0) {
+    if (!now.splitLabels.length) return false;
+    if (JSON.stringify(now.splitLabels) === JSON.stringify(before.splitLabels)) return false;
+  }
+  return true;
+}
+function levelButtons(doc) {
+  return [...doc.querySelectorAll('[role=group][aria-label="Talent level"] button')];
+}
+// One talent dump: every expected level group of the page. Clicking a level button polls until the button
+// selection holds, every tree, average-point label and split list has refreshed (unless that group was already
+// active on load), and any ruleset guard still holds; a missing, empty or stuck group drops the page.
+async function talentData(f, path, cls, spec, ruleset, opts = {}) {
+  const wait = opts.sleep || sleep;
+  const pollMs = opts.pollMs || LEVEL_POLL_MS;
+  const waitMs = opts.waitMs === undefined ? LEVEL_WAIT_MS : opts.waitMs;
   const out = {url: path, cls, spec, cols: TALENT_COLS, brackets: {}};
   if (ruleset) out.ruleset = ruleset;
-  for (const b of [...doc.querySelectorAll('[role=group][aria-label="Talent level"] button')]) {
-    const group = b.textContent.trim();
-    if (ruleset) {
-      const seen = await readAfterActivate(doc, b, guard, ruleset);
-      if (seen.verdict !== 'ok') throw new Error('level group "' + group + '" not shown for ' + ruleset + ' (' + refusal(seen) + ')');
-    } else {
-      b.click(); await sleep(2000);
+  try {
+    let doc = f.contentDocument;
+    let buttons = levelButtons(doc);
+    for (let waited = 0; !buttons.length && waited < waitMs; waited += pollMs) {
+      await wait(pollMs);
+      doc = f.contentDocument;
+      buttons = levelButtons(doc);
     }
-    out.brackets[group] = grabTalents(doc);
+    const byGroup = new Map();
+    for (const b of buttons) {
+      const label = b.textContent.trim();
+      if (!byGroup.has(label)) byGroup.set(label, b);
+    }
+    for (const group of TALENT_GROUPS) {
+      if (!byGroup.has(group)) throw new Error('level group "' + group + '" is missing');
+    }
+    // Wait for the initial grid before clicking away so a late first render is never filed under the next group.
+    let initialBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+    let initial = grabSnapshot(doc);
+    for (let waited = 0; (initialBusy || !sectionsComplete(initial)) && waited < waitMs; waited += pollMs) {
+      await wait(pollMs);
+      doc = f.contentDocument;
+      initialBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+      initial = grabSnapshot(doc);
+    }
+    if (initialBusy) throw new Error('level group "' + TALENT_GROUPS[0] + '" did not finish loading');
+    if (!sectionsComplete(initial)) throw new Error('level group "' + TALENT_GROUPS[0] + '" rendered an empty talent grid');
+
+    const ordered = [...TALENT_GROUPS].sort((a, b) => {
+      const aa = buttonActive(byGroup.get(a)) === true ? 0 : 1;
+      const bb = buttonActive(byGroup.get(b)) === true ? 0 : 1;
+      return aa - bb;
+    });
+    const captured = new Map();
+    let deferredFirst = false;
+
+    for (let i = 0; i < ordered.length; i++) {
+      const group = ordered[i];
+      doc = f.contentDocument;
+      buttons = levelButtons(doc);
+      const b = buttons.find(x => x.textContent.trim() === group);
+      if (!b) throw new Error('level group "' + group + '" is missing');
+
+      const wasActive = buttonActive(b);
+      const alreadyActive = wasActive === true && levelSelectionOk(buttons, b);
+      const before = grabSnapshot(doc);
+      if (!alreadyActive) b.click();
+
+      let accepted = null;
+      let lastScope = {ok: true};
+      let lastSelection = true;
+      let lastBusy = false;
+      let lastNonEmpty = false;
+      for (let waited = 0; ; waited += pollMs) {
+        doc = f.contentDocument;
+        buttons = levelButtons(doc);
+        const curBtn = buttons.find(x => x.textContent.trim() === group);
+        if (!curBtn) throw new Error('level group "' + group + '" is missing');
+        lastBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+        lastSelection = levelSelectionOk(buttons, curBtn);
+        lastScope = ruleset ? pageScope({want: ruleset, title: doc.title, filter: visibleFilterText(doc)}) : {ok: true};
+        const now = grabSnapshot(doc);
+        lastNonEmpty = sectionsComplete(now, before.data.trees.length);
+        const changed = alreadyActive || allSectionsRefreshed(before, now);
+        if (!lastBusy && lastSelection && lastScope.ok && lastNonEmpty && changed) {
+          accepted = now.data;
+          break;
+        }
+        if (waited >= waitMs) break;
+        await wait(pollMs);
+      }
+
+      if (!accepted) {
+        if (wasActive === null && !captured.size && !deferredFirst &&
+            !lastBusy && lastSelection && lastScope.ok && lastNonEmpty) {
+          deferredFirst = true;
+          ordered.push(group);
+          continue;
+        }
+        if (!lastScope.ok) throw new Error('level group "' + group + '" no longer shows ' + ruleset + ' (' + lastScope.why + ')');
+        if (!lastSelection) throw new Error('level group "' + group + '" is not active');
+        if (lastBusy) throw new Error('level group "' + group + '" did not finish loading');
+        if (!lastNonEmpty) throw new Error('level group "' + group + '" rendered an empty talent grid');
+        throw new Error('level group "' + group + '" did not refresh the talent grid');
+      }
+      captured.set(group, accepted);
+    }
+    for (const group of TALENT_GROUPS) out.brackets[group] = captured.get(group);
+    return out;
+  } finally {
+    if (f && typeof f.remove === 'function') f.remove();
   }
-  f.remove();
-  return out;
 }
-// The "Region and ruleset" filter. The site draws it as a popover of toggles on some views and as an inline list
-// on others, so its options are found by their label text ("US PvP", "EU Normal", ...), not by markup.
-const OPTION_RE = /^(?:region and ruleset\s*:?\s*)?(?:([A-Z]{2})\s*[-\u2013\u00b7]?\s*(PvP|Normal|Roleplay)|(PvP|Normal|Roleplay)\s*\(?([A-Z]{2})\)?)(?:\s*\(\d[\d,.% ]*\))?$/i;
+// The "Region and ruleset" control (talents pages only). Its values are recognised by their label text
+// ("US PvP", "EU Normal", ...), not by markup, because the site draws it as a popover on one view and an inline
+// list on another. Only the control itself counts, and only by the accessible name of its caption. A ruleset is
+// also a path suffix on the talent URL, so the PvP pass loads the page for a ruleset and only has to read it back.
 const MENTION_RE = /(US|EU|KR|TW)\s*[-\u2013\u00b7]?\s*(PvP|Normal|Roleplay)/gi;
-const ROW_RE = /^.*: (<?[\d.]+)%, ([\d,]+) of ([\d,]+) characters$/;
-const OPTION_SEL = 'button,[role=option],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=radio],[role=checkbox],[aria-checked],[aria-pressed],label,input[type=checkbox],input[type=radio]';
-const TRIGGER_SEL = 'button,[role=combobox],[role=button],summary,[aria-haspopup]';
+const TRIGGER_SEL = 'button,[role=combobox],[role=button],summary,[aria-haspopup],select';
 const title = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 function optionLabelOf(m) {
   const rule = title(m[2] || m[3]);
   return (m[1] || m[4]).toUpperCase() + ' ' + (rule === 'Pvp' ? 'PvP' : rule);
 }
-function rulesetOptions(doc) {
-  const found = [];
-  for (const el of doc.querySelectorAll(OPTION_SEL)) {
-    const text = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ');
-    const m = text.match(OPTION_RE); if (!m) continue;
-    // a <label> wraps its input and is the control that receives the click; keep one entry per control
-    const w = el.closest('label') || el;
+// The rulesets a text names, in order and once each: canonical PvP labels ("US PvP"), other realm types as written.
+function namedRulesets(text) {
+  const out = [];
+  for (const m of String(text || '').matchAll(MENTION_RE)) {
     const label = optionLabelOf(m);
-    if (!found.some(o => o.w === w)) found.push({w, label});
+    if (!out.includes(label)) out.push(label);
   }
-  return found;
+  return out;
 }
-function filterTrigger(doc) {
-  const hits = [...doc.querySelectorAll(TRIGGER_SEL)].filter(e => /region and ruleset/i.test(
-    (e.getAttribute('aria-label') || '') + ' ' + (e.textContent || '')));
-  // the innermost trigger: a wrapper's text contains the phrase too
-  return hits.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length)[0] || null;
+// The one control the guard reads is the site's "Region and ruleset" select. Its accessible name is exactly that
+// caption; a control that only shows a ruleset (a standalone "US PvP" button) proves nothing about which control
+// the page has, so it is refused instead of being read.
+const RULESET_CONTROL = 'region and ruleset';
+// A control counts only when it is on screen: a hidden copy or another dropdown must not stand in for the real
+// "Region and ruleset" control.
+function shown(e) {
+  if (typeof e.closest === 'function' && e.closest('[hidden],[aria-hidden="true"]')) return false;
+  const view = e.ownerDocument && e.ownerDocument.defaultView;
+  const style = view && view.getComputedStyle ? view.getComputedStyle(e) : null;
+  if (style && (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse')) return false;
+  if (typeof e.getClientRects === 'function') return e.getClientRects().length > 0;
+  return e.offsetParent != null;
 }
-async function openRulesets(doc) {
-  let opts = rulesetOptions(doc);
-  for (let i = 0; i < 3 && !opts.length; i++) {
-    const t = filterTrigger(doc); if (!t) break;
-    t.click(); await sleep(1200); opts = rulesetOptions(doc);
+// The control's accessible name: aria-labelledby, else aria-label, else its <label> text with the value the control
+// itself shows taken out (a wrapping label also holds the chosen option's text).
+function accessibleName(e) {
+  const doc = e.ownerDocument;
+  const byId = String(e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+    .map(id => (doc && typeof doc.getElementById === 'function' ? doc.getElementById(id) : null))
+    .filter(Boolean);
+  if (byId.length) return byId.map(x => x.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
+  const own = String(e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  if (own) return own;
+  const labels = e.labels && e.labels.length ? [...e.labels]
+    : (typeof e.closest === 'function' && e.closest('label') ? [e.closest('label')] : []);
+  const value = String(e.textContent || '').replace(/\s+/g, ' ').trim();
+  return labels.map(l => String(l.textContent || '').replace(/\s+/g, ' ').trim())
+    .map(t => (value ? t.split(value).join(' ') : t))
+    .join(' ').replace(/\s+/g, ' ').trim();
+}
+// What a control currently shows: a native <select>'s chosen option, else the option inside it marked checked,
+// pressed or selected, else the control's own label.
+function filterValueOf(e) {
+  const sel = typeof e.matches === 'function' && e.matches('select') ? e : (e.querySelector ? e.querySelector('select') : null);
+  if (sel) {
+    const chosen = sel.selectedOptions ? [...sel.selectedOptions] : [...sel.querySelectorAll('option')].filter(o => o.selected);
+    return chosen.map(o => o.textContent || '').join(' ').trim();
   }
-  return opts;
+  const on = [...e.querySelectorAll('[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"],input:checked')];
+  if (on.length) return on.map(x => (x.getAttribute('aria-label') || '') + ' ' + (x.textContent || '')).join(' ').trim();
+  return ((e.getAttribute('aria-label') || '') + ' ' + (e.textContent || '')).trim();
 }
-// true/false when the control states it, null when it does not (then no capture is accepted on that alone).
-function optionState(w) {
-  const own = w.matches('input') ? [w] : [...w.querySelectorAll('input[type=checkbox],input[type=radio]')];
-  if (own.length === 1) return own[0].checked;
-  for (const a of ['aria-checked', 'aria-pressed', 'aria-selected']) {
-    const v = w.getAttribute(a);
-    if (v === 'true') return true;
-    if (v === 'false') return false;
-  }
-  const ds = w.getAttribute('data-state');
-  if (ds) return /^(checked|on|active|selected)$/.test(ds) ? true : /^(unchecked|off|inactive)$/.test(ds) ? false : null;
-  return null;
+// The one visible control whose accessible name is exactly "Region and ruleset". A labelled control that is hidden
+// gets no second chance from another control; several visible ones that disagree prove nothing and are refused.
+function filterControl(doc) {
+  const candidates = [...doc.querySelectorAll(TRIGGER_SEL)]
+    .filter(e => accessibleName(e).toLowerCase() === RULESET_CONTROL && shown(e));
+  if (!candidates.length) return null;
+  const named = candidates.map(e => namedRulesets(filterValueOf(e))).filter(n => n.length === 1).map(n => n[0]);
+  if (new Set(named).size > 1) return null;
+  return candidates[0];
 }
-const radioLike = w => w.matches('input[type=radio],[role=radio],[role=menuitemradio]') ||
-  !!w.querySelector('input[type=radio],[role=radio],[role=menuitemradio]');
+// What the ruleset dropdown currently shows; '' when there is no single visible control to read.
+function visibleFilterText(doc) {
+  const control = filterControl(doc);
+  return control ? filterValueOf(control) : '';
+}
 // Only the four PvP rulesets are valid scopes; a Normal or Roleplay realm is refused, never filed as PvP.
 function canonRuleset(s) {
   if (s == null) return null;
@@ -141,168 +334,86 @@ function canonRulesets(asked) {
   }
   return {rulesets: out};
 }
-// The result rows themselves (percentages and counts), never the filter controls: the talent grid labels, else the
-// gear and enchant list rows. This is what a refresh is judged by.
-function resultRows(doc, guard) {
+// A capture's proof: both the page title ("... Talents on US PvP") and the dropdown's visible value must name the
+// requested ruleset and nothing else. Rows that merely differ cannot show which ruleset rendered them, so a page
+// that does not say it is refused instead of filed as PvP.
+function pageScope(o) {
+  const want = canonRuleset(o.want);
+  if (!want) return {ok: false, why: '"' + o.want + '" is not a PvP ruleset'};
+  for (const [where, text] of [['page title', o.title], ['ruleset dropdown', o.filter]]) {
+    const names = namedRulesets(text);
+    if (!names.length) return {ok: false, why: 'the ' + where + ' names no ruleset'};
+    if (names.length > 1) return {ok: false, why: 'the ' + where + ' names ' + names.join(', ')};
+    if (names[0].toLowerCase() !== want.toLowerCase()) return {ok: false, why: 'the ' + where + ' names ' + names[0]};
+  }
+  return {ok: true, ruleset: want};
+}
+// The talents URL for a ruleset: the site keeps a ruleset as a path suffix, never a query parameter.
+function talentsPvpPath(cls, spec, ruleset) {
+  const want = canonRuleset(ruleset);
+  if (!want) return null;
+  return '/forever/talents/' + cls + '/' + spec + '/' + want.slice(0, 2).toLowerCase() + '/pvp';
+}
+// The PvP Build page: the top 100 characters of one spec by K/D, every ruleset mixed, so it has no ruleset suffix.
+function pvpBuildPath(cls, spec) {
+  return '/forever/' + cls + '/' + spec + '/pvp';
+}
+const words = s => String(s || '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+// The build page is accepted only when its title says it is the PvP Build page of the class and spec it was opened
+// for; an ordinary spec page names the same class and spec and is refused.
+function buildTitleOk(title, cls, spec) {
+  const t = words(title);
+  if (!t.includes('pvp build')) return {ok: false, why: 'the page title is not a PvP Build page'};
+  if (!t.includes(words(cls))) return {ok: false, why: 'the page title names no ' + cls};
+  if (!t.includes(words(spec))) return {ok: false, why: 'the page title names no ' + words(spec)};
+  return {ok: true};
+}
+// One gear line: "Head: Premier Scaled Headguard: 26%, 25 of 98 characters".
+function gearRow(text) {
+  const m = String(text || '').trim().replace(/\s+/g, ' ')
+    .match(/^(.*?): (.*?): (<?[\d.]+)%, ([\d,]+) of ([\d,]+) characters$/);
+  if (!m) return null;
+  return [m[1].trim(), m[2].trim(), m[3].startsWith('<') ? 0.05 : +m[3], +m[4].replace(/,/g, ''), +m[5].replace(/,/g, '')];
+}
+// One talent point split: "31/20/0: 62.5%, 125 of 200 characters"; the site's buttons append a sentence after it
+// ("… characters. Show its most common build"), and the total is optional.
+function splitRow(text) {
+  const m = String(text || '').trim().replace(/\s+/g, ' ')
+    .match(/^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+)(?: of ([\d,]+))?.*?characters\b/);
+  if (!m) return null;
+  return [m[1], +m[2], +m[3].replace(/,/g, ''), m[4] ? +m[4].replace(/,/g, '') : null];
+}
+// The talent splits the page lists: a button's label or text, else the page's own lines.
+function buildSplits(doc) {
   const root = doc.querySelector('article') || doc.body;
-  if (!root) return [];
-  const widgets = (guard && guard.widgets) || [];
-  // a control or anything that carries one (a popover wrapper) is not a result row
-  const inFilter = el => widgets.some(w => w === el || w.contains(el) || el.contains(w));
-  const grid = [...root.querySelectorAll('a[data-wowhead][aria-label]')]
-    .filter(a => !inFilter(a)).map(a => (a.getAttribute('aria-label') || '').trim()).filter(t => t.includes('%'));
-  if (grid.length) return grid;
-  return [...root.querySelectorAll('span.sr-only')].filter(s => !inFilter(s))
-    .map(s => s.textContent.trim()).filter(t => ROW_RE.test(t));
+  const out = [];
+  const add = text => {
+    const row = splitRow(text);
+    if (row && !out.some(x => x[0] === row[0])) out.push(row);
+  };
+  for (const b of root.querySelectorAll('button')) {
+    add(b.getAttribute('aria-label') || '');
+    add(b.textContent);
+  }
+  if (!out.length) for (const line of root.innerText.split('\n')) add(line);
+  return out;
 }
-// A ruleset name the page shows for its results (a chip or heading in the results area), with the filter's own
-// controls left out. Empty means the page shows no scope label, so only a result refresh can vouch for the scope.
-function scopeLabels(doc, guard) {
+// The gear lines, with the slot inline; the site's accessible row spans come first, the visible text is the fallback.
+function buildGear(doc) {
   const root = doc.querySelector('article') || doc.body;
-  if (!root) return [];
-  const g = guard || {};
-  const trig = g.trigger || filterTrigger(doc);
-  const widgets = g.widgets || [];
-  const inFilter = el => widgets.some(w => w === el || w.contains(el) || el.contains(w)) ||
-    (trig && (trig === el || trig.contains(el))) || !!el.closest('[role=menu],[role=listbox],[role=dialog]');
-  const out = new Set();
-  for (const el of root.querySelectorAll('*')) {
-    if (inFilter(el)) continue;
-    const raw = (el.getAttribute && el.getAttribute('aria-label')) || el.textContent || '';
-    const text = raw.trim();
-    if (!text || text.length > 32) continue;
-    for (const m of text.matchAll(MENTION_RE)) out.add(optionLabelOf(m));
+  const out = [];
+  for (const s of root.querySelectorAll('span.sr-only')) {
+    const row = gearRow(s.textContent); if (row) out.push(row);
   }
-  return [...out];
-}
-// The one decision a capture makes:
-//   mismatch - the page names a different ruleset, or more than one;
-//   wait     - nothing proves the rows were rendered for `want` yet;
-//   ok       - the rows are non-empty and either changed after the selection, or the page was already showing
-//              exactly that scope before anything was touched and names it, or the control this read is for was
-//              already selected (its rows are the page's own render) and the page names no other scope.
-// `requireLabel` (a ruleset selection) adds the page's own label for `want` as proof: rows that merely differ can
-// be a half-applied or stale selection, so without the label nothing is accepted. `filterOk` is the filter state
-// at the same look; a second realm type still on means the selection is not final.
-function scopeVerdict(o) {
-  const want = String(o.want).toLowerCase();
-  const labels = (o.labels || []).map(l => String(l).toLowerCase());
-  if (labels.length && !(labels.length === 1 && labels[0] === want)) return 'mismatch';
-  if (o.filterOk === false) return 'wait';
-  if (!o.rowsNow || !o.rowsNow.length) return 'wait';
-  if (o.requireLabel) {
-    if (!labels.length) return 'wait';
-    const before = o.rowsBefore || [];
-    return before.join('\n') !== o.rowsNow.join('\n') || o.alreadyScoped === true ? 'ok' : 'wait';
+  if (!out.length) for (const line of root.innerText.split('\n')) {
+    const row = gearRow(line); if (row) out.push(row);
   }
-  const before = o.rowsBefore || [];
-  if (before.join('\n') !== o.rowsNow.join('\n')) return 'ok';
-  if (o.controlActive === true) return 'ok';
-  return labels.length === 1 && o.alreadyScoped === true ? 'ok' : 'wait';
+  return out;
 }
-// The filter must still hold `want` alone. When its options are no longer in the page (the popover is closed and
-// unmounted) there is nothing to read, and the label or refresh check carries the capture.
-function filterStateOk(doc, want) {
-  const opts = rulesetOptions(doc);
-  if (!opts.length) return true;
-  const target = opts.find(o => o.label.toLowerCase() === want.toLowerCase());
-  if (!target || optionState(target.w) !== true) return false;
-  return !opts.some(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
-}
-// Polls until the result rows prove the requested scope, the page names another scope, or the wait runs out.
-// `retryMismatch` waits a label for another ruleset out while a selection settles; at the deadline it is reported.
-// `requireLabel` turns "rows, but no label ever named `want`" into `no-scope`, so the caller skips the capture.
-async function awaitScopedResults(read, want, o = {}) {
-  const pollMs = o.pollMs || POLL_MS;
-  const waitMs = o.waitMs === undefined ? SCOPE_WAIT_MS : o.waitMs;
-  const wait = o.sleep || sleep;
-  let labels = [], filterOk;
-  for (let waited = 0; ; waited += pollMs) {
-    const state = read();
-    labels = state.labels || [];
-    filterOk = state.filterOk;
-    const verdict = scopeVerdict({rowsBefore: o.rowsBefore, rowsNow: state.rows, labels, want,
-      alreadyScoped: o.alreadyScoped, controlActive: o.controlActive, filterOk, requireLabel: o.requireLabel});
-    if (verdict === 'ok' || (verdict === 'mismatch' && !o.retryMismatch)) return {verdict, labels, filterOk};
-    if (waited >= waitMs) {
-      if (verdict === 'mismatch') return {verdict, labels, filterOk};
-      return {verdict: o.requireLabel && !labels.length ? 'no-scope' : 'timeout', labels, filterOk};
-    }
-    await wait(pollMs);
-  }
-}
-// Which option to click next, or null when the selection is final: with a checkbox list every other selected
-// option is switched off before the wanted one comes on, so the page can never render the wanted ruleset together
-// with another (that render would otherwise be a candidate for the final result). A radio group deselects the rest
-// itself, so it takes one click on the wanted option.
-function nextClick(o) {
-  const want = String(o.want).toLowerCase();
-  const on = (o.options || []).filter(x => x.on === true);
-  if (o.radio) return on.some(x => x.label.toLowerCase() === want) ? null : o.want;
-  const other = on.find(x => x.label.toLowerCase() !== want);
-  if (other) return other.label;
-  return on.some(x => x.label.toLowerCase() === want) ? null : o.want;
-}
-// Selects `want` alone and does not return until the results are shown for it. Returns {ok:true, guard} or
-// {ok:false, noFilter}; every refusal is logged with what the page offered or currently shows.
-async function applyRuleset(doc, want) {
-  const where = doc.location.pathname;
-  if (!canonRuleset(want)) { log('ERR ' + want + ' is not a PvP ruleset'); return {ok: false}; }
-  const opts = await openRulesets(doc);
-  if (!opts.length) {
-    const noFilter = !filterTrigger(doc);
-    log('ERR no "Region and ruleset" filter on ' + where);
-    return {ok: false, noFilter};
-  }
-  const guard = {widgets: opts.map(o => o.w), trigger: filterTrigger(doc)};
-  const target = opts.find(o => o.label.toLowerCase() === want.toLowerCase());
-  if (!target) { log('ERR filter has no ' + want + ' on ' + where + ' (found: ' + opts.map(o => o.label).join(', ') + ')'); return {ok: false}; }
-  if (optionState(target.w) === null) { log('ERR cannot read the filter state on ' + where); return {ok: false}; }
-  const alreadyScoped = optionState(target.w) === true &&
-    !opts.some(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
-  const before = resultRows(doc, guard);
-  const radio = radioLike(target.w);
-  // the option list is read again before each click, because the page may redraw the controls
-  for (let n = 0; n < 20; n++) {
-    const now = (await openRulesets(doc)).map(o => ({label: o.label, on: optionState(o.w), w: o.w}));
-    const step = nextClick({want, radio, options: now});
-    if (!step) break;
-    const hit = now.find(o => o.label.toLowerCase() === step.toLowerCase());
-    if (!hit) break;
-    hit.w.click();
-    await sleep(step.toLowerCase() === want.toLowerCase() ? 1000 : 600);
-  }
-  if (!filterStateOk(doc, want)) { log('ERR could not switch every other realm type off on ' + where); return {ok: false}; }
-  doc.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-  const seen = await awaitScopedResults(
-    () => ({rows: resultRows(doc, guard), labels: scopeLabels(doc, guard), filterOk: filterStateOk(doc, want)}), want,
-    {rowsBefore: before, alreadyScoped, requireLabel: true, retryMismatch: true});
-  if (seen.verdict !== 'ok') {
-    log('ERR cannot verify the results are for ' + want + ' on ' + where + ' (' + refusal(seen) + ')');
-    return {ok: false};
-  }
-  return {ok: true, guard};
-}
-// What a refused capture says: the scope the page names instead, the unproven render, or the way the wait ended.
-function refusal(seen) {
-  if (seen.verdict === 'mismatch') return 'the page names ' + seen.labels.join(', ');
-  if (seen.verdict === 'no-scope') return 'the page names no ruleset for the results, capture skipped';
-  if (seen.verdict !== 'timeout') return seen.verdict;
-  if (seen.filterOk === false) return 'the filter still holds another realm type';
-  return 'the results did not refresh';
-}
-// Switches a level group or population and waits for its rows, for a capture already scoped to `want`.
-async function readAfterActivate(doc, control, guard, want) {
-  const was = optionState(control);
-  const before = resultRows(doc, guard);
-  if (was !== true) control.click();
-  const seen = await awaitScopedResults(
-    () => ({rows: resultRows(doc, guard), labels: scopeLabels(doc, guard)}), want,
-    {rowsBefore: before, alreadyScoped: was === true, controlActive: was === true});
-  if (seen.verdict !== 'ok') return seen;
-  if (!filterStateOk(doc, want)) return {verdict: 'scope-lost', labels: seen.labels};
-  if (optionState(control) === false) return {verdict: 'control-not-selected', labels: seen.labels};
-  return seen;
+// The stat priority tokens between the "Stat priority" and "Gear" headings, as the overview page states them.
+function statTokens(doc) {
+  const t = (doc.querySelector('article') || doc.body).innerText;
+  return ((t.split('Stat priority')[1] || '').split('Gear')[0]).split('\n').map(s => s.trim()).filter(Boolean);
 }
 // Gear and enchant lists: rows "<name>: <pct>%, <n> of <N> characters" under one H2 per slot.
 function listRows(doc) {
@@ -320,19 +431,14 @@ function listRows(doc) {
   }
   return out;
 }
-// One gear or enchant dump: both populations of the page as it stands, each switched and checked for `ruleset`.
-async function listData(f, path, cls, spec, kind, ruleset, guard) {
+// One gear or enchant dump: both populations of the page as it stands. The site offers no ruleset control on these
+// pages, so only the default pass reads them.
+async function listData(f, path, cls, spec, kind) {
   const doc = f.contentDocument;
   const out = {url: path, cls, spec, kind, pops: {}};
-  if (ruleset) out.ruleset = ruleset;
   for (const b of [...doc.querySelectorAll('button')].filter(b => /^(Best geared|All level 60)/.test(b.textContent.trim()))) {
     const pop = b.textContent.trim().startsWith('Best') ? 'best_geared' : 'all_60';
-    if (ruleset) {
-      const seen = await readAfterActivate(doc, b, guard, ruleset);
-      if (seen.verdict !== 'ok') throw new Error('population "' + b.textContent.trim() + '" not shown for ' + ruleset + ' (' + refusal(seen) + ')');
-    } else {
-      b.click(); await sleep(2000);
-    }
+    b.click(); await sleep(2000);
     for (let k = 0; k < 3; k++) {
       const more = [...doc.querySelectorAll('button')].filter(x => /^Show more$/.test(x.textContent.trim()));
       if (!more.length) break; more.forEach(x => x.click()); await sleep(1200);
@@ -383,40 +489,49 @@ async function textPage(path, name) {
   const f = await frame(path);
   await post(name, {path, text: f.contentDocument.querySelector('article,main').innerText}); f.remove();
 }
-// PvP mode: the same pages with one "Region and ruleset" PvP option selected. A page whose results cannot be shown
-// to belong to that ruleset is logged and skipped; the first page without a filter stops that kind for the pass.
-async function talentsPvp(cls, spec, ruleset, skip) {
-  const path = '/forever/talents/' + cls + '/' + spec;
+// PvP mode: each spec's talents page loaded at the ruleset's own URL, so the ruleset is the server's render. Both
+// the page title and the dropdown's visible value must name it; anything else is logged and skipped, never filed
+// as PvP. Gear and enchant pages have no ruleset control on the site, so this pass does not read them per ruleset.
+async function talentsPvp(cls, spec, ruleset) {
+  const path = talentsPvpPath(cls, spec, ruleset);
+  if (!path) throw new Error('"' + ruleset + '" is not a PvP ruleset');
   const f = await frame(path);
-  const got = await applyRuleset(f.contentDocument, ruleset);
-  if (!got.ok) {
+  const doc = f.contentDocument;
+  const seen = pageScope({want: ruleset, title: doc.title, filter: visibleFilterText(doc)});
+  if (!seen.ok) {
     f.remove();
-    if (got.noFilter) {
-      skip.talents = true;
-      log('note: talent pages have no "Region and ruleset" filter; PvP talents not collected');
-    }
-    throw new Error('ruleset ' + ruleset + ' not applied on ' + path);
+    throw new Error('ruleset ' + ruleset + ' not shown by ' + path + ' (' + seen.why + ')');
   }
   try {
-    await post('talents_pvp_' + cls + '_' + spec + '_' + slug(ruleset), await talentData(f, path, cls, spec, ruleset, got.guard));
+    await post('talents_pvp_' + cls + '_' + spec + '_' + slug(ruleset), await talentData(f, path, cls, spec, ruleset));
   } catch (e) { f.remove(); throw e; }
 }
-async function listPagePvp(cls, spec, kind, ruleset, skip) {
-  if (skip[kind]) return;
-  const path = '/forever/' + cls + '/' + spec + '/' + kind;
+// A build capture must hold every section the page documents: a page with gear but no talent point splits is a
+// parser miss, not a page the site serves, so it is refused instead of filed with the section silently missing.
+function buildDataOk(o) {
+  if (!(o.splits || []).length) return {ok: false, why: 'the page lists no talent point splits'};
+  if (!(o.gear || []).length) return {ok: false, why: 'the page lists no gear'};
+  return {ok: true};
+}
+// One spec's PvP Build page: splits, stat priority and gear of the top 100 characters by K/D, all rulesets mixed.
+async function pvpBuild(cls, spec) {
+  const path = pvpBuildPath(cls, spec);
   const f = await frame(path);
-  const got = await applyRuleset(f.contentDocument, ruleset);
-  if (!got.ok) {
+  const doc = f.contentDocument;
+  const seen = buildTitleOk(doc.title, cls, spec);
+  if (!seen.ok) {
     f.remove();
-    if (got.noFilter) {
-      skip[kind] = true;
-      log('note: ' + kind + ' pages have no "Region and ruleset" filter; PvP ' + kind + ' not collected');
-    }
-    throw new Error('ruleset ' + ruleset + ' not applied on ' + path);
+    throw new Error('PvP build page ' + path + ' refused (' + seen.why + ')');
   }
-  try {
-    await post(kind + '_pvp_' + cls + '_' + spec + '_' + slug(ruleset), await listData(f, path, cls, spec, kind, ruleset, got.guard));
-  } catch (e) { f.remove(); throw e; }
+  const out = {url: path, cls, spec, kind: 'pvp_build', splits: buildSplits(doc), stat_tokens: statTokens(doc),
+    gear: buildGear(doc)};
+  const ready = buildDataOk(out);
+  if (!ready.ok) {
+    f.remove();
+    throw new Error('PvP build page ' + path + ' refused (' + ready.why + ')');
+  }
+  f.remove();
+  await post('pvp-build-' + cls + '-' + spec, out);
 }
 async function pvpPass(o = {}) {
   const asked = Array.isArray(o.rulesets) && o.rulesets.length ? o.rulesets : PVP_RULESETS;
@@ -425,9 +540,12 @@ async function pvpPass(o = {}) {
     log('ERR "' + valid.error + '" is not a PvP ruleset; accepted: ' + PVP_RULESETS.join(', ') + '; PvP pass not run');
     return;
   }
-  const kinds = o.kinds || PAGE_KINDS;
+  const kinds = o.kinds || PVP_KINDS;
   const badKind = kinds.find(k => !PAGE_KINDS.includes(k));
   if (badKind) { log('ERR unknown page kind "' + badKind + '" (accepted: ' + PAGE_KINDS.join(', ') + '); PvP pass not run'); return; }
+  if (kinds.some(k => !PVP_KINDS.includes(k))) log('note: gear/enchants: no ruleset filter on the site; not collected');
+  if (!kinds.some(k => PVP_KINDS.includes(k))) { log('PVP pass has no page kind it can read; not run'); return; }
+  const builds = o.builds === undefined ? true : !!o.builds;
   const classes = o.classes || Object.keys(SPECS);
   const specs = o.specs || null;
   const pairs = [];
@@ -435,22 +553,26 @@ async function pvpPass(o = {}) {
   // what this pass is about to read, so the converter can name the captures a refusal left missing; one document
   // per pass started, so several passes into one run folder are all covered
   const stamp = 'run-' + new Date().toISOString().replace(/[^0-9]/g, '');
-  try { await post(stamp, {pvp: true, started: new Date().toISOString(), rulesets: valid.rulesets, kinds, pairs}); }
+  const declared = {pvp: true, started: new Date().toISOString(), rulesets: valid.rulesets, kinds: PVP_KINDS, pairs};
+  if (builds) declared.builds = pairs;
+  try { await post(stamp, declared); }
   catch (e) { log('ERR cannot reach recv.py: ' + e + '; nothing is saved until it runs'); }
-  const skip = {};
+  if (builds) {
+    log('PVP build start');
+    for (const [c, s] of pairs) {
+      try { await pvpBuild(c, s); log('ok pvp-build ' + c + ' ' + s); }
+      catch (e) { log('ERR pvp-build ' + c + ' ' + s + ' ' + e); }
+      await sleep(1000);
+    }
+    log('PVP build done');
+  }
   for (const ruleset of valid.rulesets) {
     log('PVP start ' + ruleset);
     for (const c of classes) for (const s of SPECS[c] || []) {
       if (specs && !specs.includes(s)) continue;
-      for (const kind of kinds) {
-        if (skip[kind]) continue;
-        try {
-          if (kind === 'talents') await talentsPvp(c, s, ruleset, skip);
-          else await listPagePvp(c, s, kind, ruleset, skip);
-          log('ok pvp ' + kind + ' ' + c + ' ' + s + ' ' + ruleset);
-        } catch (e) { log('ERR pvp ' + kind + ' ' + c + ' ' + s + ' ' + ruleset + ' ' + e); }
-        await sleep(1000);
-      }
+      try { await talentsPvp(c, s, ruleset); log('ok pvp talents ' + c + ' ' + s + ' ' + ruleset); }
+      catch (e) { log('ERR pvp talents ' + c + ' ' + s + ' ' + ruleset + ' ' + e); }
+      await sleep(1000);
     }
     log('PVP done ' + ruleset);
   }
@@ -474,11 +596,12 @@ if (typeof window !== 'undefined') {
   window.__aotcPvp = (o = {}) => pvpPass(o);
   window.__aotcDefault = () => defaultPass();
   // `__aotcPvpOnly` starts the PvP pass instead of the default one: set it before pasting, or object to narrow it
-  // (e.g. `window.__aotcPvpOnly = {rulesets: ['US PvP'], kinds: ['talents']}`).
+  // (e.g. `window.__aotcPvpOnly = {rulesets: ['US PvP'], specs: ['retribution']}`).
   if (window.__aotcPvpOnly) pvpPass(typeof window.__aotcPvpOnly === 'object' ? window.__aotcPvpOnly : {});
   else defaultPass();
 } else if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {PVP_RULESETS, PAGE_KINDS, canonRuleset, canonRulesets, rulesetSlug: slug,
-    scopeVerdict, awaitScopedResults, optionLabelOf, OPTION_RE, nextClick};
+  module.exports = {PVP_RULESETS, PVP_KINDS, PAGE_KINDS, canonRuleset, canonRulesets, rulesetSlug: slug,
+    optionLabelOf, MENTION_RE, namedRulesets, pageScope, visibleFilterText, talentsPvpPath, pvpBuildPath,
+    buildTitleOk, buildDataOk, gearRow, splitRow, talentData};
 }
 })();

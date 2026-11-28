@@ -1008,6 +1008,20 @@ TortoiseBots.Bg.MinPlayersPerTeam = 5
 TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
 
 #
+#    TortoiseBots.Bg.Av.Tactics
+#        Description: Alterac Valley battle tactics for the bots inside the match: one bot in five defends (the node of its own
+#                     side an enemy has assaulted, otherwise its nearest standing tower), the rest attack in their side's order
+#                     (towers and graveyards, the banners used when the bot reaches them), an even-guid attacker takes Snowfall
+#                     first, a bot that assaulted a node waits beside it until it flips or the capture window passes, and once
+#                     the enemy towers are gone the attackers go for the enemy general. Off by default; at 0 the match is the
+#                     fill's (bots fight and leave) and this layer only clears an objective a switch turned off mid-match left
+#                     behind. Needs `av` in Bg.Maps.
+#        Default:     0
+#
+
+TortoiseBots.Bg.Av.Tactics = 0
+
+#
 #    TortoiseBots.Bg.MaxInstancesWithBots
 #        Description: At most this many battleground instances hold bots at once, counting the buckets a queued bot waits in as the
 #                     instance it may become; a bot is not queued while the cap is reached.
@@ -1265,6 +1279,20 @@ TortoiseBots.RaidConsumables.FreeForOwned = 0
 
 TortoiseBots.Texts.Localize = 0
 
+#    --- Bot texts ---
+#
+#    TortoiseBots.BotTexts.Enable
+#        Description: Load the engine's own reply lines from the world table `ai_playerbot_texts` (the 52 rows shipped
+#                     in forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql): the quest answers, the equip, loot
+#                     and use replies, the stay, grind and attack lines and the travel waits. The rows are English; a
+#                     name with several rows answers one at random. With 0 the table is not read and every lookup
+#                     answers the empty text, exactly as before (no bot reply line is sent). Read when the bot engine
+#                     loads its configuration (a restart applies a change).
+#        Default:     0
+#
+
+TortoiseBots.BotTexts.Enable = 0
+
 #
 #    --- Raid chat ---
 #
@@ -1315,3 +1343,17 @@ TortoiseBots.RaidChat.Boss = 1
 TortoiseBots.RaidChat.BotCooldownSeconds = 8
 TortoiseBots.RaidChat.GroupGapSeconds = 3
 TortoiseBots.RaidChat.GroupPerMinute = 6
+
+#
+#    --- Bot say lines ---
+#
+#    TortoiseBots.Chat.Say
+#        Description: Bots call out a combat condition in say to the players around them: critically low health, low
+#                     health, low mana, a crowd of three or more attackers, and a hunter's carried ammo under 100
+#                     rounds. One line per bot per 30 s, one of three English lines per row. The switch gates both the rows and the lines: with it at 0 no bot gets the
+#                     say rows, and an order that adds the strategy by hand still says nothing. Off by default: the bots
+#                     keep the quiet behaviour the chatter removal left them with. Read at load and on `.reload config`.
+#        Default:     0
+#
+
+TortoiseBots.Chat.Say = 0

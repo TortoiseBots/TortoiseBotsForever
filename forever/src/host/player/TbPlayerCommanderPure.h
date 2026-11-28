@@ -9,9 +9,12 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "runtime/RemoteCommanderPolicy.h"
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -272,6 +275,439 @@ inline BindRefusal DecideBind(BindFacts const& facts)
     return JudgeBind(facts).refusal;
 }
 
+// ---- R2: the order surface (`.bot cmd <order>`) ----
+
+// The order words the player surface takes: `.tb cmd`'s player-safe set and nothing more, after the two-word folds below.
+// Anything else is `unknown-verb`, so a future GameMaster-only `.tb cmd` verb never leaks to players (`#` words are refused
+// before this by the caller).
+inline bool IsPlayerCmdVerb(std::string const& verb)
+{
+    static char const* const kPlayerCmdVerbs[] = {
+        "move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay", "follow", "hold", "stop",
+        "flee", "guard", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc", "sap", "corpserun", "loot", "open",
+        "use", "gossip", "lootmethod", "state", "place", "rally", "fallback", "back", "resume",
+    };
+    for (char const* known : kPlayerCmdVerbs)
+        if (verb == known)
+            return true;
+    return false;
+}
+
+// The verb of an order as typed, lower case, with the two-word forms folded so the allowlist sees one word: `auto cc` ->
+// `autocc`, `corpse run` -> `corpserun`, `fall back` -> `fallback`. Empty when there is no word.
+inline std::string CmdVerbOf(std::vector<std::string> const& words)
+{
+    if (words.empty())
+        return std::string();
+    std::string verb = LowerWord(words.front());
+    if (words.size() > 1)
+    {
+        std::string const second = LowerWord(words[1]);
+        if ((verb == "auto" && second == "cc") || (verb == "corpse" && second == "run") ||
+            (verb == "fall" && second == "back"))
+            verb += second;
+    }
+    return verb;
+}
+
+// Tokens are the `.tb` surface's: any word starting with `#` is refused `usage` before anything runs.
+inline bool OrderHasToken(std::vector<std::string> const& words)
+{
+    for (std::string const& word : words)
+        if (!word.empty() && word[0] == '#')
+            return true;
+    return false;
+}
+
+// The cursor anchor is not part of the player order surface: its answer arrives later, on the GameMaster surface's pending
+// request, so a `place` naming `cursor` is refused `unsupported`; the player places with `here|target|tank|at:<x>,<y>[,<z>]`.
+// Another verb's `cursor` word is that verb's business.
+inline bool CmdNamesCursor(std::vector<std::string> const& words, std::string const& verb)
+{
+    if (verb != "place")
+        return false;
+    for (std::string const& word : words)
+        if (LowerWord(word) == "cursor")
+            return true;
+    return false;
+}
+
+enum class OrderRefusal : uint8_t
+{
+    None,
+    Disabled,
+    NotBound,
+    Battleground,
+    NotOwned,
+};
+
+// What the host reads of one order: the three switches, the caller's card, the world, and every bot the card commands
+// (the lead first, host bots only).
+struct OrderFacts
+{
+    RC::FeatureGates gates;
+    bool bound = false;
+    RC::BindingKind kind = RC::BindingKind::Remote;
+    std::string verb;                        // already folded and lower case
+    bool callerInBg = false;
+    std::vector<Member> members;             // the lead first
+};
+
+struct OrderDecision
+{
+    OrderRefusal refusal = OrderRefusal::None;
+    std::string code;   // "" when allowed
+    std::string text;   // player words, never an account
+    std::string name;   // the bot a member refusal is about, else ""
+};
+
+// The order-time words for a member the owner rule refuses. The run recovery is the player's own (`.bot run pause`), never
+// the GameMaster's `.tb run pause`.
+inline std::string OrderMemberText(Member const& member)
+{
+    switch (member.verdict)
+    {
+        case Verdict::Allowed: break;
+        case Verdict::NotABot: return member.name + " is not a bot of this server.";
+        case Verdict::NotYours: return member.name + " is not one of your characters.";
+        case Verdict::InRun: return member.name + " is in a running dungeon run (pause it with .bot run pause).";
+    }
+    return std::string();
+}
+
+// The player order surface's own off text. The shared OrderOffText promises the run leader's in-game words (`enter`, `summon`),
+// which `.bot cmd` does not carry (they are `unknown-verb` here), and names the remote commander for a player-led card whose
+// switch is really the self-clear one; this text names the key that blocks the order and offers no word the allowlist refuses.
+inline std::string PlayerOrderOffText(RC::BindingKind kind, RC::FeatureGates const& gates)
+{
+    switch (kind)
+    {
+        case RC::BindingKind::Remote:
+            return "The remote commander is off (AiPlayerbot.RemoteCommander = 0).";
+        case RC::BindingKind::InParty:
+            return "With AiPlayerbot.RemoteCommander = 0 an in-party binding takes no .bot cmd orders; a GameMaster gives them "
+                "with .tb cmd, or set AiPlayerbot.RemoteCommander = 1.";
+        case RC::BindingKind::PlayerLed:
+            if (!gates.dungeonSelfClear)
+                return "Player-led groups are off (AiPlayerbot.DungeonSelfClear = 0).";
+            return "With AiPlayerbot.RemoteCommander = 0 a player-led group takes no .bot cmd orders; the run leader's own "
+                "orders still work.";
+        case RC::BindingKind::System:
+            return "Only the run leader orders a server-owned party.";
+    }
+    return "Orders are off.";
+}
+
+// The order's decision, in the order the docs print it: the surface switch, the caller's card, the card's own switch, the
+// battleground, then every member (the lead included) under the owner rule, a hire of the caller counting as its own.
+inline OrderDecision JudgeOrder(OrderFacts const& facts)
+{
+    auto fixed = [](OrderRefusal refusal, char const* code, std::string text)
+    {
+        OrderDecision decision;
+        decision.refusal = refusal;
+        decision.code = code;
+        decision.text = std::move(text);
+        return decision;
+    };
+
+    if (!RC::CommanderSurfaceOn(facts.gates))
+        return fixed(OrderRefusal::Disabled, "disabled",
+            "The player commander is off (AiPlayerbot.RemoteCommander = 0 and AiPlayerbot.DungeonSelfClear = 0).");
+    if (!facts.bound)
+        return fixed(OrderRefusal::NotBound, "not-bound",
+            "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+    if (!RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb))
+        return fixed(OrderRefusal::Disabled, "disabled", PlayerOrderOffText(facts.kind, facts.gates));
+    if (facts.callerInBg)
+        return fixed(OrderRefusal::Battleground, "battleground", "Orders are not given from a battleground or arena.");
+    for (Member const& member : facts.members)
+        if (!MemberOwned(member))
+        {
+            OrderDecision decision;
+            decision.refusal = OrderRefusal::NotOwned;
+            decision.code = CodeOf(member.verdict);
+            decision.text = OrderMemberText(member);
+            decision.name = member.name;
+            return decision;
+        }
+    return OrderDecision{};
+}
+
+inline OrderRefusal DecideOrder(OrderFacts const& facts)
+{
+    return JudgeOrder(facts).refusal;
+}
+
+// ---- R2: reading the captured `.tb cmd` reply ----
+
+// One `key=value` word of a grammar-v2 line. The value is still percent-encoded, as the record wrote it.
+struct CmdReplyField
+{
+    std::string key;
+    std::string value;
+};
+
+struct CmdReplyRecord
+{
+    std::string kind;
+    std::vector<CmdReplyField> fields;
+    bool continuation = false;   // a `<kind>+ ...` line: the tail of the record before it
+};
+
+// `cmd verb=place status=accepted bots=4 ... #p1`: the kind, then the `key=value` words; the caller's `#token` is the last word
+// and is dropped here.
+inline bool ParseCmdReplyLine(std::string_view line, CmdReplyRecord& out)
+{
+    out = CmdReplyRecord{};
+    std::size_t i = 0;
+    while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])))
+        ++i;
+    if (i >= line.size())
+        return false;
+    std::size_t const kindStart = i;
+    while (i < line.size() && !std::isspace(static_cast<unsigned char>(line[i])))
+        ++i;
+    out.kind.assign(line.substr(kindStart, i - kindStart));
+    if (out.kind.size() > 1 && out.kind.back() == '+')
+    {
+        out.continuation = true;
+        out.kind.pop_back();
+    }
+    while (i < line.size())
+    {
+        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])))
+            ++i;
+        std::size_t const wordStart = i;
+        while (i < line.size() && !std::isspace(static_cast<unsigned char>(line[i])))
+            ++i;
+        if (i == wordStart)
+            break;
+        std::string_view const word = line.substr(wordStart, i - wordStart);
+        if (word[0] == '#')
+            break;
+        std::size_t const equals = word.find('=');
+        if (equals == std::string_view::npos)
+            continue;
+        out.fields.push_back({ std::string(word.substr(0, equals)), std::string(word.substr(equals + 1)) });
+    }
+    return true;
+}
+
+// `<kind>-begin` and `<kind>-end`: the reply's markers, never a record.
+inline bool IsReplyMarker(std::string_view kind)
+{
+    constexpr char const* kBegin = "-begin";
+    constexpr char const* kEnd = "-end";
+    return (kind.size() > 6 && kind.compare(kind.size() - 6, 6, kBegin) == 0) ||
+        (kind.size() > 4 && kind.compare(kind.size() - 4, 4, kEnd) == 0);
+}
+
+inline CmdReplyField const* FindCmdField(CmdReplyRecord const& rec, std::string_view key)
+{
+    for (CmdReplyField const& field : rec.fields)
+        if (field.key == key)
+            return &field;
+    return nullptr;
+}
+
+inline std::string CmdFieldValue(CmdReplyRecord const& rec, std::string_view key)
+{
+    CmdReplyField const* field = FindCmdField(rec, key);
+    return field ? field->value : std::string();
+}
+
+inline bool HasCmdField(CmdReplyRecord const& rec, std::string_view key)
+{
+    return FindCmdField(rec, key) != nullptr;
+}
+
+inline std::uint32_t CmdCountValue(std::string_view value)
+{
+    return static_cast<std::uint32_t>(std::strtoul(std::string(value).c_str(), nullptr, 10));
+}
+
+// The end record's own count of what happened: `placed` for a placement, `released` for a released hold, `ok` for a tactical order
+// or a task. The head's `bots=` is the number ADDRESSED, which counts a bot that refused too; the end record is the executor's
+// answer to how many took the order. False when the end carries none (a read, a waiting placement): keep the head's number.
+inline bool ConfirmedCmdCount(CmdReplyRecord const& end, std::uint32_t& out)
+{
+    for (std::string_view key : { std::string_view("placed"), std::string_view("released"), std::string_view("ok") })
+        if (CmdReplyField const* field = FindCmdField(end, key))
+        {
+            out = CmdCountValue(field->value);
+            return true;
+        }
+    return false;
+}
+
+// One record as a human line: its kind, then every key with its value decoded.
+inline std::string CmdRecordText(CmdReplyRecord const& rec)
+{
+    std::string text = rec.kind;
+    for (CmdReplyField const& field : rec.fields)
+        text += " " + field.key + "=" + EncDecode(field.value);
+    return text;
+}
+
+constexpr std::size_t kMaxCmdDetailLines = 12;
+
+// What the captured `.tb cmd` reply means to a player. The accepted head (a `cmd` record with a status, or a task start naming
+// its bot) is the ok, its count and its result the wire line; a read head (`status=read|shown|ok`) also prints its payload
+// (`state=`, `set=`, `method=`); every other record (a per-bot refused row, a place slot, a `task` row) is one human line, at
+// most twelve then a count. The one-line `error` is the refusal ONLY when the reply holds no record: `cmd::HandleCmd` answers a
+// pending cursor placement's cancellation with one before the order's own records, and the order still runs. A reply with no
+// record at all is `no-reply`, never a silent ok.
+struct CmdOutcome
+{
+    bool ok = false;
+    std::string code;                 // refusal code
+    std::string message;              // refusal text, decoded
+    std::string verb;
+    std::string scope;                // `party` or `bot:<Name>`
+    std::uint32_t count = 0;          // the bots that took the order (the end record's own count, else the head's)
+    std::uint32_t refused = 0;        // the bots the end record says refused, 0 when it says none
+    std::string result;               // the accepted record's decoded `result`, "" when it has none
+    std::vector<std::string> lines;   // the human row lines
+};
+
+inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
+{
+    CmdOutcome out;
+    std::vector<std::string> rows;
+    bool sawReply = false;
+    bool sawError = false;
+    bool head = false;
+    bool confirmed = false;              // the end record carried the executor's own count
+    std::uint32_t confirmedCount = 0;
+    std::uint32_t records = 0;
+    std::string firstRefusalCode;
+    std::string firstRefusalMsg;
+    for (std::string const& line : lines)
+    {
+        CmdReplyRecord rec;
+        if (!ParseCmdReplyLine(line, rec))
+            continue;
+        if (IsReplyMarker(rec.kind))
+        {
+            sawReply = true;
+            if (out.verb.empty())
+                out.verb = EncDecode(CmdFieldValue(rec, "verb"));
+            // The end record is the executor's answer: the head's `bots=` counts a refused bot too, so the ack reads what happened.
+            if (ConfirmedCmdCount(rec, confirmedCount))
+                confirmed = true;
+            if (CmdReplyField const* refused = FindCmdField(rec, "refused"))
+                out.refused = CmdCountValue(refused->value);
+            continue;
+        }
+        if (rec.continuation)
+        {
+            if (!rows.empty())
+                rows.back() += " " + CmdRecordText(rec);
+            else if (head)
+                rows.push_back(CmdRecordText(rec));   // a head split past the line budget: keep the tail it carried
+            continue;
+        }
+        if (rec.kind == "error")
+        {
+            sawReply = true;
+            sawError = true;
+            out.code = CmdFieldValue(rec, "code");
+            out.message = EncDecode(CmdFieldValue(rec, "msg"));
+            continue;
+        }
+        if (rec.kind != "cmd" && rec.kind != "task")
+            continue;
+        sawReply = true;
+        ++records;
+        std::string const status = CmdFieldValue(rec, "status");
+        bool const botRow = HasCmdField(rec, "bot");
+        // The head: `cmd verb=.. status=accepted|waiting ...`, or a task start (`cmd verb=loot bot=Name status=accepted`). A
+        // refused row and a place slot row are extras.
+        if (!head && rec.kind == "cmd" && !status.empty() && status != "refused" && status != "failed" &&
+            (!botRow || status == "accepted"))
+        {
+            head = true;
+            out.verb = EncDecode(CmdFieldValue(rec, "verb"));
+            CmdReplyField const* bots = FindCmdField(rec, "bots");
+            if (bots)
+                out.count = static_cast<std::uint32_t>(std::strtoul(bots->value.c_str(), nullptr, 10));
+            else if (botRow)
+                out.count = 1;
+            out.result = EncDecode(CmdFieldValue(rec, "result"));
+            out.scope = botRow ? "bot:" + EncDecode(CmdFieldValue(rec, "bot")) : std::string("party");
+            if (out.result.rfind("party ", 0) == 0)
+                out.scope = "party";
+            else if (out.result.rfind("bot:", 0) == 0)
+            {
+                // The first word is the scope: a result can add its own words after it (`bot:<Name> 1 family=<f>` from `cc`).
+                std::size_t const space = out.result.find(' ');
+                out.scope = space == std::string::npos ? out.result : out.result.substr(0, space);
+            }
+            // A read answers with its payload in the head (`state=`, `set=`, `method=`): the ok line alone would throw the answer away.
+            if (status == "read" || status == "shown" || status == "ok")
+                rows.push_back(CmdRecordText(rec));
+            continue;
+        }
+        if ((status == "refused" || status == "failed") && firstRefusalCode.empty() && firstRefusalMsg.empty())
+        {
+            firstRefusalCode = CmdFieldValue(rec, "code");
+            firstRefusalMsg = EncDecode(CmdFieldValue(rec, "msg"));
+        }
+        rows.push_back(CmdRecordText(rec));
+    }
+    if (sawError && !head && records == 0)
+    {
+        out.ok = false;
+        return out;
+    }
+    if (!sawReply)
+    {
+        out.code = "no-reply";
+        out.message = "the order answered nothing";
+        out.ok = false;
+        return out;
+    }
+    out.ok = true;
+    if (!head)
+    {
+        out.count = records;
+        out.scope = "party";
+    }
+    if (confirmed)
+        out.count = confirmedCount;
+    if (confirmed && confirmedCount == 0 && out.refused > 0)
+    {
+        out.ok = false;
+        out.code = firstRefusalCode.empty() ? std::string("refused") : firstRefusalCode;
+        out.message = firstRefusalMsg.empty() ? (std::to_string(out.refused) + " bot(s) refused") : firstRefusalMsg;
+    }
+    std::string const prefix = "TortoiseBots: " + (out.verb.empty() ? std::string("cmd") : "cmd " + out.verb) + ": ";
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        if (i == kMaxCmdDetailLines)
+        {
+            out.lines.push_back(prefix + "... " + std::to_string(rows.size() - kMaxCmdDetailLines) + " more");
+            break;
+        }
+        out.lines.push_back(prefix + rows[i]);
+    }
+    return out;
+}
+
+// The one line a player reads first for an accepted order: the confirmed count, the refused count when some bots did not take it,
+// then the executor's own result. Both transports say it: the human line and the wire ACK count the same number (`count`).
+inline std::string CmdOkLine(std::string const& verb, CmdOutcome const& out)
+{
+    std::string line = "TortoiseBots: cmd " + verb + ": ok " + std::to_string(out.count) +
+        (out.count == 1 ? " bot" : " bots");
+    if (out.refused)
+        line += " (" + std::to_string(out.refused) + " refused)";
+    if (!out.result.empty())
+        line += " - " + out.result;
+    return line;
+}
+
 // What the unbind's hold order really did: queued for the lead, refused by its engine (`stayCode`/`stayDetail` are h3::QueueOrder's answer), no lead
 // in the world to reach, or a lead that does not answer the caller's command any more (another commander holds it, or its binding entry had lapsed), so
 // no stay may be queued under it. The binding is gone either way, so a second unbind answers not-bound and retries nothing: a hold that did not happen
@@ -332,6 +768,138 @@ inline std::vector<std::string> UnbindLines(UnbindFacts const& facts)
     if (facts.rowKept)
         lines.push_back("TortoiseBots: commander unbind: incomplete: " + UnbindKeptText());
     return lines;
+}
+
+// ---- R2 execution budget: per-player rate bucket and per-commander world-tick cap ----
+
+class OrderRateBucket
+{
+public:
+    static constexpr std::uint32_t kCapacity = 5;
+    static constexpr std::uint32_t kRefillMs = 200;
+    static constexpr std::uint64_t kIdleMs = 2000;
+
+    bool Take(std::uint64_t nowMs)
+    {
+        if (!_started)
+        {
+            _started = true;
+            _lastMs = nowMs;
+            _tokens = kCapacity;
+        }
+        std::uint64_t const elapsed = nowMs > _lastMs ? nowMs - _lastMs : 0;
+        std::uint64_t const slices = elapsed / kRefillMs;
+        if (slices)
+        {
+            _lastMs += slices * kRefillMs;
+            std::uint64_t const refilled = std::uint64_t(_tokens) + slices;
+            _tokens = refilled > kCapacity ? kCapacity : static_cast<std::uint32_t>(refilled);
+        }
+        if (_tokens == 0)
+            return false;
+        --_tokens;
+        return true;
+    }
+
+    bool Idle(std::uint64_t nowMs) const
+    {
+        if (!_started)
+            return true;
+        std::uint64_t const elapsed = nowMs > _lastMs ? nowMs - _lastMs : 0;
+        std::uint64_t const refilled = std::uint64_t(_tokens) + elapsed / kRefillMs;
+        return refilled >= kCapacity && elapsed >= kIdleMs;
+    }
+
+private:
+    std::uint32_t _tokens = kCapacity;
+    std::uint64_t _lastMs = 0;
+    bool _started = false;
+};
+
+class OrderTickBudget
+{
+public:
+    static constexpr std::uint32_t kMaxOrdersPerTick = 12;
+    static constexpr std::uint64_t kMaxWorkUsPerTick = 4000;
+
+    bool TryBegin()
+    {
+        if (_orders >= kMaxOrdersPerTick || _workUs >= kMaxWorkUsPerTick)
+            return false;
+        ++_orders;
+        return true;
+    }
+
+    void RecordWork(std::uint64_t elapsedUs)
+    {
+        _workUs += elapsedUs;
+    }
+
+    void Reset()
+    {
+        _orders = 0;
+        _workUs = 0;
+    }
+
+    std::uint32_t Orders() const { return _orders; }
+    std::uint64_t WorkUs() const { return _workUs; }
+
+private:
+    std::uint32_t _orders = 0;
+    std::uint64_t _workUs = 0;
+};
+
+// Per-commander execution budget for one world tick: one commander exhausting its cap never starves another, and an
+// unbound or refused request never enters this table.
+class CommanderTickBudgets
+{
+public:
+    bool TryBegin(std::uint64_t commanderKey)
+    {
+        return _budgets[commanderKey].TryBegin();
+    }
+
+    void RecordWork(std::uint64_t commanderKey, std::uint64_t elapsedUs)
+    {
+        auto it = _budgets.find(commanderKey);
+        if (it != _budgets.end())
+            it->second.RecordWork(elapsedUs);
+    }
+
+    void Reset()
+    {
+        _budgets.clear();
+    }
+
+    void Forget(std::uint64_t commanderKey)
+    {
+        _budgets.erase(commanderKey);
+    }
+
+    OrderTickBudget const* Find(std::uint64_t commanderKey) const
+    {
+        auto it = _budgets.find(commanderKey);
+        return it == _budgets.end() ? nullptr : &it->second;
+    }
+
+private:
+    std::unordered_map<std::uint64_t, OrderTickBudget> _budgets;
+};
+
+struct OrderBudgetVerdict
+{
+    bool allowed = true;
+    std::string code;
+    std::string text;
+};
+
+inline OrderBudgetVerdict JudgeOrderBudget(bool playerRateOk, bool tickBudgetOk)
+{
+    if (!playerRateOk)
+        return { false, "rate-limited", "too many commander orders at once; wait a moment and try again" };
+    if (!tickBudgetOk)
+        return { false, "busy", "the server's commander queue is busy this tick; try again in a moment" };
+    return {};
 }
 }
 }

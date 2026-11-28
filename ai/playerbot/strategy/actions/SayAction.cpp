@@ -1,7 +1,33 @@
 #include "playerbot/playerbot.h"
+#include "host/TbBotSay.h"
+#include "host/TbBotSayPure.h"
 #include "SayAction.h"
 
 using namespace ai;
+
+bool SayAction::Execute(Event& /*event*/)
+{
+    if (qualifier.empty() || !tbhost::botsay::Enabled())
+        return false;
+
+    std::string text = tbhost::botsay::Line(qualifier, urand(0, 15));
+    if (text.empty() || !ai->Say(text))
+        return false;
+
+    SET_AI_VALUE(time_t, "last said", time(nullptr));
+    return true;
+}
+
+bool SayAction::isUseful()
+{
+    if (qualifier.empty() || !tbhost::botsay::Enabled())
+        return false;
+    if (!ai->AllowActivity())
+        return false;
+    if (ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+        return false;
+    return TortoiseBots::botsay::pure::MaySay(AI_VALUE(time_t, "last said"), time(nullptr));
+}
 
 bool SpeakAction::Execute(Event& event)
 {

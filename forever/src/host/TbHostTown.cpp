@@ -1,4 +1,5 @@
 #include "host/TbHostTown.h"
+#include "host/TbBackpackSlots.h"
 
 #include "CellImpl.h"
 #include "ConditionMgr.h"
@@ -217,7 +218,7 @@ uint8_t CalcInventoryDurabilityPct(Player const* bot)
         return 100;
     uint32_t totalCur = 0;
     uint32_t totalMax = 0;
-    for (uint8_t slot = EQUIPMENT_SLOT_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = EQUIPMENT_SLOT_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
     {
         Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
         if (!item)
@@ -425,6 +426,7 @@ std::vector<MailView> GetMails(Player* bot)
         view.subject = m->subject;
         view.body = m->body;
         view.money = m->money;
+        view.cod = m->COD;
         view.hasItems = !m->items.empty();
         view.deliverTime = m->deliver_time;
         view.checked = m->checked;

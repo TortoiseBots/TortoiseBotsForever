@@ -817,14 +817,25 @@ OrderAnswer BeginGossip(RunRec& rec, Player* lead, std::vector<Player*> const& b
     return BeginTask(OwnerKind::Run, rec.leader, lead, bots, order, ObjectGuid::Empty, nowMs);
 }
 
-OrderAnswer SetLootMethodForParty(Player* lead, std::vector<Player*> const& bots, TaskOrder const& order)
+OrderAnswer SetLootMethodForParty(Player* lead, Player* caller, std::vector<Player*> const& bots, TaskOrder const& order)
 {
     MethodVerdict const verdict = JudgeLootMethod(order);
     if (!verdict.ok)
         return Refuse(verdict.code, verdict.text);
     Group* group = lead ? lead->GetGroup() : nullptr;
-    if (!group || !lead->GetSession() || !group->IsLeader(lead->GetGUID()))
-        return Refuse("lead-unavailable", "The lead bot does not lead the group.");
+    if (!group)
+        return Refuse("lead-unavailable", "The lead bot is not in a group.");
+    // The core's handler acts for the session's own character and only when it leads the group, so a player-led party (an
+    // in-party binding) is set through the caller's session and a bot-led one (a remote binding, a run) through the lead bot's.
+    Player* actor = nullptr;
+    switch (LootMethodActorFor(caller && group->IsLeader(caller->GetGUID()), group->IsLeader(lead->GetGUID())))
+    {
+        case LootMethodActor::Caller: actor = caller; break;
+        case LootMethodActor::Lead: actor = lead; break;
+        case LootMethodActor::None: break;
+    }
+    if (!actor || !actor->IsInWorld() || !actor->GetSession())
+        return Refuse("lead-unavailable", "Neither you nor the lead bot leads the group any more.");
     int threshold = order.hasThreshold ? order.threshold : int(group->GetLootThreshold());
     threshold = std::max(2, std::min(5, threshold));
     ObjectGuid masterGuid = h3::CommanderGuid(lead->GetGUID());
@@ -835,14 +846,14 @@ OrderAnswer SetLootMethodForParty(Player* lead, std::vector<Player*> const& bots
     switch (ChooseLootMaster(order.method, boundHumanMasterInGroup))
     {
         case LootMasterTarget::BoundMaster: lootMaster = masterGuid; break;
-        case LootMasterTarget::GroupLeader: lootMaster = lead->GetGUID(); break;
+        case LootMasterTarget::GroupLeader: lootMaster = group->GetLeaderGUID(); break;
         case LootMasterTarget::Empty: break;
     }
     WorldPackets::Party::SetLootMethod packet{ WorldPacket(CMSG_SET_LOOT_METHOD) };
     packet.LootMethod = uint8(order.method);
     packet.LootMasterGUID = lootMaster;
     packet.LootThreshold = uint32(threshold);
-    lead->GetSession()->HandleSetLootMethodOpcode(packet);
+    actor->GetSession()->HandleSetLootMethodOpcode(packet);
     // The answer is read back from the group: a change the core refused is not reported as made.
     if (int(group->GetLootMethod()) != order.method)
         return Refuse(RC::kCodeFailed, "The group's loot method did not change.");
@@ -851,7 +862,7 @@ OrderAnswer SetLootMethodForParty(Player* lead, std::vector<Player*> const& bots
 
 OrderAnswer SetLootMethod(RunRec& /*rec*/, Player* lead, std::vector<Player*> const& bots, TaskOrder const& order)
 {
-    return SetLootMethodForParty(lead, bots, order);
+    return SetLootMethodForParty(lead, nullptr, bots, order);
 }
 
 // ======================================================================================================================================================

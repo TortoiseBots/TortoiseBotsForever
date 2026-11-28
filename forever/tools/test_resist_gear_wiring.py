@@ -577,7 +577,8 @@ def build_host_check(tmp, host_cpp_text=None):
     if not gxx:
         return None
     tmp = pathlib.Path(tmp)
-    for rel in (HOST_H, CHAR_STORE, RESIST_DATA, "forever/src/host/TbSpellHelpers.h"):
+    for rel in (HOST_H, CHAR_STORE, RESIST_DATA, "forever/src/host/TbSpellHelpers.h",
+                "forever/src/host/TbBackpackSlots.h"):
         (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / rel, tmp / rel)
     (tmp / HOST_CPP).write_text(host_cpp_text if host_cpp_text is not None else read(HOST_CPP))

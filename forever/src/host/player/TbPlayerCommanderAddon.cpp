@@ -1,8 +1,9 @@
-// The addon channel's `commander` verb (TBF #300 round R1): the TBFM addon sends `commander bind <LeadBot> [<Bot> ...] inparty`,
-// `commander unbind` and `commander status` (BotRun.lua). It is a dedicated verb, never the generic passthrough: the handler
-// answers its own intent (`commander bind`, ...), so the passthrough's bare-verb summary would answer the wrong stream.
+// The addon channel's player-commander verbs (TBF #300): the TBFM addon sends `commander bind <LeadBot> [<Bot> ...] inparty`,
+// `commander unbind`, `commander status` (BotRun.lua) and the orders as `cmd <order>`. Each is a dedicated verb, never the
+// generic passthrough: the handler answers its own intent (`commander bind`, `cmd stay`, ...), so the passthrough's bare-verb
+// summary would answer the wrong stream.
 //
-// The verb runs the same player handler with the reply sink set and sends every captured line — the human ones, then the one
+// A verb runs the same player handler with the reply sink set and sends every captured line — the human ones, then the one
 // ACK/ERR — as addon messages, so one builder answers both transports.
 #include "host/player/TbPlayerCommander.h"
 
@@ -23,26 +24,36 @@ namespace cmdr
 {
 namespace
 {
-void HandleCommanderVerb(Player* requester, std::string_view args)
+void HandleCapturedVerb(Player* requester, std::string_view word, std::string_view args)
 {
     std::vector<std::string> lines;
     SetReplySink(&lines);
-    std::string const rest = args.empty() ? std::string("commander") : std::string("commander ") + std::string(args);
+    std::string const rest = args.empty() ? std::string(word) : std::string(word) + " " + std::string(args);
     bool const claimed = Dispatch(requester, rest);
     SetReplySink(nullptr);
     if (!claimed)
     {
-        addon::Err(requester, "commander", "disabled", "the bot module is off");
+        addon::Err(requester, word, "disabled", "the bot module is off");
         return;
     }
     if (lines.empty())
     {
-        addon::Err(requester, "commander", "unknown", "no reply");
+        addon::Err(requester, word, "unknown", "no reply");
         return;
     }
     for (std::string const& line : lines)
         if (!line.empty())
             addon::Send(requester, line);
+}
+
+void HandleCommanderVerb(Player* requester, std::string_view args)
+{
+    HandleCapturedVerb(requester, "commander", args);
+}
+
+void HandleCmdVerb(Player* requester, std::string_view args)
+{
+    HandleCapturedVerb(requester, "cmd", args);
 }
 }
 
@@ -52,6 +63,8 @@ void RegisterAddonVerbsCommander()
     addon::Advertise("commander:bind");
     addon::Advertise("commander:unbind");
     addon::Advertise("commander:status");
+    addon::RegisterVerb("cmd", &HandleCmdVerb);               // advertises the bare `cmd` verb
+    addon::Advertise("cmd");
 }
 }
 }

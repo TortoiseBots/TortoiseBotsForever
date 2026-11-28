@@ -15,6 +15,22 @@ namespace ai
         return CorpseHasBodyLootForCompat(bot, creature);
     }
 
+    // True when a resolved group-loot roll left this viewer an item the core keeps for it
+    // (LootItem::rollWinnerGUID, set when the roll finishes; the slot stays on the corpse
+    // unlooted when the winner's bags could not hold it). Such a corpse must be opened for
+    // this bot even when the round-robin turn belongs to another member and the item is not
+    // one the loot filter would take on its own.
+    inline bool HasWonLootFor(Loot const& loot, Player const* viewer)
+    {
+        if (!viewer)
+            return false;
+        ObjectGuid const me = viewer->GetGUID();
+        for (LootItem const& item : loot.items)
+            if (!item.is_looted && !item.is_blocked && !item.rollWinnerGUID.IsEmpty() && item.rollWinnerGUID == me)
+                return true;
+        return false;
+    }
+
     // Loot::hasItemFor, restricted to the copies the core will actually show this viewer.
     // The algorithm below reads the 1.12 personal item maps (T); `auto` makes it a generic
     // lambda, so it is only looked at where it runs (T). F answers with Loot::hasItemFor.

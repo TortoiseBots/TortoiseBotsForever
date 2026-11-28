@@ -8,6 +8,7 @@
 // builds (the auto-equip gate asks `Holding`), while the tank/pin questions need the engine's role rules and are
 // asked only in the engine build.
 #include "host/TbResistGear.h"
+#include "host/TbBackpackSlots.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #endif
@@ -150,7 +151,7 @@ uint16 EquipPos(uint8 slot)
 // filled was empty before the swap, so nothing has to be recorded beyond the held tuple the spec names.
 bool FindFreeBagPos(Player* bot, uint16& out)
 {
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
         {
             out = uint16(INVENTORY_SLOT_BAG_0) << 8 | uint16(slot);
@@ -176,7 +177,7 @@ bool FindFreeBagPos(Player* bot, uint16& out)
 template<typename Fn>
 void ForEachBagItem(Player* bot, Fn&& fn)
 {
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         fn(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
     {

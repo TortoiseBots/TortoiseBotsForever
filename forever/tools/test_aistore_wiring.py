@@ -72,8 +72,9 @@ class Registration(unittest.TestCase):
         self.assertIn('creators["manual saved string"]', full)
         generated = CTX.read_text()
         self.assertIn('creators["manual saved string"] = [](PlayerbotAI* ai) { return new StringManualSetSavedValue(ai); };', generated)
-        self.assertIn("ValueContext (275 of its keys)", generated)
-        self.assertIn("kValues = 275", generated)
+        # The count itself is incidental (it moves whenever a slice key is added); the two
+        # places it is written must agree, and slice_registry_check proves each creator is the
+        # full build's own.
         counts = re.findall(r"ValueContext \((\d+) of its keys\)", generated)
         self.assertEqual(len(counts), 1, "the generated value-context comment is missing")
         k_values = re.search(r"kValues = (\d+)", generated)

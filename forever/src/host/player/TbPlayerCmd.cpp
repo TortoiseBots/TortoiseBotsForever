@@ -21,6 +21,7 @@
 #include "host/TbH4.h"
 #include "host/TbHostQuestOffer.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/cmd/TbPlace.h"
 #include "host/run/TbRunHooks.h"
 
 #include "CharacterCache.h"
@@ -45,6 +46,7 @@
 #include "World.h"
 #include "WorldSession.h"
 #include "host/TbAddonInfo.h"
+#include "host/TbArmory.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbText.h"
 #include "host/TbHostRaidChat.h"
@@ -246,6 +248,7 @@ bool HandleHelp(Player* player, Caller const& caller)
 {
     Say(player, "TortoiseBots: help: .bot help - this list");
     Say(player, "TortoiseBots: help: .bot who [all] - the bots you may order, one line each");
+    Say(player, "TortoiseBots: help: .bot armory [botName] - spec, hit and defense progress and the equipped slots of your bots");
     if (caller.gm)
     {
         Say(player, "TortoiseBots: help: .bot who all - every bot in the world (GameMasters)");
@@ -258,6 +261,10 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot action <intent> - TB's party orders (attack, pull, stance, engage, sell, repair, rest, use, trade, ...)");
     Say(player, "TortoiseBots: help: .bot raid status|tankface|douse - raid tactics for your bots");
     Say(player, "TortoiseBots: help: .bot guard <bot> - hold the spot it stands on");
+    Say(player, "TortoiseBots: help: .bot place <shape> [gap] [here|target|cursor|tank|at:x,y] [who...] - put your bots in a shape and keep them there");
+    Say(player, "TortoiseBots: help: .bot rally [here|clear] - set or clear the point a fall back runs to");
+    Say(player, "TortoiseBots: help: .bot fallback - every bot drops its target and forms up at the rally point");
+    Say(player, "TortoiseBots: help: .bot resume - end a fall back or a placement: back to follow");
     Say(player, "TortoiseBots: help: .bot free <bot> - let it move on its own");
     Say(player, "TortoiseBots: help: .bot interrupt <bot> - it interrupts your selected caster");
     Say(player, "TortoiseBots: help: .bot pullback - the tank opens from range and returns to you");
@@ -294,6 +301,7 @@ bool HandleHelp(Player* player, Caller const& caller)
         Say(player, "TortoiseBots: help: .bot commander bind <LeadBot> [<Bot> ...] [inparty] - command your own bots from outside their party, or from inside it");
         Say(player, "TortoiseBots: help: .bot commander unbind - release them; they keep you as master and hold where they stand");
         Say(player, "TortoiseBots: help: .bot commander status - the group you command");
+        Say(player, "TortoiseBots: help: .bot cmd <order> [arguments] - order the group you command (the .tb cmd orders; tokens are for .tb)");
     }
     return true;
 }
@@ -1632,6 +1640,21 @@ void LoadConfig()
     s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300), 0, 3600));
 }
 
+bool VisibleToCaller(Player* requester, Player* bot)
+{
+    if (!requester || !bot)
+        return false;
+    WorldSession* session = requester->GetSession();
+    if (!session)
+        return false;
+    OwnerScope const scope = ScopeOf(requester);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return Visible(caller, FactsOf(requester, bot, scope));
+}
+
 bool Dispatch(Player* player, std::string_view rest)
 {
     if (!player)
@@ -1665,6 +1688,8 @@ bool Dispatch(Player* player, std::string_view rest)
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
         return true;
     }
+    if (verb == "cmd" && !cmdr::AllowOrderDispatch(player, AfterFirstWord(rest)))
+        return true;
 
     // Revive and summon judge only logged-in bots, whose Battle.net account their own sessions carry: they take the caller's
     // session id as is, so no blocking login-DB read runs on the world thread for them (a sweep can meet a crowd of strangers).
@@ -1684,6 +1709,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleAlts(player);
     if (verb == "follow" || verb == "stay" || verb == "attack" || verb == "flee")
         return HandleOrderVerb(player, caller, scope, verb, AfterFirstWord(rest));
+    if (place::IsBotFormVerb(verb))
+        return place::HandleBotCommand(player, std::string(rest));
     if (verb == "action")
         return playerops::HandleAction(player, AfterFirstWord(rest));
     if (verb == "raid")
@@ -1725,6 +1752,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleGoto(player, caller, scope, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "armory")
+        return armory::HandleArmory(player, AfterFirstWord(rest));
     if (verb == "ah" || verb == "ahbot")
         return HandleAhBot(player, caller, AfterFirstWord(rest));
     if (verb == "hire")
@@ -1733,6 +1762,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return lfg::HandlePlayerLfg(player, AfterFirstWord(rest));
     if (verb == "commander")
         return cmdr::HandleCommander(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "cmd")
+        return cmdr::HandleCmdOrder(player, caller, scope, AfterFirstWord(rest));
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;
@@ -1776,7 +1807,10 @@ public:
     void OnLogout(Player* player) override
     {
         if (player)
+        {
             ForgetGotoTrip(player->GetGUID());
+            cmdr::ForgetOrderBudget(player->GetGUID().GetCounter());
+        }
     }
 };
 

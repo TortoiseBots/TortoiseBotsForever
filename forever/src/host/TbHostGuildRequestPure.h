@@ -38,6 +38,9 @@ inline constexpr std::uint32_t kPendingInviteKeepMs = 1800000; // 30 min: an unr
 inline constexpr std::uint32_t kGuildInviteWindowMs = 600000;  // 10 min sliding window per guild
 inline constexpr std::size_t   kGuildInvitesPerWindow = 5;     // invites the core accepted, per guild per window
 inline constexpr std::size_t   kPoolAccountCacheMax = 4096;
+// A failed account-name lookup is remembered this long, so a login database that is down is not queried again for the
+// same account on every caller; the cached answer stays Unknown, never a player verdict.
+inline constexpr std::uint64_t kPoolAccountFailureTtlMs = 30000;
 inline constexpr std::uint32_t kDefaultMinLevel = 10;
 
 enum class RequestVerdict
@@ -233,7 +236,9 @@ private:
     std::unordered_map<std::uint64_t, std::deque<std::uint32_t>> _guildStamps;
 };
 
-// Bounded cache of accountId -> is-pool-account verdict for IsPoolCharacter's AccountMgr::GetName fallback.
+// Bounded cache of accountId -> is-pool-account verdict for IsPoolCharacter's AccountMgr::GetName fallback, plus the
+// accounts whose lookup failed recently. A failure is not a verdict: while its window lasts the caller gets Unknown
+// without a new login-database query, and a later lookup that succeeds replaces it with the real verdict.
 class PoolAccountCache
 {
 public:
@@ -251,12 +256,28 @@ public:
         if (_verdicts.size() >= kPoolAccountCacheMax)
             _verdicts.clear();
         _verdicts[accountId] = verdict;
+        _failures.erase(accountId);
+    }
+
+    bool FailureKnown(std::uint32_t accountId, std::uint64_t nowMs) const
+    {
+        auto const it = _failures.find(accountId);
+        return it != _failures.end() && nowMs < it->second;
+    }
+
+    void StoreFailure(std::uint32_t accountId, std::uint64_t nowMs)
+    {
+        if (_failures.size() >= kPoolAccountCacheMax)
+            _failures.clear();
+        _failures[accountId] = nowMs + kPoolAccountFailureTtlMs;
     }
 
     std::size_t Size() const { return _verdicts.size(); }
+    std::size_t FailureCount() const { return _failures.size(); }
 
 private:
     std::unordered_map<std::uint32_t, bool> _verdicts;
+    std::unordered_map<std::uint32_t, std::uint64_t> _failures;  // accountId -> retry not before
 };
 
 // One guild member as the inviter choice sees it.
