@@ -77,10 +77,13 @@ int main()
     CHECK(DebuffEscapeClearance(10.0f + std::cos(angle) * step, std::sin(angle) * step, wide, 2) >= 30.0f + kBombRunoutMarginYd);
     std::cout << "  [PASS] off-axis members are cleared too\n";
 
-    // Already clear: stays put.
+    // Already clear or no living same-map groupmate: stay put without firing or breaking casts.
+    CHECK(!ShouldBombRunout(0.0f, 0.0f, nullptr, 0, 30.0f));
+    CHECK(ShouldBombRunout(8.0f, 0.0f, raid, 4, 30.0f));
     CHECK(BombRunoutCentre(40.0f, 0.0f, raid, 4, cx, cy, nearest, nearestIdx));
     CHECK(IsBombRunoutClear(nearest, 30.0f));
-    std::cout << "  [PASS] a clear carrier does not move\n";
+    CHECK(!ShouldBombRunout(40.0f, 0.0f, raid, 4, 30.0f));
+    std::cout << "  [PASS] a clear or ungrouped carrier does not trigger runout\n";
 
     std::cout << "All bomb runout policy tests passed.\n";
     return 0;

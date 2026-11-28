@@ -145,6 +145,18 @@ static void LegacyUseCommandNormalizesTargetPlaceholder()
     CHECK(taunt.loc[3] == "Beiß mich, <target>!");
 }
 
+static void LegacyFrenchQuestNormalizesPlaceholder()
+{
+    bottexts::Entry french = EntryOf("I have accepted %quest", { { 2, "J’ai accepté la %quête." } });
+    bottexts::NormalizeEntry("quest_accepted", french);
+    CHECK(french.loc[2] == "J’ai accepté la %quest.");
+
+    bottexts::Entry taunt = EntryOf("Bite me, <target>!", { { 2, "Va te faire voir, <target> !" } });
+    bottexts::NormalizeEntry("taunt", taunt);
+    CHECK(taunt.text == "Bite me, <target>!");
+    CHECK(taunt.loc[2] == "Va te faire voir, <target> !");
+}
+
 static void QuestAcceptPrivacyFollowsToggle()
 {
     CHECK(bottexts::QuestAcceptIsPrivate(true, true));
@@ -162,6 +174,7 @@ int main()
     ReplaceAllTerminates();
     ReplacePlaceholdersSkipsTheEmptyFrom();
     LegacyUseCommandNormalizesTargetPlaceholder();
+    LegacyFrenchQuestNormalizesPlaceholder();
     QuestAcceptPrivacyFollowsToggle();
 
     if (g_fail)

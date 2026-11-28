@@ -276,6 +276,75 @@ func TestCombatLiveRoute(t *testing.T) {
 	}
 }
 
+// TestMapPositionsRouteWired guards the bounded map feed: one route, behind
+// the GM session, reading the roster snapshot the module already publishes.
+func TestMapPositionsRouteWired(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`mux.HandleFunc("GET /api/v1/map/positions", requireAuth(`,
+		"mapPositionQuery(r.URL.Query())",
+		"store.MapPositions(",
+		"state.MaxPositionRows",
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("main.go does not contain %q", want)
+		}
+	}
+}
+
+func TestMapPositionQuery(t *testing.T) {
+	cases := []struct {
+		raw         string
+		mapID       uint32
+		instance    uint32
+		hasInstance bool
+		limit       int
+		errMsg      string
+	}{
+		{raw: "", errMsg: "bad map"},
+		{raw: "map=", errMsg: "bad map"},
+		{raw: "map=x", errMsg: "bad map"},
+		{raw: "map=4294967296", errMsg: "bad map"},
+		{raw: "map=0", mapID: 0, limit: 500},
+		{raw: "map=70&instance=5", mapID: 70, instance: 5, hasInstance: true, limit: 500},
+		{raw: "map=70&instance=", mapID: 70, limit: 500},
+		{raw: "map=70&instance=x", errMsg: "bad instance"},
+		{raw: "map=70&limit=20", mapID: 70, limit: 20},
+		{raw: "map=70&limit=0", errMsg: "bad limit"},
+		{raw: "map=70&limit=-1", errMsg: "bad limit"},
+		{raw: "map=70&limit=abc", errMsg: "bad limit"},
+		{raw: "map=70&limit=10000", mapID: 70, limit: 500},
+	}
+	for _, tc := range cases {
+		q, err := url.ParseQuery(tc.raw)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.raw, err)
+		}
+		mapID, instance, limit, errMsg := mapPositionQuery(q)
+		if errMsg != tc.errMsg {
+			t.Errorf("%q: errMsg %q, want %q", tc.raw, errMsg, tc.errMsg)
+			continue
+		}
+		if errMsg != "" {
+			continue
+		}
+		if mapID != tc.mapID || limit != tc.limit {
+			t.Errorf("%q: map=%d limit=%d, want %d/%d", tc.raw, mapID, limit, tc.mapID, tc.limit)
+		}
+		switch {
+		case !tc.hasInstance && instance != nil:
+			t.Errorf("%q: instance %d, want none", tc.raw, *instance)
+		case tc.hasInstance && instance == nil:
+			t.Errorf("%q: no instance, want one", tc.raw)
+		case tc.hasInstance && *instance != tc.instance:
+			t.Errorf("%q: instance %d, want %d", tc.raw, *instance, tc.instance)
+		}
+	}
+}
+
 // TestMechanicsRouteIsBehindTheSession guards the boss mechanics route: it is registered behind requireAuth (the source pin, as for the
 // other inline routes) and the gate every requireAuth route shares answers a request with no session 401 on an API path, so the
 // handler is never reached.

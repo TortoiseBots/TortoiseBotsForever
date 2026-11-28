@@ -704,14 +704,32 @@ void ReleaseAll(RunRec& rec)
         ReleaseMember(rec, guid);
 }
 
-// A bot that joined the party mid-run is bound too (only when it is commanded already: its kit needs no rebuild); one that left is given back.
-// A member the run bound keeps its binding through a pause and a regroup: the engine's own master logic can drop the commander entry or move the host
-// master under the run's entry (SyncBindingAction), and the run puts its binding back; a commander somebody else set (`.tb master`) stays their decision.
+// A bot that joined the party mid-run is bound too (only when it is commanded already: its kit needs no rebuild) unless another live run holds it;
+// one that left is given back. A member the run bound keeps its binding through a pause and a regroup: the engine's own master logic can drop the
+// commander entry or move the host master under the run's entry (SyncBindingAction), and the run puts its binding back; a commander somebody else set
+// (`.tb master`) stays their decision.
 BindingEntry BindingEntryOf(ObjectGuid stored, ObjectGuid lead)
 {
     if (stored.IsEmpty())
         return BindingEntry::Missing;
     return stored == lead ? BindingEntry::Lead : BindingEntry::Other;
+}
+
+// What a live run other than `rec` holds: its leader, every bot it bound, and every bot whose temporary role its end still has to put back.
+// An ended run holds nothing (it has already given its roles back).
+bool HeldByOtherRun(RunRec const& rec, ObjectGuid bot)
+{
+    for (RunRec* other : All())
+    {
+        if (other == &rec || Ended(*other))
+            continue;
+        if (other->leader == bot || other->bound.count(bot))
+            return true;
+        for (RunRec::RoleChange const& change : other->roleChanges)
+            if (change.guid == bot)
+                return true;
+    }
+    return false;
 }
 
 void SyncBinding(RunRec& rec, Group* group, Player* lead)
@@ -739,8 +757,10 @@ void SyncBinding(RunRec& rec, Group* group, Player* lead)
         }
         if (boundByRun)
             continue;
+        // A roster transfer into the party is not the run's to take when another live run already holds the bot: that run's orders and
+        // the role it set stay its own, and binding here would put two runs over one bot.
         if (Player* bot = InWorld(slot.guid))
-            if (!h3::CommanderGuid(slot.guid).IsEmpty())
+            if (BindJoiner(!h3::CommanderGuid(slot.guid).IsEmpty(), HeldByOtherRun(rec, slot.guid)))
                 BindMember(rec, bot, lead);
     }
     std::vector<ObjectGuid> left;

@@ -52,6 +52,15 @@ inline BindingSync SyncBindingAction(bool boundByRun, bool masterAway, bool mast
     return BindingSync::Keep;
 }
 
+// Whether SyncBinding may take a bot that joined the party mid-run into the run's binding: only a commanded bot no other live run holds
+// (a member the run already bound is the sync's own case, handled before this). A held bot keeps that run's orders and the role it set,
+// and binding it here would let two runs order it and put different roles back over each other (a bot transferred into the party is not a
+// roster the run may take).
+inline bool BindJoiner(bool commanded, bool heldByLiveRun)
+{
+    return commanded && !heldByLiveRun;
+}
+
 // The two writes a Reassert makes, in the order that keeps a refused host bind from touching the commander table: `bind` is the host bind
 // (BotManager::BindBotMaster: the host master and the engine's pointer) and `setCommander` the entry (h3::SetCommander). False = the bind was refused:
 // nothing was written and the next sync asks again. True = both writes happened, so the next sync is Keep.

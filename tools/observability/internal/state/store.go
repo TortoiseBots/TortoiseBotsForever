@@ -100,6 +100,7 @@ type Store struct {
 	pending            map[uint64]*pendingCycle
 	lastSeq            uint64
 	lastSnapshotAt     time.Time
+	snapshotGap        time.Duration // gap between the last two published cycles, 0 until two arrived
 	snapshotsPublished uint64
 
 	heartbeat   *model.HeartbeatPayload
@@ -763,6 +764,14 @@ func (s *Store) publishLocked(seq uint64, bots []model.BotSnapshot, now time.Tim
 			delete(s.botStats, guid)
 		}
 	}
+	if !s.lastSnapshotAt.IsZero() {
+		// refresh_ms in the map feed. Only a plausible roster cadence is kept:
+		// a gap below 100 ms (a duplicate cycle) or above a minute (a stall or
+		// a clock jump) says nothing about the module's rate.
+		if gap := now.Sub(s.lastSnapshotAt); gap >= 100*time.Millisecond && gap <= time.Minute {
+			s.snapshotGap = gap
+		}
+	}
 	s.lastSeq = seq
 	s.lastSnapshotAt = now
 	s.snapshotsPublished++
@@ -896,6 +905,7 @@ func (s *Store) beginSessionLocked(session uint64) {
 	s.heartbeat = nil
 	s.heartbeatAt = time.Time{}
 	s.lastSnapshotAt = time.Time{}
+	s.snapshotGap = 0
 	s.xpTracks = make(map[uint32]*xpTrack)
 	// Re-anchor money tracking for bots so offline balance changes are not treated as delta.
 	for _, a := range s.activity {
