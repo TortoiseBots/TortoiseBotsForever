@@ -197,7 +197,8 @@ int main()
 
     // ---- the shape: the core's own containment test (AreaTrigger::SearchUnitIn*) ----
     // 17. Sphere (Ruins of Lordaeron's entrance is a 3 yd sphere): the centre and the boundary are inside, a point past
-    //     the radius is not. This is the distance the core's SearchUnitInSphere keeps, on all three axes.
+    //     the radius is not. This is the distance the core's SearchUnitInSphere keeps, on all three axes, and its
+    //     IsWithinDist adds the unit's combat reach (WorldObject::IsWithinDist3d), which the bot carries.
     {
         AtShape sphere;
         sphere.kind = AtShapeKind::Sphere;
@@ -207,6 +208,10 @@ int main()
         CHECK(ShapeContains(sphere, AtPoint{ 1804.4f, 183.0f, 70.4f }));
         CHECK(!ShapeContains(sphere, AtPoint{ 1804.4f, 183.1f, 70.4f }));
         CHECK(!ShapeContains(sphere, AtPoint{ 1804.4f, 180.0f, 73.6f }));
+        // A player's combat reach is 1.5 yd: a bot 4.4 yd from the centre is inside the core's test and is taken in.
+        CHECK(ShapeContains(sphere, AtPoint{ 1804.4f, 184.4f, 70.4f }, 1.5f));
+        CHECK(!ShapeContains(sphere, AtPoint{ 1804.4f, 184.6f, 70.4f }, 1.5f));
+        CHECK(!ShapeContains(sphere, AtPoint{ 1804.4f, 184.4f, 70.4f }));
         AtPoint walk;
         CHECK(ShapeInsidePoint(sphere, walk));
         CHECK(ShapeContains(sphere, walk));
@@ -232,8 +237,32 @@ int main()
         CHECK(ShapeInsidePoint(box, walk));
         CHECK(ShapeContains(box, walk));
     }
-    // 19. Cylinder (the core's zOffset and height are the axis range): the centre of the axis is inside, a point under
-    //     the base or past the radius is not. The disk is the same test with the inner hole kept out.
+    // 18b. A 30 degree turn, where a quarter turn cannot tell a rotation from a swap of the axes: local (4, 1) becomes
+    //      world (4 cos 30 - 1 sin 30, 4 sin 30 + 1 cos 30) = (2.9641, 2.8660), inside the box's 5 x 2 half-extents in
+    //      its own frame, while the same world point is outside an unrotated box (y 2.8660 > 2).
+    {
+        AtShape box;
+        box.kind = AtShapeKind::Box;
+        box.origin = { 0.0f, 0.0f, 0.0f };
+        box.rotation = QuatFromYpr(0.5235987755982988f, 0.0f, 0.0f);
+        box.extentsX = 5.0f;
+        box.extentsY = 2.0f;
+        box.extentsZ = 4.0f;
+        AtPoint const world = RotateShape(box.rotation, AtPoint{ 4.0f, 1.0f, 0.0f });
+        CHECK(std::abs(world.x - 2.9641f) < 0.001f && std::abs(world.y - 2.8660f) < 0.001f);
+        CHECK(ShapeContains(box, world));
+        AtShape unrotated = box;
+        unrotated.rotation = QuatFromYpr(0.0f, 0.0f, 0.0f);
+        CHECK(!ShapeContains(unrotated, world));   // the same point, unrotated
+        // local (4, 2.5) is past the 2 yd half-extent: world (4 cos 30 - 2.5 sin 30, 4 sin 30 + 2.5 cos 30) = (2.2141, 4.1651).
+        CHECK(!ShapeContains(box, AtPoint{ 2.2141f, 4.1651f, 0.0f }));
+        AtPoint walk;
+        CHECK(ShapeInsidePoint(box, walk));
+        CHECK(ShapeContains(box, walk));
+    }
+    // 19. Cylinder (the core's zOffset and height are the axis range) and disk: G3D::Cylinder::contains measures to the
+    //     axis SEGMENT, so the ends are round caps: a point just under the base is inside, one past the cap's radius is
+    //     not, and the disk keeps the same inner hole out.
     {
         AtShape cylinder;
         cylinder.kind = AtShapeKind::Cylinder;
@@ -241,7 +270,9 @@ int main()
         cylinder.radius = 5.0f;
         cylinder.height = 4.0f;
         CHECK(ShapeContains(cylinder, AtPoint{ 10.0f, 20.0f, 32.0f }));
-        CHECK(!ShapeContains(cylinder, AtPoint{ 10.0f, 20.0f, 29.9f }));
+        CHECK(ShapeContains(cylinder, AtPoint{ 10.0f, 20.0f, 29.9f }));   // 0.1 yd under the base: the cap reaches
+        CHECK(ShapeContains(cylinder, AtPoint{ 10.0f, 20.0f, 34.5f }));   // 0.5 yd over the top: the cap reaches
+        CHECK(!ShapeContains(cylinder, AtPoint{ 10.0f, 20.0f, 24.9f }));  // 5.1 yd under: past the cap
         CHECK(!ShapeContains(cylinder, AtPoint{ 15.1f, 20.0f, 32.0f }));
         AtPoint cylinderWalk;
         CHECK(ShapeInsidePoint(cylinder, cylinderWalk));
@@ -256,6 +287,9 @@ int main()
         CHECK(!ShapeContains(disk, AtPoint{ 0.0f, 0.0f, 1.0f }));
         CHECK(ShapeContains(disk, AtPoint{ 3.0f, 0.0f, 1.0f }));
         CHECK(!ShapeContains(disk, AtPoint{ 6.1f, 0.0f, 1.0f }));
+        CHECK(ShapeContains(disk, AtPoint{ 4.0f, 0.0f, 4.5f }));          // over the top cap, outside the inner cap
+        CHECK(ShapeContains(disk, AtPoint{ 4.0f, 0.0f, -2.5f }));         // under the base cap, outside the inner cap
+        CHECK(!ShapeContains(disk, AtPoint{ 4.0f, 0.0f, 8.5f }));         // past the outer cap
         AtPoint diskWalk;
         CHECK(ShapeInsidePoint(disk, diskWalk));
         CHECK(ShapeContains(disk, diskWalk));
@@ -305,6 +339,23 @@ int main()
         sphere.radius = 3.0f;
         CHECK(ShapeOutsidePoint(sphere, sphere.origin, 2.0f, outside));
         CHECK(!ShapeContains(sphere, outside));
+        // A spot just outside the strict radius but inside the core's test (radius + the bot's 1.5 yd combat reach) is
+        // not a safe hold: the margin moves it out instead of keeping it.
+        AtPoint const withinReach{ 1804.4f, 184.0f, 70.4f };
+        CHECK(!ShapeContains(sphere, withinReach));
+        CHECK(ShapeContains(sphere, withinReach, 1.5f));
+        CHECK(ShapeOutsidePoint(sphere, withinReach, 5.0f, outside));
+        CHECK(outside.y != withinReach.y);
+        CHECK(!ShapeContains(sphere, outside, 1.5f));
+    }
+    // 21b. A scale or morph curve blends the base shape values with their targets and multiplies them by the scale, the
+    //      way the core's SearchUnitIn* does before it tests the point.
+    {
+        CHECK(ShapeValueAt(3.0f, 9.0f, 0.0f) == 3.0f);
+        CHECK(ShapeValueAt(3.0f, 9.0f, 1.0f) == 9.0f);
+        CHECK(ShapeValueAt(3.0f, 9.0f, 0.5f) == 6.0f);
+        CHECK(ShapeValueAt(3.0f, 9.0f, 0.0f, 2.0f) == 6.0f);
+        CHECK(ShapeValueAt(3.0f, 9.0f, 1.0f, 0.5f) == 4.5f);
     }
 
     // ---- the follower wait: the party it was ordered with and the copy the core will send it to ----

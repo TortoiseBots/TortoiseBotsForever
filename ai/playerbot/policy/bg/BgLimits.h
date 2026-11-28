@@ -21,6 +21,10 @@ inline constexpr float kSpiritHealerQueueYd = 19.0f;
 inline constexpr float kSpiritHealerSearchYd = 40.0f;      // the grid radius the ghost looks in
 inline constexpr float kMoveSampleYd = 0.5f;               // one-second movement sample below this is standing still
 inline constexpr std::uint32_t kSpiritHealerWalkRetryMs = 3000;
+// The core's area spirit heal channel (spell 22011) triggers the resurrecting spell 22012 once per period (30 s); a bot
+// waits in a healer's queue for one full interval before the host completes the wave itself, so it never rises earlier
+// than a player who joined the queue right after a wave could.
+inline constexpr std::uint32_t kSpiritHealerWaveMs = 30000;
 
 // BG2 (BgTargetPolicy.h, spec D9): how far a bot takes a fight in a battleground.
 inline constexpr float kBgFlagCarrierYd = 40.0f;           // the enemy flag carrier is worth a chase this far, and a bound bot assists its human this far
