@@ -4,6 +4,7 @@
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "SuggestAction.h"
+#include "TbBotMgr.h"
 
 using namespace ai;
 
@@ -43,7 +44,9 @@ bool SuggestActionBase::isUseful()
     Player* bot = ai->GetBot();
     // The Turtle rows belonged to free pool bots that were not grouped and not inside an instance; a commanded or grouped
     // bot already has a listener and the line would be noise.
-    if (!sRandomBotFacade.IsRandomBot(bot) || bot->GetGroup() || bot->GetInstanceId())
+    // A free pool bot: the port's random-bot facade always answers false, so ask the bot manager.
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    if (!manager.IsPoolBot(bot->GetGUID()) || manager.IsOwnedBot(bot->GetGUID()) || bot->GetGroup() || bot->GetInstanceId())
         return false;
     if (!pure::MaySay(AI_VALUE2(time_t, "last said", "suggest"), time(nullptr)))
         return false;
