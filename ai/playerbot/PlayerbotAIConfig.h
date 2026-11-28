@@ -1371,16 +1371,19 @@ public:
     bool randomBotGuildNearby;
     bool randomBotFormGuild;
     // Opt-in diagnostic logging: when true, [BOT] log lines and per-bot action
-    // log files (logs/bots/<name>_acc<id>_<timestamp>.log) are emitted. Default
-    // off so production servers don't pay disk I/O / branch overhead.
+    // log files (<LogsDir>/bots/<name>_acc<id>_<timestamp>.log, or logs/bots/
+    // when LogsDir is empty) are emitted. Default off so production servers
+    // don't pay disk I/O / branch overhead.
     bool enableActionLog;
     // Which bots get a per-bot file while enableActionLog is on (all |
-    // commanded | none), and how much the files may hold. Cleanup runs at
-    // startup and hourly; see ActionLogPolicy.h. 0 switches a limit off.
+    // commanded | none), and the size at which one file rotates. See
+    // ActionLogPolicy.h. 0 switches the cap off.
     ai::botdiag::ActionLogScope actionLogScope;
-    uint32 actionLogMaxAgeDays;
-    uint32 actionLogMaxTotalMB;
     uint32 actionLogMaxFileMB;
+    // Folder the per-bot action log files go to: "<LogsDir>/bots" when the
+    // server sets LogsDir, "" when it does not (the files then go to logs/bots
+    // relative to the working directory). Resolved once in Initialize().
+    std::string actionLogDir;
     // Opt-in aggregate counter of executed bot actions (Engine OK/FAILED/
     // IMPOSSIBLE outcomes keyed by bot class + action name), dumped every 5
     // minutes to logs/action_counts.csv. Default off so production servers
