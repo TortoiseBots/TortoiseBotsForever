@@ -200,6 +200,33 @@ The Server tab draws the three groups plus the far-off note from the `behaviour`
 
 Clicking a bot opens a profile read from the character database: vitals, location, strategies, gear and item level, talents, spells, professions, skills, bags, and recent kills, quests and loot.
 
+### 3D map positions
+
+`GET /api/v1/map/positions` is the bounded, read-only feed a 3D viewer (the agent repository's reusable scene component) draws. It is served from the roster the module already publishes on the world thread every `TortoiseBots.Dashboard.IntervalMs` (at least 500 ms), so a request adds no world-thread work, no database read and no new datagram: it is a projection of the last complete snapshot, filtered and capped in memory.
+
+Query parameters:
+
+| Parameter | Meaning |
+| :--- | :--- |
+| `map` (required) | The map id (`0` Eastern Kingdoms, `1` Kalimdor, `34` Deadmines, ...). A missing or non-numeric value is a 400. |
+| `instance` (optional) | One instance copy (`GET /api/v1/dungeons` shows them); absent means every copy of the map. A module older than the instance field is read as the open world (`0`). |
+| `limit` (optional) | Fewer rows (1 to 500). A larger value is capped at 500; a non-positive one is a 400. |
+
+The answer carries `map`, `instance` (when asked), the roster `seq`, `updated_at`, `age_ms`, `refresh_ms` (the observed gap between the last two cycles), `stale` (older than the roster's 8 s TTL), `total` (matching units before the cap), `limit`, `truncated` and `rows`. One row holds `guid`, `name`, `player`, `kind`, `class`, `role`, `level`, `group`, `hp`, `max_hp`, `x`, `y`, `z`, `o` (facing in radians, 0 = +x north), `target`, `state`, `subgroup` and `instance`.
+
+The cap keeps the lowest guids, so the same units stay in the scene between polls instead of reshuffling; `total`/`truncated` say what did not fit. Poll no faster than `refresh_ms` once it is known, and skip a cycle whose `seq` did not change. The dashboard page does not draw a 3D scene yet; this is the contract the agent's viewer embeds against.
+
+```bash
+# log in with a GM game account (rank 2 or higher), then read one map
+curl -s -c /tmp/tbdash.cookies -H 'Content-Type: application/json' \
+  -d '{"username":"GMNAME","password":"PASSWORD"}' \
+  http://127.0.0.1:8095/api/v1/auth/login
+curl -s -b /tmp/tbdash.cookies \
+  'http://127.0.0.1:8095/api/v1/map/positions?map=0&limit=20' | python3 -m json.tool
+```
+
+The module serves no scene geometry yet. The server has the navigation-mesh files, but they are binary triangle tiles meant for pathfinding, and turning them into a walkable surface is not a cheap read of the roster; the viewer builds its own scene from the agent's mesh instead. Real walls and textures stay the optional client-file stage.
+
 ### Dungeons and raids
 
 - **Dungeons** groups live copies by instance id, so two runs of the same dungeon stay apart. Selecting one shows the map, the party and the first living tank as the anchor.
@@ -240,6 +267,7 @@ Prometheus metrics at `http://localhost:8095/metrics` include:
 Selected REST endpoints (login required, same GM rank):
 
 - `GET /api/v1/status`, `/api/v1/bots`, `/api/v1/issues`
+- `GET /api/v1/map/positions` (one map's units, capped; see below)
 - `GET /api/v1/armory/bots`, `/api/v1/armory/bot/{guid}`
 - `GET /api/v1/behaviour`
 - `GET /api/v1/commanders`, `/api/v1/dungeons`, `/api/v1/raids`
