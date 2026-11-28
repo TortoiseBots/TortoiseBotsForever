@@ -14459,7 +14459,11 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
         if (r.walkBackDirect && f.approachKnown && f.approachIncomplete)
         {
             // No complete navmesh path reaches the point from here: hops along it end on a ledge or a dead end
-            // (Razorfen Kraul r27 slot 8). The plan's own points instead, the way the run came.
+            // (Razorfen Kraul r27 slot 8). The plan's own points instead, the way the run came. A paused
+            // resume's checkpoint may lie across a direct step the pause left the lead bot behind (a folded
+            // route): that hole is replayed first, as it is when no path is found at all.
+            if (PauseRestoreHoleReplay(r, "no complete path to " + what + " from here"))
+                return true;
             if (ReplayRescue(r, f, "no complete path to " + what + " from here"))
                 return true;
             if (ReplayWalkBack(r, f))
@@ -20624,13 +20628,25 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
     {
         if (name.empty() || r.routeReturn.count(name))
             continue;
-        bool const wasReturning = r.routeReturnResume.erase(name) > 0;
+        bool const wasReturning = r.routeReturnResume.count(name) > 0;
         const MemberFact* m = MemberNamed(f, name);
-        if (!m || m->offPlanMap || m->otherCopy || m->held || m->frozen || m->yd <= kGatherYd)
+        // Back with the party, dead, gone or out of the run's copy: the route is over for it, and the walk a
+        // pause remembered with it.
+        if (!m || m->offPlanMap || m->otherCopy || m->yd <= kGatherYd)
+        {
+            r.routeReturnResume.erase(name);
+            continue;
+        }
+        // Held for a summon or a revive, or frozen, it cannot walk yet: the paused walk stays remembered for
+        // the tick it is free, instead of falling into the resume regroup's follow.
+        if (m->held || m->frozen)
             continue;
         RoutePoint const first = NextRoutePoint(r, 0);
         if (!first.found)
+        {
+            r.routeReturnResume.erase(name);
             continue;
+        }
         bool const distant = m->yd >= f.routeReturnFarYd;
         bool const atEntrance = ai::PlanDistance(m->x, m->y, m->z, first.x, first.y, first.z) <= kRouteReturnEntranceYd;
         if (!wasReturning && !distant && !atEntrance)
@@ -20641,8 +20657,11 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         st.ms = r.runMs;
         st.bestYd = ai::PlanDistance(m->x, m->y, m->z, start.x, start.y, start.z);
         r.routeReturn.emplace(name, st);
+        r.routeReturnResume.erase(name);
     }
-    r.routeReturnResume.clear();
+    // A name the run no longer waits for has no walk to restart either.
+    for (auto it = r.routeReturnResume.begin(); it != r.routeReturnResume.end();)
+        it = r.waitFor.count(*it) ? std::next(it) : r.routeReturnResume.erase(it);
     if (r.routeReturn.empty())
         return false;
     for (auto it = r.routeReturn.begin(); it != r.routeReturn.end();)
@@ -22911,6 +22930,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             if (r.walkBack)
                 return order; // the next tick reads the facts for the first point
         }
+        // The pause's walk back is settled here even when none was needed (an in-place resume): a later
+        // wipe's walk back must not read the pause's restore or its hole replay.
+        if (!r.walkBack)
+            r.pausedByPlayer = false;
     }
 
     // A wipe or kWipeDead dead: once the fight is over the run regroups by

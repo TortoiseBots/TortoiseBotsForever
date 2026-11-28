@@ -10,6 +10,8 @@
 
 #include "host/TbHostGuildOrderSupplyPure.h"
 
+#include "ObjectGuid.h"
+
 #include <cstdint>
 
 class Player;
@@ -38,6 +40,7 @@ struct BankerLegTick
     uint32_t auctionId = 0;   // the listing the leg funds
     uint32_t copper = 0;      // Withdrawn: copper moved
     uint32_t failedTrips = 0; // GaveUp: trips that ended without gold
+    ObjectGuid bankerGuid;    // Withdrawn: the banker the copper came from
 };
 
 // True while a leg runs for this bot.

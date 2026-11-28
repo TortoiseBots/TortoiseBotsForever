@@ -9,6 +9,7 @@
 #include "../../policy/loot/LootHistoryPolicy.h"
 #include "../../policy/loot/LootSlotRightPolicy.h"
 #include "../../policy/loot/CorpseLootPolicy.h"
+#include "../../policy/loot/GameObjectPickupPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
 #include "LootAction.h"
 #include "LootRollAction.h"
@@ -291,7 +292,14 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         ai->Unmount();
 
     GameObject* go = ai->GetGameObject(lootObject.guid);
-    if (go && (go->getLootState() == GO_ACTIVATED || go->GetGoState() == GO_STATE_ACTIVE))
+    // A chest stays GO_ACTIVATED while any rolled item remains unlooted (DoLootRelease only
+    // leaves that state once the loot is fully taken), so the win the core kept for this bot
+    // is opened again while activated; every other activated object or running door is refused.
+    if (go && go->GetGoState() == GO_STATE_ACTIVE)
+        return false;
+    if (go && go->getLootState() != GO_READY &&
+        !ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,
+            go->getLootState() == GO_ACTIVATED, LootObject::HoldsWonLoot(bot, go)))
         return false;
 
     // The cast on the object (Opening, Mining, Herb Gathering, a key) breaks on
@@ -654,6 +662,9 @@ bool StoreLootAction::Execute(Event& event)
 			continue;
 		}
 
+        // A single-item commander order does not cover a won item: the roll already made it
+        // this bot's, and a commanded bot leaves chests to the commander, so skipping it here
+        // would strand the win instead of letting the pending-loot pass come back for it.
         if (commanderOrder && !isWonItem)
         {
             if (!TortoiseBots::RemoteCommander::LootItemWanted(orderedItem, itemid))
@@ -725,8 +736,13 @@ bool StoreLootAction::Execute(Event& event)
 
         if (isWonItem)
         {
+            // The packet's slot entry is a snapshot; the loot is the authority by the time
+            // inventory may be destroyed, so re-ask for the won slot: a slot taken or
+            // released in the meantime must not cost a bag item.
+            LootItem const* wonSlotNow = tbhost::loot::WonLootSlot(loot, bot, itemindex);
+            bool const wonSlotValid = wonSlotNow && wonSlotNow->itemid == itemid;
             ai::WonLootPickupStatus const status = ai::AttemptWonLootSlotPickup(
-                true,
+                wonSlotValid,
                 [&]()
                 {
                     if (!ai::CanMakeRoomForWonLoot(ai, bot, itemid, itemcount))

@@ -79,6 +79,16 @@ void TestTargetDecisions()
     auction.ownsAuctions = true;
     CHECK(DecidePoolResetTarget(auction) == PoolResetTargetAction::Refuse);
 
+    // Guild gold the character still holds or owes is refused before the
+    // deletion takes its purse and the module rows that record the debt.
+    PoolResetTargetFacts debt = ReadyFact();
+    debt.hasGuildGoldDebt = true;
+    CHECK(DecidePoolResetTarget(debt) == PoolResetTargetAction::Refuse);
+    // A live bot gets the bounded drain window to repay at a banker first.
+    PoolResetTargetFacts liveDebt = debt;
+    liveDebt.botRegistered = true;
+    CHECK(DecidePoolResetTarget(liveDebt) == PoolResetTargetAction::Wait);
+
     // A live bot or Player is drained first.
     PoolResetTargetFacts bot = ReadyFact();
     bot.botRegistered = true;

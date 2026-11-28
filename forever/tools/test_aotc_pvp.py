@@ -16,8 +16,8 @@ folder, so a failed refresh cannot leave an old dump for a later convert to mix 
 of one run folder reads only that folder's dumps, that every pass declaration's missing PvP captures are listed, and
 that a name with a pipe stays one Markdown cell. A refresh also removes the retired per-ruleset gear and enchant
 CSVs an earlier converter wrote, so a stale file cannot survive it. pvp-build.csv is the whole site's build data:
-the checks prove that a run which read only one spec, or a dump without talent point splits, keeps the committed
-file and says why instead of replacing it.
+the checks prove that a run which read only one spec, or a dump without talent point splits, stat priority or gear,
+keeps the committed file and says why instead of replacing it.
 Every file the test writes lives in a temporary directory, so a read-only checkout is enough to run it.
 """
 import sys
@@ -448,7 +448,31 @@ def main():
         check(run.returncode == 0, 'a run with an unsplit build dump does not fail')
         check(open(os.path.join(out_unsplit, 'pvp-build.csv'), encoding='utf-8').read() == before_unsplit,
               'a build dump without talent splits leaves the committed pvp-build.csv alone')
-        check('1 without talent splits' in run.stdout, 'the run names the build dump it could not use')
+        check('1 without a section (pvp-build-warrior-arms.json: talent point splits)' in run.stdout,
+              'the run names the build dump and section it could not use')
+
+        # a full set of build filenames must not replace the CSV when a dump lacks a section: the rows of that
+        # section would disappear for that spec while the file still looks complete
+        raw_sec = os.path.join(base, 'raw-missing-section')
+        shutil.copytree(raw, raw_sec)
+        dump = json.load(open(os.path.join(raw_sec, 'pvp-build-warrior-arms.json'), encoding='utf-8'))
+        dump['stat_tokens'] = []
+        write_json(raw_sec, 'pvp-build-warrior-arms.json', dump)
+        other = json.load(open(os.path.join(raw_sec, 'pvp-build-paladin-retribution.json'), encoding='utf-8'))
+        other['gear'] = []
+        write_json(raw_sec, 'pvp-build-paladin-retribution.json', other)
+        out_sec = os.path.join(base, 'out-missing-section')
+        shutil.copytree(out, out_sec)
+        before_sec = open(os.path.join(out_sec, 'pvp-build.csv'), encoding='utf-8').read()
+        run = subprocess.run([sys.executable, CONVERT, raw_sec, out_sec, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with a build dump missing a section does not fail')
+        check(open(os.path.join(out_sec, 'pvp-build.csv'), encoding='utf-8').read() == before_sec,
+              'a full set of build filenames with a dump missing a section leaves the committed pvp-build.csv alone')
+        check('2 without a section' in run.stdout, 'the run counts every incomplete build dump')
+        check('pvp-build-warrior-arms.json: stat priority' in run.stdout,
+              'the run names a dump and the stat priority section it lacks')
+        check('pvp-build-paladin-retribution.json: gear' in run.stdout,
+              'the run names a second dump and the gear section it lacks')
 
         # a talent name with a pipe stays one Markdown cell
         md_pipe = convert.pvp_diff_markdown({('warrior', 'arms'): [('A | B', 10.0, 50.0, 40.0, 12, 2)]}, 15.0, '60', 1)
