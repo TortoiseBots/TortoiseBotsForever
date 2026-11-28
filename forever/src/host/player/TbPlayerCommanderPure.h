@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -769,7 +770,7 @@ inline std::vector<std::string> UnbindLines(UnbindFacts const& facts)
     return lines;
 }
 
-// ---- R2 execution budget: shared per-player rate bucket and per-world-tick cap ----
+// ---- R2 execution budget: per-player rate bucket and per-commander world-tick cap ----
 
 class OrderRateBucket
 {
@@ -846,6 +847,43 @@ public:
 private:
     std::uint32_t _orders = 0;
     std::uint64_t _workUs = 0;
+};
+
+// Per-commander execution budget for one world tick: one commander exhausting its cap never starves another, and an
+// unbound or refused request never enters this table.
+class CommanderTickBudgets
+{
+public:
+    bool TryBegin(std::uint64_t commanderKey)
+    {
+        return _budgets[commanderKey].TryBegin();
+    }
+
+    void RecordWork(std::uint64_t commanderKey, std::uint64_t elapsedUs)
+    {
+        auto it = _budgets.find(commanderKey);
+        if (it != _budgets.end())
+            it->second.RecordWork(elapsedUs);
+    }
+
+    void Reset()
+    {
+        _budgets.clear();
+    }
+
+    void Forget(std::uint64_t commanderKey)
+    {
+        _budgets.erase(commanderKey);
+    }
+
+    OrderTickBudget const* Find(std::uint64_t commanderKey) const
+    {
+        auto it = _budgets.find(commanderKey);
+        return it == _budgets.end() ? nullptr : &it->second;
+    }
+
+private:
+    std::unordered_map<std::uint64_t, OrderTickBudget> _budgets;
 };
 
 struct OrderBudgetVerdict

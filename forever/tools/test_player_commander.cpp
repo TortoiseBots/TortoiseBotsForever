@@ -1006,6 +1006,40 @@ int main()
         CHECK(c::JudgeOrderBudget(true, true).allowed);
     }
 
+    // Per-commander tick budget: exhausting one commander's tick quota never starves another, and unbound or refused requests
+    // never enter or consume the tick quota.
+    // case: cmd_per_commander_tick_budget_isolates_commanders_and_ignores_refused
+    {
+        c::CommanderTickBudgets budgets;
+        std::uint64_t const cmdA = 101;
+        std::uint64_t const cmdB = 202;
+        std::uint64_t const cmdC = 303;
+        std::uint64_t const unbound = 404;
+
+        // Unbound or refused orders fail JudgeOrder before touching the tick quota.
+        c::OrderFacts unboundFacts = Order();
+        unboundFacts.bound = false;
+        CHECK(c::JudgeOrder(unboundFacts).refusal == c::OrderRefusal::NotBound);
+        CHECK(budgets.Find(unbound) == nullptr);
+
+        // Commander A fills its per-tick order count; A becomes busy while B and C remain completely unaffected.
+        for (std::uint32_t i = 0; i < c::OrderTickBudget::kMaxOrdersPerTick; ++i)
+            CHECK(budgets.TryBegin(cmdA));
+        CHECK(!budgets.TryBegin(cmdA));
+        CHECK(budgets.TryBegin(cmdB));
+        budgets.RecordWork(cmdB, c::OrderTickBudget::kMaxWorkUsPerTick);
+        CHECK(!budgets.TryBegin(cmdB));
+        CHECK(budgets.TryBegin(cmdC));
+
+        budgets.Forget(cmdB);
+        CHECK(budgets.Find(cmdB) == nullptr);
+        CHECK(budgets.Find(cmdC) != nullptr);
+
+        budgets.Reset();
+        CHECK(budgets.Find(cmdA) == nullptr);
+        CHECK(budgets.TryBegin(cmdA));
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

@@ -74,10 +74,10 @@ std::unordered_map<std::uint64_t, OrderRateBucket>& OrderBuckets()
     return buckets;
 }
 
-OrderTickBudget& TickBudget()
+CommanderTickBudgets& TickBudgets()
 {
-    static OrderTickBudget budget;
-    return budget;
+    static CommanderTickBudgets budgets;
+    return budgets;
 }
 
 std::uint64_t NowOrderMs()
@@ -154,6 +154,14 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
         return;
     }
 
+    std::uint64_t const commanderKey = player->GetGUID().GetCounter();
+    if (!TickBudgets().TryBegin(commanderKey))
+    {
+        OrderBudgetVerdict const verdict = JudgeOrderBudget(true, false);
+        Emit(player, Refused("cmd " + verb, verdict.code, verdict.text));
+        return;
+    }
+
     // The order is the commander's later command, and it ends a cursor placement a chat `place` left pending (30 s): answer that
     // on the caller's own chat first, so the player reads it and the capture holds only the order's own reply.
     ChatHandler pending(player->GetSession());
@@ -167,7 +175,7 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
     cmd::HandleCmd(&capture, handleTail);
     auto const elapsedUs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now() - started).count());
-    TickBudget().RecordWork(elapsedUs);
+    TickBudgets().RecordWork(commanderKey, elapsedUs);
 
     CmdOutcome const reply = ReadCmdReply(capture.lines);
     Outcome outcome;
@@ -206,8 +214,7 @@ bool AllowOrderDispatch(Player* player, std::string_view tail)
             ++it;
     }
     bool const rateOk = buckets[key].Take(nowMs);
-    bool const tickOk = rateOk ? TickBudget().TryBegin() : true;
-    OrderBudgetVerdict const verdict = JudgeOrderBudget(rateOk, tickOk);
+    OrderBudgetVerdict const verdict = JudgeOrderBudget(rateOk, true);
     if (!verdict.allowed)
     {
         std::string const verb = CmdVerbOf(h3::Split(tail).w);
@@ -219,12 +226,13 @@ bool AllowOrderDispatch(Player* player, std::string_view tail)
 
 void ResetOrderTickBudget()
 {
-    TickBudget().Reset();
+    TickBudgets().Reset();
 }
 
 void ForgetOrderBudget(std::uint64_t guidCounter)
 {
     OrderBuckets().erase(guidCounter);
+    TickBudgets().Forget(guidCounter);
 }
 
 bool HandleCmdOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)

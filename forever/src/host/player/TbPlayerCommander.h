@@ -34,7 +34,7 @@ bool SurfaceOn();
 bool HandleCommander(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail);
 // `.bot cmd <order>`: the `.tb cmd` body over a session-bound capture, read back by the pure ReadCmdReply.
 bool HandleCmdOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail);
-// Shared per-player rate limit and per-world-tick execution budget enforced before dispatch for chat and addon `.bot cmd` orders.
+// Per-player ingress rate limit enforced before dispatch for chat and addon `.bot cmd` orders (the per-commander tick budget runs inside HandleCmdOrder after binding and permission checks pass).
 bool AllowOrderDispatch(Player* player, std::string_view tail);
 void ResetOrderTickBudget();
 void ForgetOrderBudget(std::uint64_t guidCounter);

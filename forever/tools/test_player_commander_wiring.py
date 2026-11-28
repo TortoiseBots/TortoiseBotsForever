@@ -396,7 +396,7 @@ class Wiring(unittest.TestCase):
             "read_cmd_reply_error_before_a_head_is_not_the_answer", "read_cmd_reply_result_words_after_the_scope",
             "read_cmd_reply_read_head_keeps_its_payload", "read_cmd_reply_confirmed_count_is_what_took_the_order",
             "read_cmd_reply_place_with_nothing_placed", "read_cmd_reply_end_without_a_count_keeps_the_head",
-            "cmd_rate_limit_and_tick_budget",
+            "cmd_rate_limit_and_tick_budget", "cmd_per_commander_tick_budget_isolates_commanders_and_ignores_refused",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
         # The failing case comes first, before any other block.
@@ -533,11 +533,30 @@ class Wiring(unittest.TestCase):
         # Addon cmd verb routes through the same Dispatch, so chat and addon share the rate limit and tick budget.
         addon_body = function_body(self.addon, r"void HandleCapturedVerb\(Player\* requester, std::string_view word, std::string_view args\)\s*\{")
         self.assertIn("Dispatch(requester, rest)", addon_body)
-        # Execution budget and per-player bucket live in TbPlayerCmdOrders.cpp and reset once per world tick.
+        # Per-player rate bucket and per-commander tick budget reset once per world tick.
         self.assertIn("OrderRateBucket", self.orders_players)
-        self.assertIn("OrderTickBudget", self.orders_players)
+        self.assertIn("OrderTickBudget", self.pure)
+        self.assertIn("CommanderTickBudgets", self.orders_players)
         self.assertIn("RecordWork(", self.orders_players)
         self.assertIn("ResetOrderTickBudget()", self.scripts)
+
+    def test_cmd_tick_budget_runs_after_permission_per_commander(self):
+        allow = function_body(self.orders_players, r"bool AllowOrderDispatch\([^)]*\)\s*\{")
+        self.assertIn("OrderBuckets()", allow)
+        self.assertNotIn("TryBegin(", allow)
+        self.assertNotIn("TickBudget", allow)
+
+        run_order = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
+        self.assertIn("JudgeOrder(facts)", run_order)
+        self.assertIn("TickBudgets().TryBegin(commanderKey)", run_order)
+        self.assertLess(run_order.index("JudgeOrder(facts)"), run_order.index("TickBudgets().TryBegin(commanderKey)"))
+        self.assertLess(run_order.index("TickBudgets().TryBegin(commanderKey)"), run_order.index("place::CancelPending("))
+        self.assertLess(run_order.index("TickBudgets().TryBegin(commanderKey)"), run_order.index("cmd::HandleCmd("))
+        self.assertIn("TickBudgets().RecordWork(commanderKey,", run_order)
+
+        forget = function_body(self.orders_players, r"void ForgetOrderBudget\([^)]*\)\s*\{")
+        self.assertIn("OrderBuckets().erase(", forget)
+        self.assertIn("TickBudgets().Forget(", forget)
 
     def test_direct_move_checks_distance_and_queue_before_follower_pathfinding(self):
         run_orders = read(SRC / "host" / "run" / "TbRunOrders.cpp")
@@ -607,6 +626,10 @@ MUTANTS = [
     ("zero-confirmed-refusals-as-ok",
      "if (confirmed && confirmedCount == 0 && out.refused > 0)",
      "if (false)"),
+    # R2 fix: per-commander tick budget collapsed into one shared slot so one commander starves others
+    ("shared-tick-budget-pool",
+     "return _budgets[commanderKey].TryBegin();",
+     "return _budgets[0].TryBegin();"),
 ]
 
 
