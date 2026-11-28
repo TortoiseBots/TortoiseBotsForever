@@ -17,7 +17,10 @@ struct FakeCachedCharacter
     uint8 gender = 0;
     uint8 race = 0;
     uint8 klass = 0;
+    std::string surname;
 };
+
+inline bool fakeSurnamesEnabled = true;
 
 inline std::vector<FakeCachedCharacter> fakeCharacterCache;
 
@@ -57,15 +60,31 @@ public:
         return false;
     }
 
+    static bool AreSurnamesEnabled()
+    {
+        return fakeSurnamesEnabled;
+    }
+
+    void UpdateCharacterSurname(ObjectGuid guid, std::string const& surname)
+    {
+        for (FakeCachedCharacter& character : fakeCharacterCache)
+            if (character.guid == guid.GetCounter())
+            {
+                character.surname = fakeSurnamesEnabled ? surname : std::string();
+                return;
+            }
+    }
+
     void AddCharacterCacheEntry(ObjectGuid guid, uint32 accountId, std::string const& name, uint8 gender, uint8 race, uint8 playerClass, uint8 /*level*/, bool /*isDeleted*/)
     {
         for (FakeCachedCharacter& character : fakeCharacterCache)
             if (character.guid == guid.GetCounter())
             {
-                character = FakeCachedCharacter{ guid.GetCounter(), accountId, name, gender, race, playerClass };
+                std::string const keptSurname = character.surname;
+                character = FakeCachedCharacter{ guid.GetCounter(), accountId, name, gender, race, playerClass, keptSurname };
                 return;
             }
-        fakeCharacterCache.push_back(FakeCachedCharacter{ guid.GetCounter(), accountId, name, gender, race, playerClass });
+        fakeCharacterCache.push_back(FakeCachedCharacter{ guid.GetCounter(), accountId, name, gender, race, playerClass, "" });
     }
 
     void DeleteCharacterCacheEntry(ObjectGuid guid, std::string const& /*name*/)

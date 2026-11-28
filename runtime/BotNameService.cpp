@@ -99,6 +99,22 @@ std::string PickBotCharacterName(uint8_t race, uint8_t cls, uint8_t gender)
     return std::string();
 }
 
+std::string PickBotCharacterSurname(uint8_t race)
+{
+    std::string surname = Pools().GenerateSurname(race, Roll);
+    if (surname.empty())
+        return std::string();
+    if (!sObjectMgr->IsReservedName(surname))
+        return surname;
+    for (int attempt = 0; attempt < 10; ++attempt)
+    {
+        surname = Pools().GenerateSurname(race, Roll, 0);
+        if (!surname.empty() && !sObjectMgr->IsReservedName(surname))
+            return surname;
+    }
+    return std::string();
+}
+
 std::string PickBotPetName()
 {
     std::vector<std::string> const& names = Pools().Words("pet:hunter");

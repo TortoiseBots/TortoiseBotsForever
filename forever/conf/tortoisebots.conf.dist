@@ -831,6 +831,17 @@ TortoiseBots.Pool.CensusSpec = 1
 TortoiseBots.Pool.GearOnCreate = 1
 
 #
+#    TortoiseBots.Names.Surnames
+#        Description: Assign a race-flavoured surname ("Name Surname") to pool bots and lineage alts at creation,
+#                     and run a one-time startup backfill for existing pool characters without one. Only pool
+#                     characters registered in the pool are touched, never real players or owned alts. With
+#                     Classic.CharacterSurnames = 0 or this key at 0, the module writes no surnames.
+#        Default:     1
+#
+
+TortoiseBots.Names.Surnames = 1
+
+#
 #    TortoiseBots.Pool.TargetOnline
 #        Description: The pool's online target: `.tb pool start` keeps this many pool bots of both factions in the world (0 = the
 #                     schedule runs but logs nobody in; sessions that end still log out). One session per account is the rule,

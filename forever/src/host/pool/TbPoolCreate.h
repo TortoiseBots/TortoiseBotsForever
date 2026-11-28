@@ -42,6 +42,10 @@ struct CreateStart
 // module start (TbScripts.cpp, OnWorldInitialized) and by StartCreate before a job.
 void Reconcile();
 
+// One-time startup backfill: assigns surnames to existing ready pool characters that have none, behind
+// TortoiseBots.Names.Surnames and Classic.CharacterSurnames. Only touches characters registered in the pool.
+void BackfillSurnames();
+
 // Starts a job of `count` characters, bounded by TortoiseBots.Pool.MaxCharacters. A second request while one runs is refused
 // (the message says how many are left). The pool at or over its cap refuses with the size and the key.
 CreateStart StartCreate(std::uint32_t count);

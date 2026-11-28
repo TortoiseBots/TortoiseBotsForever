@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 #include <set>
 #include <string>
+#include <utility>
 
 #ifdef TORTOISEBOTS_SLICE1
 
@@ -26,6 +28,7 @@
 #include "host/pool/TbPoolDb.h"
 #include "AccountMgr.h"
 #include "CharacterCache.h"
+#include "Config.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "ObjectGuid.h"
@@ -549,7 +552,10 @@ Step MakeOne(State& s)
         return Step::Made;
     }
 
-    std::string const error = BotMgr::Instance().CreateCharacter(chosen.id, name, composition.race, composition.klass, gender);
+    std::string surname;
+    if (sConfigMgr->GetBoolDefault("TortoiseBots.Names.Surnames", true) && CharacterCache::AreSurnamesEnabled())
+        surname = PickBotCharacterSurname(composition.race);
+    std::string const error = BotMgr::Instance().CreateCharacter(chosen.id, name, composition.race, composition.klass, gender, surname);
     if (!error.empty())
     {
         // The core made no character, and the reason is the composition (a race the realm's client data cannot create):
@@ -747,6 +753,54 @@ void Reconcile()
     if (finished || failed || stale || retained)
         TC_LOG_INFO("tortoisebots", "TortoiseBots: pool reconciliation: {} finished, {} failed (kept for `.tb pool prune`), {} stale, {} left for the next start",
             finished, failed, stale, retained);
+}
+
+void BackfillSurnames()
+{
+    if (!Enabled())
+        return;
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Names.Surnames", true) || !CharacterCache::AreSurnamesEnabled())
+        return;
+
+    std::vector<Character> const& chars = Characters();
+    if (chars.empty())
+        return;
+
+    std::vector<std::uint64_t> guids;
+    guids.reserve(chars.size());
+    std::map<std::uint64_t, std::uint8_t> raceByGuid;
+    for (Character const& ch : chars)
+    {
+        if (ch.guid)
+        {
+            guids.push_back(ch.guid);
+            raceByGuid[ch.guid] = ch.race;
+        }
+    }
+    if (guids.empty())
+        return;
+
+    std::vector<std::uint64_t> missing;
+    if (!TbPoolDb::CharactersMissingSurname(guids, missing) || missing.empty())
+        return;
+
+    constexpr std::size_t kBackfillBatchLimit = 500;
+    std::size_t const limit = std::min(missing.size(), kBackfillBatchLimit);
+    std::vector<std::pair<std::uint64_t, std::string>> updates;
+    updates.reserve(limit);
+    for (std::size_t i = 0; i < limit; ++i)
+    {
+        std::uint64_t const guid = missing[i];
+        std::string surname = PickBotCharacterSurname(raceByGuid[guid]);
+        if (!surname.empty())
+            updates.emplace_back(guid, std::move(surname));
+    }
+    if (updates.empty())
+        return;
+
+    BotMgr::Instance().ApplyCharacterSurnames(updates);
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: backfilled surnames for {} of {} pool character(s) missing one",
+        updates.size(), missing.size());
 }
 
 namespace
@@ -1205,6 +1259,8 @@ namespace pool
 {
 
 void Reconcile() {}
+
+void BackfillSurnames() {}
 
 PruneReport Prune(bool /*confirm*/)
 {

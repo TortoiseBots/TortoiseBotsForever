@@ -38,10 +38,11 @@ LEGACY_EXCEPTION = {"forever/src/host/TbUnported.h": 2}
 # forever/tools/test_cmd_p2_wiring.py pins where every one of them stands.
 CHAR_GUARD_FILE = "forever/src/host/TbCharStore.h"
 CHAR_GUARD_CALLS = 5
-# W0-A: the core's own prepared statement for the realm's character count (LOGIN_REP_REALM_CHARACTERS, a core table the server cannot run
-# without), appended to the login transaction of a created character exactly as CharacterHandler.cpp does. One call, in BotMgr::CreateCharacter.
+# W0-A + surnames: the core's own prepared statements for the realm's character count (LOGIN_REP_REALM_CHARACTERS)
+# and character surname (CHAR_UPD_CHAR_SURNAME), both core tables the server cannot run without, appended to the
+# transactions in BotMgr exactly as CharacterHandler.cpp does. Two calls, in forever/src/TbBotMgr.cpp.
 REALM_COUNT_FILE = "forever/src/TbBotMgr.cpp"
-REALM_COUNT_CALLS = 1
+REALM_COUNT_CALLS = 2
 # The travel slice's saver (W4-A1): its probe is WorldSchemaHasCompat (the S5 guard) for the three node tables, and the one raw
 # statement is the one-way write that follows a passing probe; the second creates the three empty tables before the first-start
 # generation (CREATE TABLE IF NOT EXISTS, only with AiPlayerbot.GenerateTravelNodes on). The pair is forever/src/host/TbTravelNodeHelpers.h.

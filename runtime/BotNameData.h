@@ -340,6 +340,144 @@ Toxicwaste Sparkplug
 Pointyears Snobbyelf Highmaintain Elfesteem Arcanejunkie Quelfie Sunbather Fancyfeet Elfrespect
 Highborner
 )",
+    R"([surname:human]
+Ashford Thornfield Blackwood Stonebridge Highbough Briarwood Aldermoor Redbrook Westfall Greystone
+Oakenshield Ironwood Fairhaven Coldwater Crownsguard Riverdale Hawksworth Millbrook Silverton
+Greenfield Whitmore Kingswell Dunmore Hartwell Brookfield Ravenswood Ashworth Bramwell Halstead
+Marlowe Caldwell Fenwick
+)",
+    R"([surname:human:start]
+Ash Black Briar Brook Cold Crown Dun Fair Gold Green Grey Hart Hawk High Iron King Oak Red Stone
+Thorn
+)",
+    R"([surname:human:end]
+bough bridge brook dale fall field ford gate haven hill hold moor more ridge shade shield stone
+vale well wood
+)",
+    R"([surname:dwarf]
+Ironbrow Stonehammer Anvilmar Gembreaker Deepforge Frostbeard Copperhelm Granitemaw Cragfist
+Flintlock Thunderbrew Goldvein Ironfoot Steelhelm Hammerfall Stormpick Oakbeard Rockjaw Emberforge
+Silveraxe Coalbrow Runebeard Stonefist Brightanvil Hearthstone Kegbreaker Deepdelver Ironvein
+Stoutaxe Frosthelm Boulderback Goldhand
+)",
+    R"([surname:dwarf:start]
+Anvil Boulder Bright Coal Copper Crag Deep Ember Flint Frost Gem Gold Granite Hammer Hearth Iron
+Keg Rock Rune Stone
+)",
+    R"([surname:dwarf:end]
+anvil axe back beard breaker brew brow delver fall fist foot forge hand helm lock maw pick shield
+stone vein
+)",
+    R"([surname:gnome]
+Cogspinner Gearwhistle Fizzlebolt Sparkwrench Coppergear Tinwhistle Crankshaft Sprocketpin Boltwhiz
+Springcoil Steamvalve Brassknob Widgetspin Rivetsnap Wrenchturn Fusepop Quickspark Tinkercoil
+Pistonhead Nickelbolt Brasspipe Buzzsaw Wiretwist Ratchetpin Clickgear Zapcoil Copperpin Clankboot
+Whirlgig Tinbolt
+)",
+    R"([surname:gnome:start]
+Bolt Brass Buzz Clank Click Cog Copper Crank Fizzle Fuse Gear Nickel Piston Quick Ratchet Rivet
+Spark Spring Steam Tinker
+)",
+    R"([surname:gnome:end]
+bolt boot coil gear gig head knob pin pipe pop shaft snap spark spin spinner turn valve whistle
+whiz wrench
+)",
+    R"([surname:nightelf]
+Starbreeze Galewhisper Silverleaf Moonshadow Nightbreeze Duskbough Starweaver Mistwalker Dawnshadow
+Gladewarden Leafstrider Swiftmoon Fernhollow Nightbrook Silvermist Thornbough Mooncrest Dewleaf
+Shadewood Starfall Windbough Silverbark Duskweaver Mossglen Nightbloom Mistbough Brightleaf
+Quietglade Moonbrook Willowshade Skybreeze Cloudleaf
+)",
+    R"([surname:nightelf:start]
+Bright Cloud Dawn Dew Dusk Fern Gale Glade Leaf Mist Moon Moss Night Shade Silver Sky Star Swift
+Thorn Willow
+)",
+    R"([surname:nightelf:end]
+bark bloom bough breeze brook crest fall glade glen hollow leaf mist moon shade shadow strider
+walker warden weaver whisper
+)",
+    R"([surname:highelf]
+Dawnblade Brightwing Skyhallow Suncrest Goldspire Starspire Sunweaver Dawnspire Lightfeather
+Solarwind Brightcrest Highspire Amberwing Sunfeather Dawnbreeze Gleamblade Skycrest Goldwing
+Starbright Sunbloom Dawncrest Silverdawn Brightspire Skyweaver Sunhearth Goldbreeze Clearwing
+Flamecrest Daybreak Solspire Sunbrook Starwing
+)",
+    R"([surname:highelf:start]
+Amber Bright Clear Dawn Day Flame Gleam Gold High Light Silver Sky Sol Solar Star Sun Swift Warm
+White Wind
+)",
+    R"([surname:highelf:end]
+blade bloom bough breeze bright brook crest dawn feather flame gleam hallow hearth light song
+spire star weaver wind wing
+)",
+    R"([surname:tauren]
+Stormhorn Wildmane Swiftwind Earthstrider Plainswalker Stonehoof Skyhorn Thunderhoof Cloudrunner
+Dawnhorn Redmane Tallstrider Windhoof Sunmane Misttotem Craghorn Ironhoof Riverhorn Cliffwalker
+Frostmane Dusthoof Greathorn Sagewind Rainstrider Mossback Brighthorn Boulderhoof Ambermane
+Highplain Ridgehorn Clearwind Sunhoof
+)",
+    R"([surname:tauren:start]
+Amber Boulder Bright Clear Cliff Cloud Crag Dawn Dust Earth Frost Great High Iron Mist Moss Rain
+River Sage Storm
+)",
+    R"([surname:tauren:end]
+back crest hoof horn mane peak plain ridge runner shadow spirit step stone strider summit totem
+walker watcher wind wing
+)",
+    R"([surname:orc]
+Bloodfist Skullsplitter Ironjaw Stonefist Bonebreaker Redaxe Grimtusk Frostfang Ironhide Gorefang
+Blacktusk Steeljaw Warblade Ashfist Cragjaw Wolfbane Axebreaker Ironback Bloodtusk Stormfist
+Grimjaw Rockfist Thornjaw Flamefist Darktusk Dreadaxe Redfang Ironskull Hardfang Steelclaw
+)",
+    R"([surname:orc:start]
+Ash Axe Black Blood Bone Crag Dark Dread Flame Frost Gore Grim Hard Iron Red Rock Skull Steel
+Stone War
+)",
+    R"([surname:orc:end]
+axe back bane blade breaker claw fang fist fury gore hide jaw maul scar skull smash splitter
+strike tooth tusk
+)",
+    R"([surname:troll]
+Shadowtusk Venomspear Hexblade Darkfang Bloodtusk Mossfang Ashspear Grimtusk Mistfang Frosttusk
+Voodoofang Spiritjaw Nighttusk Thornfang Rotfang Swiftblade Cinderfang Stonefang Swampclaw Hexfang
+Shadetusk Razorfang Ironfang Duskfang Wildtusk Ashfang Bloodspear Coilfang Stormtusk Coldfang
+)",
+    R"([surname:troll:start]
+Ash Blood Cinder Coil Cold Dark Dusk Frost Grim Hex Iron Mist Moss Night Razor Rot Shade Shadow
+Swamp Venom
+)",
+    R"([surname:troll:end]
+bane blade claw eye fang hex hide jaw mask scar shade skull spear spirit stalker strike tooth
+tusk venom ward
+)",
+    R"([surname:undead]
+Ashgrave Blightmourn Gravesend Duskhollow Rotwood Coldgrave Bleakmoor Tombstone Palegrave Mirewood
+Nightmourn Dreadmoor Ashmourn Grimhollow Shadegrave Cryptwood Hollowbone Blackmourn Gloomgrave
+Frostmourn Dustgrave Witherwood Mournhollow Sootgrave Pallidmoor Bleakgrave Cinderbone Darkmourn
+Graveshade Coldmourn
+)",
+    R"([surname:undead:start]
+Ash Black Bleak Blight Cinder Cold Crypt Dark Dread Dusk Dust Frost Gloom Grave Grim Hollow Mire
+Night Pale Soot
+)",
+    R"([surname:undead:end]
+ash bane bleak bone crypt dust end frost gloom grave hollow mire moor mourn rot shade shroud
+stone tomb wood
+)",
+    R"([surname:goblin]
+Fizzlecash Boomspark Coppercog Blastfuse Goldgrinder Nitrobolt Cashgrab Greedspark Sparkfuse
+Silvercoin Coinclip Rocketfuse Boomcoin Fuseblast Copperpot Brasscash Powderkeg Slickcoin Gearcash
+Quickcoin Blastrig Zapcash Goldfuse Tincoin Smokeboom Flashcoin Ironcash Oilspark Fizzboom
+Brassbolt
+)",
+    R"([surname:goblin:start]
+Blast Boom Brass Cash Coin Copper Fizz Fizzle Flash Fuse Gear Gold Greed Nitro Oil Powder Quick
+Rocket Silver Spark
+)",
+    R"([surname:goblin:end]
+blast bolt boom cash clip cog coin fuse grab grinder keg knob pin pot rig spark spin steam
+whiz wrench
+)",
 };
 
 } // namespace TortoiseBots
