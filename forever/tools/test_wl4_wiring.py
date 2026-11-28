@@ -315,6 +315,52 @@ class Generator(unittest.TestCase):
         self.assertIn('GetBoolDefault("AiPlayerbot.GenerateTravelNodes", true)', code)
         self.assertIn("AiPlayerbot.GenerateTravelNodes = 1", (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text())
 
+    def test_the_navmesh_tile_probe_uses_detour_tiles_not_world_grid_indices(self):
+        # calcTileLoc answers tile indices relative to the navmesh origin (13, 13 at Stormwind), not the world grid (48, 32):
+        # comparing them rejected every tile. The native host probe keeps only the 64x64 guard and getTileAt.
+        host = (ROOT / "forever/src/host/travel/TbTravelNodeCore.h").read_text()
+        probe = func(host, "inline bool NavMeshTileLoaded(")
+        self.assertIn("ai::TravelGenGridInBounds(gridX, gridY, MAX_NUMBER_OF_GRIDS)", probe)
+        self.assertNotIn("TravelGenTileCoordsMatch", probe)
+        world = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text()
+        loaded = func(world, "bool WorldPosition::isMmapLoaded(")
+        self.assertIn("tbhost::travel::NavMeshTileLoaded(", loaded)
+        self.assertNotIn("TravelGenTileCoordsMatch", loaded)
+        load = func(world, "bool WorldPosition::loadMapAndVMap(")
+        self.assertIn("ai::TravelGenGridInBounds(x, y, MAX_NUMBER_OF_GRIDS)", load)
+        # The core names its tiles in the same axis order (Map.cpp:296-299 passes gx, gy straight to LoadMMap), so the load
+        # pair is (x, y): no transpose.
+        self.assertIn("loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y)", func(world, "bool NavMeshLoadTile("))
+
+    def test_the_point_mmap_probe_validates_horizontal_coords_before_grid_conversion(self):
+        world_h = (ROOT / "ai/playerbot/WorldPosition.h").read_text()
+        world_cpp = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text()
+        self.assertNotIn("bool isMmapLoaded(uint32 instanceId) const { return isMmapLoaded(getMapId(), instanceId, getmGridPair().first", world_h)
+        point_probe = func(world_cpp, "bool WorldPosition::isMmapLoaded(uint32 instanceId)")
+        self.assertIn("ai::TravelGenPointToGrid(x, y, MAX_NUMBER_OF_GRIDS, SIZE_OF_GRIDS, gridX, gridY)", point_probe)
+        self.assertLess(point_probe.index("ai::TravelGenPointToGrid("), point_probe.index("isMmapLoaded(getMapId(), instanceId, gridX, gridY)"))
+
+    def test_the_first_boot_walk_pass_warns_and_counts_nodes_not_failed_pairs(self):
+        all_fn = func(TRAVEL, "void TravelNodeMap::generateAll()")
+        self.assertIn("building the bot travel map;", all_fn)
+        self.assertNotIn("This happens once, on the first start only.", all_fn)
+        self.assertNotIn("Later starts just load it.", all_fn)
+        self.assertIn("builtFromEmptyStore = true;", all_fn)
+        save = func(TRAVEL, "void TravelNodeMap::saveNodeStore(")
+        self.assertIn("ai::DecideTravelGenPersistNotice(", save)
+        self.assertLess(save.index("tbhost::travel::DbCommit();"), save.rindex("ai::DecideTravelGenPersistNotice("))
+        self.assertIn("later starts just load it.", save)
+        self.assertIn("next start will build again.", save)
+        sync = func(TRAVEL, "void TravelNodeMap::generateWalkPathMapSync(")
+        self.assertIn("uint32& doneNodes, uint32 totalNodes, uint32& donePairs", sync)
+        self.assertIn("ai::TravelGenProgressDue(doneNodes, totalNodes, loggedNodes)", sync)
+        self.assertIn("ai::TravelGenEtaMinutes(elapsedSec, doneNodes, leftNodes)", sync)
+        self.assertIn("++doneNodes;", sync)
+        self.assertNotIn("%u/%u pairs", sync)
+        paths = func(TRAVEL, "void TravelNodeMap::generatePaths(")
+        self.assertIn("generateWalkPathMapSync(mapId, doneNodes, totalNodes, donePairs, linkedPairs, loggedNodes, startMs);", paths)
+        self.assertIn("travel walk links started for %u nodes.", paths)
+
 
 class StandIns(unittest.TestCase):
     def test_the_travel_stand_ins_are_gone(self):
