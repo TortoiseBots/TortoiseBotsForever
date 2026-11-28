@@ -666,7 +666,7 @@ relates_to:
 | `AiPlayerbot.RandomBotGroupNearby` | `0` | bool | yes | `ai/playerbot/strategy/actions/LeaveGroupAction.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.RandomBotRaidNearby` | `1` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.RandomBotGuildNearby` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.Observability` | `1` | bool | yes | `ai/playerbot/UnportedFeatures.h` |
+| `AiPlayerbot.Observability` | `1` | bool | yes | `ai/playerbot/UnportedFeatures.h`, `forever/src/host/TbDashboardAutostartPure.h`, `forever/src/host/TbDashboardLauncher.cpp` |
 | `AiPlayerbot.ObservabilityPort` | `9195` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.ObservabilityHost` | *(empty)* | string | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.ObservabilityDungeonMobs` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |

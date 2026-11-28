@@ -3,6 +3,7 @@
 #include "dash/TbDashEndpoint.h"
 #include "dash/TbDashboardStatePure.h"
 #include "host/TbBehaviourStats.h"
+#include "host/TbDashboardAutostartPure.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbTalents.h"
 #include "host/TbTalentsPure.h"
@@ -1363,6 +1364,16 @@ void SendCycle()
 
 namespace TortoiseBots::Dashboard
 {
+namespace
+{
+// ForeverCore ships LogsDir = "" ("the current path") as a present setting, so the core's own fallback never applies:
+// build the module's own files from the folder "" means, never from an empty string (which yields "/<name>").
+std::string LogsDirPath(char const* name)
+{
+    return dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", "")) + "/" + name;
+}
+}
+
 void LoadConfig()
 {
     Sender& s = Get();
@@ -1381,13 +1392,13 @@ void LoadConfig()
     int32 const port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", 9195);
     s.itemsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "");
     if (s.itemsFile.empty())
-        s.itemsFile = sConfigMgr->GetStringDefault("LogsDir", ".") + "/tortoisebots-items.json";
+        s.itemsFile = LogsDirPath("tortoisebots-items.json");
     s.uiMapsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", "");
     if (s.uiMapsFile.empty())
-        s.uiMapsFile = sConfigMgr->GetStringDefault("LogsDir", ".") + "/tortoisebots-uimaps.json";
+        s.uiMapsFile = LogsDirPath("tortoisebots-uimaps.json");
     s.traceDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", "");
     if (s.traceDir.empty())
-        s.traceDir = sConfigMgr->GetStringDefault("LogsDir", ".") + "/runs";
+        s.traceDir = LogsDirPath("runs");
     s.socket.reset();
     if (!s.enabled)
         return;
@@ -1515,7 +1526,7 @@ uint32 IconOf(uint32 itemId)
 std::string DataFilePath(char const* key, char const* name)
 {
     std::string path = sConfigMgr->GetStringDefault(key, "");
-    return path.empty() ? sConfigMgr->GetStringDefault("LogsDir", ".") + "/" + name : path;
+    return path.empty() ? LogsDirPath(name) : path;
 }
 
 bool WriteJsonFile(std::string const& path, std::string const& body, char const* what, size_t count)
