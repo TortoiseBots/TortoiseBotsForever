@@ -193,7 +193,7 @@ struct State
     bool journalReady = false;
     bool journalCreateTried = false;
     bool journalWarned = false;
-    bool journalAbsent = false;  // with the buyer off, an answered "no table" is not asked again until a reload
+    tbhost::ahbot::JournalProbeGate journalGate;  // with the buyer off the table is not looked for at all
     bool buyoutsRecovered = false;  // the rows a previous run left unfinished were finished (or retried)
     std::uint64_t recoveryRetryAtMs = 0;
 
@@ -506,16 +506,22 @@ bool EnsureBuyoutJournal(State& state)
 {
     if (state.journalReady)
         return true;
+    if (!state.journalGate.Due(true, NowMs()))
+        return false;  // the database did not answer recently: ask again when the retry window ends
 
     bool answered = false;
     bool const present = TbCharStore::HasBuyoutJournal(&answered);
     if (present)
     {
         state.journalReady = true;
+        state.journalGate.Reset();
         return true;
     }
     if (!answered)
-        return false;  // the database did not answer: ask again next time
+    {
+        state.journalGate.Missed(NowMs());
+        return false;
+    }
     if (!state.journalCreateTried)
     {
         state.journalCreateTried = true;
@@ -529,28 +535,20 @@ bool EnsureBuyoutJournal(State& state)
             "TortoiseBots: the buyout journal table tortoise_bots_ahbot_buyout is missing or not writable; "
             "the offline buyer takes no listing until it exists");
     }
+    if (!state.journalReady)
+        state.journalGate.Missed(NowMs());
     return state.journalReady;
 }
 
-// Recovery reads the journal of an earlier run; with the buyer off and no table there is nothing to read, so the
-// table is only created while the buyer is on (a server that switched it off still gets its rows finished).
-bool JournalReady(State& state)
+// Recovery reads the journal of an earlier run. With the buyer off the table is not even looked for: nothing writes a
+// row while it is off, and a characters database that does not answer would otherwise be asked on every world tick.
+// Rows left by a run with the buyer on are finished the next time the buyer is on (or as soon as it is enabled).
+bool JournalReady(State& state, std::uint64_t nowMs)
 {
     if (state.journalReady)
         return true;
-    if (!sPlayerbotAIConfig.ahBotBuyerEnabled)
-    {
-        if (state.journalAbsent)
-            return false;  // nothing to recover (the buyer is off); a reload asks again
-        bool answered = false;
-        if (TbCharStore::HasBuyoutJournal(&answered))
-        {
-            state.journalReady = true;
-            return true;
-        }
-        state.journalAbsent = answered;
+    if (!state.journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, nowMs))
         return false;
-    }
     return EnsureBuyoutJournal(state);
 }
 
@@ -1414,9 +1412,11 @@ bool CoreAhBotConfigured()
 void Update(std::uint32_t diff)
 {
     State& state = Get();
-    // The journal rows of a previous run are finished whether the service is on or not: a sale whose payouts rolled
-    // back must be completed from the database, and a row whose listing was never bought is dropped then.
-    if (!state.buyoutsRecovered && NowMs() >= state.recoveryRetryAtMs && JournalReady(state))
+    // The journal rows of a previous run are finished whether the rest of the service is on or not, but only while
+    // the buyer is on: with it off the journal table is not looked for at all (the rows wait for the next time the
+    // buyer is enabled, and a database that does not answer costs no per-tick probe).
+    std::uint64_t const nowMs = NowMs();
+    if (!state.buyoutsRecovered && nowMs >= state.recoveryRetryAtMs && JournalReady(state, nowMs))
         RecoverBuyouts(state);
 
     if (!Enabled())
@@ -1497,7 +1497,7 @@ std::string Reload()
     state.buyCycleActive = false;
     state.buyHouses.clear();
     state.buyHouseIndex = 0;
-    state.journalAbsent = false;      // a migration applied before the reload is seen
+    state.journalGate.Reset();        // a reload asks the characters database again, now
     state.journalCreateTried = false;
     state.scanKind.clear();
     state.ownerRetryMs.clear();

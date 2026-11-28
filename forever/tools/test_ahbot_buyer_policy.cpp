@@ -493,6 +493,24 @@ int main()
         CHECK(!restoreIsSafe({ DeleteAuction, Refund, SoldMail }));
     }
 
+    // The journal probe: never with the buyer off, and at most once per retry interval after a failed lookup.
+    {
+        JournalProbeGate gate;
+        std::uint64_t const t0 = 1000000;
+
+        CHECK(!gate.Due(false, t0));   // buyer off: information_schema is not touched at all
+        CHECK(gate.Due(true, t0));     // buyer on: the first probe is due
+
+        gate.Missed(t0);
+        CHECK(!gate.Due(true, t0));
+        CHECK(!gate.Due(true, t0 + JournalProbeGate::kRetryMs - 1));
+        CHECK(!gate.Due(false, t0 + JournalProbeGate::kRetryMs));
+        CHECK(gate.Due(true, t0 + JournalProbeGate::kRetryMs));
+
+        gate.Reset();
+        CHECK(gate.Due(true, t0));     // a reload asks again now
+    }
+
     std::printf("PASS: %d checks\n", checks);
     return 0;
 }

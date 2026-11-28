@@ -32,6 +32,7 @@
 #include "playerbot/policy/world/PoolRegistryPolicy.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <list>
 
@@ -53,6 +54,12 @@ tbhost::guildjoin::PoolAccountCache& PoolVerdicts()
 {
     static tbhost::guildjoin::PoolAccountCache verdicts;
     return verdicts;
+}
+
+std::uint64_t NowMs()
+{
+    return std::uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 } // namespace
 
@@ -192,9 +199,15 @@ PoolOwnership ClassifyPoolOwnership(ObjectGuid const& guid)
     bool cached = false;
     if (PoolVerdicts().Find(accountId, cached))
         return cached ? PoolOwnership::Pool : PoolOwnership::Player;
+    std::uint64_t const nowMs = NowMs();
+    if (PoolVerdicts().FailureKnown(accountId, nowMs))
+        return PoolOwnership::Unknown;  // a recent failure is not a verdict either; asked again when its window ends
     std::string accountName;
     if (!AccountMgr::GetName(accountId, accountName))
+    {
+        PoolVerdicts().StoreFailure(accountId, nowMs);
         return PoolOwnership::Unknown;  // a failed lookup is not a verdict; the next caller retries it
+    }
     bool const pool = TortoiseBots::world::IsPoolAccountName(accountName);
     PoolVerdicts().Store(accountId, pool);
     return pool ? PoolOwnership::Pool : PoolOwnership::Player;

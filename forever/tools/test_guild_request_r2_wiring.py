@@ -100,6 +100,18 @@ def check(botmgr, botmgr_h, join, host_guild, request_pure_h, invite_pure_h, con
     pool_body = classify_pool_ownership_body(host_guild)
     if "PoolVerdicts().Find(" not in pool_body or "PoolVerdicts().Store(" not in pool_body:
         raise AssertionError("ClassifyPoolOwnership must check and populate PoolVerdicts()")
+    # A failed login-database lookup is not a verdict, but it is remembered for a short window so a database that is
+    # down is not asked about the same account on every caller.
+    if "AccountMgr::GetName(" not in pool_body:
+        raise AssertionError("ClassifyPoolOwnership must resolve the account name through AccountMgr::GetName")
+    if pool_body.find("FailureKnown(") > pool_body.find("AccountMgr::GetName("):
+        raise AssertionError("ClassifyPoolOwnership must consult the failure window before the account lookup")
+    for pin in ("PoolVerdicts().FailureKnown(accountId, nowMs)", "PoolVerdicts().StoreFailure(accountId, nowMs)"):
+        if pin not in pool_body:
+            raise AssertionError("ClassifyPoolOwnership must remember a failed lookup and honour its window (%s)" % pin)
+    failed_lookup = pool_body.split("if (!AccountMgr::GetName(accountId, accountName))", 1)
+    if len(failed_lookup) != 2 or "PoolOwnership::Unknown" not in failed_lookup[1].split("}", 1)[0]:
+        raise AssertionError("a failed account lookup must stay Unknown, never become a player verdict")
 
     # ---- MinLevel config, accessor, template and docs ----
     code_botmgr = code_only(botmgr)
@@ -183,6 +195,13 @@ class GuildRequestR2Wiring(unittest.TestCase):
             (3, HOST_GUILD.replace("ClassifyInvitePrecheck(", "NoPrecheck(")),
             # cache Store call removed
             (3, HOST_GUILD.replace("PoolVerdicts().Store(", "NoStore(")),
+            # the failure window no longer consulted before the lookup
+            (3, HOST_GUILD.replace("PoolVerdicts().FailureKnown(accountId, nowMs)", "false")),
+            # a failed lookup no longer remembered
+            (3, HOST_GUILD.replace("PoolVerdicts().StoreFailure(accountId, nowMs);", "")),
+            # a failed lookup turned into a player verdict
+            (3, HOST_GUILD.replace("PoolVerdicts().StoreFailure(accountId, nowMs);\n        return PoolOwnership::Unknown;",
+                                   "PoolVerdicts().StoreFailure(accountId, nowMs);\n        return PoolOwnership::Player;")),
             # one answer text removed
             (10, CATALOG.replace("You turned down our invite; ask again in a few minutes.", "Declined.")),
             # one answer no longer goes through its own text

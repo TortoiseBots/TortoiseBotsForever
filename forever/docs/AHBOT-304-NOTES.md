@@ -110,7 +110,9 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   missing mail is rebuilt from the journal row (the core's own subject/body builders) and sent as a single
   directly committed statement, then checked on the next tick. A restart calls `RecoverBuyouts` before any buy:
   a row whose auction row is still there is dropped, a row whose row is gone gets its missing mail and its items
-  removed by the stored guids. A read that does not
+  removed by the stored guids. Recovery runs only while the buyer is enabled: with it off nothing reads or writes
+  the journal, so the table is not probed at all (a characters database that is down is not asked on every world
+  tick) and rows a previous run left behind are finished the next time the buyer is on. A read that does not
   answer keeps the settlement (and its listing) held, stops new buyouts (logged on the first failure and every
   20th) and is retried every 30 s for as long as it takes: it is never given up, because that would leave the
   auction in the database but out of the live house, where its seller cannot cancel it. Every held auction is

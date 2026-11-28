@@ -219,16 +219,26 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     update_body = function_body(service, "void Update(")
     if "ProcessSettlements(" in update_body:
         raise AssertionError("settlement reads must run inside the budgeted slice, not at the top of Update")
-    require(update_body, "Update", "JournalReady(state)", "RecoverBuyouts(state)")
+    require(update_body, "Update", "JournalReady(state, nowMs)", "RecoverBuyouts(state)")
     recover_at = update_body.find("RecoverBuyouts(state)")
     enabled_at = update_body.find("if (!Enabled())")
     if recover_at < 0 or (enabled_at >= 0 and recover_at > enabled_at):
         raise AssertionError("journal rows a previous run left behind must be finished whatever the service switch")
+    # With the buyer off nothing reads or writes the journal, so its information_schema probe must not run at all;
+    # the buyer-on path is rate limited by the probe gate while the characters database does not answer.
     journal_ready = function_body(service, "bool JournalReady(")
-    require(journal_ready, "JournalReady", "ahBotBuyerEnabled", "TbCharStore::HasBuyoutJournal(&answered)",
-            "EnsureBuyoutJournal(state)", "journalAbsent")
+    require(journal_ready, "JournalReady", "journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, nowMs)",
+            "EnsureBuyoutJournal(state)")
+    if "TbCharStore::HasBuyoutJournal" in journal_ready:
+        raise AssertionError("JournalReady must not probe the journal table: with the buyer off the check must not "
+                             "run at all, and with it on the probe is rate limited in EnsureBuyoutJournal")
+    journal_probe = function_body(service, "bool EnsureBuyoutJournal(")
+    require(journal_probe, "EnsureBuyoutJournal", "journalGate.Due(true, NowMs())", "journalGate.Missed(",
+            "TbCharStore::HasBuyoutJournal(&answered)")
+    if "journalAbsent" in service:
+        raise AssertionError("an answered 'no table' is not remembered separately: the buyer-off path never asks")
     reload_body = function_body(service, "std::string Reload()")
-    require(reload_body, "Reload", "journalAbsent = false", "journalCreateTried = false")
+    require(reload_body, "Reload", "journalGate.Reset()", "journalCreateTried = false")
     if "if (!EnsureBuyoutJournal(state))" not in step:
         raise AssertionError("the buyer must take no listing while its journal is unusable")
     if "if (!EnsureBuyoutJournal(state))" not in enqueue:

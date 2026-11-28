@@ -29,6 +29,20 @@ inline constexpr std::uint32_t kBuyerScanCap = 2000;
 // listings is indexed over several ticks under the same tick budget as the rest of the scan.
 inline constexpr std::uint32_t kBuyerIndexChunk = 256;
 
+// The buyout journal's table is looked up in information_schema. With the buyer off nothing reads or writes the
+// journal, so it is not looked up at all; with the buyer on and the characters database not answering, the probe is
+// repeated at most once per interval instead of on every world tick.
+struct JournalProbeGate
+{
+    static constexpr std::uint64_t kRetryMs = 30000;
+
+    std::uint64_t retryAtMs = 0;
+
+    bool Due(bool buyerEnabled, std::uint64_t nowMs) const { return buyerEnabled && nowMs >= retryAtMs; }
+    void Missed(std::uint64_t nowMs) { retryAtMs = nowMs + kRetryMs; }
+    void Reset() { retryAtMs = 0; }
+};
+
 // The scan's cursor over one house's id index. A sweep starts at a rotated position and wraps once, so every
 // listing is examined before the index is read again, and a sweep cut short by the tick budget or by the cap
 // resumes at the first listing it did not examine instead of skipping the rest of the window. The caller stops
