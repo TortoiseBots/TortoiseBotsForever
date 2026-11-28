@@ -536,5 +536,13 @@ void LoadBotRankAtStartup()
     TC_LOG_INFO("tortoisebots", "[W9] loaded {} guild bot ranks", uint32_t(s.ranks.size()));
 }
 
+std::string RankName(uint32_t guildId, uint32_t rankId)
+{
+    for (RankRow const& rank : ReadRanks(guildId))
+        if (rank.rid == rankId)
+            return rank.name;
+    return std::string();
+}
+
 } // namespace guild_order_access
 } // namespace tbhost

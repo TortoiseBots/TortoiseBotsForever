@@ -10,6 +10,7 @@
 #include "host/chat/TbChatFilterPure.h"
 
 #include "GuildMgr.h"
+#include "host/TbHostGuildOrderAccess.h"
 #include "Group.h"
 #include "Map.h"
 
@@ -47,14 +48,11 @@ std::string FirstToken(std::string const& message, char separator)
 
 std::string GuildRankName(Player* bot)
 {
-    Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId());
-    if (!guild)
+    // Guild::GetMember and the rank table are private on ForeverCore: read the rank's name from the characters
+    // database. Only an explicit "@rank=" line reaches this.
+    if (!bot->GetGuildId())
         return std::string();
-    Guild::Member const* member = guild->GetMember(bot->GetGUID());
-    if (!member)
-        return std::string();
-    Guild::RankInfo const* rank = guild->GetRankInfo(member->GetRankId());
-    return rank ? rank->GetName() : std::string();
+    return tbhost::guild_order_access::RankName(uint32_t(bot->GetGuildId()), uint32_t(bot->GetGuildRank()));
 }
 
 } // namespace
