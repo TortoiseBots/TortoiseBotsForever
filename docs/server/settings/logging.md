@@ -54,7 +54,7 @@ The core log category that carries the module's own lines.
 
 This setting lives in `tortoisebots.conf` and names the logger for everything the module writes through the core log: bot logins and logouts, the engine's messages, and the `slice: missing ...` warnings. Without a logger of its own the category would fall to the root logger, which only prints errors, so the module's information lines would not appear at all.
 
-At `3` (info) the server log shows module warnings, module information and the periodic `BOTPERF` line. Set `5` to keep only errors. The appenders are the usual ones from `worldserver.conf` (`Console`, `Server`).
+At `3` (info) the server log shows module warnings, module information, the periodic `BOTPERF` line, the `BOTSLOW` line of a slow bot step and the watchdog's `BOTHANG` line (see [Performance](performance.md#naming-the-step-behind-a-stall)). Set `4` to keep the watchdog's warnings without the informational `BOTSLOW` lines, or `5` to keep only errors (and hide both). The appenders are the usual ones from `worldserver.conf` (`Console`, `Server`).
 
 </details>
 

@@ -144,6 +144,7 @@
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfo.h"
 #include "host/TbBotPerfPure.h"
+#include "host/TbPerfGuard.h"
 #include "host/TbAddonActions.h"
 #include "host/TbAddonTotem.h"
 #include "host/TbAddonVerbs.h"
@@ -274,6 +275,7 @@ public:
     void OnConfigLoad(bool reload) override
     {
         BotMgr::Instance().LoadConfig();
+        TortoiseBots::perfguard::LoadConfig();   // the slow-step and watchdog thresholds (0 = off)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         // TBF-B1 third review finding 8: available() follows TortoiseBots.Enable (an atomic word on a config load, so map threads
         // only read it), and a shutdown stays final.
@@ -485,10 +487,21 @@ public:
         TortoiseBots::pool::PoolScheduler::StartAtStartup();
     }
 
+    void OnStartup() override
+    {
+        // The stall watchdog, joined in OnShutdown. Started here and not in OnWorldInitialized: a startup that fails
+        // after the world is up (the network port in use, SOAP) returns from main without calling OnShutdown, and a
+        // joinable static thread left behind terminates the process.
+        TortoiseBots::perfguard::Start();
+    }
+
     void OnBeforeMapsUpdate(uint32 diff) override
     {
         auto const started = std::chrono::steady_clock::now();
+        // This call is the module pass the watchdog times; the bot steps inside publish what they are doing.
+        TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
+        TortoiseBots::perfguard::Work("pass", "services", "");
 #ifdef TORTOISEBOTS_SLICE1
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().Update(diff);
@@ -573,6 +586,7 @@ public:
 
     void OnShutdown() override
     {
+        TortoiseBots::perfguard::Stop();   // the watchdog thread is joined before the world comes down
 #ifdef TORTOISEBOTS_SLICE1
         TortoiseBots::RunTraceService::Instance().Shutdown();
         TortoiseBots::WhyTraceService::Instance().Shutdown();

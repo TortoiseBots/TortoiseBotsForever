@@ -1,4 +1,5 @@
 #include "TbBotSession.h"
+#include "host/TbPerfGuard.h"
 #include "BattlenetAccountMgr.h"
 #include "ByteBuffer.h"
 #include "ClientBuildInfo.h"
@@ -488,6 +489,9 @@ void BotSession::AcknowledgeTeleports()
 
 bool BotSession::Tick(uint32 diff)
 {
+    // A cold start spends its time here: the mark says login while this session has no Player yet.
+    perfguard::Work(_loginPending || !GetPlayer() ? "login" : "session", "session", "tick");
+
     // A kick (a GM's `.kick`, a ban, the account owner taking the character over) is a forceExit in the core and was invisible to a
     // session without a socket; IsKickRequested() is the public read (WorldSession.h:1104). The reason is not kept, so the log line
     // names the request only. The kick poll normally wins: the core sets the kick flag at once, so this sees it first. The account-owner

@@ -312,6 +312,7 @@ private:
         uint32 ownerLoadingMs = 0;   // how long the account's real session has been loading a character
         uint32 thinkMs = 0;
         uint32 lastTurnMs = 0;       // world time of this bot's last pass, so a budgeted bot gets the time since its last turn
+        std::int64_t lastSlowLogMs = 0;   // when this bot last wrote a BOTSLOW line (one per 10 s at most)
         bool useEngine = false;      // marked "engine": runs the real PlayerbotAI instead of the spike's follow/assist
         bool engineFailed = false;   // the brain could not be built: the bot stays on the spike behaviour until re-marked
         std::string engineNote;      // why, for `.tb where`

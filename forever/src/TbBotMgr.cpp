@@ -1,5 +1,6 @@
 #include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
+#include "host/TbPerfGuard.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
@@ -2019,6 +2020,12 @@ void BotMgr::Update(uint32 diff)
 
     auto updateOne = [this, diff, &finished](ObjectGuid const& guid, Bot& bot)
     {
+        // One bot's update is the unit a stall is attributed to: the step publishes what it is doing (the watchdog
+        // reads it while the pass runs), and a step over AiPlayerbot.PerfSlowStepMs writes one BOTSLOW line.
+        Player* const beforeTick = bot.session->GetPlayer();
+        perfguard::StepScope perfStep(guid.GetCounter(), beforeTick ? beforeTick->GetName().c_str() : "",
+            beforeTick ? beforeTick->GetMapId() : 0, bot.lastSlowLogMs);
+
         // The owner logs in to this very character: the core asks the bot to leave and waits. A bot session cannot
         // see that request (it is a private flag), so it watches the account's real session instead.
         if (WorldSession* real = sWorld->FindSession(bot.session->GetAccountId()); real && real->PlayerLoading() && !real->GetPlayer())
@@ -2050,12 +2057,18 @@ void BotMgr::Update(uint32 diff)
         // S3: the flight watcher runs before the master-away gate: a bot knocked while its commander is away still flies and
         // lands with the core's fall damage (without a brain it still lands; only the engine's hold is skipped).
         Player* me = bot.session->GetPlayer();
+        if (me)
+            perfStep.NoteBot(me->GetName().c_str(), me->GetMapId());
         if (me && me->IsInWorld() && !me->IsBeingTeleported())
             kb::Update(me, bot.brain.get());
 
         // R10 (S2): a bot whose master is away does nothing (no Think, no engine) until it is back; the grace counts down meanwhile.
-        if (bot.masterAway && !UpdateMasterAway(bot, diff))
-            return;
+        if (bot.masterAway)
+        {
+            perfguard::Work("master-away", "grace", "");
+            if (!UpdateMasterAway(bot, diff))
+                return;
+        }
 
         if (!me || !me->IsInWorld() || me->IsBeingTeleported())
             return;
@@ -2088,12 +2101,16 @@ void BotMgr::Update(uint32 diff)
             bot.landing.pending = false;
         }
         if (bot.entry.active)
+        {
+            perfguard::Work("entry", "walk", bot.entry.phase.c_str());
             UpdateEntry(bot, me, diff);
+        }
 
         bot.thinkMs += sinceLastMs;
         if (bot.thinkMs >= ThinkIntervalMs)
         {
             bot.thinkMs = 0;
+            perfguard::Work("think", "think", "");
             TrackLife(bot, me);
             EnsureEntrance(bot, me);
             DeadBackstop(bot, me);
@@ -2110,6 +2127,7 @@ void BotMgr::Update(uint32 diff)
         // its master was lost (R9): Think may have asked for the logout above,
         // and the brain is gone by then.
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        perfguard::Work("errands", "tick", "");
         // Every bot answers a duel, not only a free one: TB gives the duel strategy to any bot outside a battleground
         // (AiFactory.cpp:1489-1495), and the core's Player::duel is the only signal a socketless session gets.
         tbhost::errands::TickDuelResponse(me);
@@ -2137,6 +2155,8 @@ void BotMgr::Update(uint32 diff)
         if (bot.brain && !bot.session->LogoutRequested() && !me->IsBeingTeleported() && !pauseEngineForErrand)
             engine::Tick(bot.brain.get(), aiElapsed);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The work after the engine is the host's, not the engine's: a stall there must not name the last action.
+        perfguard::Work("errands", "post", "");
         // The open-world PvP seek role: rolled at login (the first tick with a brain), re-rolled on the configured
         // interval, stripped as soon as the bot is no longer a free bot of the flagged share.
         tbhost::worldpvp::Tick(me);
