@@ -58,6 +58,7 @@ class PoolBagWiring(unittest.TestCase):
         for needle in ("CharacterDatabase", "WorldDatabase", "Query(", "TbCharStore", "SELECT "):
             self.assertNotIn(needle, HOST)
         self.assertIn("proto.GetMaxCount() != 1", HOST)  # four slots cannot take one unique bag
+        self.assertIn("ITEM_FLAG_UNIQUE_EQUIPPABLE", HOST)
 
     def test_bag_equip_goes_through_the_core(self):
         self.assertIn("bot->CanEquipNewItem(slot, dest, itemId, false)", HOST)

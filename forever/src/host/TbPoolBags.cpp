@@ -186,11 +186,13 @@ void BuildCatalog()
             proto.GetQuality(), static_cast<std::uint8_t>(proto.GetSubClass()) };
 
         if (proto.GetClass() == ITEM_CLASS_CONTAINER && proto.GetSubClass() == ITEM_SUBCLASS_CONTAINER &&
-            proto.GetBagFamily() == 0 && proto.GetMaxCount() != 1)
+            proto.GetBagFamily() == 0 && proto.GetMaxCount() != 1 &&
+            !proto.HasFlag(ITEM_FLAG_UNIQUE_EQUIPPABLE))
         {
-            // A unique bag cannot fill four slots (the core counts it across
-            // the whole inventory), so only a bag a bot may own several of is
-            // a plain-bag candidate. Ammo bags stay as they are: one is worn.
+            // A unique or unique-equipped bag cannot fill four slots (the
+            // core counts it across the whole inventory), so only a bag a bot
+            // may own and wear several of is a plain-bag candidate. Ammo bags
+            // stay as they are: one is worn.
             catalog.plain.push_back(candidate);
         }
         else if (proto.GetClass() == ITEM_CLASS_QUIVER &&
