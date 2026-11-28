@@ -19,7 +19,7 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | :--- | :---: | :--- |
 | [`TortoiseBots.World.GuildOrderBotRank`](#tortoisebotsworldguildorderbotrank) | `1` | Gives every bot in a guild with a real player one shared rank. |
 | [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `0` | Keeps the tools crafting recipes need in the bot's bags. |
-| [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `0` | Lets an order spend guild gold on auction purchases before its own gold. Off by default until https://github.com/TortoiseBots/TortoiseBotsForever/issues/459 is fixed. |
+| [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `0` | Lets a capped order spend guild gold on auction purchases before its own gold. Off by default; turn it on after your own live check. |
 
 ## Settings
 
@@ -47,11 +47,11 @@ Whether an order may draw guild gold from the guild bank to pay for auction purc
 
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** no
 
-Off by default until https://github.com/TortoiseBots/TortoiseBotsForever/issues/459 is fixed.
+Off by default; turn it on after your own live check.
 
-On, an auction purchase spends guild gold first, up to the order's `gold=<copper>` cap, and the bot's own gold only for the rest (still within that cap). The bot draws the gold at a guild banker within 80 yards of the auctioneer, one visit per purchase, and pays back whatever it did not spend on its next banker visit. Only an order whose giver held the guild's withdraw-gold rank right when the order was created may draw bank gold: giving an order needs the officer-notes right, which is not the same permission. Orders given before that right was recorded, or from the console, use the bot's own gold. The core's own rules still apply: the bot rank must have the withdraw-gold right and stay inside its daily withdrawal limit; when the bank has nothing, the rank may not withdraw or the banker cannot be reached, the bot gives the bank visit up after three trips (so it never shuttles between banker and auctioneer), the purchase uses the bot's own gold, and the order reports the bank refusal (`bankdenied`) until the leg moves on. Off, orders spend only the bot's own gold.
+On, an auction purchase spends guild gold first, up to the order's `gold=<copper>` cap, and the bot's own gold only for the rest (still within that cap). Only an order that carries a `gold=<copper>` cap draws bank gold: without one it pays with the bot's own gold only. The record of the right is not enough on its own, either: the giver's rank right is checked again at every banker visit, so a demoted giver or one who left the guild stops the draw. The bot draws the gold at a guild banker within 80 yards of the auctioneer, one visit per purchase, and pays back whatever it did not spend on its next banker visit. Only an order whose giver held the guild's withdraw-gold rank right when the order was created may draw bank gold: giving an order needs the officer-notes right, which is not the same permission. Orders given before that right was recorded, or from the console, use the bot's own gold. The core's own rules still apply: the bot rank must have the withdraw-gold right and stay inside its daily withdrawal limit; when the bank has nothing, the rank may not withdraw or the banker cannot be reached, the bot gives the bank visit up after three trips (so it never shuttles between banker and auctioneer), the purchase uses the bot's own gold, and the order reports the bank refusal (`bankdenied`) until the leg moves on. Off, orders spend only the bot's own gold.
 
-Auction purchases also refuse a listing priced far above the item's reference: three times the auction houses' own unit value for the item, else four times its vendor buy price, else ten times its vendor sell price, else 10 silver. An order without `gold=<copper>` therefore has no cap, but it still never pays an absurd listing.
+Auction purchases also refuse a listing priced far above the item's reference: three times the auction houses' own unit value for the item, else four times its vendor buy price, else ten times its vendor sell price, else 10 silver. An order without `gold=<copper>` therefore has no spending cap and never draws guild gold, but it still never pays an absurd listing with the bot's own gold.
 
 Without `gold=<copper>` an order has no spending cap; `gold=0` lets an order spend nothing at all. See [guild orders](../../play/guild-orders.md#where-the-bot-gets-items).
 

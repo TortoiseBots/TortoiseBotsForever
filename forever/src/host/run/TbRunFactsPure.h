@@ -12,6 +12,7 @@
 #pragma once
 
 #include "runtime/DungeonRunPolicy.h"
+#include "runtime/RaidLayoutPolicy.h"
 
 #include <algorithm>
 #include <cmath>
@@ -42,6 +43,31 @@ constexpr std::uint32_t kWalkBackPullCap = 40;  // pulls a walk back may make on
 constexpr float kWalkBackSeeYd = 30.0f;          // a walk back pulls the hostile that stands this close to the lead bot (see ReadHopUnits)
 constexpr std::size_t kHandleCap = 4096;        // guid handles kept per run
 
+// #351: the fight read's own budget. `engagedUnits` keeps kMaxListed units, and the glue visits at most this many candidates (an attacker set entry,
+// a victim, a PvE combat reference) to find them: four a kept unit, enough to meet a pack's units more than once. Without it a raid in a dense pull
+// visits every reference of every bot, so the tick grows with the pack instead of the group.
+constexpr std::size_t kMaxCombatVisits = 4 * kMaxListed;
+
+// One fight read's visit budget: `Take` once per candidate the glue is about to look at; false = the budget is spent, and the read is incomplete this
+// tick (`cut` counts the candidates it did not reach). A candidate never visited may be an engaged unit, so an incomplete read never claims nothing
+// is engaged.
+struct CombatBudget
+{
+    std::size_t visits = 0;
+    std::size_t cut = 0;
+    bool Take()
+    {
+        if (visits >= kMaxCombatVisits)
+        {
+            ++cut;
+            return false;
+        }
+        ++visits;
+        return true;
+    }
+    bool Complete() const { return cut == 0; }
+};
+
 // ---- configuration ----
 // What the reader takes from the module's `aiplayerbot.conf` (the keys of PlayerbotAIConfig). Plain numbers, filled by TbRunFacts.cpp.
 struct Config
@@ -64,7 +90,7 @@ struct Config
 // Copies what the glue implements and FORCES the rest to its OFF value, whatever the conf says (a feature whose reader is not ported must not
 // run on facts it never gets): the firing stand, the pull-aggro estimate, crowd control, totem focus, the aura-gated skip, the respawn nest,
 // the straggler pull, the rez hold, loot free-for-all, the dry walk, the rescue and return teleports (GM powers: walk-back rescue, teleport return,
-// the revive stand-still hold) and the raid.
+// the revive stand-still hold) and the raid sub-rules (a raid run sets raid.on in RollUpRaid; everything under it but the facts is forced off).
 inline void ApplyConfig(Facts& f, Config const& c)
 {
     f.fightForward = c.fightForward;
@@ -196,6 +222,7 @@ struct PartyEntry
     bool usesMana = false;
     bool healer = false;
     bool dps = false;               // not a tank, not a healer
+    bool tank = false;              // IsTankMember: read on a dead member too, for the raid's tank totals
     bool eating = false;            // a seated meal or drink
     bool canResurrect = false;      // priest, paladin or shaman
     std::uint32_t healthPct = 100;
@@ -242,6 +269,67 @@ inline void RollUpParty(Facts& f, std::vector<PartyEntry> const& party)
         if (e.dps)
             ++f.dpsAlive;
     }
+}
+
+// The raid half of the roll-up (#351), called right after RollUpParty for a raid run only: the party loop above fills what a party and a
+// raid share (total, alive, dead, the member rows, the roles' own floors), and this adds the raid's shape and the raid's rest floor.
+//
+// Per run tick (1 s) the cost of a raid run is bounded by the group, not by the world: <= 40 member rows read (kMaxMembers), no line-of-sight
+// query in the party read (the healer pull gate is off, HealerOutOfReach returns early on raid.on), a rez roster of <= 40 entries only while
+// someone is dead, ONE run order a tick (a party-wide batch of <= 40 entries), <= 40 binding slots per sync, and death / off-map events are
+// edge triggered (<= 40 of each a tick) into the existing 1024-event ring. One-time: <= 39 role sets at the start, <= 39 restores and <= 40
+// `stay` at the end. First version: pathing and trash only, no raid boss rules, no off-tank guard order, no healer guard.
+inline void RollUpRaid(Facts& f, std::vector<PartyEntry> const& party, Config const& c)
+{
+    f.raid.on = true;
+    f.raid.tanksTotal = f.raid.tanksDead = 0;
+    f.raid.healersTotal = f.raid.healersDead = 0;
+    std::vector<std::uint32_t> health, mana;   // the living, present members' readings (an absent one is no reading)
+    for (PartyEntry const& e : party)
+    {
+        // An absent member is not "alive and able" (spec 5.3 "Roster, roles"): its last known role keeps it in the role totals, counted dead, the
+        // same way RollUpParty counts it in the group's dead. A raid that loses its only healer therefore reads every healer dead (the core down),
+        // not zero healers, and the wipe check sees the loss of all healing.
+        bool const able = e.present && e.alive;
+        bool const tank = e.tank;
+        bool const heal = !e.tank && e.healer;
+        if (tank)
+        {
+            ++f.raid.tanksTotal;
+            if (!able)
+                ++f.raid.tanksDead;
+        }
+        if (heal)
+        {
+            ++f.raid.healersTotal;
+            if (!able)
+                ++f.raid.healersDead;
+        }
+        if (!able)
+            continue;
+        health.push_back(e.healthPct);
+        if (e.usesMana && !e.healer)
+            mana.push_back(e.manaPct);
+    }
+    // The raid's rest floor ignores the lowest kRaidRestIgnorePct of the readings: one bot at 5 % does not rest a 20-member raid, while a
+    // party rule would (RollUpParty's plain minimum, above).
+    if (!health.empty())
+        f.minHealthPct = RaidLayout::RestFloor(health, RaidLayout::kRaidRestIgnorePct);
+    if (!mana.empty())
+        f.minManaPct = RaidLayout::RestFloor(mana, RaidLayout::kRaidRestIgnorePct);
+    // The near-wipe stop is a raid's (AiPlayerbot.DungeonRunNearWipeStop); a party gets it only with its own key.
+    f.nearWipeStopCount = DungeonRun::NearWipeStopCount(true, c.nearWipeStopParty, c.nearWipeStop);
+    // Everything else of the raid's rules is forced off: this version runs a raid's pathing and trash, not its boss fights.
+    f.raid.bossRules = false;
+    f.raid.healerGuard = false;
+    f.raid.guardLeavesAssigned = false;
+    f.raid.auraTactics = false;
+    f.raid.tankPost = false;
+    f.raid.guardClockHittable = false;
+    f.raid.tanks.clear();
+    f.raid.offTanksAlive.clear();
+    f.raid.bossOffTanksAlive.clear();
+    f.raid.walkAttackers.clear();
 }
 
 // ---- creatures of a step ----
@@ -814,21 +902,28 @@ inline UnitFact EngagedFact(EngagedObs const& e)
 }
 
 // The fight reads of one tick, as plain lists: the engaged units (one entry each), the fight's own units resolved by the glue and the plan's kill_first.
+// A read is full only when the glue visited every candidate (CombatBudget: `complete`) and listed every unit it found (kMaxListed): a cut read may have
+// missed an attackable enemy, and the rules that let a fight go (UnattackableOnlyFight, the member drops) require every engaged enemy read. A cut read
+// therefore sets neither engagedRead nor the stale flag (`staleCombat` is what lets the run treat a fight as kept on by nothing); it keeps the units it
+// did see for the notes.
 inline void ReadFightFacts(Facts& f, ai::DungeonPlan const* plan, std::vector<EngagedObs> const& engaged,
-    std::vector<DungeonRun::OwnUnitFact> const* ownFight, std::size_t* cut)
+    std::vector<DungeonRun::OwnUnitFact> const* ownFight, std::size_t* cut, bool complete = true)
 {
+    bool listedAll = true;
     for (EngagedObs const& e : engaged)
     {
         if (f.engagedUnits.size() >= kMaxListed)
         {
             if (cut)
                 ++*cut;
+            listedAll = false;
             break;
         }
         f.engagedUnits.push_back(EngagedFact(e));
     }
-    f.engagedRead = true;
-    f.staleCombat = f.engagedUnits.empty();
+    bool const full = complete && listedAll;
+    f.engagedRead = full;
+    f.staleCombat = full && f.engagedUnits.empty();
     if (plan && !plan->killFirst.empty())
         for (EngagedObs const& e : engaged)
             if (plan->KillFirstRank(e.entry) >= 0)

@@ -109,13 +109,37 @@ class TestGuildOrderBankerLegWiring(unittest.TestCase):
         self.assertIn("HasBankerLeg", header)
 
     def test_the_order_row_is_not_walked_for_nothing(self):
-        # A cancelled order or a lost giver right drops the leg instead of
-        # keeping the bot on the road: the buy step forgets it first.
+        # A cancelled order, a lost giver right or a lost gold= cap drops the
+        # leg instead of keeping the bot on the road: the buy step forgets it
+        # and releases the purse so the refund pass can take the gold back.
         orders = read(ORDERS)
         buy = body(orders, "bool StepBuyOnAuction(")
         self.assertIn("ForgetBankerLeg(botGuidLow)", buy)
+        self.assertIn("ReleaseAuctionGold(botGuidLow)", buy)
         self.assertIn("row->cancelled", buy)
-        self.assertIn("row->giverCanWithdrawGold", buy)
+        self.assertIn("GiverStillMayDraw(*row)", buy)
+        self.assertIn("!row->hasGoldCap", buy)
+        # An unrecorded withdrawal is put back or parked, never bought with.
+        self.assertIn("NoteGuildGoldWithdrawn(botGuidLow, bot, leg.bankerGuid, leg.copper)", buy)
+        self.assertIn("bank-record-failed", buy)
+
+    def test_auction_precheck_keeps_an_active_banker_leg(self):
+        # The auctioneer is out of reach for the whole walk to the bank. The
+        # precheck must not turn the bot back before StepBuyOnAuction can
+        # resume the leg; the leg's own trip budget ends a walk that cannot
+        # reach the bank.
+        orders = read(ORDERS)
+        if MUTATE:
+            orders = orders.replace(
+                """        if (HasBankerLeg(botGuidLow))
+            return true;
+""",
+                "",
+            )
+        check = body(orders, "bool CanBuyOnAuction(")
+        self.assertIn("HasBankerLeg(botGuidLow)", check)
+        self.assertLess(check.index("HasBankerLeg(botGuidLow)"),
+                        check.index("FindNearestFactionAuctioneer"))
 
 
 if __name__ == "__main__":

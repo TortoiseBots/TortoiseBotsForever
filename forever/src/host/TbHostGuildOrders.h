@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/GuildOrderContract.h"
+#include "ObjectGuid.h"
 
 #include <cstdint>
 #include <optional>
@@ -33,9 +34,22 @@ bool GiveOrder(TortoiseBots::GuildOrders::OrderRecord record);
 // rows only after they are read back as sent. A row the database cannot answer
 // for is indeterminate, not "gone": the store reconciles the rows the move
 // touched and answers from that second read.
-bool MoveOrderRow(TortoiseBots::GuildOrders::OrderRecord destination,
+enum class MoveRowResult : uint8_t
+{
+    Moved,      // the rows landed and read back as sent
+    Refused,    // nothing was written (schema, input, refund ledger missing)
+    Unresolved, // the write may have landed but the rows cannot be confirmed
+};
+MoveRowResult MoveOrderRow(TortoiseBots::GuildOrders::OrderRecord destination,
     std::optional<TortoiseBots::GuildOrders::OrderRecord> const& sourceStub,
     uint32_t sourceBotGuidLow, std::vector<TortoiseBots::GuildOrders::OrderRecord> const& children);
+// An unresolved move may have left the source stub and the destination row in
+// the table while memory still holds either bot's older row; a stale row pays
+// its held guild gold again after a restart pays the stub. Drop every row the
+// move touched and re-read the refund ledger, so nothing unconfirmed stays
+// payable.
+void ForgetUnconfirmedMove(uint32_t destinationBotGuidLow, uint32_t sourceBotGuidLow,
+    std::vector<TortoiseBots::GuildOrders::OrderRecord> const& children);
 bool CancelOrder(uint32_t botGuidLow);
 // True when the guild withdraw-gold right marks a giver: the right is read
 // when an order is created and stored on the row.
@@ -45,7 +59,17 @@ bool GiverMayDrawGuildGold(uint32_t guildId, uint32_t giverGuidLow);
 bool OrderRefundStoreAvailable();
 // Guild gold the order drew from the bank for an auction visit, still in the
 // bot's purse: the refund pass returns whatever a purchase did not consume.
-void NoteGuildGoldWithdrawn(uint32_t botGuidLow, uint32_t copper);
+// Returns false when the row could not record the debt: the copper is then put
+// back at `bankerGuid`, or parked in the refund ledger when that deposit fails,
+// so the guild never loses a withdrawal that no row accounts for.
+bool NoteGuildGoldWithdrawn(uint32_t botGuidLow, Player* bot, ObjectGuid const& bankerGuid, uint32_t copper);
+// Park `copper` of guild gold the bot holds but no order row can carry: the
+// refund pass repays it at the next banker visit. False when the ledger itself
+// cannot be written.
+bool ParkGuildGoldRefund(uint32_t botGuidLow, uint32_t guildId, uint32_t copper);
+// Keep a freshly withdrawn guild-gold purse out of the refund pass until the
+// auction purchase it funds runs or is released.
+void ReserveGuildGoldForPurchase(uint32_t botGuidLow);
 // One purchase the order paid for, read from the bot's purse: guild gold in
 // hand pays first, the rest is the bot's own gold, and the whole price counts
 // against the order's cap.
