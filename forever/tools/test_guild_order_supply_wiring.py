@@ -49,6 +49,9 @@ class TestGuildOrderSupply(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             text = (ROOT / HEADER_REL).read_text(encoding="utf-8")
             text = text.replace("return soldByShop && !limitedStock;", "return false;")
+            # And the other rule the check exists for: an unbounded banker leg
+            # walks banker -> auctioneer forever.
+            text = text.replace("return failedTrips >= kBankerTopUpTrips;", "return false;")
             target.write_text(text, encoding="utf-8")
             include_root = scratch
         build = pathlib.Path(tempfile.mkdtemp(prefix="guild-order-supply-"))

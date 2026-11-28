@@ -100,8 +100,8 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
 
     def test_replacing_order_preserves_unspent_guild_gold_or_rejects(self):
         orders = read("forever/src/host/TbHostGuildOrders.cpp")
-        m = re.search(r"bool GiveOrder\(OrderRecord record\)\s*\{(.*?)\n\}", orders, re.S)
-        self.assertIsNotNone(m, "GiveOrder body not found")
+        m = re.search(r"bool GiveOrderImpl\(OrderRecord record\)\s*\{(.*?)\n\}", orders, re.S)
+        self.assertIsNotNone(m, "GiveOrderImpl body not found")
         give_body = m.group(1)
         # Replacing an active order or cancelled refund stub holding guild gold
         # must either preserve the debt in the separate refund ledger or reject.

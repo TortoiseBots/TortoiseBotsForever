@@ -122,16 +122,40 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertEqual(collect.count("MailOffersOrderItem"), 2)
         self.assertNotIn("if (mv.state == 2)\n                continue;", has_mail)
 
-    def test_reassign_rollback_restores_the_source_row(self):
+    def test_reassign_is_one_write(self):
         reassign = read(REASSIGN)
+        orders = read(ORDERS)
         if MUTATE:
-            reassign = reassign.replace("RestoreOrderRow(original)", "GiveOrder(original)")
-        self.assertIn("RestoreOrderRow(original)", reassign)
-        self.assertNotIn("GiveOrder(original);", reassign)
+            reassign = reassign.replace("if (!MoveOrderRow(", "if (false)")
         self.assertIn("OrderRefundStoreAvailable()", reassign)
-        # The availability check runs before the first store write.
+        # The move is a single store call: the source's stub (when it holds
+        # gold) and the destination land together, so a lost write cannot
+        # leave the order on both bots or on neither.
+        self.assertIn("MoveOrderRow(moved, sourceStub, fromBotGuidLow, children)", reassign)
+        self.assertNotIn("RestoreOrderRow", reassign)
+        self.assertNotIn("GiveOrder(moved)", reassign)
+        # The availability check runs before the move.
         self.assertLess(reassign.index("OrderRefundStoreAvailable()"),
-                        reassign.index("GiveOrder(stub)"))
+                        reassign.index("MoveOrderRow(moved"))
+        # One transaction writes the destination, the children and the
+        # source's stub or delete, and only those keys are reconciled when the
+        # read-back cannot answer.
+        move_start = orders.index("bool MoveOrderRow(")
+        move = orders[move_start:orders.index("bool OrderRefundStoreAvailable()", move_start)]
+        self.assertIn("TbCharStore::Transaction(statements)", move)
+        self.assertIn("OrderUpsertSql(destination)", move)
+        self.assertIn("OrderUpsertSql(child)", move)
+        self.assertIn("OrderUpsertSql(*sourceStub)", move)
+        self.assertIn("OrderDeleteSql(sourceBotGuidLow)", move)
+        self.assertIn("ReconcileMoveRowsLocked(", move)
+        self.assertNotIn("LoadOrders();", move)
+
+    def test_order_rows_are_written_synchronously(self):
+        orders = read(ORDERS)
+        # A queued row write could land after a later direct one and undo a
+        # move the store already confirmed.
+        self.assertNotIn("CharacterDatabase.CommitTransaction", orders)
+        self.assertIn("TbCharStore::Transaction(statements)", orders)
 
     def test_docs_name_the_giver_right(self):
         settings = read("docs/server/settings/guild-orders.md")

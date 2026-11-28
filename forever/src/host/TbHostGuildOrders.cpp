@@ -5,6 +5,7 @@
 #include "host/TbHostFishing.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostGuildOrderAccess.h"
+#include "host/TbHostGuildOrderBankerLeg.h"
 #include "host/TbHostGuildOrderReassign.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderQueues.h"
@@ -246,10 +247,6 @@ std::string EscapeSql(std::string value)
 }
 
 constexpr float kW2MaxVisitDistYd = 300.0f;
-// An auction-funded guild-gold top-up walks to a banker this close only: the
-// auctioneer the buy came from must stay in reach afterwards, and a guild
-// bank across the city would strand the bot between the two.
-constexpr float kGuildGoldBankerDistYd = 80.0f;
 
 Player* FindOnlineBot(uint32_t botGuidLow)
 {
@@ -854,9 +851,44 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
         {
+            ForgetBankerLeg(botGuidLow);
             ReleaseAuctionGold(botGuidLow);
             outReason = "not-in-world";
             return false;
+        }
+        // A banker leg already under way keeps the tick: the auctioneer is out
+        // of reach for the whole walk to the bank, so the check below would
+        // turn the bot back before it ever withdrew. Its trip budget ends a
+        // walk that cannot reach the bank, and the bot then returns to the
+        // counter with its own purse.
+        if (HasBankerLeg(botGuidLow))
+        {
+            std::optional<OrderRecord> const row = FindOrder(botGuidLow);
+            if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId() ||
+                !row->giverCanWithdrawGold || !sPlayerbotAIConfig.guildOrderBankGold)
+            {
+                ForgetBankerLeg(botGuidLow);
+            }
+            else
+            {
+                uint32_t const capLeft = guild_order_supply::OrderCapRemaining(row->hasGoldCap,
+                    row->goldCap, row->ahGoldSpent, row->guildGoldWithdrawn, row->guildGoldHeld);
+                BankerLegTick const leg = ResumeBankerLeg(botGuidLow, bot, row->guildGoldHeld,
+                    capLeft, GameTime::GetGameTimeMS());
+                if (leg.result == BankerLegResult::Walking)
+                {
+                    if (row->guildGoldHeld > 0)
+                        ReserveAuctionGold(botGuidLow);
+                    outReason = "walking";
+                    return false;
+                }
+                if (leg.result == BankerLegResult::Withdrawn)
+                    NoteGuildGoldWithdrawn(botGuidLow, leg.copper);
+                else if (leg.result == BankerLegResult::GaveUp)
+                    GiveUpBankerLeg(botGuidLow, leg.auctionId, leg.failedTrips, outReason);
+                // Either way the auctioneer check below walks the bot back to
+                // the counter before it buys.
+            }
         }
         Creature* auctioneer = tbhost::ah::FindNearestFactionAuctioneer(bot, kW2MaxVisitDistYd);
         if (!auctioneer)
@@ -981,31 +1013,42 @@ private:
                 sPlayerbotAIConfig.guildOrderBankGold) || GoldTopUpCooling(botGuidLow))
             return false;
 
-        GameObject* banker = tbhost::guild::FindGuildBanker(bot, kGuildGoldBankerDistYd);
-        if (!banker)
+        BankerLegTick const leg = StartBankerLeg(botGuidLow, bot, auctionId, plannedCost,
+            row->guildGoldHeld, capLeft, GameTime::GetGameTimeMS());
+        if (leg.result == BankerLegResult::Walking)
         {
-            NoteGoldTopUpFailed(botGuidLow, auctionId);
-            return false;
-        }
-        if (!bot->GetGameObjectIfCanInteractWith(banker->GetGUID(), GAMEOBJECT_TYPE_GUILD_BANK))
-        {
-            bot->GetMotionMaster()->MovePoint(0, banker->GetPositionX(), banker->GetPositionY(),
-                banker->GetPositionZ());
+            if (row->guildGoldHeld > 0)
+                ReserveAuctionGold(botGuidLow);
             outReason = "walking";
             return true;
         }
-        std::string failReason;
-        uint32_t const moved = tbhost::guild::WithdrawMoney(bot, banker->GetGUID(), wanted, &failReason);
-        if (!moved)
+        if (leg.result == BankerLegResult::Withdrawn)
         {
-            // The rank right, the daily limit or an empty bank refused it:
-            // the buy goes ahead with the bot's own gold.
-            NoteGoldTopUpFailed(botGuidLow, auctionId);
-            return false;
+            NoteGuildGoldWithdrawn(botGuidLow, leg.copper);
+            outReason = "bank-gold";
+            return true;
         }
-        NoteGuildGoldWithdrawn(botGuidLow, moved);
-        outReason = "bank-gold";
-        return true;
+        if (leg.result == BankerLegResult::GaveUp)
+            GiveUpBankerLeg(botGuidLow, leg.auctionId, leg.failedTrips, outReason);
+        return false;
+    }
+
+    // The banker leg spent its trip budget: the listing keeps its guild-gold
+    // ban, the order says why, and the buy goes ahead with the bot's own gold.
+    // Logged once per give-up.
+    void GiveUpBankerLeg(uint32_t botGuidLow, uint32_t auctionId, uint32_t failedTrips,
+        std::string& outReason)
+    {
+        NoteGoldTopUpFailed(botGuidLow, auctionId);
+        if (std::optional<OrderRecord> row = FindOrder(botGuidLow);
+            row && !row->cancelled && row->reason != OrderReason::BankDenied)
+        {
+            row->reason = OrderReason::BankDenied;
+            GiveOrder(*row);
+        }
+        TC_LOG_WARN("tortoisebots", "[W9] bank-gold blocked bot={} listing={} trips={}: the order pays from its own purse",
+            botGuidLow, auctionId, failedTrips);
+        outReason = "bank-blocked";
     }
 
     void NoteGoldTopUpFailed(uint32_t botGuidLow, uint32_t auctionId)
@@ -1255,6 +1298,63 @@ bool IsUnlimitedShopItem(uint32_t itemId)
     return stock.sold.count(itemId) != 0 && stock.limited.count(itemId) == 0;
 }
 
+namespace
+{
+// One row of `tortoise_bots_guild_order` in the store's column order: the load
+// and the read-back a reassignment uses before it trusts a write share it.
+OrderRecord ParseOrderRow(Field* fields)
+{
+    OrderRecord record;
+    record.botGuidLow = fields[StoreColumns::ColBotGuid].GetUInt32();
+    record.guildId = fields[StoreColumns::ColGuildId].GetUInt32();
+    record.giverGuidLow = fields[StoreColumns::ColGiverGuid].GetUInt32();
+    record.parentBotGuidLow = fields[StoreColumns::ColParentBot].GetUInt32();
+    record.rootGiverGuidLow = fields[StoreColumns::ColRootGiver].GetUInt32();
+    ParseType(fields[StoreColumns::ColType].GetString(), record.type);
+    record.itemId = fields[StoreColumns::ColItemId].GetUInt32();
+    record.amount = fields[StoreColumns::ColAmount].GetUInt32();
+    record.hours = fields[StoreColumns::ColHours].GetUInt32();
+    record.delivered = fields[StoreColumns::ColDelivered].GetUInt32();
+    ParseState(fields[StoreColumns::ColState].GetString(), record.state);
+    ParseReason(fields[StoreColumns::ColReason].GetString(), record.reason);
+    record.farmZoneId = fields[StoreColumns::ColFarmZone].GetUInt32();
+    record.farmChance = static_cast<uint8_t>(fields[StoreColumns::ColFarmChance].GetUInt32());
+    record.farmItemId = fields[StoreColumns::ColFarmItem].GetUInt32();
+    record.zoneIndex = fields[StoreColumns::ColZoneIndex].GetUInt32();
+    record.deathsInZone = fields[StoreColumns::ColDeathsInZone].GetUInt32();
+    record.workedSinceNewItemSec = fields[StoreColumns::ColWorkedSec].GetUInt32();
+    record.workedTotalSec = fields[StoreColumns::ColWorkedTotal].GetUInt32();
+    record.workedNoGainSec = fields[StoreColumns::ColWorkedNoGain].GetUInt32();
+    record.reportedHave = fields[StoreColumns::ColReported].GetUInt32();
+    record.farmRest = fields[StoreColumns::ColFarmRest].GetUInt32() != 0;
+    record.keep = fields[StoreColumns::ColKeep].GetUInt32() != 0;
+    record.goldCap = fields[StoreColumns::ColGoldCap].GetUInt32();
+    record.hasGoldCap = fields[StoreColumns::ColGoldCapSet].GetUInt32() != 0;
+    record.guildGoldWithdrawn = fields[StoreColumns::ColGuildGoldWithdrawn].GetUInt32();
+    record.guildGoldHeld = fields[StoreColumns::ColGuildGoldHeld].GetUInt32();
+    record.cancelled = fields[StoreColumns::ColCancelled].GetUInt32() != 0;
+    ParseSupplyStep(fields[StoreColumns::ColSupplyStep].GetString(), record.supplyStep);
+    ParseSupplyStep(fields[StoreColumns::ColSupplyReturnStep].GetString(), record.supplyReturnStep);
+    record.supplyItemId = fields[StoreColumns::ColSupplyItem].GetUInt32();
+    record.supplyCount = fields[StoreColumns::ColSupplyCount].GetUInt32();
+    record.supplyGoldCount = fields[StoreColumns::ColSupplyGoldCount].GetUInt32();
+    record.needItems = ParseNeedItems(fields[StoreColumns::ColNeedItems].GetString());
+    record.needWhispered = fields[StoreColumns::ColNeedWhispered].GetUInt32() != 0;
+    record.lastNeedWhisper = fields[StoreColumns::ColLastNeedWhisper].GetString();
+    record.needBankDenied = fields[StoreColumns::ColNeedBankDenied].GetUInt32() != 0;
+    record.stockTarget = fields[StoreColumns::ColStockTarget].GetUInt32();
+    record.lastBankCheckMs = fields[StoreColumns::ColLastBankCheck].GetUInt32();
+    record.createdAt = fields[StoreColumns::ColCreatedAt].GetUInt64();
+    record.updatedAt = fields[StoreColumns::ColUpdatedAt].GetUInt64();
+    record.reportedCarry = fields[StoreColumns::ColCarried].GetUInt32();
+    record.bringItems = ParseBringItemsToken(fields[StoreColumns::ColBring].GetString());
+    record.given = ParseGivenItems(fields[StoreColumns::ColGiven].GetString());
+    record.giverCanWithdrawGold = fields[StoreColumns::ColGiverCanWithdraw].GetUInt32() != 0;
+    record.ahGoldSpent = fields[StoreColumns::kCount].GetUInt32();
+    return record;
+}
+} // namespace
+
 void LoadOrders()
 {
     tbhost::guild_order_fish::LoadFishingSources();
@@ -1301,55 +1401,7 @@ void LoadOrders()
 
     do
     {
-        Field* fields = result->Fetch();
-        OrderRecord record;
-        record.botGuidLow = fields[StoreColumns::ColBotGuid].GetUInt32();
-        record.guildId = fields[StoreColumns::ColGuildId].GetUInt32();
-        record.giverGuidLow = fields[StoreColumns::ColGiverGuid].GetUInt32();
-        record.parentBotGuidLow = fields[StoreColumns::ColParentBot].GetUInt32();
-        record.rootGiverGuidLow = fields[StoreColumns::ColRootGiver].GetUInt32();
-        ParseType(fields[StoreColumns::ColType].GetString(), record.type);
-        record.itemId = fields[StoreColumns::ColItemId].GetUInt32();
-        record.amount = fields[StoreColumns::ColAmount].GetUInt32();
-        record.hours = fields[StoreColumns::ColHours].GetUInt32();
-        record.delivered = fields[StoreColumns::ColDelivered].GetUInt32();
-        ParseState(fields[StoreColumns::ColState].GetString(), record.state);
-        ParseReason(fields[StoreColumns::ColReason].GetString(), record.reason);
-        record.farmZoneId = fields[StoreColumns::ColFarmZone].GetUInt32();
-        record.farmChance = static_cast<uint8_t>(fields[StoreColumns::ColFarmChance].GetUInt32());
-        record.farmItemId = fields[StoreColumns::ColFarmItem].GetUInt32();
-        record.zoneIndex = fields[StoreColumns::ColZoneIndex].GetUInt32();
-        record.deathsInZone = fields[StoreColumns::ColDeathsInZone].GetUInt32();
-        record.workedSinceNewItemSec = fields[StoreColumns::ColWorkedSec].GetUInt32();
-        record.workedTotalSec = fields[StoreColumns::ColWorkedTotal].GetUInt32();
-        record.workedNoGainSec = fields[StoreColumns::ColWorkedNoGain].GetUInt32();
-        record.reportedHave = fields[StoreColumns::ColReported].GetUInt32();
-        record.farmRest = fields[StoreColumns::ColFarmRest].GetUInt32() != 0;
-        record.keep = fields[StoreColumns::ColKeep].GetUInt32() != 0;
-        record.goldCap = fields[StoreColumns::ColGoldCap].GetUInt32();
-        record.hasGoldCap = fields[StoreColumns::ColGoldCapSet].GetUInt32() != 0;
-        record.guildGoldWithdrawn = fields[StoreColumns::ColGuildGoldWithdrawn].GetUInt32();
-        record.guildGoldHeld = fields[StoreColumns::ColGuildGoldHeld].GetUInt32();
-        record.cancelled = fields[StoreColumns::ColCancelled].GetUInt32() != 0;
-        ParseSupplyStep(fields[StoreColumns::ColSupplyStep].GetString(), record.supplyStep);
-        ParseSupplyStep(fields[StoreColumns::ColSupplyReturnStep].GetString(), record.supplyReturnStep);
-        record.supplyItemId = fields[StoreColumns::ColSupplyItem].GetUInt32();
-        record.supplyCount = fields[StoreColumns::ColSupplyCount].GetUInt32();
-        record.supplyGoldCount = fields[StoreColumns::ColSupplyGoldCount].GetUInt32();
-        record.needItems = ParseNeedItems(fields[StoreColumns::ColNeedItems].GetString());
-        record.needWhispered = fields[StoreColumns::ColNeedWhispered].GetUInt32() != 0;
-        record.lastNeedWhisper = fields[StoreColumns::ColLastNeedWhisper].GetString();
-        record.needBankDenied = fields[StoreColumns::ColNeedBankDenied].GetUInt32() != 0;
-        record.stockTarget = fields[StoreColumns::ColStockTarget].GetUInt32();
-        record.lastBankCheckMs = fields[StoreColumns::ColLastBankCheck].GetUInt32();
-        record.createdAt = fields[StoreColumns::ColCreatedAt].GetUInt64();
-        record.updatedAt = fields[StoreColumns::ColUpdatedAt].GetUInt64();
-        record.reportedCarry = fields[StoreColumns::ColCarried].GetUInt32();
-        record.bringItems = ParseBringItemsToken(fields[StoreColumns::ColBring].GetString());
-        record.given = ParseGivenItems(fields[StoreColumns::ColGiven].GetString());
-        record.giverCanWithdrawGold = fields[StoreColumns::ColGiverCanWithdraw].GetUInt32() != 0;
-        record.ahGoldSpent = fields[StoreColumns::kCount].GetUInt32();
-
+        OrderRecord record = ParseOrderRow(result->Fetch());
         if (record.botGuidLow && record.itemId && record.amount)
             s.orders[record.botGuidLow] = std::move(record);
     } while (result->NextRow());
@@ -1421,9 +1473,95 @@ std::string OrderUpsertSql(OrderRecord const& record)
         record.reportedCarry, EscapeSql(BringItemsToken(record.bringItems)), EscapeSql(GivenItemsToken(record.given)),
         record.giverCanWithdrawGold ? 1u : 0u, record.ahGoldSpent);
 }
-} // namespace
 
-bool GiveOrder(OrderRecord record)
+// The row as the table has it now, or nothing when it is not readable. Only a
+// synchronous write may be trusted this way: the caller just committed it.
+std::optional<OrderRecord> ReadOrderRow(uint32_t botGuidLow)
+{
+    std::string const sql = "SELECT " + StoreColumns::SelectList() +
+        ", `ah_gold_spent` FROM `tortoise_bots_guild_order` WHERE `bot_guid` = " + std::to_string(botGuidLow);
+    QueryResult result = GuildOrderQueryCompat(sql);
+    if (!result)
+        return std::nullopt;
+    OrderRecord record = ParseOrderRow(result->Fetch());
+    if (record.botGuidLow != botGuidLow)
+        return std::nullopt;
+    return record;
+}
+
+std::optional<uint32_t> ReadRefundOwed(uint32_t botGuidLow, uint32_t guildId)
+{
+    std::string const sql = Trinity::StringFormat(
+        "SELECT `bot_guid`, `guild_id`, `gold_owed`, `updated_at` FROM `tortoise_bots_guild_order_refund` "
+        "WHERE `bot_guid` = {} AND `guild_id` = {}",
+        botGuidLow, guildId);
+    QueryResult result = GuildRefundQueryCompat(sql);
+    if (!result)
+        return std::nullopt;
+    return result->Fetch()[2].GetUInt32();
+}
+
+bool SameNeedItems(std::vector<NeedItem> const& left, std::vector<NeedItem> const& right)
+{
+    if (left.size() != right.size())
+        return false;
+    for (size_t i = 0; i < left.size(); ++i)
+        if (left[i].itemId != right[i].itemId || left[i].count != right[i].count)
+            return false;
+    return true;
+}
+
+// Everything the row carries, so a read-back row proves the write landed as
+// sent rather than merely that some earlier row is still there.
+bool SameStoredOrder(OrderRecord const& want, OrderRecord const& got)
+{
+    return got.botGuidLow == want.botGuidLow && got.guildId == want.guildId &&
+        got.giverGuidLow == want.giverGuidLow && got.parentBotGuidLow == want.parentBotGuidLow &&
+        got.rootGiverGuidLow == want.rootGiverGuidLow && got.type == want.type &&
+        got.itemId == want.itemId && got.amount == want.amount && got.hours == want.hours &&
+        got.delivered == want.delivered && got.state == want.state && got.reason == want.reason &&
+        got.farmZoneId == want.farmZoneId && got.farmChance == want.farmChance &&
+        got.farmItemId == want.farmItemId && got.zoneIndex == want.zoneIndex &&
+        got.deathsInZone == want.deathsInZone &&
+        got.workedSinceNewItemSec == want.workedSinceNewItemSec &&
+        got.workedTotalSec == want.workedTotalSec && got.workedNoGainSec == want.workedNoGainSec &&
+        got.reportedHave == want.reportedHave && got.farmRest == want.farmRest && got.keep == want.keep &&
+        got.goldCap == want.goldCap && got.hasGoldCap == want.hasGoldCap &&
+        got.guildGoldWithdrawn == want.guildGoldWithdrawn && got.guildGoldHeld == want.guildGoldHeld &&
+        got.cancelled == want.cancelled && got.supplyStep == want.supplyStep &&
+        got.supplyReturnStep == want.supplyReturnStep && got.supplyItemId == want.supplyItemId &&
+        got.supplyCount == want.supplyCount && got.supplyGoldCount == want.supplyGoldCount &&
+        SameNeedItems(got.needItems, want.needItems) && got.needWhispered == want.needWhispered &&
+        got.lastNeedWhisper == want.lastNeedWhisper && got.needBankDenied == want.needBankDenied &&
+        got.stockTarget == want.stockTarget && got.lastBankCheckMs == want.lastBankCheckMs &&
+        got.createdAt == want.createdAt && got.updatedAt == want.updatedAt &&
+        got.reportedCarry == want.reportedCarry && got.bringItems == want.bringItems &&
+        SameNeedItems(got.given, want.given) && got.giverCanWithdrawGold == want.giverCanWithdrawGold &&
+        got.ahGoldSpent == want.ahGoldSpent;
+}
+
+std::string OrderDeleteSql(uint32_t botGuidLow)
+{
+    return Trinity::StringFormat(
+        "DELETE FROM `tortoise_bots_guild_order` WHERE `bot_guid` = {}", botGuidLow);
+}
+
+enum class RowPresence : uint8_t { Absent, Present, Unknown };
+
+// Whether the table holds a row for this bot. A count answers 0 or 1 whenever
+// the database answers at all, so a failed read is never taken for "no row"
+// (an empty SELECT result cannot be told apart from a failed one).
+RowPresence OrderRowPresence(uint32_t botGuidLow)
+{
+    std::string const sql = "SELECT COUNT(*) FROM `tortoise_bots_guild_order` WHERE `bot_guid` = " +
+        std::to_string(botGuidLow);
+    QueryResult result = GuildOrderQueryCompat(sql);
+    if (!result)
+        return RowPresence::Unknown;
+    return result->Fetch()[0].GetUInt64() ? RowPresence::Present : RowPresence::Absent;
+}
+
+bool GiveOrderImpl(OrderRecord record)
 {
     if (!record.botGuidLow || !record.itemId || !record.amount)
         return false;
@@ -1461,24 +1599,25 @@ bool GiveOrder(OrderRecord record)
     if (IsFinished(record.state) && record.guildGoldHeld > 0)
         record.cancelled = true;
 
-    std::string const sql = OrderUpsertSql(record);
-
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    // Every order row write runs synchronously on the caller's thread: a
+    // queued row write could land after a later direct one, which is exactly
+    // how a move the store confirmed could be undone by a stale snapshot.
+    // The order tick writes a row at most once every few seconds.
+    std::vector<std::string> statements;
     std::optional<RefundEntry> carryRefund;
     if (carryGold > 0)
     {
         uint64_t const key = RefundKey(record.botGuidLow, carryGuildId);
         uint32_t const currentOwed = s.refunds.count(key) ? s.refunds[key].goldOwed : 0u;
         uint32_t const nextOwed = (carryGold > UINT32_MAX - currentOwed) ? UINT32_MAX : (currentOwed + carryGold);
-        std::string const refundSql = Trinity::StringFormat(
+        statements.push_back(Trinity::StringFormat(
             "REPLACE INTO `tortoise_bots_guild_order_refund` (`bot_guid`, `guild_id`, `gold_owed`, `updated_at`) "
             "VALUES ({}, {}, {}, {})",
-            record.botGuidLow, carryGuildId, nextOwed, now);
-        trans->Append(refundSql.c_str());
+            record.botGuidLow, carryGuildId, nextOwed, now));
         carryRefund = RefundEntry{ record.botGuidLow, carryGuildId, nextOwed, now };
     }
-    trans->Append(sql.c_str());
-    CharacterDatabase.CommitTransaction(trans);
+    statements.push_back(OrderUpsertSql(record));
+    TbCharStore::Transaction(statements);
 
     if (carryRefund)
     {
@@ -1501,9 +1640,81 @@ bool GiveOrder(OrderRecord record)
     return true;
 }
 
-bool RestoreOrderRow(OrderRecord const& record)
+// The bot's row goes, in the same synchronous way as every other order row
+// write of the store.
+bool DeleteOrderRow(uint32_t botGuidLow)
 {
-    if (!record.botGuidLow || !record.itemId || !record.amount)
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!EnsureSchema(s))
+        return false;
+
+    TbCharStore::Execute(OrderDeleteSql(botGuidLow));
+
+    s.orders.erase(botGuidLow);
+    s.pendingAuctionGold.erase(botGuidLow);
+    TortoiseBots::h3::guild_read::ForgetOrderHistory(botGuidLow);
+    return true;
+}
+
+// The rows of a move as the table now has them, replacing only those keys in
+// memory: a failed verification must not drop unrelated orders or their
+// auction reservations. Caller holds the store lock.
+void ReconcileMoveRowsLocked(StoreState& s, uint32_t destinationBotGuidLow, uint32_t sourceBotGuidLow,
+    std::vector<OrderRecord> const& children, std::optional<RefundEntry> const& carryRefund)
+{
+    auto reconcileOrder = [&s](uint32_t botGuidLow)
+    {
+        RowPresence const presence = OrderRowPresence(botGuidLow);
+        if (presence == RowPresence::Unknown)
+            return;
+        if (presence == RowPresence::Absent)
+        {
+            s.orders.erase(botGuidLow);
+            TortoiseBots::h3::guild_read::ForgetOrderHistory(botGuidLow);
+            return;
+        }
+        std::optional<OrderRecord> const row = ReadOrderRow(botGuidLow);
+        if (!row)
+            return;
+        s.orders[botGuidLow] = *row;
+        TortoiseBots::h3::guild_read::NoteOrderHistory(*row, false);
+    };
+    reconcileOrder(destinationBotGuidLow);
+    reconcileOrder(sourceBotGuidLow);
+    for (OrderRecord const& child : children)
+        reconcileOrder(child.botGuidLow);
+
+    if (!carryRefund)
+        return;
+    std::string const countSql = Trinity::StringFormat(
+        "SELECT COUNT(*) FROM `tortoise_bots_guild_order_refund` WHERE `bot_guid` = {} AND `guild_id` = {}",
+        carryRefund->botGuidLow, carryRefund->guildId);
+    QueryResult const count = GuildRefundQueryCompat(countSql);
+    if (!count)
+        return;
+    uint64_t const key = RefundKey(carryRefund->botGuidLow, carryRefund->guildId);
+    if (!count->Fetch()[0].GetUInt64())
+    {
+        s.refunds.erase(key);
+        return;
+    }
+    std::optional<uint32_t> const owed = ReadRefundOwed(carryRefund->botGuidLow, carryRefund->guildId);
+    if (owed)
+        s.refunds[key] = RefundEntry{ carryRefund->botGuidLow, carryRefund->guildId, *owed, carryRefund->updatedAt };
+}
+} // namespace
+
+bool GiveOrder(OrderRecord record)
+{
+    return GiveOrderImpl(std::move(record));
+}
+
+bool MoveOrderRow(OrderRecord destination, std::optional<OrderRecord> const& sourceStub,
+    uint32_t sourceBotGuidLow, std::vector<OrderRecord> const& children)
+{
+    if (!destination.botGuidLow || !destination.itemId || !destination.amount || !sourceBotGuidLow ||
+        destination.botGuidLow == sourceBotGuidLow)
         return false;
 
     StoreState& s = State();
@@ -1511,13 +1722,143 @@ bool RestoreOrderRow(OrderRecord const& record)
     if (!EnsureSchema(s))
         return false;
 
-    std::string const sql = OrderUpsertSql(record);
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    trans->Append(sql.c_str());
-    CharacterDatabase.CommitTransaction(trans);
+    uint64_t const now = uint64_t(std::time(nullptr));
+    bool replacing = false;
+    uint32_t carryGuildId = 0;
+    uint32_t carryGold = 0;
+    if (auto const existingIt = s.orders.find(destination.botGuidLow); existingIt != s.orders.end())
+    {
+        OrderRecord const& existing = existingIt->second;
+        replacing = guild_order_supply::IsOrderReplacement(
+            existing.createdAt, existing.itemId, uint8_t(existing.type), existing.guildId,
+            existing.cancelled, destination.createdAt, destination.itemId, uint8_t(destination.type),
+            destination.guildId, destination.cancelled);
+        if (replacing && existing.guildGoldHeld > 0)
+        {
+            if (!existing.guildId || !EnsureRefundSchema(s))
+                return false;
+            carryGuildId = existing.guildId;
+            carryGold = existing.guildGoldHeld;
+        }
+    }
 
-    TortoiseBots::h3::guild_read::NoteOrderHistory(record, false);
-    s.orders[record.botGuidLow] = record;
+    if (!destination.createdAt)
+        destination.createdAt = now;
+    destination.updatedAt = now;
+    if (IsFinished(destination.state) && destination.guildGoldHeld > 0)
+        destination.cancelled = true;
+
+    std::vector<OrderRecord> childRows = children;
+    for (OrderRecord& child : childRows)
+        child.updatedAt = now;
+
+    std::vector<std::string> statements;
+    std::optional<RefundEntry> carryRefund;
+    if (carryGold > 0)
+    {
+        uint64_t const key = RefundKey(destination.botGuidLow, carryGuildId);
+        uint32_t const currentOwed = s.refunds.count(key) ? s.refunds[key].goldOwed : 0u;
+        uint32_t const nextOwed = (carryGold > UINT32_MAX - currentOwed) ? UINT32_MAX : (currentOwed + carryGold);
+        statements.push_back(Trinity::StringFormat(
+            "REPLACE INTO `tortoise_bots_guild_order_refund` (`bot_guid`, `guild_id`, `gold_owed`, `updated_at`) "
+            "VALUES ({}, {}, {}, {})",
+            destination.botGuidLow, carryGuildId, nextOwed, now));
+        carryRefund = RefundEntry{ destination.botGuidLow, carryGuildId, nextOwed, now };
+    }
+    statements.push_back(OrderUpsertSql(destination));
+    // Grandchildren follow the moved row in the same write, so completion and
+    // failure still resolve a parent however the write landed.
+    for (OrderRecord const& child : childRows)
+        statements.push_back(OrderUpsertSql(child));
+    if (sourceStub)
+        statements.push_back(OrderUpsertSql(*sourceStub));
+    else
+        statements.push_back(OrderDeleteSql(sourceBotGuidLow));
+
+    TbCharStore::Transaction(statements);
+
+    // Read back what was written. A row the database cannot answer for is not
+    // "gone": a wrong guess here is an order that returns after a restart.
+    auto rowsMatch = [&]() -> bool
+    {
+        std::optional<OrderRecord> const stored = ReadOrderRow(destination.botGuidLow);
+        if (!stored || !SameStoredOrder(destination, *stored))
+            return false;
+        for (OrderRecord const& child : childRows)
+        {
+            std::optional<OrderRecord> const storedChild = ReadOrderRow(child.botGuidLow);
+            if (!storedChild || !SameStoredOrder(child, *storedChild))
+                return false;
+        }
+        if (sourceStub)
+        {
+            std::optional<OrderRecord> const storedSource = ReadOrderRow(sourceBotGuidLow);
+            if (!storedSource || !SameStoredOrder(*sourceStub, *storedSource))
+                return false;
+        }
+        else if (OrderRowPresence(sourceBotGuidLow) != RowPresence::Absent)
+            return false;
+        if (carryRefund)
+        {
+            std::optional<uint32_t> const owed = ReadRefundOwed(carryRefund->botGuidLow, carryRefund->guildId);
+            if (!owed || *owed != carryRefund->goldOwed)
+                return false;
+        }
+        return true;
+    };
+
+    if (!rowsMatch())
+    {
+        // The rows may have landed and only the read failed. Reconcile the
+        // keys this move touched from the table (other orders and their
+        // auction reservations stay as they are) and let a second read decide.
+        TC_LOG_WARN("tortoisebots", "[W9] move bot={} -> bot={} could not be read back: reconciling its rows",
+            sourceBotGuidLow, destination.botGuidLow);
+        ReconcileMoveRowsLocked(s, destination.botGuidLow, sourceBotGuidLow, childRows, carryRefund);
+        if (!rowsMatch())
+        {
+            TC_LOG_ERROR("tortoisebots", "[W9] move bot={} -> bot={} is unresolved: the affected rows were "
+                "reconciled from the table", sourceBotGuidLow, destination.botGuidLow);
+            return false;
+        }
+    }
+
+    if (carryRefund)
+    {
+        s.refunds[RefundKey(carryRefund->botGuidLow, carryRefund->guildId)] = *carryRefund;
+        TC_LOG_INFO("tortoisebots", "[W9] preserved guild gold debt on move bot={} guild={} moved={} owed={}",
+            carryRefund->botGuidLow, carryRefund->guildId, carryGold, carryRefund->goldOwed);
+    }
+    if (replacing)
+        s.pendingAuctionGold.erase(destination.botGuidLow);
+
+    bool fresh = true;
+    if (auto const existing = s.orders.find(destination.botGuidLow); existing != s.orders.end())
+    {
+        fresh = existing->second.createdAt != destination.createdAt ||
+            existing->second.itemId != destination.itemId ||
+            existing->second.type != destination.type;
+    }
+    TortoiseBots::h3::guild_read::NoteOrderHistory(destination, fresh);
+    s.orders[destination.botGuidLow] = destination;
+
+    for (OrderRecord const& child : childRows)
+    {
+        TortoiseBots::h3::guild_read::NoteOrderHistory(child, false);
+        s.orders[child.botGuidLow] = child;
+    }
+
+    if (sourceStub)
+    {
+        TortoiseBots::h3::guild_read::NoteOrderHistory(*sourceStub, false);
+        s.orders[sourceBotGuidLow] = *sourceStub;
+    }
+    else
+    {
+        s.orders.erase(sourceBotGuidLow);
+        s.pendingAuctionGold.erase(sourceBotGuidLow);
+        TortoiseBots::h3::guild_read::ForgetOrderHistory(sourceBotGuidLow);
+    }
     return true;
 }
 
@@ -1540,6 +1881,7 @@ bool CancelOrder(uint32_t botGuidLow)
 {
     if (!botGuidLow)
         return false;
+    ForgetBankerLeg(botGuidLow);
 
     std::optional<OrderRecord> heldGoldRow;
     {
@@ -1574,26 +1916,7 @@ bool CancelOrder(uint32_t botGuidLow)
         stub.reportedHave = 0;
         return GiveOrder(stub);
     }
-
-    StoreState& s = State();
-    std::lock_guard<std::mutex> lock(s.mutex);
-    if (!EnsureSchema(s))
-        return false;
-
-    auto const it = s.orders.find(botGuidLow);
-    if (it == s.orders.end())
-        return false;
-
-    std::string const sql = Trinity::StringFormat(
-        "DELETE FROM `tortoise_bots_guild_order` WHERE `bot_guid` = {}", botGuidLow);
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    trans->Append(sql.c_str());
-    CharacterDatabase.CommitTransaction(trans);
-
-    s.orders.erase(it);
-    s.pendingAuctionGold.erase(botGuidLow);
-    TortoiseBots::h3::guild_read::ForgetOrderHistory(botGuidLow);
-    return true;
+    return DeleteOrderRow(botGuidLow);
 }
 
 void NoteGuildGoldWithdrawn(uint32_t botGuidLow, uint32_t copper)
@@ -1665,23 +1988,19 @@ bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t mov
 
     uint32_t const left = moved >= it->second.goldOwed ? 0 : (it->second.goldOwed - moved);
     uint64_t const now = uint64_t(std::time(nullptr));
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     if (left == 0)
     {
-        std::string const sql = Trinity::StringFormat(
+        TbCharStore::Execute(Trinity::StringFormat(
             "DELETE FROM `tortoise_bots_guild_order_refund` WHERE `bot_guid` = {} AND `guild_id` = {}",
-            botGuidLow, guildId);
-        trans->Append(sql.c_str());
+            botGuidLow, guildId));
     }
     else
     {
-        std::string const sql = Trinity::StringFormat(
+        TbCharStore::Execute(Trinity::StringFormat(
             "REPLACE INTO `tortoise_bots_guild_order_refund` (`bot_guid`, `guild_id`, `gold_owed`, `updated_at`) "
             "VALUES ({}, {}, {}, {})",
-            botGuidLow, guildId, left, now);
-        trans->Append(sql.c_str());
+            botGuidLow, guildId, left, now));
     }
-    CharacterDatabase.CommitTransaction(trans);
 
     if (left == 0)
         s.refunds.erase(it);
@@ -1726,6 +2045,7 @@ void OnBotLogout(uint32_t botGuidLow)
     DisenchantForgetBot(botGuidLow);
     ForgetGuildOrderQueueSession(botGuidLow);
     ForgetEnchantOrder(botGuidLow);
+    ForgetBankerLeg(botGuidLow);
     g_hostGatherCraft.ClearPending(botGuidLow);
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);

@@ -131,6 +131,21 @@ int main()
         ++passed;
     }
 
+    // 10. A banker leg is bounded: after a few trips that moved nothing the
+    //     listing is refused the bank instead of walking banker -> auction
+    //     forever, and a walk that outruns its budget counts as a failed trip.
+    {
+        assert(kBankerTopUpTrips >= 2);
+        assert(!BankerTopUpGivesUp(0));
+        assert(!BankerTopUpGivesUp(kBankerTopUpTrips - 1));
+        assert(BankerTopUpGivesUp(kBankerTopUpTrips));
+        assert(BankerTopUpGivesUp(kBankerTopUpTrips + 1));
+        assert(!BankerWalkOutOfTime(1000, 0)); // never started
+        assert(!BankerWalkOutOfTime(1000 + kBankerTopUpWalkMs - 1, 1000));
+        assert(BankerWalkOutOfTime(1000 + kBankerTopUpWalkMs, 1000));
+        ++passed;
+    }
+
     std::cout << "PASS: test_guild_order_supply (" << passed << " checks, 0 failed)\n";
     return 0;
 }

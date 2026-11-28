@@ -60,6 +60,24 @@ inline bool GuildGoldTopUpAllowed(uint32_t auctionId, uint32_t triedAuctionId, u
     return bankGoldEnabled && wanted > 0 && auctionId != 0 && auctionId != triedAuctionId;
 }
 
+// A banker leg gets a few trips, then the listing is refused the bank: a
+// refused rank right, a spent daily limit or a bank the bot cannot path to
+// does not change between ticks, and the auctioneer is out of reach for the
+// whole walk, so an unbounded leg sends the bot back and forth forever.
+inline constexpr uint32_t kBankerTopUpTrips = 3;
+// One walk longer than this did not arrive: count the trip as failed.
+inline constexpr uint64_t kBankerTopUpWalkMs = 90 * 1000;
+
+inline bool BankerTopUpGivesUp(uint32_t failedTrips)
+{
+    return failedTrips >= kBankerTopUpTrips;
+}
+
+inline bool BankerWalkOutOfTime(uint64_t nowMs, uint64_t startedMs)
+{
+    return startedMs != 0 && nowMs - startedMs >= kBankerTopUpWalkMs;
+}
+
 // Guild gold may fund only an order whose giver held the guild withdraw-gold
 // right when the order was created: giving orders needs officer notes, while
 // spending the bank's money is a separate rank right.
