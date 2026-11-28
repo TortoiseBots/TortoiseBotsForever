@@ -40,7 +40,10 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
   another. MaxMinutes is also what lets `.tb pool stop` finish.
 - **Death**: a dead bot in a WSG/AB releases at once (typed `CMSG_REPOP_REQUEST`) and only treats the release as done when the core
   set the ghost flag; it queues at the nearest area spirit healer (walking into the core's 20 yd range if it must) and waits for the
-  wave, reading the core's own `GetSpiritHealerGUID()` rather than a cached flag. W1's `GhostRescue` is off inside a battleground.
+  wave, reading the core's own `GetSpiritHealerGUID()` rather than a cached flag. The queued guide is looked up every pass: a
+  guide that despawned (an Alterac Valley graveyard changed hands and spawned a new one) leaves the core's entry naming a
+  creature that is gone, so the module cancels it through `Player::SetAreaSpiritHealer(nullptr)` and queues at the live guide; a
+  live guide that is merely out of reach is walked back to with the entry kept. W1's `GhostRescue` is off inside a battleground.
 - **Data**: `host/bg/TbBgMapData` loads the flag stands (179830/179831), the five AB node banners (180087-180091) and both start
   locations from the core's spawn store and world-safe-locs rows at boot; a missing one turns that map off with one error line. No
   position is typed in: the only float constants live in `policy/bg/BgLimits.h`.
@@ -63,6 +66,9 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
   what the shared bot cap can pay for, and what a cap lowered under reservations already made hands back).
 - `BgJoinLeavePolicy.h` — the accept and leave rolls, `BgHumanEntryInviteAnswer` (a free bot needs a human inside its instance, a
   bound bot its own human; no "invited" input), `BgInviteDeadlinePassed` and `BgMasterLeave` with `kBoundMasterGraceMs`.
+- `BgSpiritHealerPolicy.h` — D6's queue revalidation: `SpiritHealerQueueStale` (the queued guide despawned, so the core's entry
+  can never be served) and `SpiritHealerStepFor` with `SpiritHealerWalksToQueued` (wait, walk back to a live queued guide, queue
+  at a live one in reach, or walk to one out of reach).
 - `BgLimits.h` — the only float constants.
 
 ## Tests
@@ -71,10 +77,11 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_queue_policy.cpp       # 59 checks
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 116 checks: need/veto/drop/accept/caps/leftovers/follow/AV target/capacity/bot budget/charge/drain
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_join_leave_policy.cpp  # 8234 checks: rolls, invites, MaxMinutes, master grace
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_spirit_healer_policy.cpp  # 23 checks: stale entry, walk back, walk to, queue, wait
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_schedule_policy.cpp  # the BG hold and the stop skip
 g++ -std=c++17 -O1 -Wall -Wextra tools/test_human_bg_demand_policy.cpp              # the min-5 case (reuses the shared policy)
-python3 -m unittest forever.tools.test_bg1_wiring                                   # the wiring pins (30 tests; the core-text pins skip without a checkout)
-BG_MUTATE=1 python3 -m unittest forever.tools.test_bg1_wiring                       # each pin fails on its own mutation (67)
+python3 -m unittest forever.tools.test_bg1_wiring                                   # the wiring pins (31 tests; the core-text pins skip without a checkout)
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg1_wiring                       # each pin fails on its own mutation (100)
 python3 forever/tools/slice_gen_context.py --check                                  # clean
 ```
 
@@ -82,7 +89,7 @@ The pure cases are the ones that can fail before their code exists; the host pat
 orphan drop and bound follow including the human's own battleground, veto wiring, bound-master enter and leave, the presence rule
 for invitations, the managed-map join gate, the pool-capacity and bot-budget gates, the slot-based reload drain, map off
 reason) are pinned on the source
-text, and `BG_MUTATE=1` reverts each guarantee in turn and requires the suite to fail (67 mutations). The
+text, and `BG_MUTATE=1` reverts each guarantee in turn and requires the suite to fail (69 mutations). The
 `test_human_bg_demand_policy.cpp` case exercises the shared `HumanBgDemandPolicy.h` that BG1 reuses rather than new code.
 
 Gates: module ON and OFF (`-DTORTOISEBOTS_SLICE1=ON|OFF`), the full `worldserver` link, and `tbf-premerge`. The audit note

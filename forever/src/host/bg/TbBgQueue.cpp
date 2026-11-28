@@ -29,6 +29,7 @@
 #include "ai/playerbot/policy/bg/BgJoinLeavePolicy.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
 #include "ai/playerbot/policy/bg/BgQueuePolicy.h"
+#include "ai/playerbot/policy/bg/BgSpiritHealerPolicy.h"
 #include "runtime/policy/pvp/HumanBgDemandPolicy.h"
 
 #include "Battleground.h"
@@ -544,6 +545,31 @@ void DrainMap(std::uint32_t listId)
 // D6: release at once, then queue at the nearest area spirit healer (the core sets Waiting to Resurrect and revives in waves).
 void SpiritHealer(Player* player, Track& track, std::uint32_t now)
 {
+    SpiritHealerFacts facts;
+    Creature* queuedHealer = nullptr;
+    ObjectGuid const queuedGuid = player->GetSpiritHealerGUID();
+    if (!queuedGuid.IsEmpty())
+    {
+        facts.queued = true;
+        queuedHealer = ObjectAccessor::GetCreature(*player, queuedGuid);
+        facts.queuedHealerAlive = queuedHealer && queuedHealer->IsInWorld() && queuedHealer->IsAlive() &&
+            queuedHealer->IsAreaSpiritHealer();
+        facts.queuedInRange = facts.queuedHealerAlive &&
+            player->IsWithinDistInMap(queuedHealer, MAX_AREA_SPIRIT_HEALER_RANGE);
+    }
+
+    // A graveyard that changed hands despawns its spirit guide and spawns a new one with a new GUID. The core's entry still names
+    // the old one (Waiting to Resurrect never expires), so it would wait for a wave that cannot come. Cancel it through the core's
+    // own setter and queue at the live guide instead.
+    if (SpiritHealerQueueStale(facts))
+    {
+        player->SetAreaSpiritHealer(nullptr);
+        facts.queued = false;
+        LogEvent("healer", track, "gone");
+    }
+    if (SpiritHealerStepFor(facts) == SpiritHealerStep::Wait)
+        return;
+
     std::list<Creature*> creatures;
     FindCreatureOptions options;
     options.IsAlive = FindCreatureAliveState::Alive;
@@ -561,20 +587,29 @@ void SpiritHealer(Player* player, Track& track, std::uint32_t now)
             nearestYd = yd;
         }
     }
-    if (!nearest)
-        return;
-    if (nearestYd > kSpiritHealerQueueYd)
+    facts.nearestAlive = nearest != nullptr;
+    facts.nearestInRange = nearest && nearestYd <= kSpiritHealerQueueYd;
+
+    switch (SpiritHealerStepFor(facts))
     {
-        if (now < track.healerRetryMs)
+        case SpiritHealerStep::Walk:
+        {
+            Creature* target = SpiritHealerWalksToQueued(facts) ? queuedHealer : nearest;
+            if (!target || now < track.healerRetryMs)
+                return;
+            track.healerRetryMs = now + kSpiritHealerWalkRetryMs;
+            player->GetMotionMaster()->MovePoint(0, target->GetPosition(), true);
             return;
-        track.healerRetryMs = now + kSpiritHealerWalkRetryMs;
-        player->GetMotionMaster()->MovePoint(0, nearest->GetPosition(), true);
-        return;
+        }
+        case SpiritHealerStep::Queue:
+            break;
+        case SpiritHealerStep::Wait:
+        case SpiritHealerStep::None:
+            return;
     }
+
     // The core owns "waiting at a healer": SetAreaSpiritHealer applies SPELL_WAITING_FOR_RESURRECT and ResurrectPlayer clears it,
     // so the GUID says whether the request took. An out-of-range or despawned healer leaves it empty and is retried.
-    if (!player->GetSpiritHealerGUID().IsEmpty())
-        return;
     if (WorldSession* session = player->GetSession())
     {
         WorldPackets::Battleground::AreaSpiritHealerQueue packet{ WorldPacket(CMSG_AREA_SPIRIT_HEALER_QUEUE) };

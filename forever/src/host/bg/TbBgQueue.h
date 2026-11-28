@@ -19,11 +19,13 @@
 //    against him;
 //  - a free bot leaves a finished match (STATUS_WAIT_LEAVE) after 10-30 s, and an unfinished one only at Bg.MaxMinutes, without the
 //    Deserter debuff; a bound bot leaves with its human (the core), or after kBoundMasterGraceMs when that human never entered;
-//  - a dead bot in a battleground releases at once, queues at the nearest area spirit healer and waits for the wave.
+//  - a dead bot in a battleground releases at once, queues at the nearest area spirit healer and waits for the wave; a queue
+//    entry naming a healer that despawned (an Alterac Valley graveyard changed hands) is cancelled and replaced through the
+//    core's own calls.
 //
-// The decisions are pure: ai/playerbot/policy/bg/BgQueuePolicy.h, BgJoinLeavePolicy.h, BgIds.h. This package owns the clock, the
-// core calls, the events, the config and `.tb bg status|events`. The pool scheduler's side of D5 (it holds a bot's session while the
-// bot is inside a match) reads the Player itself (TbPoolScheduler.cpp, marked `// BG`).
+// The decisions are pure: ai/playerbot/policy/bg/BgQueuePolicy.h, BgJoinLeavePolicy.h, BgSpiritHealerPolicy.h, BgIds.h.
+// This package owns the clock, the core calls, the events, the config and `.tb bg status|events`. The pool scheduler's side of D5
+// (it holds a bot's session while the bot is inside a match) reads the Player itself (TbPoolScheduler.cpp, marked `// BG`).
 #pragma once
 
 #include <cstdint>
