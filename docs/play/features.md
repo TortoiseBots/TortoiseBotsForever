@@ -46,6 +46,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | `.autogear` for your own player character | GM only | `AiPlayerbot.PlayerAutogearForAll = 0` | [Autogear](commands/roster-and-hiring.md#autogear) |
 | A player whose client never sent an add-on message is told once where to get the add-on | No | `TortoiseBots.Player.AddonHint = 0` | [Addon](commands/addon.md#installation) |
 | Module bot whispers in your client's language (`.bot language auto\|en\|status`) | No | `TortoiseBots.Texts.Localize = 0` | `forever/docs/TB-COMMANDS.md` |
+| Bot reply lines (quest accepted/removed, equip, loot and use replies, stay, travel waits) from the shipped text table | No | `TortoiseBots.BotTexts.Enable = 0` | `forever/docs/TB-COMMANDS.md` |
 | Bots call out raid mechanics in party/raid chat (bomb, charm, crowd control, boss, wipe) | No | `TortoiseBots.RaidChat.Enable = 0` | [Party settings](../server/settings/party.md#raid-and-party-chat-calls) |
 
 The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refused order names a short code (`refused too-many: ...`), never an account.

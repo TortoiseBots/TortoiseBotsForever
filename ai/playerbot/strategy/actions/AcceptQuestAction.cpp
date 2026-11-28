@@ -9,6 +9,8 @@
 #include "../../../../runtime/AltBotPolicy.h"
 #include "host/TbAltBotHelpers.h"
 #include "host/TbQuestHelpers.h"
+#include "host/text/TbBotTexts.h"
+#include "host/text/TbBotTextsPure.h"
 using namespace ai;
 
 static bool IsFixedRewardUpgrade(AiObjectContext* context, Quest const* quest)
@@ -278,7 +280,8 @@ bool AcceptQuestShareAction::Execute(Event& event)
     // Issue #872: remember quests the autonomous alt took itself.
     TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, quest);
     sPlayerbotAIConfig.logEvent(ai, "AcceptQuestShareAction", (qInfo)->GetLogTitle(), std::to_string(qInfo->GetQuestId()));
-    ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+        TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
     return true;
 }
 
@@ -324,7 +327,8 @@ bool ConfirmQuestAction::Execute(Event& event)
             bot->CastSpell(bot, qInfo->GetSrcSpell(), true);
         }
 
-        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+        TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
         return true;
     }
 
@@ -380,7 +384,8 @@ bool QuestDetailsAction::Execute(Event& event)
             bot->CastSpell(bot, qInfo->GetSrcSpell(), true);
         }
 
-        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+        TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
         return true;
     }
 
