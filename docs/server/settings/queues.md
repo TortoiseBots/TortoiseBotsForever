@@ -2,7 +2,7 @@
 id: server-settings-queues
 title: Queue settings (dungeon fill & battlegrounds)
 category: server
-summary: Settings for the module's dungeon-party fill and the Warsong Gulch / Arathi Basin bot round.
+summary: Settings for the module's dungeon-party fill and the Warsong Gulch, Arathi Basin and Alterac Valley bot round.
 tags: [config, queues, dungeon, battlegrounds, pvp]
 relates_to:
   - world-queues
@@ -12,7 +12,7 @@ relates_to:
 
 # Queue Settings (Dungeon Fill & Battlegrounds)
 
-These settings configure the bot fill for a player's dungeon party and the battleground round that queues bots into Warsong Gulch and Arathi Basin. The first four live in `aiplayerbot.conf`, the rest in `tortoisebots.conf`; see [How configuration works](../configuration.md).
+These settings configure the bot fill for a player's dungeon party and the battleground round that queues bots into Warsong Gulch, Arathi Basin and (when an operator lists it) Alterac Valley. The first four live in `aiplayerbot.conf`, the rest in `tortoisebots.conf`; see [How configuration works](../configuration.md).
 
 For what the bots do, see [Dungeon & battleground queues](../../world/queues.md).
 
@@ -25,9 +25,11 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`AiPlayerbot.RandomBotLftMaxFillsPerInterval`](#aiplayerbotrandombotlftmaxfillsperinterval) | `aiplayerbot.conf` | `1` | Most bots queued into a party per pass. |
 | [`AiPlayerbot.RandomBotLftAllowRoleBorrow`](#aiplayerbotrandombotlftallowroleborrow) | `aiplayerbot.conf` | `0` | Lets the fill pull a bot into a role its own spec does not cover. |
 | [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `0` | Turns the battleground round on. |
-| [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps the round plays. |
+| [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps the round plays (`wsg`, `ab`, `av`). |
 | [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots into a real player's WSG/AB queue. |
-| [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill's target per side (it queues one more). |
+| [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill's target per side for WSG and AB (it queues one more). |
+| [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) | `tortoisebots.conf` | `10` | The same for Alterac Valley. |
+| [`TortoiseBots.Bg.Av.Tactics`](#tortoisebotsbgavtactics) | `tortoisebots.conf` | `0` | Alterac Valley battle tactics (towers, graveyards, the general). |
 | [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots) | `tortoisebots.conf` | `2` | Instances that may hold bots at once. |
 | [`TortoiseBots.Bg.MaxBots`](#tortoisebotsbgmaxbots) | `tortoisebots.conf` | `50` | Bots held for battlegrounds server-wide. |
 | [`TortoiseBots.Bg.MaxMinutes`](#tortoisebotsbgmaxminutes) | `tortoisebots.conf` | `45` | Longest stay of one bot in one instance. |
@@ -69,21 +71,35 @@ With it off no bot queues for a battleground, no invitation is answered and noth
 
 ### `TortoiseBots.Bg.Maps`
 Which battlegrounds the round plays.
-**Default:** `"wsg,ab"` · **Values:** a comma-separated list of `wsg`, `ab` · **Restart:** not needed (`.reload config` re-reads it)
+**Default:** `"wsg,ab"` · **Values:** a comma-separated list of `wsg`, `ab`, `av` · **Restart:** not needed (`.reload config` re-reads it)
 
-Warsong Gulch and Arathi Basin are the only supported maps; any other word is refused with a warning. A map whose start data is missing at boot is turned off with one error line.
+Warsong Gulch, Arathi Basin and Alterac Valley are the supported maps; any other word is refused with a warning. Alterac Valley stays off until you add `av`: it needs ten players a side, so it is the most expensive map for the pool. A map whose start data is missing at boot is turned off with one error line. A map is filled only while both sides can reach its own minimum from the pool the server has; a pool too small for it keeps its bots free for the other maps. Removing a map and reloading the config empties that map's bot queues, also for a bot queued for several maps at once (its other queues stay), and a match already running finishes.
+
+If the server also runs Karrz's Playerbot module, leave this fill off there (`TortoiseBots.Bg.Enable = 0`) and let that module run its own Alterac Valley fill. Two fills queue the same pool bots against each other, and the core's AV minimum key belongs to that other module.
 
 ### `TortoiseBots.Bg.FillHumanQueues`
-Queues bots into a real player's WSG/AB queue.
+Queues bots into a real player's battleground queue.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
 
-While a player waits, both sides are filled toward the per-side target, at most five bots per side per five-second check. With it off the round only tracks and cleans up queue entries it already made.
+While a player waits in a queue of one of the maps the round plays, both sides are filled toward the per-side target, at most five bots per side per five-second check. With it off the round only tracks and cleans up queue entries it already made.
 
 ### `TortoiseBots.Bg.MinPlayersPerTeam`
-The fill's own minimum per side.
+The fill's own minimum per side for Warsong Gulch and Arathi Basin.
 **Default:** `5` · **Values:** 0 to 40 · **Restart:** not needed (`.reload config` re-reads it)
 
-The fill aims for this number plus one bot per side, and never more than the map's team size. The extra bot covers one that drops out between checks. At `0` the target is the map's own minimum.
+The fill aims for this number plus one bot per side, and never more than the map's team size. The extra bot covers one that drops out between checks. At `0` the target is the core's own minimum for the map, which is 1 per side on the shipped data. Alterac Valley uses [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) instead.
+
+### `TortoiseBots.Bg.Av.MinPlayersPerTeam`
+The fill's own minimum per side for Alterac Valley.
+**Default:** `10` · **Values:** 0 to 40 · **Restart:** not needed (`.reload config` re-reads it)
+
+Used only when `av` is in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). Alterac Valley's own row asks for ten players a side, so the fill never goes below ten however low this is set: the target is this number plus one, clamped to the map's forty, and at least the core's ten. Ten a side is one full match for a normal pool; raise it only when the server has room for more.
+
+### `TortoiseBots.Bg.Av.Tactics`
+Alterac Valley battle tactics for the bots inside the match.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
+
+Needs `av` in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). At `0` the bots only fight, and the fill, the death and the leave are what BG1 already does. At `1` one bot in five defends (the node of its own side an enemy has assaulted, otherwise the nearest tower of its side still standing), the rest attack in their side's order: the Horde takes Stonehearth Bunker, Stonehearth Graveyard, Icewing Bunker, Stormpike Graveyard, both Dun Baldar bunkers and the Stormpike Aid Station; the Alliance takes Iceblood Tower, Iceblood Graveyard, Tower Point, Frostwolf Graveyard, both Frostwolf towers and then Frostwolf Relief Hut. An attacker that assaulted a node waits beside it until it flips or five minutes pass, an attacker with an even guid counter takes Snowfall first while it is neutral or the enemy's, and once every enemy tower the side must take is its own the attackers go for the enemy general. The bots read the match's own world states, so a tower or graveyard an enemy is taking sends one of its defenders to use the banner. Each step is announced in [`.tb bg events`](../admin-commands.md) (`bg node`, `bg objective`, `bg general`).
 
 ### `TortoiseBots.Bg.MaxInstancesWithBots`
 How many battleground instances may hold bots at once.
@@ -96,6 +112,8 @@ How many bots the module holds for battlegrounds server-wide.
 **Default:** `50` · **Values:** 0 to 2000 · **Restart:** not needed (`.reload config` re-reads it)
 
 Queued, invited and inside bots all count. `0` turns the fill off.
+
+A queue is filled only when both sides' shortfall to the map's own minimum fits under this cap: a cap below a map's minimum per side (ten a side for Alterac Valley) never holds bots for a match that cannot start, and leaves them for a queue that can. Lowering the cap while bots already wait (`.reload config`) hands back what the smaller cap cannot pay for: the extra bots above each side's minimum first (`max-bots` in `.tb bg events`), and the whole queue when even the minimum pair no longer fits. Bots already invited keep their invitation, which the accept check declines only when the module holds more than the cap.
 
 ### `TortoiseBots.Bg.MaxMinutes`
 Longest stay of one bot in one instance.

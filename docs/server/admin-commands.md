@@ -39,8 +39,10 @@ The pool owns its own accounts (`TBPOOL0001` ...) and characters. See [Managing 
 | `.tb pool prune confirm` | Remove them after re-checking the database. Requires the account-delete permission. |
 | `.tb pool start` | Start the login scheduler (also restarts one that is draining). |
 | `.tb pool stop` | Drain every pool bot, at five logouts per second. A bot in a running battleground is held until its match ends or `TortoiseBots.Bg.MaxMinutes`. |
-| `.tb pool status` | One status block: scheduler state and target, online bots and factions, pool size, returns due, battleground holds, logins in the last minute, the drain queue, the last pass cost, and the reset line `reset=... phase=... targets=... applied=...`. |
-| `.tb pool population <n\|low\|high>` | Change the online target for this run. `low`/`high` use `TortoiseBots.Pool.PopulationLow` (10) and `PopulationHigh` (50). `.reload config` restores `TargetOnline`. |
+| `.tb pool status` | One status block: scheduler state and target, online bots and factions, pool size, returns due, battleground holds, logins in the last minute, the drain queue, the last pass cost, and the reset line `reset=... phase=... targets=... applied=...`. With the day rhythm on it adds `rhythm=on hour=03 pct=30 goal=12 effective=12 walking=0`: the server-local hour (or the pinned one), the curve's percent, the curve's goal, the effective target the pass plans with, and the bots walking out. |
+| `.tb pool population <n\|low\|high>` | Change the online target for this run. `low`/`high` use `TortoiseBots.Pool.PopulationLow` (10) and `PopulationHigh` (50). `.reload config` restores `TargetOnline`. With the day rhythm on this is the day's peak; the effective target follows the curve. |
+| `.tb pool rhythm` | The day rhythm's status fragment: the hour, the curve's percent, the goal, the effective target and the bots walking out. With `AiPlayerbot.WorldDayRhythm = 0` it answers that the rhythm is off and fails. |
+| `.tb pool rhythm hour <0-23\|off>` | Pin the curve's hour in memory (the switch for a live check): `hour 3` pins the night's goal even at noon, and the effective target ramps down to it at `RampPerMinute`. `off` unpins; `.reload config` clears it too. |
 
 `.tb pool status` adds `capped by accounts: N` when the target is above the accounts the pool can still use (one session per account; a bound bot keeps its account).
 
@@ -50,12 +52,12 @@ The offline seller stocks the neutral, alliance and horde auction houses on its 
 
 | Command | What it does |
 | :--- | :--- |
-| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending work and the counters. |
+| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending sell and buy work, the seller counters, and the buyer's `Buyer=`/`Bought=`/`SkippedBid=`/`SkippedPrice=`/`Spent=` counters. |
 | `.tb ahbot reload` | Re-reads the `AiPlayerbot.AhBot.*` keys, rebuilds the item pool and prices, and re-reads the seller characters. |
 | `.tb ahbot empty` | Removes every seller listing across the houses; a listing with a bid mails the bidder his money back. |
-| `.tb ahbot update` | Runs the expiry sweep and one sell cycle now. |
+| `.tb ahbot update` | Runs the expiry sweep and one sell and buy cycle now. |
 
-The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings stay and expire on their own.
+The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings stay and expire on their own. The buyer is a separate switch, `AiPlayerbot.AhBot.Buyer.Enabled` (default 0), documented in [Economy & auction house settings](settings/economy.md#aiplayerbotahbotbuyerenabled).
 
 ## Test characters
 
@@ -95,7 +97,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb bg status` | Show the battleground bots: queues, brackets, instances and holds. |
 | `.tb bg events [since=<seq>]` | Show the battleground event ring. |
 
-The player-side form is `.bot lfg join|status|leave`; it follows the same rules. Battleground fill itself is off until `TortoiseBots.Bg.Enable = 1`, and only WSG and AB are wired (`TortoiseBots.Bg.Maps`).
+The player-side form is `.bot lfg join|status|leave`; it follows the same rules. Battleground fill itself is off until `TortoiseBots.Bg.Enable = 1`, and only WSG and AB are wired by default; add `av` to `TortoiseBots.Bg.Maps` for Alterac Valley.
 
 ## Guild orders
 
@@ -137,7 +139,7 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 | `.tb unported` | Every `not ported yet` feature and how many times the engine reached it. |
 | `.tb perf` | Reset and print the module's per-tick timings. |
 | `.tb spells <bot>`, `.tb spell <id>`, `.tb spellscan`, `.tb castlog <bot>`, `.tb castfail <bot>` | Spell book, spell data, cast log and cast failures. |
-| `.tb item <item id>`, `.tb itemscan`, `.tb gear <bot>`, `.tb equip <bot> <item id> [replace]`, `.tb additem <bot> <item id>`, `.tb removeitem <bot> <item id>` | Item templates, bot gear and bags. |
+| `.tb item <item id>`, `.tb itemscan`, `.tb gear <bot>`, `.tb equip <bot> <item id> [replace]`, `.tb additem <bot> <item id>`, `.tb removeitem <bot> <item id>`, `.tb unequip <bot> guid <guid>` | Item templates, bot gear and bags. |
 | `.tb level <bot> <level>`, `.tb train <bot>`, `.tb mount <bot>`, `.tb hurt <bot> <damage>`, `.tb power <bot> <type> <amount>` | Test-kit state changes. |
 | `.tb onyxia <bot> observe <boss-guid>\|ground <boss-guid> <tank>\|status\|off` | The Onyxia ground/observer test kit. |
 | `.tb los <a> <b> [map=<id>]` | The server's own line of sight between two units, a unit and a position, or two positions, with the distance. Read-only; see [Line of Sight Query](../play/commands/los-query.md). |

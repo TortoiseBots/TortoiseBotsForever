@@ -65,6 +65,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 - Bots in your group take part in the group's loot rolls. They roll for gear they can use; a bot does not Need an item just to fill a bag.
 - `AiPlayerbot.RollBadItemsWithPlayer = 0`: bots do not roll Need on items that only fill an empty gear slot while a player is in the group.
+- A bot that wins a roll while its bags are full keeps the win: the item stays on the corpse or chest reserved for it, the bot throws out grey or white junk to free the slot (never green or better items, quest items, tools, ammo, reagents it uses, keys, bags or an order's stock), and comes back to loot it. If nothing may go, it tells its master the bags are full and retries while the corpse lasts. Bots left on their own (autonomous alts) throw nothing out.
 - A GameMaster can inspect a bot's bags, equipment and recent rolls with `.tb gear`, `.tb equip` and `.tb lootlog`.
 - Mages and warlocks can conjure food, water and healthstones. `.bot service <bot>` reports what a bot knows; `.bot service <bot> conjure <food|water|healthstone>` orders it. The addon's trade verb moves items between you and a bot.
 
@@ -90,6 +91,7 @@ See [Dungeon run leader](dungeon-run-leader.md) for the full command set and rou
 
 - Generic raid behaviour runs: assist, tank assignment, healing, dispels, hazard avoidance and loot.
 - **Boss-specific tactics are not on ForeverCore yet.** The old per-boss rules (Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, the Turtle custom raids) are not loaded, and `AiPlayerbot.RaidReactions` is off. Do not expect a bot to run out with a bomb, turn a dragon, or take a Patchwerk role on its own.
+- Two player orders do exist: `.bot raid tankface` steps the tank the boss is holding one pull away from the raid so the boss's front turns off it, and `.bot raid douse` uses the Eternal or Aqual Quintessence on a rune within 5 yards of the bot. `.bot raid status` reads back the raid work a bot runs. The automatic boss rules, the automatic rune walk and douse triggers remain absent; see [Party Actions](commands/party-actions.md#raid-tactics).
 
 ## Turtle content
 

@@ -45,6 +45,8 @@ flowchart TD
 
 A pool bot's session ends after 30 to 90 minutes (rolled), it stays away for 5 to 20 minutes and comes back. A bot that gets a master leaves the pool's online count and is not logged out by the pool.
 
+With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bots at night, a full world in the evening, the online target sliding toward the hour's goal a few bots a minute. A bot leaving at its session's end, or because the day's target dropped, walks away instead of vanishing: into the nearest inn when you are looking, or to a spot well away and out of your sight when no inn is near, and it comes back at that same spot only when nobody is standing there. Grouped bots, traders and bots in an instance, a battleground or an errand are left alone, and a server shutdown winds the pool down a few bots a second rather than in one burst. Off by default; see [The scheduler](../server/bot-pool.md#day-rhythm).
+
 ## Open-world activities
 
 | Activity | How it works |
@@ -127,6 +129,7 @@ Bots keep what they find and equip what is better:
 
 - **Loot upgrades:** with [`AiPlayerbot.AutoEquipUpgradeLoot`](../server/settings/world-population.md#aiplayerbotautoequipupgradeloot) on (it is), a bot equips a drop that beats the item in the slot. [`AiPlayerbot.EquipUpgradeThreshold`](../server/settings/world-population.md#aiplayerbotequipupgradethreshold) (1.1) is the margin an item must clear.
 - **Pool gear top-up:** [`AiPlayerbot.PoolGearTopUpOnLevel`](../server/settings/world-population.md#aiplayerbotpoolgeartopuponlevel) is off; when on, a pool bot fills empty slots and replaces clearly outdated grey and white gear once per level, never green or better.
+- **Replaced gear is kept:** a piece a gear pass takes off an owned, hired, claimed or player-grouped bot goes to its bags, or to its own mailbox (kept 30 days) when the bags are full; only a masterless pool bot's replaced piece is cleared. Gear the operation itself generated (the starting outfit of a new hire, the levelled kit a tier set replaces) is cleared.
 - **Autogear for your own bots:** `.bot autogear <bot>` re-gears one of your own bots; pool bots are refused and keep progressing on their own. The command is off until [`AiPlayerbot.OwnedBotAutogearEnabled`](../server/settings/world-population.md#aiplayerbotownedbotautogearnabled) is turned on, and it stays within the quality and item-level caps. The player-facing `.autogear` builds a level-appropriate outfit within [`AiPlayerbot.RandomGearMaxLevel`](../server/settings/world-population.md#aiplayerbotrandomgearmaxlevel) and [`AiPlayerbot.RandomGearMaxItemLevelAboveLevel`](../server/settings/world-population.md#aiplayerbotrandomgearmaxitemlevelabovelevel), skipping the item ids in [`AiPlayerbot.RandomGearBlacklist`](../server/settings/world-population.md#aiplayerbotrandomgearblacklist).
 - **Spawn kit:** a fresh pool bot rolls its start level on its first login and, at level 5 or above, receives one level- and spec-fitting gear kit ([`TortoiseBots.Pool.GearOnCreate`](../server/configuration.md#forevercore-module-keys-tortoisebotsconf), on by default). The Turtle build's hand-made starting bags, ammo pouches and thrown-weapon seeding are still not part of this build; ammo, tools and food come from the module's own upkeep.
 

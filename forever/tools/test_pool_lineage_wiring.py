@@ -115,7 +115,7 @@ class Wiring(unittest.TestCase):
     def test_the_characters_size_is_read_through_the_guarded_helper(self):
         self.assertIn("inline bool DatabaseBytes(uint64& bytes)", CHAR_GUARD)
         self.assertIn("information_schema`.`TABLES`", CHAR_GUARD)
-        self.assertIn("CHAR_GUARD_CALLS = 5", GUARD_TEST)
+        self.assertIn("CHAR_GUARD_CALLS = 5", GUARD_TEST)   # probe, guarded select, statement, queued statement, size read
         self.assertIn("TbCharStore::DatabaseBytes(s.characterDbBytes)", ROLL)
         self.assertIn("s.passes++ % 10 == 0", ROLL)
 

@@ -1,8 +1,9 @@
-// Standalone test of BG1's queue eligibility (ai/playerbot/policy/bg/BgQueuePolicy.h):
+// Standalone test of BG1's queue eligibility (ai/playerbot/policy/bg/BgQueuePolicy.h) and of the AV node decode (BgIds.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_queue_policy.cpp -o /tmp/test_bg_queue_policy && /tmp/test_bg_queue_policy
 //
 // The spec's case (BATTLEGROUNDS-SPEC.md section 4, test_bg_queue_policy): a free bot inside a `.tb run` is not eligible; Deserter,
 // dead, LFG, in BG, out of bracket, bound bot queued solo, instance cap reached all refused; a free in-bracket bot accepted.
+#include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgQueuePolicy.h"
 
 #include <cstdio>
@@ -103,6 +104,15 @@ int main()
     CHECK(!bg::BgBoundQueueHeld(true, false, true, false));   // the human logged out
     CHECK(!bg::BgBoundQueueHeld(true, true, false, false));   // the human left or cancelled the queue
     CHECK(!bg::BgBoundQueueHeld(false, true, true, true));    // no human to follow at all
+
+    // R1: an Alterac Valley banner's node is the classic script's own decode of its spawn group, `(groupId - 300000) / 10`
+    // (GetSpawnEvent), inside the 15 nodes; anything outside them is no node.
+    CHECK(bg::AvNodeOfSpawnGroup(300000) == 0);
+    CHECK(bg::AvNodeOfSpawnGroup(300031) == 3);
+    CHECK(bg::AvNodeOfSpawnGroup(300149) == 14);
+    CHECK(bg::AvNodeOfSpawnGroup(300150) == -1);
+    CHECK(bg::AvNodeOfSpawnGroup(299999) == -1);
+    CHECK(bg::AvNodeOfSpawnGroup(0) == -1);
 
     // Every name is a stable token (the event's `why=`), never empty.
     for (int i = 0; i <= int(bg::BgRefusal::MaxBots); ++i)

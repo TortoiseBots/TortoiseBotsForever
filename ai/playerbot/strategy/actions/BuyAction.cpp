@@ -81,7 +81,7 @@ bool BuyAction::Execute(Event& event)
             // shieldless shield-spec bot (owner matrix: a prot bot must ALWAYS
             // have a shield), then the weight order. One weight lookup per
             // item per visit (O(stock)); the loop below reuses no cache.
-            uint32 buySpecId = sRandomItemMgr.GetPlayerSpecId(bot);
+            uint32 buySpecId = sRandomItemMgr.GetPlayerSpecId(bot, ai);
             if (!buySpecId)
                 buySpecId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
             bool const buyShieldNeed = ai::SpecUsesShieldOffHand(bot->GetClass(), sRandomItemMgr.GetSpecName(buySpecId)) &&
@@ -140,7 +140,7 @@ bool BuyAction::Execute(Event& event)
                     !ai->HasItemInInventory(proto->GetId()))
                 {
                     ItemQualifier weaponQualifier(proto->GetId());
-                    if (ItemUsageValue::QueryItemUsageForEquip(weaponQualifier, bot) == ItemUsage::ITEM_USAGE_EQUIP)
+                    if (ItemUsageValue::QueryItemUsageForEquip(weaponQualifier, bot, ai) == ItemUsage::ITEM_USAGE_EQUIP)
                     {
                         RESET_AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
                         uint32 spellReserve = AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);

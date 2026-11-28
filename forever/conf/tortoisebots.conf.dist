@@ -288,6 +288,21 @@ TortoiseBots.Dashboard.Runs = 1
 TortoiseBots.Dashboard.RunSummaryDir = ""
 
 #
+#    TortoiseBots.Dashboard.Behaviour
+#        Description: Count what the bots do next to the players' published shares (aotc.gg) for the dashboard's three
+#                     behaviour groups: deaths by cause (monsters, dungeons and raids, other players, environment), trips
+#                     (flight paths, hearthstones) and items used (beverages, food, potions, bandages, elixirs, healthstones).
+#                     Two engine-only placeholders stay listed and are never counted: summons and mage portals cannot happen
+#                     on this build. Engine build only: without the engine nothing feeds the tally, the key has no
+#                     effect and no block is sent. The counters live in memory for the worldserver process, need no
+#                     database and are lost on restart. 0 stops counting and removes the Server tab's behaviour panels;
+#                     1 resumes the same tally.
+#        Default:     1
+#
+
+TortoiseBots.Dashboard.Behaviour = 1
+
+#
 #    TortoiseBots.World.Professions
 #        Description: Allow free bots (`free`) to gather herb/ore nodes within 150 yd in the current zone.
 #        Default:     0
@@ -770,6 +785,92 @@ TortoiseBots.Pool.PopulationLow = 10
 TortoiseBots.Pool.PopulationHigh = 50
 
 #
+#    --- Pool: day rhythm ---
+#
+#    The day rhythm makes the online target follow the server's local time instead of holding TargetOnline all day, and has a
+#    bot leave on foot (into the inn or out of sight of real players) instead of blinking out of the world. Off by default:
+#    every pass plans exactly what it planned before. The keys keep the issue's `AiPlayerbot.` names although they live in
+#    this file, so the rhythm is turned on where the other bot-pool keys are.
+#
+
+#
+#    AiPlayerbot.WorldDayRhythm
+#        Description: Master switch. 1 = the online target follows the curve below: TargetOnline (or `.tb pool population`) is
+#                     the day's peak, the curve a ceiling under it (never above it), and the effective target moves toward the
+#                     curve's goal at RampPerMinute. A bot logs out on foot when a real player is near: into an inn if one is
+#                     inside InnYards, else to a spot 45 yd or more from every player and out of their sight. A bot whose
+#                     stored logout point is not an inn only comes back when no player is within WatchYards of that point.
+#                     While a bot is grouped, trading, inside an instance, in a battleground queue, on a flight, in the dungeon
+#                     finder or in an errand it is never logged out by the rhythm. 0 = today's behaviour exactly.
+#        Default:     0
+#
+
+AiPlayerbot.WorldDayRhythm = 0
+
+#
+#    AiPlayerbot.WorldDayRhythm.Curve
+#        Description: Percent of TargetOnline per server-local hour, 00..23, comma separated: exactly 24 integers, 0 to 100.
+#                     Between two hours the value is interpolated in a straight line (floored). A string that is not 24 integers
+#                     in 0..100 is refused whole: the default curve below is used and the server log names this key.
+#                     Shipped curve (00:55 01:45 02:35 03:30 ... 18:95 19:100 20:100 21:100 22:90 23:70): quiet at night.
+#        Default:     "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70"
+#
+
+AiPlayerbot.WorldDayRhythm.Curve = "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70"
+
+#
+#    AiPlayerbot.WorldDayRhythm.MinOnline
+#        Description: Never fewer pool bots online than this, from the curve alone; capped at the configured target itself
+#                     (which is 0 while the pool is off). 1 to 5000.
+#        Default:     5
+#
+
+AiPlayerbot.WorldDayRhythm.MinOnline = 5
+
+#
+#    AiPlayerbot.WorldDayRhythm.RampPerMinute
+#        Description: How fast the effective target may move, in bots per minute, toward the curve's goal and back. The login
+#                     rate still caps the fill. 1 to 60.
+#        Default:     3
+#
+
+AiPlayerbot.WorldDayRhythm.RampPerMinute = 3
+
+#
+#    AiPlayerbot.WorldDayRhythm.WalkSeconds
+#        Description: How long one departure may walk before the bot logs out where it stands anyway. 10 to 300.
+#        Default:     90
+#
+
+AiPlayerbot.WorldDayRhythm.WalkSeconds = 90
+
+#
+#    AiPlayerbot.WorldDayRhythm.MaxWalking
+#        Description: How many departures may walk at the same time. 1 to 50.
+#        Default:     10
+#
+
+AiPlayerbot.WorldDayRhythm.MaxWalking = 10
+
+#
+#    AiPlayerbot.WorldDayRhythm.WatchYards
+#        Description: A real player within this many yards of a bot is watching it: the bot walks away before logging out,
+#                     and a bot returning to a stored spot waits while a player is that close. 30 to 200.
+#        Default:     100
+#
+
+AiPlayerbot.WorldDayRhythm.WatchYards = 100
+
+#
+#    AiPlayerbot.WorldDayRhythm.InnYards
+#        Description: The farthest straight-line distance to an innkeeper a departing bot walks to; with none inside, it looks
+#                     for cover out of every player's sight instead. 50 to 500.
+#        Default:     200
+#
+
+AiPlayerbot.WorldDayRhythm.InnYards = 200
+
+#
 #    --- Free bots: per-map cap ---
 #
 #    TortoiseBots.Free.MaxPerMap.Dungeon / .Raid10 / .Raid20 / .Raid40
@@ -822,8 +923,11 @@ TortoiseBots.Bg.Enable = 0
 
 #
 #    TortoiseBots.Bg.Maps
-#        Description: The maps this round plays, comma separated: `wsg` (Warsong Gulch, map 489) and `ab` (Arathi Basin, map 529).
-#                     AV, arenas and the random queue are out. A map whose flag stands / node banners or start locations are
+#        Description: The maps this round plays, comma separated: `wsg` (Warsong Gulch, map 489), `ab` (Arathi Basin, map 529) and
+#                     `av` (Alterac Valley, map 30). AV stays off until you add it: it needs 10 players a side, so it is the most
+#                     expensive map for the pool. If the server also runs Karrz's Playerbot module, leave our fill off there
+#                     (Bg.Enable = 0) and let that module run its own AV; two fills queue the same bots against each other. Arenas
+#                     and the random queue are out. A map whose flag stands / node banners, generals or start locations are
 #                     missing in the core's data is off with one error line at boot.
 #        Default:     "wsg,ab"
 #
@@ -853,12 +957,38 @@ TortoiseBots.Bg.Autonomous = 0
 
 #
 #    TortoiseBots.Bg.MinPlayersPerTeam
-#        Description: The module's own match minimum per side. The core's BattlemasterList rows for 489/529 say 1 (R0), so a match
-#                     would start at 1v1; the fill target is this plus one, clamped to the template's team size. 0 to 40.
+#        Description: The module's own match minimum per side for WSG and AB. The core's BattlemasterList rows for 489/529 say 1
+#                     (R0), so a match would start at 1v1; the fill target is this plus one, clamped to the template's team size,
+#                     and never below the core's own minimum for the map. 0 to 40. AV has its own key below.
 #        Default:     5
 #
 
 TortoiseBots.Bg.MinPlayersPerTeam = 5
+
+#
+#    TortoiseBots.Bg.Av.MinPlayersPerTeam
+#        Description: The module's match minimum per side for Alterac Valley, used only when `av` is in Bg.Maps. AV's
+#                     BattlemasterList row asks for 10 a side, so the fill target is 10 plus one and never below the row's 10.
+#                     10 a side is enough for one full match on a normal pool; each side's bots walk and fight at once, so raise it
+#                     only on a server with room to spare. 0 to 40.
+#        Default:     10
+#
+
+TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
+
+#
+#    TortoiseBots.Bg.Av.Tactics
+#        Description: Alterac Valley battle tactics for the bots inside the match: one bot in five defends (the node of its own
+#                     side an enemy has assaulted, otherwise its nearest standing tower), the rest attack in their side's order
+#                     (towers and graveyards, the banners used when the bot reaches them), an even-guid attacker takes Snowfall
+#                     first, a bot that assaulted a node waits beside it until it flips or the capture window passes, and once
+#                     the enemy towers are gone the attackers go for the enemy general. Off by default; at 0 the match is the
+#                     fill's (bots fight and leave) and this layer only clears an objective a switch turned off mid-match left
+#                     behind. Needs `av` in Bg.Maps.
+#        Default:     0
+#
+
+TortoiseBots.Bg.Av.Tactics = 0
 
 #
 #    TortoiseBots.Bg.MaxInstancesWithBots
@@ -1118,6 +1248,20 @@ TortoiseBots.RaidConsumables.FreeForOwned = 0
 
 TortoiseBots.Texts.Localize = 0
 
+#    --- Bot texts ---
+#
+#    TortoiseBots.BotTexts.Enable
+#        Description: Load the engine's own reply lines from the world table `ai_playerbot_texts` (the 52 rows shipped
+#                     in forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql): the quest answers, the equip, loot
+#                     and use replies, the stay, grind and attack lines and the travel waits. The rows are English; a
+#                     name with several rows answers one at random. With 0 the table is not read and every lookup
+#                     answers the empty text, exactly as before (no bot reply line is sent). Read when the bot engine
+#                     loads its configuration (a restart applies a change).
+#        Default:     0
+#
+
+TortoiseBots.BotTexts.Enable = 0
+
 #
 #    --- Raid chat ---
 #
@@ -1168,3 +1312,17 @@ TortoiseBots.RaidChat.Boss = 1
 TortoiseBots.RaidChat.BotCooldownSeconds = 8
 TortoiseBots.RaidChat.GroupGapSeconds = 3
 TortoiseBots.RaidChat.GroupPerMinute = 6
+
+#
+#    --- Bot say lines ---
+#
+#    TortoiseBots.Chat.Say
+#        Description: Bots call out a combat condition in say to the players around them: critically low health, low
+#                     health, low mana, a crowd of three or more attackers, and a hunter's carried ammo under 100
+#                     rounds. One line per bot per 30 s, one of three English lines per row. The switch gates both the rows and the lines: with it at 0 no bot gets the
+#                     say rows, and an order that adds the strategy by hand still says nothing. Off by default: the bots
+#                     keep the quiet behaviour the chatter removal left them with. Read at load and on `.reload config`.
+#        Default:     0
+#
+
+TortoiseBots.Chat.Say = 0

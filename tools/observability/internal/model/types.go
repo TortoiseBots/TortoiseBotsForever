@@ -478,6 +478,11 @@ type ServerInfoPayload struct {
 	// from the pool registry in memory, so the daemon reads no character table
 	// for it. Absent from older senders.
 	PoolCensus map[string]any `json:"pool_census,omitempty"`
+	// Behaviour is the bot-vs-player tally the module keeps in memory (#278): three groups of kinds (deaths by
+	// cause, trips, items used) with the bot share, the published player share and a verdict per kind, the
+	// far-off list, the unknown-killer and free-meal counters and the bandage/potion use check. Absent from
+	// older senders.
+	Behaviour map[string]any `json:"behaviour,omitempty"`
 }
 
 // GrindingSummary is the daemon's pool-wide "are they grinding" rollup,

@@ -6,6 +6,7 @@
 // guild joining or bank errands, no mount/bag buys, no talent spending, no gear upkeep, no forced PvP flag. The action-level
 // gates are TB's own, already compiled in the slice (they ask AltBotService::IsAutonomous).
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbHostAltBots.h"
 
 #include "TbBotMgr.h"
@@ -118,7 +119,7 @@ Player* OnlineOwner(ObjectGuid ownerGuid)
 uint32 FreeBagSlots(Player* bot)
 {
     uint32 free = 0;
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             ++free;
     for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
@@ -619,6 +620,19 @@ uint32_t OwnerBnetOf(uint32_t guidLow)
     return it == S().sessions.end() ? 0 : it->second.ownerBnet;
 }
 
+void TellOwner(uint32_t guidLow, std::string const& text)
+{
+    ObjectGuid ownerGuid;
+    {
+        std::lock_guard<std::mutex> lock(S().mutex);
+        auto it = S().sessions.find(guidLow);
+        if (it == S().sessions.end())
+            return;
+        ownerGuid = it->second.ownerGuid;
+    }
+    Tell(OnlineOwner(ownerGuid), text);
+}
+
 std::vector<std::string> Names(uint32_t ownerBnet)
 {
     std::vector<std::string> names;
@@ -873,7 +887,7 @@ void ForgetBot(ObjectGuid guid)
 
 namespace TortoiseBots
 {
-// The legacy engine's questions (runtime/AltBotService.h). Only the three the slice calls are answered here; the rest of the
+// The legacy engine's questions (runtime/AltBotService.h). Only the queries the slice calls are answered here; the rest of the
 // Turtle service has no Forever caller.
 AltBotService& AltBotService::Instance()
 {
@@ -884,6 +898,11 @@ AltBotService& AltBotService::Instance()
 bool AltBotService::IsAutonomous(uint32_t guidLow) const
 {
     return tbhost::altbots::IsAutonomous(guidLow);
+}
+
+void AltBotService::TellOwner(uint32_t altGuidLow, std::string const& text) const
+{
+    tbhost::altbots::TellOwner(altGuidLow, text);
 }
 
 void AltBotService::AddTakenQuest(Player* bot, uint32_t questId)

@@ -18,7 +18,9 @@
 #include "host/TbAddonPure.h"
 #include "host/TbAddonTrade.h"
 #include "host/TbCc.h"
+#include "host/TbHostRaidTactics.h"
 #include "host/TbOrdersApi.h"
+#include "host/TbRaidTacticsPure.h"
 #include "host/TbTactics.h"
 #include "host/TbTacticsPure.h"
 #include "host/cmd/TbCmdBinding.h"
@@ -33,12 +35,15 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "Timer.h"
 #include "WorldSession.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -356,6 +361,110 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
     ReplyAck(requester, intent, ScopeName(!botToken.empty() || selectedBot == bot, bot->GetName()), 1, bot->GetName());
 }
 
+// The raid tactics verbs (TBF #357): a read-only status per bot, and the two tactical orders under one wait per requester
+// (a tank that steps twice in a second walks nowhere, and two douse casts spend two runes).
+std::map<std::uint32_t, std::uint32_t> g_raidVerbLastMs;
+
+bool RaidCooldownOk(std::uint32_t requester, std::uint32_t now)
+{
+    auto const found = g_raidVerbLastMs.find(requester);
+    // getMSTime() wraps after about 49.7 days; the core's getMSTimeDiff is the wrap-safe wait, so a stamp from before
+    // the wrap reads as a short wait rather than a lockout for another cycle.
+    if (found != g_raidVerbLastMs.end() && !raidtactics::pure::CooldownOk(getMSTimeDiff(found->second, now)))
+        return false;
+    if (found == g_raidVerbLastMs.end() && g_raidVerbLastMs.size() >= 256)
+    {
+        for (auto it = g_raidVerbLastMs.begin(); it != g_raidVerbLastMs.end();)
+        {
+            if (raidtactics::pure::CooldownOk(getMSTimeDiff(it->second, now)))
+                it = g_raidVerbLastMs.erase(it);
+            else
+                ++it;
+        }
+        if (g_raidVerbLastMs.size() >= 256)
+            g_raidVerbLastMs.erase(g_raidVerbLastMs.begin());
+    }
+    g_raidVerbLastMs[requester] = now;
+    return true;
+}
+
+void HandleRaid(Player* requester, std::string const& intent, std::vector<Player*> const& scope, bool single,
+    bool hadCandidates)
+{
+    std::string const sub = intent.substr(5);   // status | tankface | douse
+    // Status is a read and answers under any settings; the two orders are tactical and refuse as the other ones do, before
+    // the scope answer (a player with no bots is still told the orders are off).
+    if (sub != "status" && !tactics::Enabled())
+    {
+        ReplyErr(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");
+        return;
+    }
+    if (scope.empty())
+    {
+        ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
+            hadCandidates ? "you may not order those bots" : "No live owned party bots are controllable.");
+        return;
+    }
+
+    if (sub == "status")
+    {
+        std::vector<std::pair<Player*, std::string>> answered;
+        for (Player* bot : scope)
+        {
+            std::string detail = raidtactics::StatusDetail(bot);
+            if (!detail.empty())
+                answered.push_back({ bot, detail });
+        }
+        if (answered.empty())
+        {
+            ReplyErr(requester, intent, "failed", "No scoped bot has the raid engine.");
+            return;
+        }
+        std::size_t shown = 0;
+        bool const cut = raidtactics::pure::CapStatusLines(answered.size(), g_replyLines != nullptr, shown);
+        for (std::size_t i = 0; i < shown; ++i)
+            ReplyAck(requester, intent, ScopeName(true, answered[i].first->GetName()), 1, answered[i].second);
+        if (cut)
+            ReplyAck(requester, intent, "party", static_cast<uint32>(answered.size() - shown),
+                "more bots: select one to see it");
+        return;
+    }
+
+    std::uint32_t const now = getMSTime();
+    if (!RaidCooldownOk(requester->GetGUID().GetCounter(), now))
+    {
+        ReplyErr(requester, intent, "cooldown", "Wait 2 seconds before repeating " + intent + ".");
+        return;
+    }
+
+    Unit* const enemy = sub == "tankface" ? EnemyTarget(requester) : nullptr;
+    std::vector<std::string> acted;
+    std::vector<raidtactics::pure::Refusal> refused;
+    std::vector<std::string> reasons;
+    for (Player* bot : scope)
+    {
+        raidtactics::Outcome const outcome =
+            sub == "tankface" ? raidtactics::TankFace(bot, enemy) : raidtactics::Douse(bot);
+        if (outcome.ok)
+            acted.push_back(bot->GetName());
+        else
+        {
+            reasons.push_back(outcome.code);
+            if (refused.size() < raidtactics::pure::kRefusalMax)
+                refused.push_back({ bot->GetName(), outcome.code.empty() ? "failed" : outcome.code, outcome.detail });
+        }
+    }
+    if (acted.empty())
+    {
+        std::string const text = raidtactics::pure::RefusalText(refused);
+        ReplyErr(requester, intent, raidtactics::pure::FurthestReason(reasons),
+            text.empty() ? "No scoped bot could act." : text);
+        return;
+    }
+    ReplyAck(requester, intent, ScopeName(single && scope.size() == 1, scope.front()->GetName()),
+        static_cast<uint32>(acted.size()), raidtactics::pure::NameList(acted));
+}
+
 // One queued order per scope bot (`.tb order`'s verbs through h3::QueueOrder);
 // interrupt picks its single bot first (tactics::PickInterruptBot, as `.tb
 // order interrupt` does). `botName` is the single-verb `.bot` form's bot
@@ -487,6 +596,11 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
             return;
         }
         HandleToggle(requester, caller, bnet, intent, parsed.option, scope, single, hadCandidates);
+        return;
+    }
+    if (Classify(intent) == ExecKind::Raid)
+    {
+        HandleRaid(requester, intent, scope, single, hadCandidates);
         return;
     }
 

@@ -24,6 +24,7 @@
 #include "host/TbAddonAi.h"
 #include "host/hire/TbHireRecruiter.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/TbTestKitItems.h"
 #ifdef TORTOISEBOTS_SLICE1      // the engine's unported-feature counters exist only in the build that has the engine (R9)
 #include "host/TbPetFactory.h"
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
@@ -35,7 +36,9 @@
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostFishing.h"
+#include "host/TbHostRaidTactics.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "ai/playerbot/BotActionLog.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
@@ -51,6 +54,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
 #include "host/TbHostRitualFill.h"
 #include "runtime/PassingBuffsService.h"
@@ -59,6 +63,7 @@
 #include "host/TbLuaBots.h"
 #endif
 #endif
+#include "host/gear/TbGearMode.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
 #include "AccountMgr.h"
@@ -403,6 +408,10 @@ public:
         TortoiseBots::raidcons::BuildIndex();
         // #20: the boss -> school table, every row checked against its evidence spell's school.
         TortoiseBots::resistgear::BuildIndex();
+#ifdef TORTOISEBOTS_SLICE1
+        // #357: the raid douse table, every row checked against the core's item and game-object stores now that both are loaded.
+        TortoiseBots::raidtactics::BuildIndex();
+#endif
         // #20: every stored resist-gear hold (a crash or a restart while a set was on), and a restore for a bot already in the world.
         TortoiseBots::resistgear::LoadAtStartup();
         // The class quests' spells, once, from the loaded quest store; a quest reload rebuilds it.
@@ -434,6 +443,7 @@ public:
                 TortoiseBots::hire::AdvertiseAddonCaps();   // TBM:CAPS after the engine config, not at script registration
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised
                 TortoiseBots::gear::InitGearIndex();
+                TortoiseBots::gear::LoadGearModes();
                 TortoiseBots::gear::InitGearSourceIndex();
                 TortoiseBots::enchant::LoadSpecEnchants();   // the level-60 enchant choice, one world table read
                 TortoiseBots::hire::LoadAtStartup();   // P4: the contract gear sets (a missing table leaves tier sets off)
@@ -522,12 +532,24 @@ public:
         TortoiseBots::DashRuns::Update(diff);  // dashboard round 1: COMMANDERS and the run summaries (forever/docs/DASH-RUNS-R1-NOTES.md)
         TortoiseBots::cmd::Maintain();         // P2: the binding timers (dead lead, absent commander) and the stored rows whose party is back
         TortoiseBots::place::Update();          // #15: the minimap-ping timeouts and the walk back of a placed bot that lost its slot
+        TortoiseBots::player::cmdr::ResetOrderTickBudget();
         TortoiseBots::cmd::UpdateFeeds(diff);   // P4: the live position report (TortoiseBots.Commander.PosMs, 100 ms)
         TortoiseBots::cmd::combat::Update(diff);   // P5: the fight monitor's 1 Hz sample, 250 ms cast poll and COMBAT_FIGHT/EVENTS
         TortoiseBots::RunTraceService::Instance().Update(diff);   // run trace: the frame, the end poll, listener detach
         TortoiseBots::WhyTraceService::Instance().Update(diff);   // why trace: the timeout, a bot gone, strategy lines
         TortoiseBots::DecisionCaptureService::Instance().Update();   // decision capture: reap finished segment writers
 #endif
+    }
+
+    void OnShutdownInitiate(ShutdownExitCode /*code*/, ShutdownMask /*mask*/) override
+    {
+        // The countdown is the pool's last chance to log out at the ordinary rate; the teardown below cannot wait.
+        TortoiseBots::pool::PoolScheduler::ShutdownInitiated();
+    }
+
+    void OnShutdownCancel() override
+    {
+        TortoiseBots::pool::PoolScheduler::ShutdownCancelled();
     }
 
     void OnShutdown() override
@@ -539,6 +561,12 @@ public:
 #endif
         TortoiseBots::pool::Reset::Shutdown();
         // Save and remove every bot while the world is still up.
+#ifdef TORTOISEBOTS_SLICE1
+        // From here the action log writes nothing new and leaves its open
+        // files to the OS, so a stalled log volume cannot stop the saves below
+        // or the process exit.
+        ai::botdiag::BotActionLog::BeginShutdown();
+#endif
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
@@ -556,11 +584,23 @@ public:
     tortoisebots_unit() : UnitScript("tortoisebots_unit") { }
     void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo) override { TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo); }
     void OnHealOutcome(Unit* healer, Unit* /*target*/, uint32 /*spellId*/, uint32 raw, uint32 effective) override { TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective); }
+    // The bot AI's death handling reads the killer it recorded (the deaths-by-cause panel, deaths.csv, the lethal-killer
+    // rule) and falls back to the last attacker for a Spirit of Redemption death; the slice host feeds both, so a death
+    // is classified from the blow that caused it.
+    void OnDamage(Unit* attacker, Unit* victim, uint32& /*damage*/) override
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        tbhost::botai::NoteDamager(victim, attacker);
+#endif
+    }
     // P2: a dead lead bot starts its grace; the binding ends only after it (TortoiseBots.Slice.DeadBackstopSeconds).
-    void OnUnitDeath(Unit* victim, Unit* /*killer*/) override
+    void OnUnitDeath(Unit* victim, Unit* killer) override
     {
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
         {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            tbhost::botai::NoteKiller(victim, killer);
+#endif
             TortoiseBots::cmd::NoteDeath(victim->ToPlayer());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             tbhost::altbots::OnDeath(victim->ToPlayer());
@@ -603,6 +643,14 @@ class tortoisebots_player : public PlayerScript
 {
 public:
     tortoisebots_player() : PlayerScript("tortoisebots_player") { }
+
+    // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
+    // inherit the old one's remembered gear mode.
+    void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
+    {
+        if (!guid.IsEmpty() && guid.IsPlayer())
+            TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+    }
 
     void OnCreatureKill(Player* killer, Creature* killed) override
     {
@@ -810,6 +858,7 @@ public:
             { "stop",   HandlePoolStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "status", HandlePoolStatus, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "population", HandlePoolPopulation, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // F-population: the online target at runtime
+            { "rhythm", HandlePoolRhythm, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // the day rhythm, with an hour pin for a live check
         };
         static ChatCommandTable tbTable =
         {
@@ -844,6 +893,7 @@ public:
             { "power",  HandlePower,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "additem", HandleAddItem, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "removeitem", TortoiseBots::h3::HandleRemoveItem, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "unequip", TortoiseBots::h3::HandleUnequip, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "use",    HandleUse,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "castlog", HandleCastLog, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "order",  TortoiseBots::h3::HandleOrder,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -1171,6 +1221,24 @@ public:
     static bool HandlePoolPopulation(ChatHandler* handler, std::string word)
     {
         TortoiseBots::pool::PoolScheduler::SwitchResult const result = TortoiseBots::pool::PoolScheduler::SetPopulation(Lower(word));
+        handler->PSendSysMessage("TortoiseBots: %s", result.message.c_str());
+        if (!result.ok)
+            handler->SetSentErrorMessage(true);
+        return result.ok;
+    }
+
+    // `.tb pool rhythm` (the day rhythm when AiPlayerbot.WorldDayRhythm is on): the status fragment; `.tb pool rhythm hour
+    // <0-23|off>` pins the curve's hour in memory, the switch a live check uses to put the server at night or at noon.
+    static bool HandlePoolRhythm(ChatHandler* handler, Tail args)
+    {
+        std::vector<std::string> const words = WordsOf(args);
+        TortoiseBots::pool::PoolScheduler::SwitchResult result;
+        if (words.empty())
+            result = TortoiseBots::pool::PoolScheduler::RhythmStatus();
+        else if (words.size() >= 2 && Lower(words[0]) == "hour")
+            result = TortoiseBots::pool::PoolScheduler::SetRhythmHour(Lower(words[1]));
+        else
+            return Fail(handler, "usage: `.tb pool rhythm` or `.tb pool rhythm hour <0-23|off>`.");
         handler->PSendSysMessage("TortoiseBots: %s", result.message.c_str());
         if (!result.ok)
             handler->SetSentErrorMessage(true);
@@ -1636,9 +1704,12 @@ public:
         return true;
     }
 
-    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1627). The id is looked up
-    // with `.tb item <id>` first: no id is known from memory. The answer is GetItemCount(entry, false): the bot's worn pieces and everything
-    // in its bags, never bank storage, the same number `.tb itemscan` reads back as inv=.
+    // .tb additem <bot> <item id> [count]: a new item into the bags (Player::StoreNewItemInBestSlots, Player.h:1627, through
+    // host/TbTestKitItems.h). The id is looked up with `.tb item <id>` first: no id is known from memory. The answer is
+    // GetItemCount(entry, false): the bot's worn pieces and everything in its bags, never bank storage, the same number `.tb itemscan`
+    // reads back as inv=; it also names the instances the grant created (created=<guid low part;...>, empty when the store merged into a
+    // stack the bot already had), so a test bench can take back exactly what it gave. A refused store still names what the core put on
+    // the body before the bags refused (StoreNewItemInBestSlots equips first).
     static bool HandleAddItem(ChatHandler* handler, std::string name, uint32 entry, Optional<uint32> count)
     {
         if (!RequireEngine(handler))
@@ -1649,9 +1720,18 @@ public:
         if (!sObjectMgr->GetItemTemplate(entry))
             return Fail(handler, "item " + std::to_string(entry) + " does not exist.");
         uint32 const n = std::max<uint32>(1u, count.value_or(1u));
-        if (!bot->StoreNewItemInBestSlots(entry, n, ItemContext::NONE))
-            return Fail(handler, name + ": the item was not stored (bags full?).");
-        handler->PSendSysMessage("TortoiseBots: %s now has %u of item %u.", name.c_str(), bot->GetItemCount(entry, false), entry);
+        bool stored = false;
+        std::vector<uint64> const created = TortoiseBots::h3::items::Grant(bot, entry, n, ItemContext::NONE, stored);
+        std::string const createdValue = TortoiseBots::h3::items::CreatedValue(created);
+        if (!stored)
+        {
+            // The core can put pieces on the body before the bags refuse the rest: name them too, or the caller cannot take them back.
+            handler->PSendSysMessage("TortoiseBots: %s: the item was not stored (bags full?). created=%s", name.c_str(), createdValue.c_str());
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+        handler->PSendSysMessage("TortoiseBots: %s now has %u of item %u. created=%s", name.c_str(), bot->GetItemCount(entry, false), entry,
+            createdValue.c_str());
         return true;
     }
 

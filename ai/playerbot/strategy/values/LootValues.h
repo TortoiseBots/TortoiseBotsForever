@@ -3,7 +3,9 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "ItemUsageValue.h"
 
+#include <ctime>
 #include <tuple>
+#include <vector>
 
 namespace ai
 {
@@ -269,6 +271,40 @@ namespace ai
         {
             return "This value contains the active rolls a bot has.\n"
                 "This value is filled and emptied when bots see and do rolls.";
+        }
+        virtual std::vector<std::string> GetUsedValues() { return { }; }
+#endif
+    };
+
+    // A group-loot roll this bot won whose item stayed on the corpse or chest: the core keeps
+    // the slot for the roll's winner (LootItem::rollWinnerGUID) when the winner's bags were full.
+    // The service pass makes a slot and re-queues the source; the entry lives until the item
+    // reaches the bags, the source stops offering it, or the pickup window closes.
+    struct PendingWonLootEntry
+    {
+        ObjectGuid lootGuid;
+        uint32 slot = 0;                 // the LootListId of the roll on that source
+        uint32 itemId = 0;
+        uint32 itemCount = 1;
+        time_t wonAt = 0;                // 0 = no live entry (expired at once)
+        bool announcedFullBags = false;  // told the master once that nothing could be thrown out
+        bool queuedForLoot = false;      // the source was queued as a player order once already
+    };
+
+    typedef std::vector<PendingWonLootEntry> PendingWonLootList;
+
+    class PendingWonLoot : public ManualSetValue<PendingWonLootList>
+    {
+    public:
+        PendingWonLoot(PlayerbotAI* ai) : ManualSetValue(ai, {}, "pending won loot") {}
+        virtual std::string Format() override;
+
+#ifdef GenerateBotHelp
+        virtual std::string GetHelpName() { return "pending won loot"; } //Must equal internal name
+        virtual std::string GetHelpTypeName() { return "loot"; }
+        virtual std::string GetHelpDescription()
+        {
+            return "Items won from a group-loot roll that stayed on the corpse or chest because the bot's bags were full.";
         }
         virtual std::vector<std::string> GetUsedValues() { return { }; }
 #endif

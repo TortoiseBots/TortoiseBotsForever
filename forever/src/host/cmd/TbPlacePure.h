@@ -938,5 +938,16 @@ inline bool ParseMinimapPing(uint8_t const* data, size_t size, CursorPoint& out)
     out.y = y;
     return true;
 }
+
+// A received WorldPacket as the core hands it to ServerScript::OnPacketReceive: WorldSocket::ReadDataHandler builds the
+// packet from the client's whole message (the 4-byte opcode, then the body) and reads the opcode, so data() and size()
+// still include the opcode and the body starts at rpos(). The hook gets a copy (ScriptMgr::OnPacketReceive) before the
+// opcode handler runs, so nothing else has been read. Reads the ping body from `readPos` on; the storage is never changed.
+inline bool ParseMinimapPingPacket(uint8_t const* storage, size_t size, size_t readPos, CursorPoint& out)
+{
+    if (!storage || readPos > size)
+        return false;
+    return ParseMinimapPing(storage + readPos, size - readPos, out);
+}
 }
 }

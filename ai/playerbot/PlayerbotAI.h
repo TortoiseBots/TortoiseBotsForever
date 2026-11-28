@@ -1087,8 +1087,22 @@ public:
         // strategy in AiFactory, and survives ResetStrategies() - which is the
         // whole point, since that runs whenever the master changes, i.e. right
         // when the bot joins the player's group.
-        void SetForcedRole(uint8 role) { m_forcedRole = role; }
+        void SetForcedRole(uint8 role)
+        {
+            if (m_forcedRole == role)
+                return;
+            m_forcedRole = role;
+            ClearCachedItemUsage();
+        }
         uint8 GetForcedRole() const { return m_forcedRole; }
+        // Item usage is scored against the spec the gear passes read, so a
+        // role or spec change must not leave the old verdicts cached for the
+        // bags and the loot until they expire.
+        void ClearCachedItemUsage()
+        {
+            if (aiObjectContext)
+                aiObjectContext->ClearValues("item usage");
+        }
         // Denied crowd-control kinds as CcPermissions bits. 0 allows everything; a side that never sets the mask keeps
         // today's behaviour exactly (the cast check below returns before reading any kind).
         void SetCcDeniedMask(uint32 mask) { m_ccDeniedMask = mask; }

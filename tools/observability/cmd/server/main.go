@@ -1047,6 +1047,22 @@ func main() {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte(`{"error":"no server info received yet"}`))
 	}))
+	// GET /api/v1/behaviour — the bot-vs-player behaviour tally (#278) as a projection of the latest SERVER_INFO:
+	// the module sends the block once a minute, so the daemon keeps no state for it and 503s until one arrives.
+	mux.HandleFunc("/api/v1/behaviour", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		info := store.ServerInfo()
+		if info != nil && info.Behaviour != nil {
+			writeJSON(w, info.Behaviour)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"no behaviour data yet"}`))
+	}))
 	mux.HandleFunc("/api/v1/anomalies", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodDelete:

@@ -25,6 +25,10 @@ const PAGE_KINDS = ['talents', 'gear', 'enchants'];
 // The site has a "Region and ruleset" control on talents pages only (gear/enchant URLs have no ruleset suffix).
 const PVP_KINDS = ['talents'];
 const TALENT_COLS = 'name,spell,row,col,pct,chars,eligible,usualRank,maxRank';
+const TALENT_GROUPS = ['10\u201319', '20\u201329', '30\u201339', '40\u201349', '50\u201359', '60', 'All levels'];
+const LEVEL_POLL_MS = 500;
+const LEVEL_WAIT_MS = 10000;
+const SPLIT_RE = /^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+) of(?: ([\d,]+))?/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const post = (n, o) => fetch('http://127.0.0.1:8799/' + n, {method: 'POST', body: JSON.stringify(o)});
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -56,26 +60,185 @@ function grabTalents(doc) {
     return {avg: avgs[ti] || null, t: tal};
   });
   const splits = [...doc.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.textContent).trim())
-    .map(t => t.match(/^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+) of/)).filter(Boolean).map(m => [m[1], +m[2], +m[3].replace(/,/g, '')]);
+    .map(t => t.match(SPLIT_RE)).filter(Boolean).map(m => [m[1], +m[2], +m[3].replace(/,/g, '')]);
   return {trees, splits};
 }
-// One talent dump: every level group of the page as it stands. With a ruleset the page title and dropdown are
-// checked again after each level-group click, so a group that fell back to another ruleset drops the page.
-async function talentData(f, path, cls, spec, ruleset) {
+function buttonActive(b) {
+  for (const a of ['aria-pressed', 'aria-selected', 'aria-checked']) {
+    const v = b.getAttribute(a);
+    if (v === 'true') return true;
+    if (v === 'false') return false;
+  }
+  const cur = b.getAttribute('aria-current');
+  if (cur === 'false') return false;
+  if (cur) return true;
+  const ds = b.getAttribute('data-state');
+  if (ds) return /^(checked|on|active|selected)$/.test(ds) ? true : /^(unchecked|off|inactive)$/.test(ds) ? false : null;
+  return null;
+}
+function levelSelectionOk(buttons, target) {
+  if (buttonActive(target) === false) return false;
+  for (const other of buttons) {
+    if (other !== target && buttonActive(other) === true) return false;
+  }
+  return true;
+}
+function hasTalents(data) {
+  return Array.isArray(data && data.trees) && data.trees.length > 0 &&
+    data.trees.every(tr => Array.isArray(tr.t) && tr.t.length > 0);
+}
+function treeCellsSignature(tree) {
+  return JSON.stringify((tree && tree.t) || []);
+}
+function splitLabelsOf(doc) {
+  return [...doc.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.textContent).trim())
+    .filter(t => SPLIT_RE.test(t));
+}
+function avgCountOf(label) {
+  const m = String(label || '').match(/\bover ([\d,]+) characters\b/);
+  return m ? m[1].replace(/,/g, '') : null;
+}
+function splitTotalOf(label) {
+  const m = String(label || '').match(SPLIT_RE);
+  return m && m[4] ? m[4].replace(/,/g, '') : null;
+}
+function uniqueCountMatches(counts) {
+  const present = counts.filter(Boolean);
+  return new Set(present).size <= 1;
+}
+function grabSnapshot(doc) {
+  const data = grabTalents(doc);
+  const avgNodes = doc.querySelectorAll('[aria-label^="Average "]').length;
+  const splitLabels = splitLabelsOf(doc);
+  return {data, avgNodes, splitLabels};
+}
+function sectionsComplete(snap, minTrees = 1) {
+  const data = snap.data;
+  if (!hasTalents(data) || data.trees.length < minTrees) return false;
+  if (snap.avgNodes > 0 && (snap.avgNodes !== data.trees.length || data.trees.some(tr => tr.avg == null))) return false;
+  if (!uniqueCountMatches(data.trees.map(tr => avgCountOf(tr.avg)))) return false;
+  if (!uniqueCountMatches(snap.splitLabels.map(splitTotalOf))) return false;
+  return true;
+}
+function allSectionsRefreshed(before, now) {
+  if (!sectionsComplete(now, before.data.trees.length)) return false;
+  const prevTrees = before.data.trees;
+  const curTrees = now.data.trees;
+  for (let i = 0; i < prevTrees.length; i++) {
+    if (curTrees[i].t.length < prevTrees[i].t.length) return false;
+    if (treeCellsSignature(curTrees[i]) === treeCellsSignature(prevTrees[i])) return false;
+    if (prevTrees[i].avg != null && (curTrees[i].avg == null || curTrees[i].avg === prevTrees[i].avg)) return false;
+  }
+  if (before.splitLabels.length > 0) {
+    if (!now.splitLabels.length) return false;
+    if (JSON.stringify(now.splitLabels) === JSON.stringify(before.splitLabels)) return false;
+  }
+  return true;
+}
+function levelButtons(doc) {
+  return [...doc.querySelectorAll('[role=group][aria-label="Talent level"] button')];
+}
+// One talent dump: every expected level group of the page. Clicking a level button polls until the button
+// selection holds, every tree, average-point label and split list has refreshed (unless that group was already
+// active on load), and any ruleset guard still holds; a missing, empty or stuck group drops the page.
+async function talentData(f, path, cls, spec, ruleset, opts = {}) {
+  const wait = opts.sleep || sleep;
+  const pollMs = opts.pollMs || LEVEL_POLL_MS;
+  const waitMs = opts.waitMs === undefined ? LEVEL_WAIT_MS : opts.waitMs;
   const out = {url: path, cls, spec, cols: TALENT_COLS, brackets: {}};
   if (ruleset) out.ruleset = ruleset;
-  for (const b of [...f.contentDocument.querySelectorAll('[role=group][aria-label="Talent level"] button')]) {
-    const group = b.textContent.trim();
-    b.click(); await sleep(2000);
-    const doc = f.contentDocument;
-    if (ruleset) {
-      const seen = pageScope({want: ruleset, title: doc.title, filter: visibleFilterText(doc)});
-      if (!seen.ok) throw new Error('level group "' + group + '" no longer shows ' + ruleset + ' (' + seen.why + ')');
+  try {
+    let doc = f.contentDocument;
+    let buttons = levelButtons(doc);
+    for (let waited = 0; !buttons.length && waited < waitMs; waited += pollMs) {
+      await wait(pollMs);
+      doc = f.contentDocument;
+      buttons = levelButtons(doc);
     }
-    out.brackets[group] = grabTalents(doc);
+    const byGroup = new Map();
+    for (const b of buttons) {
+      const label = b.textContent.trim();
+      if (!byGroup.has(label)) byGroup.set(label, b);
+    }
+    for (const group of TALENT_GROUPS) {
+      if (!byGroup.has(group)) throw new Error('level group "' + group + '" is missing');
+    }
+    // Wait for the initial grid before clicking away so a late first render is never filed under the next group.
+    let initialBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+    let initial = grabSnapshot(doc);
+    for (let waited = 0; (initialBusy || !sectionsComplete(initial)) && waited < waitMs; waited += pollMs) {
+      await wait(pollMs);
+      doc = f.contentDocument;
+      initialBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+      initial = grabSnapshot(doc);
+    }
+    if (initialBusy) throw new Error('level group "' + TALENT_GROUPS[0] + '" did not finish loading');
+    if (!sectionsComplete(initial)) throw new Error('level group "' + TALENT_GROUPS[0] + '" rendered an empty talent grid');
+
+    const ordered = [...TALENT_GROUPS].sort((a, b) => {
+      const aa = buttonActive(byGroup.get(a)) === true ? 0 : 1;
+      const bb = buttonActive(byGroup.get(b)) === true ? 0 : 1;
+      return aa - bb;
+    });
+    const captured = new Map();
+    let deferredFirst = false;
+
+    for (let i = 0; i < ordered.length; i++) {
+      const group = ordered[i];
+      doc = f.contentDocument;
+      buttons = levelButtons(doc);
+      const b = buttons.find(x => x.textContent.trim() === group);
+      if (!b) throw new Error('level group "' + group + '" is missing');
+
+      const wasActive = buttonActive(b);
+      const alreadyActive = wasActive === true && levelSelectionOk(buttons, b);
+      const before = grabSnapshot(doc);
+      if (!alreadyActive) b.click();
+
+      let accepted = null;
+      let lastScope = {ok: true};
+      let lastSelection = true;
+      let lastBusy = false;
+      let lastNonEmpty = false;
+      for (let waited = 0; ; waited += pollMs) {
+        doc = f.contentDocument;
+        buttons = levelButtons(doc);
+        const curBtn = buttons.find(x => x.textContent.trim() === group);
+        if (!curBtn) throw new Error('level group "' + group + '" is missing');
+        lastBusy = doc.querySelectorAll('[aria-busy="true"]').length > 0;
+        lastSelection = levelSelectionOk(buttons, curBtn);
+        lastScope = ruleset ? pageScope({want: ruleset, title: doc.title, filter: visibleFilterText(doc)}) : {ok: true};
+        const now = grabSnapshot(doc);
+        lastNonEmpty = sectionsComplete(now, before.data.trees.length);
+        const changed = alreadyActive || allSectionsRefreshed(before, now);
+        if (!lastBusy && lastSelection && lastScope.ok && lastNonEmpty && changed) {
+          accepted = now.data;
+          break;
+        }
+        if (waited >= waitMs) break;
+        await wait(pollMs);
+      }
+
+      if (!accepted) {
+        if (wasActive === null && !captured.size && !deferredFirst &&
+            !lastBusy && lastSelection && lastScope.ok && lastNonEmpty) {
+          deferredFirst = true;
+          ordered.push(group);
+          continue;
+        }
+        if (!lastScope.ok) throw new Error('level group "' + group + '" no longer shows ' + ruleset + ' (' + lastScope.why + ')');
+        if (!lastSelection) throw new Error('level group "' + group + '" is not active');
+        if (lastBusy) throw new Error('level group "' + group + '" did not finish loading');
+        if (!lastNonEmpty) throw new Error('level group "' + group + '" rendered an empty talent grid');
+        throw new Error('level group "' + group + '" did not refresh the talent grid');
+      }
+      captured.set(group, accepted);
+    }
+    for (const group of TALENT_GROUPS) out.brackets[group] = captured.get(group);
+    return out;
+  } finally {
+    if (f && typeof f.remove === 'function') f.remove();
   }
-  f.remove();
-  return out;
 }
 // The "Region and ruleset" control (talents pages only). Its values are recognised by their label text
 // ("US PvP", "EU Normal", ...), not by markup, because the site draws it as a popover on one view and an inline
@@ -439,6 +602,6 @@ if (typeof window !== 'undefined') {
 } else if (typeof module !== 'undefined' && module.exports) {
   module.exports = {PVP_RULESETS, PVP_KINDS, PAGE_KINDS, canonRuleset, canonRulesets, rulesetSlug: slug,
     optionLabelOf, MENTION_RE, namedRulesets, pageScope, visibleFilterText, talentsPvpPath, pvpBuildPath,
-    buildTitleOk, buildDataOk, gearRow, splitRow};
+    buildTitleOk, buildDataOk, gearRow, splitRow, talentData};
 }
 })();

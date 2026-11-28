@@ -69,6 +69,7 @@ namespace ai
 
     public:
         bool Add(ObjectGuid guid, bool playerOrder = false);
+        bool Contains(ObjectGuid guid) const { return availableLoot.find(LootTarget(guid)) != availableLoot.end(); }
         void Remove(ObjectGuid guid);
         void Clear();
         bool CanLoot(float maxDistance);

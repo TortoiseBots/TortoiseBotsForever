@@ -30,6 +30,15 @@ namespace tactics
 // TortoiseBots.Orders.Tactical (default 1), read on each use: at 0 no tactical verb runs.
 bool Enabled();
 
+// The raid work one bot runs, for `raid status`: the boss-tactic strategies (with the map's boss tables), the reaction
+// engine's raid rows when AiPlayerbot.RaidReactions is on, the raid consumables and the resist gear. False when the bot
+// has no engine. Kept here because these reads need the engine's own config and strategy graph, which the raid host file
+// does not include; nothing is changed.
+bool RaidStatusFacts(Player* bot, bool& bossTactics, bool& raidReactions, bool& raidConsumables, bool& resistGear);
+
+// Whether the engine's role rules call this bot a tank (PlayerbotAI::IsTank).
+bool IsTankBot(Player* bot);
+
 // The per-bot pre-flight of one queued order: engine present, the legacy action/strategy/value the verb needs, and the verb's own gate (a live
 // bot for `stop`, out of combat for `rebuff`, the argument parsers). False with a refusal code and a reason in `code`/`detail`.
 bool Preflight(Player* bot, h3::OrderSpec const& spec, std::string& code, std::string& detail);

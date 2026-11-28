@@ -160,6 +160,16 @@ namespace ai
         return usage == 0 || usage == 9 || usage == 10 || usage == 12;
     }
 
+    // How long a won roll item that stayed on its corpse or chest because the
+    // winner's bags were full is chased for pickup before giving up (matches
+    // LOOT_OBJECT_TTL_SECONDS, the window a queued corpse stays lootable for).
+    inline constexpr std::int64_t kWonLootPendingTimeoutSec = 180;
+
+    inline bool WonLootPendingExpired(std::int64_t wonAtSec, std::int64_t nowSec)
+    {
+        return wonAtSec <= 0 || (nowSec - wonAtSec) >= kWonLootPendingTimeoutSec;
+    }
+
     // One bag slot a room-making pass may throw out. The call site fills it
     // with the facts that make an item untouchable (quest, tool, ammo, a
     // reagent a spell uses, key, hearthstone, a bag, the guild's order stock).
@@ -231,5 +241,54 @@ namespace ai
                 best = static_cast<int>(i);
         }
         return best;
+    }
+
+    // Read-only capacity check matching SelectWonLootReliefIndex: returns true
+    // only when enough eligible disposable slots exist to cover `slotsNeeded`.
+    inline bool HasWonLootReliefCapacity(WonLootReliefCandidate const* candidates,
+        std::size_t count, std::size_t slotsNeeded, bool isAutonomousAlt)
+    {
+        if (slotsNeeded == 0)
+            return true;
+        if (!candidates || isAutonomousAlt)
+            return false;
+
+        std::size_t eligible = 0;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (IsWonLootReliefEligible(candidates[i], isAutonomousAlt))
+            {
+                ++eligible;
+                if (eligible >= slotsNeeded)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    enum class WonLootPickupStatus
+    {
+        SlotInvalid,
+        FullBags,
+        StoreFailed,
+        Taken
+    };
+
+    // Won-loot recovery sequence inside StoreLootAction: every slot/right check
+    // (`slotValid`) must pass before `makeRoom` may destroy any inventory,
+    // `autostore` runs only if room exists, and `slotConsumed` confirms the slot
+    // actually left the source before the caller clears the pending entry.
+    template <class MakeRoomFn, class AutostoreFn, class SlotConsumedFn>
+    inline WonLootPickupStatus AttemptWonLootSlotPickup(bool slotValid,
+        MakeRoomFn&& makeRoom, AutostoreFn&& autostore, SlotConsumedFn&& slotConsumed)
+    {
+        if (!slotValid)
+            return WonLootPickupStatus::SlotInvalid;
+        if (!makeRoom())
+            return WonLootPickupStatus::FullBags;
+        autostore();
+        if (!slotConsumed())
+            return WonLootPickupStatus::StoreFailed;
+        return WonLootPickupStatus::Taken;
     }
 }
