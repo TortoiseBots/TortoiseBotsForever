@@ -26,6 +26,9 @@ namespace TortoiseBots {
 enum BotNameStyle : uint32_t { NAME_STYLE_RP = 0, NAME_STYLE_COMPOUND = 1, NAME_STYLE_FUN = 2, NAME_STYLE_COUNT = 3 };
 
 uint32_t const kBotNameMaxLength = 12; // MAX_PLAYER_NAME
+uint32_t const kBotSurnameCoreMaxLength = 48;
+uint32_t const kBotSurnameMaxLength = 16;
+uint32_t const kBotOrcTrollNoSurnamePct = 35;
 uint32_t const kBotNameTakenVariantPct = 6;
 
 inline char const* BotNameRaceKey(uint8_t race)
@@ -93,6 +96,48 @@ inline std::string NormalizeBotName(std::string const& raw)
     return name;
 }
 
+// "highBOUGH" -> "Highbough"; empty unless 2..16 ASCII letters.
+inline std::string NormalizeBotSurname(std::string const& raw)
+{
+    if (raw.size() < 2 || raw.size() > kBotSurnameMaxLength || raw.size() > kBotSurnameCoreMaxLength)
+        return std::string();
+    std::string name;
+    for (char c : raw)
+    {
+        if (c >= 'A' && c <= 'Z')
+            c = char(c - 'A' + 'a');
+        if (c < 'a' || c > 'z')
+            return std::string();
+        name += c;
+    }
+    name[0] = char(name[0] - 'a' + 'A');
+    return name;
+}
+
+// Canonical Warcraft named-character and clan surnames that bots must never copy verbatim.
+inline bool IsExcludedBotSurname(std::string const& name)
+{
+    static char const* const excluded[] = {
+        "bronzebeard", "proudmoore", "windrunner", "sunstrider", "bloodhoof", "hellscream",
+        "shadowsong", "whisperwind", "ravencrest", "runetotem", "stormrage", "wrynn",
+        "menethil", "doomhammer", "blackhand", "frostwolf", "grimtotem", "highmountain",
+        "wildhammer", "darkiron", "mekkatorque", "gallywix", "gazlowe", "fordragon",
+        "fordring", "mograine", "whitemane", "trollbane", "greymane", "vancleef",
+        "staghelm", "feathermoon", "bonechewer", "warsong", "blackrock", "shadowmoon",
+        "moonglade", "saurfang", "deadeye", "lightbringer", "shatteredhand", "dragonmaw",
+        "thunderlord", "burningblade", "laughingskull", "bleedinghollow", "twilighthammer",
+        "stoutmantle", "barov", "prestor"
+    };
+    std::string lower;
+    lower.reserve(name.size());
+    for (char c : name)
+        lower += (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c;
+    for (char const* word : excluded)
+        if (lower == word)
+            return true;
+    return false;
+}
+
 // Generated names can land on rude words the client's profanity list misses
 // ("Vajina" from troll samples); refuse any name containing one of these.
 inline bool IsUnfortunateBotName(std::string const& name)
@@ -151,7 +196,7 @@ public:
                    text[i] != '\n' && text[i] != ',' && text[i] != '[' && text[i] != '#')
                 ++i;
             std::string word = text.substr(start, i - start);
-            if (key.empty() || (NormalizeBotName(word).empty() && !IsPartKey(key, word)))
+            if (key.empty() || !AcceptWord(key, word))
                 continue;
             m_words[key].push_back(LowerWord(word));
             ++added;
@@ -193,6 +238,31 @@ public:
         return NormalizeBotName(name);
     }
 
+    // One candidate surname for `race` (normalized, 2..16 ASCII letters, never excluded or unfortunate).
+    // Orcs and trolls may legitimately receive an empty surname (`orcTrollNoSurnamePct` percent of the time).
+    template <typename Rng>
+    std::string GenerateSurname(uint8_t race, Rng&& rng, uint32_t orcTrollNoSurnamePct = kBotOrcTrollNoSurnamePct) const
+    {
+        std::string race_key = BotNameRaceKey(race);
+        if (race_key.empty())
+            race_key = "human";
+        if ((race_key == "orc" || race_key == "troll") && orcTrollNoSurnamePct > 0)
+        {
+            if (orcTrollNoSurnamePct >= 100 || rng(0u, 99u) < orcTrollNoSurnamePct)
+                return std::string();
+        }
+        std::string pool_race = race_key;
+        if (race_key == "undead" && rng(0u, 99u) < 40)
+            pool_race = "human";
+
+        std::string candidate = PickSurnameForRace(pool_race, rng);
+        if (candidate.empty() && pool_race != race_key)
+            candidate = PickSurnameForRace(race_key, rng);
+        if (candidate.empty() && pool_race != "human")
+            candidate = PickSurnameForRace("human", rng);
+        return candidate;
+    }
+
 private:
     static std::string LowerWord(std::string word)
     {
@@ -213,6 +283,65 @@ private:
             if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
                 return false;
         return true;
+    }
+
+    static bool IsSurnamePartKey(std::string const& key)
+    {
+        if (key.compare(0, 8, "surname:") != 0)
+            return false;
+        return (key.size() > 6 && key.compare(key.size() - 6, 6, ":start") == 0) ||
+               (key.size() > 4 && key.compare(key.size() - 4, 4, ":end") == 0);
+    }
+
+    static bool AcceptWord(std::string const& key, std::string const& word)
+    {
+        if (key.compare(0, 8, "surname:") == 0)
+        {
+            if (IsSurnamePartKey(key))
+            {
+                if (word.empty() || word.size() > kBotSurnameMaxLength)
+                    return false;
+                for (char c : word)
+                    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+                        return false;
+                return true;
+            }
+            return !NormalizeBotSurname(word).empty();
+        }
+        return !NormalizeBotName(word).empty() || IsPartKey(key, word);
+    }
+
+    template <typename Rng>
+    std::string PickSurnameForRace(std::string const& race_key, Rng& rng) const
+    {
+        std::vector<std::string> const& whole = Words("surname:" + race_key);
+        std::vector<std::string> const& starts = Words("surname:" + race_key + ":start");
+        std::vector<std::string> const& ends = Words("surname:" + race_key + ":end");
+        bool const hasWhole = !whole.empty();
+        bool const hasParts = !starts.empty() && !ends.empty();
+        if (!hasWhole && !hasParts)
+            return std::string();
+
+        for (int attempt = 0; attempt < 24; ++attempt)
+        {
+            std::string raw;
+            bool const useWhole = hasWhole && (!hasParts || rng(0u, 1u) == 0);
+            if (useWhole)
+                raw = whole[rng(0u, uint32_t(whole.size() - 1))];
+            else
+            {
+                std::string const& s = starts[rng(0u, uint32_t(starts.size() - 1))];
+                std::string const& e = ends[rng(0u, uint32_t(ends.size() - 1))];
+                if (s == e || s.size() + e.size() > kBotSurnameMaxLength)
+                    continue;
+                raw = s + e;
+            }
+            std::string normalized = NormalizeBotSurname(raw);
+            if (normalized.empty() || IsUnfortunateBotName(normalized) || IsExcludedBotSurname(normalized))
+                continue;
+            return normalized;
+        }
+        return std::string();
     }
 
     template <typename Rng>

@@ -401,7 +401,10 @@ public:
 #endif
         TortoiseBots::pool::Reconcile();       // W0: the creations that stopped halfway (a claim row, no account or character yet)
         if (BotMgr::Instance().Enabled())
+        {
+            TortoiseBots::pool::BackfillSurnames();
             TortoiseBots::pool::lineage::Load();   // the lineage table, once: the rows are a few per hour and kept in memory
+        }
         TortoiseBots::claim::LoadAtStartup();  // the guild bots: the reset keeps them, the pool logs them in first
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));

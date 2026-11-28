@@ -250,6 +250,7 @@ struct BotMgr::PendingCreation
 {
     uint32 accountId = 0;
     std::string name;
+    std::string surname;
     uint8 race = 0;
     uint8 playerClass = 0;
     uint8 gender = 0;
@@ -258,6 +259,17 @@ struct BotMgr::PendingCreation
     LoginDatabaseTransaction loginTransaction;
     std::future<bool> commit;
 };
+
+namespace
+{
+void AppendSurnameUpdate(CharacterDatabaseTransaction& trans, uint64 guidLow, std::string const& surname)
+{
+    CharacterDatabasePreparedStatement* surnameStmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_SURNAME);
+    surnameStmt->setString(0, surname);
+    surnameStmt->setUInt64(1, guidLow);
+    trans->Append(surnameStmt);
+}
+} // namespace
 
 BotMgr& BotMgr::Instance()
 {
@@ -936,7 +948,8 @@ void BotMgr::OnPlayerLogout(Player* player)
 #endif
 }
 
-std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender)
+std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender,
+    std::string const& surname)
 {
     if (!_enabled)
         return "TortoiseBots.Enable is 0";
@@ -998,6 +1011,9 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     LoginDatabaseTransaction loginTransaction = LoginDatabase.BeginTransaction();
     CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
     player->SaveToDB(loginTransaction, characterTransaction, true);
+    std::string const effectiveSurname = CharacterCache::AreSurnamesEnabled() ? surname : std::string();
+    if (!effectiveSurname.empty())
+        AppendSurnameUpdate(characterTransaction, player->GetGUID().GetCounter(), effectiveSurname);
     LoginDatabasePreparedStatement* realmStmt = LoginDatabase.GetPreparedStatement(LOGIN_REP_REALM_CHARACTERS);
     realmStmt->setUInt32(0, realmCharacters);
     realmStmt->setUInt32(1, accountId);
@@ -1008,6 +1024,7 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     // failed character commit leaves no `realmcharacters` row and no account data behind. The character statements are prepared
     // for the asynchronous connections only, so the commit is queued, as in the core.
     pending->name = name;
+    pending->surname = effectiveSurname;
     pending->accountId = accountId;
     pending->race = race;
     pending->playerClass = playerClass;
@@ -1026,6 +1043,30 @@ bool BotMgr::CreationInFlight(std::string const& name) const
         if (pending->name == name)
             return true;
     return false;
+}
+
+void BotMgr::ApplyCharacterSurnames(std::vector<std::pair<uint64, std::string>> const& updates)
+{
+    if (updates.empty() || !CharacterCache::AreSurnamesEnabled())
+        return;
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    std::size_t queued = 0;
+    for (auto const& [guidLow, surname] : updates)
+    {
+        if (!guidLow || surname.empty())
+            continue;
+        AppendSurnameUpdate(trans, guidLow, surname);
+        ++queued;
+    }
+    if (!queued)
+        return;
+    CharacterDatabase.CommitTransaction(trans);
+    for (auto const& [guidLow, surname] : updates)
+    {
+        if (!guidLow || surname.empty())
+            continue;
+        sCharacterCache->UpdateCharacterSurname(ObjectGuid::Create<HighGuid::Player>(guidLow), surname);
+    }
 }
 
 bool BotMgr::WalkBy(ObjectGuid characterGuid, float dx, float dy)
@@ -1955,6 +1996,8 @@ void BotMgr::ConfirmCreations()
         sScriptMgr->OnPlayerCreate(player);
         sCharacterCache->AddCharacterCacheEntry(player->GetGUID(), creation.accountId, player->GetName(), player->GetNativeGender(), player->GetRace(),
             player->GetClass(), player->GetLevel(), false);
+        if (!creation.surname.empty() && CharacterCache::AreSurnamesEnabled())
+            sCharacterCache->UpdateCharacterSurname(player->GetGUID(), creation.surname);
         itr = _creating.erase(itr);
     }
 }

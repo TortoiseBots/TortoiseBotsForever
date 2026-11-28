@@ -115,6 +115,12 @@ An external text file of extra names and name patterns for new pool characters.
 
 Empty uses the built-in name tables.
 
+### `TortoiseBots.Names.Surnames`
+Assigns a race-flavoured surname (`Name Surname`) to pool bots and lineage alts at creation and backfills existing pool characters without one at startup.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed for startup backfill
+
+Surnames are drawn from per-race lore-flavoured pools (whole surnames and race compounds; orcs and trolls may occasionally have no surname, and undead mix grim surnames with former human ones). Real Blizzard named-character surnames are excluded. Only registered pool characters are ever touched; with `Classic.CharacterSurnames = 0` or this key at `0`, the module writes nothing.
+
 ## Travel, death & getting unstuck
 
 ### `AiPlayerbot.AvoidHostileTowns`
