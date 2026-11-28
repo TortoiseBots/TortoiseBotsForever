@@ -139,7 +139,7 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 | `.tb unported` | Every `not ported yet` feature and how many times the engine reached it. |
 | `.tb perf` | Reset and print the module's per-tick timings. |
 | `.tb spells <bot>`, `.tb spell <id>`, `.tb spellscan`, `.tb castlog <bot>`, `.tb castfail <bot>` | Spell book, spell data, cast log and cast failures. |
-| `.tb item <item id>`, `.tb itemscan`, `.tb gear <bot>`, `.tb equip <bot> <item id> [replace]`, `.tb additem <bot> <item id>`, `.tb removeitem <bot> <item id>` | Item templates, bot gear and bags. |
+| `.tb item <item id>`, `.tb itemscan`, `.tb gear <bot>`, `.tb equip <bot> <item id> [replace]`, `.tb additem <bot> <item id>`, `.tb removeitem <bot> <item id>`, `.tb unequip <bot> guid <guid>` | Item templates, bot gear and bags. |
 | `.tb level <bot> <level>`, `.tb train <bot>`, `.tb mount <bot>`, `.tb hurt <bot> <damage>`, `.tb power <bot> <type> <amount>` | Test-kit state changes. |
 | `.tb onyxia <bot> observe <boss-guid>\|ground <boss-guid> <tank>\|status\|off` | The Onyxia ground/observer test kit. |
 | `.tb los <a> <b> [map=<id>]` | The server's own line of sight between two units, a unit and a position, or two positions, with the distance. Read-only; see [Line of Sight Query](../play/commands/los-query.md). |

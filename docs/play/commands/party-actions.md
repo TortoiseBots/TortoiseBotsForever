@@ -60,7 +60,7 @@ These are TB's party verbs; without a bot name they run over the dynamic scope (
 ```
 
 - `pullback` needs a live non-bot target and a tank bot in the scope (see the addon table below for the codes).
-- `repair`, `sell` and `rest` run the bot's own repair, junk-sale and meal actions on each scoped bot (a vendor must be in reach of the bot); `rest` sits them until they are full or the fight starts.
+- `repair`, `sell` and `rest` run the bot's own repair, junk-sale and meal actions on each scoped bot; `repair` and `sell` use any creature flagged for that service within interaction range (5 yards) as read from the map, so a summoned field repair bot works like a merchant, and a vendor needs no stock to buy junk; `rest` sits them until they are full or the fight starts. A repair order that repairs nothing says why: nothing to repair, no repair npc nearby, no repair npc in reach (the nearest is N yards away), or a repair npc is in reach but cannot be used.
 - `formation` sets that formation on every scoped bot (or on the named bot); the accepted words are the engine's public formations listed above (the action's own `reset`, `show` and custom names are not player words).
 - `strategy` changes the strategies of every scoped bot in all three states and saves them; `@tank`/`@heal`/`@dps`/`@melee`/`@ranged` narrows the scope to that role, and a trailing bot name narrows it to that bot. Every name must be a strategy the scope registers, or nothing changes (`unknown-strategy`).
 - `use` takes the nearest usable object to you (door, lever, chest, quest object) and has the best scoped bot walk to and use it; the bot that took it answers `TortoiseBots: use <Bot>: ok <object>`.
@@ -95,7 +95,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `sap [on\|off] [bot]` | A rogue's pre-pull Sap toggle (on by default; `off` sets "no sap"). Rogue bots only. |
 | `corpse run` | Sends the dead scoped bots' spirits back to their corpses. |
 | `release` | Releases dead bots' spirits. |
-| `repair` / `sell` | Repairs, or sells grey junk, at a nearby vendor. |
+| `repair` / `sell` | Repairs, or sells grey junk, at a nearby repair npc or vendor (a summoned field repair bot counts). |
 | `learn` | Trains at a nearby trainer. |
 | `rest` / `drink` / `eat` | Sits, eats and drinks. |
 | `free` | Ends the bot's holds (stay, guard, an engage window) and switches it to the free movement mode. |

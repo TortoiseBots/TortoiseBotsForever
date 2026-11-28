@@ -3,6 +3,7 @@
 // and commits via Player::UpdateTraitConfig so the 1.60 client tab and #122 spec choice stay in sync.
 #include "host/TbTalents.h"
 
+#include "host/TbAutogear.h"
 #include "host/TbTalentsPure.h"
 #include "slice/SliceSpecPolicy.h"
 #include "TbBotMgr.h"
@@ -536,6 +537,7 @@ bool HandleTalentsCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args
     }
 
     SyncReport const r = ApplyTalents(bot, "command", true);
+    autogear::RefitRecordedGearMode(bot);
     if (r.tab < 0)
     {
         handler->PSendSysMessage("TortoiseBots: %s (level %u): spec=none spent=%d (%d/%d/%d) free=%d applied=%u.",

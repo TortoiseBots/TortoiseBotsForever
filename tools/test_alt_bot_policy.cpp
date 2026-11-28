@@ -187,20 +187,34 @@ static void TestProtections()
     // B9: autonomous economy is off; companions keep today's behaviour.
     assert(AltBotMayUseEconomy(true) == false);
     assert(AltBotMayUseEconomy(false) == true);
-    // B10: greys and whites sell; soulbound/equipped never do.
-    assert(AltBotMayVendorItem(0, false, false) == true);
-    assert(AltBotMayVendorItem(1, false, false) == true);
-    assert(AltBotMayVendorItem(2, false, false) == false);
-    assert(AltBotMayVendorItem(0, true, false) == false);
-    assert(AltBotMayVendorItem(1, false, true) == false);
-    // The vendor need counts what the sale may take; companions count all.
-    assert(AltBotItemCountsForVendorNeed(true, 0, false, false) == true);
-    assert(AltBotItemCountsForVendorNeed(true, 1, false, false) == true);
-    assert(AltBotItemCountsForVendorNeed(true, 2, false, false) == false);
-    assert(AltBotItemCountsForVendorNeed(true, 0, true, false) == false);
-    assert(AltBotItemCountsForVendorNeed(true, 1, false, true) == false);
-    assert(AltBotItemCountsForVendorNeed(false, 2, false, false) == true);
-    assert(AltBotItemCountsForVendorNeed(false, 4, true, false) == true);
+    // B10: greys and whites sell; soulbound, equipped and trade goods never do.
+    assert(AltBotMayVendorItem(0, false, false, false) == true);
+    assert(AltBotMayVendorItem(1, false, false, false) == true);
+    assert(AltBotMayVendorItem(2, false, false, false) == false);
+    assert(AltBotMayVendorItem(0, true, false, false) == false);
+    assert(AltBotMayVendorItem(1, false, true, false) == false);
+    // Linen Cloth and Copper Ore are white trade goods: kept, never sold.
+    assert(AltBotMayVendorItem(1, false, false, true) == false);
+    assert(AltBotMayVendorItem(0, false, false, true) == false);
+    // The vendor need counts what the sale may take; pool bots count all.
+    assert(AltBotItemCountsForVendorNeed(true, 0, false, false, false) == true);
+    assert(AltBotItemCountsForVendorNeed(true, 1, false, false, false) == true);
+    assert(AltBotItemCountsForVendorNeed(true, 2, false, false, false) == false);
+    assert(AltBotItemCountsForVendorNeed(true, 0, true, false, false) == false);
+    assert(AltBotItemCountsForVendorNeed(true, 1, false, true, false) == false);
+    assert(AltBotItemCountsForVendorNeed(true, 1, false, false, true) == false);
+    assert(AltBotItemCountsForVendorNeed(false, 2, false, false, false) == true);
+    assert(AltBotItemCountsForVendorNeed(false, 4, true, false, false) == true);
+    assert(AltBotItemCountsForVendorNeed(false, 1, false, false, true) == true);
+    // The sale filter: every sale of an autonomous alt, and an owned alt's
+    // automatic (rpg) sale; never a pool bot or a hire, and not the explicit
+    // order on an alt that is not playing on its own.
+    assert(AltBotSaleFilterApplies(true, true, true) == true);
+    assert(AltBotSaleFilterApplies(true, true, false) == true);
+    assert(AltBotSaleFilterApplies(true, false, true) == true);
+    assert(AltBotSaleFilterApplies(true, false, false) == false);
+    assert(AltBotSaleFilterApplies(false, false, true) == false);
+    assert(AltBotSaleFilterApplies(false, false, false) == false);
     // B10: repair is paid without the gold cheat.
     assert(AltBotRepairIsPaid(false) == true);
     assert(AltBotRepairIsPaid(true) == false);

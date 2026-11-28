@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "SellAction.h"
+#include "ServiceNpcsInReach.h"
 #include "host/TbTownHelpers.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
@@ -14,8 +15,38 @@
 #include "../../../../runtime/GuildOrderStore.h"
 #include "../../../../runtime/GuildOrderProtectedItems.h"
 #include "playerbot/GuildOrderCraft.h"
+#include "TbBotMgr.h"
 
 using namespace ai;
+
+// A player's own character playing on its own: an alt-bot session, or an
+// owned bot outside that service (an always-online alt). Pool bots and hires
+// are neither: their characters live on managed pool accounts.
+static bool IsPlayerAlt(Player* bot, bool autonomous)
+{
+    if (autonomous)
+        return true;
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    return manager.IsOwnedBot(bot->GetGUID()) && !manager.IsPoolBot(bot->GetGUID());
+}
+
+namespace
+{
+    // Only the interaction window matters. Reading the creatures from the map
+    // instead of the cached "nearest npcs" value keeps a summoned repair bot
+    // (a temporary summon or a player's companion) sellable like a merchant.
+    Creature* FindSellVendor(Player* bot)
+    {
+        if (!bot)
+            return nullptr;
+
+        for (Creature* candidate : ServiceCreaturesInReach(bot))
+            if (Creature* vendor = tbhost::town::NpcIfCanInteract(bot, candidate->GetGUID(), UNIT_NPC_FLAG_VENDOR))
+                return vendor;
+
+        return nullptr;
+    }
+}
 
 class SellItemsVisitor : public IterateItemsVisitor
 {
@@ -73,11 +104,21 @@ bool SellAction::Execute(Event& event)
     bool const allOrNothing = event.getSource() == "rpg action" && ShouldSellValue::CantAffordNextSpell(ai);
 
     bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
-    // Issue #872: an autonomous alt vendors only greys and unneeded whites
-    // (B10), never soulbound or equipped items.
-    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+    // A player's own character selling on its own vendors only greys and
+    // unneeded whites (B10), never soulbound, equipped or trade goods. An
+    // autonomous alt obeys that on every sale; an owned alt outside the alt
+    // service only on its automatic sale, so an explicit `.bot sell` on one
+    // that is not playing on its own is left alone. Pool bots and hires keep
+    // the ordinary vendor filter.
+    bool const autonomous = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+    bool const isAltBot = TortoiseBots::AltBotSaleFilterApplies(IsPlayerAlt(bot, autonomous), autonomous,
+        event.getSource() == "rpg action");
 
-    for (std::list<Item*>::iterator i = items.begin(); i != items.end(); ++i)
+    //One reach scan for the whole batch: the vendor does not change during the
+    //sale, and a bot that is at no vendor would sell nothing anyway.
+    Creature* const vendor = FindSellVendor(bot);
+
+    for (std::list<Item*>::iterator i = items.begin(); vendor && i != items.end(); ++i)
     {
         // Issue #489: Claimed bots never auto-vendor gear at level 60, and never vendor blue/epic items while leveling
         if (isClaimed && event.getSource() == "rpg action")
@@ -99,11 +140,12 @@ bool SellAction::Execute(Event& event)
                     equipped = true;
                     break;
                 }
-            if (!TortoiseBots::AltBotMayVendorItem(quality, item && item->IsSoulBound(), equipped))
+            if (!TortoiseBots::AltBotMayVendorItem(quality, item && item->IsSoulBound(), equipped,
+                    proto && proto->GetClass() == ITEM_CLASS_TRADE_GOODS))
                 continue;
         }
 
-        if (Sell(requester, *i))
+        if (Sell(requester, *i, vendor))
             soldItems++;
 
         if (!allOrNothing && event.getSource() == "rpg action" && soldItems >= shouldSell)
@@ -171,9 +213,10 @@ bool SellAction::Sell(Player* requester, FindItemVisitor* visitor)
     bool didSell = false;
     ai->InventoryIterateItems(visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
     std::list<Item*> items = visitor->GetResult();
-    for (std::list<Item*>::iterator i = items.begin(); i != items.end(); ++i)
+    Creature* const vendor = FindSellVendor(bot);
+    for (std::list<Item*>::iterator i = items.begin(); vendor && i != items.end(); ++i)
     {
-        didSell |= Sell(requester, *i);
+        didSell |= Sell(requester, *i, vendor);
     }
 
     return didSell;
@@ -189,16 +232,9 @@ std::string SellAction::RefusalReason(PlayerbotAI* botAI)
     Player* player = botAI->GetBot();
     std::string const greyFilter = "gray";
     std::size_t const greyItems = botAI->InventoryParseItems(greyFilter, IterateItemsMask::ITERATE_ITEMS_IN_BAGS).size();
-    bool vendorInReach = false;
-    std::list<ObjectGuid> vendors = botAI->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest npcs")->Get();
-    for (ObjectGuid const& vendorguid : vendors)
-    {
-        if (HasVendorStock(tbhost::town::NpcIfCanInteract(player, vendorguid, UNIT_NPC_FLAG_VENDOR)))
-        {
-            vendorInReach = true;
-            break;
-        }
-    }
+    // A stockless vendor-flagged npc still buys (the sell opcode needs no
+    // stock), so only the interaction check decides "in reach".
+    bool const vendorInReach = FindSellVendor(player) != nullptr;
     return SellRefusalReason(greyItems, vendorInReach);
 }
 
@@ -211,8 +247,11 @@ std::list<Item*> SellAction::VendorSaleStock(PlayerbotAI* ai, bool includeAH)
     std::list<Item*> stock = visitor.GetResult();
 
     // Sell() skips an item without a sell price, and an autonomous sale skips
-    // what a claimed bot may not vendor: neither is stock.
+    // what a claimed bot may not vendor: neither is stock. A player alt's
+    // errand counts only what B10 lets its sale take, trade goods excluded, so
+    // an alt holding nothing but trade goods is not sent to a vendor.
     bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
+    bool const playerAlt = IsPlayerAlt(bot, TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()));
     stock.remove_if([&](Item* item)
     {
         ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
@@ -220,17 +259,20 @@ std::list<Item*> SellAction::VendorSaleStock(PlayerbotAI* ai, bool includeAH)
             return true;
         if (!TortoiseBots::MayClaimedBotAutoVendor(bot->GetLevel(), proto->GetQuality(), isClaimed))
             return true;
-        // An autonomous alt sells only greys and unneeded whites, never a
-        // soulbound or equipped piece (AltBotPolicy): not stock either.
         return !TortoiseBots::AltBotItemCountsForVendorNeed(
-            TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()),
-            proto->GetQuality(), item->IsSoulBound(), item->IsEquipped());
+            playerAlt, proto->GetQuality(), item->IsSoulBound(), item->IsEquipped(),
+            proto->GetClass() == ITEM_CLASS_TRADE_GOODS);
     });
 
     return stock;
 }
 
 bool SellAction::Sell(Player* requester, Item* item)
+{
+    return Sell(requester, item, FindSellVendor(bot));
+}
+
+bool SellAction::Sell(Player* requester, Item* item, Creature* vendor)
 {
     bool didSell = false;
     // A dungeon run's given item is never sold: the run takes it back.
@@ -270,58 +312,45 @@ bool SellAction::Sell(Player* requester, Item* item)
         }
     }
 
+    if (!vendor)
+        return false;
+
     std::ostringstream out;
-    std::list<ObjectGuid> vendors = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest npcs")->Get();
 
-    for (std::list<ObjectGuid>::iterator i = vendors.begin(); i != vendors.end(); ++i)
+    // Terry Palin (entry 1650) carries the vendor flag but no npc_vendor
+    // rows, so listing his inventory prints a core outErrorDb line. A sale
+    // needs no stock (HandleSellItemOpcode only checks the flag), and a
+    // field repair bot may carry none, so stock is only a requirement for
+    // the errand and buy paths that list an inventory.
+    if (!item->GetTemplate()->GetSellPrice())
+        return false;
+
+    ObjectGuid itemguid = item->GetGUID();
+    uint32 count = item->GetCount();
+
+    uint32 botMoney = bot->GetMoney();
+
+    sPlayerbotAIConfig.logEvent(ai, "SellAction", item->GetTemplate()->GetDefaultLocaleName(), std::to_string(item->GetEntry()));
+
+    if (!tbhost::town::SellItem(bot, vendor, item, count))
+        return false;
+
+    if (ai->HasCheat(BotCheatMask::gold))
     {
-        ObjectGuid vendorguid = *i;
-        Creature *pCreature = tbhost::town::NpcIfCanInteract(bot, vendorguid, UNIT_NPC_FLAG_VENDOR);
-        if (!pCreature)
-            continue;
-
-        // #404: Terry Palin (entry 1650) carries the vendor flag but no npc_vendor rows, so
-        // every gossip hello at him prints a core outErrorDb line ("empty trading item list"). World
-        // DB data - never touched from the module - so skip flagged-but-stockless NPCs before
-        // interacting: quest givers like Palin (quest 60042) are still served via the quest verbs.
-        if (!HasVendorStock(pCreature))
-            continue;
-        if (!item->GetTemplate()->GetSellPrice())
-        {
-            if(ai->HasActivePlayerMaster())
-                out << "Unable to sell " << chat->formatItem(item);
-
-            continue;
-        }
-
-        ObjectGuid itemguid = item->GetGUID();
-        uint32 count = item->GetCount();
-
-        uint32 botMoney = bot->GetMoney();
-
-        sPlayerbotAIConfig.logEvent(ai, "SellAction", item->GetTemplate()->GetDefaultLocaleName(), std::to_string(item->GetEntry()));
-
-        if (!tbhost::town::SellItem(bot, pCreature, item, count))
-            continue;
-
-        if (ai->HasCheat(BotCheatMask::gold))
-        {
-            bot->SetMoney(botMoney);
-        }
-
-        out << "Selling " << chat->formatItem(item);
-        if (sPlayerbotAIConfig.globalSoundEffects)
-            bot->PlayDistanceSound(120);
-
-        didSell = true;
-
-        // A vendor run is autonomous AI; the per-item "Selling X" whisper
-        // reaches /say or party chat when the requester is another pool bot.
-        // Keep the confirmation for a live player; else stay silent.
-        if (requester && (requester && requester->GetSession() && !requester->GetSession()->IsBot()))
-            ai->TellPlayer(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-        break;
+        bot->SetMoney(botMoney);
     }
+
+    out << "Selling " << chat->formatItem(item);
+    if (sPlayerbotAIConfig.globalSoundEffects)
+        bot->PlayDistanceSound(120);
+
+    didSell = true;
+
+    // A vendor run is autonomous AI; the per-item "Selling X" whisper
+    // reaches /say or party chat when the requester is another pool bot.
+    // Keep the confirmation for a live player; else stay silent.
+    if (requester && (requester && requester->GetSession() && !requester->GetSession()->IsBot()))
+        ai->TellPlayer(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
     return didSell;
 }

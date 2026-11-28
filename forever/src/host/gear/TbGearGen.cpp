@@ -4,6 +4,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "DB2Stores.h"
+#include "Bag.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
@@ -34,6 +35,7 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 #include "runtime/GearSeedMixPolicy.h"
 #include "runtime/GearSeedQualityPolicy.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/ReplacedGear.h"
 #include "runtime/policy/provision/GearBlacklistPolicy.h"
 
 #include <algorithm>
@@ -63,8 +65,7 @@ GearIndexState& Index()
     return s;
 }
 
-bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string& outStatus, std::string& outCode,
-    bool destroyReplaced = false)
+bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string& outStatus, std::string& outCode)
 {
     Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     if (existing && existing->GetEntry() == itemId)
@@ -74,91 +75,42 @@ bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string
         return true;
     }
 
-    // A contract kit is replaced, not stowed (`.bot regear` on a hire): the hire owns no loot, but the worn piece is
-    // only destroyed once the new one is known to be equippable with the worn piece still in place, so a refusal never
-    // leaves the slot empty.
+    // The core's slot rules, with the worn piece still in place: only a passing candidate spends it, so a refusal never
+    // leaves the slot empty. A main-hand two-hander makes the core reserve bag space for the off hand it displaces; that
+    // off hand is part of this swap, so it is released first (bags, then mailbox) and the check retried. Any other
+    // refusal leaves the pair untouched.
+    ItemTemplate const* candidate = sObjectMgr->GetItemTemplate(itemId);
+    bool const mainHandTwoHander = candidate && candidate->GetInventoryType() == INVTYPE_2HWEAPON &&
+        slot == EQUIPMENT_SLOT_MAINHAND;
     uint16 dest = 0;
-    if (existing && destroyReplaced)
+    InventoryResult res = target->CanEquipNewItem(slot, dest, itemId, existing != nullptr);
+    if (res == EQUIP_ERR_CANT_SWAP && mainHandTwoHander)
     {
-        if (target->CanEquipNewItem(slot, dest, itemId, true) != EQUIP_ERR_OK)
-        {
-            outStatus = "refused";
-            outCode = "core-refused";
-            return false;
-        }
-        target->DestroyItem(existing->GetBagSlot(), existing->GetSlot(), true);
-        existing = nullptr;
+        if (Item* off = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+            TortoiseBots::ReleaseReplacedItem(target, off);
+        res = target->CanEquipNewItem(slot, dest, itemId, existing != nullptr);
     }
-
-    if (!existing)
-    {
-        InventoryResult const res = target->CanEquipNewItem(slot, dest, itemId, false);
-        if (res != EQUIP_ERR_OK)
-        {
-            outStatus = "refused";
-            outCode = "core-refused";
-            return false;
-        }
-        Item* worn = target->EquipNewItem(dest, itemId, ItemContext::NONE, true);
-        Item* check = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        if (worn && check && check->GetEntry() == itemId)
-        {
-            outStatus = "equipped";
-            outCode.clear();
-            return true;
-        }
-        outStatus = "refused";
-        outCode = "core-refused";
-        return false;
-    }
-
-    // Slot is occupied: move old item to bags via CanStoreNewItem + StoreNewItem + SwapItem; never destroy worn gear or pre-existing bag copies.
-    InventoryResult const canSwap = target->CanEquipNewItem(slot, dest, itemId, true);
-    if (canSwap != EQUIP_ERR_OK)
+    if (res != EQUIP_ERR_OK)
     {
         outStatus = "refused";
         outCode = "core-refused";
         return false;
     }
 
-    ItemPosCountVec storeDest;
-    if (target->CanStoreNewItem(NULL_BAG, NULL_SLOT, storeDest, itemId, 1) != EQUIP_ERR_OK)
-    {
-        outStatus = "refused";
-        outCode = "bags-full";
-        return false;
-    }
+    // Kept under the replaced-gear rule: the bags, the bot's mailbox, or destroyed for a masterless pool bot. The slot
+    // is free afterwards, which is the one state EquipNewItem expects at the destination.
+    if (existing)
+        TortoiseBots::ReleaseReplacedItem(target, existing);
 
-    Item* fresh = target->StoreNewItem(storeDest, itemId, true, 0, GuidSet(), ItemContext::NONE);
-    if (!fresh)
-    {
-        outStatus = "refused";
-        outCode = "bags-full";
-        return false;
-    }
-
-    ObjectGuid const freshGuid = fresh->GetGUID();
-    uint16 swapDest = 0;
-    if (target->CanEquipItem(slot, swapDest, fresh, true) != EQUIP_ERR_OK)
-    {
-        if (Item* created = target->GetItemByGuid(freshGuid))
-            target->DestroyItem(created->GetBagSlot(), created->GetSlot(), true);
-        outStatus = "refused";
-        outCode = "core-refused";
-        return false;
-    }
-
-    target->SwapItem(fresh->GetPos(), swapDest);
+    Item* worn = target->EquipNewItem(dest, itemId, ItemContext::NONE, true);
     Item* check = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-    if (check && check->GetEntry() == itemId)
+    if (worn && check && check->GetEntry() == itemId)
     {
         outStatus = "equipped";
         outCode.clear();
         return true;
     }
 
-    if (Item* created = target->GetItemByGuid(freshGuid))
-        target->DestroyItem(created->GetBagSlot(), created->GetSlot(), true);
     outStatus = "refused";
     outCode = "core-refused";
     return false;
@@ -280,6 +232,55 @@ static void NoteSpawnKit(Player* target, GearSetOutcome const& outcome)
                     worn->GetGUID().GetCounter());
 }
 
+// The ammunition a ranged weapon needs against what the bags really hold: a gun with only arrows in the bags is a dud
+// (auto shot never fires). A bot with no ammunition at all keeps the old free choice, so a seed is never left unarmed
+// while its ammo is handed out.
+struct BagAmmo
+{
+    bool arrows = false;
+    bool bullets = false;
+};
+
+BagAmmo ReadBagAmmo(Player* target)
+{
+    BagAmmo ammo;
+    if (!target)
+        return ammo;
+    auto checkItem = [&ammo](Item* item)
+    {
+        ItemTemplate const* tpl = item ? item->GetTemplate() : nullptr;
+        if (!tpl || tpl->GetClass() != ITEM_CLASS_PROJECTILE)
+            return;
+        if (tpl->GetSubClass() == ITEM_SUBCLASS_ARROW)
+            ammo.arrows = true;
+        else if (tpl->GetSubClass() == ITEM_SUBCLASS_BULLET)
+            ammo.bullets = true;
+    };
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+    {
+        Bag* container = target->GetBagByPos(bag);
+        if (!container)
+            continue;
+        for (uint32 slot = 0; slot < container->GetBagSize(); ++slot)
+            checkItem(container->GetItemByPos(static_cast<uint8>(slot)));
+    }
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        checkItem(target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    return ammo;
+}
+
+bool RangedPickMatchesBagAmmo(ItemTemplate const* proto, BagAmmo const& ammo)
+{
+    if (!proto || proto->GetClass() != ITEM_CLASS_WEAPON)
+        return true;
+    uint32 const subClass = proto->GetSubClass();
+    if (subClass == ITEM_SUBCLASS_WEAPON_GUN)
+        return !ammo.arrows || ammo.bullets;
+    if (subClass == ITEM_SUBCLASS_WEAPON_BOW || subClass == ITEM_SUBCLASS_WEAPON_CROSSBOW)
+        return !ammo.bullets || ammo.arrows;
+    return true;
+}
+
 GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMask)
 {
     GearSetOutcome outcome;
@@ -307,6 +308,7 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
     PoolIlvlWindow const win = PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel,
         sPlayerbotAIConfig.randomGearMaxLevel);
     bool const canDualWield = target->CanDualWield();
+    BagAmmo const bagAmmo = ReadBagAmmo(target);
 
     outcome.ok = true;
     outcome.specName = canonicalSpec;
@@ -386,6 +388,12 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
                 c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
             }
         ai::SortCandidatesForSlot(ranked);
+        if (slot == EQUIPMENT_SLOT_RANGED)
+            ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
+                [&bagAmmo](ai::GearItemCandidate const& c)
+                {
+                    return !RangedPickMatchesBagAmmo(sObjectMgr->GetItemTemplate(c.itemId), bagAmmo);
+                }), ranked.end());
 
         bool equippedSlot = false;
         std::string lastFailCode = "no-item";
@@ -410,17 +418,17 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
                 break;
             }
 
-            // The top-up only touches empty or clearly outdated slots, so the worn piece is spent, not stowed: TB's
-            // seed destroys it too, and a pool bot gets no saleable bag trash.
+            // The top-up only touches empty or clearly outdated slots, so the worn piece is spent: the replaced-gear
+            // rule keeps it for a bot a player is behind and clears it for a masterless pool bot.
             if (worn)
             {
-                target->DestroyItem(worn->GetBagSlot(), worn->GetSlot(), true);
+                TortoiseBots::ReleaseReplacedItem(target, worn);
                 worn = nullptr;
             }
             if (slot == EQUIPMENT_SLOT_MAINHAND && twoHander)
             {
                 if (Item* off = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                    target->DestroyItem(off->GetBagSlot(), off->GetSlot(), true);
+                    TortoiseBots::ReleaseReplacedItem(target, off);
                 if (target->CanEquipNewItem(slot, dest, cand.itemId, false) != EQUIP_ERR_OK)
                 {
                     lastFailCode = "core-refused";
@@ -797,6 +805,14 @@ void ApplyBotGearEnchant(Player* target, Item* item, uint8 slot)
     ApplySpecEnchant(target, item, specId, canonicalSpec, slot);
 }
 
+std::uint32_t GearEnchantSlotMask()
+{
+    std::uint32_t mask = 0;
+    for (GearEnchantCandidate const& entry : GearEnchantCatalogue())
+        mask |= entry.slotMask;
+    return mask;
+}
+
 GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
 {
     GearSetOutcome outcome;
@@ -830,6 +846,7 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
     PoolIlvlWindow const win = PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel,
         sPlayerbotAIConfig.randomGearMaxLevel);
     bool const canDualWield = target->CanDualWield();
+    BagAmmo const bagAmmo = ReadBagAmmo(target);
 
     TortoiseBots::GearSeedQualityPlan const plan = TortoiseBots::SeedQualityPlan(level);
     uint8 const fallbackQuality = TortoiseBots::SeedFallbackQuality(plan.baseQuality);
@@ -940,6 +957,12 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
                 c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
             }
         ai::SortCandidatesForSlot(ranked);
+        if (slot == EQUIPMENT_SLOT_RANGED)
+            ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
+                [&bagAmmo](ai::GearItemCandidate const& c)
+                {
+                    return !RangedPickMatchesBagAmmo(sObjectMgr->GetItemTemplate(c.itemId), bagAmmo);
+                }), ranked.end());
 
         // Vary the look: the kit picks among the slot's best-fitting items, never always the single best one.
         std::vector<uint32> scores;
@@ -964,15 +987,15 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
             {
                 ItemTemplate const* wornTpl = worn->GetTemplate();
                 bool const wornTwoHander = wornTpl && wornTpl->GetInventoryType() == INVTYPE_2HWEAPON;
-                target->DestroyItem(worn->GetBagSlot(), worn->GetSlot(), true);
+                TortoiseBots::ReleaseReplacedItem(target, worn);
                 if (slot == EQUIPMENT_SLOT_MAINHAND && wornTwoHander)
                     if (Item* off = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                        target->DestroyItem(off->GetBagSlot(), off->GetSlot(), true);
+                        TortoiseBots::ReleaseReplacedItem(target, off);
             }
             if (slot == EQUIPMENT_SLOT_MAINHAND && twoHander)
             {
                 if (Item* off = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                    target->DestroyItem(off->GetBagSlot(), off->GetSlot(), true);
+                    TortoiseBots::ReleaseReplacedItem(target, off);
                 if (target->CanEquipNewItem(slot, dest, cand.itemId, false) != EQUIP_ERR_OK)
                 {
                     lastFailCode = "core-refused";
@@ -1073,6 +1096,7 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
         if ((slotMask & (uint32(1) << slot)) == 0)
             if (Item* kept = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 alreadyPicked.push_back(kept->GetEntry());
+    BagAmmo const bagAmmo = ReadBagAmmo(target);
     VarietyBudget varietyBudget;
     std::vector<uint16> varietyPickedIlvls;
     std::vector<uint16> varietyBaseIlvls;
@@ -1088,9 +1112,9 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
 
         if (slot == 16 && mainHandIsTwoHanded)
         {
-            // Unequip any existing off-hand to bags if possible when wearing a 2H weapon.
+            // A two-hander in the main hand leaves no off hand: the piece is kept under the replaced-gear rule.
             if (Item* oldOh = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                target->AutoUnequipOffhandIfNeed(true);
+                TortoiseBots::ReleaseReplacedItem(target, oldOh);
             res.status = "refused";
             res.code = "two-hand";
             outcome.slots.push_back(res);
@@ -1111,6 +1135,13 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
             }
         }
         ai::SortCandidatesForSlot(ranked);
+        // The ranged pick follows the ammunition already in the bags: a bot carrying only arrows is never given a gun.
+        if (slot == EQUIPMENT_SLOT_RANGED)
+            ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
+                [&bagAmmo](ai::GearItemCandidate const& c)
+                {
+                    return !RangedPickMatchesBagAmmo(sObjectMgr->GetItemTemplate(c.itemId), bagAmmo);
+                }), ranked.end());
 
         // At level 60, prepend preferred replacements from gear-replacements.csv when they fit.
         if (level == 60)
@@ -1131,6 +1162,8 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                     continue;
                 if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(cand.itemId))
                 {
+                    if (slot == EQUIPMENT_SLOT_RANGED && !RangedPickMatchesBagAmmo(tpl, bagAmmo))
+                        continue;
                     ItemSpecType itSpec;
                     cand.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
                 }
@@ -1192,12 +1225,8 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
         std::string lastFailCode = "no-item";
         for (ai::GearItemCandidate const& cand : ranked)
         {
-            uint16 dest = 0;
-            if (target->CanEquipNewItem(slot, dest, cand.itemId, true) != EQUIP_ERR_OK)
-                continue;
-
             std::string status, code;
-            if (EquipCandidateInSlot(target, slot, cand.itemId, status, code, variety.destroyReplaced))
+            if (EquipCandidateInSlot(target, slot, cand.itemId, status, code))
             {
                 res.itemId = cand.itemId;
                 res.itemLevel = cand.itemLevel;
@@ -1224,11 +1253,6 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                     varietyPickedIlvls.push_back(picked.itemLevel);
                     varietyBaseIlvls.push_back(varietyItems[0].itemLevel);
                 }
-                break;
-            }
-            if (code == "bags-full")
-            {
-                lastFailCode = "bags-full";
                 break;
             }
             if (lastFailCode == "no-item" && !code.empty())
