@@ -123,6 +123,7 @@
 #include "host/TbTalents.h"
 #include "host/TbAutoProfs.h"
 #include "host/TbAutoTools.h"
+#include "host/TbPoolBags.h"
 #include "host/TbAutoHunterPet.h"
 #include "host/TbAutoFood.h"
 #include "host/TbRaidConsumables.h"
@@ -481,6 +482,7 @@ public:
                 TortoiseBots::gear::InitGearIndex();
                 TortoiseBots::gear::LoadGearModes();
                 TortoiseBots::gear::InitGearSourceIndex();
+                TortoiseBots::poolbags::BuildCatalog();   // pool/hire bag ladder, one pass over the item store
                 TortoiseBots::enchant::LoadSpecEnchants();   // the level-60 enchant choice, one world table read
                 TortoiseBots::hire::LoadAtStartup();   // P4: the contract gear sets (a missing table leaves tier sets off)
                 TortoiseBots::run::LoadPlans();     // S5 (H5): the dungeon plan tables and the step unit rows
@@ -787,6 +789,8 @@ public:
             TortoiseBots::poolspawn::SeedSpawnKit(player);
             // A kit bow or gun comes with no ammo, and the kit runs after the login ammo pass: match it here, not at the resync.
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
+            // Four bag slots (16-slot baseline), a hunter's matching quiver/pouch and the level's bag tier.
+            TortoiseBots::poolbags::Sync(player, "login");
 #endif
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
@@ -831,6 +835,7 @@ public:
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
             TortoiseBots::autofood::Sync(player, "level");
+            TortoiseBots::poolbags::Sync(player, "level");
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
             TortoiseBots::luabots::Invalidate(player->GetGUID());   // TBF-B1: the level's talents change the cached spec/role
 #endif
