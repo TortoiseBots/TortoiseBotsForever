@@ -349,6 +349,8 @@ public:
     bool ahBotBuyerAlwaysBidMaxCalculatedPrice = false;
     bool ahBotBuyerPreventOverpayingForVendorItems = true;
     bool ahBotBuyerBidAgainstPlayers = false;
+    bool ahBotBuyerIncludeBotListings = false;
+    uint32 ahBotBuyerMinListingAgeSeconds = 300;
     uint32 ahBotTickBudgetUs = 2000;
     uint32 ahBotMaxListingsPerTick = 10;
     //
@@ -1369,16 +1371,19 @@ public:
     bool randomBotGuildNearby;
     bool randomBotFormGuild;
     // Opt-in diagnostic logging: when true, [BOT] log lines and per-bot action
-    // log files (logs/bots/<name>_acc<id>_<timestamp>.log) are emitted. Default
-    // off so production servers don't pay disk I/O / branch overhead.
+    // log files (<LogsDir>/bots/<name>_acc<id>_<timestamp>.log, or logs/bots/
+    // when LogsDir is empty) are emitted. Default off so production servers
+    // don't pay disk I/O / branch overhead.
     bool enableActionLog;
     // Which bots get a per-bot file while enableActionLog is on (all |
-    // commanded | none), and how much the files may hold. Cleanup runs at
-    // startup and hourly; see ActionLogPolicy.h. 0 switches a limit off.
+    // commanded | none), and the size at which one file rotates. See
+    // ActionLogPolicy.h. 0 switches the cap off.
     ai::botdiag::ActionLogScope actionLogScope;
-    uint32 actionLogMaxAgeDays;
-    uint32 actionLogMaxTotalMB;
     uint32 actionLogMaxFileMB;
+    // Folder the per-bot action log files go to: "<LogsDir>/bots" when the
+    // server sets LogsDir, "" when it does not (the files then go to logs/bots
+    // relative to the working directory). Resolved once in Initialize().
+    std::string actionLogDir;
     // Opt-in aggregate counter of executed bot actions (Engine OK/FAILED/
     // IMPOSSIBLE outcomes keyed by bot class + action name), dumped every 5
     // minutes to logs/action_counts.csv. Default off so production servers
@@ -1467,6 +1472,10 @@ public:
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;
+    // Milliseconds slept every 50 finished walk-link nodes of the first-boot build; 0 runs without a pause. The build
+    // already yields CPU and disk through its priority class and keeps a bounded tile working set; this is the manual
+    // pace knob for a very small box.
+    uint32 travelGraphBuildPause;
     bool asyncTravelPartitions;
     // Fish-location generation scans populated grids and writes the resulting
     // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.

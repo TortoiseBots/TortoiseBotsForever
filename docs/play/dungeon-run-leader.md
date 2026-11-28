@@ -30,7 +30,7 @@ The command is a GameMaster command: in game, on the console, over remote access
 .tb run decisions <leader|run> [since=<seq>] [limit=<n>]
 ```
 
-`start` refuses a leader that is not a host bot leading a party (a raid group is refused; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
+`start` refuses a leader that is not a host bot leading a party (a raid group is refused; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, and a party whose loot method is neither group loot nor need-before-greed. A bot that joins the party while the run goes on is bound to its tank only when no other live run holds it: one that another run leads, bound or still owes a temporary role back stays that run's, so two runs never order the same bot. `status all` also prints the run's tick cost.
 
 ### Reloading the plans (`.tb plan reload`)
 
@@ -244,12 +244,13 @@ The run protects itself with these rules:
   party has not pulled (`AiPlayerbot.DungeonRunReviveRouteReturn`, default `1`; `0` is the old follow). A member resurrected near its party just follows,
   and a player-led run always keeps the follow (the bots follow the player). If the member makes no progress to its next point for 30 s
   (`AiPlayerbot.DungeonRunRouteReturnStallSec`; the time the walk is held back by a party fight does not count), or meets a fight the party is not in, it
-  stops where it stands and the run pauses naming it. A member still dead is revived meanwhile.
+  stops where it stands and the run pauses naming it. A pause drops the walk: after a resume the member starts the route again with a fresh clock, even if a revive or a summon holds it for a moment after the resume. A member still dead is revived meanwhile.
 - It pauses when the same member dies 3 times at one step, naming it: a bot revived at the entrance that walks back alone through the same pack would otherwise die and revive without end. Deaths while the lead bot is down or the party is at the wipe level are not counted, a bot that is only teleporting or loading is not dead, and the pause waits for the fight to end. A resume or the next step starts the count over; the lead bot's own deaths and wipes keep their own limits.
 - It recovers a lead bot that is back at the entrance alone by regrouping on it and walking back over the plan's own points.
 - It always holds for a party resurrection when a living resurrector is available (`AiPlayerbot.DungeonRunRezHold` is hard-coded on in ForeverCore; the setting has no effect).
 - A revived bot over 40 yd away or 8 yd of height walks back; the run leader does not summon bots on ForeverCore (summon orders are refused as `unsupported`).
 - It regroups on resume by reviving, gathering over 60-180 s, and walking back.
+- When a player pause moves the lead bot off its last spot, a resume starts the walk back from the nearest route point the party had already reached rather than from the entrance, and from the point before a direct-step hole when the pause moved it behind one; if the way to the restored point is cut by such a hole (a route that folds back near it), or only partly walkable, it replays the plan's own points from before that hole. The whole way is still walked from the first move point when the lead bot was brought back there. That restore belongs to that resume's walk back: a resume that needs no walk back spends it, so a later wipe's walk back is read on its own.
 - It gathers back on the run's anchor when a fight left the lead bot off it.
 - It passes hop pulls that draw no fight for the rest of the run.
 - It walks back over the plan's own points across a navmesh hole.

@@ -30,6 +30,286 @@ inline constexpr std::uint8_t kEquipSlotMainHand = 15;
 inline constexpr std::uint8_t kEquipSlotOffHand = 16;
 inline constexpr std::uint8_t kEquipSlotRanged = 17;
 
+inline constexpr std::uint8_t kQualityRare = 3;
+inline constexpr std::uint8_t kQualityEpic = 4;
+
+// Three permanent-enchant classes mirroring TB's candidate model:
+// - Base: any bot on green+ gear (subject to the level margin).
+// - Premium: blue or epic gear only (green items stay on fitting base enchants).
+// - HireTier: hired mercenaries only, once their contract tier unlocks that raid/reputation.
+enum class EnchantClass : std::uint8_t
+{
+    Base = 0,
+    Premium = 1,
+    HireTier = 2,
+};
+
+// Premium enchants (blue/epic items only), mirrored from TB's curated premium
+// set and mapped to ForeverCore spell ids, plus Forever-only enchants that are
+// stronger than the Classic 1.12 enchant for the same slot and level. Green
+// gear stays on realistic base enchants (Fiery Weapon, Striking/Impact, common
+// armor kits, etc.).
+inline bool IsPremiumEnchantSpell(std::uint32_t spellId)
+{
+    switch (spellId)
+    {
+        // Armor kits (Forever top-tier)
+        case 1254770: // Mystic Rugged Armor Kit (+40 Armor, +6 SP)
+        case 1254772: // Forceful Rugged Armor Kit (+40 Armor, +10 AP)
+        case 1306907: // Wild Leather Armor Kit (+4 Def, +10 Sta)
+        // Boots
+        case 1328948: // Enchant Boots - Speed
+        // Bracer
+        case 20010:   // Enchant Bracer - Superior Strength
+        case 20011:   // Enchant Bracer - Superior Stamina
+        case 23801:   // Enchant Bracer - Mana Regeneration
+        case 23802:   // Enchant Bracer - Healing Power
+        case 1217189: // Enchant Bracer - Spell Power
+        case 1217203: // Enchant Bracer - Agility (+9 Agi)
+        case 1220624: // Enchant Bracer - Greater Spellpower
+        case 1248498: // Enchant Bracer - Lesser Healing Power (+16 Heal/+6 SP)
+        case 1248500: // Enchant Bracer - Greater Agility (+7 Agi)
+        case 1248599: // Enchant Bracer - Superior Agility (+9 Agi)
+        case 1248661: // Enchant Bracer - Superior Intellect (+9 Int)
+        case 1248665: // Enchant Bracer - Superior Deflection (+9 Def)
+        // Chest
+        case 20025:   // Enchant Chest - Greater Stats
+        case 435903:  // Enchant Chest - Retricutioner
+        case 1213616: // Enchant Chest - Living Stats
+        // Cloak
+        case 25084:   // Enchant Cloak - Subtlety
+        case 1219587: // Enchant Cloak - Agility (+5 Agi)
+        // Gloves
+        case 25072:   // Enchant Gloves - Threat
+        case 25073:   // Enchant Gloves - Shadow Power
+        case 25074:   // Enchant Gloves - Frost Power
+        case 25078:   // Enchant Gloves - Fire Power
+        case 25079:   // Enchant Gloves - Healing Power
+        case 25080:   // Enchant Gloves - Superior Agility
+        case 1213622: // Enchant Gloves - Holy Power
+        case 1213626: // Enchant Gloves - Arcane Power
+        case 1248640: // Enchant Gloves - Superior Strength
+        case 1248645: // Enchant Gloves - Natural Power
+        case 1294054: // Enchant Gloves - Lotus Claw
+        // Head
+        case 432190:  // Wolfshead Trophy
+        // Necklace (Forever-only; Classic 1.12 had no neck enchants)
+        case 1249019: // Enchant Necklace - Strength
+        case 1249057: // Enchant Necklace - Spell Power
+        case 1249058: // Enchant Necklace - Healing Power
+        case 1249059: // Enchant Necklace - Agility
+        case 1249060: // Enchant Necklace - Deflection
+        // Off-Hand frill & Shield (Forever-only above Classic)
+        case 1219577: // Enchant Off-Hand - Superior Intellect
+        case 1219578: // Enchant Off-Hand - Excellent Spirit
+        case 1219579: // Enchant Off-Hand - Wisdom
+        case 1219581: // Enchant Shield - Excellent Stamina (+12 Sta)
+        case 1220623: // Enchant Shield - Critical Strike
+        // Ranged
+        case 1307050: // SAF-T Ultra Precision Scope (+2% Crit)
+        // Weapon / 2H Weapon
+        case 20029:   // Enchant Weapon - Icy Chill
+        case 20030:   // Enchant 2H Weapon - Superior Impact
+        case 20031:   // Enchant Weapon - Superior Striking
+        case 20032:   // Enchant Weapon - Lifestealing
+        case 20033:   // Enchant Weapon - Unholy Weapon
+        case 20034:   // Enchant Weapon - Crusader
+        case 22749:   // Enchant Weapon - Spell Power
+        case 22750:   // Enchant Weapon - Healing Power
+        case 23799:   // Enchant Weapon - Strength
+        case 23800:   // Enchant Weapon - Agility
+        case 23803:   // Enchant Weapon - Mighty Spirit
+        case 23804:   // Enchant Weapon - Mighty Intellect
+        case 27837:   // Enchant 2H Weapon - Agility
+        case 435481:  // Enchant Weapon - Dismantle
+        case 1219580: // Enchant 2H Weapon - Spellblasting
+        case 1231128: // Enchant Weapon - Grand Crusader
+        case 1231139: // Enchant 2H Weapon - Grand Arcanist
+        case 1231164: // Enchant Weapon - Grand Sorcerer
+        case 1232172: // Enchant 2H Weapon - Grand Inquisitor
+        case 1248510: // Enchant 2H Weapon - Lesser Agility (+15 Agi)
+        case 1248511: // Enchant 2H Weapon - Lesser Strength (+15 Str)
+        case 1248607: // Enchant 2H Weapon - Mighty Spell Power
+        case 1248636: // Enchant 2H Weapon - Mighty Healing Power
+        case 1248668: // Enchant 2H Weapon - Strength (+25 Str)
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Minimum mercenary hire tier (TbHireTiersPure.h: 1 Pre-raid, 2 Zul'Gurub,
+// 3 Molten Core, 4 Blackwing Lair, 5 Ahn'Qiraj, 6 Naxxramas) for a faction
+// reputation requirement on a formula or enchant item. Any unknown non-zero
+// faction defaults to tier 1 so pool bots never receive reputation enchants.
+inline std::uint8_t EnchantTierForReputationFaction(std::uint32_t factionId)
+{
+    switch (factionId)
+    {
+        case 0:   return 0;
+        case 529: return 1; // Argent Dawn
+        case 270: return 2; // Zandalar Tribe
+        case 59:  return 3; // Thorium Brotherhood
+        case 576: return 3; // Timbermaw Hold
+        case 609: return 5; // Cenarion Circle
+        case 910: return 5; // Brood of Nozdormu
+        default:  return 1;
+    }
+}
+
+// Minimum mercenary hire tier required to wear an enchant spell (0 = base,
+// available to any bot). Raid and reputation enchants whose items carry no
+// MinFactionID in client data (ZG arcanums/signets, Sapphiron Scourge
+// shoulders, Argent Dawn mantles, MC/AQ40 boss drops) are gated here by spell.
+inline std::uint8_t EnchantRequiredHireTier(std::uint32_t spellId, std::uint32_t reqRepFaction = 0)
+{
+    std::uint8_t spellTier = 0;
+    switch (spellId)
+    {
+        // Tier 1 (Pre-raid / Argent Dawn)
+        case 22593: // Flame Mantle of the Dawn
+        case 22594: // Frost Mantle of the Dawn
+        case 22596: // Shadow Mantle of the Dawn
+        case 22597: // Nature Mantle of the Dawn
+        case 22598: // Arcane Mantle of the Dawn
+        case 22599: // Chromatic Mantle of the Dawn
+        case 23801: // Enchant Bracer - Mana Regeneration
+        case 23802: // Enchant Bracer - Healing Power
+        case 460963: // Blessed Flame Mantle of the Dawn
+            spellTier = 1;
+            break;
+
+        // Tier 2 (Zul'Gurub)
+        case 24149:  // Presence of Might
+        case 24160:  // Syncretist's Sigil
+        case 24161:  // Death's Embrace
+        case 24162:  // Falcon's Call
+        case 24163:  // Vodouisant's Vigilant Embrace
+        case 24164:  // Presence of Sight
+        case 24165:  // Hoodoo Hex
+        case 24167:  // Prophetic Aura
+        case 24168:  // Animist's Caress
+        case 24420:  // Zandalar Signet of Serenity
+        case 24421:  // Zandalar Signet of Mojo
+        case 24422:  // Zandalar Signet of Might
+        case 28161:  // Savage Guard
+        case 432190: // Wolfshead Trophy
+        case 468318: // Animist's Balance
+        case 468321: // Animist's Fury
+        case 468323: // Animist's Roar
+        case 468325: // Falcon's Call
+        case 468330: // Syncretist's Sigil
+        case 468332: // Syncretist's Crest
+        case 468339: // Syncretist's Emblem
+        case 468342: // Prophetic Aura
+        case 468347: // Death's Embrace
+        case 468354: // Vodouisant's Shroud
+        case 468359: // Vodouisant's Charm
+        case 468362: // Vodouisant's Vigilance
+        case 468365: // Hoodoo Hex
+        case 468373: // Presence of Might
+        case 468380: // Presence of Sight
+            spellTier = 2;
+            break;
+
+        // Tier 3 (Molten Core / Timbermaw Hold / Thorium Brotherhood / Forever raid-level equivalents)
+        case 22725:   // Core Armor Kit
+        case 22749:   // Enchant Weapon - Spell Power
+        case 22750:   // Enchant Weapon - Healing Power
+        case 22779:   // Biznicks 247x128 Accurascope
+        case 23799:   // Enchant Weapon - Strength
+        case 23800:   // Enchant Weapon - Agility
+        case 23803:   // Enchant Weapon - Mighty Spirit
+        case 23804:   // Enchant Weapon - Mighty Intellect
+        case 27837:   // Enchant 2H Weapon - Agility
+        case 463871:  // Enchant Shield - Law of Nature
+        case 1219580: // Enchant 2H Weapon - Spellblasting (+65 SP)
+        case 1248607: // Enchant 2H Weapon - Mighty Spell Power (+55 SP)
+        case 1248636: // Enchant 2H Weapon - Mighty Healing Power (+100 Heal/+34 SP)
+        case 1248668: // Enchant 2H Weapon - Strength (+25 Str)
+        case 1306907: // Wild Leather Armor Kit (+4 Def, +10 Sta)
+        case 1307050: // SAF-T Ultra Precision Scope (+2% Crit)
+            spellTier = 3;
+            break;
+
+        // Tier 5 (Ahn'Qiraj / Cenarion Circle / Forever AQ40-equivalent glove enchants)
+        case 25072:   // Enchant Gloves - Threat
+        case 25073:   // Enchant Gloves - Shadow Power
+        case 25074:   // Enchant Gloves - Frost Power
+        case 25078:   // Enchant Gloves - Fire Power
+        case 25079:   // Enchant Gloves - Healing Power
+        case 25080:   // Enchant Gloves - Superior Agility
+        case 25081:   // Enchant Cloak - Greater Fire Resistance
+        case 25082:   // Enchant Cloak - Greater Nature Resistance
+        case 25083:   // Enchant Cloak - Stealth
+        case 25084:   // Enchant Cloak - Subtlety
+        case 25086:   // Enchant Cloak - Dodge
+        case 1213622: // Enchant Gloves - Holy Power (+20 Holy)
+        case 1213626: // Enchant Gloves - Arcane Power (+20 Arcane)
+        case 1248640: // Enchant Gloves - Superior Strength (+15 Str)
+        case 1248645: // Enchant Gloves - Natural Power (+20 Nature)
+            spellTier = 5;
+            break;
+
+        // Tier 6 (Naxxramas / Forever endgame Grand weapon procs)
+        case 28163:   // Ice Guard
+        case 28165:   // Shadow Guard
+        case 29467:   // Power of the Scourge
+        case 29475:   // Resilience of the Scourge
+        case 29480:   // Fortitude of the Scourge
+        case 29483:   // Might of the Scourge
+        case 1219511: // Fortitude of the Scourge
+        case 1219512: // Might of the Scourge
+        case 1231128: // Enchant Weapon - Grand Crusader
+        case 1231139: // Enchant 2H Weapon - Grand Arcanist
+        case 1231164: // Enchant Weapon - Grand Sorcerer
+        case 1232172: // Enchant 2H Weapon - Grand Inquisitor
+            spellTier = 6;
+            break;
+
+        default:
+            break;
+    }
+
+    std::uint8_t const repTier = EnchantTierForReputationFaction(reqRepFaction);
+    return spellTier > repTier ? spellTier : repTier;
+}
+
+inline EnchantClass ClassifyEnchantSpell(std::uint32_t spellId, std::uint32_t reqRepFaction = 0)
+{
+    if (EnchantRequiredHireTier(spellId, reqRepFaction) > 0)
+        return EnchantClass::HireTier;
+    if (IsPremiumEnchantSpell(spellId))
+        return EnchantClass::Premium;
+    return EnchantClass::Base;
+}
+
+// Quality and hire-tier gate applied to both spec-table and catalogue picks:
+// - Grey and white items stay bare.
+// - Premium enchants land only on blue or epic items.
+// - Reputation and raid enchants land only on hired mercenaries whose contract
+//   tier unlocks that content.
+inline bool EnchantPolicyAllowed(bool premium, std::uint8_t requiredHireTier,
+    std::uint8_t itemQuality, bool isHired, std::uint8_t hireTier)
+{
+    if (itemQuality < TortoiseBots::enchant::kQualityUncommon)
+        return false;
+    if (premium && itemQuality < kQualityRare)
+        return false;
+    if (requiredHireTier > 0 && (!isHired || hireTier < requiredHireTier))
+        return false;
+    return true;
+}
+
+inline bool EnchantSpellPolicyAllowed(std::uint32_t spellId, std::uint32_t reqRepFaction,
+    std::uint8_t itemQuality, bool isHired, std::uint8_t hireTier)
+{
+    return EnchantPolicyAllowed(
+        IsPremiumEnchantSpell(spellId),
+        EnchantRequiredHireTier(spellId, reqRepFaction),
+        itemQuality, isHired, hireTier);
+}
+
 // Minimum character level implied by an enchanting skill requirement:
 // Classic/Forever profession skill caps at 5x character level.
 inline std::uint32_t EnchantMinLevelForSkill(std::uint32_t reqSkill)
@@ -158,6 +438,15 @@ inline bool FallbackEnchantAllowed(std::uint32_t reqSkill, std::uint32_t botLeve
     if (reqSkill == 0)
         return false;
     return FallbackEnchantAllowedForLevel(EnchantMinLevelForSkill(reqSkill), botLevel, minEnchantingBotLevel, itemQuality);
+}
+
+inline bool FallbackEnchantAllowedWithPolicy(std::uint32_t minLevel, bool premium, std::uint8_t requiredHireTier,
+    std::uint32_t botLevel, std::uint32_t minEnchantingBotLevel, std::uint8_t itemQuality,
+    bool isHired, std::uint8_t hireTier)
+{
+    if (!EnchantPolicyAllowed(premium, requiredHireTier, itemQuality, isHired, hireTier))
+        return false;
+    return FallbackEnchantAllowedForLevel(minLevel, botLevel, minEnchantingBotLevel, itemQuality);
 }
 
 // Deterministic ranking among eligible fallback enchants:

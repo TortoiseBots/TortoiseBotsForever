@@ -63,6 +63,7 @@ inline constexpr char const* kSelect[] = {
     "carried",
     "bring",
     "given",
+    "giver_can_withdraw",
 };
 
 inline constexpr size_t kCount = sizeof(kSelect) / sizeof(kSelect[0]);
@@ -113,6 +114,7 @@ enum Index : size_t
     ColCarried,
     ColBring,
     ColGiven,
+    ColGiverCanWithdraw,
 };
 
 inline std::string SelectList()

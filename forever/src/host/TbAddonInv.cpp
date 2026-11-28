@@ -10,6 +10,7 @@
 // which headless bots cannot see; the direct move is Forever's acceptance
 // path and i-trade owns the real trade window (`item <bot> trade`).
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbAddonInv.h"
 #include "host/TbAddonInvPure.h"
 
@@ -179,7 +180,7 @@ void SendInventorySnapshot(Player* requester, Player* bot)
         addon::Send(requester,
             FormatInvItem(bag, slot, item->GetEntry(), item->GetCount(), LiveFlags(ai, bot, requester, item)));
     };
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         emit(INVENTORY_SLOT_BAG_0, slot, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
     {

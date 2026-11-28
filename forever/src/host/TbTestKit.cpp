@@ -8,6 +8,7 @@
 #include "host/cmd/TbReplacePure.h"
 #include "host/cmd/TbStartOutfit.h"
 #include "host/cmd/TbTestTargetPure.h"
+#include "runtime/ReplacedGear.h"
 
 #include "DB2Stores.h"
 #include "Chat.h"
@@ -111,9 +112,11 @@ Player* BotArg(ChatHandler* handler, Words const& args, char const* cmd)
     return bot;
 }
 
-// TB-1: the character `.tb learn`/`.tb equip` change: a host bot, or the sender's own character, never another real player. A first word that is already
-// the command's own id means no name was given, and then the command means the sender's character.
-Player* TargetArg(ChatHandler* handler, Words const& args, char const* cmd, size_t& start)
+// TB-1: the character `.tb learn`/`.tb equip`/`.tb removeitem`/`.tb unequip` change: a host bot, or the sender's own character, never another
+// real player. A first word that is already the command's own leading argument (`IsIdWord` by default, or `noNameFirst` on lower-cased text when
+// given) means no name was given, and then the command means the sender's character.
+Player* TargetArg(ChatHandler* handler, Words const& args, char const* cmd, size_t& start,
+                  bool (*noNameFirst)(std::string_view) = nullptr)
 {
     start = 1;
     if (args.w.empty())
@@ -121,7 +124,8 @@ Player* TargetArg(ChatHandler* handler, Words const& args, char const* cmd, size
         Fail(handler, args, cmd, "missing-bot", "name a host bot, or give an id with no name to act on your own character");
         return nullptr;
     }
-    if (target::IsIdWord(args.w[0]))
+    std::string const lower = noNameFirst ? Lower(args.w[0]) : std::string();
+    if (noNameFirst ? noNameFirst(lower) : target::IsIdWord(args.w[0]))
         start = 0;
     std::string code, detail;
     Player* player = ResolveTestTarget(handler, start == 0 ? std::string_view() : std::string_view(args.w[0]), code, detail);
@@ -215,12 +219,12 @@ bool HandleLearn(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 }
 
 // ---- `.tb equip <bot> <item id> [replace] [#token]` ----
-// The core's own checks and calls: Player::CanEquipNewItem (Player.h:1604: class, level, skill, slot, two-hand rules, combat, stun), then
-// Player::EquipNewItem (:1621) into the slot it found. A slot that is taken refuses with the core's reason (EQUIP_ERR_NO_SLOT_AVAILABLE). With
-// `replace` the item goes to the bags and the core's own swap (Player::SwapItem, the call of a client's equip click) puts it on and the old piece
-// into the bags, after the same check with swap = true. A displaced piece the equipment makes disposable (start-outfit gear, or poor quality) is
-// destroyed instead of kept, only a single item (a stack stays in the bags, named in `note`), found again by GUID after the swap, only once the incoming piece is confirmed in the slot; a quest item is never destroyed (TbReplacePure.h). The log line
-// names a destroy and the record lists it.
+// The core's own checks and calls: Player::CanEquipNewItem (Player.h:1604: class, level, skill, slot, two-hand rules, combat, stun) with swap = true,
+// so a worn piece does not make the item read as unwearable, then Player::EquipNewItem (:1621) into the free slot it found. When every slot of the
+// item's type is taken, the item goes to the bags and the core's own swap (Player::SwapItem, the call of a client's equip click) puts it on and the
+// worn piece into the bags. With `replace` a displaced piece the equipment makes disposable (start-outfit gear, or poor quality) is destroyed
+// instead of kept, only a single item (a stack stays in the bags, named in `note`), found again by GUID after the swap, only once the incoming piece
+// is confirmed in the slot; a quest item is never destroyed (TbReplacePure.h). The log line names a destroy and the record lists it.
 
 bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
@@ -276,32 +280,37 @@ bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return true;
     }
 
+    // The core's own check, told that a worn piece does not stand in the way (swap = true, the same check `.tb itemscan` makes): it names the
+    // slot the item goes to (a free one first when its type has several) and the real refusal (class, level, skill, combat). With swap = false
+    // the core answers a taken single slot with EQUIP_ERR_NOT_EQUIPPABLE, not EQUIP_ERR_NO_SLOT_AVAILABLE: FindEquipSlot finds no free slot
+    // before CanEquipItem reaches its NO_SLOT_AVAILABLE branch, so every piece the character already wears in that slot read as unwearable.
     uint16 dest = 0;
-    InventoryResult result = bot->CanEquipNewItem(NULL_SLOT, dest, item, false);
-    if (result == EQUIP_ERR_OK)
+    InventoryResult result = bot->CanEquipNewItem(NULL_SLOT, dest, item, true);
+    if (result == EQUIP_ERR_CANT_SWAP && proto->GetInventoryType() == INVTYPE_2HWEAPON)
     {
-        Item* worn = bot->EquipNewItem(dest, item, ItemContext::NONE, true);
-        if (worn)
-            say("equipped", "", int(dest & 255));
-        else
-            say("refused", "core-returned-no-item");
-        return true;
+        // A main-hand two-hander makes the core reserve bag space for the off hand it displaces; that off hand is part of this swap, so it
+        // is released first (bags, then mailbox) and the check retried, as `.tb gear set` does.
+        if (Item* off = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+            ReleaseReplacedItem(bot, off);
+        result = bot->CanEquipNewItem(NULL_SLOT, dest, item, true);
     }
-    // With swap = false the core answers an occupied weapon / shield / ring slot with EQUIP_ERR_NO_SLOT_AVAILABLE (Player.cpp:11927) but FindEquipSlot returns
-    // NULL_SLOT and so EQUIP_ERR_NOT_EQUIPPABLE (:11821-11822) when every slot of the item's type is taken (live, M package: a one-hand weapon over a starter weapon).
-    // Both mean "the slot is taken": `replace` asks again with swap = true, which names the real refusal (proficiency, level, class...).
-    if (!replace || (result != EQUIP_ERR_NO_SLOT_AVAILABLE && result != EQUIP_ERR_NOT_EQUIPPABLE))
-    {
-        say("refused", ResultName(result), -1, int(result));
-        return true;
-    }
-
-    result = bot->CanEquipNewItem(NULL_SLOT, dest, item, true);
     if (result != EQUIP_ERR_OK)
     {
         say("refused", ResultName(result), -1, int(result));
         return true;
     }
+    uint8 const slot = uint8(dest & 255);
+    if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+    {
+        Item* worn = bot->EquipNewItem(dest, item, ItemContext::NONE, true);
+        if (worn)
+            say("equipped", "", int(slot));
+        else
+            say("refused", "core-returned-no-item");
+        return true;
+    }
+    // The slot is taken: the item goes to the bags and the core's own swap (the call of a client's equip click) puts it on and the worn piece
+    // into the bags.
     if (!bot->StoreNewItemInBestSlots(item, 1, ItemContext::NONE))
     {
         say("refused", "bags-full");
@@ -324,7 +333,7 @@ bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         : nullptr;
     ObjectGuid const displacedOffGuid = displacedOffItem ? displacedOffItem->GetGUID() : ObjectGuid::Empty;
     Player* const sender = SenderPlayer(handler);
-    bool const mayDestroy = replace::MayDestroyReplacedItem(IsHostBot(bot),
+    bool const mayDestroy = replace && replace::MayDestroyReplacedItem(IsHostBot(bot),
         !handler->GetSession() || handler->GetSession()->GetSecurity() >= SEC_GAMEMASTER, sender && (sender == bot));
     bot->SwapItem(fresh->GetPos(), swapDest);
     Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, uint8(swapDest & 255));
@@ -462,6 +471,100 @@ bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     reply.Begin();
     reply.Line(Rec("removeitem").S("bot", bot->GetName()).N("item", item).N("removed", removed).N("left", left));
     reply.End(Rec("removeitem").S("bot", bot->GetName()));
+    return true;
+}
+
+// ---- `.tb unequip [<character>] guid <guid> [#token]` ----
+// Takes exactly one worn instance off the body into the bags, named by the GUID low part `.tb additem` answers in created= (decimal), or by
+// the 32-hex GUID text. The calls are the ones `.bot item ... unequip` makes (TbAddonInv.cpp): Player::CanUnequipItem, Player::CanStoreItem,
+// then Player::RemoveItem and Player::StoreItem, so the core's own bag rules apply (the piece may merge into an equal stack in the bags, and
+// then its GUID is gone: it is in the bags all the same). ONE record `unequip bot=.. guid=<low part> item=<id>
+// result=<unequipped|refused> why=<empty|no-such-item|not-worn|bags-full|EQUIP_ERR_...> [code=..] [bag=.. slot=..]`; errors are typed:
+// missing-bot / no-such-player / not-a-bot / no-character / engine-not-built / missing-argument / unexpected-argument / bad-guid.
+
+bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
+{
+    Words const args = Split(tail);
+    if (!RequireBuilt(handler, args, "unequip"))
+        return false;
+    size_t start = 1;
+    Player* bot = TargetArg(handler, args, "unequip", start, target::IsUnequipWord);
+    if (!bot)
+        return false;
+    if (args.w.size() <= start || Lower(args.w[start]) != "guid" || args.w.size() <= start + 1)
+        return Fail(handler, args, "unequip", "missing-argument", ".tb unequip [<character>] guid <item guid>");
+    if (args.w.size() > start + 2)
+        return Fail(handler, args, "unequip", "unexpected-argument", args.w[start + 2]);
+    std::string const& word = args.w[start + 1];
+    ObjectGuid guid;
+    uint64 counter = 0;
+    if (target::ParseGuidCounterWord(word, counter))
+        guid = ObjectGuid::Create<HighGuid::Item>(counter);
+    else if (!ParseGuidText(word, guid) || !guid.IsItem())
+        return Fail(handler, args, "unequip", "bad-guid", word);
+    counter = guid.GetCounter();
+
+    Item* const worn = bot->GetItemByGuid(guid);
+    uint32 const entry = worn ? worn->GetEntry() : 0;
+    Reply reply(handler, args, "unequip");
+    auto const say = [&](char const* result, std::string const& why, int bag = -1, int slot = -1, int code = -1)
+    {
+        Rec rec("unequip");
+        rec.S("bot", bot->GetName()).S("guid", std::to_string(counter));
+        if (entry)
+            rec.N("item", entry);
+        rec.S("result", result);
+        if (bag >= 0)
+            rec.N("bag", bag).N("slot", slot);
+        rec.S("why", why);
+        if (code >= 0)
+            rec.N("code", code);
+        reply.Begin();
+        reply.Line(rec);
+        reply.End(Rec("unequip").S("bot", bot->GetName()));
+    };
+    if (!worn)
+    {
+        say("refused", "no-such-item");
+        return true;
+    }
+    if (!Player::IsEquipmentPos(worn->GetBagSlot(), worn->GetSlot()))
+    {
+        say("refused", "not-worn");
+        return true;
+    }
+    InventoryResult result = bot->CanUnequipItem(worn->GetPos(), false);
+    if (result != EQUIP_ERR_OK)
+    {
+        say("refused", ResultName(result), -1, -1, int(result));
+        return true;
+    }
+    ItemPosCountVec dest;
+    result = bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, worn, false);
+    if (result != EQUIP_ERR_OK)
+    {
+        // The common refusal is no bag space; anything else keeps the core's own name (a bag that still holds items, a wrong bag type).
+        bool const full = result == EQUIP_ERR_INV_FULL || result == EQUIP_ERR_BAG_FULL;
+        say("refused", full ? "bags-full" : ResultName(result), -1, -1, int(result));
+        return true;
+    }
+    if (dest.empty())
+    {
+        say("refused", "bags-full");
+        return true;
+    }
+    uint16 const to = dest.front().pos;
+    uint8 const fromBag = worn->GetBagSlot();
+    uint8 const fromSlot = worn->GetSlot();
+    bot->RemoveItem(fromBag, fromSlot, true);
+    bot->StoreItem(dest, worn, true);
+    // The store may merge the piece into an equal stack (the instance's GUID is then gone) or move it into a free slot; only a piece the
+    // bags did not take, still on the body, is a refusal.
+    Item* const after = bot->GetItemByGuid(guid);
+    if (after && Player::IsEquipmentPos(after->GetBagSlot(), after->GetSlot()))
+        say("refused", "unequip-failed");
+    else
+        say("unequipped", "", int(to >> 8), int(to & 255));
     return true;
 }
 

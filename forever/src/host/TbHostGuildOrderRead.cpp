@@ -405,6 +405,14 @@ BotVerdict VerdictFor(Player* bot, OrderType type, ItemRow const& row)
     {
         case OrderType::Farm:
         {
+            // A farm order never buys, and an item every shop sells without a
+            // stock limit has no wild source: it is refused like a no-source
+            // item so the preview, search and create paths agree.
+            if (tbhost::guild_orders::IsUnlimitedShopItem(row.itemId))
+            {
+                out.reason = OrderReason::NoSource;
+                return out;
+            }
             FarmSkill const herb = BotFarmSkill(bot, TortoiseBots::prof::SkillHerbalism);
             FarmSkill const mining = BotFarmSkill(bot, TortoiseBots::prof::SkillMining);
             out.reason = FarmVerdict((row.sources & SourceHerb) != 0, row.herbReq,

@@ -22,7 +22,7 @@ struct GearSlotResult
     uint16 itemLevel = 0;
     uint32 score = 0;
     std::string status; // "equipped" | "kept" | "refused"
-    std::string code;   // "no-item" | "bags-full" | "two-hand" | "core-refused"
+    std::string code;   // "no-item" | "two-hand" | "core-refused"
 };
 
 struct GearAuditEntry
@@ -33,13 +33,12 @@ struct GearAuditEntry
 
 // Varied companion gear (issue #26): a fresh hash draw per slot from the qualifying set. `salt` 0 gives the stable
 // picks a hire and `.bot autogear` rerun to; a fresh salt is `.bot regear`'s reroll. `regear` uses the replacement rule
-// (a worn piece better than the set's best stays), `destroyReplaced` destroys a contract kit instead of stowing it.
+// (a worn piece better than the set's best stays). A replaced piece is kept (bags, then mail) by the gear pass itself.
 struct VarietyContext
 {
     bool on = false;
     uint32 salt = 0;
     bool regear = false;
-    bool destroyReplaced = false;
 };
 
 struct GearSetOutcome
@@ -77,6 +76,9 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
 // Applies a level- and quality-fitting permanent enchant (green+ only, bots >= minEnchantingBotLevel)
 // to an unenchanted equipped item.
 void ApplyBotGearEnchant(Player* target, Item* item, uint8 slot);
+// One bit per EquipmentSlots id the permanent-enchant catalogue has a row for:
+// the slots the Armory strip expects an enchant on.
+std::uint32_t GearEnchantSlotMask();
 
 } // namespace gear
 } // namespace TortoiseBots

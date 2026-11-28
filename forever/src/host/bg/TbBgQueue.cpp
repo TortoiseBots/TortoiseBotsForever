@@ -20,9 +20,12 @@
 #include <utility>
 #include <vector>
 
+#include "host/bg/TbBgAv.h"
 #include "host/bg/TbBgMapData.h"
+#include "host/bg/TbBgObjective.h"
 #include "TbBotMgr.h"
 
+#include "ai/playerbot/policy/bg/BgHealerPolicy.h"
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgJoinLeavePolicy.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
@@ -115,6 +118,8 @@ struct Track
     std::uint32_t lastMoveMs = 0;
     bool released = false;              // the release (CMSG_REPOP_REQUEST) was sent for this death
     std::uint32_t healerRetryMs = 0;    // the next walk to a spirit healer out of queue range
+    std::uint32_t healerWaitSinceMs = 0;    // the first second the core held this bot in its healer's resurrect queue
+    std::uint32_t ghostSinceMs = 0;         // the first second of this death as a settled ghost (not porting); 0 = alive
     std::uint32_t orphanSinceMs = 0;    // first look with no human in its bucket; 0 = a human is (or was just) waiting
     std::uint32_t masterAbsentSinceMs = 0;  // a bound bot inside: first look with its master not in the instance
 };
@@ -148,6 +153,7 @@ struct State
     bool autonomous = false;
     std::uint32_t minPerTeam = 5;
     std::uint32_t avMinPerTeam = 10;
+    bool avTactics = false;                  // R2: TortoiseBots.Bg.Av.Tactics, the Alterac Valley objective layer
     std::uint32_t maxInstances = 2;
     std::uint32_t maxBots = 50;
     std::uint32_t maxMinutes = 45;
@@ -538,50 +544,129 @@ void DrainMap(std::uint32_t listId)
     }
 }
 
-// D6: release at once, then queue at the nearest area spirit healer (the core sets Waiting to Resurrect and revives in waves).
-void SpiritHealer(Player* player, Track& track, std::uint32_t now)
+// The area spirit healer in reach the core's wave will accept this bot at: alive, of the bot's own team (the wave's
+// IsValidAssistTarget refuses the other team), nearest first. A guide the core already holds this bot in is kept while it is
+// inside the queue range, so a second guide of the same graveyard cannot take the queue over every second.
+Creature* UsableHealer(Player* player)
 {
     std::list<Creature*> creatures;
     FindCreatureOptions options;
     options.IsAlive = FindCreatureAliveState::Alive;
     player->GetCreatureListWithOptionsInGrid(creatures, kSpiritHealerSearchYd, options);
+    ObjectGuid const queued = player->GetSpiritHealerGUID();
     Creature* nearest = nullptr;
     float nearestYd = 0;
     for (Creature* creature : creatures)
     {
-        if (!creature || !creature->IsAreaSpiritHealer())
+        if (!creature || !creature->IsAreaSpiritHealer() || player->IsHostileTo(creature))
             continue;
+        // The core's own queue handler checks the stored GUID and the distance only; a healer of the other team would take
+        // the request but the wave's assist check then skips the bot for good.
         float const yd = player->GetDistance(creature);
+        if (queued == creature->GetGUID() && yd <= kSpiritHealerQueueYd)
+            return creature;
         if (!nearest || yd < nearestYd)
         {
             nearest = creature;
             nearestYd = yd;
         }
     }
-    if (!nearest)
-        return;
-    if (nearestYd > kSpiritHealerQueueYd)
+    return nearest;
+}
+
+// The core's area spirit heal (Spell::EffectSpiritHeal, SpellEffects.cpp: the 22012 wave) in its own order. The host runs it
+// for a bot the wave did not reach within the healer's own interval, so a bot never waits longer than a player would.
+void CompleteSpiritHeal(Player* player)
+{
+    player->ResurrectPlayer(1);
+    player->CastSpell(player, SPELL_PET_SUMMONED, true);
+    player->CastSpell(player, SPELL_SPIRIT_HEAL_MANA, true);
+    player->SpawnCorpseBones(false);
+}
+
+// D6: release at once, then wait at the nearest area spirit healer of the bot's own team. The core sets Waiting to Resurrect and
+// revives in waves; the host completes a wave the core did not deliver after its own interval. The decisions are
+// ai/playerbot/policy/bg/BgHealerPolicy.h.
+void SpiritHealer(Player* player, Track& track, std::uint32_t now)
+{
+    Creature* healer = UsableHealer(player);
+    ObjectGuid const queued = player->GetSpiritHealerGUID();
+    BgHealerFacts facts;
+    facts.healerFound = healer != nullptr;
+    facts.healerFriendly = healer != nullptr;   // UsableHealer returns only the bot's own team
+    facts.healerYd = healer ? player->GetDistance(healer) : 0;
+    facts.queuedAtThisHealer = healer != nullptr && queued == healer->GetGUID();
+    facts.waitedFullWave = track.ghostSinceMs && now - track.ghostSinceMs >= kSpiritHealerWaveMs;
+    if (facts.queuedAtThisHealer)
     {
-        if (now < track.healerRetryMs)
-            return;
-        track.healerRetryMs = now + kSpiritHealerWalkRetryMs;
-        player->GetMotionMaster()->MovePoint(0, nearest->GetPosition(), true);
-        return;
+        if (!track.healerWaitSinceMs)
+            track.healerWaitSinceMs = now;
+        facts.queuedForMs = now - track.healerWaitSinceMs;
     }
-    // The core owns "waiting at a healer": SetAreaSpiritHealer applies SPELL_WAITING_FOR_RESURRECT and ResurrectPlayer clears it,
-    // so the GUID says whether the request took. An out-of-range or despawned healer leaves it empty and is retried.
-    if (!player->GetSpiritHealerGUID().IsEmpty())
-        return;
-    if (WorldSession* session = player->GetSession())
+
+    switch (BgHealerStepFor(facts))
     {
-        WorldPackets::Battleground::AreaSpiritHealerQueue packet{ WorldPacket(CMSG_AREA_SPIRIT_HEALER_QUEUE) };
-        packet.HealerGuid = nearest->GetGUID();
-        session->HandleAreaSpiritHealerQueueOpcode(packet);
-        if (!player->GetSpiritHealerGUID().IsEmpty())
-            TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} queues at the area spirit healer {:.0f} yd away", player->GetName(),
-                nearestYd);
-        else
+        case BgHealerStep::None:
+            // A queue the core cannot revive from (the healer was replaced, despawned, or is of the other team) would stay set
+            // forever and keep a newer healer's wave from matching; drop it so the next usable healer takes the request.
+            if (!queued.IsEmpty())
+            {
+                player->SetAreaSpiritHealer(nullptr);
+                track.healerWaitSinceMs = 0;
+            }
+            return;
+        case BgHealerStep::Walk:
+            if (!queued.IsEmpty())
+            {
+                // The wave covers 20 yd around the healer (spell 22012's radius): outside it a queue entry is a wait that can
+                // never end, so the bot walks back in and asks again.
+                player->SetAreaSpiritHealer(nullptr);
+                track.healerWaitSinceMs = 0;
+            }
+            if (now < track.healerRetryMs)
+                return;
             track.healerRetryMs = now + kSpiritHealerWalkRetryMs;
+            player->GetMotionMaster()->MovePoint(0, healer->GetPosition(), true);
+            return;
+        case BgHealerStep::Queue:
+            if (!queued.IsEmpty())
+                player->SetAreaSpiritHealer(nullptr);
+            if (WorldSession* session = player->GetSession())
+            {
+                WorldPackets::Battleground::AreaSpiritHealerQueue packet{ WorldPacket(CMSG_AREA_SPIRIT_HEALER_QUEUE) };
+                packet.HealerGuid = healer->GetGUID();
+                session->HandleAreaSpiritHealerQueueOpcode(packet);
+                if (player->GetSpiritHealerGUID() == healer->GetGUID())
+                {
+                    track.healerWaitSinceMs = now;
+                    LogEvent("healer", track, "queue", TeamWord(player->GetBGTeam()));
+                    TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} queues at the area spirit healer {:.0f} yd away",
+                        player->GetName(), facts.healerYd);
+                }
+                else
+                    track.healerRetryMs = now + kSpiritHealerWalkRetryMs;
+            }
+            return;
+        case BgHealerStep::Wait:
+            return;
+        case BgHealerStep::Revive:
+            CompleteSpiritHeal(player);
+            track.healerWaitSinceMs = 0;
+            track.ghostSinceMs = 0;
+            LogEvent("healer", track, "revive", TeamWord(player->GetBGTeam()));
+            TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} revived by the spirit healer after {} s", player->GetName(),
+                kSpiritHealerWaveMs / 1000);
+            return;
+        case BgHealerStep::ReviveHere:
+            // No usable healer reached the bot within the wave's interval (none at its graveyard, one of the other team, or a
+            // guide it cannot reach). It is revived where the core put it — the graveyard — rather than left dead for the match.
+            CompleteSpiritHeal(player);
+            track.healerWaitSinceMs = 0;
+            track.ghostSinceMs = 0;
+            LogEvent("healer", track, "no-healer", TeamWord(player->GetBGTeam()));
+            TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} revived at its graveyard after {} s without a usable spirit healer",
+                player->GetName(), kSpiritHealerWaveMs / 1000);
+            return;
     }
 }
 
@@ -700,6 +785,8 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
         track.leaveDueMs = 0;
         track.leaving = false;
         track.released = false;
+        track.healerWaitSinceMs = 0;
+        track.ghostSinceMs = 0;
         track.masterAbsentSinceMs = 0;
         track.havePos = false;
         track.name = name;
@@ -724,10 +811,26 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
             }
         }
         else
+        {
+            // The full-wave clock starts once the core's repop teleport has settled, so a bot still porting into the graveyard
+            // is not counted as waiting there.
+            if (!player->IsBeingTeleported() && !track.ghostSinceMs)
+                track.ghostSinceMs = now;
             SpiritHealer(player, track, now);
+        }
     }
     else
+    {
         track.released = false;
+        track.healerWaitSinceMs = 0;
+        track.ghostSinceMs = 0;
+    }
+
+    // R2: the Alterac Valley objective layer, after the death handling and before the leave decision. Before the start the bots
+    // wait at their start location, in progress they take their step; the policy answers None for a bound bot and for any bot
+    // outside an AV match, and the layer is inert while Bg.Av.Tactics is 0.
+    if (!track.leaving && player->IsAlive() && (status == STATUS_WAIT_JOIN || status == STATUS_IN_PROGRESS))
+        TickAvTactics(player, now);
 
     if (!track.havePos)
     {
@@ -1413,6 +1516,8 @@ struct InstanceView
 void LoadConfig()
 {
     State& s = S();
+    bool const wasEnabled = s.enabled;
+    bool const wasAvTactics = s.avTactics;
     bool const wasOn[3] = { s.mapOn[0], s.mapOn[1], s.mapOn[2] };
     s.configured = true;
     s.enabled = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Enable", 0) != 0;
@@ -1420,6 +1525,7 @@ void LoadConfig()
     s.autonomous = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Autonomous", 0) != 0;
     s.minPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MinPlayersPerTeam", 5), 0, 40));
     s.avMinPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 10), 0, 40));
+    s.avTactics = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0) != 0;
     s.maxInstances = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxInstancesWithBots", 2), 0, 50));
     s.maxBots = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxBots", 50), 0, 2000));
     s.maxMinutes = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxMinutes", 45), 1, 240));
@@ -1458,6 +1564,17 @@ void LoadConfig()
     for (int slot = 0; slot < 3; ++slot)
         if (wasOn[slot] && !s.mapOn[slot])
             DrainMap(listIds[slot]);
+    if ((wasAvTactics && !s.avTactics) || (wasEnabled && !s.enabled))
+    {
+        for (auto const& [guid, track] : s.bots)
+        {
+            if (!track.inside)
+                continue;
+            if (Player* player = BotMgr::Instance().FindBot(PlayerGuidOf(guid)))
+                if (player->GetMapId() == kAvMapId)
+                    ClearBgObjective(player);
+        }
+    }
 }
 
 bool Enabled()
@@ -1466,6 +1583,25 @@ bool Enabled()
     if (!s.configured)
         LoadConfig();
     return s.enabled;
+}
+
+bool AvTactics()
+{
+    State& s = S();
+    if (!s.configured)
+        LoadConfig();
+    return s.avTactics;
+}
+
+void LogObjectiveEvent(Player* player, char const* kind, char const* why, std::int32_t node)
+{
+    if (!player)
+        return;
+    State& s = S();
+    auto const found = s.bots.find(player->GetGUID().GetCounter());
+    if (found == s.bots.end())
+        return;
+    LogEventImpl(kind, found->second, why, TeamWord(player->GetBGTeam()), found->second.instance, -1, node);
 }
 
 bool Update(std::uint32_t diff)

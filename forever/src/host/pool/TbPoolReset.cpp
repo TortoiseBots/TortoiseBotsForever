@@ -27,6 +27,7 @@
 #include "runtime/policy/infra/PoolResetPolicy.h"
 
 #include "host/TbCharStore.h"
+#include "host/gear/TbGearMode.h"
 #include "host/pool/TbPoolDb.h"
 #include "DatabaseEnv.h"
 #include "ObjectAccessor.h"
@@ -388,6 +389,38 @@ bool CheckGuilds(std::vector<Target> const& targets, PoolScope const& scope, std
     return false;
 }
 
+// Guild gold the character still holds or owes: an order row with unspent
+// guild gold, or a refund-ledger stub. The reset deletes both rows with the
+// recycled guid, so the gold must already be back in the bank.
+enum class GuildGoldDebt : std::uint8_t { Clear, Owed, Unknown };
+
+GuildGoldDebt ReadGuildGoldDebt(std::uint64_t guid)
+{
+    struct Probe
+    {
+        char const* table;
+        char const* condition;
+        std::set<std::string> columns;
+    };
+    static Probe const probes[] = {
+        { "tortoise_bots_guild_order", "`guild_gold_held` > 0", { "bot_guid", "guild_gold_held" } },
+        { "tortoise_bots_guild_order_refund", "`gold_owed` > 0", { "bot_guid", "gold_owed" } },
+    };
+    for (Probe const& probe : probes)
+    {
+        // A table this install never made carries no debt.
+        if (!TbCharStore::HasColumns(probe.table, probe.columns))
+            continue;
+        QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+            "SELECT COUNT(*) FROM `{}` WHERE `bot_guid` = {} AND {}", probe.table, guid, probe.condition));
+        if (!result)
+            return GuildGoldDebt::Unknown;
+        if (result->Fetch()[0].GetUInt64())
+            return GuildGoldDebt::Owed;
+    }
+    return GuildGoldDebt::Clear;
+}
+
 bool OwnsAuctions(std::uint64_t guid, std::uint64_t& count, bool& answered)
 {
     answered = false;
@@ -439,6 +472,7 @@ void DeleteModuleRows(std::uint64_t guid)
         { "ai_playerbot_custom_strategy", "owner" },
         { "tb_commander_binding", "commander_guid" },
         { "tortoise_bots_guild_order", "bot_guid" },
+        { "tortoise_bots_guild_order_refund", "bot_guid" },
         { "tortoise_bots_guild_disenchant", "bot_guid" },
     };
     for (Table const& table : tables)
@@ -448,6 +482,8 @@ void DeleteModuleRows(std::uint64_t guid)
         TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `{}` = {}",
             table.table, table.column, guid));
     }
+    // The recycled guid must not inherit the old character's gear mode, and the in-memory copy has to go with the row.
+    gear::ForgetGearMode(static_cast<std::uint32_t>(guid));
 }
 
 // The kept characters of the pool's accounts, one query: the reset reports them and never touches them.
@@ -553,6 +589,18 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
     }
     facts.ownsAuctions = owned != 0;
 
+    switch (ReadGuildGoldDebt(target.guid))
+    {
+        case GuildGoldDebt::Unknown:
+            why = Trinity::StringFormat("the guild gold of character {} ({}) could not be read", target.name, target.guid);
+            return Step::Stop;
+        case GuildGoldDebt::Owed:
+            facts.hasGuildGoldDebt = true;
+            break;
+        case GuildGoldDebt::Clear:
+            break;
+    }
+
     bool guildBlocked = false;
     if (facts.sameAccount && !RecheckGuildsOfLeader(target.guid, scope, why, guildBlocked))
         return Step::Stop;
@@ -579,6 +627,8 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
                 why = Trinity::StringFormat("pool character {} ({}) gained a session that is not a headless bot; human sessions are never deleted", target.name, target.guid);
             else if (facts.ownsAuctions)
                 why = Trinity::StringFormat("character {} ({}) owns {} auction listing(s) the core deletion does not remove", target.name, target.guid, owned);
+            else if (facts.hasGuildGoldDebt)
+                why = Trinity::StringFormat("character {} ({}) still holds guild gold the refund pass has not returned; the reset would lose it", target.name, target.guid);
             else
                 why = Trinity::StringFormat("character {} ({}) is no longer the pool's; it is not deleted", target.name, target.guid);
             return Step::Stop;

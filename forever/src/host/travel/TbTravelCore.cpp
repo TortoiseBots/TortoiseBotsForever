@@ -1,5 +1,6 @@
 #include "host/TbCoreGlue.h"
 #include "host/travel/TbTravelCore.h"
+#include "host/TbHostTravelPurposes.h"
 
 #include <memory>
 #include <mutex>
@@ -20,6 +21,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/TravelNode.h"
+#include "host/travel/TbTravelNodeCore.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
 
 using namespace ai;
@@ -275,6 +277,9 @@ namespace
                     }
                 }
 
+                // A trainer with its own trainer data (#302): the destinations TravelMgr::LoadLocations builds from this map.
+                purpose |= tbhost::travel::CreaturePurposes(info);
+
                 if (npcFlags & UNIT_NPC_FLAG_REPAIR)
                     purpose |= uint32(TravelDestinationPurpose::Repair);
 
@@ -374,6 +379,13 @@ bool GuildBankerGossip(CreatureTemplate const* info)
 
 void LoadGraph()
 {
+    // The first-boot build reads thousands of navmesh tiles and writes the whole graph in one transaction; the rest of the
+    // box (ssh, the database, the map threads once the world is up) must not queue behind it. The tile scope keeps the
+    // navmesh tiles the build loads in a bounded working set and drops what is left when the load returns; the priority
+    // scope yields CPU and disk while it runs. Both are restored/released before the world starts ticking.
+    GenBuildPriorityScope buildPriority;
+    GenTileScope tileScope;
+
     sTravelNodeMap.loadNodeStore();
     sTravelNodeMap.generateAll();
 

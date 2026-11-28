@@ -255,33 +255,80 @@ inline void PushToParty(Player* bot, uint32 questId)
     bot->GetSession()->HandlePushQuestToParty(packet);
 }
 
-// A shared quest: the sharer's push asks the bot, and the bot takes the quest from the core as a player's handler would.
-inline bool AcceptShareDirect(Player* bot, Player* requester, uint32 questId, Quest const* quest)
+// What happened to a bot's pending quest share.
+enum class ShareConfirm : uint8
 {
-    if (!bot || !quest)
-        return false;
+    NotPending,    // the share is not for the quest this bot is deciding on; the pending share is left alone
+    PolicyRefused, // the pending share matched and was cleared, but bot policy refused taking it
+    Refused,       // the pending share matched and was cleared, but the quest could not be taken
+    Taken
+};
+
+// Which of the core's two offers left the bot with a pending share. It writes the same pending record for both and a bot session
+// drops both packets, so the offer kind is recorded when the packet arrives (BotSession::QuestShareOfferOpcode): a hand share keeps
+// the sharing player as the quest's giver and answers him; the game's automatic party offer is taken with no giver, as the core's
+// own confirm handler does. A quest being marked to push itself to the party on accept says nothing about how this share arrived.
+enum class ShareOffer : uint8
+{
+    Manual,        // SMSG_QUEST_GIVER_QUEST_DETAILS for a player's share: the sharer stays the quest's source
+    PartyConfirm   // SMSG_QUEST_CONFIRM_ACCEPT: the game's offer to the whole party, taken with no giver
+};
+
+// A bot answering the party-accept confirmation for a shared quest. The popup is matched to the pending share and that
+// record is cleared before policy or eligibility checks, as the core's own confirm handler does, so a refused popup
+// cannot leave the bot busy for the next share. The quest is then taken with no quest giver so its start script does not
+// run a second time with the sharing player as its source; AddQuest applies the quest's source spell itself.
+inline ShareConfirm ConfirmPartyAccept(Player* bot, uint32 questId, Quest const* quest, bool allowAccept = true)
+{
+    if (!bot || !questId)
+        return ShareConfirm::NotPending;
+    if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() != questId)
+        return ShareConfirm::NotPending;
     ObjectGuid const sharerGuid = bot->GetPlayerSharingQuest();
-    if (sharerGuid.IsEmpty())
-        return false;
+    bot->ClearQuestSharingInfo();
+    if (!allowAccept || !quest || quest->GetQuestId() != questId)
+        return ShareConfirm::PolicyRefused;
+    Player* sharer = ObjectAccessor::FindPlayer(sharerGuid);
+    if (!sharer || !bot->IsInSameRaidWith(sharer) || !sharer->IsActiveQuest(questId))
+        return ShareConfirm::Refused;
+    if (!bot->CanTakeQuest(quest, false) || !bot->CanAddQuest(quest, false))
+        return ShareConfirm::Refused;
+    bot->AddQuestAndCheckCompletion(quest, nullptr);
+    return bot->GetQuestStatus(questId) != QUEST_STATUS_NONE ? ShareConfirm::Taken : ShareConfirm::Refused;
+}
+
+// A shared quest: the sharer's push asks the bot, and the bot takes the quest from the core as a player's handler would.
+// A party-accept offer is answered exactly as the core's confirm handler would: no quest giver and no second source-spell
+// cast. A bot session drops that packet as well as the quest details packet, so the share poll answers both here, and
+// `offer` says which one arrived (recorded by the session): a hand share takes the manual path below even when the quest
+// is marked to push itself to the party on accept. A matching pending share is cleared before policy or eligibility
+// checks, as the core does, so a refused share cannot leave the bot busy for the next one. AddQuest applies the quest's
+// source spell itself.
+inline ShareConfirm AcceptShareDirect(Player* bot, Player* requester, uint32 questId, Quest const* quest, bool allowAccept = true,
+                                     ShareOffer offer = ShareOffer::Manual)
+{
+    if (!bot || !questId)
+        return ShareConfirm::NotPending;
+    if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() != questId)
+        return ShareConfirm::NotPending;
+    if (offer == ShareOffer::PartyConfirm)
+        return ConfirmPartyAccept(bot, questId, quest, allowAccept);
+
+    ObjectGuid const sharerGuid = bot->GetPlayerSharingQuest();
+    bot->ClearQuestSharingInfo();
+    if (!allowAccept || !quest)
+        return ShareConfirm::PolicyRefused;
     Player* sharer = ObjectAccessor::FindPlayer(sharerGuid);
     if (!sharer)
         sharer = requester;
     if (!bot->CanTakeQuest(quest, false))
-    {
-        bot->ClearQuestSharingInfo();
-        return false;
-    }
+        return ShareConfirm::Refused;
     if (sharer)
         sharer->SendPushToPartyResponse(bot, QuestPushReason::Accepted, quest);
-    bot->ClearQuestSharingInfo();
-    if (bot->CanAddQuest(quest, false))
-    {
-        bot->AddQuestAndCheckCompletion(quest, sharer ? static_cast<Object*>(sharer) : static_cast<Object*>(bot));
-        if (quest->GetSrcSpell() > 0)
-            bot->CastSpell(bot, quest->GetSrcSpell(), true);
-        return bot->GetQuestStatus(questId) != QUEST_STATUS_NONE;
-    }
-    return false;
+    if (!bot->CanAddQuest(quest, false))
+        return ShareConfirm::Refused;
+    bot->AddQuestAndCheckCompletion(quest, sharer ? static_cast<Object*>(sharer) : static_cast<Object*>(bot));
+    return bot->GetQuestStatus(questId) != QUEST_STATUS_NONE ? ShareConfirm::Taken : ShareConfirm::Refused;
 }
 
 // ---- relations (who gives and who takes a quest) ---------------------------------------------------------------------

@@ -1,4 +1,5 @@
 #include "host/TbCoreGlue.h"
+#include "host/travel/TbTravelNodeCore.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -124,25 +125,6 @@ namespace
         return difficulty && (difficulty->TypeFlags & CREATURE_TYPE_FLAG_BOSS_MOB) != 0;
     }
 
-    // Is the navmesh tile of this grid loaded? The mesh existing is not enough: loadMapAndVMap skips a tile whose probe
-    // answers yes. Detour reads the world point as (y, z, x) and calcTileLoc answers (tx, ty) = (gridY, gridX).
-    bool NavMeshTileLoaded(uint32 mapId, uint32 instanceId, int gridX, int gridY, float pointX, float pointY, float pointZ)
-    {
-        MMAP::ScopedThreadNavMeshQuery threadQuery;
-        MMAP::NavMeshReadLock lock;
-        MMAP::MMapManager* mmap = MMAP::MMapManager::instance();
-        dtNavMesh* navMesh = mmap ? mmap->GetNavMesh(mapId, instanceId) : nullptr;
-        if (!navMesh)
-            return false;
-
-        float const point[3] = { pointY, pointZ, pointX };
-        int tx = 0, ty = 0;
-        navMesh->calcTileLoc(point, &tx, &ty);
-        if (!ai::TravelGenTileCoordsMatch(tx, ty, gridX, gridY))
-            return false;
-        return navMesh->getTileAt(tx, ty, 0) != nullptr;
-    }
-
     // A tile whose file is missing or unreadable does not appear later in a running server, so a failed (map, x, y) is
     // remembered: the engine asks on every getMap/getHeight/path query. Only the answers that name the FILE are kept;
     // a navmesh library error at that moment is tried again.
@@ -162,7 +144,15 @@ namespace
 
         MMAP::LoadResult const result = MMAP::MMapManager::instance()->loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y);
         if (result == MMAP::LoadResult::Success || result == MMAP::LoadResult::AlreadyLoaded)
+        {
+            // The first-boot build keeps a bounded working set of the tiles it loads (GenTileScope): no grid owns a tile
+            // it asked for, so nothing else would ever unload it. Outside the build both calls do nothing.
+            if (result == MMAP::LoadResult::Success)
+                tbhost::travel::GenTileOpened(mapId, x, y);
+            else
+                tbhost::travel::GenTileTouched(mapId, x, y);
             return true;
+        }
 
         if (result == MMAP::LoadResult::FileNotFound || result == MMAP::LoadResult::VersionMismatch || result == MMAP::LoadResult::ReadFromFileFailed)
         {
@@ -1462,13 +1452,26 @@ bool WorldPosition::isMmapLoaded(uint32 mapId, uint32 instanceId, int x, int y)
     // loading them. Probe the tile itself; pulling a quarter grid into the tile keeps calcTileLoc from flooring a boundary
     // corner into the neighbouring one.
     WorldPosition corner(mapId, mGridPair(x, y));
-    return NavMeshTileLoaded(mapId, instanceId, x, y,
+    return tbhost::travel::NavMeshTileLoaded(mapId, instanceId, x, y,
         corner.getX() - SIZE_OF_GRIDS / 4.0f, corner.getY() - SIZE_OF_GRIDS / 4.0f, corner.getZ());
+}
+
+bool WorldPosition::isMmapLoaded(uint32 instanceId) const
+{
+    int gridX = 0;
+    int gridY = 0;
+    if (!ai::TravelGenPointToGrid(x, y, MAX_NUMBER_OF_GRIDS, SIZE_OF_GRIDS, gridX, gridY))
+        return false;
+
+    return isMmapLoaded(getMapId(), instanceId, gridX, gridY);
 }
 
 bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y)
 {
     std::string logName = "load_map_grid.csv";
+
+    if (!ai::TravelGenGridInBounds(x, y, MAX_NUMBER_OF_GRIDS))
+        return false;
 
     bool hasMmap = false;
     if (mapId == 0 || mapId == 1)
@@ -1520,8 +1523,9 @@ void WorldPosition::loadMapAndVMaps(const WorldPosition& secondPos, uint32 insta
 
 void WorldPosition::unloadMapAndVMaps(uint32 mapId)
 {
-    //TerrainInfoAccess* terrain = reinterpret_cast<TerrainInfoAccess*>(const_cast<TerrainInfo*>(sTerrainMgr.LoadTerrain(mapId)));
-    //terrain->UnLoadUnused();
+    // The first-boot build loaded a map's navmesh tiles itself, so it is the one that has to give them back: a tile the
+    // build asked for has no owning grid, and the core's grid collector never frees it.
+    tbhost::travel::GenTilesReleaseMap(mapId);
 }
 
 bool WorldPosition::loadVMap(uint32 mapId, int x, int y)

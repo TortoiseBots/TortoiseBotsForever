@@ -1,7 +1,8 @@
 #pragma once
 //
 // BotActionLog — opt-in per-bot detailed action log. Each bot summoned while
-// AiPlayerbot.EnableActionLog=1 gets its own file under logs/bots/, with a
+// AiPlayerbot.EnableActionLog=1 gets its own file under `<LogsDir>/bots` (or
+// logs/bots/ relative to the working directory when LogsDir is not set), with a
 // timestamped event stream covering lifecycle, casts, auras, state and target
 // changes. One event per line, `[timestamp] [TAG] key=val key=val`. Files are
 // fflush()'d on every write so a crash doesn't lose the trail. Gated behind
@@ -10,9 +11,11 @@
 // Disk safeguards (ActionLogPolicy.h): AiPlayerbot.ActionLogScope picks which
 // bots write a file (default: only commander-bound or hired ones, the
 // answer cached per bot and looked up again every 15 s on the world thread);
-// AiPlayerbot.ActionLogMaxFileMB rotates a file that grows past the cap;
-// AiPlayerbot.ActionLogMaxAgeDays / ActionLogMaxTotalMB delete the oldest
-// files at startup and hourly, never one a bot has open.
+// AiPlayerbot.ActionLogMaxFileMB rotates a file that grows past the cap. There
+// is no automatic retention yet: files are never deleted by the module. At
+// server shutdown the log stops writing before the bots are saved and never
+// flushes or closes its open files, so a stalled log volume cannot delay a bot
+// save or the process exit; the OS reclaims those files.
 //
 
 #include "Common.h"
@@ -30,7 +33,7 @@ class BotActionLog
 {
 public:
     // Open a log file for this bot. Idempotent (returns existing handle
-    // if already open). Creates `logs/bots/` if missing. Returns null on
+    // if already open). Creates the folder if missing. Returns null on
     // I/O error (caller must tolerate null and skip logging).
     static std::FILE* Open(PlayerbotAI* ai);
 
@@ -38,8 +41,15 @@ public:
     // that was never opened.
     static void Close(PlayerbotAI* ai);
 
-    // Close every open file (config turned off, shutdown). World thread.
+    // Close every open file (config turned off). World thread.
     static void CloseAll();
+
+    // First step of server shutdown: from here on no new lines or files are
+    // written, and Close()/CloseAll() leave their files open instead of
+    // writing a footer, flushing or closing on a volume that may be stalled —
+    // the OS reclaims the descriptors when the process exits. World thread,
+    // before the bots are logged out.
+    static void BeginShutdown();
 
     // Guid-keyed close for logout/shutdown, where the Player object is
     // already gone but the low guid was recorded at login.
@@ -61,12 +71,6 @@ public:
     // as traced, so scope commanded logs it, and clears it again when the trace
     // ends. World thread.
     static void SetTraced(uint32 botGuidLow, bool traced);
-
-    // World thread, once per world update: runs the retention cleanup at
-    // startup, then hourly (or sooner after heavy writing). One summary line per
-    // cleanup. Works even while EnableActionLog is off, so files left by an
-    // earlier run are still trimmed.
-    static void Maintain();
 
     // Lower-level write: timestamped, tag-prefixed, fflush'd. Format
     // follows printf semantics. Safe to call when log isn't open
@@ -98,7 +102,6 @@ private:
     struct OpenFile
     {
         std::FILE* file = nullptr;
-        std::string path;
         uint64 bytes = 0;  // size so far, for the per-file cap
     };
     // Map keyed by bot character GUID (low). Player* would be unsafe
@@ -119,14 +122,14 @@ private:
 
     static bool ScopeAllowedLocked(uint32 guid);
     static void AppendLine(PlayerbotAI* ai, const char* line, size_t len);
-    static void Sweep();
 
     // Helper: build the per-bot log path. `<botname>_<sessionId>_<date>.log`.
     static std::string BuildPath(Player* bot, uint32 seq = 0);
 
-    // Helper: ensure `logs/bots/` exists. Cheap (CreateDirectory ignores
-    // ERROR_ALREADY_EXISTS).
-    static void EnsureLogDir();
+    // Helper: ensure the log folder exists, parents included, and return the
+    // OS reason when it cannot be made (empty on success). The caller reports
+    // the reason once and backs off.
+    static std::string EnsureLogDir();
 };
 
 }}  // namespace ai::botdiag

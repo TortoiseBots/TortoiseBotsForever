@@ -50,10 +50,10 @@ Bot battlegrounds are a separate round, **off by default** ([`TortoiseBots.Bg.En
 - **Invitations:** a queued bot accepts after a short delay. A bot whose human leaves the queue or the world leaves with them, and a queue entry nobody wants is dropped.
 - **Caps:** at most two instances hold bots, and at most fifty bots are held for battlegrounds server-wide, counting queued, invited and inside.
 - **Leaving:** bots leave a finished match instead of waiting for the instance to shut down, and a bot still inside after 45 minutes leaves without the Deserter debuff.
-- **After a death:** the bot releases at once, walks to the area spirit healer and waits there to be revived in the core's resurrection waves.
-- **Alterac Valley:** the module loads the map's fifteen banner nodes and both generals at boot from the core's own spawn data, and turns the map off with one error line if one is missing. The fill itself is the same as for the other maps; AV tactics (assaulting towers and graveyards, defending them, pushing a general) are not there yet.
+- **After a death:** the bot releases at once and walks to an area spirit healer of its **own side** (the core's wave never revives a ghost of the other team), waits in that healer's queue, and is brought back at worst one wave (30 seconds) after it joined: if the core's wave does not land for it — its guide was replaced or despawned, its old queue names another healer, or its graveyard has no usable guide — the module performs that wave itself at the graveyard, with the same full-health revival a player gets. `.tb bg events` shows the step as `kind=healer why=queue`, `why=revive`, or `why=no-healer`.
+- **Alterac Valley:** the module loads the map's fifteen banner nodes and both generals at boot from the core's own spawn data, and turns the map off with one error line if one is missing. The fill itself is the same as for the other maps. With [`TortoiseBots.Bg.Av.Tactics`](../server/settings/queues.md#tortoisebotsbgavtactics) on, the bots also play the map: one in five defends its side's assaulted nodes and towers, the rest take the graveyards and towers of their side's order and use each banner when they reach it, an attacker with an even guid counter takes Snowfall first, and a side that has taken every enemy tower it needs goes for the enemy general. A bot that assaulted a node waits beside it until it flips or the core's five-minute capture window passes. The steps show up as `bg node`, `bg objective` and `bg general` in [`.tb bg events`](../server/admin-commands.md).
 
-Bot objective play is not there yet: a bot in a match fights the players who attack it, but it does not run flags, capture nodes, defend objectives or follow a leader.
+Warsong Gulch and Arathi Basin objective play is not there yet: a bot on those maps fights the players who attack it, but it does not run flags, capture nodes, defend objectives or follow a leader.
 
 If the server also runs Karrz's Playerbot module, leave this fill off (`TortoiseBots.Bg.Enable = 0`) and let that module run its own Alterac Valley fill: two fills queue the same pool bots against each other.
 
@@ -68,5 +68,5 @@ Your own bots (alts) queue the normal way through the battlemaster's **Join as G
 - The Looking for Turtles dungeon tool; the module's `.bot lfg` queue replaces it.
 - Bot-only battleground matches with no real player in the queue.
 - Warsong Gulch flag roles and Arathi Basin node strategies.
-- Alterac Valley battle tactics (towers, graveyards, generals); the map itself can be filled.
+- Alterac Valley's mines, captains, wing commanders and the map's quest turn-ins; the towers, graveyards, Snowfall and the generals are played.
 - Sunnyglade Valley and the Blood Ring arena fills.

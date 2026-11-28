@@ -1005,10 +1005,11 @@ public:
     void SetLastKiller(Unit* killer);
     const LastKillerInfo& GetLastKiller() const { return lastKiller_; }
     void ClearLastKiller() { lastKiller_ = LastKillerInfo(); lastDamager_ = LastKillerInfo(); }
-    // Last non-self damager, fed by the UNITHOOK_ON_DAMAGE hook: the death
-    // hook alone cannot name the killer when the core self-kills (Spirit of
-    // Redemption expiry, spell 27965). Read only when the death hook reports
-    // no killer or the bot itself; cleared on resurrect with the killer.
+    // Last non-self damager, fed by the UNITHOOK_ON_DAMAGE hook: a death the
+    // core reports with no killer (a periodic tick whose caster left the map)
+    // is credited to it within 30 s. Environmental self-damage clears it, so a
+    // fall or lava death is still reported as Environment. Cleared on
+    // resurrect with the killer.
     void NoteDamager(Unit* damager);
     // 10-minute avoidance window after a player kill (matches the lethal-kind
     // 15-min/30-min shape, shorter because the killer is one named player).
@@ -1087,8 +1088,22 @@ public:
         // strategy in AiFactory, and survives ResetStrategies() - which is the
         // whole point, since that runs whenever the master changes, i.e. right
         // when the bot joins the player's group.
-        void SetForcedRole(uint8 role) { m_forcedRole = role; }
+        void SetForcedRole(uint8 role)
+        {
+            if (m_forcedRole == role)
+                return;
+            m_forcedRole = role;
+            ClearCachedItemUsage();
+        }
         uint8 GetForcedRole() const { return m_forcedRole; }
+        // Item usage is scored against the spec the gear passes read, so a
+        // role or spec change must not leave the old verdicts cached for the
+        // bags and the loot until they expire.
+        void ClearCachedItemUsage()
+        {
+            if (aiObjectContext)
+                aiObjectContext->ClearValues("item usage");
+        }
         // Denied crowd-control kinds as CcPermissions bits. 0 allows everything; a side that never sets the mask keeps
         // today's behaviour exactly (the cast check below returns before reading any kind).
         void SetCcDeniedMask(uint32 mask) { m_ccDeniedMask = mask; }
@@ -1235,7 +1250,7 @@ protected:
     ai::Event lastEvent;
     SpellCastResult lastCastCheckFail = SPELL_CAST_OK;
     LastKillerInfo lastKiller_;
-    LastKillerInfo lastDamager_; // last non-self damager (UNITHOOK_ON_DAMAGE); SoR fallback for SetLastKiller
+    LastKillerInfo lastDamager_; // last non-self damager (UNITHOOK_ON_DAMAGE); fallback for a death with no killer
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     ai::PullJoinWindow pullWindow_; // see StartPullWindow
     bool runHealOnly_ = false;      // see RunHealOnly

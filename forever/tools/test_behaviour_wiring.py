@@ -298,6 +298,309 @@ class Wiring(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("checks passed", run.stdout)
 
+    def test_death_killer_fallback(self):
+        """A death with no killer credits the last attacker, unless the last damage was environmental."""
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        ai = read(ENGINE["PlayerbotAI.cpp"])
+        start = ai.index("void PlayerbotAI::SetLastKiller(Unit* killer)")
+        end = ai.index("\n}\n", start) + 3
+        set_last_killer_src = ai[start:end]
+        note_start = ai.index("void PlayerbotAI::NoteDamager(Unit* damager)")
+        note_end = ai.index("\n}\n", note_start) + 3
+        note_damager_src = ai[note_start:note_end]
+
+        harness = f'''
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+static uint32_t g_nowMs = 1000;
+struct WorldTimer {{
+    static uint32_t getMSTime() {{ return g_nowMs; }}
+    static uint32_t getMSTimeDiff(uint32_t a, uint32_t b) {{ return b - a; }}
+}};
+struct Unit {{
+    std::string name;
+    uint32_t level = 0;
+    bool creature = false;
+    uint32_t entry = 0;
+    float hpPct = 100.0f;
+    std::string GetName() const {{ return name; }}
+    uint32_t GetLevel() const {{ return level; }}
+    bool IsCreature() const {{ return creature; }}
+    uint32_t GetEntry() const {{ return entry; }}
+    float GetHealthPct() const {{ return hpPct; }}
+}};
+struct LastKillerInfo {{
+    std::string name;
+    uint32_t level = 0;
+    bool isEnvironment = false;
+    uint32_t time = 0;
+    uint32_t entry = 0;
+    float healthPct = 100.0f;
+}};
+class PlayerbotAI {{
+public:
+    Unit* bot = nullptr;
+    LastKillerInfo lastKiller_;
+    LastKillerInfo lastDamager_;
+    void NoteDamager(Unit* damager);
+    void SetLastKiller(Unit* killer);
+}};
+{note_damager_src}
+{set_last_killer_src}
+int main() {{
+    Unit bot{{"Bot", 20, false, 0, 100.0f}};
+    Unit mob{{"Defias Pillager", 14, true, 589, 73.0f}};
+    PlayerbotAI ai;
+    ai.bot = &bot;
+    auto reset = [&]() {{ ai.lastKiller_ = LastKillerInfo{{}}; ai.lastDamager_ = LastKillerInfo{{}}; }};
+
+    // A recent attacker hits the bot, then 5 s later the bot dies to falling/lava/drowning/fatigue (killer == bot).
+    reset();
+    g_nowMs = 1000;
+    ai.NoteDamager(&mob);
+    g_nowMs = 6000;
+    ai.SetLastKiller(&bot);
+    if (!ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Environment" || ai.lastKiller_.entry != 0 || ai.lastKiller_.level != 0) {{
+        std::fprintf(stderr, "env death (killer==bot) credited %s (isEnv=%d entry=%u)\\n",
+            ai.lastKiller_.name.c_str(), int(ai.lastKiller_.isEnvironment), ai.lastKiller_.entry);
+        return 1;
+    }}
+
+    // A periodic tick whose caster left the map reaches Unit::Kill with no attacker: the recent attacker is credited.
+    reset();
+    g_nowMs = 1000;
+    ai.NoteDamager(&mob);
+    g_nowMs = 6000;
+    ai.SetLastKiller(nullptr);
+    if (ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Defias Pillager" || ai.lastKiller_.entry != 589) {{
+        std::fprintf(stderr, "killer==null did not credit attacker: %s (isEnv=%d)\\n",
+            ai.lastKiller_.name.c_str(), int(ai.lastKiller_.isEnvironment));
+        return 2;
+    }}
+
+    // The same death after environmental self-damage keeps Environment.
+    reset();
+    g_nowMs = 1000;
+    ai.NoteDamager(&mob);
+    g_nowMs = 5000;
+    ai.NoteDamager(&bot);
+    g_nowMs = 6000;
+    ai.SetLastKiller(nullptr);
+    if (!ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Environment" || ai.lastKiller_.entry != 0) {{
+        std::fprintf(stderr, "env self-damage (killer==null) credited %s (isEnv=%d)\\n",
+            ai.lastKiller_.name.c_str(), int(ai.lastKiller_.isEnvironment));
+        return 3;
+    }}
+
+    // An attacker older than the 30 s window is not credited either.
+    reset();
+    g_nowMs = 1000;
+    ai.NoteDamager(&mob);
+    g_nowMs = 40000;
+    ai.SetLastKiller(nullptr);
+    if (!ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Environment") {{
+        std::fprintf(stderr, "stale attacker credited: %s (isEnv=%d)\\n",
+            ai.lastKiller_.name.c_str(), int(ai.lastKiller_.isEnvironment));
+        return 4;
+    }}
+
+    // Direct killer always credits that killer.
+    reset();
+    ai.SetLastKiller(&mob);
+    if (ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Defias Pillager" || ai.lastKiller_.entry != 589) {{
+        std::fprintf(stderr, "direct killer failed\\n");
+        return 5;
+    }}
+    return 0;
+}}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            cpp = pathlib.Path(tmp) / "test_death_killer.cpp"
+            exe = pathlib.Path(tmp) / "test_death_killer"
+            cpp.write_text(harness, encoding="utf-8")
+            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", str(cpp), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_rejected_cheat_meal_is_not_counted(self):
+        """A cheat-meal CastSpell or AddAura that is rejected must not call NoteCheatMeal."""
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        items_h = read(ENGINE["UseItemAction.h"])
+        branch_re = re.compile(r"if \(ai->HasCheat\(BotCheatMask::item\)\)\n(.*?)\n            \}", re.DOTALL)
+        branches = branch_re.findall(items_h)
+        self.assertEqual(len(branches), 2)
+
+        harness = f'''
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace tbhost::behaviour {{
+enum ItemKind {{ IDrink, IFood }};
+static std::vector<ItemKind> g_meals;
+static void NoteCheatMeal(bool counted, ItemKind kind) {{
+    if (counted) g_meals.push_back(kind);
+}}
+}}
+namespace BotCheatMask {{ enum {{ item = 1 }}; }}
+enum UnitState {{ UNIT_STATE_CHASE = 1, UNIT_STATE_FOLLOW = 2, UNIT_STAND_STATE_SIT = 4 }};
+enum MotionType {{ FOLLOW_MOTION_TYPE = 1 }};
+enum Difficulty {{ DIFFICULTY_NONE = 0 }};
+struct SpellInfo {{ uint32_t Id = 0; }};
+struct SpellHistory {{ void ResetCooldown(uint32_t) {{}} }};
+struct MotionMaster {{ int GetCurrentMovementGeneratorType() const {{ return 0; }} }};
+struct Unit {{
+    bool sitState = false;
+    SpellHistory history;
+    MotionMaster motion;
+    bool InBattleground() const {{ return false; }}
+    bool IsNonMeleeSpellCast(bool) const {{ return false; }}
+    bool IsSitState() const {{ return sitState; }}
+    void ClearUnitState(int) {{}}
+    void AddUnitState(int) {{}}
+    MotionMaster* GetMotionMaster() {{ return &motion; }}
+    SpellHistory* GetSpellHistory() {{ return &history; }}
+}};
+struct ServerFacade {{ bool isMoving(Unit*) const {{ return false; }} }} sServerFacade;
+struct Config {{ float globalCoolDown = 1.0f; }} sPlayerbotAIConfig;
+struct SpellMgr {{
+    SpellInfo info{{1}};
+    SpellInfo const* GetSpellInfo(uint32_t id, Difficulty) {{ info.Id = id; return &info; }}
+}};
+static SpellMgr sSpellMgrInst;
+static SpellMgr* const sSpellMgr = &sSpellMgrInst;
+
+struct FakeAI {{
+    bool seatedDrink = false;
+    bool seatedFood = false;
+    bool castOk = true;
+    bool auraOk = true;
+    Unit* botPtr = nullptr;
+    bool HasCheat(int) const {{ return true; }}
+    bool HasActivePlayerMaster() const {{ return false; }}
+    bool HasSeatedMeal(bool drink) const {{ return drink ? seatedDrink : seatedFood; }}
+    bool AddAura(Unit*, uint32_t) {{ return auraOk; }}
+    bool CastSpell(uint32_t, Unit*) {{ return castOk; }}
+    Unit* GetBot() {{ return botPtr; }}
+    void StopMoving() {{}}
+    void InterruptSpell(bool, char const*) {{}}
+    void Unmount() {{}}
+}};
+static bool g_shouldEat = true;
+static bool g_shouldDrink = true;
+static float SitFor() {{ return 30000.0f; }}
+static void SetDuration(float) {{}}
+#define AI_VALUE(type, name) (std::string(name) == "should eat" ? g_shouldEat : g_shouldDrink)
+#define SET_AI_VALUE(type, name, val) do {{}} while (0)
+
+bool runDrink(FakeAI* ai, Unit* bot) {{
+    if (ai->HasCheat(BotCheatMask::item))
+    {branches[0]}
+    }}
+    return false;
+}}
+
+bool runEat(FakeAI* ai, Unit* bot) {{
+    if (ai->HasCheat(BotCheatMask::item))
+    {branches[1]}
+    }}
+    return false;
+}}
+
+int main() {{
+    Unit bot;
+    FakeAI ai;
+    ai.botPtr = &bot;
+
+    // 1. Both main CastSpell and combined AddAura rejected -> 0 counted meals.
+    tbhost::behaviour::g_meals.clear();
+    ai.castOk = false; ai.auraOk = false;
+    runEat(&ai, &bot);
+    if (!tbhost::behaviour::g_meals.empty()) {{
+        std::fprintf(stderr, "eat rejected cast+aura counted %zu meals (want 0)\\n", tbhost::behaviour::g_meals.size());
+        return 1;
+    }}
+    tbhost::behaviour::g_meals.clear();
+    runDrink(&ai, &bot);
+    if (!tbhost::behaviour::g_meals.empty()) {{
+        std::fprintf(stderr, "drink rejected cast+aura counted %zu meals (want 0)\\n", tbhost::behaviour::g_meals.size());
+        return 2;
+    }}
+
+    // 2. Main CastSpell accepted, combined AddAura rejected -> only 1 meal counted.
+    tbhost::behaviour::g_meals.clear();
+    ai.castOk = true; ai.auraOk = false;
+    runEat(&ai, &bot);
+    if (tbhost::behaviour::g_meals.size() != 1 || tbhost::behaviour::g_meals[0] != tbhost::behaviour::IFood) {{
+        std::fprintf(stderr, "eat accepted cast + rejected drink aura counted %zu meals (want 1 food)\\n", tbhost::behaviour::g_meals.size());
+        return 3;
+    }}
+    tbhost::behaviour::g_meals.clear();
+    runDrink(&ai, &bot);
+    if (tbhost::behaviour::g_meals.size() != 1 || tbhost::behaviour::g_meals[0] != tbhost::behaviour::IDrink) {{
+        std::fprintf(stderr, "drink accepted cast + rejected food aura counted %zu meals (want 1 drink)\\n", tbhost::behaviour::g_meals.size());
+        return 4;
+    }}
+
+    // 3. Seated over the other meal, AddAura rejected -> 0 meals counted; accepted -> 1 meal.
+    bot.sitState = true;
+    ai.seatedFood = true; ai.seatedDrink = false; ai.auraOk = false;
+    tbhost::behaviour::g_meals.clear();
+    runDrink(&ai, &bot);
+    if (!tbhost::behaviour::g_meals.empty()) {{
+        std::fprintf(stderr, "drink seated over food rejected aura counted %zu meals (want 0)\\n", tbhost::behaviour::g_meals.size());
+        return 5;
+    }}
+    ai.seatedFood = false; ai.seatedDrink = true;
+    tbhost::behaviour::g_meals.clear();
+    runEat(&ai, &bot);
+    if (!tbhost::behaviour::g_meals.empty()) {{
+        std::fprintf(stderr, "eat seated over drink rejected aura counted %zu meals (want 0)\\n", tbhost::behaviour::g_meals.size());
+        return 6;
+    }}
+
+    // 4. All accepted -> expected counts.
+    bot.sitState = false;
+    ai.castOk = true; ai.auraOk = true;
+    tbhost::behaviour::g_meals.clear();
+    runEat(&ai, &bot);
+    if (tbhost::behaviour::g_meals.size() != 2) {{
+        std::fprintf(stderr, "eat accepted cast+aura counted %zu meals (want 2)\\n", tbhost::behaviour::g_meals.size());
+        return 7;
+    }}
+    return 0;
+}}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            cpp = pathlib.Path(tmp) / "test_cheat_meals.cpp"
+            exe = pathlib.Path(tmp) / "test_cheat_meals"
+            cpp.write_text(harness, encoding="utf-8")
+            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", str(cpp), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_behaviour_refresh_check_js(self):
+        """A queued snapshot must not re-enable a Behaviour panel that a newer server_info disabled."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("no node")
+        check = ROOT / "tools" / "observability" / "internal" / "commandersjs" / "behaviour_refresh_check.js"
+        app = ROOT / "tools" / "observability" / "web" / "static" / "js" / "app.js"
+        run = subprocess.run([node, str(check), str(app)], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("behaviour refresh ok", run.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

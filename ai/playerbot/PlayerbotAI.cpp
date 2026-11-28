@@ -13,6 +13,7 @@
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/PerformanceMonitor.h"
@@ -1703,7 +1704,7 @@ void PlayerbotAI::EnsureAutoToolsKit()
         // The bag walk stops at two free slots: that is all the check needs, and
         // it keeps the scan off the 30 s kit pass's normal path otherwise.
         uint32 freeSlots = 0;
-        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END && freeSlots < 2; ++slot)
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot) && freeSlots < 2; ++slot)
             if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 ++freeSlots;
         for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END && freeSlots < 2; ++bagSlot)
@@ -1894,8 +1895,18 @@ void PlayerbotAI::RefreshPublicNote()
 
 void PlayerbotAI::NoteDamager(Unit* damager)
 {
-    if (!damager || damager == bot)
+    if (!damager)
         return;
+    if (damager == bot)
+    {
+        // Falling, lava, drowning and fatigue all reach DealDamage as self-damage.
+        // Clear the remembered attacker so a later death the hook reports with no
+        // killer is not credited to whichever unit hit the bot before the fall.
+        lastDamager_ = LastKillerInfo();
+        lastDamager_.isEnvironment = true;
+        lastDamager_.time = WorldTimer::getMSTime();
+        return;
+    }
     lastDamager_.name = damager->GetName();
     lastDamager_.level = damager->GetLevel();
     lastDamager_.isEnvironment = false;
@@ -1907,15 +1918,11 @@ void PlayerbotAI::NoteDamager(Unit* damager)
 void PlayerbotAI::SetLastKiller(Unit* killer)
 {
     lastKiller_.time = WorldTimer::getMSTime();
-    // Spirit of Redemption: the core saves the priest as a spirit (aura
-    // 27827) instead of killing it, then self-kills the spirit when the
-    // aura expires (spell 27965) - so the death hook arrives with killer
-    // == the bot itself and the real killing blow is only in the damager
-    // memory above. Fall back to it (96% of "Environment" deaths are
-    // priests 30+, Oct 2026 pool); a true self-kill with no remembered
-    // damager keeps the old Environment verdict. Only a recent damager counts
-    // (the spirit lasts 15 s), so a fall long after a fight stays Environment.
-    if ((!killer || killer == bot) && !lastDamager_.name.empty() &&
+    // A periodic tick whose caster left the map reaches Unit::Kill with no
+    // attacker, so the death hook names nobody: credit the last unit that hit
+    // the bot within 30 s. Environmental self-damage clears that memory in
+    // NoteDamager, so a fall or lava bath keeps the Environment label.
+    if (!killer && !lastDamager_.name.empty() && !lastDamager_.isEnvironment &&
         WorldTimer::getMSTimeDiff(lastDamager_.time, lastKiller_.time) <= 30000)
     {
         lastKiller_ = lastDamager_;
@@ -1928,6 +1935,7 @@ void PlayerbotAI::SetLastKiller(Unit* killer)
         lastKiller_.level = 0;
         lastKiller_.isEnvironment = true;
         lastKiller_.entry = 0;
+        lastKiller_.healthPct = 100.0f;
     }
     else
     {
@@ -4610,7 +4618,7 @@ uint32 PlayerbotAI::GetEquipGearScore(Player* player, bool withBags, bool withBa
     if (withBags)
     {
         // check inventory
-        for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+        for (uint8 i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(player); ++i)
         {
             if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
                 _fillGearScoreData(player, item, &gearScore, twoHandScore);

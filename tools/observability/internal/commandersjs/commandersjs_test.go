@@ -651,3 +651,9 @@ func TestAhBotUIJS(t *testing.T) {
 func TestRosterSearchJS(t *testing.T) {
 	runCheck(t, "roster_search_check.js", "../../web/static/js/app.js")
 }
+
+// TestBehaviourRefreshJS runs behaviour_refresh_check.js: a queued snapshot must not re-enable a Behaviour panel
+// that a newer server_info disabled.
+func TestBehaviourRefreshJS(t *testing.T) {
+	runCheck(t, "behaviour_refresh_check.js", "../../web/static/js/app.js")
+}

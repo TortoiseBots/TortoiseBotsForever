@@ -32,9 +32,9 @@ GUARD_CALLS = 2
 # or module table, and are outside slice 5; the count is named here so it cannot grow unnoticed.
 LEGACY_EXCEPTION = {"forever/src/host/TbUnported.h": 2}
 # The characters-database guard of the commander binding store (package P2, forever/docs/CMD-P2-NOTES.md). ForeverCore's abort rule covers every pool,
-# so the store asks information_schema the same way on the characters database; its three raw calls are the probe, one guarded SELECT and one guarded
-# synchronous statement, plus the one information_schema size read of the pool health panel, plus the fifth e928b3bfa added: the
-# queued statement (ExecuteAsync) the pool login/logout stamps write through. The stores themselves make none, and
+# so the store asks information_schema the same way on the characters database; its raw calls are the probe, one guarded SELECT, one guarded
+# synchronous statement and one queued statement, and the one information_schema size read of the pool health panel. The auction-house buyout
+# journal and its settlement evidence go through the same helpers, so they add none. The stores themselves make none, and
 # forever/tools/test_cmd_p2_wiring.py pins where every one of them stands.
 CHAR_GUARD_FILE = "forever/src/host/TbCharStore.h"
 CHAR_GUARD_CALLS = 5
@@ -108,6 +108,8 @@ class NoDirectQueries(unittest.TestCase):
         text = (ROOT / GUARD_FILE).read_text()
         self.assertIn("TbSqlNames::SelectNames(text, table, columns)", text)
         self.assertIn("bool* schemaMissing", text)
+        native = (ROOT / NATIVE_GUARD_FILE).read_text()
+        self.assertIn("inline QueryResult Query(char const* sql, bool* schemaMissing = nullptr)", native)
 
 
 if __name__ == "__main__":

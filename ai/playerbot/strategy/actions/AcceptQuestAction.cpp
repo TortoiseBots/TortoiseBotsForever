@@ -9,7 +9,21 @@
 #include "../../../../runtime/AltBotPolicy.h"
 #include "host/TbAltBotHelpers.h"
 #include "host/TbQuestHelpers.h"
+#include "host/text/TbBotTexts.h"
+#include "host/text/TbBotTextsPure.h"
+#include "TbBotSession.h"
 using namespace ai;
+
+// The offer that left this bot with a pending share: only the game's automatic party offer is taken with no quest giver. A hand
+// share gets the manual path even when the quest is marked to push itself to the party on accept, because the core wrote the same
+// pending record for both and only the packet the session saw tells them apart.
+static tbhost::quest::ShareOffer QuestShareOfferOf(Player* bot, uint32 questId)
+{
+    auto* session = dynamic_cast<TortoiseBots::BotSession*>(bot ? bot->GetSession() : nullptr);
+    if (session && session->QuestShareOfferOpcode(questId) == SMSG_QUEST_CONFIRM_ACCEPT)
+        return tbhost::quest::ShareOffer::PartyConfirm;
+    return tbhost::quest::ShareOffer::Manual;
+}
 
 static bool IsFixedRewardUpgrade(AiObjectContext* context, Quest const* quest)
 {
@@ -248,87 +262,83 @@ bool AcceptQuestShareAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     Player* bot = ai->GetBot();
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
-        return false;
-
     if (!ai->IsSafe(requester))
         requester = bot;
 
     WorldPacket& p = event.GetPacket();
+    if (p.size() < sizeof(uint32))
+        return false;
     p.rpos(0);
     uint32 quest;
     p >> quest;
     Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
 
-    if (!qInfo || !((bot) && !(bot)->GetPlayerSharingQuest().IsEmpty()))
-        return false;
+    // Both offers arrive as packets a bot session drops, so the share poll answers them here; the offer kind the session
+    // recorded says whether this is the game's automatic party acceptance (no giver) or a hand share (the sharer stays the
+    // giver and is answered). Hire, banned and vanilla refusals stay inside the helper so a matching pending share is
+    // cleared and the bot is not left busy for the next share.
+    bool const policyAllows =
+        TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())) &&
+        qInfo &&
+        !ai::IsBannedQuest(quest, !(qInfo != nullptr)) &&
+        tbhost::quest::IsVanillaEligible(qInfo);
 
-    // Shared from a party member: banned quests are refused even when the
-    // share popup fires.
-    if (ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr)) || !tbhost::quest::IsVanillaEligible(qInfo))
+    tbhost::quest::ShareConfirm const share =
+        tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo, policyAllows, QuestShareOfferOf(bot, quest));
+    if (share == tbhost::quest::ShareConfirm::NotPending || share == tbhost::quest::ShareConfirm::PolicyRefused)
         return false;
-
-    quest = qInfo->GetQuestId();
-    if (!tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo))
+    if (share == tbhost::quest::ShareConfirm::Refused)
     {
         ai->TellError(requester, BOT_TEXT("quest_cant_take"));
         return false;
     }
 
     // Issue #872: remember quests the autonomous alt took itself.
-    TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, quest);
+    TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, qInfo->GetQuestId());
     sPlayerbotAIConfig.logEvent(ai, "AcceptQuestShareAction", (qInfo)->GetLogTitle(), std::to_string(qInfo->GetQuestId()));
-    ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+        TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
     return true;
 }
 
 bool ConfirmQuestAction::Execute(Event& event)
 {
-    Player *bot = ai->GetBot();
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
-        return false;
+    Player* bot = ai->GetBot();
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
     WorldPacket& p = event.GetPacket();
+    if (p.size() < sizeof(uint32))
+        return false;
     p.rpos(0);
     uint32 quest;
     p >> quest;
     Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
-    if (!qInfo)
-        return false;
 
-    // Party-confirm popup for PARTY_ACCEPT quests: banned quests are never
-    // taken even when the popup fires.
-    if (ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr)))
-        return false;
+    // Party-confirm popup for PARTY_ACCEPT quests: check hire and banned-quest
+    // policy, but let ConfirmPartyAccept match and consume a pending share
+    // first so a refused popup does not leave the bot busy for future shares.
+    bool const policyAllows =
+        TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())) &&
+        qInfo &&
+        !ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr));
 
-    quest = qInfo->GetQuestId();
-    if( !bot->CanTakeQuest( qInfo, false ) )
+    tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, quest, qInfo, policyAllows);
+    if (confirm == tbhost::quest::ShareConfirm::NotPending ||
+        confirm == tbhost::quest::ShareConfirm::PolicyRefused)
+        return false;
+    if (confirm == tbhost::quest::ShareConfirm::Refused)
     {
         // can't take quest
         ai->TellError(requester, BOT_TEXT("quest_cant_take"));
         return false;
     }
 
-    if( bot->CanAddQuest( qInfo, false ) )
-    {
-        bot->AddQuest( qInfo, requester );
-        // Issue #872: remember quests the autonomous alt took itself.
-        TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, quest);
+    // Issue #872: remember quests the autonomous alt took itself.
+    TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, qInfo->GetQuestId());
 
-        if( bot->CanCompleteQuest( quest ) )
-            bot->CompleteQuest( quest );
-
-        if( qInfo->GetSrcSpell() > 0 )
-        {
-            bot->CastSpell(bot, qInfo->GetSrcSpell(), true);
-        }
-
-        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-        return true;
-    }
-
-    return false;
+    ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+        TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
+    return true;
 }
 
 bool QuestDetailsAction::Execute(Event& event)
@@ -380,7 +390,8 @@ bool QuestDetailsAction::Execute(Event& event)
             bot->CastSpell(bot, qInfo->GetSrcSpell(), true);
         }
 
-        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+        TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
         return true;
     }
 

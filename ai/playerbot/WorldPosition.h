@@ -11,6 +11,7 @@
 #include "ByteBuffer.h"
 #include "PathGenerator.h"
 #include <cstddef>
+#include <cmath>
 #include <atomic>
 #include <mutex>
 #include <unordered_map>
@@ -286,7 +287,8 @@ namespace ai
         std::vector<WorldPosition> gridFromCellPair(const CellCoord& cellPair) const;
 
         mGridPair getmGridPair() const {
-            return std::make_pair((int)(32 - x / SIZE_OF_GRIDS), (int)(32 - y / SIZE_OF_GRIDS)); }
+            return std::make_pair((int)std::floor(32.0 - double(x) / double(SIZE_OF_GRIDS)),
+                                  (int)std::floor(32.0 - double(y) / double(SIZE_OF_GRIDS))); }
 
         std::vector<mGridPair> getmGridPairs(const WorldPosition& secondPos) const;
         static std::vector<WorldPosition> frommGridPair(const mGridPair& gridPair, uint32 mapId);
@@ -297,7 +299,7 @@ namespace ai
 
         static bool isMmapLoaded(uint32 mapId, uint32 instanceId, int x, int y);
 
-        bool isMmapLoaded(uint32 instanceId) const { return isMmapLoaded(getMapId(), instanceId, getmGridPair().first, getmGridPair().second); }
+        bool isMmapLoaded(uint32 instanceId) const;
 
         static bool loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y);
         bool loadMapAndVMap(uint32 instanceId) const {return loadMapAndVMap(getMapId(), instanceId, getmGridPair().first, getmGridPair().second); }

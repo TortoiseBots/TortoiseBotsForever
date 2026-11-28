@@ -84,6 +84,8 @@ std::string_view AfterFirstWord(std::string_view text)
     return text.substr(i);
 }
 
+} // namespace
+
 bool InBattleground(Player const* player)
 {
     if (!player || !player->GetMap())
@@ -91,6 +93,8 @@ bool InBattleground(Player const* player)
     return player->GetBattlegroundId() != 0 || player->GetMap()->IsBattlegroundOrArena();
 }
 
+namespace
+{
 bool Online(Player const* player)
 {
     return player && player->IsInWorld();
@@ -107,29 +111,17 @@ std::string NameOf(ObjectGuid guid)
     return "a bound bot";
 }
 
+} // namespace
+
 // The hire ledger's recorded hirer, never the current master: a companion is created on a hire account, so the caller's
 // Battle.net account owns nothing of it, and the ledger is what says whose hire it is.
-bool HiredBy(Player const* hirer, Player const* bot)
+bool HiredByCaller(Player const* hirer, Player const* bot)
 {
     if (!hirer || !bot)
         return false;
     ObjectGuid const recorded = HireLifecycle::Instance().GetMaster(bot->GetGUID());
     return !recorded.IsEmpty() && recorded == hirer->GetGUID();
 }
-
-// One answer of one verb: the human lines a player reads, then one wire line. The chat path says every line; the addon path
-// captures them (player::SetReplySink) and sends them as addon messages. One builder, two transports.
-struct Outcome
-{
-    std::string intent;
-    bool ok = true;
-    std::string scope;
-    std::uint32_t count = 0;
-    std::string detail;
-    std::string code;
-    std::string message;
-    std::vector<std::string> lines;
-};
 
 void Emit(Player* player, Outcome const& outcome)
 {
@@ -151,6 +143,8 @@ Outcome Refused(std::string intent, std::string code, std::string text)
     return outcome;
 }
 
+namespace
+{
 constexpr char const* kUsage =
     ".bot commander bind <LeadBot> [<Bot> ...] [inparty] | .bot commander unbind | .bot commander status";
 
@@ -215,7 +209,7 @@ BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope con
         Member entry;
         entry.name = member->GetName();
         entry.verdict = Decide(caller, FactsOf(player, member, scope), Tier::Owner);
-        entry.hireOfCaller = HiredBy(player, member);
+        entry.hireOfCaller = HiredByCaller(player, member);
         if (entry.hireOfCaller)
             entry.pendingDismissal = HireLifecycle::Instance().IsDismissalPending(member->GetGUID());
         std::string guardCode, guardDetail;

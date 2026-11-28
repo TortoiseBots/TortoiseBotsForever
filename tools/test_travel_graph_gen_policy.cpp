@@ -5,8 +5,13 @@
 // duplicate schedule double-frees under _GLIBCXX_DEBUG (and AddressSanitizer).
 #include "../ai/playerbot/policy/travel/TravelGraphGenPolicy.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
+#include <set>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -188,9 +193,161 @@ int main()
     CHECK(!ai::TravelGenTaxiPathEligible(10, 500, 12, 36, 36, false, false, false));
     CHECK(!ai::TravelGenTaxiPathEligible(10, 500, 12, 0, 0, true, true, true));
 
-    // Per-tile Detour coordinate swap: tx matches gridY, ty matches gridX.
-    CHECK(ai::TravelGenTileCoordsMatch(42, 31, 31, 42));
-    CHECK(!ai::TravelGenTileCoordsMatch(31, 42, 31, 42));
+    // World grid indices are 0..63: a probe or a tile load outside them is refused.
+    CHECK(ai::TravelGenGridInBounds(0, 0, 64));
+    CHECK(ai::TravelGenGridInBounds(48, 31, 64));
+    CHECK(ai::TravelGenGridInBounds(63, 63, 64));
+    CHECK(!ai::TravelGenGridInBounds(-1, 31, 64));
+    CHECK(!ai::TravelGenGridInBounds(48, 64, 64));
+    CHECK(!ai::TravelGenGridInBounds(64, 0, 64));
+
+    // Point navmesh probe against a shifted-origin tile mesh with loaded edge tiles:
+    // points just inside all four map edges succeed, while points just outside (especially +X/+Y where
+    // int(32 - coord / SIZE_OF_GRIDS) used to truncate negative fractions to 0) and non-finite coords fail.
+    {
+        constexpr int kMaxGrids = 64;
+        constexpr float kGridSize = 533.3333f;
+        constexpr float kHalfSize = 32.0f * kGridSize;
+
+        struct ShiftedMesh
+        {
+            float origX = -20000.0f;
+            float origY = -19000.0f;
+            std::set<std::pair<int, int>> loadedTiles;
+
+            void calcTileLoc(float wx, float wy, int& tx, int& ty) const
+            {
+                tx = int(std::floor((wy - origY) / kGridSize));
+                ty = int(std::floor((wx - origX) / kGridSize));
+            }
+
+            bool navMeshTileLoaded(int gridX, int gridY, float px, float py) const
+            {
+                if (!ai::TravelGenGridInBounds(gridX, gridY, kMaxGrids))
+                    return false;
+                int tx = 0, ty = 0;
+                calcTileLoc(px, py, tx, ty);
+                return loadedTiles.count({ tx, ty }) != 0;
+            }
+
+            bool isMmapLoadedGrid(int gridX, int gridY) const
+            {
+                float const cornerX = (32 - gridX) * kGridSize;
+                float const cornerY = (32 - gridY) * kGridSize;
+                return navMeshTileLoaded(gridX, gridY, cornerX - kGridSize / 4.0f, cornerY - kGridSize / 4.0f);
+            }
+
+            bool isMmapLoadedPoint(float wx, float wy) const
+            {
+                int gridX = 0, gridY = 0;
+                if (!ai::TravelGenPointToGrid(wx, wy, kMaxGrids, kGridSize, gridX, gridY))
+                    return false;
+                return isMmapLoadedGrid(gridX, gridY);
+            }
+        } mesh;
+
+        // Load all four map-corner edge tiles (0,0), (0,63), (63,0), (63,63) via their interior samples.
+        for (int gx : { 0, 63 })
+        {
+            for (int gy : { 0, 63 })
+            {
+                float const sampleX = (32 - gx) * kGridSize - kGridSize / 4.0f;
+                float const sampleY = (32 - gy) * kGridSize - kGridSize / 4.0f;
+                int tx = 0, ty = 0;
+                mesh.calcTileLoc(sampleX, sampleY, tx, ty);
+                mesh.loadedTiles.insert({ tx, ty });
+            }
+        }
+
+        // Grid-index overload keeps probing the interior sample and accepts valid edge grids.
+        CHECK(mesh.isMmapLoadedGrid(0, 0));
+        CHECK(mesh.isMmapLoadedGrid(0, 63));
+        CHECK(mesh.isMmapLoadedGrid(63, 0));
+        CHECK(mesh.isMmapLoadedGrid(63, 63));
+        CHECK(!mesh.isMmapLoadedGrid(-1, 0));
+        CHECK(!mesh.isMmapLoadedGrid(64, 0));
+
+        // Points just inside each of the four map edges pass when their corner tile is loaded.
+        CHECK(mesh.isMmapLoadedPoint(kHalfSize - 0.1f, kHalfSize - 0.1f));
+        CHECK(mesh.isMmapLoadedPoint(kHalfSize - 10.0f, -kHalfSize + 10.0f));
+        CHECK(mesh.isMmapLoadedPoint(-kHalfSize + 0.1f, kHalfSize - 0.1f));
+        CHECK(mesh.isMmapLoadedPoint(-kHalfSize + 10.0f, -kHalfSize + 10.0f));
+
+        // Points just outside each of the four map edges (including +X/+Y where 32 - coord/SIZE_OF_GRIDS is in (-1, 0))
+        // must fail even though the adjacent edge tiles (0,0)/(0,63)/(63,0)/(63,63) are loaded.
+        CHECK(!mesh.isMmapLoadedPoint(kHalfSize + 0.1f, kHalfSize - 10.0f));
+        CHECK(!mesh.isMmapLoadedPoint(kHalfSize + 100.0f, kHalfSize - 10.0f));
+        CHECK(!mesh.isMmapLoadedPoint(kHalfSize + 500.0f, kHalfSize - 10.0f));
+        CHECK(!mesh.isMmapLoadedPoint(kHalfSize - 10.0f, kHalfSize + 0.1f));
+        CHECK(!mesh.isMmapLoadedPoint(kHalfSize - 10.0f, kHalfSize + 100.0f));
+        CHECK(!mesh.isMmapLoadedPoint(-kHalfSize - 0.1f, kHalfSize - 10.0f));
+        CHECK(!mesh.isMmapLoadedPoint(-kHalfSize - 100.0f, -kHalfSize + 10.0f));
+        CHECK(!mesh.isMmapLoadedPoint(kHalfSize - 10.0f, -kHalfSize - 0.1f));
+        CHECK(!mesh.isMmapLoadedPoint(-kHalfSize + 10.0f, -kHalfSize - 100.0f));
+        CHECK(!mesh.isMmapLoadedPoint(kHalfSize, 0.0f));
+        CHECK(!mesh.isMmapLoadedPoint(-kHalfSize, 0.0f));
+
+        // Non-finite and huge coordinates are refused without float-to-int UB.
+        float const nanVal = std::numeric_limits<float>::quiet_NaN();
+        float const infVal = std::numeric_limits<float>::infinity();
+        CHECK(!mesh.isMmapLoadedPoint(nanVal, 0.0f));
+        CHECK(!mesh.isMmapLoadedPoint(0.0f, infVal));
+        CHECK(!mesh.isMmapLoadedPoint(-infVal, 0.0f));
+        CHECK(!mesh.isMmapLoadedPoint(1e20f, 0.0f));
+    }
+
+    // First-boot progress is counted in start nodes, never in candidate attempts: a node on missing tiles can fail any
+    // number of pairs, so attempts have no bounded total and must not drive the counter or the log interval.
+    CHECK(ai::kTravelGenProgressUpdates == 25);
+    CHECK(ai::TravelGenProgressStep(0) == 0);
+    CHECK(ai::TravelGenProgressStep(1) == 1);
+    CHECK(ai::TravelGenProgressStep(25) == 1);
+    CHECK(ai::TravelGenProgressStep(40) == 2);
+    CHECK(ai::TravelGenProgressStep(1000) == 40);
+    CHECK(!ai::TravelGenProgressDue(0, 1000, 0));
+    CHECK(!ai::TravelGenProgressDue(39, 1000, 0));
+    CHECK(ai::TravelGenProgressDue(40, 1000, 0));
+    CHECK(!ai::TravelGenProgressDue(79, 1000, 40));
+    CHECK(ai::TravelGenProgressDue(80, 1000, 40));
+    CHECK(ai::TravelGenProgressDue(1000, 1000, 960));
+    CHECK(!ai::TravelGenProgressDue(1000, 1000, 1000));
+    CHECK(!ai::TravelGenProgressDue(1, 0, 0));
+
+    // A node that fails every attempt still finishes once: 500 failed pairs are one logged node, not 500/8 of a pair
+    // total, and a 1000-node pass logs 25 lines however many attempts its nodes spend.
+    {
+        auto simulate = [](std::uint32_t totalNodes, std::uint32_t attemptsPerNode) {
+            std::uint32_t doneNodes = 0, loggedNodes = 0, lines = 0, pairs = 0;
+            for (std::uint32_t node = 0; node < totalNodes; ++node)
+            {
+                for (std::uint32_t attempt = 0; attempt < attemptsPerNode; ++attempt)
+                    ++pairs;
+                ++doneNodes;
+                if (ai::TravelGenProgressDue(doneNodes, totalNodes, loggedNodes))
+                {
+                    loggedNodes = doneNodes;
+                    ++lines;
+                }
+            }
+            return std::make_tuple(doneNodes, pairs, lines);
+        };
+
+        auto const [oneDone, onePairs, oneLines] = simulate(1, 500);
+        CHECK(oneDone == 1);
+        CHECK(onePairs == 500);
+        CHECK(oneLines == 1);
+
+        auto const [manyDone, manyPairs, manyLines] = simulate(1000, 500);
+        CHECK(manyDone == 1000);
+        CHECK(manyPairs == 500000);
+        CHECK(manyLines == 25);
+    }
+
+    // First-boot walk-link estimate: minutes are spent time scaled by the nodes left over the nodes done.
+    CHECK(ai::TravelGenEtaMinutes(0, 0, 100) == 0);
+    CHECK(ai::TravelGenEtaMinutes(600, 50, 50) == 10);
+    CHECK(ai::TravelGenEtaMinutes(120, 100, 0) == 0);
+    CHECK(ai::TravelGenEtaMinutes(599, 10, 90) == 89);
 
     // Directed low-node pruning: overlapping small components (A -> C and B -> C) must not schedule C for deletion twice,
     // and a surviving component (G1..G5) that had a one-way route entry into C must have it erased.
@@ -221,6 +378,114 @@ int main()
         CHECK(map.nodes.size() == 5);
         CHECK(g1->routes.find(c) == g1->routes.end());
     }
+
+    // First-boot notice policy: reuse is promised only when an empty-store build persisted >= 1 node.
+    CHECK(ai::DecideTravelGenPersistNotice(false, true, 100) == ai::TravelGenPersistNotice::None);
+    CHECK(ai::DecideTravelGenPersistNotice(false, true, 0) == ai::TravelGenPersistNotice::None);
+    CHECK(ai::DecideTravelGenPersistNotice(false, false, 0) == ai::TravelGenPersistNotice::None);
+    CHECK(ai::DecideTravelGenPersistNotice(true, false, 0) == ai::TravelGenPersistNotice::NotWritable);
+    CHECK(ai::DecideTravelGenPersistNotice(true, true, 0) == ai::TravelGenPersistNotice::EmptyStoreRemains);
+    CHECK(ai::DecideTravelGenPersistNotice(true, true, 1) == ai::TravelGenPersistNotice::SavedReuseOnNextBoot);
+
+    // Two-boot simulation: when every generated overworld component is pruned (< 5 nodes), the saver writes 0 nodes,
+    // emits EmptyStoreRemains (not SavedReuseOnNextBoot), and the second boot sees an empty store and builds again.
+    {
+        std::size_t storedNodes = 0;
+        auto runBoot = [&](bool addLargeComponent, bool writable) {
+            bool const fromEmptyStore = (storedNodes == 0);
+            SimMap map;
+            if (fromEmptyStore)
+            {
+                SimNode* a = map.add(1);
+                SimNode* b = map.add(2);
+                a->setPathTo(b, true);
+                if (addLargeComponent)
+                {
+                    SimNode* n1 = map.add(10);
+                    SimNode* n2 = map.add(11);
+                    SimNode* n3 = map.add(12);
+                    SimNode* n4 = map.add(13);
+                    SimNode* n5 = map.add(14);
+                    n1->setPathTo(n2); n2->setPathTo(n3); n3->setPathTo(n4); n4->setPathTo(n5); n5->setPathTo(n1);
+                }
+                map.removeLowNodes();
+            }
+            if (writable && fromEmptyStore)
+                storedNodes = map.nodes.size();
+            return ai::DecideTravelGenPersistNotice(fromEmptyStore, writable, writable ? storedNodes : 0);
+        };
+
+        // Degraded world: pruned to 0 -> EmptyStoreRemains on boot 1, and boot 2 still sees empty store.
+        CHECK(runBoot(false, true) == ai::TravelGenPersistNotice::EmptyStoreRemains);
+        CHECK(storedNodes == 0);
+        CHECK(runBoot(false, true) == ai::TravelGenPersistNotice::EmptyStoreRemains);
+        CHECK(storedNodes == 0);
+
+        // Unwritable store: NotWritable on boot 1, and boot 2 still sees empty store.
+        CHECK(runBoot(true, false) == ai::TravelGenPersistNotice::NotWritable);
+        CHECK(storedNodes == 0);
+
+        // Healthy world: SavedReuseOnNextBoot on boot 1, then None on boot 2 (store is loaded, not rebuilt).
+        CHECK(runBoot(true, true) == ai::TravelGenPersistNotice::SavedReuseOnNextBoot);
+        CHECK(storedNodes == 5);
+        CHECK(runBoot(true, true) == ai::TravelGenPersistNotice::None);
+    }
+
+    // First-boot build working set: the tile key packs the map and both grid indices, so two tiles never collide; the
+    // cache is oldest-first, refreshes on touch, never grows past its limit, hands back the oldest key to unload, and can
+    // drop one map's tiles while keeping another's.
+    CHECK(ai::TravelGenTileKey(0, 0, 0) != ai::TravelGenTileKey(0, 0, 1));
+    CHECK(ai::TravelGenTileKey(0, 1, 0) != ai::TravelGenTileKey(0, 0, 1));
+    CHECK(ai::TravelGenTileKey(1, 0, 0) != ai::TravelGenTileKey(0, 0, 0));
+    {
+        ai::TravelGenTile const tile = ai::TravelGenUnpackTile(ai::TravelGenTileKey(571, 13, 29));
+        CHECK(tile.mapId == 571);
+        CHECK(tile.gridX == 13);
+        CHECK(tile.gridY == 29);
+    }
+    {
+        ai::TravelGenTileCache cache(3);
+        CHECK(cache.Size() == 0);
+        CHECK(!cache.Insert(ai::TravelGenTileKey(0, 1, 1)));   // room: nothing to unload
+        CHECK(!cache.Insert(ai::TravelGenTileKey(0, 1, 2)));
+        CHECK(!cache.Insert(ai::TravelGenTileKey(0, 1, 3)));
+        CHECK(cache.Size() == 3);
+
+        // Re-inserting a held tile only refreshes it: it is not the next eviction.
+        CHECK(!cache.Insert(ai::TravelGenTileKey(0, 1, 1)));
+        CHECK(cache.Size() == 3);
+
+        // A fourth tile evicts the oldest surviving one (1,2), not the refreshed (1,1).
+        std::optional<std::uint64_t> evicted = cache.Insert(ai::TravelGenTileKey(0, 1, 4));
+        CHECK(evicted.has_value());
+        CHECK(*evicted == ai::TravelGenTileKey(0, 1, 2));
+        CHECK(cache.Size() == 3);
+
+        // TakeMap hands back one map's keys and keeps the other maps' tiles.
+        std::optional<std::uint64_t> const full = cache.Insert(ai::TravelGenTileKey(1, 0, 0));
+        CHECK(full.has_value());
+        CHECK(*full == ai::TravelGenTileKey(0, 1, 3));
+        CHECK(cache.Size() == 3);
+        std::vector<std::uint64_t> const gone = cache.TakeMap(0);
+        CHECK(gone.size() == 2);   // (0,1,1) and (0,1,4)
+        CHECK(cache.Size() == 1);
+        for (std::uint64_t key : gone)
+            CHECK(ai::TravelGenUnpackTile(key).mapId == 0);
+        std::vector<std::uint64_t> const rest = cache.TakeAll();
+        CHECK(rest.size() == 1);
+        CHECK(rest[0] == ai::TravelGenTileKey(1, 0, 0));
+        CHECK(cache.Size() == 0);
+    }
+
+    // The build's pace knob: one pause per 50 finished nodes, never on node 0 (before any work was done) and never when
+    // the knob is 0 (the caller checks that separately).
+    CHECK(!ai::TravelGenPauseDue(0));
+    CHECK(!ai::TravelGenPauseDue(1));
+    CHECK(!ai::TravelGenPauseDue(49));
+    CHECK(ai::TravelGenPauseDue(50));
+    CHECK(!ai::TravelGenPauseDue(51));
+    CHECK(ai::TravelGenPauseDue(100));
+    CHECK(ai::TravelGenPauseDue(ai::kTravelGenPauseEveryNodes * 7));
 
     std::cout << "travel graph gen policy: OK\n";
     return 0;

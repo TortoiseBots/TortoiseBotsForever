@@ -79,6 +79,7 @@ void Reset()
     CharacterDatabase.extraTables["ai_playerbot_custom_strategy"] = { "owner" };
     CharacterDatabase.extraTables["tb_commander_binding"] = { "commander_guid" };
     CharacterDatabase.extraTables["tortoise_bots_guild_order"] = { "bot_guid" };
+    CharacterDatabase.extraTables["tortoise_bots_guild_order_refund"] = { "bot_guid" };
     CharacterDatabase.extraTables["tortoise_bots_guild_disenchant"] = { "bot_guid" };
     CharacterDatabase.extraTables["tortoise_bots_lineage"] = { "guid", "parent_guid", "founder_guid", "name", "race", "class", "created_at", "reached_60_at" };
     pool::LoadConfig();

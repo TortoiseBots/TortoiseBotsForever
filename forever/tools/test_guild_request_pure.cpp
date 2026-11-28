@@ -632,6 +632,39 @@ void PoolAccountCacheBounded()
     assert(cache.Find(kPoolAccountCacheMax + 1, verdict) && verdict);
 }
 
+// A failed account-name lookup is remembered for a short window: it is never a verdict (the caller still gets
+// Unknown), but the login database is not asked about the same account again inside the window.
+void PoolAccountFailuresRemembered()
+{
+    PoolAccountCache cache;
+    std::uint64_t const now = 1000000;
+    bool verdict = true;
+
+    assert(!cache.Find(7, verdict));
+    assert(!cache.FailureKnown(7, now));
+
+    cache.StoreFailure(7, now);
+    assert(cache.FailureKnown(7, now));
+    assert(cache.FailureKnown(7, now + kPoolAccountFailureTtlMs - 1));
+    assert(!cache.FailureKnown(7, now + kPoolAccountFailureTtlMs));
+    assert(!cache.Find(7, verdict));   // a failure is not stored as a verdict
+    assert(cache.Size() == 0);
+
+    // A lookup that answers replaces the failure window with the real verdict.
+    cache.StoreFailure(8, now);
+    cache.Store(8, false);
+    assert(!cache.FailureKnown(8, now));
+    assert(cache.Find(8, verdict) && !verdict);
+
+    // The failure map is bounded like the verdict map.
+    for (std::uint32_t id = 1; id <= kPoolAccountCacheMax; ++id)
+        cache.StoreFailure(id, now);
+    assert(cache.FailureCount() == kPoolAccountCacheMax);
+    cache.StoreFailure(kPoolAccountCacheMax + 1, now);
+    assert(cache.FailureCount() == 1);
+    assert(cache.FailureKnown(kPoolAccountCacheMax + 1, now));
+}
+
 void Codes()
 {
     assert(std::strcmp(RequestCode(RequestVerdict::Invite), "invited") == 0);
@@ -679,6 +712,7 @@ int main()
     LedgerPruned();
     PrecheckOrder();
     PoolAccountCacheBounded();
+    PoolAccountFailuresRemembered();
     Codes();
     return 0;
 }

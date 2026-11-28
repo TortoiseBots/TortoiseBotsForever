@@ -244,6 +244,49 @@ TortoiseBots.Dashboard.Host = "127.0.0.1"
 TortoiseBots.Dashboard.Port = 9195
 
 #
+#    TortoiseBots.Dashboard.AutoStart
+#        Description: Start the dashboard program (tools/observability) together with worldserver, while the module and
+#                     TortoiseBots.Dashboard.Enable are on. The server passes its own database login and the ForeverCore
+#                     flavor; the program sits next to worldserver or is named by TortoiseBots.Dashboard.Bin. When the
+#                     configured HTTP port is busy, the next free one is used, and a dashboard that already answers is
+#                     reused instead of starting a second copy. The server stops the dashboard it started.
+#        Default:     1
+#
+
+TortoiseBots.Dashboard.AutoStart = 1
+
+#
+#    TortoiseBots.Dashboard.HttpPort
+#        Description: The dashboard's web port (its -http-port). The port is checked on the address the dashboard binds
+#                     (TortoiseBots.Dashboard.HttpHost); when another program holds it, the next free port in the
+#                     following nine is used. A GM sees the address in use when logging in.
+#        Default:     8095
+#
+
+TortoiseBots.Dashboard.HttpPort = 8095
+
+#
+#    TortoiseBots.Dashboard.HttpHost
+#        Description: What the dashboard binds to (its -http-host). Empty = 127.0.0.1 on a normal host and 0.0.0.0 inside a
+#                     container, so a published port stays reachable. An HTTP_HOST environment variable in the server's
+#                     environment is used when this key is empty.
+#        Default:     ""
+#
+
+TortoiseBots.Dashboard.HttpHost = ""
+
+#
+#    TortoiseBots.Dashboard.Bin
+#        Description: The dashboard program the server starts. Empty = look next to worldserver for
+#                     tortoise-observability-linux-amd64 or tortoise-observability (Linux) and
+#                     tortoise-observability-windows-amd64.exe or tortoise-observability.exe (Windows). A relative path is
+#                     resolved against that folder.
+#        Default:     ""
+#
+
+TortoiseBots.Dashboard.Bin = ""
+
+#
 #    TortoiseBots.Dashboard.IntervalMs
 #        Description: How often the roster is sent, in milliseconds (at least 500).
 #        Default:     2000
@@ -259,7 +302,9 @@ TortoiseBots.Dashboard.IntervalMs = 2000
 #    TortoiseBots.Dashboard.NamesFile
 #        Description: Where the module writes the data tables the dashboard reads (items, world maps, spells, talents,
 #                     names), at world start. Empty = <LogsDir>/tortoisebots-items.json, -uimaps.json, -spells.json,
-#                     -talents.json, -names.json. Point the dashboard's -data-dir at that folder.
+#                     -talents.json, -names.json. An empty LogsDir (the core's shipped default) means the server's
+#                     working folder. The auto-started dashboard gets the ItemsFile and UiMapsFile paths as its
+#                     -items-file and -uimaps-file; a dashboard started by hand needs those flags.
 #        Default:     ""
 #
 
@@ -268,6 +313,36 @@ TortoiseBots.Dashboard.UiMapsFile = ""
 TortoiseBots.Dashboard.SpellsFile = ""
 TortoiseBots.Dashboard.TalentsFile = ""
 TortoiseBots.Dashboard.NamesFile = ""
+
+#
+#    TortoiseBots.Dashboard.DataDir
+#        Description: The folder the auto-started dashboard reads the module's tables from (its -data-dir); its own log
+#                     (dashboard.log) and its activity counters are written there too. Empty = the folder of
+#                     TortoiseBots.Dashboard.ItemsFile, normally LogsDir.
+#        Default:     ""
+#
+
+TortoiseBots.Dashboard.DataDir = ""
+
+#
+#    TortoiseBots.Dashboard.ArtDir
+#        Description: The ForeverCore art folder (maps/ and icons/) that tools/observability/scripts/gen_forever_art.py
+#                     wrote (the dashboard's -art-dir). Empty = no client art: the map keeps its plain grid and items keep
+#                     their text names.
+#        Default:     ""
+#
+
+TortoiseBots.Dashboard.ArtDir = ""
+
+#
+#    TortoiseBots.Dashboard.Ui3D
+#        Description: Turn on the dashboard's v2 3D model viewer (its -ui-3d) for the auto-started dashboard. The viewer
+#                     loads model data from Wowhead, so the browser showing the dashboard needs internet access for that
+#                     panel; 0 keeps it off.
+#        Default:     1
+#
+
+TortoiseBots.Dashboard.Ui3D = 1
 
 #
 #    TortoiseBots.Dashboard.Runs
@@ -629,7 +704,8 @@ TortoiseBots.World.LockboxMail = 1
 #
 #    TortoiseBots.Dashboard.TraceDir
 #        Description: Where the module writes a summary of every dungeon or raid run with bots (bosses killed and when,
-#                     wipes, deaths, party, outcome) for the dashboard's Dungeon runs tab. Empty = <LogsDir>/runs.
+#                     wipes, deaths, party, outcome) for the dashboard's Dungeon runs tab. Empty = <LogsDir>/runs, and an
+#                     empty LogsDir (the core's shipped default) means the server's working folder.
 #                     Point the dashboard's -trace-dir (TBDASH_TRACE_DIR) at it.
 #        Default:     ""
 #
@@ -909,6 +985,25 @@ TortoiseBots.Run.GmObserver = 1
 TortoiseBots.Run.SelfRecover = 1
 
 #
+#    TortoiseBots.Run.EnterServerAreaTriggers
+#        Description: `.tb enter ... map <id>` for an instance whose way in is a server-side area trigger: an `areatrigger`
+#                     spawn whose action teleports the player to a `world_safe_locs` row on the instance map (Ruins of
+#                     Lordaeron, Hall of Thanes). On, a bot is walked into that spawn's real shape (box, polygon, cylinder,
+#                     disk or sphere, with the spawn's rotation, tested the way the core's own trigger tests it) - on the
+#                     spawn's map and in its phase, where the trigger's own conditions and flags would act on it - and the
+#                     CORE's trigger teleports it; the host never teleports an entrance itself. The leader goes first and
+#                     its party follows into the same instance: a member waits at a point checked to be outside the shape
+#                     until the core would select its leader's instance for it, and a member the core would land in another
+#                     copy is refused, and sent back to that outside point if the core takes it in anyway. The follower
+#                     rules (leader first, the core's instance selection, the way back out of another copy) are the same
+#                     for a client area trigger's entry. The reply says via=server-at. Off, such a map keeps the old
+#                     no-trigger answer.
+#        Default:     0
+#
+
+TortoiseBots.Run.EnterServerAreaTriggers = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Bg.Enable
@@ -975,6 +1070,20 @@ TortoiseBots.Bg.MinPlayersPerTeam = 5
 #
 
 TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
+
+#
+#    TortoiseBots.Bg.Av.Tactics
+#        Description: Alterac Valley battle tactics for the bots inside the match: one bot in five defends (the node of its own
+#                     side an enemy has assaulted, otherwise its nearest standing tower), the rest attack in their side's order
+#                     (towers and graveyards, the banners used when the bot reaches them), an even-guid attacker takes Snowfall
+#                     first, a bot that assaulted a node waits beside it until it flips or the capture window passes, and once
+#                     the enemy towers are gone the attackers go for the enemy general. Off by default; at 0 the match is the
+#                     fill's (bots fight and leave) and this layer only clears an objective a switch turned off mid-match left
+#                     behind. Needs `av` in Bg.Maps.
+#        Default:     0
+#
+
+TortoiseBots.Bg.Av.Tactics = 0
 
 #
 #    TortoiseBots.Bg.MaxInstancesWithBots
@@ -1234,6 +1343,21 @@ TortoiseBots.RaidConsumables.FreeForOwned = 0
 
 TortoiseBots.Texts.Localize = 0
 
+#    --- Bot texts ---
+#
+#    TortoiseBots.BotTexts.Enable
+#        Description: Load the engine's own reply lines from the world table `ai_playerbot_texts` (the 52 rows shipped
+#                     in forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql): the quest answers, the equip, loot
+#                     and use replies, the stay, grind and attack lines and the travel waits. The rows are English; a
+#                     name with several rows answers one at random. With 0 the table is not read: every lookup answers
+#                     the empty text, so those reply lines are not sent; a placeholder lookup still answers the
+#                     engine's literal English lines, never an internal key. Read when the bot engine loads its configuration (a restart applies a
+#                     change).
+#        Default:     0
+#
+
+TortoiseBots.BotTexts.Enable = 0
+
 #
 #    --- Raid chat ---
 #
@@ -1284,3 +1408,17 @@ TortoiseBots.RaidChat.Boss = 1
 TortoiseBots.RaidChat.BotCooldownSeconds = 8
 TortoiseBots.RaidChat.GroupGapSeconds = 3
 TortoiseBots.RaidChat.GroupPerMinute = 6
+
+#
+#    --- Bot say lines ---
+#
+#    TortoiseBots.Chat.Say
+#        Description: Bots call out a combat condition in say to the players around them: critically low health, low
+#                     health, low mana, a crowd of three or more attackers, and a hunter's carried ammo under 100
+#                     rounds. One line per bot per 30 s, one of three English lines per row. The switch gates both the rows and the lines: with it at 0 no bot gets the
+#                     say rows, and an order that adds the strategy by hand still says nothing. Off by default: the bots
+#                     keep the quiet behaviour the chatter removal left them with. Read at load and on `.reload config`.
+#        Default:     0
+#
+
+TortoiseBots.Chat.Say = 0

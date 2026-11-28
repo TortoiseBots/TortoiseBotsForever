@@ -1,7 +1,8 @@
 // Piece C (roll won): the host side of the won-roll poll. The headless session never sees SMSG_LOOT_ROLL_WON,
 // so this poll remembers the bot's open rolls and raises the `loot roll won` trigger event once when a roll
-// disappears with the bot as winner. The event packet has the SMSG_LOOT_ROLL_WON shape RollWonLogAction parses
-// (owner, slot, item id, suffix, property, winner), with the winner set to the bot itself.
+// disappears with the bot as winner - also when the item stayed on the corpse because the bags were full, so
+// the engine can make room and re-loot it. The event packet has the SMSG_LOOT_ROLL_WON shape RollWonLogAction
+// parses (owner, slot, item id, suffix, property, winner), with the winner set to the bot itself.
 //
 // Threading: world thread only (WorldPacketTrigger::Check runs on the bot's AI tick, the same thread the L9
 // roll poll reads Player::GetLootRolls on).
@@ -38,7 +39,8 @@ std::map<ObjectGuid, BotWonMemo>& WonMemo();
 // The bags count of one item id (backpack and bags, the same traversal as the item push poll).
 uint32_t WonBagCount(Player* bot, uint32_t itemId);
 
-// The loot slot of one remembered roll, or null when the loot is gone or offers it no more.
+// The loot slot of one remembered roll, or null when the loot is gone. Read from the corpse's or chest's
+// loot on the bot's map, not from an open window: a winner whose bags were full usually has none open.
 LootItem const* WonSlotOf(Player* bot, ObjectGuid owner, uint32_t slot);
 
 // One poll tick: remember the open rolls, resolve the disappeared ones, raise at most one `loot roll won`
