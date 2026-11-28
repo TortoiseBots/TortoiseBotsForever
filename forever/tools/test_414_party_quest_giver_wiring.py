@@ -129,26 +129,26 @@ def check_share_action_uses_the_recorded_offer(text):
         raise AssertionError("the offer kind comes from the packet the session saw, not from a quest flag")
     if not re.search(r"dynamic_cast<TortoiseBots::BotSession\*>\(bot \? bot->GetSession\(\) : nullptr\)", text):
         raise AssertionError("the action must read the offer from the bot's own session")
-    if not re.search(r"session->QuestShareOfferOpcode\(questId\)\s*==\s*SMSG_QUEST_CONFIRM_ACCEPT", text):
-        raise AssertionError("only the core's automatic party offer is a party confirmation")
+    if not re.search(r"session->TakeQuestShareOffer\(questId, bot->GetPlayerSharingQuest\(\)\)\s*==\s*SMSG_QUEST_CONFIRM_ACCEPT", text):
+        raise AssertionError("only the core's automatic party offer, from the pending sharer, is a party confirmation")
     if not re.search(r"return tbhost::quest::ShareOffer::Manual;", text):
         raise AssertionError("every other pending share is a hand share")
 
 
 def check_bot_session_records_the_offer(session_h, session_cpp):
     """#458: the only signal a bot has is the packet, so the session must keep the offer that arrived."""
-    if "uint32 QuestShareOfferOpcode(uint32 questId) const;" not in session_h:
-        raise AssertionError("the session must expose the last offer for a quest")
-    if not re.search(r"_questShareOfferQuestId == questId \? _questShareOfferOpcode : 0", session_cpp):
-        raise AssertionError("the recorded offer must be matched to the pending quest")
+    if "uint32 TakeQuestShareOffer(uint32 questId, ObjectGuid const& sharer);" not in session_h:
+        raise AssertionError("the session must hand out (and consume) the offer for a quest and its sharer")
+    if "sp::Match(_questShareOffer, questId, sharer.GetRawValue(0), sharer.GetRawValue(1))" not in session_cpp:
+        raise AssertionError("the recorded offer must be matched to the pending quest and sharer")
     if "SMSG_QUEST_CONFIRM_ACCEPT || packet->GetOpcode() == SMSG_QUEST_GIVER_QUEST_DETAILS" not in session_cpp:
         raise AssertionError("SendPacket must record both share offers")
     capture = body(session_cpp, "void BotSession::CaptureQuestShareOffer(WorldPacket const& packet)")
-    if "share_packet::Parse(" not in capture:
+    if "sp::Parse(" not in capture:
         raise AssertionError("the session must use the shared wire parser")
-    if "emptyInform" not in PURE and "inform.IsEmpty" not in capture:
+    if "if (out.sharer.empty)" not in PURE:
         raise AssertionError("a quest giver's own details page (no sharing player) must not count as a share")
-    if "_questShareOfferOpcode = opcode;" not in capture:
+    if "_questShareOffer = sp::AfterPacket(_questShareOffer, parsed);" not in capture:
         raise AssertionError("the parsed offer must be recorded")
 
 

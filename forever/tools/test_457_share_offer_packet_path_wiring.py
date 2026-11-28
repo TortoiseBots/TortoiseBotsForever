@@ -49,21 +49,25 @@ def check(session_cpp=SESSION_CPP, action=ACTION, helpers=HELPERS):
         raise AssertionError("the share capture must run before the slice-only cast queue")
 
     capture = body(session_cpp, "void BotSession::CaptureQuestShareOffer(WorldPacket const& packet)")
-    if "share_packet::Parse(" not in capture:
-        raise AssertionError("the session must use the shared byte parser that the pure packet test drives")
-    if "packet.data(), packet.size()" not in capture:
-        raise AssertionError("the parser must receive the native packet bytes")
-    if "SMSG_QUEST_GIVER_QUEST_DETAILS" not in capture:
-        raise AssertionError("the session must select the details layout by the native opcode")
-    if "Offer::None" not in capture:
-        raise AssertionError("a giver's own details page must be rejected before recording a share")
-    if "_questShareOfferQuestId == questId ? _questShareOfferOpcode : 0" not in session_cpp:
-        raise AssertionError("the recorded offer must be matched to its quest")
+    if "sp::Parse(packet.GetOpcode() == SMSG_QUEST_GIVER_QUEST_DETAILS, packet.data(), packet.size())" not in capture:
+        raise AssertionError("the session must parse the native bytes with the shared parser the pure test drives")
+    if "_questShareOffer = sp::AfterPacket(_questShareOffer, parsed);" not in capture:
+        raise AssertionError("the record must follow AfterPacket (a share replaces it, an unreadable share packet clears it)")
+
+    take = body(session_cpp, "uint32 BotSession::TakeQuestShareOffer(uint32 questId, ObjectGuid const& sharer)")
+    if "sp::Match(_questShareOffer, questId, sharer.GetRawValue(0), sharer.GetRawValue(1))" not in take:
+        raise AssertionError("the record must be matched to the pending quest AND its sharer (all 128 guid bits)")
+    if "_questShareOffer = sp::Captured();" not in take:
+        raise AssertionError("the record must be consumed by the answer")
+    if take.index("_questShareOffer = sp::Captured();") > take.index("return SMSG_QUEST_CONFIRM_ACCEPT;"):
+        raise AssertionError("the record must be consumed before the answer returns")
 
     if "IsPushedToPartyOnAccept" in action:
         raise AssertionError("the action must not infer the offer from the quest flag")
-    if "QuestShareOfferOpcode(questId)" not in action or "SMSG_QUEST_CONFIRM_ACCEPT" not in action:
-        raise AssertionError("the action must read the offer the session recorded")
+    if "session->TakeQuestShareOffer(questId, bot->GetPlayerSharingQuest()) == SMSG_QUEST_CONFIRM_ACCEPT" not in action:
+        raise AssertionError("the action must take the record for the core's pending sharer")
+    if "bot->GetSharedQuestID() == questId" not in action:
+        raise AssertionError("the action must ask only for the core's pending quest")
     if "ShareOffer::PartyConfirm" not in helpers or "ShareOffer::Manual" not in helpers:
         raise AssertionError("the host helper must dispatch on the recorded ShareOffer")
 
@@ -79,7 +83,17 @@ class ShareOfferPacketPathWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check(session_cpp=SESSION_CPP.replace("CaptureQuestShareOffer(*packet);", ""))
         with self.assertRaises(AssertionError):
-            check(action=ACTION.replace("QuestShareOfferOpcode(questId)", "0"))
+            check(action=ACTION.replace("bot->GetPlayerSharingQuest()", "ObjectGuid::Empty"))
+        with self.assertRaises(AssertionError):
+            check(session_cpp=SESSION_CPP.replace("_questShareOffer = sp::Captured();   // consumed", "// not consumed"))
+
+    def test_the_parser_reads_the_core_packed_guid(self):
+        # Review of 074a7d9c3 (high): ForeverCore's packed ObjectGuid has a two-byte mask and up to 16 payload bytes.
+        pure = (ROOT / "forever/src/host/TbQuestShareOfferPure.h").read_text()
+        self.assertIn("std::uint16_t const mask = std::uint16_t(data[pos] | (std::uint16_t(data[pos + 1]) << 8));", pure)
+        self.assertIn("for (unsigned i = 0; i < 16; ++i)", pure)
+        self.assertIn("if ((mask & 0x8000u) == 0)", pure)
+        self.assertNotIn("std::uint8_t const mask = data[pos++];", pure)
 
 
 if __name__ == "__main__":

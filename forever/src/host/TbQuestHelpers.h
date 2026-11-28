@@ -265,7 +265,7 @@ enum class ShareConfirm : uint8
 };
 
 // Which of the core's two offers left the bot with a pending share. It writes the same pending record for both and a bot session
-// drops both packets, so the offer kind is recorded when the packet arrives (BotSession::QuestShareOfferOpcode): a hand share keeps
+// drops both packets, so the offer kind is recorded when the packet arrives (BotSession::TakeQuestShareOffer, bound to the pending quest and sharer): a hand share keeps
 // the sharing player as the quest's giver and answers him; the game's automatic party offer is taken with no giver, as the core's
 // own confirm handler does. A quest being marked to push itself to the party on accept says nothing about how this share arrived.
 enum class ShareOffer : uint8

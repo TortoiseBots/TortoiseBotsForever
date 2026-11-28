@@ -285,21 +285,23 @@ void BotSession::CaptureSpellDelay(WorldPacket const& packet)
 // InformUnit is the player whose share the details page belongs to; a quest giver's own details page leaves it empty, so it is not a share.
 void BotSession::CaptureQuestShareOffer(WorldPacket const& packet)
 {
-    uint32 const opcode = packet.GetOpcode();
-    uint32 questId = 0;
-    tbhost::quest::share_packet::Offer const offer = tbhost::quest::share_packet::Parse(
-        opcode == SMSG_QUEST_GIVER_QUEST_DETAILS, packet.data(), packet.size(), questId);
-    if (offer == tbhost::quest::share_packet::Offer::None)
-        return;
+    namespace sp = tbhost::quest::share_packet;
+    sp::ParsedOffer const parsed = sp::Parse(packet.GetOpcode() == SMSG_QUEST_GIVER_QUEST_DETAILS, packet.data(), packet.size());
     std::lock_guard<std::mutex> lock(_questShareOfferLock);
-    _questShareOfferOpcode = opcode;
-    _questShareOfferQuestId = questId;
+    _questShareOffer = sp::AfterPacket(_questShareOffer, parsed);
 }
 
-uint32 BotSession::QuestShareOfferOpcode(uint32 questId) const
+uint32 BotSession::TakeQuestShareOffer(uint32 questId, ObjectGuid const& sharer)
 {
+    namespace sp = tbhost::quest::share_packet;
     std::lock_guard<std::mutex> lock(_questShareOfferLock);
-    return _questShareOfferQuestId == questId ? _questShareOfferOpcode : 0;
+    sp::Offer const kind = sp::Match(_questShareOffer, questId, sharer.GetRawValue(0), sharer.GetRawValue(1));
+    _questShareOffer = sp::Captured();   // consumed: the next share is judged on its own packet only
+    if (kind == sp::Offer::PartyConfirm)
+        return SMSG_QUEST_CONFIRM_ACCEPT;
+    if (kind == sp::Offer::Manual)
+        return SMSG_QUEST_GIVER_QUEST_DETAILS;
+    return 0;
 }
 
 void BotSession::PushCastResult(CastResult const& result)
