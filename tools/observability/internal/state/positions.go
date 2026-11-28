@@ -85,6 +85,7 @@ func positionRow(b model.BotSnapshot) model.MapPositionRow {
 	return model.MapPositionRow{
 		GUID:     b.GUID,
 		Name:     b.Name,
+		Surname:  b.Surname,
 		Player:   b.Player,
 		Kind:     b.Kind,
 		Class:    b.Class,
