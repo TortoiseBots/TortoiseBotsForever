@@ -21,6 +21,9 @@
 // Bunker, then Stonehearth Graveyard, Icewing Bunker, Stormpike Graveyard, Dun Baldar South and North, Stormpike Aid Station; the
 // Alliance takes Iceblood Tower, Iceblood Graveyard, Tower Point, Frostwolf Graveyard, East and West Frostwolf towers, Frostwolf
 // Relief Hut. The defender's share of the team (one bot in five) is this round's replacement for TB's role index.
+//
+// A node the host could not find a walkable route to (routeBlocked) is skipped the way an exhausted click retry is, so a bot goes
+// to an objective it can reach instead of standing off one it cannot; the host drops the skip after its own wait.
 
 #include <array>
 #include <cmath>
@@ -190,6 +193,7 @@ struct AvObjectiveFacts
     std::array<AvPoint, 2> generals{};   // [0] Vanndar (the Alliance general), [1] Drek'Thar (the Horde's)
     std::array<bool, kAvNodeCount> holdExpired{};  // the node has read as assaulted for kAvAssaultHoldMs: no longer worth holding
     std::array<bool, kAvNodeCount> clickBlocked{}; // bounded click retries exhausted without a node-state change
+    std::array<bool, kAvNodeCount> routeBlocked{}; // no walkable route to this node's objective for now: take the next one
 };
 
 struct AvClickState
@@ -335,7 +339,7 @@ inline AvObjective AvChooseObjective(AvObjectiveFacts const& facts)
         float bestDistance = 0;
         for (std::int32_t node = 0; node < std::int32_t(kAvNodeCount); ++node)
         {
-            if (facts.clickBlocked[std::size_t(node)] ||
+            if (facts.clickBlocked[std::size_t(node)] || facts.routeBlocked[std::size_t(node)] ||
                 !AvOwnNode(node, facts.side) || !AvEnemyAssaulted(facts.nodes[std::size_t(node)], facts.side))
                 continue;
             float const distance = detail::AvDistance(facts.position, facts.nodePoints[std::size_t(node)]);
@@ -352,7 +356,8 @@ inline AvObjective AvChooseObjective(AvObjectiveFacts const& facts)
         best = -1;
         for (std::int32_t node = 0; node < std::int32_t(kAvNodeCount); ++node)
         {
-            if (!AvTowerNode(node) || !AvOwnNode(node, facts.side) || !AvOursHeld(facts.nodes[std::size_t(node)], facts.side))
+            if (facts.routeBlocked[std::size_t(node)] || !AvTowerNode(node) || !AvOwnNode(node, facts.side) ||
+                !AvOursHeld(facts.nodes[std::size_t(node)], facts.side))
                 continue;
             float const distance = detail::AvDistance(facts.position, facts.nodePoints[std::size_t(node)]);
             if (best < 0 || distance < bestDistance)
@@ -376,7 +381,7 @@ inline AvObjective AvChooseObjective(AvObjectiveFacts const& facts)
         return detail::AvGeneral(facts.generals[std::size_t(AvEnemyGeneralIndex(facts.side))]);
 
     // Rule 4: Snowfall while it is neutral or the enemy holds it.
-    if (facts.snowfallFirst && !facts.clickBlocked[3] &&
+    if (facts.snowfallFirst && !facts.clickBlocked[3] && !facts.routeBlocked[3] &&
         (facts.nodes[3] == AvNodeState::Neutral || AvEnemyHeld(facts.nodes[3], facts.side)))
         return detail::AvClick(3, facts.nodePoints[3]);
 
@@ -385,7 +390,7 @@ inline AvObjective AvChooseObjective(AvObjectiveFacts const& facts)
     for (std::int32_t node : (facts.side == BgSide::Alliance ? kAvAllianceAttackOrder : kAvHordeAttackOrder))
     {
         AvNodeState const state = facts.nodes[std::size_t(node)];
-        if (AvOursHeld(state, facts.side))
+        if (AvOursHeld(state, facts.side) || facts.routeBlocked[std::size_t(node)])
             continue;
         if (AvOursAssaulted(state, facts.side))
         {

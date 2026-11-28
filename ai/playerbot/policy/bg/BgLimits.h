@@ -35,6 +35,7 @@ inline constexpr float kAvBannerSearchYd = 12.0f;          // search radius arou
 inline constexpr float kAvAssaultHoldYd = 15.0f;           // an attacker waits this close to a node it assaulted, until it flips
 inline constexpr float kAvDefendStandYd = 10.0f;           // a defender with nothing to save stands this far from its tower
 inline constexpr std::uint32_t kAvObjectiveRouteRetryMs = 5000;  // an objective with no walkable route is tried again after this, not every tick
+inline constexpr std::uint32_t kAvObjectiveRouteBlockMs = 60000; // a node whose objective could not be routed is skipped by the step for this long
 
 
 } // namespace bg

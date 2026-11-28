@@ -40,6 +40,15 @@ constexpr std::uint32_t kObjectiveStateStaleMs = 60000;
 // The leash key BG2's target order reads (ai/playerbot/strategy/values/EnemyPlayerValue.cpp, PickInBattleground).
 constexpr char const* kObjectiveKey = "bg objective";
 
+// What starting a walk came to: the bot walks the route, it already stands at the point (a zero-length route is not launched,
+// the core would stop whatever movement it has), or there is no route to the point for now.
+enum class WalkStart : std::uint8_t
+{
+    Started = 0,
+    Arrived,
+    Refused,
+};
+
 // The walk this layer launched, per bot. The spline id (the core gives every launch a new one) proves the bot's movement is
 // still ours, and the target lets a tick keep the walk instead of computing its path again every second. A failed route is
 // remembered so the next ticks back off instead of running the same path search once a second.
@@ -208,7 +217,7 @@ void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& targ
 // Launches the walk only on a route the core's path search completed on the terrain. A point move's own path fallback is a
 // direct line (PointMovementGenerator::Initialize), so an unreachable banner or a missing navmesh tile would send the bot
 // through a tower wall; this walk leaves the bot standing instead.
-bool StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t now)
+WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t now)
 {
     ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
     state.lastMs = now;
@@ -219,22 +228,28 @@ bool StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t now)
     if (!routed)
     {
         RefuseObjectiveMove(bot, state, target, now);
-        return false;
+        return WalkStart::Refused;
     }
 
+    // A route that ends where it starts is not a walk: launching it would make the core end the spline the bot is on, which may
+    // be another layer's movement (the search rounds the destination to the nearest point on its polygon).
+    Movement::PointsArray const& route = path.GetPath();
+    if (route.size() < 2 || (route.back() - route.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd)
+        return WalkStart::Arrived;
+
     Movement::MoveSplineInit init(bot);
-    init.MovebyPath(path.GetPath());
+    init.MovebyPath(route);
     if (!init.Launch())
     {
         // The core refused the route it just searched (an empty or invalid path): like no route at all, and never recorded as
         // this layer's walk, or a later cancel would stop whatever movement the bot has by then.
         RefuseObjectiveMove(bot, state, target, now);
-        return false;
+        return WalkStart::Refused;
     }
     state.routeFailed = false;
     state.target = target;
     state.splineId = bot->movespline ? bot->movespline->GetId() : 0;
-    return state.splineId != 0;
+    return state.splineId != 0 ? WalkStart::Started : WalkStart::Refused;
 }
 
 } // namespace
@@ -323,7 +338,11 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         }
     }
 
-    bool const wantsMove = !bot->IsInCombat() && (approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd);
+    // Nothing to walk when the bot already stands at the point: a route of zero length would only make the core stop whatever
+    // movement the bot has.
+    bool const atTarget = Distance3d(bot, moveTarget) <= kMoveSampleYd;
+    bool const wantsMove = !atTarget && !bot->IsInCombat() &&
+        (approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd);
     ObjectiveState const* state = FindObjectiveState(bot);
     bool const refused = wantsMove && state && RouteBackedOff(*state, moveTarget, now);
 
@@ -338,12 +357,30 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     else
         WriteObjective(bot, step.point);
 
+    bool routeRefused = refused;
     // One walk at a time: a bot already walking to the same objective keeps its path, unrelated movement stays, and a rejected
     // banner interaction approaches the live banner until the core accepts it.
     if (wantsMove && !refused && ShouldStartObjectiveMove(bot, moveTarget, approachBanner, now))
-        acted = StartObjectiveMove(bot, moveTarget, now);
+    {
+        WalkStart const started = StartObjectiveMove(bot, moveTarget, now);
+        acted = started == WalkStart::Started;
+        routeRefused = started == WalkStart::Refused;
+    }
+
+    // No new walk was launched, but the bot may still be on one this layer started for the objective it had before: a step that
+    // needs no walk (a hold point the bot already stands by) ends that walk instead of letting it carry on.
+    if (!acted && !routeRefused)
+    {
+        if (ObjectiveState* walk = FindObjectiveState(bot))
+            if (IsObjectiveWalkActive(bot, *walk) && Distance2d(walk->target, moveTarget) > kAvObjectiveMoveYd)
+                StopObjectiveWalk(bot, *walk);
+    }
+
     if (step.result)
+    {
         step.result->acted = acted;
+        step.result->routeRefused = routeRefused;
+    }
     return acted;
 }
 

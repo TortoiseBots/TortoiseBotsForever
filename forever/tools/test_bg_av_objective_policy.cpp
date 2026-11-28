@@ -294,6 +294,64 @@ int main()
         CHECK(objective.node == 2);                              // 10 is ours; 2 is the next entry
     }
 
+    // ---- routeBlocked: a node the host cannot route to is skipped for the next objective of the step ----
+    {
+        // An attacker whose first list entry has no walkable route takes the next entry instead of standing off it.
+        bg::AvObjectiveFacts f = Facts(bg::BgSide::Horde);
+        f.routeBlocked[10] = true;                               // Stonehearth Bunker is unreachable from here
+        bg::AvObjective objective = bg::AvChooseObjective(f);
+        CHECK(objective.action == bg::AvAction::Click);
+        CHECK(objective.node == 2);                              // Stonehearth Graveyard, the list's next entry
+
+        // The Snowfall step is skipped the same way when its route is refused.
+        f = Facts(bg::BgSide::Alliance);
+        f.snowfallFirst = true;
+        f.routeBlocked[3] = true;
+        objective = bg::AvChooseObjective(f);
+        CHECK(objective.action == bg::AvAction::Click);
+        CHECK(objective.node == 11);                             // the list's first entry, not Snowfall
+
+        // A blocked entry is skipped wherever it sits in the list, including our own assault on it.
+        f = Facts(bg::BgSide::Horde);
+        f.nodes[10] = bg::AvNodeState::HordeAssaulted;
+        f.routeBlocked[10] = true;
+        objective = bg::AvChooseObjective(f);
+        CHECK(objective.action == bg::AvAction::Click);
+        CHECK(objective.node == 2);
+
+        // Every entry blocked: no objective at all, never a walk to one of the blocked nodes.
+        f = Facts(bg::BgSide::Horde);
+        for (std::int32_t node : bg::kAvHordeAttackOrder)
+            f.routeBlocked[std::size_t(node)] = true;
+        objective = bg::AvChooseObjective(f);
+        CHECK(objective.action == bg::AvAction::None);
+        CHECK(objective.node == -1);
+    }
+
+    // ---- routeBlocked (defender): the nearest assaulted node, or the tower to stand by, is skipped when it cannot be reached ----
+    {
+        bg::AvObjectiveFacts f = Facts(bg::BgSide::Alliance);
+        f.attacker = false;
+        f.nodes[2] = bg::AvNodeState::HordeAssaulted;            // 20 yd away
+        f.nodes[1] = bg::AvNodeState::HordeAssaulted;            // 80 yd away
+        f.position = { 180.0f, 0.0f, 0.0f };
+        CHECK(bg::AvChooseObjective(f).node == 2);
+        f.routeBlocked[2] = true;
+        bg::AvObjective objective = bg::AvChooseObjective(f);
+        CHECK(objective.action == bg::AvAction::Click);
+        CHECK(objective.node == 1);
+
+        // Nothing to save but the nearest own tower has no route: the next own tower answers.
+        f = Facts(bg::BgSide::Alliance);
+        f.attacker = false;
+        f.position = { 650.0f, 0.0f, 0.0f };
+        CHECK(bg::AvChooseObjective(f).node == 7);
+        f.routeBlocked[7] = true;
+        objective = bg::AvChooseObjective(f);
+        CHECK(objective.action == bg::AvAction::Hold);
+        CHECK(objective.node == 8);
+    }
+
     // ---- rule 4: a node our team assaulted is held 15 yd from it ----
     {
         bg::AvObjectiveFacts f = Facts(bg::BgSide::Horde);

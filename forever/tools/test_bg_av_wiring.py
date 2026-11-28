@@ -18,7 +18,9 @@ The core calls cannot run without a server, so these pin them in the source; eac
 11 the pure policy test compiles and passes (the rule cases run in this file, not by hand)
 12 each side walks to the other side's general (the map's loaded array order pinned)
 13 an objective walk is a route the layer computed with the core's path search and launched itself, and only a complete route
-   on the terrain is walked; an objective with no such route backs off instead of walking a straight line
+   on the terrain is walked; an objective with no such route drops its leash and backs off instead of walking a straight line
+14 a step that launches no walk retires the walk this layer started for the objective it had before, and a refused route is
+   reported to the map layer, which skips that node in the step for its own wait
 
 AV_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -262,7 +264,7 @@ def check_checked_walk(src):
         "the route is searched before the walk starts"
     assert "path.GetPathType() == PATHFIND_NORMAL" in obj, \
         "only a complete route on the terrain is walked: no straight-line fallback, no shortcut or partial route"
-    assert "MovebyPath(path.GetPath())" in obj and "init.Launch()" in obj, \
+    assert "MovebyPath(route)" in obj and "init.Launch()" in obj, \
         "the route the search completed is the one the bot walks"
     assert "MovePoint(" not in obj, \
         "a point move falls back to a direct line when the path search fails, so the layer must not submit one"
@@ -270,6 +272,27 @@ def check_checked_walk(src):
         "an objective with no walkable route backs off instead of running the same search every tick"
     assert "RouteBackedOff(*state, target, now)" in obj and "return false;" in obj, \
         "a backed-off objective starts no walk"
+
+
+def check_step_owns_its_walk(src):
+    obj = src[OBJECTIVE]
+    assert "bool const atTarget = Distance3d(bot, moveTarget) <= kMoveSampleYd;" in obj, \
+        "a point the bot already stands at starts no route: a zero-length one would stop whatever movement it has"
+    assert "WalkStart::Arrived" in obj and "(route.back() - route.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd" in obj, \
+        "a route that ends where it starts is not launched, so the core never ends another layer's spline for it"
+    assert "if (!acted && !routeRefused)" in obj and "Distance2d(walk->target, moveTarget) > kAvObjectiveMoveYd" in obj, \
+        "a step that needs no walk retires the walk this layer started for the objective it had before"
+    assert "step.result->routeRefused = routeRefused;" in obj, \
+        "the step reports that the objective has no walkable route, so the selector can take another one"
+    av = src[AV]
+    assert "facts.routeBlocked[index] = " in av and "kAvObjectiveRouteBlockMs" in av, \
+        "the AV facts tell the step which nodes have no walkable route, for the host's block wait"
+    assert "stepResult.routeRefused" in av and "lane.routeRefusedAtMs[std::size_t(objective.node)] = now;" in av, \
+        "a refused objective route is remembered per bot and node"
+    policy = src[PAV]
+    assert "if (AvOursHeld(state, facts.side) || facts.routeBlocked[std::size_t(node)])" in policy, \
+        "the attacker's list skips a node with no walkable route"
+    assert "!facts.routeBlocked[3]" in policy, "the Snowfall step is skipped too when its route is refused"
 
 
 def check_av_move_cancel_on_disable(src):
@@ -292,19 +315,19 @@ def check_av_move_cancel_on_disable(src):
 
 def check_refused_route(src):
     obj = src[OBJECTIVE]
-    assert "bool StartObjectiveMove(" in obj and "Movement::MoveSplineInit init(bot);" in obj, \
+    assert "WalkStart StartObjectiveMove(" in obj and "Movement::MoveSplineInit init(bot);" in obj, \
         "the shared layer starts and launches its own walk"
     assert "bool ApplyBgObjective(" in obj and "    else\n        WriteObjective(" in obj and "if (refused)" in obj, \
         "ApplyBgObjective decides the leash before it publishes it"
     assert "void RefuseObjectiveMove(" in obj, "a refused objective is handled in one place"
-    refuse = obj[obj.index("void RefuseObjectiveMove("):obj.index("bool StartObjectiveMove(")]
+    refuse = obj[obj.index("void RefuseObjectiveMove("):obj.index("WalkStart StartObjectiveMove(")]
     assert "StopObjectiveWalk(bot, state);" in refuse, \
         "a rejected route must stop the walk to the objective it replaces, while the record still names that spline"
     assert "ClearLeash(bot);" in refuse, \
         "an objective with no walkable route must not stay published as the combat leash"
     assert "state.routeFailed = true;" in refuse and "kAvObjectiveRouteRetryMs" in obj, \
         "a refused objective backs off instead of being retried every tick"
-    start = obj[obj.index("bool StartObjectiveMove("):]
+    start = obj[obj.index("WalkStart StartObjectiveMove("):]
     no_route = start[start.index("if (!routed)"):start.index("Movement::MoveSplineInit init(bot);")]
     assert "RefuseObjectiveMove(bot, state, target, now);" in no_route, \
         "a route the path search did not complete refuses the walk"
@@ -381,6 +404,9 @@ class BgAvWiring(unittest.TestCase):
 
     def test_refused_route(self):
         check_refused_route(sources())
+
+    def test_step_owns_its_walk(self):
+        check_step_owns_its_walk(sources())
 
     def test_av_move_cancel_on_disable(self):
         check_av_move_cancel_on_disable(sources())
@@ -502,10 +528,10 @@ class BgAvMutations(unittest.TestCase):
     def test_unchecked_walk_mutation(self):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
-            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(path.GetPath());\n    if (!init.Launch())",
+            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(route);\n    if (!init.Launch())",
             "    bot->GetMotionMaster()->MovePoint(0, target.x, target.y, target.z, true);\n"
             "    return true;\n"
-            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(path.GetPath());\n    if (!init.Launch())")
+            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(route);\n    if (!init.Launch())")
         self.assertFails(check_checked_walk, mutated)
 
     def test_route_failure_walk_mutation(self):
@@ -527,6 +553,32 @@ class BgAvMutations(unittest.TestCase):
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
             "if (!init.Launch())", "init.Launch(); if (false)")
         self.assertFails(check_refused_route, mutated)
+
+    def test_zero_length_route_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
+            "(route.back() - route.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd",
+            "false")
+        self.assertFails(check_step_owns_its_walk, mutated)
+
+    def test_stale_walk_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
+            "    if (!acted && !routeRefused)", "    if (false)")
+        self.assertFails(check_step_owns_its_walk, mutated)
+
+    def test_route_block_record_mutation(self):
+        mutated = sources()
+        mutated[AV] = mutated[AV].replace(
+            "        lane.routeRefusedAtMs[std::size_t(objective.node)] = now;\n", "")
+        self.assertFails(check_step_owns_its_walk, mutated)
+
+    def test_route_block_policy_mutation(self):
+        mutated = sources()
+        mutated[PAV] = mutated[PAV].replace(
+            "if (AvOursHeld(state, facts.side) || facts.routeBlocked[std::size_t(node)])",
+            "if (AvOursHeld(state, facts.side))")
+        self.assertFails(check_step_owns_its_walk, mutated)
 
     def test_av_move_cancel_mutation(self):
         mutated = sources()

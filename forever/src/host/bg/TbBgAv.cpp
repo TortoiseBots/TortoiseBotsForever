@@ -93,6 +93,7 @@ struct Lane
     AvKind kind = AvKind::None;
     AvWhy why = AvWhy::None;
     AvClickState click;
+    std::array<std::uint32_t, kAvNodeCount> routeRefusedAtMs{};   // the objective walk to this node had no route at that tick
 };
 
 // WorldStateMgr reads and writes realm-wide values whenever a world_state row is missing or has empty MapIDs.
@@ -271,6 +272,10 @@ void TickAvTactics(Player* player, std::uint32_t now)
         // walk continues down the list.
         facts.holdExpired[index] = instance.assaultedSinceMs[index] != 0 &&
             now - instance.assaultedSinceMs[index] >= kAvAssaultHoldMs;
+        // The layer could not walk this bot to the node's objective: the step takes another node for a while instead of
+        // standing off this one until its state changes.
+        facts.routeBlocked[index] = lane.routeRefusedAtMs[index] != 0 &&
+            now - lane.routeRefusedAtMs[index] < kAvObjectiveRouteBlockMs;
     }
     for (std::size_t general = 0; general < facts.generals.size(); ++general)
         facts.generals[general] = PointOf(map->generals[general]);
@@ -289,6 +294,9 @@ void TickAvTactics(Player* player, std::uint32_t now)
     step.clickNode = objective.action == AvAction::Click ? objective.node : -1;
     step.result = &stepResult;
     ApplyBgObjective(player, step);
+
+    if (stepResult.routeRefused && objective.node >= 0)
+        lane.routeRefusedAtMs[std::size_t(objective.node)] = now;
 
     bool const attemptedAtNode = stepResult.atNode && (stepResult.clickSent || !player->IsInCombat());
     AvRecordClickAttempt(lane.click, step.clickNode, instance.nodes, attemptedAtNode, stepResult.clickSent, now);

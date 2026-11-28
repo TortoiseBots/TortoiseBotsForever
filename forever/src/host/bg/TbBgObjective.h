@@ -27,6 +27,7 @@ struct BgObjectiveResult
     bool acted = false;
     bool atNode = false;              // bot is within click reach of the objective point or live banner
     bool clickSent = false;           // tbhost::UseGameObject succeeded (core accepted interaction)
+    bool routeRefused = false;        // no walkable route to the point for now: the step has none to take
 };
 
 struct BgObjectiveStep
