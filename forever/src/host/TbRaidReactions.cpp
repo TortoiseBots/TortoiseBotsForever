@@ -207,7 +207,9 @@ void CollectFourHorsemenState(PlayerbotAI* ai, Player* bot, ai::HorsemanSpot* sp
         if (Aura* aura = ai->GetAura(ai::kFourHorsemenMarks[i], bot))
             spots[i].stacks = aura->GetStackAmount();
     }
-    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
     {
         Unit* unit = ai->GetUnit(guid);
         if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
