@@ -164,6 +164,40 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertRegex(settings, r"giver|gave the order")
         self.assertIn("withdraw-gold", supply)
 
+    def test_bank_gold_defaults_to_off(self):
+        cfg_cpp = read("ai/playerbot/PlayerbotAIConfig.cpp")
+        if MUTATE:
+            cfg_cpp = cfg_cpp.replace(
+                'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)',
+                'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true)',
+            )
+        self.assertTrue(
+            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)' in cfg_cpp,
+            "PlayerbotAIConfig.cpp must default AiPlayerbot.GuildOrderBankGold to false",
+        )
+        self.assertFalse(
+            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true)' in cfg_cpp,
+            "PlayerbotAIConfig.cpp must not default AiPlayerbot.GuildOrderBankGold to true",
+        )
+
+        conf = read("forever/conf/aiplayerbot.conf.dist")
+        self.assertRegex(conf, r"(?m)^AiPlayerbot\.GuildOrderBankGold = 0$")
+
+        keys_doc = read("docs/server/config-keys.md")
+        self.assertIn("| `AiPlayerbot.GuildOrderBankGold` | `0` |", keys_doc)
+
+        settings = read("docs/server/settings/guild-orders.md")
+        self.assertRegex(
+            settings,
+            r"(?m)^\| \[`AiPlayerbot\.GuildOrderBankGold`\]\(#aiplayerbotguildorderbankgold\) \| `0` \|.*Off by default until https://github\.com/TortoiseBots/TortoiseBotsForever/issues/459 is fixed\.",
+        )
+        section = settings[settings.index("### `AiPlayerbot.GuildOrderBankGold`"):]
+        self.assertIn("**Default:** `0`", section)
+        self.assertIn(
+            "Off by default until https://github.com/TortoiseBots/TortoiseBotsForever/issues/459 is fixed.",
+            section,
+        )
+
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:

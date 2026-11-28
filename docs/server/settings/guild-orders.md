@@ -19,7 +19,7 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | :--- | :---: | :--- |
 | [`TortoiseBots.World.GuildOrderBotRank`](#tortoisebotsworldguildorderbotrank) | `1` | Gives every bot in a guild with a real player one shared rank. |
 | [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `0` | Keeps the tools crafting recipes need in the bot's bags. |
-| [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `1` | Lets an order spend guild gold on auction purchases before its own gold. |
+| [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `0` | Lets an order spend guild gold on auction purchases before its own gold. Off by default until https://github.com/TortoiseBots/TortoiseBotsForever/issues/459 is fixed. |
 
 ## Settings
 
@@ -45,7 +45,9 @@ See [bot rank and bank access](../../play/guild-orders.md#guild-bank-access).
 ### `AiPlayerbot.GuildOrderBankGold`
 Whether an order may draw guild gold from the guild bank to pay for auction purchases.
 
-**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** no
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** no
+
+Off by default until https://github.com/TortoiseBots/TortoiseBotsForever/issues/459 is fixed.
 
 On, an auction purchase spends guild gold first, up to the order's `gold=<copper>` cap, and the bot's own gold only for the rest (still within that cap). The bot draws the gold at a guild banker within 80 yards of the auctioneer, one visit per purchase, and pays back whatever it did not spend on its next banker visit. Only an order whose giver held the guild's withdraw-gold rank right when the order was created may draw bank gold: giving an order needs the officer-notes right, which is not the same permission. Orders given before that right was recorded, or from the console, use the bot's own gold. The core's own rules still apply: the bot rank must have the withdraw-gold right and stay inside its daily withdrawal limit; when the bank has nothing, the rank may not withdraw or the banker cannot be reached, the bot gives the bank visit up after three trips (so it never shuttles between banker and auctioneer), the purchase uses the bot's own gold, and the order reports the bank refusal (`bankdenied`) until the leg moves on. Off, orders spend only the bot's own gold.
 
