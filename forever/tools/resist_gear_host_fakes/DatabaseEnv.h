@@ -157,12 +157,6 @@ public:
         Apply(std::string(text ? text : ""));
     }
 
-    // The queued statement (TbCharStore::ExecuteAsync): the fake's calls are all immediate, so it lands like DirectExecute.
-    void Execute(char const* text)
-    {
-        DirectExecute(text);
-    }
-
     CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(this); }
 
     void DirectCommitTransaction(CharacterDatabaseTransaction const& transaction)
