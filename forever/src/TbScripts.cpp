@@ -333,6 +333,12 @@ public:
             TortoiseBots::questspells::BuildIndex();
         if (command == "reload all" || command.find("trainer") != std::string_view::npos)
             tbhost::autotrain::BuildIndex();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // A template reload can move or drop an entrance's teleport action, so the destination index is built again; the
+        // index holds ids only, so nothing else has to be rebuilt (the gate resolves the template and its conditions live).
+        if (command == "reload all" || command.find("areatrigger") != std::string_view::npos)
+            TortoiseBots::h4::BuildServerAtIndex();
+#endif
 #ifdef TORTOISEBOTS_SLICE1
         // The quest starter/ender tables feed the bots' quest eligibility sets. A reload while the module is off still drops
         // them: the next check rebuilds, so a re-enable cannot read pre-reload rows.
@@ -401,6 +407,9 @@ public:
         // The spell-school tables (#48): the names resolve in the core's spell data, which is loaded by now.
         TortoiseBots::school::BuildIndex();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // `.tb enter map <id>`: the areas' server-side entrances, one pass over the areatrigger spawns (the store is
+        // loaded by now), so the lookup never walks it again.
+        TortoiseBots::h4::BuildServerAtIndex();
         // The bomb ids resolve against the core's spell store, which is loaded by now. The cold start's config load
         // ran before it, so this second read is what makes the calls work without a `.reload config`.
         TortoiseBots::raidchat::LoadConfig();
