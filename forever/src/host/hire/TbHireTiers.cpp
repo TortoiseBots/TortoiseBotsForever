@@ -4,6 +4,7 @@
 // renders the contracts gossip page and counts boss kills. TortoiseBots reference: host/HireRecruiterScript.cpp
 // (contracts page), host/HireUnlockKillAdapter.cpp (kill credit), runtime/HireProvisionService.cpp (equip pass).
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/hire/TbHireTiers.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -559,7 +560,7 @@ Item* FindBagCopy(Player* bot, uint32 itemId)
 {
     if (!bot || !itemId)
         return nullptr;
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             if (item->GetEntry() == itemId)
                 return item;
