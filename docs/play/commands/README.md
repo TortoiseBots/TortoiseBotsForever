@@ -72,7 +72,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot trade [bot]` | Opens a trade window with that bot, or with your selected bot. | [Party Actions](party-actions.md) |
 | `.bot downtime [bot]` | Sends the scoped owned alt on its town errand: class trainer, grey junk at a vendor, gear repair, then back to you. Off by default (`TortoiseBots.World.Downtime`). | [Party Actions](party-actions.md) |
 | `.bot stats [<bot>]` | One line about your fleet, or about one bot. | [Bot Panel](bot-panel.md) |
-| `.bot ah <status\|reload\|empty\|update>` (also `.bot ahbot`) | GameMasters: the offline auction-house seller's status, config/item-pool reload, empty or forced cycle. | [Admin commands](../../server/admin-commands.md#the-auction-house-seller) |
+| `.bot ah <status\|reload\|empty\|update>` (also `.bot ahbot`) | GameMasters: the offline auction-house seller and buyer's status, config/item-pool reload, empty or forced cycle. | [Admin commands](../../server/admin-commands.md#the-auction-house-seller) |
 | `.bot maintenance <bot>` | Refreshes the bot's kit and repairs it, when upkeep is enabled. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot regear <bot\|all>` | Re-rolls a companion's gear within the same strength (with `AiPlayerbot.VariedCompanionGear`). | [Roster and Hiring](roster-and-hiring.md) |

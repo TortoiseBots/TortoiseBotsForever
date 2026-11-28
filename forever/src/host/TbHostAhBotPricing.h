@@ -30,6 +30,8 @@ public:
 
     std::uint32_t StackSizeFor(ItemTemplate const* proto) const;
     ListingPrice PriceFor(ItemTemplate const* proto, std::uint32_t count) const;
+    // TB's buyer fair value of one unit (`Buyer.AcceptablePriceModifier` applied); 0 for no template.
+    std::uint64_t BuyerFairValuePerUnit(ItemTemplate const* proto) const;
 
 private:
     Pricing() = default;
