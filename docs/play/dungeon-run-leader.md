@@ -30,7 +30,7 @@ The command is a GameMaster command: in game, on the console, over remote access
 .tb run decisions <leader|run> [since=<seq>] [limit=<n>]
 ```
 
-`start` refuses a leader that is not a host bot leading a party (a raid group is refused; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
+`start` refuses a leader that is not a host bot leading a party (a raid group is refused; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, and a party whose loot method is neither group loot nor need-before-greed. A bot that joins the party while the run goes on is bound to its tank only when no other live run holds it: one that another run leads, bound or still owes a temporary role back stays that run's, so two runs never order the same bot. `status all` also prints the run's tick cost.
 
 ### Reloading the plans (`.tb plan reload`)
 

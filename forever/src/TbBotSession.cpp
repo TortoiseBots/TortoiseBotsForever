@@ -78,6 +78,11 @@ bool BotSession::BeginLogin(ObjectGuid characterGuid)
 
 void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 {
+    // A pending quest share's offer is not a cast result and is needed by a build without the engine too (the quest helpers are
+    // compiled in both): record it before the slice-only cast capture below.
+    if (packet && (packet->GetOpcode() == SMSG_QUEST_CONFIRM_ACCEPT || packet->GetOpcode() == SMSG_QUEST_GIVER_QUEST_DETAILS))
+        CaptureQuestShareOffer(*packet);
+
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // Everything is dropped except the packets that tell the bot about its own cast bar, the ready check its party was
     // sent, and the core ending its group membership. The opcode test comes first and costs a few compares for every
@@ -270,6 +275,47 @@ void BotSession::CaptureSpellDelay(WorldPacket const& packet)
     }
 
     PushCastResult(result);
+}
+
+// The two offers that leave a bot with a pending quest share. The core's own writers, in wire order:
+//   SMSG_QUEST_CONFIRM_ACCEPT   QuestConfirmAcceptResponse::Write (QuestPackets.cpp:646-657): uint32 QuestID, ObjectGuid InitiatedBy, bit string
+//   SMSG_QUEST_GIVER_QUEST_DETAILS QuestGiverQuestDetails::Write (QuestPackets.cpp:478-...): ObjectGuid QuestGiverGUID, ObjectGuid InformUnit,
+//                               int32 QuestID, ...
+// InformUnit is the player whose share the details page belongs to; a quest giver's own details page leaves it empty, so it is not a share.
+void BotSession::CaptureQuestShareOffer(WorldPacket const& packet)
+{
+    uint32 const opcode = packet.GetOpcode();
+    uint32 questId = 0;
+    try
+    {
+        WorldPacket in(packet);
+        in.rpos(0);
+        if (opcode == SMSG_QUEST_CONFIRM_ACCEPT)
+            in >> questId;
+        else
+        {
+            ObjectGuid inform;
+            int32 id = 0;
+            in >> inform;                       // QuestGiverGUID: not needed
+            in >> inform >> id;                 // InformUnit, then QuestID
+            if (inform.IsEmpty() || id <= 0)
+                return;
+            questId = uint32(id);
+        }
+    }
+    catch (ByteBufferException const&)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(_questShareOfferLock);
+    _questShareOfferOpcode = opcode;
+    _questShareOfferQuestId = questId;
+}
+
+uint32 BotSession::QuestShareOfferOpcode(uint32 questId) const
+{
+    std::lock_guard<std::mutex> lock(_questShareOfferLock);
+    return _questShareOfferQuestId == questId ? _questShareOfferOpcode : 0;
 }
 
 void BotSession::PushCastResult(CastResult const& result)
