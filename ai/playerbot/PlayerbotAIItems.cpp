@@ -1,6 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "PlayerbotAI.h"
+#include "host/TbBackpackSlots.h"
 #include "strategy/ItemVisitors.h"
 #include "RandomItemMgr.h"
 #include "TransmogMgr.h"
@@ -76,7 +77,7 @@ std::vector<Item*> PlayerbotAI::GetInventoryAndEquippedItems()
         }
     }
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (int i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
@@ -113,7 +114,7 @@ std::vector<Item*> PlayerbotAI::GetInventoryItems()
         }
     }
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (int i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
@@ -145,7 +146,7 @@ uint32 PlayerbotAI::GetInventoryItemsCountWithId(uint32 itemId)
         }
     }
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (int i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
@@ -179,7 +180,7 @@ bool PlayerbotAI::HasItemInInventory(uint32 itemId)
         }
     }
 
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (int i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
@@ -218,7 +219,7 @@ bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(std::vector<LootItem> const
             }
         }
 
-        for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+        for (int i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
         {
             if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
             {
@@ -271,7 +272,7 @@ bool PlayerbotAI::CanLootSomethingFromWO(WorldObject* wo)
 
 void PlayerbotAI::InventoryIterateItemsInBags(IterateItemsVisitor* visitor)
 {
-    for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (int i = INVENTORY_SLOT_ITEM_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
             if (!visitor->Visit(pItem))
                 return;
@@ -726,7 +727,7 @@ ItemIds PlayerbotAI::InventoryParseOutfitItems(std::string text)
 Item* PlayerbotAI::FindPoison() const
 {
    // list out items in main backpack
-   for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
+   for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); slot++)
    {
       Item* const pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
       if (pItem)
@@ -777,7 +778,7 @@ static bool HasItemDisplayId(ItemTemplate const* tpl, uint32 displayId)
 Item* PlayerbotAI::FindConsumable(uint32 displayId) const
 {
    // list out items in main backpack
-   for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
+   for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); slot++)
    {
       Item* const pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
       if (pItem)
@@ -817,7 +818,7 @@ Item* PlayerbotAI::FindConsumable(uint32 displayId) const
 Item* PlayerbotAI::FindBandage() const
 {
    // list out items in main backpack
-   for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
+   for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); slot++)
    {
       Item* const pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
       if (pItem)

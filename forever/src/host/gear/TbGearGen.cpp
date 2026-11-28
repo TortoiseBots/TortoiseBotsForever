@@ -1,4 +1,5 @@
 #include "host/TbCoreGlue.h"
+#include "host/TbBackpackSlots.h"
 #include "host/gear/TbGearGen.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -264,7 +265,7 @@ BagAmmo ReadBagAmmo(Player* target)
         for (uint32 slot = 0; slot < container->GetBagSize(); ++slot)
             checkItem(container->GetItemByPos(static_cast<uint8>(slot)));
     }
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(target); ++slot)
         checkItem(target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
     return ammo;
 }
