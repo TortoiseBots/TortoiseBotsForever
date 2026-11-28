@@ -199,7 +199,8 @@ struct WatchdogRule
 };
 
 // One log line: `TortoiseBots: BOTSLOW ms=<n> bot=<name> guid=<n> map=<n> phase=<p> step=<s> detail=<d>`.
-// BOTHANG uses the same shape with the pass's elapsed time. A field the mark did not fill reads `-`.
+// BOTHANG uses the same shape with the pass's elapsed time. A field the mark did not fill reads `-`; the map
+// reads `-` until the bot's character is known, because 0 is Eastern Kingdoms and not an absent map.
 inline std::string Line(char const* tag, Mark const& mark, std::uint32_t ms)
 {
     std::string out = "TortoiseBots: ";
@@ -211,7 +212,7 @@ inline std::string Line(char const* tag, Mark const& mark, std::uint32_t ms)
     out += " guid=";
     out += mark.guid ? std::to_string(mark.guid) : "-";
     out += " map=";
-    out += mark.mapId ? std::to_string(mark.mapId) : "-";
+    out += mark.bot[0] ? std::to_string(mark.mapId) : "-";
     out += " phase=";
     out += mark.phase[0] ? mark.phase : "-";
     out += " step=";

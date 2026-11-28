@@ -373,7 +373,7 @@ The fields are the same in both lines:
 | `bot`, `guid`, `map` | The bot the world thread was in. `-` when the stall is between bots. |
 | `phase` | `session`, `login`, `master-away`, `entry`, `think`, `errands`, `engine` or `pass`. |
 | `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, or `botmgr`/`services` for the parts of the pass outside a bot. |
-| `detail` | The action or trigger name the engine was running (spaces become `_`), the entry phase, or the subsystem's own name. |
+| `detail` | What the named work was doing: the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
 
 So `phase=engine step=action detail=follow` is an engine action walking the bot, and `step=pathfind` inside it is the navigation-mesh query that action made. A stall in the login burst of a cold start reads `phase=login`.
 

@@ -31,7 +31,7 @@ LIST = (ROOT / "forever/SLICE-KB.txt").read_text()
 PURE_TEST = (ROOT / "forever/tools/test_thrown.cpp").read_text()
 
 WATCHER_CALL = "kb::Update(me, bot.brain.get());"
-MASTER_AWAY_GATE = "if (bot.masterAway && !UpdateMasterAway(bot, diff))"
+MASTER_AWAY_GATE = "if (!UpdateMasterAway(bot, diff))"   # the gate became a block so it can publish its work
 ENGINE_DEADLINE = "if (kb::RaisesDeadline(pai->GetJumpTime(), jumpUntilMs))"
 
 

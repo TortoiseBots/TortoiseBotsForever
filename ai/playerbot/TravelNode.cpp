@@ -2140,6 +2140,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
 TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit)
 {
+    TortoiseBots::perfguard::ScopedStep perfWork("travel");
     TravelPath movePath;
     std::vector<WorldPosition> beginPath, endPath;
     LastRouteFail().clear();

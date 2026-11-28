@@ -180,6 +180,11 @@ int main()
     CHECK(line.find(" phase=engine ") != std::string::npos);
     CHECK(line.find(" step=action ") != std::string::npos);
     CHECK(line.find(" detail=reach_melee") != std::string::npos);
+    // Map 0 is Eastern Kingdoms: a named bot on it must not read as "no map".
+    Mark mapZero = MakeMark();
+    mapZero.mapId = 0;
+    std::string const mapZeroLine = Line("BOTSLOW", mapZero, 500);
+    CHECK(mapZeroLine.find(" map=0 ") != std::string::npos);
     std::string const emptyLine = Line("BOTHANG", Mark(), 6000);
     CHECK(emptyLine.find(" bot=- ") != std::string::npos);
     CHECK(emptyLine.find(" guid=- ") != std::string::npos);

@@ -466,7 +466,14 @@ public:
         TortoiseBots::poolspawn::LoadAtStartup();   // the spawn row's table, so a fresh bot can record its spawn
 #endif
         TortoiseBots::pool::PoolScheduler::StartAtStartup();
-        TortoiseBots::perfguard::Start();   // the stall watchdog, joined in OnShutdown
+    }
+
+    void OnStartup() override
+    {
+        // The stall watchdog, joined in OnShutdown. Started here and not in OnWorldInitialized: a startup that fails
+        // after the world is up (the network port in use, SOAP) returns from main without calling OnShutdown, and a
+        // joinable static thread left behind terminates the process.
+        TortoiseBots::perfguard::Start();
     }
 
     void OnBeforeMapsUpdate(uint32 diff) override

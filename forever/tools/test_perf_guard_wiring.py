@@ -10,8 +10,8 @@ forever/tools/test_perf_guard_pure.cpp, which this file builds and runs. These p
     string: a line is formatted only where it is logged;
   * every bot update starts a StepScope, and the phases name the work: session/login, master-away, entry,
     think, errands, engine (values, triggers, check, action), pathfind, travel, movement;
-  * the watchdog is a module-owned thread started with the world and joined on shutdown, reads only the
-    published mark, and re-reads its threshold on a config reload;
+  * the watchdog is a module-owned thread started before the update loop and joined on shutdown, reads only
+    the published mark, and re-reads its threshold on a config reload;
   * the manual page and the template name both lines and both keys.
 
 Run: python3 -m unittest forever/tools/test_perf_guard_wiring.py
@@ -166,7 +166,10 @@ class PerfGuardWiring(unittest.TestCase):
         self.assertIn("g_thread.join()", stop)
         self.assertIn("g_wait.notify_all()", stop)
         scripts = read(SCRIPTS)
-        self.assertIn("TortoiseBots::perfguard::Start();", body(scripts, "void OnWorldInitialized()"))
+        self.assertIn("TortoiseBots::perfguard::Start();", body(scripts, "void OnStartup()"))
+        # A startup that fails after the world is up returns from main without OnShutdown: a thread started in
+        # OnWorldInitialized would be left joinable and terminate the process at static destruction.
+        self.assertNotIn("perfguard::Start()", body(scripts, "void OnWorldInitialized()"))
         self.assertIn("TortoiseBots::perfguard::Stop();", body(scripts, "void OnShutdown()"))
         self.assertIn("TortoiseBots::perfguard::LoadConfig();", body(scripts, "void OnConfigLoad(bool reload)"))
 
@@ -211,6 +214,8 @@ class PerfGuardWiring(unittest.TestCase):
                       body(read(WORLDPOS), "WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>"))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("travel");',
                       body(read(TRAVEL), "TravelNode::getNodeMap("))
+        self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("travel");',
+                      body(read(TRAVEL), "TravelPath TravelNodeMap::getFullPath("))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("movement");',
                       body(read(MOVEMENT), "bool MovementAction::MoveTo(uint32 mapId"))
 
