@@ -3,9 +3,11 @@
 // when it is farther than kAvObjectiveMoveYd, and it uses the banner of a node it has come within kAvClickYd of.
 //
 // World thread only. The click is `tbhost::UseGameObject` (the core's own game object use handler, which runs the banner's
-// gossip hook), never a spell or a hand-built click. Movement goes through `MovePoint(generatePath=true)` and never from combat
-// (the engine's own fight movement is not overridden); a bot already following a point path is not re-pathed every second, and
-// takes up its next point when that walk ends.
+// gossip hook), never a spell or a hand-built click. Movement is a path this layer computes with the core's path search and
+// launches itself, only when that search found a complete route on the terrain: a point move would fall back to a direct line
+// through whatever stands between the bot and an unreachable target. The walk never starts in combat (the engine's own fight
+// movement is not overridden), a bot already following its objective walk is not re-pathed every second, and it takes up its
+// next point when that walk ends or another layer's point walk takes over.
 #pragma once
 
 #include <cstdint>

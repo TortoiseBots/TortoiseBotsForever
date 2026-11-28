@@ -150,8 +150,5 @@ inline constexpr int AvNodeOfSpawnGroup(std::uint32_t group)
     return int((group - kAvGroupBase) / 10);
 }
 
-// Distinct MovePoint id for AV/BG objective walks so disabling tactics cancels only objective movement.
-inline constexpr std::uint32_t kBgObjectiveMovePointId = 303001;
-
 } // namespace bg
 } // namespace TortoiseBots

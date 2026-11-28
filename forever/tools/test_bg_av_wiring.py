@@ -17,6 +17,8 @@ The core calls cannot run without a server, so these pin them in the source; eac
 10 a hold that does not flip ends at the core's five-minute capture window, per bot
 11 the pure policy test compiles and passes (the rule cases run in this file, not by hand)
 12 each side walks to the other side's general (the map's loaded array order pinned)
+13 an objective walk is a route the layer computed with the core's path search and launched itself, and only a complete route
+   on the terrain is walked; an objective with no such route backs off instead of walking a straight line
 
 AV_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -244,9 +246,6 @@ def check_banner_approach_and_retries(src):
         "banner approach must continue past the static node cutoff until UseGameObject accepts"
     assert "banner->GetPositionX()" in obj and "banner->GetPositionY()" in obj and "banner->GetPositionZ()" in obj, \
         "banner approach must target the live banner coordinates, not the static node point"
-    assert "kBgObjectiveMovePointId" in src[IDS], "AV objective movement needs a dedicated MovePoint id in BgIds.h"
-    assert "MovePoint(kBgObjectiveMovePointId," in obj and "MovePoint(0," not in obj, \
-        "ApplyBgObjective must tag its point movement with kBgObjectiveMovePointId instead of 0"
     av = src[AV]
     assert "AvPrepareClickFacts(" in av and "AvRecordClickAttempt(" in av, \
         "TbBgAv must track click attempts and require a node-state change to confirm"
@@ -254,16 +253,37 @@ def check_banner_approach_and_retries(src):
         "click facts must be prepared before choosing and updated after applying"
 
 
+def check_checked_walk(src):
+    obj = src[OBJECTIVE]
+    assert '#include "MoveSplineInit.h"' in obj and '#include "PathGenerator.h"' in obj, \
+        "the shared layer computes and launches its own route"
+    assert "PathGenerator path(bot);" in obj, "the route is searched for the bot that walks it"
+    assert "path.CalculatePath(target.x, target.y, target.z, false)" in obj, \
+        "the route is searched before the walk starts"
+    assert "path.GetPathType() == PATHFIND_NORMAL" in obj, \
+        "only a complete route on the terrain is walked: no straight-line fallback, no shortcut or partial route"
+    assert "MovebyPath(path.GetPath())" in obj and "init.Launch()" in obj, \
+        "the route the search completed is the one the bot walks"
+    assert "MovePoint(" not in obj, \
+        "a point move falls back to a direct line when the path search fails, so the layer must not submit one"
+    assert "state.routeFailed = true;" in obj and "kAvObjectiveRouteRetryMs" in obj, \
+        "an objective with no walkable route backs off instead of running the same search every tick"
+    assert "RouteBackedOff(state, target, now)" in obj and "return false;" in obj, \
+        "a backed-off objective starts no walk"
+
+
 def check_av_move_cancel_on_disable(src):
     obj = src[OBJECTIVE]
-    clear_move = obj[obj.index("bool IsAvObjectivePointMove("):obj.index("bool ShouldStartObjectiveMove(")]
+    assert "void ClearObjectiveMove(" in obj and "bool RouteBackedOff(" in obj, \
+        "ClearObjectiveMove must be its own function ahead of the route back-off"
+    clear_move = obj[obj.index("void ClearObjectiveMove("):obj.index("bool RouteBackedOff(")]
     clear = obj[obj.index("void ClearBgObjective("):obj.index("bool ApplyBgObjective(")]
-    assert "kBgObjectiveMovePointId" in clear_move and "ClearObjectiveMove(bot);" in clear, \
-        "ClearBgObjective must identify and cancel AV-owned MovePoint movement"
-    assert "PointMovementGenerator" in obj and "GetId() == kBgObjectiveMovePointId" in obj, \
-        "ClearBgObjective must match only AV-owned PointMovementGenerator so unrelated movement is preserved"
-    assert "mm->Remove(" in clear_move and "bot->StopMoving()" in clear_move, \
-        "ClearObjectiveMove must remove the AV point generator and stop active movement"
+    assert "ClearObjectiveMove(bot);" in clear, "ClearBgObjective must cancel AV-owned movement"
+    assert "IsObjectiveWalkActive(bot, found->second)" in clear_move and "if (walking)" in clear_move, \
+        "ClearObjectiveMove must stop the bot only while the walk is still this layer's"
+    assert "GetId() == state.splineId" in obj and "!bot->movespline->Finalized()" in obj, \
+        "only the spline this layer launched counts as its walk, so unrelated movement is preserved"
+    assert "bot->StopMoving()" in clear_move, "ClearObjectiveMove must stop an active AV walk"
     queue = src[QUEUE]
     load = queue[queue.index("void LoadConfig()"):queue.index("bool Enabled()")]
     assert "wasAvTactics && !s.avTactics" in load and "ClearBgObjective(" in load, \
@@ -323,6 +343,9 @@ class BgAvWiring(unittest.TestCase):
 
     def test_banner_approach_and_retries(self):
         check_banner_approach_and_retries(sources())
+
+    def test_checked_walk(self):
+        check_checked_walk(sources())
 
     def test_av_move_cancel_on_disable(self):
         check_av_move_cancel_on_disable(sources())
@@ -440,6 +463,15 @@ class BgAvMutations(unittest.TestCase):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace("approachBanner = true;", "approachBanner = false;")
         self.assertFails(check_banner_approach_and_retries, mutated)
+
+    def test_unchecked_walk_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
+            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(path.GetPath());\n    init.Launch();",
+            "    bot->GetMotionMaster()->MovePoint(0, target.x, target.y, target.z, true);\n"
+            "    return true;\n"
+            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(path.GetPath());\n    init.Launch();")
+        self.assertFails(check_checked_walk, mutated)
 
     def test_av_move_cancel_mutation(self):
         mutated = sources()

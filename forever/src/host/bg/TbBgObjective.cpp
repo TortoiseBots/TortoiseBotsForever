@@ -2,6 +2,9 @@
 #include "host/bg/TbBgObjective.h"
 
 #include <cmath>
+#include <cstdint>
+#include <iterator>
+#include <map>
 #include <vector>
 
 #include "host/TbGameObjectUse.h"
@@ -12,9 +15,11 @@
 #include "GameObject.h"
 #include "GameObjectData.h"
 #include "MotionMaster.h"
-#include "MovementGenerator.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
+#include "PathGenerator.h"
 #include "Player.h"
-#include "PointMovementGenerator.h"
+#include "Timer.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "PlayerbotAIStorage.h"
@@ -27,6 +32,41 @@ namespace bg
 {
 namespace
 {
+
+// A walk record outlives the walk by a minute: one is written when this layer launches a walk, and a bot that leaves the match
+// mid-walk leaves one record behind that the next tick of any bot reaps.
+constexpr std::uint32_t kObjectiveStateStaleMs = 60000;
+
+// The walk this layer launched, per bot. The spline id (the core gives every launch a new one) proves the bot's movement is
+// still ours, and the target lets a tick keep the walk instead of computing its path again every second. A failed route is
+// remembered so the next ticks back off instead of running the same path search once a second.
+struct ObjectiveState
+{
+    std::uint32_t lastMs = 0;
+    std::uint32_t splineId = 0;
+    BgPoint target{};
+    BgPoint failedTarget{};
+    std::uint32_t failedAtMs = 0;
+    bool routeFailed = false;
+};
+
+std::map<std::uint32_t, ObjectiveState>& ObjectiveStates()
+{
+    static std::map<std::uint32_t, ObjectiveState> states;
+    return states;
+}
+
+std::uint32_t g_lastStatePruneMs = 0;
+
+void PruneObjectiveStates(std::uint32_t now)
+{
+    if (now == g_lastStatePruneMs)
+        return;
+    g_lastStatePruneMs = now;
+    std::map<std::uint32_t, ObjectiveState>& states = ObjectiveStates();
+    for (auto itr = states.begin(); itr != states.end();)
+        itr = getMSTimeDiff(itr->second.lastMs, now) > kObjectiveStateStaleMs ? states.erase(itr) : std::next(itr);
+}
 
 // The engine stores the objective as the bot's own position entry; without the engine there is no context to write it to, and no
 // leash to read it (the option-OFF build has no bot brain).
@@ -56,6 +96,13 @@ float Distance2d(Player* bot, BgPoint const& point)
     return std::sqrt(dx * dx + dy * dy);
 }
 
+float Distance2d(BgPoint const& from, BgPoint const& to)
+{
+    float const dx = from.x - to.x;
+    float const dy = from.y - to.y;
+    return std::sqrt(dx * dx + dy * dy);
+}
+
 float Distance3d(Player* bot, BgPoint const& point)
 {
     float const dx = bot->GetPositionX() - point.x;
@@ -64,50 +111,80 @@ float Distance3d(Player* bot, BgPoint const& point)
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-bool IsAvObjectivePointMove(MovementGenerator const* mg)
+bool IsObjectiveWalkActive(Player* bot, ObjectiveState const& state)
 {
-    if (!mg || mg->GetMovementGeneratorType() != POINT_MOTION_TYPE)
-        return false;
-    auto const* point = dynamic_cast<PointMovementGenerator const*>(mg);
-    return point && point->GetId() == kBgObjectiveMovePointId;
+    return state.splineId != 0 && bot->movespline && bot->movespline->GetId() == state.splineId &&
+        !bot->movespline->Finalized();
 }
 
 void ClearObjectiveMove(Player* bot)
 {
-    MotionMaster* mm = bot ? bot->GetMotionMaster() : nullptr;
-    if (!mm)
+    if (!bot)
         return;
-    MovementGenerator* active = mm->GetMovementGenerator([](MovementGenerator const* mg)
-    {
-        return IsAvObjectivePointMove(mg);
-    });
-    if (!active)
+    std::map<std::uint32_t, ObjectiveState>& states = ObjectiveStates();
+    auto found = states.find(bot->GetGUID().GetCounter());
+    if (found == states.end())
         return;
-    bool const wasTop = mm->GetCurrentMovementGenerator() == active;
-    mm->Remove(active, MOTION_SLOT_ACTIVE);
-    if (wasTop)
+    bool const walking = IsObjectiveWalkActive(bot, found->second);
+    states.erase(found);
+    if (walking)
         bot->StopMoving();
 }
 
-bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool approachBanner)
+bool RouteBackedOff(ObjectiveState const& state, BgPoint const& target, std::uint32_t now)
+{
+    return state.routeFailed && Distance2d(state.failedTarget, target) <= kAvObjectiveMoveYd &&
+        getMSTimeDiff(state.failedAtMs, now) < kAvObjectiveRouteRetryMs;
+}
+
+bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool approachBanner, std::uint32_t now)
 {
     MotionMaster* mm = bot->GetMotionMaster();
     if (!mm)
         return false;
-    if (mm->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
-        return true;
-    if (!mm->HasMovementGenerator([](MovementGenerator const* mg) { return IsAvObjectivePointMove(mg); }))
+    // A point walk from another layer (the bot's own AI) is the bot's current business; the AV walk is not started over it.
+    if (mm->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
         return false;
-    float dx = 0;
-    float dy = 0;
-    float dz = 0;
-    if (!mm->GetDestination(dx, dy, dz))
+    std::map<std::uint32_t, ObjectiveState>::iterator found = ObjectiveStates().find(bot->GetGUID().GetCounter());
+    if (found == ObjectiveStates().end())
         return true;
-    float const ddx = dx - target.x;
-    float const ddy = dy - target.y;
-    float const ddz = dz - target.z;
+    ObjectiveState& state = found->second;
+    state.lastMs = now;
+    if (RouteBackedOff(state, target, now))
+        return false;
+    if (!IsObjectiveWalkActive(bot, state))
+        return true;
     float const tol = approachBanner ? kMoveSampleYd : kAvObjectiveMoveYd;
-    return ddx * ddx + ddy * ddy + ddz * ddz > tol * tol;
+    return Distance2d(state.target, target) > tol;
+}
+
+// Launches the walk only on a route the core's path search completed on the terrain. A point move's own path fallback is a
+// direct line (PointMovementGenerator::Initialize), so an unreachable banner or a missing navmesh tile would send the bot
+// through a tower wall; this walk leaves the bot standing instead and backs off from the same target for a while.
+bool StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t now)
+{
+    ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
+    state.lastMs = now;
+
+    PathGenerator path(bot);
+    bool const routed = path.CalculatePath(target.x, target.y, target.z, false) &&
+        path.GetPathType() == PATHFIND_NORMAL;
+    if (!routed)
+    {
+        state.routeFailed = true;
+        state.failedTarget = target;
+        state.failedAtMs = now;
+        state.splineId = 0;
+        return false;
+    }
+
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(path.GetPath());
+    init.Launch();
+    state.routeFailed = false;
+    state.target = target;
+    state.splineId = bot->movespline ? bot->movespline->GetId() : 0;
+    return state.splineId != 0;
 }
 
 } // namespace
@@ -172,6 +249,9 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     if (!bot || !bot->IsInWorld() || !bot->IsAlive())
         return false;
 
+    std::uint32_t const now = getMSTime();
+    PruneObjectiveStates(now);
+
     WriteObjective(bot, step.point);
 
     bool acted = false;
@@ -209,13 +289,12 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         }
     }
 
-    // One path at a time: a bot already walking to the same objective keeps its path, unrelated POINT_MOTION_TYPE stays, and
-    // a rejected banner interaction approaches the live banner until the core accepts it.
+    // One walk at a time: a bot already walking to the same objective keeps its path, unrelated movement stays, and a rejected
+    // banner interaction approaches the live banner until the core accepts it.
     if (!bot->IsInCombat() && (approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd) &&
-        ShouldStartObjectiveMove(bot, moveTarget, approachBanner))
+        ShouldStartObjectiveMove(bot, moveTarget, approachBanner, now))
     {
-        bot->GetMotionMaster()->MovePoint(kBgObjectiveMovePointId, moveTarget.x, moveTarget.y, moveTarget.z, true);
-        acted = true;
+        acted = StartObjectiveMove(bot, moveTarget, now);
     }
     if (step.result)
         step.result->acted = acted;
