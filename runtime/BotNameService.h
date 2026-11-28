@@ -12,6 +12,10 @@ namespace TortoiseBots
 // Empty only if nothing usable came up; callers retry or give up as before.
 std::string PickBotCharacterName(uint8_t race, uint8_t cls, uint8_t gender);
 
+// A race-flavoured surname for a bot character (2..16 ASCII letters, never an
+// excluded lore surname). May be empty for orcs/trolls when no-surname rolls.
+std::string PickBotCharacterSurname(uint8_t race);
+
 // A hunter pet name from the [pet:hunter] pool that passes the pet-name checks;
 // empty if none did.
 std::string PickBotPetName();

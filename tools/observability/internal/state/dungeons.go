@@ -119,6 +119,7 @@ func dungeonMember(b model.BotSnapshot) model.DungeonMember {
 	}
 	return model.DungeonMember{
 		Name:      b.Name,
+		Surname:   b.Surname,
 		GUID:      b.GUID,
 		Player:    b.Player,
 		Kind:      b.Kind,

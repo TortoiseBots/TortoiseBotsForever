@@ -28,6 +28,8 @@ PURE = PLAYER / "TbPlayerCommanderPure.h"
 HANDLER = PLAYER / "TbPlayerCommander.cpp"
 ORDERS = PLAYER / "TbPlayerCmdOrders.cpp"
 ADDON = PLAYER / "TbPlayerCommanderAddon.cpp"
+RUN = PLAYER / "TbPlayerCmdRun.cpp"
+INFO = SRC / "host" / "TbAddonInfo.cpp"
 
 
 def read(path):
@@ -59,6 +61,8 @@ class Wiring(unittest.TestCase):
         self.cmd = read(PLAYER / "TbPlayerCmd.cpp")
         self.handler = read(HANDLER)
         self.orders_players = read(ORDERS)
+        self.run_cmd = read(RUN)
+        self.info = read(INFO)
         self.addon = read(ADDON)
         self.hdr = read(PLAYER / "TbPlayerCommander.h")
         self.pure = read(PURE)
@@ -598,8 +602,74 @@ class Wiring(unittest.TestCase):
         reply_fn = function_body(self.pure, r"inline CmdOutcome ReadCmdReply\(std::vector<std::string> const& lines\)\s*\{")
         self.assertIn("confirmedCount == 0 && out.refused > 0", reply_fn)
 
+    def test_run_is_routed_and_help_rows_are_gated(self):
+        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        self.assertIn('if (verb == "run")', dispatch)
+        self.assertIn("cmdr::HandleRunCommand(player, AfterFirstWord(rest))", dispatch)
+        self.assertLess(dispatch.index('if (verb == "run")'), dispatch.index('"unknown-verb"'))
+        help_body = function_body(self.cmd, r"bool HandleHelp\(Player\* player, Caller const& caller\)\s*\{")
+        self.assertIn(".bot run start [<plan>]", help_body)
+        self.assertIn(".bot run pause|resume|stop", help_body)
+
+    def test_run_uses_the_shared_engine_and_the_binding(self):
+        handle = function_body(self.run_cmd, r"bool HandleRunCommand\(Player\* player, std::string_view tail\)\s*\{")
+        self.assertIn("cmd::ResolveBinding(", handle)
+        self.assertIn("cmd::BindingKindOf(", handle)
+        self.assertIn("JudgeRun(facts)", handle)
+        self.assertLess(handle.index("JudgeRun(facts)"), handle.index('if (verb == "start")'))
+        run_start = function_body(self.run_cmd, r"void StartRun\(Player\* player, ObjectGuid leadGuid, std::vector<std::string> const& words\)\s*\{")
+        self.assertIn("run::PreflightStart(", run_start)
+        self.assertIn("run::StartRun(", run_start)
+        self.assertIn("run::StartPlayerLedRun(", run_start)
+        self.assertIn("DungeonRun::ParseStartArgs(", run_start)
+        self.assertIn("ResolvePlan(", run_start)
+        control = function_body(self.run_cmd, r"void ControlRun\(Player\* player, ObjectGuid leadGuid, std::string const& verb, std::vector<std::string> const& words\)\s*\{")
+        self.assertIn("run::PreflightRunControl(", control)
+        for call in ("run::StopRun(", "run::PauseRun(", "run::ResumeRun("):
+            self.assertIn(call, control)
+        # The game master's own run words are `unsupported`, never `unknown-verb`.
+        self.assertIn("IsNonPlayerRunWord(verb)", handle)
+        # The handler reads the live run table and the plan table, never a raw query or a core change.
+        self.assertIn('#include "host/run/TbRun.h"', self.run_cmd)
+        self.assertNotIn("SELECT", self.run_cmd)
+        self.assertNotIn("PlayerbotAIConfig::instance()", self.run_cmd)
+
+    def test_addon_run_mutations_share_the_player_handler(self):
+        body = function_body(self.info, r"void HandlePlayerRunVerb\(Player\* requester, std::string_view args\)\s*\{")
+        self.assertIn("player::cmdr::HandleRunCommand(requester, args)", body)
+        self.assertIn("player::SetReplySink(&lines)", body)
+        self.assertIn("player::SetReplySink(nullptr)", body)
+        self.assertIn("HandlePlayerRunVerb(requester, args)", function_body(self.info, r"void HandleRun\(Player\* requester, std::string_view args\)\s*\{"))
+
+    def test_addon_run_status_reads_a_remote_binding(self):
+        body = function_body(self.info, r"void HandleRunStatus\(Player\* requester\)\s*\{")
+        self.assertIn("cmd::ResolveBinding(requester->GetGUID(), lead, members)", body)
+        self.assertIn('HandlePlayerRunVerb(requester, "status")', body)
+
+    def test_run_rules_and_docs_are_pinned(self):
+        self.assertIn("inline bool IsPlayerRunVerb(", self.pure)
+        self.assertIn("inline RunDecision JudgeRun(", self.pure)
+        self.assertIn("inline std::string PlayerRunVerbList(", self.pure)
+        self.assertIn("bool HandleRunCommand(Player* player, std::string_view tail);", self.hdr)
+        docs = read(ROOT / "docs" / "play" / "commands" / "commander.md")
+        self.assertIn("### Player Runs (`.bot run`)", docs)
+        self.assertIn(".bot run start [<plan>]", docs)
+        self.assertIn("TBM:ACTION_ACK|run <verb>", docs)
+
 
 MUTANTS = [
+    # R3: a run verb is accepted with the run leader switched off
+    ("run-surface-gate-dropped",
+     '    if (!RC::RunSurfaceOn(facts.gates))\n        return fixed(RunRefusal::Disabled, "disabled", "The run leader is off (AiPlayerbot.DungeonSelfClear = 0).");',
+     "    if (false)\n        return fixed(RunRefusal::Disabled, \"disabled\", \"\");"),
+    # R3: a run verb is accepted with no binding
+    ("run-binding-gate-dropped",
+     '    if (!facts.bound)\n        return fixed(RunRefusal::NotBound, "not-bound",',
+     "    if (false)\n        return fixed(RunRefusal::NotBound, \"not-bound\","),
+    # R3: a Remote card runs with the remote commander switched off
+    ("run-shape-gate-dropped",
+     "    if (!RC::RunAllowed(facts.kind, facts.gates))",
+     "    if (false)"),
     ("hire-fact-dropped",
      "return member.hireOfCaller && member.verdict == Verdict::NotYours;",
      "return false;"),

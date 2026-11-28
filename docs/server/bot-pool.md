@@ -54,6 +54,8 @@ By default (`TortoiseBots.Pool.CensusComposition = 1`) the pool rolls each new c
 
 A pool bot's spec tree follows the live spec shares of its class (`TortoiseBots.Pool.CensusSpec = 1`); `0` keeps the pool's own roll. A commanded bot always gets the spec its role needs.
 
+With `TortoiseBots.Names.Surnames = 1` (the default) and `Classic.CharacterSurnames = 1`, each new pool bot and lineage alt gets a race-flavoured surname (`Name Surname`), and existing pool characters without one are backfilled in a bounded batch at startup. Real players and owned alts are never touched; with either setting at `0`, nothing is written.
+
 ## Spawning a bot: start level and gear
 
 Characters are made at level 1. On a bot's **first login** the module spawns it once:
@@ -136,6 +138,8 @@ A creation the reconciliation cannot finish is marked `failed` and kept. It is n
 ## Resetting the pool
 
 A reset deletes every **ready** pool character, one per world tick, then refills to `TortoiseBots.Pool.MaxCharacters`. It is opt-in and runs **only during world startup**. `.reload config` never starts one, and there is no live reset command.
+
+A restart in the middle of the refill does not lose it. If the world restarts while the refill is still creating characters, the next start reads the generation as applied (so it runs no reset), finds the pool short of `TortoiseBots.Pool.TargetOnline`, and starts a creation job automatically, once. Its size is the same cap-filling one the reset's rebuild uses (bounded by `TortoiseBots.Pool.MaxCharacters`), so the pool ends where the interrupted reset would have left it. It does nothing when a reset is running or failed, when the pool or creation is off, or when the pool already holds enough characters for the target.
 
 ```ini
 TortoiseBots.Pool.Reset = "off"              # default: never

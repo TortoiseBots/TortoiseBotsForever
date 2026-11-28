@@ -20,6 +20,8 @@
 #include "host/TbBehaviourStats.h"
 #include "host/TbTravelHelpers.h"
 #include "host/TbTravelNodeHelpers.h"
+#include "host/TbBotChat.h"
+#include "host/TbBotChatPure.h"
 
 
 using namespace ai;
@@ -158,6 +160,39 @@ bool RpgEmoteAction::Execute(Event& event)
     DoDelay();
 
     return true;
+}
+
+bool RpgAIChatAction::isUseful()
+{
+    if (!tbhost::botchat::RpgEnabled())
+        return false;
+    if (!RpgSubAction::isUseful())
+        return false;
+    if (!ai->AllowActivity())
+        return false;
+    if (ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+        return false;
+    if (!rpg->guidP().IsUnit())
+        return false;
+
+    return TortoiseBots::botchat::pure::MaySay(AI_VALUE2(time_t, "last said", "rpg ai chat"), time(nullptr),
+        TortoiseBots::botchat::pure::kRpgRepeatSeconds);
+}
+
+bool RpgAIChatAction::Execute(Event& /*event*/)
+{
+    std::string text = tbhost::botchat::RpgLine(urand(0, 15));
+    if (text.empty())
+        return false;
+
+    rpg->BeforeExecute();
+    bool const said = ai->Say(text);
+    rpg->AfterExecute();
+    if (said)
+        SET_AI_VALUE2(time_t, "last said", "rpg ai chat", time(nullptr));
+    DoDelay();
+
+    return said;
 }
 
 bool RpgCancelAction::Execute(Event& event)

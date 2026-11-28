@@ -48,6 +48,32 @@ A whisper or party line can carry several commands separated by the configured s
 
 The bot splits the line and runs the words in order. The separator is `AiPlayerbot.CommandSeparator`; with it empty, nothing is split.
 
+## Chat filters: choosing which bots obey a line
+
+Put a filter in front of the command and only the bots it names run it; every other bot ignores the line. The filter is written with an `@`:
+
+```text
+/w <BotName> @warrior follow      (only the warrior bots follow)
+/w <BotName> @heal stay           (only the healing bots stay)
+/w <BotName> @60 attack           (only the level-60 bots attack)
+```
+
+Filters cover class (`@warrior`, `@mage`, ...), role and range (`@tank`, `@heal`, `@dps`, `@melee`, `@ranged`), race, level (`@60`, `@10-20`), gear tier (`@tier2`), combat type, strategy state (`@co=melee`), group and subgroup (`@group2`, `@raid`, `@leader`), guild and rank (`@guild=Raiders`, `@rank=Initiate`), state (`@needrepair`, `@bagfull`, `@outside`), what the bot would do with an item (`@use=<item link>`), talent spec (`@holy`), map or zone (`@dun morogh`), a random share of the bots (`@random=25`), a quest (`@quest=<quest link>`) and the raid mark of the current target (`@skull`).
+
+Filters can be combined (`@warrior @60 follow`). A filter the bot does not match drops the line without a reply, and a bot whose current target is not the marked enemy ignores `@skull`. Whisper a bot `help filters` for the full list of filters, and `help <word>` for any topic.
+
+## Help topics
+
+A bare `help` opens the bot's index. Add a word to search the topics the server ships:
+
+```text
+/w Tanky help
+/w Tanky help filters
+/w Tanky help class
+```
+
+A topic answers with chat links: click one (shift-click to copy it) and whisper it back to ask for that topic. The topics come from the server's `ai_playerbot_help_texts` table, so a server may add its own; when the table has no topic for a word, the bot answers with the command and strategy lists as before.
+
 ## Words that work
 
 The rest of this page is the Forever word list, grouped the way the bot's own command help groups them.
@@ -137,7 +163,7 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 
 | Word | Parameters | Tier | What it does |
 | :--- | :--- | :--- | :--- |
-| `help` | none | Group member | Prints the bot's command help in chat. |
+| `help` | `[topic or word]` | Group member | Opens the bot's help topics; a word after it searches them, and a word with no topic prints the command and strategy lists. |
 | `stats` | none | Group member | Prints money, free bag slots, repair cost, XP to next level and power. |
 | `who` | `[skill or item]` | Group member | Prints a short character summary: spec, area and who it plays with; with a word, a skill or trade query. |
 | `rep` / `reputation` | none | Owner or GM | Reports reputation standings. |

@@ -112,6 +112,37 @@ TortoiseBots.Slice.DeadBackstopSeconds = 180
 Logger.tortoisebots = 3,Console Server
 
 #
+#    --- Stall attribution ---
+#
+#    A 6-28 s world-thread window inside the module pass is a few single huge bot steps, and BOTPERF cannot name
+#    one. These two keys make the next stall name its cause. They keep the issue's `AiPlayerbot.` names although
+#    they live in this file, so they are set where the module's other keys are. `.reload config` applies both:
+#    the watchdog reads its threshold again every half second.
+#
+
+#
+#    AiPlayerbot.PerfSlowStepMs
+#        Description: One bot update step, or one piece of work inside it, longer than this writes one BOTSLOW line:
+#                     the bot, its map, the phase, the step (session/login, entry, think, errands, engine, pathfind,
+#                     travel, movement), the action or subsystem name, and that work's milliseconds. At most one line
+#                     per bot per 10 s. 0 = no BOTSLOW lines.
+#        Default:     250
+#
+
+AiPlayerbot.PerfSlowStepMs = 250
+
+#
+#    AiPlayerbot.PerfWatchdogMs
+#        Description: The module's world-tick pass running longer than this writes a BOTHANG line with the work the
+#                     world thread was in, then one more every 5 s while it lasts: the core's 60 s freeze detector
+#                     is never the first thing to say something. The watchdog is a module thread that reads only the
+#                     published mark and takes no lock the world thread holds. 0 = no watchdog.
+#        Default:     5000
+#
+
+AiPlayerbot.PerfWatchdogMs = 5000
+
+#
 #    TortoiseBots.Slice.RestHealthPct
 #        Description: The rest gate of `.tb state` (resting=no): a bot is rested when its health is at or above this percent of its maximum
 #                     (and, for a bot that uses mana, its mana is at or above TortoiseBots.Slice.RestManaPct, and it is not in combat,
@@ -632,6 +663,22 @@ TortoiseBots.World.Guilds = 1
 TortoiseBots.World.GuildForming = 0
 
 #
+#    TortoiseBots.World.AltGuildAccept
+#        Description: A player's own alt bots accept a guild invite sent from the Battle.net account that owns the
+#                     alt's character, and sign a guild charter that account offers them itself. An invite from
+#                     anybody else is declined quietly, so it does not stand in the way of the owner's own invite;
+#                     a charter from anybody else is ignored, and a refused request never cancels the owner's own
+#                     offer. The account that ran `.bot add` does not count (a GameMaster's alt of another player
+#                     stays refused). The alt must be unguilded and on the guild's side (or the server allows
+#                     two-side guilds), and the guild must be below the 1000-member line. Off by default: an invite
+#                     to an alt sits until it times out, as before; one that arrived while this was off is cleared
+#                     when it is turned on.
+#        Default:     0
+#
+
+TortoiseBots.World.AltGuildAccept = 0
+
+#
 #    TortoiseBots.World.GuildAcceptPlayers
 #        Description: Answer a guildless player's whisper asking a bot-run guild (a guild whose leader is a pool bot)
 #                     for an invite: "ginv", "ginvite", "guild inv", "can i join", "can i join your guild",
@@ -798,6 +845,17 @@ TortoiseBots.Pool.CensusSpec = 1
 #
 
 TortoiseBots.Pool.GearOnCreate = 1
+
+#
+#    TortoiseBots.Names.Surnames
+#        Description: Assign a race-flavoured surname ("Name Surname") to pool bots and lineage alts at creation,
+#                     and run a one-time startup backfill for existing pool characters without one. Only pool
+#                     characters registered in the pool are touched, never real players or owned alts. With
+#                     Classic.CharacterSurnames = 0 or this key at 0, the module writes no surnames.
+#        Default:     1
+#
+
+TortoiseBots.Names.Surnames = 1
 
 #
 #    TortoiseBots.Pool.TargetOnline
@@ -1422,3 +1480,26 @@ TortoiseBots.RaidChat.GroupPerMinute = 6
 #
 
 TortoiseBots.Chat.Say = 0
+
+#
+#    --- Bot idle chat ---
+#
+#    TortoiseBots.Chat.Suggest
+#        Description: Free pool bots that are not grouped and not inside an instance say a suggestion in /say when a real
+#                     player is close enough to hear it: a level-appropriate dungeon, an unfinished quest, a general
+#                     offer of help, or a stack of trade goods with a price. One line per bot per 5 min across both
+#                     suggestion rows. The switch gates both the rows and the lines: with it at 0 no bot gets the rows,
+#                     and an order that adds the rows by hand still says nothing. Off by default. Read at load and on
+#                     `.reload config`.
+#        Default:     0
+#
+#    TortoiseBots.Chat.Rpg
+#        Description: A free bot standing at its rpg target with a real player close enough to hear says one short
+#                     role-play line in /say, at most once per 5 min. The Turtle version held a language-model
+#                     conversation; this build uses checked-in English lines and never makes a network call. The
+#                     switch gates both the row and the lines. Off by default. Read at load and on `.reload config`.
+#        Default:     0
+#
+
+TortoiseBots.Chat.Suggest = 0
+TortoiseBots.Chat.Rpg = 0

@@ -9,6 +9,7 @@
 #include "GenericActions.h"
 #include "EmoteAction.h"
 #include "SayAction.h"
+#include "SuggestAction.h"
 #include "AddLootAction.h"
 #include "LootAction.h"
 #include "AddLootAction.h"
@@ -203,6 +204,8 @@ namespace ai
             creators["release pull hold"] = [](PlayerbotAI* ai) { return new ReleasePullHoldAction(ai); };
             creators["emote"] = [](PlayerbotAI* ai) { return new EmoteAction(ai); };
             creators["say"] = [](PlayerbotAI* ai) { return new SayAction(ai); };
+            creators["suggest what to do"] = [](PlayerbotAI* ai) { return new SuggestWhatToDoAction(ai); };
+            creators["suggest trade"] = [](PlayerbotAI* ai) { return new SuggestTradeAction(ai); };
             creators["talk"] = [](PlayerbotAI* ai) { return new TalkAction(ai); };
             creators["mount anim"] = [](PlayerbotAI* ai) { return new MountAnimAction(ai); };
             creators["return"] = [](PlayerbotAI* ai) { return new ReturnAction(ai); };
@@ -328,6 +331,7 @@ namespace ai
             creators["rpg stay"] = [](PlayerbotAI* ai) { return new RpgStayAction(ai); };
             creators["rpg work"] = [](PlayerbotAI* ai) { return new RpgWorkAction(ai); };
             creators["rpg emote"] = [](PlayerbotAI* ai) { return new RpgEmoteAction(ai); };
+            creators["rpg ai chat"] = [](PlayerbotAI* ai) { return new RpgAIChatAction(ai); };
             creators["rpg cancel"] = [](PlayerbotAI* ai) { return new RpgCancelAction(ai); };
             creators["rpg taxi"] = [](PlayerbotAI* ai) { return new RpgTaxiAction(ai); };
             creators["rpg discover"] = [](PlayerbotAI* ai) { return new RpgDiscoverAction(ai); };

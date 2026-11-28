@@ -19,6 +19,7 @@ function grab(name) {
 const ctx = {
   console,
   DASH: "-",
+  state: { roster: [] },
   esc: (v) => String(v === undefined || v === null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;"),
   classNameById: (id) => ({ 4: "Rogue", 11: "Druid" })[id] || "",
   classColor: () => "#fff",
@@ -46,6 +47,12 @@ assert.ok(alt.includes("founder"), "the founder is marked");
 assert.ok(alt.includes("<strong") && alt.includes("Pazzie</strong>"), "the open character is not a link to itself");
 assert.ok(alt.includes("2026-11-16"), "creation day");
 assert.ok(!alt.includes("undefined") && !alt.includes("NaN"), "no missing fields printed");
+
+// A surname the roster knows is drawn after the lineage name; the link keeps the guid.
+ctx.state.roster = [{ guid: 979119, name: "Whiteward", surname: "Nightsong" }];
+const surnamed = run("lineageHtml(line, 979868)");
+assert.ok(surnamed.includes("Whiteward Nightsong"), "the lineage row shows Name Surname");
+assert.ok(surnamed.includes('data-guid="979119"'), "the parent link still uses the guid");
 
 // ---- the founder's own page: no "alt of", the alt is a link -----------------------------------------------------------
 // The API names the parent of the opened character only, so the founder's payload carries none.

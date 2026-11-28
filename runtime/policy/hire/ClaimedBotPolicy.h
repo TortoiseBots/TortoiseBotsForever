@@ -83,6 +83,17 @@ inline bool MayClaimedBotAutoVendor(uint32_t botLevel, uint32_t itemQuality, boo
     return itemQuality < kQualityRare;
 }
 
+// Who controls a claimed bot like its owner: the character that claimed it, or
+// a real player of the bot's guild whose rank may edit officer notes.
+inline bool MayControlClaimedBot(bool isClaimer, uint32_t botGuildId, uint32_t requesterGuildId,
+    bool requesterIsRealPlayer, bool requesterRankEditsOfficerNotes)
+{
+    if (isClaimer)
+        return true;
+    return botGuildId != 0 && botGuildId == requesterGuildId && requesterIsRealPlayer &&
+        requesterRankEditsOfficerNotes;
+}
+
 // Reset exemption: Claimed bots are protected alt-bots and must never be deleted
 // or re-randomized by the managed random bot pool reset.
 inline bool IsClaimedBotExemptFromReset(bool isClaimed)

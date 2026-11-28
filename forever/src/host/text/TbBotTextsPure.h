@@ -57,15 +57,20 @@ inline void ReplacePlaceholders(std::string& text, std::map<std::string, std::st
         ReplaceAll(text, placeholder.first, placeholder.second);
 }
 
-// Legacy donor seeds of `use_command` spell the item slot `<target>` while UseItemAction fills `%target`;
-// normalizing on load prevents a legacy row alongside the shipped row from printing the raw `<target>` slot.
+// A server that ran the donor seed already holds its own spellings: the French quest cells say `%quête`, and the legacy
+// `use_command` row says `<target>` for the item slot. The engine fills `%quest` and `%target`, so rewrite both on load
+// or the player sees the raw placeholder. The taunt rows' literal `<target>` is not one of the slots this table fills.
 inline void NormalizeEntry(std::string const& name, Entry& entry)
 {
-    if (name != "use_command")
-        return;
-    ReplaceAll(entry.text, "<target>", "%target");
+    auto normalize = [&name](std::string& cell)
+    {
+        ReplaceAll(cell, "%quête", "%quest");
+        if (name == "use_command")
+            ReplaceAll(cell, "<target>", "%target");
+    };
+    normalize(entry.text);
     for (std::string& cell : entry.loc)
-        ReplaceAll(cell, "<target>", "%target");
+        normalize(cell);
 }
 
 // With bot texts enabled, quest-accept confirmations whisper the requester privately instead of announcing to party/raid;

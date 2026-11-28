@@ -115,6 +115,12 @@ An external text file of extra names and name patterns for new pool characters.
 
 Empty uses the built-in name tables.
 
+### `TortoiseBots.Names.Surnames`
+Assigns a race-flavoured surname (`Name Surname`) to pool bots and lineage alts at creation and backfills existing pool characters without one at startup.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed for startup backfill
+
+Surnames are drawn from per-race lore-flavoured pools (whole surnames and race compounds; orcs and trolls may occasionally have no surname, and undead mix grim surnames with former human ones). Real Blizzard named-character surnames are excluded. Only registered pool characters are ever touched; with `Classic.CharacterSurnames = 0` or this key at `0`, the module writes nothing.
+
 ## Travel, death & getting unstuck
 
 ### `AiPlayerbot.AvoidHostileTowns`
@@ -197,7 +203,7 @@ Only your own alts ever ask; a pool bot always picks for itself.
 The start level of a fresh pool bot, rolled uniformly on its first login.
 **Default:** `5` / `60` · **Values:** levels 1 to 60 (a maximum below the minimum reads as the minimum) · **Restart:** needed
 
-A bot is raised to the rolled level, never lowered, before its level-bound spells, talents and professions are synced. From then on it levels by playing. A bot that spawns below level 5 keeps the core's starter outfit for good; from level 5 it receives the one-time spawn kit of [`TortoiseBots.Pool.GearOnCreate`](../configuration.md#forevercore-module-keys-tortoisebotsconf) (default on).
+A bot is raised to the rolled level, never lowered, before its level-bound spells, talents and professions are synced. From then on it levels by playing. A bot that spawns below level 5 keeps the core's starter outfit for good; from level 5 it receives the one-time spawn kit of [`TortoiseBots.Pool.GearOnCreate`](../configuration.md#forevercore-module-keys-tortoisebotsconf) (default on). Every pool bot and hired companion also gets all four bag slots filled (16-slot plain bags as the baseline, a hunter's matching quiver or ammo pouch in one of them) and the level's bag tier, independent of the gear kit.
 
 ## Gear
 
@@ -327,6 +333,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.GuildAcceptPlayers` | `0` | A guildless player's whisper asks a bot-run guild for an invite; off by default, needs `Guilds = 1`. |
 | `TortoiseBots.World.GuildAcceptPlayers.MinLevel` | `10` | Minimum player level required for a bot-run guild invite via `GuildAcceptPlayers` (`1` = no minimum). |
 | `TortoiseBots.World.GuildForming` | `0` | Free bots above level 10 found `<Bot> Guild` from their own purse. |
+| `TortoiseBots.World.AltGuildAccept` | `0` | A player's own alt bots accept the owner's guild invite and sign the owner's charter; other invites are declined quietly. Off by default. |
 | `TortoiseBots.World.GuildMail` | `1` | Bot guilds mail surplus gold and unused materials among their members. |
 | `TortoiseBots.World.GuildMail.AllowMixedGuild` | `0` | Allows that mail in a guild that also holds real players. |
 | `TortoiseBots.World.Pickpocket` | `1` | Rogues pick the pockets of nearby humanoids. |

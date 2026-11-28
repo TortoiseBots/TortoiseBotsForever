@@ -21,6 +21,7 @@
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
 #include "host/TbCommandedEquipHost.h"
+#include "host/TbPoolBags.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbPoolGearHost.h"
 #include "host/TbGuidKey.h"
@@ -72,7 +73,7 @@ bool EquipAction::PinPlayerEquippedItemIfClaimed(PlayerbotAI* ai, Player* reques
     bool const isOwnedOrHired = !sRandomBotFacade.IsRandomBot(bot) ||
         TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     bool const isOwner = (requester == ai->GetMaster()) ||
-        TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUID().GetCounter(), requester->GetGUID().GetCounter());
+        TortoiseBots::ClaimLifecycle::Instance().MayControl(bot->GetGUID().GetCounter(), requester);
     if (!TortoiseBots::ShouldPinPlayerEquippedItem(isClaimed, isOwner, isOwnedOrHired))
         return false;
     if (!SetForceItemUsageIfChanged(ai, item, ForceItemUsage::FORCE_USAGE_EQUIP, false))
@@ -521,6 +522,13 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
 
 bool EquipUpgradesAction::Execute(Event& event)
 {
+    // The bag slots are independent of the gear audit's gates: a pool bot and
+    // a hired companion keep four bags, a matching hunter ammo bag and the
+    // level's tier, even when their gear is fixed by a resist hold or a hire
+    // tier. Out of combat only, like every other equipment change here.
+    if (!sServerFacade.IsInCombat(bot))
+        TortoiseBots::poolbags::Sync(bot, "audit");
+
     if (!tbhost::equip::MayAutoEquipUpgrades(bot))
         return false;
 
@@ -672,7 +680,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
         tbs_poolgear::IsPoolBot(bot),
         tbs_poolgear::IsHired(bot),
-        false,
+        TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
         ai->HasRealPlayerMaster());
 
     for (auto& item : items)

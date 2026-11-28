@@ -87,6 +87,16 @@ namespace ai
         return nearestDist >= radius;
     }
 
+    // True when at least one living same-map groupmate stands inside `radius`.
+    inline bool ShouldBombRunout(float botX, float botY, const DebuffAnchor* members, std::size_t count, float radius)
+    {
+        float centreX = 0.0f, centreY = 0.0f, nearestDist = 0.0f;
+        std::size_t nearestIdx = 0;
+        if (!BombRunoutCentre(botX, botY, members, count, centreX, centreY, nearestDist, nearestIdx))
+            return false;
+        return !IsBombRunoutClear(nearestDist, radius);
+    }
+
     // Heading directly away from the group's centre. A bot standing on the
     // centre runs away from its nearest member instead.
     inline float BombRunoutAwayAngle(float botX, float botY, float centreX, float centreY,

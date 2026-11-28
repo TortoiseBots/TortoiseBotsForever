@@ -29,8 +29,8 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
     {
         return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL;
     }
-    // Issue #489: Check if the bot is claimed by the requester into their guild
-    else if (TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUID().GetCounter(), from->GetGUID().GetCounter()))
+    // A guild bot: its claimer, or an officer of its guild
+    else if (TortoiseBots::ClaimLifecycle::Instance().MayControl(bot->GetGUID().GetCounter(), from))
     {
         return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL;
     }

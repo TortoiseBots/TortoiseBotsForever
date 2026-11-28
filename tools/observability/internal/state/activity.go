@@ -36,6 +36,7 @@ const (
 type botActivityState struct {
 	counters model.BotActivity
 	name     string
+	surname  string
 	class    string
 	level    uint32
 
@@ -56,6 +57,15 @@ type botActivityState struct {
 }
 
 const botTrailCap = 40
+
+// displayName is the feed's label: "Name Surname" once a roster snapshot has
+// the surname, the plain name before that.
+func (a *botActivityState) displayName() string {
+	if a.surname == "" {
+		return a.name
+	}
+	return a.name + " " + a.surname
+}
 
 // trailEvents maps the forwarded events the guild orders view shows to a
 // short kind.
@@ -176,10 +186,10 @@ func (s *Store) applyBotEventLocked(ev model.BotEvent, now time.Time) {
 	case "QuestRewarded":
 		a.counters.QuestsRewarded++
 		delete(a.openQuest, questID)
-		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level, Event: ev.Event, Quest: ev.Info1, QuestID: questID})
+		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level, Event: ev.Event, Quest: ev.Info1, QuestID: questID})
 	case "AcceptQuestAction", "AcceptQuestShareAction":
 		a.counters.QuestsAccepted++
-		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level, Event: "AcceptQuestAction", Quest: ev.Info1, QuestID: questID})
+		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level, Event: "AcceptQuestAction", Quest: ev.Info1, QuestID: questID})
 	// Quest objectives finished. The module emits QuestCompleted from its own
 	// OnQuestComplete hook; QuestUpdateCompleteAction is the packet-driven
 	// action of the same name, kept for cores that deliver it to a bot
@@ -190,13 +200,13 @@ func (s *Store) applyBotEventLocked(ev model.BotEvent, now time.Time) {
 		if questID != 0 {
 			a.openQuest[questID] = true
 		}
-		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level, Event: ev.Event, Quest: ev.Info1, QuestID: questID})
+		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level, Event: ev.Event, Quest: ev.Info1, QuestID: questID})
 	case "QuestDropped":
 		delete(a.openQuest, questID)
-		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level, Event: ev.Event, Quest: ev.Info1, QuestID: questID})
+		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level, Event: ev.Event, Quest: ev.Info1, QuestID: questID})
 	case "TalkToQuestGiverAction":
 		a.counters.QuestHandIns++
-		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level, Event: ev.Event, Quest: ev.Info1, QuestID: questID})
+		s.appendQuestFeed(model.QuestFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level, Event: ev.Event, Quest: ev.Info1, QuestID: questID})
 
 	case "StoreLootAction", "RollWon":
 		a.counters.LootItems++
@@ -208,7 +218,7 @@ func (s *Store) applyBotEventLocked(ev model.BotEvent, now time.Time) {
 		if ev.Event == "RollWon" {
 			rollSource = "roll"
 		}
-		s.appendLootFeed(model.LootFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level, MapID: ev.MapID, ZoneID: ev.ZoneID,
+		s.appendLootFeed(model.LootFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level, MapID: ev.MapID, ZoneID: ev.ZoneID,
 			Source: rollSource, Item: ev.Info1, ItemID: ev.ItemID, Quality: ev.Quality, Value: uint64(ev.Sell)})
 	case "GatherLoot":
 		source := "gather"
@@ -221,10 +231,10 @@ func (s *Store) applyBotEventLocked(ev model.BotEvent, now time.Time) {
 		// A gather/skin drop is also a skill-up tick for the gathering
 		// profession that produced it.
 		a.counters.SkillUps++
-		s.appendLootFeed(model.LootFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level, MapID: ev.MapID, ZoneID: ev.ZoneID,
+		s.appendLootFeed(model.LootFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level, MapID: ev.MapID, ZoneID: ev.ZoneID,
 			Source: source, Item: ev.Info1, ItemID: ev.ItemID, Quality: ev.Quality, Value: uint64(ev.Sell)})
 	case "LootMoney":
-		s.appendLootFeed(model.LootFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level, MapID: ev.MapID, ZoneID: ev.ZoneID,
+		s.appendLootFeed(model.LootFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level, MapID: ev.MapID, ZoneID: ev.ZoneID,
 			Source: "money", Money: uint64(parseUint(ev.Info1))})
 
 	case "SellAction":
@@ -259,19 +269,19 @@ func (s *Store) applyBotEventLocked(ev model.BotEvent, now time.Time) {
 		a.counters.PvpEngagements++
 		a.pvpFighting = ev.Info1
 		a.pvpFightAt = now
-		s.appendPvpFeed(model.PvpFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level,
+		s.appendPvpFeed(model.PvpFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level,
 			MapID: ev.MapID, ZoneID: ev.ZoneID, Event: "engage", Target: ev.Info1, TargetKind: ev.Info2, TargetLevel: ev.TargetLevel})
 	case "WorldPvpKill":
 		a.counters.PvpKills++
 		a.pvpFighting = ""
 		a.pvpFightAt = now
-		s.appendPvpFeed(model.PvpFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level,
+		s.appendPvpFeed(model.PvpFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level,
 			MapID: ev.MapID, ZoneID: ev.ZoneID, Event: "kill", Target: ev.Info1, TargetLevel: uint32(parseUint(ev.Info2))})
 	case "WorldPvpDeath":
 		a.counters.PvpDeaths++
 		a.pvpFighting = ""
 		a.pvpFightAt = now
-		s.appendPvpFeed(model.PvpFeedItem{At: now.Unix(), Bot: a.name, GUID: ev.GUID, Class: a.class, Level: a.level,
+		s.appendPvpFeed(model.PvpFeedItem{At: now.Unix(), Bot: a.displayName(), GUID: ev.GUID, Class: a.class, Level: a.level,
 			MapID: ev.MapID, ZoneID: ev.ZoneID, Event: "death", Target: ev.Info1, TargetLevel: uint32(parseUint(ev.Info2))})
 	case "ReviveFromCorpseAction", "ReviveFromSpiritHealerAction", "RepopAction":
 		if !a.deadAt.IsZero() {
@@ -342,6 +352,7 @@ func (s *Store) observeLevelsLocked(bots []model.BotSnapshot, now time.Time) {
 		if b.Name != "" {
 			a.name = b.Name
 		}
+		a.surname = b.Surname
 		if b.Class != "" {
 			a.class = b.Class
 		}
@@ -357,7 +368,7 @@ func (s *Store) observeLevelsLocked(bots []model.BotSnapshot, now time.Time) {
 		if len(a.counters.Levels) > 300 {
 			a.counters.Levels = append([]model.LevelEvent(nil), a.counters.Levels[len(a.counters.Levels)-300:]...)
 		}
-		s.levelFeed = append(s.levelFeed, model.ActivityLevelItem{At: now.Unix(), TimeStr: stampTime(now.Unix()), Bot: a.name, GUID: b.GUID, Class: a.class, Level: b.Level})
+		s.levelFeed = append(s.levelFeed, model.ActivityLevelItem{At: now.Unix(), TimeStr: stampTime(now.Unix()), Bot: a.displayName(), GUID: b.GUID, Class: a.class, Level: b.Level})
 		if len(s.levelFeed) > levelFeedLimit {
 			s.levelFeed = append([]model.ActivityLevelItem(nil), s.levelFeed[len(s.levelFeed)-levelFeedLimit:]...)
 		}

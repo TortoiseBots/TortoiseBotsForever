@@ -21,6 +21,7 @@
 #include "host/pool/TbPoolCreate.h"
 #include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
+#include "runtime/ClaimLifecycle.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/world/PoolResetSafetyPolicy.h"
@@ -389,6 +390,38 @@ bool CheckGuilds(std::vector<Target> const& targets, PoolScope const& scope, std
     return false;
 }
 
+// Guild gold the character still holds or owes: an order row with unspent
+// guild gold, or a refund-ledger stub. The reset deletes both rows with the
+// recycled guid, so the gold must already be back in the bank.
+enum class GuildGoldDebt : std::uint8_t { Clear, Owed, Unknown };
+
+GuildGoldDebt ReadGuildGoldDebt(std::uint64_t guid)
+{
+    struct Probe
+    {
+        char const* table;
+        char const* condition;
+        std::set<std::string> columns;
+    };
+    static Probe const probes[] = {
+        { "tortoise_bots_guild_order", "`guild_gold_held` > 0", { "bot_guid", "guild_gold_held" } },
+        { "tortoise_bots_guild_order_refund", "`gold_owed` > 0", { "bot_guid", "gold_owed" } },
+    };
+    for (Probe const& probe : probes)
+    {
+        // A table this install never made carries no debt.
+        if (!TbCharStore::HasColumns(probe.table, probe.columns))
+            continue;
+        QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+            "SELECT COUNT(*) FROM `{}` WHERE `bot_guid` = {} AND {}", probe.table, guid, probe.condition));
+        if (!result)
+            return GuildGoldDebt::Unknown;
+        if (result->Fetch()[0].GetUInt64())
+            return GuildGoldDebt::Owed;
+    }
+    return GuildGoldDebt::Clear;
+}
+
 bool OwnsAuctions(std::uint64_t guid, std::uint64_t& count, bool& answered)
 {
     answered = false;
@@ -557,6 +590,18 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
     }
     facts.ownsAuctions = owned != 0;
 
+    switch (ReadGuildGoldDebt(target.guid))
+    {
+        case GuildGoldDebt::Unknown:
+            why = Trinity::StringFormat("the guild gold of character {} ({}) could not be read", target.name, target.guid);
+            return Step::Stop;
+        case GuildGoldDebt::Owed:
+            facts.hasGuildGoldDebt = true;
+            break;
+        case GuildGoldDebt::Clear:
+            break;
+    }
+
     bool guildBlocked = false;
     if (facts.sameAccount && !RecheckGuildsOfLeader(target.guid, scope, why, guildBlocked))
         return Step::Stop;
@@ -583,6 +628,8 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
                 why = Trinity::StringFormat("pool character {} ({}) gained a session that is not a headless bot; human sessions are never deleted", target.name, target.guid);
             else if (facts.ownsAuctions)
                 why = Trinity::StringFormat("character {} ({}) owns {} auction listing(s) the core deletion does not remove", target.name, target.guid, owned);
+            else if (facts.hasGuildGoldDebt)
+                why = Trinity::StringFormat("character {} ({}) still holds guild gold the refund pass has not returned; the reset would lose it", target.name, target.guid);
             else
                 why = Trinity::StringFormat("character {} ({}) is no longer the pool's; it is not deleted", target.name, target.guid);
             return Step::Stop;
@@ -671,7 +718,7 @@ void PlanAtStartup(std::string const& configuredValue)
     std::set<std::uint32_t> accountIds;
     for (Character const& character : Characters())
     {
-        if (character.state != world::PoolRowState::Ready)
+        if (character.state != world::PoolRowState::Ready || ClaimLifecycle::Instance().IsClaimed(std::uint32_t(character.guid)))
             continue;
         if (!character.guid || !character.accountId || character.name.empty())
         {
@@ -692,7 +739,7 @@ void PlanAtStartup(std::string const& configuredValue)
     // resetting the pool. Fail closed: nothing is deleted and the next start plans again.
     std::size_t readyRows = 0;
     for (Character const& row : ReadRows().characters)
-        if (row.state == world::PoolRowState::Ready)
+        if (row.state == world::PoolRowState::Ready && !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(row.guid)))
             ++readyRows;
     if (readyRows != s.targets.size())
     {

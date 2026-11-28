@@ -1,4 +1,5 @@
 #include "host/TbCoreGlue.h"
+#include "host/TbPerfGuard.h"
 #include "TravelNode.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
@@ -443,6 +444,7 @@ void TravelNode::removeLinkTo(TravelNode* node, bool removePaths) {
 
 std::vector<TravelNode*> TravelNode::getNodeMap(bool importantOnly, std::vector<TravelNode*> ignoreNodes, bool mapOnly)
 {
+    TortoiseBots::perfguard::ScopedStep perfWork("travel");
     // Reachability counts only the links the A* may take: a goal that only a zeppelin or a taxi reaches is not a route here,
     // so hasRouteTo refuses it before the A* expands the start continent's graph for nothing
     // (ai/playerbot/policy/travel/TravelGraphPolicy.h).
@@ -2140,6 +2142,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
 TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit)
 {
+    TortoiseBots::perfguard::ScopedStep perfWork("travel");
     TravelPath movePath;
     std::vector<WorldPosition> beginPath, endPath;
     LastRouteFail().clear();
