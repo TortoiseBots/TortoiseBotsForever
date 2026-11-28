@@ -12,8 +12,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <ctime>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -577,121 +577,21 @@ private:
     bool detached_ = false;
 };
 
-// Runs queued log closes (footer write, fflush, fclose) off the thread that is
-// saving bots. A close on a stalled log volume would otherwise stop a logout
-// pass before later bots reach their save, so Enqueue() never touches the
-// file and Drain() waits for the queue with a hard deadline: work still
-// running then is abandoned and the caller reports it once. State is shared
-// with the thread, so a detached worker finishes safely after this object.
-class ActionLogCloseWorker
+// Closes one bot's log file: footer, flush, close, and the name goes back to
+// retention. At server shutdown the caller passes `shuttingDown` and none of
+// that runs: a stalled log volume would hold the bot-save pass, and glibc
+// flushes the same stream again at process exit, so the file is left open for
+// the OS to reclaim. Never starts a thread and never waits.
+inline void CloseBotActionLogFile(std::FILE* handle, char const* footer,
+                                  ActionLogActiveRegistry& active, std::string const& path,
+                                  bool shuttingDown)
 {
-public:
-    using Task = std::function<void()>;
-    static constexpr std::chrono::milliseconds kDefaultDrainTimeout{1000};
-
-    struct State
-    {
-        mutable std::mutex mu;
-        std::condition_variable cv;
-        std::condition_variable doneCv;
-        std::deque<Task> pending;
-        bool stopping = false;
-        bool exited = false;
-    };
-
-    ActionLogCloseWorker()
-        : state_(std::make_shared<State>())
-    {}
-
-    ~ActionLogCloseWorker()
-    {
-        Drain();
-    }
-
-    ActionLogCloseWorker(ActionLogCloseWorker const&) = delete;
-    ActionLogCloseWorker& operator=(ActionLogCloseWorker const&) = delete;
-
-    // Hands a close to the worker and returns at once. False once the queue is
-    // stopping: that work would never run, so the caller must not wait for it.
-    bool Enqueue(Task task)
-    {
-        if (!task)
-            return false;
-        std::lock_guard<std::mutex> lock(state_->mu);
-        if (state_->stopping || state_->exited)
-            return false;
-        if (!worker_.joinable())
-        {
-            state_->exited = false;
-            worker_ = std::thread(&ActionLogCloseWorker::Run, state_);
-        }
-        state_->pending.push_back(std::move(task));
-        state_->cv.notify_one();
-        return true;
-    }
-
-    // Stops accepting work, runs what is queued, and waits up to `timeout` for
-    // the worker to exit. Returns false when it had to abandon a stalled task.
-    bool Drain(std::chrono::milliseconds timeout = kDefaultDrainTimeout)
-    {
-        std::thread toJoin;
-        std::thread toDetach;
-        bool alreadyDetached = false;
-        {
-            std::unique_lock<std::mutex> lock(state_->mu);
-            state_->stopping = true;
-            state_->cv.notify_all();
-            if (worker_.joinable())
-            {
-                if (state_->doneCv.wait_for(lock, timeout, [this]() { return state_->exited; }))
-                    toJoin = std::move(worker_);
-                else
-                {
-                    toDetach = std::move(worker_);
-                    detached_ = true;
-                }
-            }
-            alreadyDetached = detached_;
-        }
-        if (toJoin.joinable())
-        {
-            toJoin.join();
-            return true;
-        }
-        if (toDetach.joinable())
-        {
-            toDetach.detach();
-            return false;
-        }
-        return !alreadyDetached;
-    }
-
-private:
-    static void Run(std::shared_ptr<State> state)
-    {
-        std::deque<Task> tasks;
-        {
-            std::unique_lock<std::mutex> lock(state->mu);
-            while (true)
-            {
-                state->cv.wait(lock, [&state]() { return state->stopping || !state->pending.empty(); });
-                if (state->pending.empty())
-                    break;  // stopping and drained
-                tasks.swap(state->pending);
-                lock.unlock();
-                for (Task& task : tasks)
-                    task();
-                tasks.clear();
-                lock.lock();
-            }
-            state->exited = true;
-        }
-        state->doneCv.notify_all();
-    }
-
-    std::shared_ptr<State> state_;
-    std::thread worker_;
-    bool detached_ = false;
-};
+    if (!handle || shuttingDown)
+        return;
+    std::fputs(footer, handle);
+    std::fflush(handle);
+    std::fclose(handle);
+    active.Release(path);
+}
 
 }}  // namespace ai::botdiag

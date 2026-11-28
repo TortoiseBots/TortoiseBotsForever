@@ -1,5 +1,6 @@
 // Regression tests for symlink-safe, directory-anchored, asynchronous
-// BotActionLog retention and open/delete coordination.
+// BotActionLog retention, open/delete coordination, and the shutdown close
+// path that must never touch the log volume.
 //
 // Build and run:
 //   g++ -std=c++17 -O1 -Wall -Wextra -pthread tools/test_action_log_retention.cpp -o /tmp/test_action_log_retention
@@ -14,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -64,6 +66,16 @@ void WriteOldLogFile(fs::path const& file, size_t bytes, time_t mtime)
     tb.actime = mtime;
     tb.modtime = mtime;
     ::utime(file.c_str(), &tb);
+}
+
+// Threads in this process; Linux keeps one entry per thread under /proc/self.
+size_t ThreadCount()
+{
+    std::error_code ec;
+    size_t n = 0;
+    for (fs::directory_iterator it("/proc/self/task", ec), end; !ec && it != end; it.increment(ec))
+        ++n;
+    return n;
 }
 
 }  // namespace
@@ -595,83 +607,70 @@ int main()
         CHECK(stall->res.cancelled);
     }
 
-    // 11. A stalled log close must not hold the thread that saves bots: the
-    //     enqueues return at once, Drain gives up at its deadline instead of
-    //     following the stall, and the abandoned worker still finishes the
-    //     queued closes after the queue itself is gone.
+    // 11. At server shutdown the close path must not touch the file at all: no
+    //     footer write, no flush, no close, no release back to retention, and
+    //     no thread left behind. A full pipe with a non-blocking write end
+    //     stands in for a stalled log volume, so any write attempt fails
+    //     visibly instead of returning quietly.
     {
-        struct SharedStall
-        {
-            std::mutex m;
-            std::condition_variable cv;
-            bool entered = false;
-            bool release = false;
-            std::atomic<int> finished{0};
-        };
-        auto stall = std::make_shared<SharedStall>();
+        int fds[2];
+        CHECK(::pipe(fds) == 0);
+        int const flags = ::fcntl(fds[1], F_GETFL, 0);
+        CHECK(::fcntl(fds[1], F_SETFL, flags | O_NONBLOCK) == 0);
 
-        auto enqueueMs = std::make_shared<std::atomic<long long>>(-1);
-        auto drainReturned = std::make_shared<std::atomic<int>>(-1);
-        auto drainMs = std::make_shared<std::atomic<long long>>(-1);
-        {
-            ActionLogCloseWorker closer;
+        std::string const filler(4096, 'x');
+        while (::write(fds[1], filler.data(), filler.size()) > 0) {}
 
-            auto const startEnqueue = std::chrono::steady_clock::now();
-            for (int i = 0; i < 3; ++i)
-            {
-                // Each close touches the stalled "volume" and must still return
-                // immediately, as the logout save loop needs.
-                CHECK(closer.Enqueue([stall]() {
-                    {
-                        std::unique_lock<std::mutex> lock(stall->m);
-                        stall->entered = true;
-                        stall->cv.notify_all();
-                        stall->cv.wait(lock, [&stall]() { return stall->release; });
-                    }
-                    ++stall->finished;
-                }));
-            }
-            enqueueMs->store(std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - startEnqueue).count());
+        std::FILE* stalled = ::fdopen(fds[1], "w");
+        CHECK(stalled != nullptr);
 
-            {
-                std::unique_lock<std::mutex> lock(stall->m);
-                CHECK(stall->cv.wait_for(lock, std::chrono::seconds(2), [&stall]() { return stall->entered; }));
-            }
+        ActionLogActiveRegistry registry;
+        std::string const name = "Thrall_acc1_20261017-031500.log";
+        CHECK(registry.TryAcquire(name));
 
-            auto const startDrain = std::chrono::steady_clock::now();
-            bool const drained = closer.Drain(std::chrono::milliseconds(100));
-            drainMs->store(std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - startDrain).count());
-            drainReturned->store(drained ? 1 : 0);
-            CHECK(!drained);
-            CHECK(!closer.Enqueue([]() {}));
-        }
-        CHECK(*enqueueMs < 100);
-        CHECK(*drainMs < 2000);
+        size_t const threadsBefore = ThreadCount();
+        auto const start = std::chrono::steady_clock::now();
+        CloseBotActionLogFile(stalled, "# end-of-log\n", registry, name, /*shuttingDown=*/true);
+        auto const elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start).count();
 
-        // The queue is gone; the abandoned worker must still finish and exit.
-        {
-            std::lock_guard<std::mutex> lock(stall->m);
-            stall->release = true;
-        }
-        stall->cv.notify_all();
-        for (int i = 0; i < 200 && stall->finished.load() < 3; ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        CHECK(elapsedMs < 50);
+        CHECK(!std::ferror(stalled));
+        CHECK(std::fflush(stalled) == 0);   // nothing sat in the stdio buffer
+        CHECK(!std::ferror(stalled));
+        CHECK(::fcntl(fds[1], F_GETFD) != -1);        // still open for the OS to reclaim
+        CHECK(registry.Snapshot().count(name) == 1);  // name still held for retention
+        // A worker this call started would still be alive; a thread left over
+        // by an earlier section may finish meanwhile, so only growth fails.
+        CHECK(ThreadCount() <= threadsBefore);
 
-        CHECK(drainReturned->load() == 0);
-        CHECK(stall->finished.load() == 3);
+        std::fclose(stalled);
+        ::close(fds[0]);
     }
 
-    // 12. A queue whose closes finish runs every one of them before Drain
-    //     returns, and reports success.
+    // 12. During normal operation the same path writes the footer, flushes,
+    //     closes the file and hands its name back to retention.
     {
-        ActionLogCloseWorker closer;
-        std::atomic<int> closed{0};
-        for (int i = 0; i < 4; ++i)
-            CHECK(closer.Enqueue([&closed]() { ++closed; }));
-        CHECK(closer.Drain(std::chrono::seconds(2)));
-        CHECK(closed.load() == 4);
+        TempDir tmp("action-log-normal-close");
+        fs::path botFile = tmp.path / "Jaina_acc1_20261017-031500.log";
+        std::FILE* f = std::fopen(botFile.string().c_str(), "w");
+        CHECK(f != nullptr);
+        if (f)
+        {
+            std::fputs("# body\n", f);
+
+            ActionLogActiveRegistry registry;
+            std::string const name = botFile.filename().string();
+            CHECK(registry.TryAcquire(name));
+
+            CloseBotActionLogFile(f, "# end-of-log\n", registry, name, /*shuttingDown=*/false);
+
+            CHECK(registry.Snapshot().empty());
+            std::ifstream in(botFile);
+            std::string const content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            CHECK(content.find("# body") != std::string::npos);
+            CHECK(content.find("# end-of-log") != std::string::npos);
+        }
     }
 
     if (g_failed)

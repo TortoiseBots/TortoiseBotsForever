@@ -59,12 +59,9 @@ static std::atomic<uint64> sWrittenSinceSweep{0};
 static ActionLogActiveRegistry sActiveLogs;
 static ActionLogRetentionWorker sRetentionWorker;
 
-// Declared after the registry and the retention worker so static destruction
-// runs this first: a detached close task then still releases into live state.
-static ActionLogCloseWorker sCloseWorker;
-
-// Set by BeginShutdown: log closes leave the world thread, and no new line or
-// file is written, so saving bots never waits on the log volume.
+// Set by BeginShutdown: no new line or file is written, and an open file is
+// left to the OS instead of being flushed and closed, so saving bots never
+// waits on the log volume.
 static std::atomic<bool> sShuttingDown{false};
 
 // A destination that failed to open is left alone until this brake runs out,
@@ -81,27 +78,13 @@ static int64 NowMs()
 }
 
 // Writes one file's footer, flushes and closes it, then frees its name for the
-// retention sweep. During shutdown the work goes to the close worker: a
-// stalled log volume must not hold up the thread that saves the bots.
+// retention sweep. At shutdown it does none of that: a stalled log volume must
+// not hold the thread that saves the bots, nor the process exit that flushes
+// the same stream, so the file is left open for the OS to reclaim.
 static void DisposeHandle(std::FILE* handle, std::string const& path, char const* footer)
 {
-    if (!handle)
-        return;
-    std::shared_ptr<ActionLogActiveRegistry::State> active = sActiveLogs.ShareState();
-    auto closeFile = [handle, path, active, footer]() {
-        fprintf(handle, "%s", footer);
-        fflush(handle);
-        fclose(handle);
-        ActionLogActiveRegistry::Release(*active, path);
-    };
-    // A refused enqueue means the shutdown deadline already passed and the
-    // process is exiting, which reaps the descriptor.
-    if (sShuttingDown.load(std::memory_order_relaxed))
-    {
-        sCloseWorker.Enqueue(std::move(closeFile));
-        return;
-    }
-    closeFile();
+    CloseBotActionLogFile(handle, footer, sActiveLogs, path,
+                          sShuttingDown.load(std::memory_order_relaxed));
 }
 
 static int MakeDirIdempotent(const char* path)
@@ -744,17 +727,6 @@ void BotActionLog::Maintain()
 void BotActionLog::BeginShutdown()
 {
     sShuttingDown.store(true, std::memory_order_relaxed);
-}
-
-void BotActionLog::Shutdown()
-{
-    if (!sRetentionWorker.Shutdown())
-        sLog.outError("BotActionLog: retention sweep did not stop within %d ms at shutdown; detaching stalled worker",
-                      int(ActionLogRetentionWorker::kDefaultShutdownTimeout.count()));
-    CloseAll();
-    if (!sCloseWorker.Drain())
-        sLog.outError("BotActionLog: log close did not finish within %d ms at shutdown; abandoning the stalled write",
-                      int(ActionLogCloseWorker::kDefaultDrainTimeout.count()));
 }
 
 }}  // namespace ai::botdiag

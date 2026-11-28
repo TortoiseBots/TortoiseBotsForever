@@ -563,15 +563,13 @@ public:
         TortoiseBots::pool::Reset::Shutdown();
         // Save and remove every bot while the world is still up.
 #ifdef TORTOISEBOTS_SLICE1
-        // From here the action log writes nothing new and closes files on its
-        // own worker, so a stalled log volume cannot stop the saves below.
+        // From here the action log writes nothing new and leaves its open
+        // files to the OS, so a stalled log volume cannot stop the saves below
+        // or the process exit.
         ai::botdiag::BotActionLog::BeginShutdown();
 #endif
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
-#ifdef TORTOISEBOTS_SLICE1
-        ai::botdiag::BotActionLog::Shutdown();
-#endif
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         // TBF-B1 third review finding 8: only now, AFTER every bot is logged out and its last events are in the run table/flush buffer,
         // does the provider answer available() == false (the engine empties its snapshot; nothing of the shutdown is lost).

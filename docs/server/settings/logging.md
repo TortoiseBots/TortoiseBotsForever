@@ -115,7 +115,7 @@ With this on, eligible bots write a file named `<botname>_acc<account>_<timestam
 
 The files go to the server's `bots` folder: `<LogsDir>/bots` when `worldserver.conf` sets `LogsDir`, and `logs/bots` (next to the server binary, or one level up when it runs from `bin/`) when `LogsDir` is empty. The folder is created if it is missing, together with a missing `LogsDir`. If that folder cannot be created or a file in it cannot be opened (a file wearing the folder's name, a permission error, no space), the server log names the path and the reason once, and action logging pauses for five minutes before it tries again; a successful open ends the pause at once.
 
-When the server shuts down, every bot is saved before its log file is closed: the closes run in the background with a one-second limit, so a stalled or full disk cannot keep later bots from being saved. A close that is still stuck at the limit is abandoned, and the server log reports it once; that bot's last lines may be missing.
+When the server shuts down, every bot is saved first and the action log stops writing before that save pass starts. The log never waits for the disk at shutdown: it does not flush or close its open files, and the operating system reclaims them when the process exits. A stalled or full disk therefore cannot delay a bot save or the shutdown, at the cost of the last few lines (including the end-of-log line) in files that were still open.
 
 Logging every bot at once produces gigabytes per day, so keep the scope narrow.
 

@@ -3,7 +3,7 @@
 
 The world tick cannot run here (no server), so these tests pin:
 1. The world tick schedules retention off-thread (never running a synchronous
-   folder walk on the world thread) and shuts the worker down on OnShutdown.
+   folder walk on the world thread) and shutdown never stops or drains the log.
 2. Retention opens the bots directory without following symlinks and anchors
    enumeration and deletion to that directory handle, coordinated with log opens.
 3. Both pure policy checks (tools/test_action_log_policy.cpp) and real
@@ -56,42 +56,43 @@ class Retention(unittest.TestCase):
         self.cpp = text(AI / "BotActionLog.cpp")
         self.cpp_code = code(self.cpp)
 
-    def test_world_tick_schedules_maintenance_and_shutdown_stops_worker(self):
-        # Maintain must run from the world tick, and Shutdown must join the
-        # background retention worker when the server stops.
+    def test_world_tick_schedules_maintenance_and_shutdown_never_waits_on_the_log(self):
+        # Maintain must run from the world tick, while shutdown must never stop,
+        # drain or close the log: exit may not wait on a stalled volume.
         body = function_body(self.scripts_code, r"void\s+OnBeforeMapsUpdate\s*\(")
         self.assertIn("BotActionLog::Maintain()", body,
                       "the world tick no longer runs the action log's maintenance: nothing prunes the files")
         shutdown = function_body(self.scripts_code, r"void\s+OnShutdown\s*\(")
-        self.assertIn("BotActionLog::Shutdown()", shutdown,
-                      "OnShutdown does not stop the background action log retention worker")
+        self.assertNotIn("BotActionLog::Shutdown()", shutdown,
+                         "OnShutdown still stops or drains the action log")
+        self.assertNotIn("BotActionLog::CloseAll()", shutdown,
+                         "OnShutdown still closes action log files")
         self.assertIn('#include "ai/playerbot/BotActionLog.h"', self.scripts,
                       "TbScripts.cpp does not include the action log it maintains")
 
-    def test_shutdown_saves_and_logs_out_bots_before_waiting_on_retention(self):
-        # Bot saves and logouts must complete before waiting on retention so a
-        # stalled log volume cannot skip bot saves at shutdown.
+    def test_shutdown_saves_and_logs_out_bots_before_touching_the_log(self):
+        # The log must stop writing before the bot save pass, and nothing may
+        # touch it afterwards: the exit must not wait on the log volume.
         shutdown = function_body(self.scripts_code, r"void\s+OnShutdown\s*\(")
         begin_pos = shutdown.index("BotActionLog::BeginShutdown()")
         logout_pos = shutdown.index("BotMgr::Instance().LogoutAll(")
         update_pos = shutdown.index("BotMgr::Instance().Update(0)")
-        retention_pos = shutdown.index("BotActionLog::Shutdown()")
         self.assertLess(begin_pos, logout_pos,
                         "bots are logged out before the action log stops writing")
         self.assertLess(logout_pos, update_pos)
-        self.assertLess(update_pos, retention_pos,
-                        "BotActionLog::Shutdown() must run after LogoutAll() and Update(0)")
+        self.assertNotIn("BotActionLog::", shutdown[update_pos:],
+                         "shutdown still touches the action log after the bot save pass")
 
-    def test_log_close_leaves_the_thread_that_saves_bots_at_shutdown(self):
-        # A stalled log volume must not stop the logout pass before later bots
-        # reach their save: at shutdown a close is queued for the close worker
-        # and Shutdown() waits for it with a hard deadline.
+    def test_shutdown_close_path_does_no_io_and_starts_no_thread(self):
+        # At shutdown the close path must not write a footer, flush, close,
+        # release a name to retention or start a worker: a stalled log volume
+        # would hold the bot saves and then the process exit.
         begin_body = function_body(self.cpp_code, r"void\s+BotActionLog::BeginShutdown\s*\(")
         self.assertIn("sShuttingDown.store(true", begin_body)
 
         close_body = function_body(self.cpp_code, r"void\s+BotActionLog::Close\s*\(\s*uint32")
         self.assertIn("DisposeHandle", close_body,
-                      "Close() does not hand the footer, flush and close to the shared close path")
+                      "Close() does not go through the shared close path")
 
         all_body = function_body(self.cpp_code, r"void\s+BotActionLog::CloseAll\s*\(")
         self.assertIn("DisposeHandle", all_body,
@@ -100,8 +101,14 @@ class Retention(unittest.TestCase):
         dispose_body = function_body(self.cpp_code, r"static\s+void\s+DisposeHandle\s*\(")
         self.assertIn("sShuttingDown", dispose_body,
                       "the close path ignores the shutdown phase")
-        self.assertIn("sCloseWorker.Enqueue", dispose_body,
-                      "the close path still writes the footer, flush and close on the saving thread at shutdown")
+        self.assertIn("CloseBotActionLogFile", dispose_body,
+                      "the close path does not go through the shared close helper")
+        for token in ("fprintf", "fflush", "fclose", "Enqueue", "std::thread"):
+            self.assertNotIn(token, dispose_body,
+                             f"the close path still touches the stream at shutdown ({token})")
+
+        self.assertNotRegex(self.cpp_code, r"BotActionLog::Shutdown\s*\(",
+                            "BotActionLog::Shutdown still exists; the exit must not touch the log")
 
         append_body = function_body(self.cpp_code, r"void\s+BotActionLog::AppendLine\s*\(")
         self.assertIn("sShuttingDown", append_body,
@@ -111,18 +118,19 @@ class Retention(unittest.TestCase):
         self.assertIn("sShuttingDown", open_body,
                       "Open() still creates a file during shutdown")
 
-        shutdown_body = function_body(self.cpp_code, r"void\s+BotActionLog::Shutdown\s*\(")
-        self.assertIn("sCloseWorker.Drain", shutdown_body,
-                      "Shutdown() does not drain the queued closes")
-
         retention = code(text(AI / "ActionLogRetention.h"))
-        drain_body = function_body(retention, r"bool\s+Drain\s*\(")
-        self.assertIn("wait_for", drain_body,
-                      "ActionLogCloseWorker::Drain() must wait with a bounded deadline")
-        self.assertIn("detach()", drain_body,
-                      "ActionLogCloseWorker::Drain() must abandon a stalled close at the deadline")
-        self.assertIn("std::shared_ptr<State>", retention,
-                      "ActionLogCloseWorker must keep its state alive for a detached close")
+        self.assertNotIn("ActionLogCloseWorker", retention,
+                         "the shutdown close worker is still in the retention header")
+        helper_body = function_body(retention, r"inline\s+void\s+CloseBotActionLogFile\s*\(")
+        guard_pos = helper_body.index("shuttingDown")
+        for call in ("std::fputs", "std::fflush", "std::fclose", "active.Release"):
+            self.assertIn(call, helper_body,
+                          f"CloseBotActionLogFile does not {call} on the normal path")
+            self.assertLess(guard_pos, helper_body.index(call),
+                            f"CloseBotActionLogFile touches the file ({call}) before the shutdown check")
+        for token in ("std::thread", "detach", "wait_for"):
+            self.assertNotIn(token, helper_body,
+                             f"CloseBotActionLogFile waits or starts a thread ({token})")
 
     def test_worker_shutdown_is_bounded_and_state_is_shared(self):
         retention = code(text(AI / "ActionLogRetention.h"))
@@ -141,8 +149,7 @@ class Retention(unittest.TestCase):
         lines = self.scripts.splitlines()
         for marker in ('#include "ai/playerbot/BotActionLog.h"',
                        "BotActionLog::Maintain()",
-                       "BotActionLog::BeginShutdown()",
-                       "BotActionLog::Shutdown()"):
+                       "BotActionLog::BeginShutdown()"):
             index = next((i for i, line in enumerate(lines) if marker in line), None)
             self.assertIsNotNone(index, f"TbScripts.cpp no longer names {marker}")
             stack = []
@@ -181,8 +188,12 @@ class Retention(unittest.TestCase):
             self.assertIn("DisposeHandle", body,
                           f"{fn_sig} closes a file without releasing its name for retention")
         dispose_body = function_body(self.cpp_code, r"static\s+void\s+DisposeHandle\s*\(")
-        self.assertIn("ActionLogActiveRegistry::Release", dispose_body,
+        self.assertIn("CloseBotActionLogFile", dispose_body,
                       "the shared close path does not release closed log filenames from retention guard")
+        helper_body = function_body(code(text(AI / "ActionLogRetention.h")),
+                                    r"inline\s+void\s+CloseBotActionLogFile\s*\(")
+        self.assertIn("active.Release", helper_body,
+                      "the shared close helper does not release closed log filenames from retention guard")
         append_body = function_body(self.cpp_code, r"void\s+BotActionLog::AppendLine\s*\(")
         self.assertIn("sActiveLogs.Release", append_body,
                       "AppendLine does not release a rotated file's name from retention guard")

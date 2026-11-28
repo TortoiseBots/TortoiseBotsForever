@@ -13,7 +13,10 @@
 // answer cached per bot and looked up again every 15 s on the world thread);
 // AiPlayerbot.ActionLogMaxFileMB rotates a file that grows past the cap;
 // AiPlayerbot.ActionLogMaxAgeDays / ActionLogMaxTotalMB delete the oldest
-// files at startup and hourly, never one a bot has open.
+// files at startup and hourly, never one a bot has open. At server shutdown
+// the log stops writing before the bots are saved and never flushes or closes
+// its open files, so a stalled log volume cannot delay a bot save or the
+// process exit; the OS reclaims those files.
 //
 
 #include "Common.h"
@@ -39,13 +42,14 @@ public:
     // that was never opened.
     static void Close(PlayerbotAI* ai);
 
-    // Close every open file (config turned off, shutdown). World thread.
+    // Close every open file (config turned off). World thread.
     static void CloseAll();
 
     // First step of server shutdown: from here on no new lines or files are
-    // written, and Close() hands the footer write, flush and close to a
-    // background worker, so a stalled log volume cannot hold up bot saves.
-    // World thread, before the bots are logged out.
+    // written, and Close()/CloseAll() leave their files open instead of
+    // writing a footer, flushing or closing on a volume that may be stalled —
+    // the OS reclaims the descriptors when the process exits. World thread,
+    // before the bots are logged out.
     static void BeginShutdown();
 
     // Guid-keyed close for logout/shutdown, where the Player object is
@@ -74,12 +78,6 @@ public:
     // with at most one sweep in flight. Works even while EnableActionLog is off,
     // so files left by an earlier run are still trimmed.
     static void Maintain();
-
-    // Last step of server shutdown, after the bots are saved: stops the
-    // retention worker, closes whatever is still open on the close worker, and
-    // waits for both with a hard deadline. A stalled sweep or close is
-    // abandoned and reported once instead of holding the shutdown.
-    static void Shutdown();
 
     // Lower-level write: timestamped, tag-prefixed, fflush'd. Format
     // follows printf semantics. Safe to call when log isn't open
