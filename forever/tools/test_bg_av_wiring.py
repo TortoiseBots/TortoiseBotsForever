@@ -268,7 +268,7 @@ def check_checked_walk(src):
         "a point move falls back to a direct line when the path search fails, so the layer must not submit one"
     assert "state.routeFailed = true;" in obj and "kAvObjectiveRouteRetryMs" in obj, \
         "an objective with no walkable route backs off instead of running the same search every tick"
-    assert "RouteBackedOff(state, target, now)" in obj and "return false;" in obj, \
+    assert "RouteBackedOff(*state, target, now)" in obj and "return false;" in obj, \
         "a backed-off objective starts no walk"
 
 
@@ -279,15 +279,47 @@ def check_av_move_cancel_on_disable(src):
     clear_move = obj[obj.index("void ClearObjectiveMove("):obj.index("bool RouteBackedOff(")]
     clear = obj[obj.index("void ClearBgObjective("):obj.index("bool ApplyBgObjective(")]
     assert "ClearObjectiveMove(bot);" in clear, "ClearBgObjective must cancel AV-owned movement"
-    assert "IsObjectiveWalkActive(bot, found->second)" in clear_move and "if (walking)" in clear_move, \
-        "ClearObjectiveMove must stop the bot only while the walk is still this layer's"
+    assert "StopObjectiveWalk(bot, found->second);" in clear_move, \
+        "ClearObjectiveMove must stop the walk while its record still names the spline"
     assert "GetId() == state.splineId" in obj and "!bot->movespline->Finalized()" in obj, \
         "only the spline this layer launched counts as its walk, so unrelated movement is preserved"
-    assert "bot->StopMoving()" in clear_move, "ClearObjectiveMove must stop an active AV walk"
+    assert "bot->StopMoving()" in obj, "stopping an AV walk must stop the bot"
     queue = src[QUEUE]
     load = queue[queue.index("void LoadConfig()"):queue.index("bool Enabled()")]
     assert "wasAvTactics && !s.avTactics" in load and "ClearBgObjective(" in load, \
         "disabling TortoiseBots.Bg.Av.Tactics on reload must cancel active AV objective movement"
+
+
+def check_refused_route(src):
+    obj = src[OBJECTIVE]
+    assert "bool StartObjectiveMove(" in obj and "Movement::MoveSplineInit init(bot);" in obj, \
+        "the shared layer starts and launches its own walk"
+    assert "bool ApplyBgObjective(" in obj and "    else\n        WriteObjective(" in obj and "if (refused)" in obj, \
+        "ApplyBgObjective decides the leash before it publishes it"
+    assert "void RefuseObjectiveMove(" in obj, "a refused objective is handled in one place"
+    refuse = obj[obj.index("void RefuseObjectiveMove("):obj.index("bool StartObjectiveMove(")]
+    assert "StopObjectiveWalk(bot, state);" in refuse, \
+        "a rejected route must stop the walk to the objective it replaces, while the record still names that spline"
+    assert "ClearLeash(bot);" in refuse, \
+        "an objective with no walkable route must not stay published as the combat leash"
+    assert "state.routeFailed = true;" in refuse and "kAvObjectiveRouteRetryMs" in obj, \
+        "a refused objective backs off instead of being retried every tick"
+    start = obj[obj.index("bool StartObjectiveMove("):]
+    no_route = start[start.index("if (!routed)"):start.index("Movement::MoveSplineInit init(bot);")]
+    assert "RefuseObjectiveMove(bot, state, target, now);" in no_route, \
+        "a route the path search did not complete refuses the walk"
+    assert "if (!init.Launch())" in start, "a launch the core refused must not be recorded as this layer's walk"
+    assert start.index("if (!init.Launch())") < start.index("state.splineId = bot->movespline"), \
+        "the spline id is recorded only after the core accepted the launch, so another layer's spline is never claimed"
+    launch_refused = start[start.index("if (!init.Launch())"):start.index("state.routeFailed = false;")]
+    assert "RefuseObjectiveMove(bot, state, target, now);" in launch_refused, \
+        "a refused launch keeps no walk and no leash, like a missing route"
+    apply = obj[obj.index("bool ApplyBgObjective("):]
+    backed_off = apply[apply.index("if (refused)"):apply.index("    else\n        WriteObjective(")]
+    assert "StopObjectiveWalk(bot, *refusedState);" in backed_off and "ClearLeash(bot);" in backed_off, \
+        "a backed-off objective stops the walk it replaced and keeps no leash until a route exists"
+    assert "bool const refused = wantsMove && state && RouteBackedOff(" in apply, \
+        "the leash decision is the route back-off's answer for the target the step walks to"
 
 
 class BgAvWiring(unittest.TestCase):
@@ -346,6 +378,9 @@ class BgAvWiring(unittest.TestCase):
 
     def test_checked_walk(self):
         check_checked_walk(sources())
+
+    def test_refused_route(self):
+        check_refused_route(sources())
 
     def test_av_move_cancel_on_disable(self):
         check_av_move_cancel_on_disable(sources())
@@ -467,11 +502,31 @@ class BgAvMutations(unittest.TestCase):
     def test_unchecked_walk_mutation(self):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
-            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(path.GetPath());\n    init.Launch();",
+            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(path.GetPath());\n    if (!init.Launch())",
             "    bot->GetMotionMaster()->MovePoint(0, target.x, target.y, target.z, true);\n"
             "    return true;\n"
-            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(path.GetPath());\n    init.Launch();")
+            "    Movement::MoveSplineInit init(bot);\n    init.MovebyPath(path.GetPath());\n    if (!init.Launch())")
         self.assertFails(check_checked_walk, mutated)
+
+    def test_route_failure_walk_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
+            "    StopObjectiveWalk(bot, state);\n    state.routeFailed = true;",
+            "    state.routeFailed = true;")
+        self.assertFails(check_refused_route, mutated)
+
+    def test_refused_leash_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
+            "    state.failedAtMs = now;\n    ClearLeash(bot);",
+            "    state.failedAtMs = now;")
+        self.assertFails(check_refused_route, mutated)
+
+    def test_launch_result_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
+            "if (!init.Launch())", "init.Launch(); if (false)")
+        self.assertFails(check_refused_route, mutated)
 
     def test_av_move_cancel_mutation(self):
         mutated = sources()

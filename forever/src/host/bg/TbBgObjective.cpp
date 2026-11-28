@@ -37,6 +37,9 @@ namespace
 // mid-walk leaves one record behind that the next tick of any bot reaps.
 constexpr std::uint32_t kObjectiveStateStaleMs = 60000;
 
+// The leash key BG2's target order reads (ai/playerbot/strategy/values/EnemyPlayerValue.cpp, PickInBattleground).
+constexpr char const* kObjectiveKey = "bg objective";
+
 // The walk this layer launched, per bot. The spline id (the core gives every launch a new one) proves the bot's movement is
 // still ours, and the target lets a tick keep the walk instead of computing its path again every second. A failed route is
 // remembered so the next ticks back off instead of running the same path search once a second.
@@ -73,8 +76,6 @@ void PruneObjectiveStates(std::uint32_t now)
 void WriteObjective(Player* bot, BgPoint const& point)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // The leash key BG2's target order reads (ai/playerbot/strategy/values/EnemyPlayerValue.cpp, PickInBattleground).
-    char const* const kObjectiveKey = "bg objective";
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
     if (!ai || !ai->GetAiObjectContext())
         return;
@@ -117,6 +118,21 @@ bool IsObjectiveWalkActive(Player* bot, ObjectiveState const& state)
         !bot->movespline->Finalized();
 }
 
+ObjectiveState* FindObjectiveState(Player* bot)
+{
+    std::map<std::uint32_t, ObjectiveState>& states = ObjectiveStates();
+    auto found = states.find(bot->GetGUID().GetCounter());
+    return found == states.end() ? nullptr : &found->second;
+}
+
+// Stops the walk while the record still names the spline this layer launched, so another layer's movement is never stopped.
+void StopObjectiveWalk(Player* bot, ObjectiveState& state)
+{
+    if (IsObjectiveWalkActive(bot, state))
+        bot->StopMoving();
+    state.splineId = 0;
+}
+
 void ClearObjectiveMove(Player* bot)
 {
     if (!bot)
@@ -125,10 +141,30 @@ void ClearObjectiveMove(Player* bot)
     auto found = states.find(bot->GetGUID().GetCounter());
     if (found == states.end())
         return;
-    bool const walking = IsObjectiveWalkActive(bot, found->second);
+    StopObjectiveWalk(bot, found->second);
     states.erase(found);
-    if (walking)
-        bot->StopMoving();
+}
+
+// Drops the "bg objective" position BG2's target order reads (ai/playerbot/strategy/values/EnemyPlayerValue.cpp,
+// PickInBattleground).
+void ClearLeash(Player* bot)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!bot)
+        return;
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    ai::Value<ai::PositionMap&>* positionsValue = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position");
+    if (!positionsValue)
+        return;
+    ai::PositionMap& positions = positionsValue->Get();
+    auto found = positions.find(kObjectiveKey);
+    if (found != positions.end())
+        found->second.Reset();
+#else
+    (void)bot;
+#endif
 }
 
 bool RouteBackedOff(ObjectiveState const& state, BgPoint const& target, std::uint32_t now)
@@ -145,22 +181,33 @@ bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool approachB
     // A point walk from another layer (the bot's own AI) is the bot's current business; the AV walk is not started over it.
     if (mm->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
         return false;
-    std::map<std::uint32_t, ObjectiveState>::iterator found = ObjectiveStates().find(bot->GetGUID().GetCounter());
-    if (found == ObjectiveStates().end())
+    ObjectiveState* state = FindObjectiveState(bot);
+    if (!state)
         return true;
-    ObjectiveState& state = found->second;
-    state.lastMs = now;
-    if (RouteBackedOff(state, target, now))
+    state->lastMs = now;
+    if (RouteBackedOff(*state, target, now))
         return false;
-    if (!IsObjectiveWalkActive(bot, state))
+    if (!IsObjectiveWalkActive(bot, *state))
         return true;
     float const tol = approachBanner ? kMoveSampleYd : kAvObjectiveMoveYd;
-    return Distance2d(state.target, target) > tol;
+    return Distance2d(state->target, target) > tol;
+}
+
+// There is no walk to this objective for now. Whatever walk the bot is on belonged to the objective this one replaces, and the
+// tick has just published this target as the leash: stop that walk while the record still names the spline, take the target off
+// the leash, and keep it off until a route exists instead of searching again on every tick.
+void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& target, std::uint32_t now)
+{
+    StopObjectiveWalk(bot, state);
+    state.routeFailed = true;
+    state.failedTarget = target;
+    state.failedAtMs = now;
+    ClearLeash(bot);
 }
 
 // Launches the walk only on a route the core's path search completed on the terrain. A point move's own path fallback is a
 // direct line (PointMovementGenerator::Initialize), so an unreachable banner or a missing navmesh tile would send the bot
-// through a tower wall; this walk leaves the bot standing instead and backs off from the same target for a while.
+// through a tower wall; this walk leaves the bot standing instead.
 bool StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t now)
 {
     ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
@@ -171,16 +218,19 @@ bool StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t now)
         path.GetPathType() == PATHFIND_NORMAL;
     if (!routed)
     {
-        state.routeFailed = true;
-        state.failedTarget = target;
-        state.failedAtMs = now;
-        state.splineId = 0;
+        RefuseObjectiveMove(bot, state, target, now);
         return false;
     }
 
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(path.GetPath());
-    init.Launch();
+    if (!init.Launch())
+    {
+        // The core refused the route it just searched (an empty or invalid path): like no route at all, and never recorded as
+        // this layer's walk, or a later cancel would stop whatever movement the bot has by then.
+        RefuseObjectiveMove(bot, state, target, now);
+        return false;
+    }
     state.routeFailed = false;
     state.target = target;
     state.splineId = bot->movespline ? bot->movespline->GetId() : 0;
@@ -224,22 +274,7 @@ GameObject* NearestNodeBanner(Player* bot, std::int32_t node)
 void ClearBgObjective(Player* bot)
 {
     ClearObjectiveMove(bot);
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    if (!bot)
-        return;
-    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
-    if (!ai || !ai->GetAiObjectContext())
-        return;
-    ai::Value<ai::PositionMap&>* positionsValue = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position");
-    if (!positionsValue)
-        return;
-    ai::PositionMap& positions = positionsValue->Get();
-    auto found = positions.find("bg objective");
-    if (found != positions.end())
-        found->second.Reset();
-#else
-    (void)bot;
-#endif
+    ClearLeash(bot);
 }
 
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
@@ -251,8 +286,6 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
 
     std::uint32_t const now = getMSTime();
     PruneObjectiveStates(now);
-
-    WriteObjective(bot, step.point);
 
     bool acted = false;
     BgPoint moveTarget = step.point;
@@ -266,6 +299,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
             if (tbhost::UseGameObject(bot, banner))
             {
                 ClearObjectiveMove(bot);
+                WriteObjective(bot, step.point);
                 if (step.result)
                 {
                     step.result->acted = true;
@@ -289,13 +323,25 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         }
     }
 
+    bool const wantsMove = !bot->IsInCombat() && (approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd);
+    ObjectiveState const* state = FindObjectiveState(bot);
+    bool const refused = wantsMove && state && RouteBackedOff(*state, moveTarget, now);
+
+    // The leash is the step's point only while the layer has a walk to it or the bot already stands there: an objective with no
+    // walkable route keeps none, and the walk to the objective it replaced is stopped, so neither steers the bot any more.
+    if (refused)
+    {
+        if (ObjectiveState* refusedState = FindObjectiveState(bot))
+            StopObjectiveWalk(bot, *refusedState);
+        ClearLeash(bot);
+    }
+    else
+        WriteObjective(bot, step.point);
+
     // One walk at a time: a bot already walking to the same objective keeps its path, unrelated movement stays, and a rejected
     // banner interaction approaches the live banner until the core accepts it.
-    if (!bot->IsInCombat() && (approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd) &&
-        ShouldStartObjectiveMove(bot, moveTarget, approachBanner, now))
-    {
+    if (wantsMove && !refused && ShouldStartObjectiveMove(bot, moveTarget, approachBanner, now))
         acted = StartObjectiveMove(bot, moveTarget, now);
-    }
     if (step.result)
         step.result->acted = acted;
     return acted;
