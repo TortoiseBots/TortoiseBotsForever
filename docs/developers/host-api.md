@@ -45,7 +45,7 @@ A bot is a `TortoiseBots::BotSession`, a `WorldSession` subclass created with th
 | :--- | :--- |
 | Login | `BeginLogin(characterGuid)` builds the core's `LoginQueryHolder` and enters the world through the normal `HandlePlayerLogin` path, on the world thread. |
 | Transport | No socket. The core skips socket teardown and the account-level `online` write, and clears only the bot character's online flag. |
-| Inbound packets | Dropped, except `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and `SMSG_SPELL_DELAYED` for the bot's own cast, which are copied into a bounded cast-result queue for the engine. |
+| Inbound packets | Dropped, except `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and `SMSG_SPELL_DELAYED` for the bot's own cast, which are copied into a bounded cast-result queue for the engine, and the two quest-share offers (`SMSG_QUEST_GIVER_QUEST_DETAILS` with a sharing player, `SMSG_QUEST_CONFIRM_ACCEPT`), whose opcode the session keeps so the share poll can take a hand share with its sharer as the quest's giver and the game's party offer with no giver. |
 | Cast-result queue | Thread-safe; any sending thread may push. The engine drains it on the world thread at the start of the bot's turn. A refusal the engine caused synchronously is counted instead of queued. |
 | Teleports | The session acknowledges pending teleports and calls the host's teleport hook so the engine sees the landing. |
 | Logout | `RequestLogout(reason)`; the next tick logs the character out. The engine brain is destroyed first. |
