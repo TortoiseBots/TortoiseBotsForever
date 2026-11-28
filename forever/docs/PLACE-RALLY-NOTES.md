@@ -40,7 +40,9 @@ what decides what, why, and what has to be checked live.
    tank row `targetHalf + gap` clear of it (nearest the target) and the rest behind it. No slot is ever inside the target. `cursor`: centred on the player's ping, facing away from the player; the ping is only read.
 4. **The cursor wait does not block the world thread.** The command answers `status=waiting` + `pending=yes` at once and parks the request; the server's
    packet hook completes it on the commander's `CMSG_MINIMAP_PING` (the same opcode, read with `MinimapPingClient::Read`'s layout: an optional flags
-   byte with bit 7 = a party index after the floats, plus the vanilla 8-byte two-float body) and the 1 Hz tick expires it after `kCursorWaitSeconds = 30`
+   byte with bit 7 = a party index after the floats, plus the vanilla 8-byte two-float body). The hook's packet still holds the 4-byte opcode
+   the socket read (`WorldSocket::ReadDataHandler`): `data()`/`size()` include it and the body starts at `rpos()`, so the hook reads through
+   `ParseMinimapPingPacket(data, size, rpos)` (until Nov 27 it passed `data()`/`size()` straight in and every ping was refused). The 1 Hz tick expires it after `kCursorWaitSeconds = 30`
    with `error code=timeout`. The completion and the timeout reply with the command's own `#token`, and no bot is touched before the ping.
 5. **One order per slot, not one order string.** The lifted judge (`run::Issue`) issues one order to a party; `place` needs a different destination per
    bot, so it queues the module's own `come` order per bot (`h3::QueueOrder`: pre-flight, then stay position + stay movement + ordered walk + AI reset,

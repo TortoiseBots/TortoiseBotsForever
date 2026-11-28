@@ -1182,7 +1182,8 @@ void OnPacket(WorldSession* session, WorldPacket& packet)
     if (it == Memory().pendings.end())
         return;
     CursorPoint point;
-    if (!ParseMinimapPing(packet.data(), packet.size(), point))
+    // data() starts at the opcode the socket already read: the body starts at rpos() (ParseMinimapPingPacket).
+    if (!ParseMinimapPingPacket(packet.data(), packet.size(), packet.rpos(), point))
         return;
     if (!Trinity::IsValidMapCoord(point.x, point.y))
         return;
