@@ -506,8 +506,8 @@ bool EnsureBuyoutJournal(State& state)
 {
     if (state.journalReady)
         return true;
-    if (!state.journalGate.Due(true, NowMs()))
-        return false;  // the database did not answer recently: ask again when the retry window ends
+    if (!state.journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, NowMs()))
+        return false;  // buyer off, or the database did not answer recently: ask again when the retry window ends
 
     bool answered = false;
     bool const present = TbCharStore::HasBuyoutJournal(&answered);

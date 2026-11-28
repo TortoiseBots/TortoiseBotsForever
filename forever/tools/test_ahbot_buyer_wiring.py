@@ -233,8 +233,8 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("JournalReady must not probe the journal table: with the buyer off the check must not "
                              "run at all, and with it on the probe is rate limited in EnsureBuyoutJournal")
     journal_probe = function_body(service, "bool EnsureBuyoutJournal(")
-    require(journal_probe, "EnsureBuyoutJournal", "journalGate.Due(true, NowMs())", "journalGate.Missed(",
-            "TbCharStore::HasBuyoutJournal(&answered)")
+    require(journal_probe, "EnsureBuyoutJournal", "journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, NowMs())",
+            "journalGate.Missed(", "TbCharStore::HasBuyoutJournal(&answered)")
     if "journalAbsent" in service:
         raise AssertionError("an answered 'no table' is not remembered separately: the buyer-off path never asks")
     reload_body = function_body(service, "std::string Reload()")
