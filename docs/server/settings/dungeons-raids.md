@@ -24,6 +24,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | :--- | :---: | :--- |
 | [`AiPlayerbot.AvoidCreatureAuras`](#aiplayerbotavoidcreatureauras) | `1` | Bots keep out of permanent damaging creature auras and hazardous monsters. |
 | [`AiPlayerbot.BombRunoutDistance`](#aiplayerbotbombrunoutdistance) | `30` | Yards a bomb carrier must be clear of the group before its debuff may be cured. |
+| [`AiPlayerbot.BotAreaTriggers`](#aiplayerbotbotareatriggers) | *(empty)* | Allowlist of scripted area triggers a bot may start for its party. |
 | [`AiPlayerbot.BotGossipNpcs`](#aiplayerbotbotgossipnpcs) | *(empty)* | Allowlist of NPCs a commanded bot may talk to for its gossip order. |
 | [`AiPlayerbot.CombatMonitor`](#aiplayerbotcombatmonitor) | `0` | Per-fight combat numbers of every bound group for the dashboard. |
 | [`AiPlayerbot.CombatTimeline`](#aiplayerbotcombattimeline) | `0` | The boss timeline in each fight record: health, target changes and watched auras. |
@@ -92,6 +93,25 @@ How far a bomb carrier must be from the group before its bomb debuff may be cure
 <summary>How it works in detail</summary>
 
 Some debuffs drop a damaging cloud where they end (Mutating Injection in Naxxramas). Before a cure removes one, the party waits until its carrier stands at least this many yards from the nearest group member, so the cloud lands away from the group. A boss-tactic `clear` row that names its own distance overrides this value for that fight.
+
+</details>
+
+### `AiPlayerbot.BotAreaTriggers`
+Allowlist of scripted area triggers a bot may start for its party.
+**Default:** *(empty)* · **Values:** comma-separated area-trigger ids; empty starts none beyond a run's own trigger steps · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A bot has no game client, so it never tells the server that it walked into a scripted area trigger, and an event gated behind one never starts for an all-bot party. Inside a dungeon (not a raid), a grouped, living bot checks its map's triggers twice a second. For one on this list whose script exists, the module runs the core's own trigger script as the bot entered it: once per entry, and again only after the bot leaves and walks back in.
+
+- A trigger script can spawn guards, start an arena or move the party. Off by default; read the script before adding its id.
+- The party must be clearing on purpose: a bot bound to a remote commander (every run-leader party is), or one with a player within 40 yards. A follower that runs ahead of its player cannot start an event alone; the player's own client starts it on arrival.
+- A script that refuses is retried every 2 seconds while the bot stays inside. Zul'Farrak's `at_zumrah` returns false until the boss is close enough, so a refused try keeps waiting for the pull.
+- Instance entrances and exits, taverns and battleground entrances are never started this way.
+- Zul'Farrak: `962` is `at_zumrah`, which turns Witch Doctor Zum'rah hostile. With `AiPlayerbot.BotAreaTriggers = 962`, an all-bot party walking into the amphitheatre starts the event.
+
+A run leader's plan can arm its own trigger: a `move` or `move_direct` step whose `entry` names an area trigger starts it for the run's bots, listed or not. The run records it as fired only when the script actually ran, so a refusal leaves it armed for a retry. The shipped Zul'Farrak plan names `962` on the walk in, so a run needs no allowlist edit there.
 
 </details>
 
@@ -522,4 +542,3 @@ These settings exist in the configuration file but do nothing on the ForeverCore
 - **Run leader: aggro and pulls:** `DungeonSelfClear`, `DungeonRunAggroEstimate`, `DungeonRunAggroCeiling`, `DungeonRunAggroRingYd`, `DungeonRunAggroWalkRing`, `DungeonRunAutoCcAbove`, `DungeonRunAutoCcRisky`, `DungeonRunStragglerPull`, `DungeonRunRespawnNest`, `DungeonRunTotemFocus`, `DungeonRunPackFocusSparesTacticUnits`, `DungeonRunPullStand`, `DungeonRunStandClearance`, `DungeonRunStandDiscipline`, `DungeonRunStandPullPreCc`. **Not on ForeverCore yet.**
 - **Run leader: loot, death and recovery:** `DungeonRunRezHold`, `DungeonRunLootFfa`, `DungeonRunGiveItems`, `DungeonRunBotKeysForPlayers`, `DungeonRunWalkBackRescue`, `DungeonRunDryWalk`, `RunTeleportReturnYd`, `DungeonReviveHoldYd`. **Not on ForeverCore yet.**
 - **Other combat extras:** `HazardEvasionDistance`, `ReactionHealCastGuardPct`, `AirborneWandYieldsToNukes`, `HoverCastHoldsSpread`, `SpreadRangedMinRange`, `RaidEntryByCommander`. **Not on ForeverCore yet.**
-- **Scripted area triggers for bots** (`BotAreaTriggers`), including a run's own trigger steps: the script never runs. **Not on ForeverCore yet.**

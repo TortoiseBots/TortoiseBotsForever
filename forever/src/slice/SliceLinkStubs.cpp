@@ -20,7 +20,6 @@
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/BossTacticsStand.h"
-#include "playerbot/BotAreaTriggers.h"
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/FankrissGauntletPolicy.h"
@@ -191,8 +190,6 @@ std::vector<GuildOrderEntrySource> GuildOrderSourcesFor(uint32_t) { NotePool(); 
 // =====================================================================================================================
 // FishAction.cpp
 void EndFishingSession(PlayerbotAI*, char const*) { NoteMisc(); }
-// BotAreaTriggers.cpp
-void UpdateBotAreaTriggers(Player*, BotAreaTriggerState&, std::vector<uint32_t> const*) { NoteMisc(); }
 
 // CheatAction.cpp: the mask of cheats a config string names. 0 = none (the cheat actions are not in the slice).
 BotCheatMask CheatAction::GetCheatMask(std::string) { NoteMisc(); return BotCheatMask(0); }

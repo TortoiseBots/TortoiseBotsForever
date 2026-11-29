@@ -5,6 +5,7 @@
 # Round W4-A2 (destinations and zone levels): TravelMgr.cpp, TravelValues.cpp.
 # One path per line. Used by: FOREVER_SLOT=7 FOREVER_CENSUS_LIST=forever/SLICE-W4.txt forever/tools/vm-census.sh "" 14
 ai/playerbot/BotActionLog.cpp
+ai/playerbot/BotAreaTriggers.cpp
 ai/playerbot/BotDiagnostics.cpp
 ai/playerbot/BotLog.cpp
 ai/playerbot/ChatHelper.cpp

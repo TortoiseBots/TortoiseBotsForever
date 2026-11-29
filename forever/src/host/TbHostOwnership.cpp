@@ -251,6 +251,12 @@ std::vector<uint32_t> const* RunArmedAreaTriggers(Player* bot)
     return run::BotRunArmedTriggers(bot);
 }
 
+// A run-armed trigger's script ran: the run disarms it for good.
+void NoteRunAreaTriggerFired(Player* bot, uint32_t id)
+{
+    run::BotRunNoteTriggerFired(bot, id);
+}
+
 // 0 = "no bound run plan".
 uint32_t BoundRunPlanMap(Player* bot)
 {

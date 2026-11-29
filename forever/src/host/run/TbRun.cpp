@@ -2109,6 +2109,14 @@ std::vector<uint32_t> const* BotRunArmedTriggers(Player* bot)
     return rec && rec->run.state == State::Running ? &rec->run.armedTriggers : nullptr;
 }
 
+void BotRunNoteTriggerFired(Player* bot, uint32_t id)
+{
+    RunRec* rec = RunOfBot(bot);
+    if (!rec)
+        return;
+    DungeonRun::NoteTriggerFired(rec->run, id);
+}
+
 uint32_t BotRunPlanMap(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);

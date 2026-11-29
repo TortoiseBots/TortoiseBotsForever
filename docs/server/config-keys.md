@@ -395,7 +395,7 @@ relates_to:
 | `AiPlayerbot.JumpFollow` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.JumpChase` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.UseKnockback` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.BotAreaTriggers` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAI.cpp` |
+| `AiPlayerbot.BotAreaTriggers` | *(empty)* | string | yes | `ai/playerbot/BotAreaTriggers.cpp`, `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.IterationsPerTick` | `100` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/Engine.cpp`, `ai/playerbot/strategy/ReactionEngine.cpp` |
 | `AiPlayerbot.PoolTickBudgetUs` | `22000` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.PoolNearPlayerYd` | `0.0` | float | no | **not wired** — nothing in the Forever build reads it |
