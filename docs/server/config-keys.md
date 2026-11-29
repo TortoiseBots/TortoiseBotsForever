@@ -695,7 +695,7 @@ relates_to:
 | `AiPlayerbot.SapApproachAvoidPack` | `0` | bool | yes | `ai/playerbot/strategy/rogue/RogueActions.h` |
 | `AiPlayerbot.WarriorGapCloser` | `0` | bool | yes | `ai/playerbot/strategy/warrior/WarriorGapCloser.cpp` |
 | `AiPlayerbot.AnnounceSunderStacks` | `0` | bool | yes | `ai/playerbot/strategy/warrior/WarriorTriggers.cpp` |
-| `AiPlayerbot.HunterViperOnLowMana` | `1` | bool | yes | `ai/playerbot/strategy/hunter/HunterTriggers.cpp` |
+| `AiPlayerbot.HunterViperOnLowMana` | `1` | bool | yes | `ai/playerbot/strategy/hunter/HunterStrategy.cpp`, `ai/playerbot/strategy/hunter/HunterTriggers.cpp` |
 | `AiPlayerbot.HunterCarveInReachOnly` | `0` | bool | yes | `ai/playerbot/strategy/hunter/HunterTriggers.h` |
 | `AiPlayerbot.PaladinJudgementUpkeep` | `1` | bool | yes | `ai/playerbot/strategy/paladin/PaladinStrategy.cpp`, `ai/playerbot/strategy/paladin/PaladinTriggers.cpp` |
 | `AiPlayerbot.ProtPaladinDungeonWisdom` | `1` | bool | yes | `ai/playerbot/strategy/paladin/PaladinTriggers.cpp` |
@@ -740,3 +740,9 @@ relates_to:
 | `AiPlayerbot.ToggleAlwaysOnlineAccounts` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.ToggleAlwaysOnlineChars` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.TargetPosRecalcDistance` | `0.1` | float | yes | `ai/playerbot/ServerFacade.cpp`, `ai/playerbot/TravelNode.cpp`, `ai/playerbot/WorldPosition.cpp` +2 more |
+
+## Wired keys with a server-data limit
+
+A wired key is read and consumed by the build. These notes cover the separate case where the game data gives the key nothing to act on, so it can stay idle in normal play.
+
+- `AiPlayerbot.HunterViperOnLowMana` — the switch needs the hunter to know Aspect of the Viper (415423); no trainer row, preset or class-line pass grants it on ForeverCore, so a pooled bot stays on Hawk until a GameMaster runs `.tb learn <bot> 415423`
