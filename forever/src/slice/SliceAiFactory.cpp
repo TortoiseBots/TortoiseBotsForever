@@ -490,7 +490,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
                     combatEngine->addStrategies("tank feral", "tank assist", "pull", "close", "tank face", "cure", "buff", "cc", "aoe", "boost", NULL);
                     return;
                 }
-                combatEngine->addStrategies("dps feral", "dps assist", "close", "behind", "cure", "buff", "cc", "aoe", "boost", NULL);
+                // Prowl opener: "dps feral" + "stealth" makes the class update action derive "stealth dps feral pve"
+                // (DruidActions.h), whose rows cast Prowl before the pull and open with Pounce or Ravage. The
+                // non-combat kit has no "stealth": out of combat the cat keeps its normal travel and grind rows.
+                combatEngine->addStrategies("dps feral", "dps assist", "close", "behind", "stealth", "cure", "buff", "cc", "aoe", "boost", NULL);
                 AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
             }
             else if (tab == 0)
