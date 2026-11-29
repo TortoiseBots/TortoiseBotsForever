@@ -76,6 +76,30 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
         guild = read("forever/src/host/TbHostGuild.cpp")
         self.assertIn("ApplyBotRankOnJoin(invitee", guild)
 
+    def test_management_gate_is_warmed_and_read(self):
+        access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
+        join = read("forever/src/host/TbHostGuildJoin.cpp")
+        scripts = read("forever/src/TbScripts.cpp")
+        # The cached verdict and its world-thread warm points.
+        for symbol in ("bool BotRankBlocksManagement(uint32_t guildId)",
+                       "void RefreshBotRankManagement(uint32_t guildId, uint32_t excludeGuidLow)",
+                       "void LoadBotRankManagementAtStartup()",
+                       "void ForgetBotRankManagement(uint32_t guildId)",
+                       "void AddScripts()"):
+            self.assertIn(symbol, access)
+        # Roster hooks: add, remove (before the core erases the member) and disband.
+        self.assertIn("void OnAddMember(Guild* guild, Player*", access)
+        self.assertIn("void OnRemoveMember(Guild* guild, ObjectGuid guid, bool isDisbanding", access)
+        self.assertIn("void OnDisband(Guild* guild) override", access)
+        self.assertIn("SetManagementBlocked(guildId, applies)", access)
+        # The rank command and the startup sweep warm it; the scripts are registered.
+        self.assertIn("LoadBotRankManagementAtStartup()", scripts)
+        self.assertIn("guild_order_access::AddScripts()", scripts)
+        # The owner's four roster words read the verdict before using the rank.
+        self.assertIn("RefuseManagementWord(", join)
+        self.assertIn("guild_order_access::BotRankBlocksManagement(", join)
+        self.assertIn("tb_guild_mixed_guild", join)
+
     def test_commands_are_dispatched(self):
         orders = read("forever/src/host/TbHostGuildOrders.cpp")
         if MUTATE:

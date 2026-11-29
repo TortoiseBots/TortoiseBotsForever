@@ -491,6 +491,7 @@ public:
                 TortoiseBots::cmd::LoadFeeds();      // P4: the boss roster (the plans are sealed now) and the feeds' keys
                 tbhost::guild_orders::LoadOrders();  // W9: guarded characters-DB load of tortoise_bots_guild_order
                 tbhost::guild_order_access::LoadBotRankAtStartup();  // the stored guild bot ranks
+                tbhost::guild_order_access::LoadBotRankManagementAtStartup();  // the mixed-guild management gate
                 tbhost::guild_orders::LoadDisenchantQueue(); // W9: the disenchant service queue
                 TortoiseBots::h3::RebuildQuestEligibility();
             }
@@ -2452,6 +2453,7 @@ void AddSC_tortoisebots()
     TortoiseBots::lfg::RegisterScripts();           // #160: the dungeon-finder fill tick (inert while off)
     TortoiseBots::claim::AddScripts();              // guild bots: who invited a bot, a member leaving, a guild disbanding
 #ifdef TORTOISEBOTS_SLICE1
+    tbhost::guild_order_access::AddScripts();       // the mixed-guild management gate's join/leave/disband hooks
     TortoiseBots::hire::worldbuffs::AddScripts();   // world-buff aura/kill credit and the raid-entry rule (engine build only)
     TortoiseBots::hire::RegisterScripts();          // P4: the contract kill credit (boss kills, kill-store load/drop)
 #endif

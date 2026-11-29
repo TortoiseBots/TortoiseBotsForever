@@ -14,6 +14,7 @@
 #include "Log.h"
 #include "ObjectGuid.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 #include "WorldSession.h"
 
 #include <algorithm>
@@ -54,12 +55,23 @@ struct State
     bool warned = false;
     bool createTried = false;
     std::unordered_map<uint32_t, uint32_t> ranks;
+    // guild -> "bots must not manage it"; written on the world thread only.
+    std::unordered_map<uint32_t, bool> managementBlocked;
 };
 
 State& Store()
 {
     static State s;
     return s;
+}
+
+void SetManagementBlocked(uint32_t guildId, bool blocked)
+{
+    if (!guildId)
+        return;
+    State& s = Store();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.managementBlocked[guildId] = blocked;
 }
 
 struct RankRow
@@ -204,11 +216,16 @@ bool RankIdOfOrder(std::vector<RankRow> const& ranks, uint32_t order, uint32_t& 
     return RankIdAtOrder(RankIdsByOrder(ranks), order, outRankId);
 }
 
-bool GuildHasRealPlayerMember(Guild const& guild)
+// True when a member other than `excludeGuidLow` is not an order bot. The core
+// calls OnRemoveMember before it erases the member, so the leaver has to be
+// named or a real player leaving would keep the guild mixed.
+bool GuildHasRealPlayerMember(Guild const& guild, uint32_t excludeGuidLow = 0)
 {
     for (auto const& [guid, member] : guild.GetMembers())
     {
         (void)member;
+        if (guid.GetCounter() == excludeGuidLow)
+            continue;
         if (!IsOrderBot(guid.GetCounter()))
             return true;
     }
@@ -408,7 +425,9 @@ bool SetBotRank(uint32_t guildId, uint32_t wanted, std::string* outCode, std::st
         s.ranks[guildId] = wanted;
     }
 
-    if (!BotRankAppliesInGuild(GuildHasRealPlayerMember(*guild), wanted))
+    bool const applies = BotRankAppliesInGuild(GuildHasRealPlayerMember(*guild), wanted);
+    SetManagementBlocked(guildId, applies);
+    if (!applies)
     {
         TC_LOG_INFO("tortoisebots", "[W9] botrank guild={} rank={} applies=no (no real player member)", guildId, wanted);
         return true;
@@ -534,6 +553,103 @@ void LoadBotRankAtStartup()
         }
     }
     TC_LOG_INFO("tortoisebots", "[W9] loaded {} guild bot ranks", uint32_t(s.ranks.size()));
+}
+
+bool BotRankBlocksManagement(uint32_t guildId)
+{
+    if (!guildId)
+        return false;
+    State& s = Store();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.managementBlocked.find(guildId);
+    return it != s.managementBlocked.end() && it->second;
+}
+
+void RefreshBotRankManagement(uint32_t guildId, uint32_t excludeGuidLow)
+{
+    Guild* guild = guildId ? sGuildMgr->GetGuildById(guildId) : nullptr;
+    bool blocked = false;
+    if (guild && BotRankEnabled() && GuildHasRealPlayerMember(*guild, excludeGuidLow))
+    {
+        uint32_t const rankCount = static_cast<uint32_t>(ReadRanks(guildId).size());
+        blocked = BotRankAppliesInGuild(true, WantedBotRank(guildId, rankCount));
+    }
+    SetManagementBlocked(guildId, blocked);
+}
+
+void LoadBotRankManagementAtStartup()
+{
+    if (!BotRankEnabled())
+        return;
+    // One read of every guild's rank count, not one query per guild.
+    std::unordered_map<uint32_t, uint32_t> rankCounts;
+    {
+        QueryResult result = QueryGuarded("SELECT `guildid`, `rid` FROM `guild_rank`", "guild_rank");
+        if (result)
+        {
+            do
+                ++rankCounts[result->Fetch()[0].GetUInt32()];
+            while (result->NextRow());
+        }
+    }
+    for (auto const& entry : sGuildMgr->GetGuildStore())
+    {
+        Guild* guild = entry.second.get();
+        if (!guild)
+            continue;
+        uint32_t const guildId = static_cast<uint32_t>(entry.first);
+        bool blocked = false;
+        if (GuildHasRealPlayerMember(*guild))
+            blocked = BotRankAppliesInGuild(true, WantedBotRank(guildId, rankCounts[guildId]));
+        SetManagementBlocked(guildId, blocked);
+    }
+}
+
+void ForgetBotRankManagement(uint32_t guildId)
+{
+    if (!guildId)
+        return;
+    State& s = Store();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.managementBlocked.erase(guildId);
+}
+
+namespace
+{
+class tortoisebots_guild_management : public GuildScript
+{
+public:
+    tortoisebots_guild_management() : GuildScript("tortoisebots_guild_management") { }
+
+    void OnAddMember(Guild* guild, Player* /*player*/, uint8 /*plRank*/) override
+    {
+        if (guild)
+            RefreshBotRankManagement(static_cast<uint32_t>(guild->GetId()), 0);
+    }
+
+    void OnRemoveMember(Guild* guild, ObjectGuid guid, bool isDisbanding, bool /*isKicked*/) override
+    {
+        if (!guild)
+            return;
+        // The core calls this before it erases the member (Guild::DeleteMember), so
+        // the leaver still counts in the roster unless it is excluded.
+        if (isDisbanding)
+            ForgetBotRankManagement(static_cast<uint32_t>(guild->GetId()));
+        else
+            RefreshBotRankManagement(static_cast<uint32_t>(guild->GetId()), static_cast<uint32_t>(guid.GetCounter()));
+    }
+
+    void OnDisband(Guild* guild) override
+    {
+        if (guild)
+            ForgetBotRankManagement(static_cast<uint32_t>(guild->GetId()));
+    }
+};
+} // namespace
+
+void AddScripts()
+{
+    new tortoisebots_guild_management();
 }
 
 std::string RankName(uint32_t guildId, uint32_t rankId)

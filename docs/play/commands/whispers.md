@@ -203,6 +203,8 @@ The module's guild driver answers these whispers itself, before the AI command l
 
 A bot refuses any of these with `Only my owner can manage my guild.` when the sender is neither its master nor a GM.
 
+In a guild that also has a real player, the bots share one bot rank (see [Guild bank access](../guild-orders.md#guild-bank-access)), so a bot refuses `guild invite`, `guild promote`, `guild demote` and `guild remove` with `My guild has a real player, so the bots do not change its members.` The bot's rank is not used, so it cannot move a roster the player owns. `guild join`, `guild leave` and `guild leader` still work, and a guild made only of bots keeps all seven words.
+
 <a id="guild-invite-requests"></a>
 ### Asking a bot-run guild for an invite
 

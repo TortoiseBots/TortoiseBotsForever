@@ -78,6 +78,28 @@ bool MayChangeBotRank(uint32_t guildId, Player* asker, std::string& outCode, std
 // table is missing. Called from TbScripts.cpp with the order store's load.
 void LoadBotRankAtStartup();
 
+// The management gate, read from a cache so no bot tick touches the roster or the
+// database: true when the guild has a real player member and the bots hold the
+// shared bot rank. A bot in such a guild refuses to invite, promote, demote or
+// remove (its rank would fight the roster the player owns). All-bot guilds manage
+// themselves as before, and an unknown guild is not blocked.
+bool BotRankBlocksManagement(uint32_t guildId);
+
+// Recompute the cached management verdict after a roster change, ignoring the
+// member whose row is still in memory while the core is removing it. World
+// thread only (the guild hooks and the `.tb guildorder rank` command).
+void RefreshBotRankManagement(uint32_t guildId, uint32_t excludeGuidLow);
+
+// Warm the cached verdict for every guild that already exists. World thread
+// only, once at startup: it moves no member.
+void LoadBotRankManagementAtStartup();
+
+// Forget the verdict of a guild that disbanded.
+void ForgetBotRankManagement(uint32_t guildId);
+
+// The GuildScript roster hooks that keep the verdict warm (add, remove, disband).
+void AddScripts();
+
 // The name of a guild rank by its id (guild_rank.rid); empty when unknown. Reads the characters database.
 std::string RankName(uint32_t guildId, uint32_t rankId);
 

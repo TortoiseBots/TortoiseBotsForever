@@ -157,5 +157,21 @@ inline bool WhisperAuthorized(bool owner, bool gm)
     return owner || gm;
 }
 
+// The owner words that change the guild roster. `guild join`, `guild leave` and
+// `guild leader` are not among them: they move the bot itself or hand the guild
+// over, they do not rank or remove members.
+inline bool IsRosterManagementWord(Command command)
+{
+    return command == Command::Invite || command == Command::Promote
+        || command == Command::Demote || command == Command::Remove;
+}
+
+// A guild whose bots share one bot rank (a real player member is present) refuses
+// those four words: the bot's rank would fight the roster the player owns.
+inline bool RefuseManagementWord(bool mixedGuildBlocked, Command command)
+{
+    return mixedGuildBlocked && IsRosterManagementWord(command);
+}
+
 } // namespace guildjoin
 } // namespace tbhost

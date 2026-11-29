@@ -60,7 +60,8 @@ A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbo
 - `host/TbHostGuildOrderAccess.cpp` implements the permission check (`MayGiveOrders`) and the access report. A real player in the bot's guild whose rank may edit officer notes may give orders.
 - The switch is `TortoiseBots.World.GuildOrderBotRank` in `tortoisebots.conf`, not `AiPlayerbot.GuildOrderBotRank`.
 - A bot joining a guild with a real player is moved to the stored bot rank (always a real rank above the guild master). The server does not open bank tabs on the bots' behalf: `BuildAccessReport` reads the tab minimum ranks from `guild_bank_tabs` and reports which tabs the bot rank reaches, so a permission the master has not granted shows as denied.
-- `IsOrderBot` decides which characters the rank rule may touch: pool characters, online or offline, never a player's own character. There is no warmed "management gate": the rank reach is a read-only report, and the guild-management commands are not blocked by the module.
+- `IsOrderBot` decides which characters the rank rule may touch: pool characters, online or offline, never a player's own character.
+- **Management gate:** `BotRankBlocksManagement` is a cache read only (`host/TbHostGuildOrderAccess.cpp`), so no bot tick touches the roster or the database. It is true exactly when the guild has a real player member and the bots hold the bot rank. The world thread keeps it warm: the `GuildScript` add, remove and disband hooks, the `.tb guildorder rank` command and a startup sweep over the loaded guilds (it moves no member). The owner's `guild invite`, `guild promote`, `guild demote` and `guild remove` words are refused while it is set, and the bot answers with its own line; `guild join`, `guild leave` and `guild leader` are not roster changes and still run. An all-bot guild has no real player member, so the gate stays clear and its bots manage themselves as before.
 - `AccessLine` (`host/TbAddonOrdersPure.h`) formats the access report into `TBM:ORDER_ACCESS`; no bank row means no tabs.
 
 ## Addon transport
@@ -78,3 +79,5 @@ A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbo
 ## Not in this build
 
 Sub-orders, the need list, keep/restock rounds, the order time limit, guild bank item withdrawals, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths.
+
+The nearby-management errand (`guild manage nearby`) is not registered here either: the legacy action is outside the slice, so no bot promotes, demotes or invites members on its own. The owner's whispered roster words above are the only path, and the management gate refuses those in a mixed guild.
