@@ -112,6 +112,26 @@ int main()
         CHECK(!MailOffersOrderItem(0, 0, 2771, 2770));    // another item
     }
 
+    // 5. The shipped switch decides whether an entitled order funds from the
+    //    bank at all, and one banker visit draws only the price gap the cap
+    //    still allows; the giver's daily limit and the bank balance are the
+    //    core's answer when the withdrawal runs.
+    {
+        CHECK(!GuildGoldFundsOrder(false, true, true, true)); // own gold only
+        CHECK(GuildGoldFundsOrder(true, true, true, true));   // bank first
+        // A full price with nothing held draws the price, but never past the cap.
+        CHECK(GuildGoldWithdrawPlan(5000, 0, 100000) == 5000);
+        CHECK(GuildGoldWithdrawPlan(5000, 0, 2000) == 2000);
+        // Guild gold already in hand covers its part; the visit asks for the gap.
+        CHECK(GuildGoldWithdrawPlan(5000, 1500, 100000) == 3500);
+        // The cap counts both purses; once it is spent the visit adds nothing.
+        uint32_t const spentCap = OrderCapRemaining(true, 5000, 5000, 0, 0);
+        CHECK(spentCap == 0);
+        CHECK(GuildGoldDrawableAmount(true, true, true, spentCap, 0, 1000000) == 0);
+        // An empty bank cannot pay, so the buy stays with the bot's own purse.
+        CHECK(GuildGoldDrawableAmount(true, true, true, 5000, 0, 0) == 0);
+    }
+
     if (g_failures == 0)
         std::printf("PASS: test_guild_order_money\n");
     else

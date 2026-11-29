@@ -643,7 +643,7 @@ relates_to:
 | `AiPlayerbot.GuildOrderAlwaysActive` | `1` | bool | yes | `ai/playerbot/PlayerbotAIActivity.cpp` |
 | `AiPlayerbot.GuildOrderBankWithdraw` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.CraftToolsAlways` | `1` | bool | yes | `ai/playerbot/strategy/values/ItemUsageValue.cpp` |
-| `AiPlayerbot.GuildOrderBankGold` | `0` | bool | yes | `forever/src/host/TbHostGuildOrders.cpp` |
+| `AiPlayerbot.GuildOrderBankGold` | `1` | bool | yes | `forever/src/host/TbHostGuildOrders.cpp` |
 | `AiPlayerbot.GuildOrderPlayerBuy` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.GuildOrderSubOrders` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1442`) |
