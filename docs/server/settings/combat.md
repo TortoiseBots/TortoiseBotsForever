@@ -43,7 +43,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.RangedPull`](#aiplayerbotrangedpull) | `1` | Lets a tank open a commanded pull from range. |
 | [`AiPlayerbot.RangedPullMeleeApproach`](#aiplayerbotrangedpullmeleeapproach) | `20.0` | Distance in yards beyond which a commanded pull opens from range. |
 | [`AiPlayerbot.PullBackDpsJoinDelay`](#aiplayerbotpullbackdpsjoindelay) | `5` | Seconds party DPS wait during a pullback. |
-| [`AiPlayerbot.PullBackMaxReturnTime`](#aiplayerbotpullbackmaxreturntime) | `15` | Seconds a tank has to get back to the group during a pullback. |
+| [`AiPlayerbot.PullBackMaxReturnTime`](#aiplayerbotpullbackmaxreturntime) | `15` | Seconds a tank has to get back to the group during a pullback or an automatic pull. |
 | [`AiPlayerbot.BotAcceptDuelMinimumLevel`](#aiplayerbotbotacceptduelminimumlevel) | `10` | Lowest bot level that accepts a duel. |
 | [`AiPlayerbot.RandomBotForcePvp`](#aiplayerbotrandombotforcepvp) | `1` | Pool bots turn on the PvP flag at login. |
 | [`AiPlayerbot.RandomBotForcePvpPercent`](#aiplayerbotrandombotforcepvppercent) | `50` | Share of pool bots that carry that flag. |
@@ -313,13 +313,13 @@ During `.tb order ... pullback`, damage dealers hold their fire while the tank w
 </details>
 
 ### `AiPlayerbot.PullBackMaxReturnTime`
-Seconds a tank has to get back to the group during a pullback.
+Seconds a tank has to get back to the group during a pullback or an automatic tank pull.
 **Default:** `15` · **Values:** seconds · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-The safety timeout of a commanded pullback: the hold covers this return leg plus the join delay. If the tank cannot get back within it, the maneuver ends and normal combat resumes.
+The safety timeout of a pull's return leg: a commander's pullback, or the automatic dungeon pull of a protection warrior, protection paladin or bear druid. The hold covers a commanded pullback's return leg plus the join delay. If the tank cannot get back within this time, the maneuver ends and normal combat resumes.
 
 </details>
 

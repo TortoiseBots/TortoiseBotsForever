@@ -27,11 +27,12 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 | You want | Order | What happens |
 | :--- | :--- | :--- |
 | Open a pull | `pull` (or `.bot attack <Name>` on your target) | The tank attacks. With `AiPlayerbot.RangedPull = 1` it opens with a ranged weapon before closing in. |
+| Start the fight without an order | *(automatic)* | A protection warrior, protection paladin or bear druid with no fight in progress opens a pull from range and walks the pack back to the group. |
 | Pull around a corner | `pullback` (addon action) | The tank pulls from range and runs back to your spot; the party waits for it. |
 | Abandon a pull | `end pull` | The tank drops the pull and returns. |
 | Give the pull time | `pull 5`, `pull ranged`, `pull body` | Sets the opener or a wait in seconds (up to 60). |
 
-The pullback waits are `AiPlayerbot.PullBackMaxReturnTime` (15 seconds for the tank to come back) and `AiPlayerbot.PullBackDpsJoinDelay` (5 seconds before damage dealers join). If the pack does not arrive, the pull ends instead of holding the party forever.
+The pullback waits are `AiPlayerbot.PullBackMaxReturnTime` (15 seconds for the tank to come back) and `AiPlayerbot.PullBackDpsJoinDelay` (5 seconds before damage dealers join). If the pack does not arrive, the pull ends instead of holding the party forever. An automatic pull by a tank kit uses the same return leg, so the pack comes to the group instead of being fought where it stands.
 
 ## Crowd control
 

@@ -376,10 +376,11 @@ S209_KEYS = {
              "keepout set aside, runners let go, unreachable entries, unreachable targets, "
              "current position, time since last change",
 }
-# The pull rows slice 3 left out. A tank's kit keeps "pull" on the combat engine, so the one row that can start a
-# fight without an order is the non-combat `should pull`: it fires only in a dungeon, on a tank, with a live
-# grouped party where nobody fights and the healer has mana (PullTriggers.cpp), and it pulls a reachable target.
-# "pull back" is the return leg the ordered pulls switch on with ChangeStrategy("+pull back", ALL).
+# The pull rows slice 3 left out. A tank's kit keeps "pull" and "pull back" on the combat engine, so the one row that
+# can start a fight without an order is the non-combat `should pull`: it fires only in a dungeon, on a tank, with a
+# live grouped party where nobody fights and the healer has mana (PullTriggers.cpp), and it pulls a reachable target.
+# "pull back" is the return leg the ordered pulls also switch on with ChangeStrategy("+pull back", ALL); the three tank
+# kits carry it, which gives an automatic pull its return.
 PULL_KEYS = {
     "strategy": "pull back",
     "action": "pull nearest target",
