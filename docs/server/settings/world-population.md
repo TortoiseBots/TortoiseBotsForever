@@ -355,7 +355,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.QuestGroupOffer.InviteExpireSec` | `60` | How long an unaccepted invite stands before it is taken down and counts as declined for the rest of the session (20-120). |
 | `TortoiseBots.World.QuestGroupOffer.MaxMinutes` | `30` | The longest a quest buddy stays in the player's group (5-120), then it leaves and returns to the pool. |
 | `TortoiseBots.World.CapitalErrands` | `1` | Bank, mailbox, trainer and auction errands, bot duels, and the fallback purchase of riding and a mount at 40/60 when the grant switch is off. |
-| `TortoiseBots.World.Guilds` | `1` | Guild invites in both directions, the 1000-member line and the owner's guild whispers. |
+| `TortoiseBots.World.Guilds` | `1` | Guild invites in both directions, charter signing by every bot that is not the player's own alt, the 1000-member line and the owner's guild whispers. |
 | `TortoiseBots.World.GuildAcceptPlayers` | `0` | A guildless player's whisper asks a bot-run guild for an invite; off by default, needs `Guilds = 1`. |
 | `TortoiseBots.World.GuildAcceptPlayers.MinLevel` | `10` | Minimum player level required for a bot-run guild invite via `GuildAcceptPlayers` (`1` = no minimum). |
 | `TortoiseBots.World.GuildForming` | `0` | Free bots above level 10 found `<Bot> Guild` from their own purse. |

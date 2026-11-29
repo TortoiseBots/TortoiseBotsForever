@@ -81,16 +81,21 @@ bool BotSession::BeginLogin(ObjectGuid characterGuid)
 
 void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 {
-    // The guild offers are copied before the engine test, in both builds: an owned alt may have no brain yet (the
-    // login is still loading) or run without the engine, and its invite must not be lost. Only the copy happens
-    // here; the world tick decides and acts.
-    if (packet && _guildOfferSink.load(std::memory_order_relaxed))
+    // The guild offers are copied before the engine test, in both builds: a bot may have no brain yet (the login is
+    // still loading) or run without the engine, and its offer must not be lost. Only the copy happens here; the
+    // world tick decides and acts.
+    if (packet)
     {
-        uint32 const opcode = packet->GetOpcode();
-        if (opcode == SMSG_GUILD_INVITE)
-            tbhost::altguild::NoteGuildInvite(_characterGuid, *packet);
-        else if (opcode == SMSG_PETITION_SHOW_SIGNATURES)
-            tbhost::altguild::NotePetitionOffer(_characterGuid, *packet);
+        bool const guildOffers = _guildOfferSink.load(std::memory_order_relaxed);
+        bool const charterOffers = guildOffers || _charterOfferSink.load(std::memory_order_relaxed);
+        if (guildOffers || charterOffers)
+        {
+            uint32 const opcode = packet->GetOpcode();
+            if (guildOffers && opcode == SMSG_GUILD_INVITE)
+                tbhost::altguild::NoteGuildInvite(_characterGuid, *packet);
+            else if (charterOffers && opcode == SMSG_PETITION_SHOW_SIGNATURES)
+                tbhost::altguild::NotePetitionOffer(_characterGuid, *packet);
+        }
     }
 
     // A pending quest share's offer is not a cast result and is needed by a build without the engine too (the quest helpers are

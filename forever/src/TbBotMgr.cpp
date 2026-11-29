@@ -14,6 +14,7 @@
 #include "host/TbHostGuildMail.h"
 #include "host/TbHostGuildJoin.h"
 #include "host/TbHostAltGuild.h"
+#include "host/TbHostCharterSign.h"
 #include "host/TbHostTransport.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -298,7 +299,10 @@ void BotMgr::LoadConfig()
     tbhost::altguild::LoadConfig();
     for (auto& entry : _bots)
         if (entry.second.session)
+        {
             entry.second.session->SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled());
+            entry.second.session->SetCharterOfferSink(!entry.second.owned && _guildsEnabled);
+        }
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
     tbhost::downtime::LoadConfig(); // TortoiseBots.World.Downtime.* (off by default)
 #endif
@@ -465,9 +469,12 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     bot.owned = owned;
     bot.ownerBnet = ownerBnet;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // Only an owned alt's guild offers are captured, and only while the switch is on.
+    // An owned alt's guild offers are captured behind its switch; every other bot answers a charter offer through
+    // the host's pool/free service while guilds are on.
     if (owned)
         bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());
+    else
+        bot.session->SetCharterOfferSink(_guildsEnabled);
 #endif
     // TBF-B1 (review finding 5): the API's `owner` is the Battle.net account that owns the bot's CHARACTER: the session already
     // carries it (BotSession hands WorldSession Battlenet::AccountMgr::GetIdByGameAccount(accountId) once, at login), so every path
@@ -2196,9 +2203,12 @@ void BotMgr::Update(uint32 diff)
         // and PvP behaviour stays off it (TB's B9-B16 + footprint rules), while the leisure kit keeps running.
         bool const freePool = bot.free && !bot.owned;
         // A player's own alt answers the owner's guild invite / charter here, before the engine turn: a brainless
-        // owned bot (or one on a spike) still gets its offer. Pool bots keep the guildjoin path below.
+        // owned bot (or one on a spike) still gets its offer. Pool bots keep the guildjoin path below, and every
+        // other bot (a pool/free bot or a hired companion) answers a charter offer through the security-check path.
         if (bot.owned)
             tbhost::altguild::Tick(me);
+        else if (_guildsEnabled)
+            tbhost::charter::Tick(me);
         tbhost::prof::TickErrands(me, diff);
         tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);
         if (bot.free)
