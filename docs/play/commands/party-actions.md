@@ -101,7 +101,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `free` | Ends the bot's holds (stay, guard, an engage window) and switches it to the free movement mode. |
 | `use [bot]` | The nearest usable object to you is used by the best scoped bot; answers with the object's name. |
 | `trade` | Opens a trade window with your selected bot. |
-| `ready` | Each scoped bot whispers you its readiness line (health potions, food, mana potions and water stocks, TB's colours) and answers the ready check running in its party: the party list marks it not ready when its health, mana, distance, a hunter's pet or a stock is low (TB's checkers and thresholds). The bot answers at once, mid-fight too, like the module this is ported from; a check that has already closed, that a newer check replaced, or that started while the bot was out of the party is not answered late, and your order replaces the bot's own answer to the same check instead of voting twice. A player's own check gets the same answer, with the report whispered to the player who started it. |
+| `ready` | Each scoped bot whispers you its readiness line (health potions, food, mana potions and water stocks, TB's colours) and answers the ready check running in its party: the party list marks it not ready when its health, mana, distance, a hunter's pet or a stock is low (TB's checkers and thresholds). Your order answers at once, mid-fight too; a check that has already closed, that a newer check replaced, or that started while the bot was out of the party is not answered late, and your order replaces the bot's own answer to the same check instead of voting twice. A player's own check gets the same answer, with the report whispered to the player who started it; under the ready-check rebuff wait below, that whisper still goes out at once and only the answer waits. |
 | `raid status` | One ACK line per scoped bot: the raid work it runs (`boss tactics`, `raid reactions`, `raid consumables`, `resist gear`), else `instance map N, no raid strategy` or `outdoor`. Read-only. |
 | `raid tankface` | The tank the boss is attacking steps one pull straight away from the raid's centre, so the boss's front turns off the raid. One ACK with the acting bots. |
 | `raid douse` | A bot standing within 5 yards of a rune uses the Eternal (then Aqual) Quintessence from its bags on it. One ACK with the acting bots. |
@@ -109,6 +109,12 @@ The party and actions panels send `action <intent>` to the server over the addon
 The scope is your selected bot when it is a live bot you may order, otherwise the bots of your party you may order, or, when you are ungrouped, the bots you master. Refusals come back as `TBM:ACTION_ERR|<intent>|<code>|<message>`; success as `TBM:ACTION_ACK|<intent>|<scope>|<count>|<detail>`.
 
 The server advertises one token per intent in its list (`action:<intent>`), plus the `pull-seconds`, `flee` and `engage` capabilities. An intent the build refuses answers `TBM:ACTION_ERR`.
+
+### The ready-check rebuff wait
+
+`AiPlayerbot.ForceRebuffOnReadyCheck` (off by default) makes a bot answer a party ready check only after it has topped itself up. An incoming check that finds the bot out of combat is reported at once (the whisper line above); the answer is held while the bot opens the two-minute force-rebuff window and its normal upkeep refreshes buffs, eats and drinks. It answers when the buff pass settles — an 8-second grace, then the first tick the buff pass is idle and the bot is not mid-cast — and always by the 30-second cap, inside the core's 35-second check, so the leader never waits past the check's own timeout. The two-minute window keeps the buff pass running after the answer.
+
+A manual `ready` (chat, the addon button, `.bot action ready`) is an explicit order: it answers at once and cancels a held answer. In combat the answer is immediate too, with the switch on or off. A check that closes, or that a newer check replaces, before the held answer is due is not answered late.
 
 ## Raid Tactics
 

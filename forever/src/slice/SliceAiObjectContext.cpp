@@ -625,7 +625,7 @@ namespace slice
         }
     };
 
-    // the registry of WorldPacketActionContext (15 of its keys)
+    // the registry of WorldPacketActionContext (16 of its keys)
     class SliceWorldPacketActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -646,10 +646,11 @@ namespace slice
             creators["accept quest share"] = [](PlayerbotAI* ai) { return new AcceptQuestShareAction(ai); };
             creators["check mount state"] = [](PlayerbotAI* ai) { return new CheckMountStateAction(ai); };
             creators["ready check"] = [](PlayerbotAI* ai) { return new ReadyCheckAction(ai); };
+            creators["ready reply"] = [](PlayerbotAI* ai) { return new ReadyReplyAction(ai); };
         }
     };
 
-    // the registry of TriggerContext (171 of its keys)
+    // the registry of TriggerContext (172 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -826,6 +827,7 @@ namespace slice
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastTrigger(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandTrigger(ai); };
             creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
+            creators["force rebuff pending"] = [](PlayerbotAI* ai) { return new ForceRebuffPendingTrigger(ai); };
         }
     };
 

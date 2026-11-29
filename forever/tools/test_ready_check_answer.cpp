@@ -279,6 +279,40 @@ int main()
         CHECK(pending.Peek(out, serial) && out.party == 32, "the two newest stay");
     }
 
+    // 13b. A check the engine holds for the top-off is raised: the poll skips it (it would otherwise raise the same
+    //      check every tick and restart its grace), the reply sees it, and a manual answer's category drop retires it.
+    //      A newer check in the category replaces the hold unraised, so the poll raises the newer check.
+    {
+        struct StubStart
+        {
+            int8_t partyIndex;
+            uint64_t party;
+        };
+        PendingStarts<StubStart> pending;
+        PendingStarts<StubStart>::Serial const held = pending.Add({ 0, 10 });
+        PendingStarts<StubStart>::Serial const waiting = pending.Add({ 1, 20 });
+        StubStart out{};
+        PendingStarts<StubStart>::Serial serial = 0;
+        CHECK(pending.Peek(out, serial) && serial == held, "the oldest check is raised first");
+        CHECK(pending.MarkRaised(held), "the poll hands it to the engine");
+        CHECK(pending.Peek(out, serial) && serial == waiting && out.party == 20,
+            "the poll moves on to the next category's check");
+        CHECK(!pending.MarkRaised(held + 100), "an unknown serial cannot be raised");
+        CHECK(pending.PeekDeferred(out, serial) && out.party == 10 && serial == held, "the reply sees the held check");
+        CHECK(pending.MarkRaised(waiting), "the second check is held too");
+        CHECK(!pending.Peek(out, serial), "nothing is left for the poll");
+        CHECK(pending.PeekDeferred(out, serial) && serial == held, "the reply takes the oldest held check");
+        CHECK(pending.Drop(held), "the reply drops the check it answered");
+        CHECK(pending.PeekDeferred(out, serial) && serial == waiting, "the other held check follows");
+        CHECK(pending.DropCategory(1), "a manual answer retires the other category's held check");
+        CHECK(!pending.PeekDeferred(out, serial), "nothing is held any more");
+        PendingStarts<StubStart>::Serial const older = pending.Add({ 0, 40 });
+        CHECK(pending.MarkRaised(older), "the home check is held");
+        PendingStarts<StubStart>::Serial const newer = pending.Add({ 0, 41 });
+        CHECK(pending.Peek(out, serial) && serial == newer && out.party == 41, "the replacement waits for the poll");
+        CHECK(!pending.PeekDeferred(out, serial), "the replaced hold is gone");
+    }
+
     // 14. A start belongs to the bot's membership in its party: when that membership ends, every start for that party
     //     is dropped, so an event queued from it cannot answer a check of the same surviving group after a rejoin (the
     //     bot missed that check's start) or a check of another party. Other parties' starts stay.

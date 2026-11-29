@@ -619,13 +619,15 @@ RESIST_KEYS = {
 # rewritten against ForeverCore (actions/ReadyCheckAction.cpp, on forever/SLICE-W4.txt): it answers through the core's
 # own response handler and reports readiness with TB's checkers and thresholds (host/TbReadyCheckPure.h). The trigger
 # comes from the default strategy's pass-through list (WorldPacketHandlerStrategy.cpp `supported`), so no strategy key is
-# new. Left out on purpose: TB's `ready check` strategy and its `timer` row (TB's chat handler used them to run the
-# action once; the host runs it directly), `finish ready check` (`ready check finished` is not read) and `ready reply` +
-# `force rebuff` (the deferred force-rebuff confirm, AiPlayerbot.ForceRebuffOnReadyCheck, is not part of this port).
+# new. The deferred force-rebuff confirm is here too: an incoming check held while AiPlayerbot.ForceRebuffOnReadyCheck
+# is on and the bot is out of combat opens the top-off window, and the `force rebuff pending` trigger fires `ready reply`
+# once the buff pass settles or its cap hits. Left out on purpose: TB's `ready check` strategy and its `timer` row (TB's
+# chat handler used them to run the action once; the host runs it directly) and `finish ready check` (`ready check
+# finished` is not read).
 READY_KEYS = {
     "strategy": "",
-    "action": "ready check",
-    "trigger": "ready check",
+    "action": "ready check, ready reply",
+    "trigger": "ready check, force rebuff pending",
     "value": "",
 }
 # Chat conjure/portal: the `cast` action the two `.bot service` branches run and the `cast` whisper word's
