@@ -1030,6 +1030,7 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 rec.S("bot", bot->GetName())
                    .N("slot", slot)
                    .N("item", item->GetEntry())
+                   .S("guid", std::to_string(item->GetGUID().GetCounter()))
                    .N("ilvl", tpl->GetBaseItemLevel())
                    .N("score", score);
                 rec.Csv("res", {

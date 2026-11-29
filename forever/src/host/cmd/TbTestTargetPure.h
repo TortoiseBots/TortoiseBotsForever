@@ -69,6 +69,12 @@ inline bool IsIdWord(std::string_view word)
     return nonZero;   // "0" and "00" are no id
 }
 
+// `.tb equip`'s first word when the name was left out: an item id, or the `guid` keyword of the instance form (`.tb equip guid <guid>`).
+inline bool IsEquipWord(std::string_view word)
+{
+    return word == "guid" || IsIdWord(word);
+}
+
 // A number a command carries itself (`.tb hurt 0` is a percent): at most 9 digits, zero allowed.
 inline bool IsNumberWord(std::string_view word)
 {
