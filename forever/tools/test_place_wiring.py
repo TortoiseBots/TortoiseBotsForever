@@ -574,7 +574,7 @@ def come_passive_pin(src):
 def walk_back_token_pin(src):
     """#321 follow-up: the walk back's queued `come` carries the row's passive owner, so it can tell its own row from a released one."""
     c = strip_comments(src)
-    return "row.placed, row.disengage, PassiveOwner(row), seq, code, detail)" in c
+    return "row.placed, row.disengage, PassiveOwner(row), seq, code, detail, true)" in c
 
 
 def fallback_cap_pin(src):
@@ -622,7 +622,7 @@ def guard_release_pin(src):
     c = strip_comments(src)
     release = c.find("place::NoteBotOrdered(bot, verb);")
     guard = c.find('act("guard chat shortcut"')
-    return release >= 0 and guard >= 0 and release < guard
+    return release >= 0 and guard >= 0 and guard < release and 'return "fail:guard";' in c[guard:release]
 
 
 def resume_pin(src):
@@ -643,7 +643,7 @@ def ping_skip_pin(src):
     if body is None:
         return False
     b = body.group(1)
-    check = b.find("if (parkedSeq && OrderedSincePark(h3::LastOrder(bot->GetGUID()).seq, *parkedSeq")
+    check = b.find("if (parkedSeq && OrderedSincePark(h3::LastCommandSeq(bot->GetGUID()), *parkedSeq")
     keep = b.find("candidates.emplace_back(bot, InfoOf(bot));")
     return check >= 0 and keep >= 0 and check < keep and '"newer-order"' in b
 
@@ -717,8 +717,8 @@ MUTANTS = [
      "    bool const alreadyPassive = engine.PassiveOn();\n    engine.AddPassive();",
      "    engine.AddPassive();\n    bool const alreadyPassive = engine.PassiveOn();", come_passive_pin),
     ("the walk back's come carries no token", CMD / "TbPlace.cpp",
-     "QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, PassiveOwner(row), seq, code, detail)",
-     "QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, 0, seq, code, detail)", walk_back_token_pin),
+     "QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, PassiveOwner(row), seq, code, detail, true)",
+     "QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, 0, seq, code, detail, true)", walk_back_token_pin),
     ("the fall back's cap restarts with every walk back", CMD / "TbPlacePlan.h",
      "now - row.disengageMs", "now - row.walkMs", fallback_cap_pin),
     ("the walk back restarts the fall back's cap", CMD / "TbPlacePlan.h",

@@ -699,8 +699,10 @@ std::string Run(Player* bot, PlayerbotAI* ai, std::string const& verb, std::stri
     }
     if (verb == "guard")
     {
+        if (!act("guard chat shortcut", ai::Event("tb order", std::string(), requester)))
+            return "fail:guard";
         place::NoteBotOrdered(bot, verb);
-        return act("guard chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:guard";
+        return "ok";
     }
     if (verb == "freemove")
         return act("free chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:free";

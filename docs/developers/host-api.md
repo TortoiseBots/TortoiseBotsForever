@@ -197,3 +197,5 @@ Before claiming a module/core pair works:
 - The module build with `TORTOISEBOTS_SLICE1` on, and the option-off build, both configure and compile.
 
 [`UNPORTED.md`](../../forever/docs/UNPORTED.md) and the notes in `forever/docs/` record why a feature is out and what porting it needs.
+
+Placement order lifetime: a successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. `resume` waits for its own follow result even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do.

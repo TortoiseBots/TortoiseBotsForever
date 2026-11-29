@@ -1219,7 +1219,9 @@ static void TestResumeWaitsForFollow()
     CHECK(P::ResumeProgress(50, 50, "queued") == P::ResumeStep::Wait);  // the follow still waits in the queue
     CHECK(P::ResumeProgress(50, 49, "ok") == P::ResumeStep::Wait);      // the follow is not the bot's last order yet
     CHECK(P::ResumeProgress(50, 50, "ok") == P::ResumeStep::Done);
-    CHECK(P::ResumeProgress(50, 51, "queued") == P::ResumeStep::Done);  // a newer order owns the bot
+    CHECK(P::ResumeProgress(50, 51, "queued") == P::ResumeStep::Wait);  // a newer order cannot answer for this follow
+    CHECK(P::ResumeProgress(50, 51, "ok") == P::ResumeStep::Wait);
+    CHECK(P::ResumeProgress(50, 51, "fail:busy") == P::ResumeStep::Wait);
     CHECK(P::ResumeProgress(50, 50, "fail:busy") == P::ResumeStep::Failed);
     CHECK(P::ReleaseOn(P::RowEnd::Resumed, true) == P::Release::ClearStay);   // never a second follow on top of the ran one
 

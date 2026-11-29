@@ -31,6 +31,7 @@ struct OrderSpec
     float x = 0, y = 0, z = 0;
     uint32 map = 0;
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (0 = not recorded); two copies of a dungeon share the map id
+    bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool fromRun = false;
     bool disengage = false;     // come: a fall back. Stops the swing, the cast and the pet's attack, and holds the bot passive on the way.
     bool placed = false;        // come: a placement's own order (`.tb cmd place`). Only this one keeps the combat-time behaviour: no Reset mid-fight and no `stay` in the combat state.
@@ -100,6 +101,11 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how);
 // Both are safe on a bot with no queue, no engine or no pull. World thread only.
 uint32 CancelRunOrders(ObjectGuid bot);
 void EndRunPull(Player* bot);
+
+// Automatic placement movement must not undo a successful guard. World thread only.
+uint32 CancelPlaceWalkBackOrders(ObjectGuid bot);
+// Unlike LastOrder, automatic walk-backs/releases cannot hide a newer explicit order.
+uint32 LastCommandSeq(ObjectGuid bot);
 
 // Issue #15: clears the stay a `place`/`fall back` `come` order wrote, but only while that order (by `seq`) is still the bot's last one and it was a
 // `come`: a bot whose commander changed is left to its new master, never given an order by the old one. Safe with no engine.
