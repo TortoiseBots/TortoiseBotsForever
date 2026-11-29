@@ -13,8 +13,9 @@ relates_to:
 # Boss Tactics
 
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
-combat. They run on the classic five-mans below. The raid rules (tank posts, spreads, taunt rotations and the rest)
-are **not on ForeverCore yet**.
+combat. They run on the classic five-mans below. The raid rule engine is in the build too: a bot entering Molten Core,
+Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair arms that raid's strategy, and a boss-fight strategy
+starts and stops with each encounter. No raid boss rows ship yet, so in a raid no rule fires until those rows land.
 
 ## What a party sees
 
@@ -82,12 +83,17 @@ Bots run boss tactics when all of these hold:
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides
 in combat, so a threat wipe does not cost a bot its seat.
 
+## Raids
+
+The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
+`threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
+`heal_reserve`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
+`AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows.
+
 ## Not on ForeverCore yet
 
-The raid kinds and their keys: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`, `threat_successor`,
-`swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`, `add_crew`,
-`gate_hold`, `heal_reserve`, `seek_*`, `carrier`, and the `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
-Only the five-man kinds and the stand seats above run.
+Raid boss rows (they arrive per raid), `add_crew`, `gate_hold` pull gates, the seek walk-out and meet ladder, spread
+ring slots, and the `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
 
 ## Checks
 
