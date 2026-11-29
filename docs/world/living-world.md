@@ -59,7 +59,7 @@ With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bo
 | **Town services** | Within 50 yards a bot uses the quest giver, trainer or vendor next to it; from 85% bag fill it sells at the next vendor whatever the batching says. |
 | **Gathering** | Off by default (`TortoiseBots.World.Professions`). When on, free bots gather herb and ore nodes within 150 yards in their zone. |
 | **Fishing** | On by default (`TortoiseBots.World.Fishing`): a free bot with a pole now and then fishes a hole or open water near where it already stands — one session an hour, at most five casts in five minutes, never in a dungeon or raid and never in combat. |
-| **Capital errands** | On by default (`TortoiseBots.World.CapitalErrands`): in a capital a bot runs mailbox, trainer and bank errands, duels other bots at the gates, and learns riding and buys its mount from its own gold at 40 and 60. Auction-house errands need `TortoiseBots.World.Auction`. |
+| **Capital errands** | On by default (`TortoiseBots.World.CapitalErrands`): in a capital a bot runs mailbox, trainer and bank errands, duels other bots at the gates, and (with the mount grant off) buys riding and its mount from its own gold at 40 and 60. Auction-house errands need `TortoiseBots.World.Auction`. |
 | **Quest parties** | Free bots with the same group quest form a party nearby; see [Grouping](social.md#grouping). |
 | **Pickpocket & lockboxes** | Rogues pick pockets and open lockboxes they carry; a lockbox the bot cannot open is mailed to a rogue in its own guild. On by default (`TortoiseBots.World.Pickpocket`, `TortoiseBots.World.Lockboxes`, `TortoiseBots.World.LockboxMail`). |
 | **Profession upkeep** | Enchanters disenchant junk and enchant their own gear; both on by default (`TortoiseBots.World.Disenchant`, `TortoiseBots.World.EnchantGear`). At level 60 a bot's gear enchant follows the common Forever choice for its spec and slot, and slots players leave empty stay empty. |
@@ -138,7 +138,9 @@ Bots keep what they find and equip what is better:
 <a id="mount-rules"></a>
 ## Mounts
 
-A bot does not receive a mount at a fixed level. A free bot learns riding and buys its own mount from a capital vendor once it reaches level 40 (and the faster one at 60) during a capital errand; the money comes from its own purse. The capital mount errand always buys from the bot's own race's vendor mounts; [`AiPlayerbot.RandomBotShopMounts`](../server/settings/world-population.md#aiplayerbotrandombotshopmounts) (off by default) affects only the AI's mount-list check.
+A free pool bot is given riding and a mount at the level gates. At level 40 it is set to riding 75 and learns one of its own race's normal mounts; at level 60 it is set to riding 150 and learns one of its race's epic mounts. The same pass runs when a bot already at 40 or above logs in and when a bot reaches 40 or 60; [`AiPlayerbot.LevelUpMounts`](../server/settings/world-population.md#aiplayerbotlevelupmounts) (on by default) switches the grant off. It is idempotent per tier, so a repeated level-up or a relog never adds a second mount of the same tier. Hires and your own alts are not granted.
+
+With the grant off (or for what it does not cover), the purchase path remains: a free bot of 40 or above with gold pays its race's riding trainer and mount vendor from its own purse during a capital errand. The capital mount errand always buys the bot's own race's vendor mounts; [`AiPlayerbot.RandomBotShopMounts`](../server/settings/world-population.md#aiplayerbotrandombotshopmounts) (off by default) lets the AI's mount list use shop and other-race mounts, which are not granted.
 
 ## Sustenance & resting
 

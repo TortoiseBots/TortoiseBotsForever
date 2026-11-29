@@ -147,6 +147,10 @@ echo ""
 echo "=== 8e. Verifying the Pool Bot Kill-Experience Multiplier ==="
 python3 -m unittest forever/tools/test_pool_xp_hook_wiring.py
 echo "✓ Pool bot experience multiplier verified."
+echo ""
+echo "=== 8f. Verifying the 40/60 Mount Grant ==="
+python3 -m unittest forever/tools/test_mount_grant_wiring.py
+echo "✓ Mount grant wiring verified."
 
 echo ""
 echo "=========================================="

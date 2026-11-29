@@ -491,7 +491,7 @@ relates_to:
 | `AiPlayerbot.AbandonedInstanceGraceSec` | `90` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RepopAtGraveyard` | `1` | bool | yes | `ai/playerbot/strategy/actions/ReleaseSpiritAction.h` |
 | `AiPlayerbot.TurtleMountAtLevel` | `18` | int | yes | `forever/src/host/TbEngineBrain.cpp` |
-| `AiPlayerbot.LevelUpMounts` | `1` | bool | yes | `forever/src/host/TbEngineBrain.cpp` |
+| `AiPlayerbot.LevelUpMounts` | `1` | bool | yes | `forever/src/host/TbEngineBrain.cpp`, `forever/src/host/TbMountShop.cpp` |
 | `AiPlayerbot.RandomBotShopMounts` | `0` | bool | yes | `ai/playerbot/strategy/values/MountValues.cpp` |
 | `AiPlayerbot.PoolGearTopUpOnLevel` | `0` | bool | yes | `ai/playerbot/strategy/actions/PoolGearTopUpAction.cpp` |
 | `AiPlayerbot.PoolMoneyTopUp` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |

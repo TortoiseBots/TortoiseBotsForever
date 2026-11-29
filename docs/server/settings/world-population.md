@@ -99,11 +99,17 @@ Milliseconds of roleplay pause at a town NPC.
 
 A pool bot idling next to a service NPC it needs uses the full pause; one with nothing to do there takes a fifth of it and moves on.
 
-### `AiPlayerbot.RandomBotShopMounts`
-Restricts bots to their own race's vendor mounts.
-**Default:** `0` · **Values:** `0` any vendor mount, `1` own race only · **Restart:** needed
+### `AiPlayerbot.LevelUpMounts`
+Gives a free pool bot its riding and a mount from its own race at the 40 and 60 gates.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Bots get mounts by buying them in a capital at 40 and 60, so this decides which ones are offered.
+At level 40 the bot is set to riding 75 and learns one of its race's normal mounts; at 60, riding 150 and one of its epic mounts. The grant also runs on login for a bot already at 40 or above, and it is idempotent per tier, so a relog or a second level-up adds nothing. Hires and the player's own alts are never granted. With `0` the bot falls back to the capital mount errand: it pays its race's riding trainer and mount vendor from its own purse.
+
+### `AiPlayerbot.RandomBotShopMounts`
+Lets a pool bot's mount choices include shop and other-race mounts.
+**Default:** `0` · **Values:** `0` own-race mounts only, `1` any mount · **Restart:** needed
+
+The grant and the capital errand always use the bot's own race's vendor mounts; this only widens the AI's mount list. Shop mounts are never granted or bought by the module.
 
 ### `AiPlayerbot.RandomBotNameStyleWeights`
 How new pool names are drawn from the three name styles.
@@ -348,7 +354,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.QuestGroupOffer.BotCooldownMin` | `10` | After one bot's offer, how long before that bot offers again (1-120). |
 | `TortoiseBots.World.QuestGroupOffer.InviteExpireSec` | `60` | How long an unaccepted invite stands before it is taken down and counts as declined for the rest of the session (20-120). |
 | `TortoiseBots.World.QuestGroupOffer.MaxMinutes` | `30` | The longest a quest buddy stays in the player's group (5-120), then it leaves and returns to the pool. |
-| `TortoiseBots.World.CapitalErrands` | `1` | Bank, mailbox, trainer and auction errands, bot duels, and learning riding and buying a mount at 40/60. |
+| `TortoiseBots.World.CapitalErrands` | `1` | Bank, mailbox, trainer and auction errands, bot duels, and the fallback purchase of riding and a mount at 40/60 when the grant switch is off. |
 | `TortoiseBots.World.Guilds` | `1` | Guild invites in both directions, the 1000-member line and the owner's guild whispers. |
 | `TortoiseBots.World.GuildAcceptPlayers` | `0` | A guildless player's whisper asks a bot-run guild for an invite; off by default, needs `Guilds = 1`. |
 | `TortoiseBots.World.GuildAcceptPlayers.MinLevel` | `10` | Minimum player level required for a bot-run guild invite via `GuildAcceptPlayers` (`1` = no minimum). |
@@ -418,8 +424,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotShowHelmet` / `RandomBotShowCloak` | Helmet and cloak visibility is not changed. |
 | `AiPlayerbot.PoolBotTradeMode` | A stranger can never trade with a pool bot; there is no mode key. |
 | `AiPlayerbot.TradeActionExcludedPrefixes` | Chat addon prefixes cannot open a trade window because no trade window is driven from chat. |
-| `AiPlayerbot.TurtleMountAtLevel` | Nothing acts on it; the mount seeding it configured is not part of this build. Bots buy mounts at 40 and 60. |
-| `AiPlayerbot.LevelUpMounts` | Mounts come from the capital errand, not from a level-up grant. |
+| `AiPlayerbot.TurtleMountAtLevel` | Nothing acts on it; the Turtle mount does not exist on Forever. Pool bots get their racial mounts from the 40/60 grant. |
 | `AiPlayerbot.BotInstantFlight` | The instant-arrival shortcut it switched on is not implemented; a bot flies the real route. |
 | `AiPlayerbot.AutoLearnQuestSpells` | Class-quest spells are `TortoiseBots.ClassQuestSpells`. |
 | `AiPlayerbot.AutoLearnQuestSpellsAlts` | See `AutoLearnQuestSpells`. |

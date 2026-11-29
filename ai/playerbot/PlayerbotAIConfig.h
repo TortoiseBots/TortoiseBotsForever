@@ -474,10 +474,11 @@ public:
     // minimum level at which random bots learn the Swift Riding Turtle.
     // 0 disables. Default 18.
     uint32 turtleMountAtLevel = 18;
-    // Organic level-up mounts: a random pool bot that dings 40 or 60 learns
-    // the same racial/collection mount set the seed/hire path grants (slow at
-    // 40, epic at 60; riding skill is level-gated separately). 1 = on; 0 =
-    // off, so a bot levelling from 1 only gets a 40/60 mount when re-seeded.
+    // Login/level-up mount grant: a free pool bot at 40 or above is set to
+    // riding 75 and learns one of its race's normal mounts, and at 60 to riding
+    // 150 and one of its epic mounts. Runs on login and on the level change;
+    // idempotent per tier. Hires and the player's own alts are never granted.
+    // 1 = on; 0 = off, so the capital purchase errand is the only path.
     // Default true.
     bool levelUpMounts = true;
     // Random bots ride racial mounts only by default: item-backed shop mounts

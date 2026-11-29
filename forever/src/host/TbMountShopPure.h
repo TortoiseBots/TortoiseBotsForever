@@ -1,5 +1,6 @@
-// Core-free decisions for the mount purchase errand (forever/src/host/TbMountShop.cpp).
-// Tested standalone by forever/tools/test_mount_shop_policy.cpp.
+// Core-free decisions for the mount grant and the purchase errand
+// (forever/src/host/TbMountShop.cpp). Tested standalone by
+// forever/tools/test_mount_grant.cpp and tools/test_mount_shop_policy.cpp.
 //
 // Forever's riding ladder is Apprentice Riding (75) at level 40 and Journeyman
 // Riding (150) at level 60 (core Trainer::TeachAvailableSpellsFree comment,
@@ -53,6 +54,27 @@ inline Need PickNeed(uint8_t level, uint16_t ridingSkill, bool hasNormalMount, b
         return Need::TrainRiding;
     bool const hasTierMount = IsEpicTier(level) ? hasEpicMount : hasNormalMount;
     return hasTierMount ? Need::None : Need::BuyMount;
+}
+
+// The login and level-up grant: AiPlayerbot.LevelUpMounts on, a free pool bot
+// (never a hire or an owned alt) at or above the first riding gate.
+inline bool MountGrantApplies(bool mountGrantEnabled, bool isFreePoolBot, uint8_t level)
+{
+    return mountGrantEnabled && isFreePoolBot && RidingTargetForLevel(level) != 0;
+}
+
+inline bool ShouldRaiseRiding(uint16_t ridingSkill, uint16_t target)
+{
+    return target > ridingSkill;
+}
+
+// Per tier: the level gate is met and the bot knows no mount spell of that
+// tier. Idempotence is per tier, so a second level-up or relog adds nothing,
+// and a bot that already owns the tier mount is left alone.
+inline bool ShouldLearnTierMount(uint8_t level, bool epicTier, bool ownsTierMount)
+{
+    uint8_t const gate = epicTier ? kEpicMountLevel : kMountLevel;
+    return level >= gate && !ownsTierMount;
 }
 
 } // namespace mountshop
