@@ -761,6 +761,14 @@ bool EquipUpgradesAction::Execute(Event& event)
             continue;
         }
 
+        // Usage is keyed by item type and can borrow a healthy duplicate's
+        // durability. Check the actual copy before replacing worn gear, even
+        // broken gear: two broken copies can otherwise keep trading places.
+        if (item->IsBroken() && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+        {
+            continue;
+        }
+
         // The displaced main hand for the cascade below: captured before the
         // equip moves it to the bags. Only a 1H upgrade on a dual-wielder
         // displaces a demotable hand (a 2H upgrade blocks the off hand).
