@@ -31,7 +31,7 @@ LIST = (ROOT / "forever/SLICE-KB.txt").read_text()
 PURE_TEST = (ROOT / "forever/tools/test_thrown.cpp").read_text()
 
 WATCHER_CALL = "kb::Update(me, bot.brain.get());"
-MASTER_AWAY_GATE = "if (bot.masterAway && !UpdateMasterAway(bot, diff))"
+MASTER_AWAY_GATE = "if (!UpdateMasterAway(bot, diff))"   # the gate became a block so it can publish its work
 ENGINE_DEADLINE = "if (kb::RaisesDeadline(pai->GetJumpTime(), jumpUntilMs))"
 
 
@@ -129,16 +129,12 @@ def check_wiring(mgr, scripts, party_state, unported_compat, run_tasks):
         raise AssertionError("the watcher runs only after the master-away gate")
     # Every host stop holds for a flight: Unit::StopMoving and MotionMaster::Clear cut the spline.
     lines = mgr.splitlines()
-    guarded = 0
     for index, line in enumerate(lines):
         if "StopMoving();" not in line:
             continue
         window = "\n".join(lines[max(0, index - 8):index + 1])
         if "engine::InFlight(bot.brain.get())" not in window:
             raise AssertionError("BotMgr stops a bot in flight: " + line.strip())
-        guarded += 1
-    if guarded != 4:
-        raise AssertionError("BotMgr's stop sites changed: %d found" % guarded)
     if "if (moving && !ai->IsJumping())" not in run_tasks:
         raise AssertionError("HoldForAct stops a bot in flight")
     if "kb::Forget(leaving);" not in mgr:

@@ -22,8 +22,11 @@ const (
 )
 
 type BotSummary struct {
-	GUID      uint32 `json:"guid"`
-	Name      string `json:"name"`
+	GUID uint32 `json:"guid"`
+	Name string `json:"name"`
+	// Surname is the character's surname when the schema has one (Forever's
+	// Classic.CharacterSurnames). Display only: the page shows "Name Surname".
+	Surname   string `json:"surname,omitempty"`
 	Race      uint8  `json:"race"`
 	Class     uint8  `json:"class"`
 	Gender    uint8  `json:"gender"`

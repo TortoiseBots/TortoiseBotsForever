@@ -26,14 +26,14 @@ int main()
     // Exactly the verbs the player layer answers ride natively; everything else stays unsupported (f-chan).
     // case: registered_verbs_are_the_player_layer_verbs
     {
-        for (char const* verb : {"add", "logout", "remove", "summon", "revive", "stats", "who", "maintenance", "autogear",
-                                 "hire", "formation", "strategy", "downtime"})
+        for (char const* verb : {"add", "logout", "remove", "summon", "invite", "revive", "stats", "who", "maintenance",
+                                 "autogear", "hire", "formation", "strategy", "downtime", "armory"})
             CHECK(v::IsPassthroughVerb(verb));
-        for (char const* verb : {"roster", "list", "alts", "action", "invite", "uninvite", "role",
+        for (char const* verb : {"roster", "list", "alts", "action", "uninvite", "role",
                                  "command", "cc", "run", "features", "config", "help",
                                  "follow", "stay", "attack", "flee"})
             CHECK(!v::IsPassthroughVerb(verb));
-        CHECK(v::PassthroughVerbs().size() == 13);
+        CHECK(v::PassthroughVerbs().size() == 15);
     }
 
     // A revive of one bot acks that bot; the `all` aggregate line acks the party and counts the bots it raised, and the
@@ -99,6 +99,21 @@ int main()
         CHECK(out.detail == "-");
         v::Outcome const refused = v::Summarize("who", {"TortoiseBots: who: refused usage: .bot who [all]"});
         CHECK(refused.answered && !refused.ok && refused.code == "usage");
+    }
+
+    // The armory snapshot forwards its protocol rows and acks the roster scope with the row count its closing line names.
+    // case: armory_rows_forward_with_roster_ack
+    {
+        v::Outcome const out = v::Summarize("armory", {"TBM:ARMORY_BEGIN|2",
+                                                      "TBM:ARMORY|Foo|1|60|1|1|tank|Protection|65|8.0|0.0|0.0|300|0+0+0+0+0|9.0|440|ap=1200,crit=10.0,armor=6000,sta=500,sp=0,heal=0,scrit=0.0,mp5=0,int=40",
+                                                      "TBM:ARMORY_EQ|Foo|1/1|0:12345:0:1:3,1:0:0:2:0",
+                                                      "TortoiseBots: armory: ok 2 bot(s)"});
+        CHECK(out.answered && out.ok);
+        CHECK(out.scope == "roster");
+        CHECK(out.count == 2);
+        CHECK(out.detail == "-");
+        v::Outcome const refused = v::Summarize("armory", {"TortoiseBots: armory: refused no-bot: 'Baz' is not in your armory (the bots you can order)."});
+        CHECK(refused.answered && !refused.ok && refused.code == "no-bot");
     }
 
     // `stats` and `maintenance` forward their one data line; the Ack detail repeats the ok tail.

@@ -42,9 +42,20 @@ struct CreateStart
 // module start (TbScripts.cpp, OnWorldInitialized) and by StartCreate before a job.
 void Reconcile();
 
+// One-time startup backfill: assigns surnames to existing ready pool characters that have none, behind
+// TortoiseBots.Names.Surnames and Classic.CharacterSurnames. Only touches characters registered in the pool.
+void BackfillSurnames();
+
 // Starts a job of `count` characters, bounded by TortoiseBots.Pool.MaxCharacters. A second request while one runs is refused
 // (the message says how many are left). The pool at or over its cap refuses with the size and the key.
 CreateStart StartCreate(std::uint32_t count);
+
+// Called once at world startup, after the reset has been planned: when no reset owns the pool and the pool holds fewer
+// characters than TortoiseBots.Pool.TargetOnline needs (never above TortoiseBots.Pool.MaxCharacters), starts the same
+// cap-filling creation job a reset's rebuild starts, so a restart in the middle of that rebuild resumes it. Nothing starts
+// when the pool is off, CreatePerMinute is 0, a reset is running or has left the pool paused, or the pool already has
+// enough; the returned message is empty then. `targetOnline` is the configured TortoiseBots.Pool.TargetOnline.
+CreateStart RefillAtStartup(std::uint32_t targetOnline);
 
 // A lineage alt (host/pool/TbPoolLineage.cpp): the level 1 successor of a level 60 pool character, on a new pool account.
 // The faction and class are the lineage's pick; the race is one of the faction's races that can be the class, and the gender

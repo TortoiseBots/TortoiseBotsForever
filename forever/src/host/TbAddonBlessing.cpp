@@ -2,6 +2,7 @@
 // per-player paladin blessing orders, `auto` reset, and `status` (`TBM:BLESSING`),
 // gated by `TbPlayerAuthPure.h` (`Tier::Owner` for changes, `Tier::Tactical` for
 // status) and persisted via `manual saved string` + `sPlayerbotDbStore.Save(ai)`.
+#include "runtime/ClaimLifecycle.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbAddonBlessing.h"
 
@@ -71,6 +72,7 @@ player::BotFacts FactsFor(Player* requester, Player* bot, std::uint32_t bnet)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     return facts;
 }
 

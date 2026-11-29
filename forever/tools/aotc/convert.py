@@ -49,6 +49,9 @@ PICKS_HEADER = ['class', 'spec', 'levels', 'tab', 'tree', 'row', 'col', 'talent'
 PVP_PICKS_HEADER = PICKS_HEADER[:2] + ['ruleset'] + PICKS_HEADER[2:]
 GEAR_HEADER = ['class', 'spec', 'population', 'slot', 'name', 'wowhead_id', 'pct', 'chars', 'of_chars']
 PVP_BUILD_HEADER = ['class', 'spec', 'kind', 'slot', 'item', 'pct', 'count', 'total']
+# The sections every PvP Build page documents. A dump that yields no row for one of them may not replace the
+# committed file: that spec would silently lose the section while the file still looks whole.
+BUILD_SECTIONS = (('talent_split', 'talent point splits'), ('stat_priority', 'stat priority'), ('gear', 'gear'))
 # An earlier converter wrote a gear and an enchant file per ruleset. The site has no ruleset control on those pages,
 # so a refresh must not leave the old files behind: a stale one would read as ruleset-scoped PvP data.
 RETIRED_PVP_FILES = ('gear-pvp.csv', 'enchants-pvp.csv')
@@ -225,6 +228,12 @@ def stat_rows(cls, spec, tokens):
     return rows
 
 
+def build_missing_sections(dump):
+    """The documented PvP Build sections the dump yields no row for: a capture missing one is unusable."""
+    kinds = {row[2] for row in pvp_build_rows(dump)}
+    return [label for kind, label in BUILD_SECTIONS if kind not in kinds]
+
+
 def pvp_build_rows(d):
     """Rows of one PvP Build page: the top 100 characters of a spec by K/D, every ruleset mixed."""
     rows = []
@@ -341,21 +350,22 @@ def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
     write(out, 'talent-unmatched.csv', ['class', 'tree', 'talent', 'spell_id'], sorted(unmatched))
 
     # the PvP Build pages: one per spec, the top 100 characters by K/D across every ruleset (not per ruleset)
-    build_rows, build_specs, unsplit = [], set(), []
+    build_rows, build_specs, incomplete = [], set(), []
     for p in sorted(raw.glob('pvp-build-*.json')):
         d = json.loads(p.read_text(encoding='utf-8'))
-        if not d.get('splits'):
-            unsplit.append(p.name)
-            continue
         build_specs.add((d['cls'], d['spec']))
+        missing = build_missing_sections(d)
+        if missing:
+            incomplete.append(f'{p.name}: {", ".join(missing)}')
+            continue
         build_rows += pvp_build_rows(d)
     unread = [f'{cls}/{spec}' for cls, spec in PVP_BUILD_SPECS if (cls, spec) not in build_specs]
-    if build_rows and not unsplit and not unread:
+    if build_rows and not incomplete and not unread:
         write(out, 'pvp-build.csv', PVP_BUILD_HEADER, build_rows)
-    elif build_rows or unsplit:
+    elif build_rows or incomplete:
         why = []
-        if unsplit:
-            why.append(f'{len(unsplit)} without talent splits ({", ".join(unsplit)})')
+        if incomplete:
+            why.append(f'{len(incomplete)} without a section ({"; ".join(incomplete)})')
         if unread:
             why.append(f'{len(unread)} specs not read ({", ".join(unread)})')
         print('kept pvp-build.csv: ' + '; '.join(why))

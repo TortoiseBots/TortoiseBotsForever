@@ -78,5 +78,8 @@ bool MayChangeBotRank(uint32_t guildId, Player* asker, std::string& outCode, std
 // table is missing. Called from TbScripts.cpp with the order store's load.
 void LoadBotRankAtStartup();
 
+// The name of a guild rank by its id (guild_rank.rid); empty when unknown. Reads the characters database.
+std::string RankName(uint32_t guildId, uint32_t rankId);
+
 } // namespace guild_order_access
 } // namespace tbhost

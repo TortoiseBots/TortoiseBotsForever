@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include <memory>
 #include "StatsValues.h"
 #include "../../../runtime/HunterPetPolicy.h"
@@ -151,14 +152,14 @@ bool IsInCombatValue::Calculate()
 
 uint8 BagSpaceValue::Calculate()
 {
-    uint32 totalused = 0, total = 16;
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
+    uint32 totalused = 0, total = bot->GetInventorySlotCount();
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); slot++)
     {
         if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             totalused++;
     }
 
-    uint32 totalfree = 16 - totalused;
+    uint32 totalfree = total - totalused;
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
         const Bag* const pBag = (Bag*) bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
@@ -211,7 +212,7 @@ uint8 DurabilityInventoryValue::Calculate()
 {
     uint32 totalMax = 0, total = 0;
 
-    for (int i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = EQUIPMENT_SLOT_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         uint16 pos = ((INVENTORY_SLOT_BAG_0 << 8) | i);
         Item* item = bot->GetItemByPos(pos);
@@ -240,7 +241,7 @@ uint8 LowestDurabilityValue::Calculate()
 {
     uint32 durabilityPercent, minDurabilityPercent = 100;
 
-    for (int i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; ++i)
+    for (uint8 i = EQUIPMENT_SLOT_START; i < TortoiseBots::BackpackSlotEnd(bot); ++i)
     {
         uint16 pos = ((INVENTORY_SLOT_BAG_0 << 8) | i);
         Item* item = bot->GetItemByPos(pos);

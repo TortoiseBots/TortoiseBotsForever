@@ -20,6 +20,7 @@
 #include "MiscPackets.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbAutogear.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbLuaBotsOrdersPure.h"
 #include "host/TbOrderQueuePure.h"
@@ -494,6 +495,9 @@ void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
     bool const guard = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
     if (setRole)
         ai->SetForcedRole(role);
+    // A new role or spec tab re-targets every gear pass; the usages cached
+    // under the old one must not survive into the next equip or vendor pass.
+    ai->ClearCachedItemUsage();
     ai->ResetStrategies();
     ai->SetMovementStrategy(freeMove ? "free" : (stay ? "stay" : (guard ? "guard" : "follow")));
 }
@@ -820,6 +824,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(bot->GetGUID(), tab);
         sPlayerbotDbStore.InvalidateStrategySnapshots(ai);
         ApplyKit(ai, ai->GetForcedRole(), false);
+        autogear::RefitRecordedGearMode(bot);
         return "ok";
     }
     // ---- O6: the verbs the run leader needs (run/TbRunOrders.cpp), reached through QueueOrder only ----

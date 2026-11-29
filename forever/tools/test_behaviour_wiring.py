@@ -298,8 +298,8 @@ class Wiring(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("checks passed", run.stdout)
 
-    def test_environmental_death_does_not_credit_recent_attacker(self):
-        """An environmental death (falling, lava, drowning, fatigue) records Environment even after recent combat damage."""
+    def test_death_killer_fallback(self):
+        """A death with no killer credits the last attacker, unless the last damage was environmental."""
         gxx = shutil.which("g++")
         if not gxx:
             self.skipTest("no g++")
@@ -321,20 +321,17 @@ struct WorldTimer {{
     static uint32_t getMSTime() {{ return g_nowMs; }}
     static uint32_t getMSTimeDiff(uint32_t a, uint32_t b) {{ return b - a; }}
 }};
-enum AuraType {{ SPELL_AURA_SPIRIT_OF_REDEMPTION = 176 }};
 struct Unit {{
     std::string name;
     uint32_t level = 0;
     bool creature = false;
     uint32_t entry = 0;
     float hpPct = 100.0f;
-    bool hasSoR = false;
     std::string GetName() const {{ return name; }}
     uint32_t GetLevel() const {{ return level; }}
     bool IsCreature() const {{ return creature; }}
     uint32_t GetEntry() const {{ return entry; }}
     float GetHealthPct() const {{ return hpPct; }}
-    bool HasAuraType(AuraType t) const {{ return t == SPELL_AURA_SPIRIT_OF_REDEMPTION && hasSoR; }}
 }};
 struct LastKillerInfo {{
     std::string name;
@@ -355,12 +352,14 @@ public:
 {note_damager_src}
 {set_last_killer_src}
 int main() {{
-    Unit bot{{"Bot", 20, false, 0, 100.0f, false}};
-    Unit mob{{"Defias Pillager", 14, true, 589, 73.0f, false}};
+    Unit bot{{"Bot", 20, false, 0, 100.0f}};
+    Unit mob{{"Defias Pillager", 14, true, 589, 73.0f}};
     PlayerbotAI ai;
     ai.bot = &bot;
+    auto reset = [&]() {{ ai.lastKiller_ = LastKillerInfo{{}}; ai.lastDamager_ = LastKillerInfo{{}}; }};
 
-    // Recent attacker hits the bot, then 5 s later the bot dies to falling/lava/drowning/fatigue (killer == bot).
+    // A recent attacker hits the bot, then 5 s later the bot dies to falling/lava/drowning/fatigue (killer == bot).
+    reset();
     g_nowMs = 1000;
     ai.NoteDamager(&mob);
     g_nowMs = 6000;
@@ -371,37 +370,57 @@ int main() {{
         return 1;
     }}
 
-    // Same with killer == nullptr.
-    ai.lastKiller_ = LastKillerInfo{{}};
+    // A periodic tick whose caster left the map reaches Unit::Kill with no attacker: the recent attacker is credited.
+    reset();
+    g_nowMs = 1000;
+    ai.NoteDamager(&mob);
+    g_nowMs = 6000;
     ai.SetLastKiller(nullptr);
-    if (!ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Environment" || ai.lastKiller_.entry != 0) {{
-        std::fprintf(stderr, "env death (killer==null) credited %s (isEnv=%d)\\n",
+    if (ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Defias Pillager" || ai.lastKiller_.entry != 589) {{
+        std::fprintf(stderr, "killer==null did not credit attacker: %s (isEnv=%d)\\n",
             ai.lastKiller_.name.c_str(), int(ai.lastKiller_.isEnvironment));
         return 2;
     }}
 
-    // Spirit of Redemption still falls back to the recent attacker.
-    bot.hasSoR = true;
-    ai.SetLastKiller(&bot);
-    if (ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Defias Pillager" || ai.lastKiller_.entry != 589) {{
-        std::fprintf(stderr, "SoR death did not credit attacker: %s (isEnv=%d)\\n",
+    // The same death after environmental self-damage keeps Environment.
+    reset();
+    g_nowMs = 1000;
+    ai.NoteDamager(&mob);
+    g_nowMs = 5000;
+    ai.NoteDamager(&bot);
+    g_nowMs = 6000;
+    ai.SetLastKiller(nullptr);
+    if (!ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Environment" || ai.lastKiller_.entry != 0) {{
+        std::fprintf(stderr, "env self-damage (killer==null) credited %s (isEnv=%d)\\n",
             ai.lastKiller_.name.c_str(), int(ai.lastKiller_.isEnvironment));
         return 3;
     }}
 
+    // An attacker older than the 30 s window is not credited either.
+    reset();
+    g_nowMs = 1000;
+    ai.NoteDamager(&mob);
+    g_nowMs = 40000;
+    ai.SetLastKiller(nullptr);
+    if (!ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Environment") {{
+        std::fprintf(stderr, "stale attacker credited: %s (isEnv=%d)\\n",
+            ai.lastKiller_.name.c_str(), int(ai.lastKiller_.isEnvironment));
+        return 4;
+    }}
+
     // Direct killer always credits that killer.
-    bot.hasSoR = false;
+    reset();
     ai.SetLastKiller(&mob);
     if (ai.lastKiller_.isEnvironment || ai.lastKiller_.name != "Defias Pillager" || ai.lastKiller_.entry != 589) {{
         std::fprintf(stderr, "direct killer failed\\n");
-        return 4;
+        return 5;
     }}
     return 0;
 }}
 '''
         with tempfile.TemporaryDirectory() as tmp:
-            cpp = pathlib.Path(tmp) / "test_env_death.cpp"
-            exe = pathlib.Path(tmp) / "test_env_death"
+            cpp = pathlib.Path(tmp) / "test_death_killer.cpp"
+            exe = pathlib.Path(tmp) / "test_death_killer"
             cpp.write_text(harness, encoding="utf-8")
             build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", str(cpp), "-o", str(exe)],
                                    capture_output=True, text=True)

@@ -2,10 +2,12 @@
 // caller and answers. Rounds R1-R3 serve `help`, `who` (+ `roster`, `list`), `add`, `logout` (+ `remove`), `follow`, `stay`, `attack`,
 // `flee`, `summon` and `stats`; the pure rule (tiers, ownership, login cap, summon cooldown, the encoded-text decode) is
 // TbPlayerAuthPure.h and is tested standalone by forever/tools/test_player_auth.cpp.
+#include "runtime/ClaimLifecycle.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
+#include "host/player/TbPlayerCommanderPure.h"
 #include "host/player/TbPlayerGotoPure.h"
 #include "host/player/TbPlayerGotoRefund.h"
 #include "host/player/TbPlayerOps.h"
@@ -46,6 +48,7 @@
 #include "World.h"
 #include "WorldSession.h"
 #include "host/TbAddonInfo.h"
+#include "host/TbArmory.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbText.h"
 #include "host/TbHostRaidChat.h"
@@ -247,6 +250,7 @@ bool HandleHelp(Player* player, Caller const& caller)
 {
     Say(player, "TortoiseBots: help: .bot help - this list");
     Say(player, "TortoiseBots: help: .bot who [all] - the bots you may order, one line each");
+    Say(player, "TortoiseBots: help: .bot armory [botName] - spec, hit and defense progress and the equipped slots of your bots");
     if (caller.gm)
     {
         Say(player, "TortoiseBots: help: .bot who all - every bot in the world (GameMasters)");
@@ -279,6 +283,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot language auto|en|status - bot whispers in your client's language or in English (until the server restarts)");
     Say(player, "TortoiseBots: help: .bot raidchat off|on|status - stop or restore the bots' party/raid mechanic calls for you (until the server restarts)");
     Say(player, "TortoiseBots: help: .bot summon <bot> - bring your own bot or your hire to your side (a short per-bot wait; not in a battleground)");
+    Say(player, "TortoiseBots: help: .bot invite <bot> - your own bot or a guild bot you control joins your party");
     Say(player, "TortoiseBots: help: .bot revive <bot|all> [here] - raise a dead bot of yours with full health and mana (out of combat; a short per-bot wait)");
     Say(player, "TortoiseBots: help: .bot goto <bot> - travel to one of your own bots (the server's switch, wait and fee apply)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
@@ -299,7 +304,10 @@ bool HandleHelp(Player* player, Caller const& caller)
         Say(player, "TortoiseBots: help: .bot commander bind <LeadBot> [<Bot> ...] [inparty] - command your own bots from outside their party, or from inside it");
         Say(player, "TortoiseBots: help: .bot commander unbind - release them; they keep you as master and hold where they stand");
         Say(player, "TortoiseBots: help: .bot commander status - the group you command");
-        Say(player, "TortoiseBots: help: .bot cmd <order> [arguments] - order the group you command (the .tb cmd orders; tokens are for .tb)");
+        Say(player, "TortoiseBots: help: .bot cmd <order> [arguments] - order the group you command (tokens and cursor are for .tb)");
+        Say(player, "TortoiseBots: help: .bot cmd orders: " + cmdr::PlayerCmdVerbList());
+        Say(player, "TortoiseBots: help: .bot run start [<plan>] [from step <N> | from leg <leg>] [lead=player [tank <Bot>]] - lead the group you command through a dungeon plan");
+        Say(player, "TortoiseBots: help: .bot run pause|resume|stop [reason]|status|events [since=<seq>] - pause, go on, end or read the run");
     }
     return true;
 }
@@ -695,6 +703,46 @@ void TeleportRefusal(h3::Rec const& rec, std::string& code, std::string& text)
     if (text.empty())
         text = "the teleport did not start";
 }
+}
+
+// An owned or guild bot already in the world joins the caller's party, the caller leading; a sixth member makes a raid when
+// raids are on. The bot's old party is left first, as an invite and its accept would.
+bool HandleInvite(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::string_view const name = FirstWord(tail);
+    if (name.empty())
+    {
+        Refuse(player, "invite", "usage", ".bot invite <bot>");
+        return true;
+    }
+    Player* bot = nullptr;
+    std::string code;
+    if (!ResolveBot(name, bot, code))
+    {
+        Refuse(player, "invite", code.c_str(), code == "not-found" ? "no such online bot" : "that character is not a bot");
+        return true;
+    }
+    Verdict const verdict = DecideOwnerOrHirer(caller, FactsOf(player, bot, scope));
+    if (verdict != Verdict::Allowed)
+    {
+        Refuse(player, "invite", CodeOf(verdict), "you may not invite that bot");
+        return true;
+    }
+    if (player->GetGroup() && bot->GetGroup() == player->GetGroup())
+    {
+        Say(player, "TortoiseBots: invite " + bot->GetName() + ": ok already in your party");
+        return true;
+    }
+    if (bot->GetGroup())
+        BotMgr::Instance().Ungroup(bot->GetGUID());
+    std::string const error = BotMgr::Instance().GroupWith(bot->GetGUID(), player->GetGUID(), BotMgr::Instance().RaidsEnabled());
+    if (!error.empty())
+    {
+        Refuse(player, "invite", "refused", error);
+        return true;
+    }
+    Say(player, "TortoiseBots: invite " + bot->GetName() + ": ok joined your party");
+    return true;
 }
 
 // D-8: an owner (or a GM) brings one bot to its own side through the one teleport path `.tb tele` uses; the per-bot cooldown is
@@ -1607,6 +1655,7 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     if (HireLifecycle::Instance().IsHired(guid))
         facts.hirer = HireLifecycle::Instance().GetMaster(guid).GetCounter();
     return facts;
@@ -1636,6 +1685,21 @@ void LoadConfig()
         TC_LOG_WARN("server.loading", "TortoiseBots: TortoiseBots.Player.MaxBots is {}; clamped to 39 (0..39)", configuredMaxBots);
     // The legacy key, with the legacy read's own default and cap (PlayerbotAIConfig.cpp:1156-1158): one key, one meaning.
     s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300), 0, 3600));
+}
+
+bool VisibleToCaller(Player* requester, Player* bot)
+{
+    if (!requester || !bot)
+        return false;
+    WorldSession* session = requester->GetSession();
+    if (!session)
+        return false;
+    OwnerScope const scope = ScopeOf(requester);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return Visible(caller, FactsOf(requester, bot, scope));
 }
 
 bool Dispatch(Player* player, std::string_view rest)
@@ -1671,12 +1735,10 @@ bool Dispatch(Player* player, std::string_view rest)
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
         return true;
     }
-    if (verb == "cmd" && !cmdr::AllowOrderDispatch(player, AfterFirstWord(rest)))
-        return true;
 
     // Revive and summon judge only logged-in bots, whose Battle.net account their own sessions carry: they take the caller's
     // session id as is, so no blocking login-DB read runs on the world thread for them (a sweep can meet a crowd of strangers).
-    bool const cachedOwnership = verb == "revive" || verb == "summon";
+    bool const cachedOwnership = verb == "revive" || verb == "summon" || verb == "invite";
     OwnerScope const scope = ScopeOf(player, !cachedOwnership);
     caller.account = scope.bnet;   // 0 when the caller has no Battle.net account (or, for other verbs, when its link is gone)
 
@@ -1729,12 +1791,16 @@ bool Dispatch(Player* player, std::string_view rest)
         return autogear::HandleBotRegear(player, caller.gm, scope, AfterFirstWord(rest));
     if (verb == "summon")
         return HandleSummon(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "invite")
+        return HandleInvite(player, caller, scope, AfterFirstWord(rest));
     if (verb == "revive")
         return HandleRevive(player, caller, scope, AfterFirstWord(rest));
     if (verb == "goto")
         return HandleGoto(player, caller, scope, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "armory")
+        return armory::HandleArmory(player, AfterFirstWord(rest));
     if (verb == "ah" || verb == "ahbot")
         return HandleAhBot(player, caller, AfterFirstWord(rest));
     if (verb == "hire")
@@ -1745,6 +1811,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return cmdr::HandleCommander(player, caller, scope, AfterFirstWord(rest));
     if (verb == "cmd")
         return cmdr::HandleCmdOrder(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "run")
+        return cmdr::HandleRunCommand(player, AfterFirstWord(rest));
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;

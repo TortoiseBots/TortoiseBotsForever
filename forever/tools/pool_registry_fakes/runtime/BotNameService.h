@@ -19,4 +19,9 @@ inline std::string PickBotCharacterName(uint8 /*race*/, uint8 /*cls*/, uint8 /*g
         return "";
     return fakeBotNames[fakeBotNameIndex++];
 }
+
+inline std::string PickBotCharacterSurname(uint8 /*race*/)
+{
+    return "Ashford";
+}
 } // namespace TortoiseBots

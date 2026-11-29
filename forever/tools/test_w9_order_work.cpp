@@ -158,11 +158,20 @@ int main()
         assert(d.action == OrderStepAction::DeliverBank);
         assert(std::string(d.reason) == "bags-full");
 
-        // No endpoint in reach: the source ladder still runs (no cant here).
+        // No endpoint in reach: the carried stock still goes to delivery and
+        // the row waits as delivering, never "cannot: travel".
         in.canDeliverBank = false;
         in.canDeliverMail = false;
+        OrderStepDecision const waiting = DecideOrderStep(in);
+        assert(waiting.action == OrderStepAction::DeliverBags);
+        assert(std::string(waiting.reason) == "bags-full");
+
+        // Without stock the source ladder still runs: the tick's room-making
+        // pass owns that case.
+        in.inBags = 0;
         assert(DecideOrderStep(in).action == OrderStepAction::Gather);
 
+        in.inBags = 3;
         in.bagsFull = false;
         in.canDeliverBank = true;
         OrderStepDecision const before = DecideOrderStep(in);

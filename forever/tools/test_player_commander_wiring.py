@@ -28,6 +28,8 @@ PURE = PLAYER / "TbPlayerCommanderPure.h"
 HANDLER = PLAYER / "TbPlayerCommander.cpp"
 ORDERS = PLAYER / "TbPlayerCmdOrders.cpp"
 ADDON = PLAYER / "TbPlayerCommanderAddon.cpp"
+RUN = PLAYER / "TbPlayerCmdRun.cpp"
+INFO = SRC / "host" / "TbAddonInfo.cpp"
 
 
 def read(path):
@@ -59,6 +61,8 @@ class Wiring(unittest.TestCase):
         self.cmd = read(PLAYER / "TbPlayerCmd.cpp")
         self.handler = read(HANDLER)
         self.orders_players = read(ORDERS)
+        self.run_cmd = read(RUN)
+        self.info = read(INFO)
         self.addon = read(ADDON)
         self.hdr = read(PLAYER / "TbPlayerCommander.h")
         self.pure = read(PURE)
@@ -477,15 +481,23 @@ class Wiring(unittest.TestCase):
         self.assertLess(handler.index("CmdNamesCursor(args.w, verb)"), handler.index("ResolveBinding"))
         for code in ('"usage"', '"unknown-verb"', '"unsupported"'):
             self.assertIn(code, handler)
-        # The allowlist names every player order word and nothing else.
+        # The allowlist names every player order word and nothing else, in the one list the help line prints too.
         allow = function_body(self.pure, r"inline bool IsPlayerCmdVerb\(std::string const& verb\)\s*\{")
+        self.assertIn("PlayerCmdVerbs()", allow)
+        verbs = function_body(self.pure, r"inline std::vector<std::string> const& PlayerCmdVerbs\(\)\s*\{")
         for verb in ("move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay", "follow",
                      "hold", "stop", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc", "sap",
                      "corpserun", "loot", "open", "use", "gossip", "lootmethod", "state", "place", "rally", "fallback",
                      "back", "resume"):
-            self.assertIn(f'"{verb}"', allow, f"allowlist misses {verb}")
+            self.assertIn(f'"{verb}"', verbs, f"allowlist misses {verb}")
         for verb in ("summon", "ritual", "scout", "enter"):
-            self.assertNotIn(f'"{verb}"', allow, f"allowlist leaks {verb}")
+            self.assertNotIn(f'"{verb}"', verbs, f"allowlist leaks {verb}")
+        # A `.tb` word that is not a player order answers `unsupported`; the two codes come from the pure rule.
+        non_player = function_body(self.pure, r"inline bool IsNonPlayerCmdWord\(std::string const& verb\)\s*\{")
+        for verb in ("tele", "summon", "enter", "ritual", "scout"):
+            self.assertIn(f'"{verb}"', non_player, f"non-player word list misses {verb}")
+        self.assertIn("IsNonPlayerCmdWord(verb) ? Refused(\"cmd\", \"unsupported\"", handler)
+        self.assertIn('Refused("cmd", "unknown-verb"', handler)
 
     def test_cmd_answer_is_one_builder_two_transports(self):
         handler = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
@@ -510,6 +522,8 @@ class Wiring(unittest.TestCase):
         help_body = function_body(self.cmd, r"bool HandleHelp\(Player\* player, Caller const& caller\)\s*\{")
         self.assertIn(".bot cmd <order>", help_body)
         self.assertIn("cmdr::SurfaceOn()", help_body)
+        # The refused-word texts point at `.bot help`, so the help line prints the one list the allowlist uses.
+        self.assertIn("cmdr::PlayerCmdVerbList()", help_body)
 
     def test_docs_list_the_round(self):
         doc = read(ROOT / "docs" / "play" / "commands" / "commander.md")
@@ -525,11 +539,21 @@ class Wiring(unittest.TestCase):
         self.assertIn("`commander", addon)
         self.assertIn("`cmd ", addon)
 
-    def test_cmd_rate_limit_and_tick_budget_before_dispatch(self):
+    def test_cmd_rate_limit_and_tick_budget_inside_the_handler(self):
         dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
-        self.assertIn("cmdr::AllowOrderDispatch(player, AfterFirstWord(rest))", dispatch)
-        self.assertLess(dispatch.index("cmdr::AllowOrderDispatch("), dispatch.index("ScopeOf("))
+        # The rate bucket runs inside the handler, after the word is known to be an order, so a refused word always answers.
+        self.assertNotIn("AllowOrderDispatch", dispatch)
+        self.assertNotIn("AllowOrderDispatch", self.hdr)
         self.assertIn("cmdr::ForgetOrderBudget(", self.cmd)
+        handler = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
+        self.assertIn("RateAllowsOrder(player, verb)", handler)
+        self.assertLess(handler.index("IsPlayerCmdVerb(verb)"), handler.index("RateAllowsOrder("))
+        self.assertLess(handler.index("RateAllowsOrder("), handler.index("JudgeOrder(facts)"))
+        self.assertLess(handler.index("RateAllowsOrder("), handler.index("cmd::HandleCmd("))
+        allow = function_body(self.orders_players, r"bool RateAllowsOrder\([^)]*\)\s*\{")
+        self.assertIn("OrderBuckets()", allow)
+        self.assertNotIn("TryBegin(", allow)
+        self.assertNotIn("TickBudget", allow)
         # Addon cmd verb routes through the same Dispatch, so chat and addon share the rate limit and tick budget.
         addon_body = function_body(self.addon, r"void HandleCapturedVerb\(Player\* requester, std::string_view word, std::string_view args\)\s*\{")
         self.assertIn("Dispatch(requester, rest)", addon_body)
@@ -541,7 +565,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("ResetOrderTickBudget()", self.scripts)
 
     def test_cmd_tick_budget_runs_after_permission_per_commander(self):
-        allow = function_body(self.orders_players, r"bool AllowOrderDispatch\([^)]*\)\s*\{")
+        allow = function_body(self.orders_players, r"bool RateAllowsOrder\([^)]*\)\s*\{")
         self.assertIn("OrderBuckets()", allow)
         self.assertNotIn("TryBegin(", allow)
         self.assertNotIn("TickBudget", allow)
@@ -578,8 +602,74 @@ class Wiring(unittest.TestCase):
         reply_fn = function_body(self.pure, r"inline CmdOutcome ReadCmdReply\(std::vector<std::string> const& lines\)\s*\{")
         self.assertIn("confirmedCount == 0 && out.refused > 0", reply_fn)
 
+    def test_run_is_routed_and_help_rows_are_gated(self):
+        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        self.assertIn('if (verb == "run")', dispatch)
+        self.assertIn("cmdr::HandleRunCommand(player, AfterFirstWord(rest))", dispatch)
+        self.assertLess(dispatch.index('if (verb == "run")'), dispatch.index('"unknown-verb"'))
+        help_body = function_body(self.cmd, r"bool HandleHelp\(Player\* player, Caller const& caller\)\s*\{")
+        self.assertIn(".bot run start [<plan>]", help_body)
+        self.assertIn(".bot run pause|resume|stop", help_body)
+
+    def test_run_uses_the_shared_engine_and_the_binding(self):
+        handle = function_body(self.run_cmd, r"bool HandleRunCommand\(Player\* player, std::string_view tail\)\s*\{")
+        self.assertIn("cmd::ResolveBinding(", handle)
+        self.assertIn("cmd::BindingKindOf(", handle)
+        self.assertIn("JudgeRun(facts)", handle)
+        self.assertLess(handle.index("JudgeRun(facts)"), handle.index('if (verb == "start")'))
+        run_start = function_body(self.run_cmd, r"void StartRun\(Player\* player, ObjectGuid leadGuid, std::vector<std::string> const& words\)\s*\{")
+        self.assertIn("run::PreflightStart(", run_start)
+        self.assertIn("run::StartRun(", run_start)
+        self.assertIn("run::StartPlayerLedRun(", run_start)
+        self.assertIn("DungeonRun::ParseStartArgs(", run_start)
+        self.assertIn("ResolvePlan(", run_start)
+        control = function_body(self.run_cmd, r"void ControlRun\(Player\* player, ObjectGuid leadGuid, std::string const& verb, std::vector<std::string> const& words\)\s*\{")
+        self.assertIn("run::PreflightRunControl(", control)
+        for call in ("run::StopRun(", "run::PauseRun(", "run::ResumeRun("):
+            self.assertIn(call, control)
+        # The game master's own run words are `unsupported`, never `unknown-verb`.
+        self.assertIn("IsNonPlayerRunWord(verb)", handle)
+        # The handler reads the live run table and the plan table, never a raw query or a core change.
+        self.assertIn('#include "host/run/TbRun.h"', self.run_cmd)
+        self.assertNotIn("SELECT", self.run_cmd)
+        self.assertNotIn("PlayerbotAIConfig::instance()", self.run_cmd)
+
+    def test_addon_run_mutations_share_the_player_handler(self):
+        body = function_body(self.info, r"void HandlePlayerRunVerb\(Player\* requester, std::string_view args\)\s*\{")
+        self.assertIn("player::cmdr::HandleRunCommand(requester, args)", body)
+        self.assertIn("player::SetReplySink(&lines)", body)
+        self.assertIn("player::SetReplySink(nullptr)", body)
+        self.assertIn("HandlePlayerRunVerb(requester, args)", function_body(self.info, r"void HandleRun\(Player\* requester, std::string_view args\)\s*\{"))
+
+    def test_addon_run_status_reads_a_remote_binding(self):
+        body = function_body(self.info, r"void HandleRunStatus\(Player\* requester\)\s*\{")
+        self.assertIn("cmd::ResolveBinding(requester->GetGUID(), lead, members)", body)
+        self.assertIn('HandlePlayerRunVerb(requester, "status")', body)
+
+    def test_run_rules_and_docs_are_pinned(self):
+        self.assertIn("inline bool IsPlayerRunVerb(", self.pure)
+        self.assertIn("inline RunDecision JudgeRun(", self.pure)
+        self.assertIn("inline std::string PlayerRunVerbList(", self.pure)
+        self.assertIn("bool HandleRunCommand(Player* player, std::string_view tail);", self.hdr)
+        docs = read(ROOT / "docs" / "play" / "commands" / "commander.md")
+        self.assertIn("### Player Runs (`.bot run`)", docs)
+        self.assertIn(".bot run start [<plan>]", docs)
+        self.assertIn("TBM:ACTION_ACK|run <verb>", docs)
+
 
 MUTANTS = [
+    # R3: a run verb is accepted with the run leader switched off
+    ("run-surface-gate-dropped",
+     '    if (!RC::RunSurfaceOn(facts.gates))\n        return fixed(RunRefusal::Disabled, "disabled", "The run leader is off (AiPlayerbot.DungeonSelfClear = 0).");',
+     "    if (false)\n        return fixed(RunRefusal::Disabled, \"disabled\", \"\");"),
+    # R3: a run verb is accepted with no binding
+    ("run-binding-gate-dropped",
+     '    if (!facts.bound)\n        return fixed(RunRefusal::NotBound, "not-bound",',
+     "    if (false)\n        return fixed(RunRefusal::NotBound, \"not-bound\","),
+    # R3: a Remote card runs with the remote commander switched off
+    ("run-shape-gate-dropped",
+     "    if (!RC::RunAllowed(facts.kind, facts.gates))",
+     "    if (false)"),
     ("hire-fact-dropped",
      "return member.hireOfCaller && member.verdict == Verdict::NotYours;",
      "return false;"),
@@ -606,8 +696,12 @@ MUTANTS = [
     ("owner-check-skipped", "        if (!MemberOwned(member))", "        if (false)"),
     # R2: a GameMaster-only `.tb cmd` word reaches players
     ("allowlist-open",
-     "    for (char const* known : kPlayerCmdVerbs)\n        if (verb == known)\n            return true;\n    return false;",
+     "    for (std::string const& known : PlayerCmdVerbs())\n        if (verb == known)\n            return true;\n    return false;",
      "    return true;"),
+    # #462: a `.tb` word a player does not own is reported as made up instead of `unsupported`
+    ("non-player-word-list-emptied",
+     '    static char const* const kWords[] = { "tele", "summon", "enter", "ritual", "scout", "master", "layout", "plan", "run" };',
+     "    static char const* const kWords[] = { };"),
     # R2: the cursor anchor reaches the `.tb` pending request from `.bot`
     ("cursor-allowed", '    if (verb != "place")\n        return false;', "    if (false)\n        return false;"),
     # R2: the one-line error reply reads as an ok

@@ -523,7 +523,8 @@ int main()
     }
 
     // The allowlist is `.tb cmd`'s player-safe set (after the two-word folds) and nothing else: a future GameMaster-only verb
-    // never leaks to players, and a `#` word is refused before anything runs.
+    // never leaks to players, and a `#` word is refused before anything runs. A word the GameMaster's or the run leader's
+    // surface owns answers `unsupported`, a made-up word `unknown-verb` (issue #462: both answer, neither is silent).
     // case: cmd_allowlist_rejects_unknown_and_token
     {
         for (char const* verb : { "move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay",
@@ -533,6 +534,19 @@ int main()
             CHECK(c::IsPlayerCmdVerb(verb));
         for (char const* verb : { "", "tele", "summon", "ritual", "scout", "enter", "skip", "mode", "lfg", "system", "#p1" })
             CHECK(!c::IsPlayerCmdVerb(verb));
+        for (char const* verb : { "tele", "summon", "enter", "ritual", "scout", "master", "layout", "plan", "run" })
+        {
+            CHECK(c::IsNonPlayerCmdWord(verb));
+            CHECK(!c::IsPlayerCmdVerb(verb));
+        }
+        for (char const* verb : { "", "frob", "teleportt", "MOVES", "#p1", "raid" })
+            CHECK(!c::IsNonPlayerCmdWord(verb));
+        // The help line and the allowlist are one list: every printed word passes, and the count matches.
+        CHECK(c::PlayerCmdVerbs().size() == 34);
+        CHECK(c::PlayerCmdVerbList() ==
+              "move, walk, attack, pull, pullback, focus, cc, rest, revive, stay, follow, hold, stop, flee, guard, stance, "
+              "engage, rebuff, interrupt, aoe, autocc, sap, corpserun, loot, open, use, gossip, lootmethod, state, place, "
+              "rally, fallback, back, resume");
         CHECK(c::CmdVerbOf({ "move", "1", "2", "3" }) == "move");
         CHECK(c::CmdVerbOf({ "MOVE" }) == "move");
         CHECK(c::CmdVerbOf({ "auto", "cc" }) == "autocc");
@@ -972,6 +986,54 @@ int main()
         CHECK(lines[0].find("no hold order") != std::string::npos);
         CHECK(lines[0].find("holds where it stands") == std::string::npos);
         CHECK(lines[0].find(".bot stay") == std::string::npos);
+    }
+
+    // R3: `.bot run` takes the six run verbs and refuses the GameMaster's own run words as `unsupported`.
+    // case: run_verb_list_and_non_player_words
+    {
+        for (char const* verb : { "start", "stop", "pause", "resume", "status", "events" })
+            CHECK(c::IsPlayerRunVerb(verb));
+        CHECK(!c::IsPlayerRunVerb("skip"));
+        CHECK(!c::IsPlayerRunVerb("decisions"));
+        for (char const* word : { "decisions", "system", "lfg", "for", "reloadplans", "list", "mode", "here", "skip" })
+            CHECK(c::IsNonPlayerRunWord(word));
+        CHECK(!c::IsNonPlayerRunWord("start"));
+        CHECK(c::PlayerRunVerbList() == "start, stop, pause, resume, status, events");
+    }
+
+    // The run surface's own gates: the one switch first, then the caller's card, then the card's shape.
+    // case: run_needs_the_switch_and_a_card
+    {
+        c::RunFacts f;
+        f.verb = "start";
+        c::RunDecision decision = c::JudgeRun(f);
+        CHECK(decision.refusal == c::RunRefusal::Disabled);
+        CHECK(decision.code == "disabled");
+        CHECK(decision.text.find("AiPlayerbot.DungeonSelfClear = 0") != std::string::npos);
+
+        f.gates.dungeonSelfClear = true;
+        f.bound = false;
+        decision = c::JudgeRun(f);
+        CHECK(decision.refusal == c::RunRefusal::NotBound);
+        CHECK(decision.code == "not-bound");
+        CHECK(decision.text.find(".bot commander bind") != std::string::npos);
+
+        f.bound = true;
+        f.kind = c::RC::BindingKind::InParty;
+        CHECK(c::JudgeRun(f).refusal == c::RunRefusal::None);
+
+        f.kind = c::RC::BindingKind::PlayerLed;
+        CHECK(c::JudgeRun(f).refusal == c::RunRefusal::None);
+
+        // A Remote card needs the remote commander: its bind itself is refused without it.
+        f.kind = c::RC::BindingKind::Remote;
+        decision = c::JudgeRun(f);
+        CHECK(decision.refusal == c::RunRefusal::Disabled);
+        CHECK(decision.code == "disabled");
+        CHECK(decision.text.find("AiPlayerbot.RemoteCommander = 0") != std::string::npos);
+
+        f.gates.remoteCommander = true;
+        CHECK(c::JudgeRun(f).refusal == c::RunRefusal::None);
     }
 
     // Per-player rate bucket and per-world-tick execution budget for `.bot cmd` (shared by chat and addon).

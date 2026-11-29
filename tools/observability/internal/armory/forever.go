@@ -39,12 +39,13 @@ func (s *Service) foreverBotFilter(alias string) (string, []interface{}) {
 func (s *Service) listBotsForever(query string) ([]BotSummary, error) {
 	filter, args := s.foreverBotFilter("c")
 	sqlQuery := `
-		SELECT c.guid, c.name, c.race, c.class, c.gender, c.level, c.money, c.totaltime, c.online, c.zone, c.map
+		SELECT c.guid, c.name, COALESCE(c.surname, ''), c.race, c.class, c.gender, c.level, c.money, c.totaltime, c.online, c.zone, c.map
 		FROM characters c
 		WHERE c.deleteDate IS NULL AND ` + filter
 	if query != "" {
-		sqlQuery += " AND c.name LIKE ? ESCAPE '\\\\'"
-		args = append(args, "%"+likeEscape(query)+"%")
+		sqlQuery += " AND (c.name LIKE ? ESCAPE '\\\\' OR c.surname LIKE ? ESCAPE '\\\\')"
+		needle := "%" + likeEscape(query) + "%"
+		args = append(args, needle, needle)
 	}
 	sqlQuery += fmt.Sprintf(" ORDER BY c.name LIMIT %d", botListLimit)
 
@@ -57,7 +58,7 @@ func (s *Service) listBotsForever(query string) ([]BotSummary, error) {
 	bots := []BotSummary{}
 	for rows.Next() {
 		var b BotSummary
-		if err := rows.Scan(&b.GUID, &b.Name, &b.Race, &b.Class, &b.Gender, &b.Level, &b.Money, &b.TotalTime, &b.Online, &b.Zone, &b.Map); err != nil {
+		if err := rows.Scan(&b.GUID, &b.Name, &b.Surname, &b.Race, &b.Class, &b.Gender, &b.Level, &b.Money, &b.TotalTime, &b.Online, &b.Zone, &b.Map); err != nil {
 			return nil, err
 		}
 		b.Kind = "pool"
@@ -184,13 +185,13 @@ func (s *Service) getBotProfileForever(guid uint32) (*BotProfile, error) {
 	var profile BotProfile
 
 	summaryQuery := `
-		SELECT c.guid, c.name, c.race, c.class, c.gender, c.level, c.money, c.totaltime, c.online, c.zone, c.map,
+		SELECT c.guid, c.name, COALESCE(c.surname, ''), c.race, c.class, c.gender, c.level, c.money, c.totaltime, c.online, c.zone, c.map,
 		       c.leveltime, c.xp, c.rest_bonus, c.restState, c.honor, c.honorLevel, c.totalKills, c.todayKills, c.yesterdayKills
 		FROM characters c
 		WHERE c.guid = ? AND c.deleteDate IS NULL
 	`
 	err := s.db.QueryRow(summaryQuery, guid).Scan(
-		&profile.Summary.GUID, &profile.Summary.Name, &profile.Summary.Race,
+		&profile.Summary.GUID, &profile.Summary.Name, &profile.Summary.Surname, &profile.Summary.Race,
 		&profile.Summary.Class, &profile.Summary.Gender, &profile.Summary.Level,
 		&profile.Summary.Money, &profile.Summary.TotalTime, &profile.Summary.Online,
 		&profile.Summary.Zone, &profile.Summary.Map,

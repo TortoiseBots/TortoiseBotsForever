@@ -32,7 +32,23 @@ With [`TortoiseBots.Chat.Say`](../server/configuration.md) on (off by default), 
 - **When:** critically low health, low health, low mana, three or more attackers on the bot, or (for a hunter in a party) fewer than 100 rounds carried. The line is the bot's own remark, not a command.
 - **How often:** at most one line per bot per 30 seconds; each condition has three English lines and the bot picks one.
 - **Who hears it:** `/say` reaches the players near the bot, as a player's own `/say` would; it is not sent to party or raid chat. A bot that has a real player as its master keeps following that player's orders while it talks.
-- **Why off:** bots used to chatter constantly, so the default is quiet; this switch brings back only the short calls listed above. Suggestions, channel posts and AI conversations are not part of it.
+- **Why off:** bots used to chatter constantly, so the default is quiet; this switch brings back only the short calls listed above. Suggestions and role-play lines have their own switches (below); channel posts and model-driven conversations are not part of it.
+
+<a id="idle-suggestions"></a>
+## Idle suggestions
+
+With [`TortoiseBots.Chat.Suggest`](../server/configuration.md) on (off by default), a free pool bot that is not grouped and not inside an instance says one short suggestion in `/say` when a real player is close enough to hear it:
+
+- **What:** a dungeon its level can enter, an unfinished quest from its log, a general offer of help, or a stack of trade goods it carries with a price.
+- **How often:** the two rows (`suggest what to do` and `suggest trade`) share one 5-minute timer per bot, so a bot says at most one suggestion per five minutes. A bot with nothing to sell keeps quiet instead of repeating the offer.
+- **Who hears it:** `/say` reaches the players near the bot; bots do not speak in trade, general or city channels here. A commanded bot, a grouped bot and a bot whose activity is off say nothing.
+
+<a id="role-play-chatter"></a>
+## Role-play chatter
+
+With [`TortoiseBots.Chat.Rpg`](../server/configuration.md) on (off by default), a free bot paused at its rpg target (an innkeeper, vendor, trainer or quest giver) says one short role-play line in `/say` when a real player is close enough to hear it, at most once per five minutes.
+
+The Turtle build generated both sides of that exchange with a language model. This build uses a handful of checked-in lines and the NPC never answers, so it is one-sided flavour, not a conversation.
 
 ## Passing buffs
 
@@ -61,6 +77,7 @@ Bots do not roam in parties of their own, and a bot is never pulled into a group
 Bots take part in guild life when `TortoiseBots.World.Guilds` is on (it is on by default):
 
 - **Accepting invites:** a free bot accepts a guild invite from its own faction, and declines one from the other side or one whose guild already holds 1000 members. An unreadable invitation is cleared rather than left hanging.
+- **Your own alts:** off by default (`TortoiseBots.World.AltGuildAccept = 0`). With it on, an alt accepts a guild invite sent from the Battle.net account that owns the alt's character — the one you play it on, not the account that ran `.bot add`, so a GameMaster who added another player's alt does not authorise it — and signs a guild charter that account offers it *itself*: the signature list alone authorises nothing, and a request from anybody else neither signs nor cancels the owner's own offer. It then whispers you one line (`Joined <guild>.` or `Signed your charter.`). An invite from anybody else is declined quietly, so it does not block your own invite later, and a charter from anybody else is ignored. The alt must be unguilded and on the guild's side (or the server allows two-side guilds), and the guild must be below the 1000-member line. An alt whose invite arrived while this was off has it cleared on the next tick once it is on, so your new invite is not refused as "already invited".
 - **Asking for an invite:** with `TortoiseBots.World.GuildAcceptPlayers` on (off by default), a guildless player whispers a bot of a bot-run guild (a guild whose leader is a pool bot) `ginv`, `ginvite`, `guild inv`, `can i join`, `can i join your guild`, `can i join the guild`, `invite me`, `invite me to your guild`, `invite me to the guild` or `inv me to guild`, and gets the core's normal guild invite. The whispered bot sends it when it is a free bot whose rank may invite; otherwise the online free bot of the lowest rank in the guild sends it (an owned alt in the guild is never used). The bot answers with one whisper: the invite, or the reason it was not sent (you are already in a guild, below `TortoiseBots.World.GuildAcceptPlayers.MinLevel`, recently declined that guild, the guild is full or sent too many invites recently, other faction, no officer online, the bot is in no guild, the guild is led by a player's own character). If the core still refuses the invite, the bot says why (you ignore it, you already have an invite pending, or no one can invite right now). It needs `TortoiseBots.World.Guilds` on; minimum level defaults to `10` (`1` = no minimum), declining (or logging out with the invite open) starts a 10-minute cooldown for that guild, each guild sends at most 5 invites per 10 minutes, and one request per player per 20 seconds is answered (a repeat is answered silently). See [Guild invite requests](../play/commands/whispers.md#guild-invite-requests).
 - **The 1000-member line:** at 1000 members a pool bot leaves the guild, so bots never fill the last seats a real player could use. The number is built in, not a setting.
 - **Founding their own guilds:** off by default (`TortoiseBots.World.GuildForming`). When it is on, a free bot above level 10 with the charter price in its own purse, no guild and no pending invite buys a charter at a nearby petitioner, gathers signatures from nearby free bots of its own faction and turns it in, founding `<Bot> Guild`.

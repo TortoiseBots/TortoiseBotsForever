@@ -24,6 +24,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
 | [`.bot summon`](#summon) | owner, hirer or GM | Brings a bot to your side. |
+| [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Puts an online bot into your party. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, bandages and ammo, repairs and saves. |
@@ -112,6 +113,16 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 
 A free bot has no master and runs the free kit: grind, loot, corpse-run, gathering and the world services the `TortoiseBots.World.*` switches allow. `.bot who` shows it as `free`. It is a GameMaster or pool login, not one of your characters: alts that play on their own are [above](#alts-playing-on-their-own) and keep your gear, gold and guild.
 
+## Guild Bots
+
+Invite a wandering pool bot into your guild with the normal guild invite. When it accepts, it is remembered as your guild's bot until it leaves the guild or the guild disbands.
+
+- **Who controls it:** you, and every real player of the guild whose rank may edit officer notes (the rank that gives guild orders). They see it in the addon's Guild tab and command it like their own bot: `.bot` commands, `.bot invite <bot>` (the tab's Invite button), `.bot summon`, trade and equip. Lower ranks and other guilds do not.
+- **Protected:** it keeps its gear (no pool gear top-ups, replaced gear goes to its bags), a pool reset never deletes it, and the pool logs it in before other pool bots and never ends its session on the schedule.
+- **Release:** remove it from the guild (the Guild tab's Release does this) and it is an ordinary pool bot again.
+
+Your own alts are never guild bots: they stay yours only.
+
 ## Summon
 
 ```text
@@ -192,7 +203,7 @@ It tops up the class reagent table, First Aid bandages and hunter ammo, repairs 
 .bot autogear <CharacterName> [quality|ilvl]
 ```
 
-Dresses one of your own bots (or any bot, for a GameMaster) in better gear. Set `AiPlayerbot.OwnedBotAutogearEnabled = 1` first; off by default, and the answer says so. Pool bots, dead bots and bots inside a running dungeon run are refused. The option is a quality word (`poor`/`gray`, `white`, `green`, `blue`, `purple`, `legendary` and their synonyms) or an item-level number; the caps default to `AiPlayerbot.OwnedBotAutogearQualityCap` and `AiPlayerbot.OwnedBotAutogearIlvlCap`. Ranged weapons follow the ammo in the bot's bags; autogear hands out no ammo.
+Dresses one of your own bots (or any bot, for a GameMaster) in better gear. Set `AiPlayerbot.OwnedBotAutogearEnabled = 1` first; off by default, and the answer says so. Pool bots, dead bots and bots inside a running dungeon run are refused. The option is a quality word (`poor`/`gray`, `white`, `green`, `blue`, `purple`, `legendary` and their synonyms) or an item-level number; the caps default to `AiPlayerbot.OwnedBotAutogearQualityCap` and `AiPlayerbot.OwnedBotAutogearIlvlCap`. Ranged weapons follow the ammo in the bot's bags; autogear hands out no ammo. A piece the bot already wears is kept unless a candidate scores strictly higher, and anything still worn above the item-level cap goes to the bags, or to the bot's own mailbox when the bags are full (the mail keeps 30 days); nothing it wore is destroyed. Repeating the same command on the same bot changes nothing. On a hired companion the slots its contract kit covers are left to the kit, so autogear never files a kit piece in the bags and equips a duplicate. The run remembers the tier and cap, so a later spec change can refit the same mode.
 
 ### `.bot regear`
 
@@ -205,7 +216,7 @@ Re-rolls the gear of a companion you hired (or of an owned bot, with `AiPlayerbo
 - Who: the hirer of a hire, the owner of an owned bot, or a GameMaster for any bot. Pool bots are refused and keep progressing organically.
 - Refused while the bot is dead, in combat, or inside an active dungeon run.
 - The wait is `AiPlayerbot.CompanionRegearCooldown` (default 300 s, `0` = no wait, capped at 86400); GameMasters are exempt and only a run that actually checked the kit counts against it.
-- A hire's contract kit is replaced and the old pieces are destroyed (they are the kit it was hired with, not loot); a piece is only destroyed once the new one is known to fit, so a refused slot keeps its worn piece. An owned bot's replaced pieces go to its bags; when the bags are full that slot keeps the worn piece and the reply says how many.
+- A replaced piece is kept: a hire's old contract and levelled pieces and an owned bot's piece go to the bot's bags, or to its own mailbox when the bags are full (the mail keeps 30 days). A piece is only released once the new one is known to fit, so a refused slot keeps its worn piece.
 - A worn piece that is better than anything the set offers stays on: only an obsolete piece is swapped. A contract slot wearing its tier item is redrawn from the tier's other pieces, and a slot the contract set does not fill (no row for it, or an item the server's level rules refuse) is redrawn from the levelled pieces; a slot with no other candidate keeps its piece. The average item level moves within one item level of the unvaried kit. Every re-roll draws from a fresh salt, so two regears in the same second still differ.
 - The reply names the changed slots and the old and new average item level, for example `Re-geared Alty: 4 slot(s) changed, average item level 61.2 (was 61.0).`
 
@@ -215,7 +226,7 @@ Re-rolls the gear of a companion you hired (or of an owned bot, with `AiPlayerbo
 .autogear [player name] <spec> [ilvl]
 ```
 
-Gears a real player (or yourself when no name is given): upgrades only, replaced pieces to the bags (or mailed when the bags are full), and nothing destroyed. The target must be online, alive and out of combat; a druid must leave its shapeshift form. With `AiPlayerbot.PlayerAutogearForAll = 0` (default) it is GameMaster-only; with `1` every player may gear only themselves. Challenge-mode characters stay GameMaster-only.
+Gears a real player (or yourself when no name is given): upgrades only, replaced pieces to the bags (or mailed when the bags are full; the mail keeps 30 days), and nothing destroyed. The target must be online, alive and out of combat; a druid must leave its shapeshift form. With `AiPlayerbot.PlayerAutogearForAll = 0` (default) it is GameMaster-only; with `1` every player may gear only themselves. Challenge-mode characters stay GameMaster-only.
 
 | Class | Spec words (aliases) |
 | :--- | :--- |
@@ -239,9 +250,11 @@ The default ceiling is what a spawned bot of that level gets (rare at most); `il
 .tb gear audit [level]
 ```
 
-- `upgrade` runs the bot's own equip-upgrades pass and reports the slots it changed. It needs a logged-in host bot with a running engine and no combat.
-- `set` builds a fresh gear set for the level and quality (default: the bot's level and the level's quality cap). The spec word is optional; without one the bot's current spec is used. It also accepts your own character as the target.
+- `upgrade` runs the bot's own equip-upgrades pass and reports the slots it changed. It needs a logged-in host bot with a running engine and no combat. When it equips nothing it says why: no bag item scores as an upgrade for the bot's current spec, or the slot, the bags, the gear cap or the source rule held a candidate back.
+- `set` builds a fresh gear set for the level and quality (default: the bot's level and the level's quality cap). The spec word is optional; without one the bot's current spec is used. It also accepts your own character as the target. A worn piece the set replaces goes to the bot's bags, or to its own mailbox when the bags are full (the mail keeps 30 days); a displaced off hand is kept the same way, and only a masterless pool bot's piece is cleared. The pass remembers that the bot was last geared from the pool, and repeating the same command leaves the worn pieces, shirts and tabards alone.
 - `audit` reports the generated gear index for the level (defaults: 10, 30 and 60).
+
+Every gear pass (`.tb gear set`, `.bot autogear`, a hire's provisioning) remembers the mode it used: a contracted hire kit at its tier, or the pool under an item-level cap. An explicit `.tb spec` or `.tb talents` change refits that mode, so a hire respeced away from protection and back comes back in the protection kit with its unique rings and shield, not in a fresh pool draw. A bot with no such record keeps the old behaviour: a random-pool bot re-scores its gear, and every other bot keeps what it wears.
 
 ## Roles and Specs
 
@@ -251,9 +264,9 @@ The default ceiling is what a spawned bot of that level gets (rare at most); `il
 .tb talents <bot>
 ```
 
-`.tb role` sets the forced role and rebuilds the kit. `tank` needs a class with a tank kit: warrior, bear druid, or a protection paladin (recorded only); a shaman, priest, mage or rogue is refused `no-tank-kit`. `none` restores automatic role inference.
+`.tb role` sets the forced role and rebuilds the kit. `tank` needs a class with a tank kit: warrior, bear druid, or a protection paladin (recorded only); a shaman, priest, mage or rogue is refused `no-tank-kit`. `none` restores automatic role inference. The role also decides which spec the bot's gear is scored against, so a retribution paladin moved to `healer` equips intellect upgrades at once without a respec; on a class with one tree for that role, the role alone names it (holy paladin, restoration druid or shaman, holy priest from shadow points, retribution or shadow for damage).
 
-`.tb spec` chooses the talent spec the kit is built from (`none` = automatic). `.tb talents <bot>` shows and applies the talent build (the spec's preset, built from the level-60 picks of Forever players); see [Configuration](../../server/configuration.md).
+`.tb spec` chooses the talent spec the kit is built from (`none` = automatic) and takes precedence over the role's tree. An explicit change refits the gear mode the bot was last geared in (see [`.tb gear`](#tb-gear)); `.tb talents <bot>` shows and applies the talent build (the spec's preset, built from the level-60 picks of Forever players) and refits the same way; see [Configuration](../../server/configuration.md).
 
 ## Guild Orders
 

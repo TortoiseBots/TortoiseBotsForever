@@ -1376,10 +1376,13 @@ public:
     // don't pay disk I/O / branch overhead.
     bool enableActionLog;
     // Which bots get a per-bot file while enableActionLog is on (all |
-    // commanded | none), and the size at which one file rotates. See
-    // ActionLogPolicy.h. 0 switches the cap off.
+    // commanded | none), the size at which one file rotates, and how old a
+    // file may be before the startup cleanup deletes it. See
+    // ActionLogPolicy.h. 0 switches the file cap off, and 0 days stops the
+    // cleanup.
     ai::botdiag::ActionLogScope actionLogScope;
     uint32 actionLogMaxFileMB;
+    uint32 actionLogMaxAgeDays;
     // Folder the per-bot action log files go to: "<LogsDir>/bots" when the
     // server sets LogsDir, "" when it does not (the files then go to logs/bots
     // relative to the working directory). Resolved once in Initialize().
@@ -1472,6 +1475,10 @@ public:
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;
+    // Milliseconds slept every 50 finished walk-link nodes of the first-boot build; 0 runs without a pause. The build
+    // already yields CPU and disk through its priority class and keeps a bounded tile working set; this is the manual
+    // pace knob for a very small box.
+    uint32 travelGraphBuildPause;
     bool asyncTravelPartitions;
     // Fish-location generation scans populated grids and writes the resulting
     // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.

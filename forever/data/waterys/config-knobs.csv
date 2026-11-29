@@ -588,7 +588,6 @@ AiPlayerbot.ImmuneSpellIds,19428,NEW_DEFAULT_NEEDED,spell 19428 must be confirme
 AiPlayerbot.RandomBotFormGuild,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.ActionLogScope,commanded,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.ActionLogMaxAgeDays,3,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
-AiPlayerbot.ActionLogMaxTotalMB,2048,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.ActionLogMaxFileMB,100,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.ActionCountsLog,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.HealerDiagnostics,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,

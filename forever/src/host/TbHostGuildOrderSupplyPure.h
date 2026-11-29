@@ -21,6 +21,22 @@ inline bool RefuseFarmShopItem(bool soldByShop, bool limitedStock)
     return soldByShop && !limitedStock;
 }
 
+// Only a row a player can buy with gold makes an item a shop item. An
+// extended cost asks for currency or marks, and a player condition gates the
+// row (reputation, class, a quest), so neither is stock on every shop's shelf.
+inline bool VendorRowSellsForGold(bool isItemRow, uint32_t extendedCost, uint32_t playerConditionId)
+{
+    return isItemRow && extendedCost == 0 && playerConditionId == 0;
+}
+
+// A farm order defers to its mail only once the attachment can be taken and a
+// mailbox is in reach. Player mail can sit in transit for an hour; waiting on
+// it would park the order instead of gathering.
+inline bool FarmDefersToMail(bool mailDeliverable, bool mailboxReachable)
+{
+    return mailDeliverable && mailboxReachable;
+}
+
 // What the order may still spend: its cap less what it already paid, own
 // gold plus guild gold (withdrawn and no longer in hand). An order without a
 // cap has no limit.
@@ -79,19 +95,24 @@ inline bool BankerWalkOutOfTime(uint64_t nowMs, uint64_t startedMs)
 }
 
 // Guild gold may fund only an order whose giver held the guild withdraw-gold
-// right when the order was created: giving orders needs officer notes, while
-// spending the bank's money is a separate rank right.
-inline bool GuildGoldFundsOrder(bool bankGoldEnabled, bool giverCanWithdraw)
+// right when the order was created AND still holds it now: giving orders needs
+// officer notes, while spending the bank's money is a separate rank right, and
+// a demotion or a departure must stop the draw at the next banker visit. The
+// order must also carry a `gold=` cap: that cap is the giver's own bound on
+// what the bot may spend from the bank, even when the giver's rank allows only
+// a small daily withdrawal.
+inline bool GuildGoldFundsOrder(bool bankGoldEnabled, bool giverCanWithdraw, bool giverStillMayWithdraw,
+    bool hasGoldCap)
 {
-    return bankGoldEnabled && giverCanWithdraw;
+    return bankGoldEnabled && giverCanWithdraw && giverStillMayWithdraw && hasGoldCap;
 }
 
-// Guild copper a banker visit could add for the order: zero unless the giver
-// held the right, the cap still has room and the bank has money.
-inline uint64_t GuildGoldDrawableAmount(bool giverCanWithdraw, uint32_t capRemaining, uint32_t guildHeld,
-    uint64_t bankMoney)
+// Guild copper a banker visit could add for the order: zero unless every
+// funding rule holds, the cap still has room and the bank has money.
+inline uint64_t GuildGoldDrawableAmount(bool giverCanWithdraw, bool giverStillMayWithdraw, bool hasGoldCap,
+    uint32_t capRemaining, uint32_t guildHeld, uint64_t bankMoney)
 {
-    if (!giverCanWithdraw)
+    if (!giverCanWithdraw || !giverStillMayWithdraw || !hasGoldCap)
         return 0;
     uint64_t const room = capRemaining > guildHeld ? capRemaining - guildHeld : 0;
     return room < bankMoney ? room : bankMoney;

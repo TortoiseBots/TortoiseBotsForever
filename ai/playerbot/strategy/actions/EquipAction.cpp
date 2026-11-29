@@ -21,6 +21,7 @@
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
 #include "host/TbCommandedEquipHost.h"
+#include "host/TbPoolBags.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbPoolGearHost.h"
 #include "host/TbGuidKey.h"
@@ -72,7 +73,7 @@ bool EquipAction::PinPlayerEquippedItemIfClaimed(PlayerbotAI* ai, Player* reques
     bool const isOwnedOrHired = !sRandomBotFacade.IsRandomBot(bot) ||
         TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     bool const isOwner = (requester == ai->GetMaster()) ||
-        TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUID().GetCounter(), requester->GetGUID().GetCounter());
+        TortoiseBots::ClaimLifecycle::Instance().MayControl(bot->GetGUID().GetCounter(), requester);
     if (!TortoiseBots::ShouldPinPlayerEquippedItem(isClaimed, isOwner, isOwnedOrHired))
         return false;
     if (!SetForceItemUsageIfChanged(ai, item, ForceItemUsage::FORCE_USAGE_EQUIP, false))
@@ -521,6 +522,13 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
 
 bool EquipUpgradesAction::Execute(Event& event)
 {
+    // The bag slots are independent of the gear audit's gates: a pool bot and
+    // a hired companion keep four bags, a matching hunter ammo bag and the
+    // level's tier, even when their gear is fixed by a resist hold or a hire
+    // tier. Out of combat only, like every other equipment change here.
+    if (!sServerFacade.IsInCombat(bot))
+        TortoiseBots::poolbags::Sync(bot, "audit");
+
     if (!tbhost::equip::MayAutoEquipUpgrades(bot))
         return false;
 
@@ -636,14 +644,14 @@ bool EquipUpgradesAction::Execute(Event& event)
     // weapons.
     PlayerbotAI* sortAi = ai;
     AiObjectContext* sortContext = sortAi->GetAiObjectContext();
-    items.sort([sortContext, plr = bot](Item* i, Item* j) {
+    items.sort([sortContext, sortAi, plr = bot](Item* i, Item* j) {
         ItemUsage iUsage = sortContext->GetValue<ItemUsage>("item usage", ItemQualifier(i).GetQualifier())->Get();
         ItemUsage jUsage = sortContext->GetValue<ItemUsage>("item usage", ItemQualifier(j).GetQualifier())->Get();
         if (iUsage != jUsage)
             return iUsage < jUsage;
 
-        uint32 iWeight = sRandomItemMgr.ItemStatWeight(plr, i);
-        uint32 jWeight = sRandomItemMgr.ItemStatWeight(plr, j);
+        uint32 iWeight = sRandomItemMgr.ItemStatWeight(plr, i, sortAi);
+        uint32 jWeight = sRandomItemMgr.ItemStatWeight(plr, j, sortAi);
         if (iWeight != jWeight)
             return iWeight > jWeight;
 
@@ -672,7 +680,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
         tbs_poolgear::IsPoolBot(bot),
         tbs_poolgear::IsHired(bot),
-        false,
+        TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
         ai->HasRealPlayerMaster());
 
     for (auto& item : items)
@@ -741,7 +749,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         // equipping one item moves the slot the next candidate would land in
         // (a 2H weapon frees the off hand, the first of two rings takes the
         // other finger slot).
-        uint8 slot = ItemUsageValue::GetPreferredEquipSlot(bot, item, proto);
+        uint8 slot = ItemUsageValue::GetPreferredEquipSlot(bot, item, proto, ai);
         if (slot == NULL_SLOT || filledSlots.count(slot))
         {
             continue; // no eligible slot, or one item per target slot per run
@@ -863,13 +871,13 @@ bool EquipUpgradesAction::Execute(Event& event)
                     continue;
                 }
 
-                uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
+                uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, ai);
                 uint16 ohDest;
                 if (ai::DualWieldCascade(true,
                     sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, displacedProto, EQUIPMENT_SLOT_OFFHAND, true),
                     curOH == nullptr,
-                    sRandomItemMgr.ItemStatWeight(bot, displacedMH),
-                    curOH ? sRandomItemMgr.ItemStatWeight(bot, curOH) : 0) &&
+                    sRandomItemMgr.ItemStatWeight(bot, displacedMH, ai),
+                    curOH ? sRandomItemMgr.ItemStatWeight(bot, curOH, ai) : 0) &&
                     bot->CanEquipItem(EQUIPMENT_SLOT_OFFHAND, ohDest, displacedMH, true) == EQUIP_ERR_OK && (ohDest & 0xFF) == EQUIPMENT_SLOT_OFFHAND)
                 {
                     EquipItemToSlot(GetMaster(), displacedMH, EQUIPMENT_SLOT_OFFHAND);
@@ -914,7 +922,7 @@ bool EquipUpgradesAction::Execute(Event& event)
             && AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", mhProto->GetId(), ForceItemUsage::FORCE_USAGE_NONE) != ForceItemUsage::FORCE_USAGE_EQUIP
             && AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", ohProto->GetId(), ForceItemUsage::FORCE_USAGE_NONE) != ForceItemUsage::FORCE_USAGE_EQUIP)
         {
-            uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
+            uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, ai);
 
             if (sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, mhProto, EQUIPMENT_SLOT_MAINHAND, bot->CanDualWield())
                 && sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, ohProto, EQUIPMENT_SLOT_OFFHAND, bot->CanDualWield()))
@@ -951,6 +959,27 @@ bool EquipUpgradesAction::Execute(Event& event)
 
     if (forceUsageChanged && !sPlayerbotAIConfig.bExplicitDbStoreSave)
         sPlayerbotDbStore.Save(ai);
+
+    if (!didEquip && !equippedBags)
+    {
+        // A bare "failed" leaves the player guessing: after a role or spec
+        // change the bag gear scores as a downgrade, and the gear cap and
+        // source rule can hold a real upgrade back. Only an explicit order
+        // gets the reason; the periodic audit stays quiet.
+        Player* requester = event.GetOwner();
+        if (requester && requester != bot)
+        {
+            if (items.empty())
+            {
+                std::string const spec = sRandomItemMgr.GetPlayerSpecName(bot, ai);
+                ai->TellError(requester, "Nothing equipped: no item in the bags scores as an upgrade for " +
+                    (spec.empty() ? std::string("this class") : spec) + ".");
+            }
+            else
+                ai->TellError(requester, "Nothing equipped: " + std::to_string(items.size()) +
+                    " bag candidate(s) could not be equipped here (the slot is taken, the bags are full, or a gear cap or source rule holds them back).");
+        }
+    }
 
     return didEquip || equippedBags;
 }

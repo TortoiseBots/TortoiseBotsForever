@@ -23,16 +23,10 @@ inline bool PoolGearTopUpIsPoolBotCompat(Player* bot)
     return tbs_poolgear::IsPoolBot(bot);
 }
 
-// Hired companions keep the kit their player paid for: the ledger answers (host/hire/TbHireLifecycle.cpp); no guild bot
-// is claimed on this host (runtime/ClaimLifecycle.cpp is not part of the slice and TbHostOwnership.cpp answers false).
+// Hired companions keep the kit their player paid for: the ledger answers (host/hire/TbHireLifecycle.cpp).
 inline bool PoolGearTopUpIsHiredCompat(Player* bot)
 {
     return tbs_poolgear::IsHired(bot);
-}
-
-inline bool PoolGearTopUpIsClaimedCompat(Player*)
-{
-    return false;
 }
 
 inline uint32 PoolGearTopUpLastLevelCompat(Player* bot)

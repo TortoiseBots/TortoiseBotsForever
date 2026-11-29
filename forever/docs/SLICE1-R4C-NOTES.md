@@ -87,12 +87,12 @@ Files the R4C code writes, with the default config (`aiplayerbot.conf.dist`), so
 | What | Path | When |
 |---|---|---|
 | `BotLog` (`BotLog.cpp:23-60`) | `<LogsDir>/<AiPlayerbot.BotLogFile>`, opened "a" | only when `BotLogFile` is set; the default is empty, so nothing is written and every line falls back to the core log. `LogsDir` is the main config's key (`PlayerbotAIConfig::logsDirPath`) |
-| `BotActionLog` (`BotActionLog.cpp:60-108`, `:224-234`) | `../logs/bots/<bot>_acc<accountId>_<YYYYMMDD-HHMMSS>[-seq].log`, relative to the working directory; `EnsureLogDir` also makes `logs/` and `logs/bots/` | `AiPlayerbot.EnableActionLog = 1` and `ActionLogScope = commanded`: one file per bot that is in scope when it first logs a line; scope comes from `runtime/CommandedGroupQuery` and the hire ledger, which are not in the slice: what their link stubs answer decides whether any file appears. A retention sweep removes old files (`ActionLogMaxAgeDays 3`, `ActionLogMaxTotalMB 2048`). On the VM runner `../logs` is `~/forever-run/logs` |
+| `BotActionLog` (`BotActionLog.cpp`) | `<LogsDir>/bots/<bot>_acc<accountId>_<YYYYMMDD-HHMMSS>[-seq].log` when the main config sets `LogsDir`; otherwise `../logs/bots/` relative to the working directory, or `logs/bots/` when launched from the layout root | `AiPlayerbot.EnableActionLog = 1` and `ActionLogScope = commanded`: one file per bot that is in scope when it first logs a line; scope comes from `runtime/CommandedGroupQuery` and the hire ledger. One bounded pass at world initialisation deletes files older than `AiPlayerbot.ActionLogMaxAgeDays` (3 by default, at most 500 per start, no thread and nothing at shutdown). On the VM runner the LogsDir path decides where the files appear |
 | named logs (`PlayerbotAIConfig::openLogLocked`, `:1861-1930`, `log()`) | `<LogsDir>/<name>`, rotated hourly into timestamped pieces that a background thread packs to `<piece>.gz` and deletes the plain piece; pieces older than `LogRetentionDays 3` are removed | a name is written only when it is in `AiPlayerbot.AllowedLogFiles`, default `bot_events.csv,deaths.csv` (both by `logEvent`) |
 | `load_map_grid.csv` (`WorldPosition::loadMapAndVMap`) | same rules | only when listed in `AllowedLogFiles` (not by default) |
 
 `BotDiagnostics.cpp`, `HealerDiagnostics.cpp`, `PerformanceMonitor.cpp` and `ModuleLog.cpp` open no file themselves (they write through the logs above or
-the core log). No other R4C file creates a file, a directory or removes one.
+the core log). No other R4C file creates a file, a directory or removes one; only the action log's startup pass removes files.
 
 ## Different answers (one per helper whose meaning is not identical on the two cores)
 

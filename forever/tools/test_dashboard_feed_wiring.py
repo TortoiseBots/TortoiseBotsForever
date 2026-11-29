@@ -39,6 +39,13 @@ class DashboardFeedWiring(unittest.TestCase):
         self.assertIn("ReadTelemetry(", cpp)
         self.assertIn("dashboard_state::Name", cpp)
 
+    def test_roster_rows_carry_the_surname(self):
+        cpp = text("forever/src/TbDashboard.cpp")
+        # Both roster rows (a bot and a real player) send the cache's surname;
+        # the cache already empties it when Classic.CharacterSurnames is off.
+        self.assertEqual(cpp.count(r'\"surname\":\"'), 2)
+        self.assertEqual(cpp.count("GetCharacterSurnameByGuid"), 2)
+
     def test_real_players_ride_the_roster(self):
         cpp = text("forever/src/TbDashboard.cpp")
         self.assertIn("sWorld->GetAllSessions()", cpp)

@@ -5,16 +5,19 @@ const fs = require("fs");
 const vm = require("vm");
 const src = fs.readFileSync(require("path").resolve(process.argv[2]), "utf8");
 
-const re = /^  function matchBotSearchWord\(/m;
-const m = re.exec(src);
-assert.ok(m, "matchBotSearchWord not found");
-const end = src.indexOf("\n  }\n", m.index);
-assert.ok(end !== -1, "matchBotSearchWord end not found");
-const fnSrc = src.slice(m.index, end + 4);
+function grab(name) {
+  const re = new RegExp(`^  function ${name}\\(`, "m");
+  const m = re.exec(src);
+  assert.ok(m, `${name} not found`);
+  const end = src.indexOf("\n  }\n", m.index);
+  assert.ok(end !== -1, `${name} end not found`);
+  return src.slice(m.index, end + 4);
+}
 
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(fnSrc + "\nthis.matchBotSearchWord = matchBotSearchWord;", ctx);
+vm.runInContext([grab("charName"), grab("matchBotSearchWord"),
+  "this.charName = charName; this.matchBotSearchWord = matchBotSearchWord;"].join("\n"), ctx);
 
 const match = (row, query) => {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -41,3 +44,12 @@ assert.strictEqual(match(dave, "dave rogue"), true);
 // Degenerate comma tokens do not break matching
 assert.strictEqual(match(alice, "alice,,"), true);
 assert.strictEqual(match(dave, ","), true);
+
+// A surname is part of the display name and of the search text; rows without
+// one keep the plain name.
+const erin = Object.assign({}, alice, { name: "Erin", surname: "Thornwood" });
+assert.strictEqual(ctx.charName(erin), "Erin Thornwood");
+assert.strictEqual(ctx.charName(alice), "Alice", "no surname keeps the plain name");
+assert.strictEqual(match(erin, "thornwood"), true, "the surname is searchable");
+assert.strictEqual(match(erin, "erin,thornwood"), true, "comma-OR covers the surname");
+assert.strictEqual(match(bob, "thornwood"), false, "another row does not match the surname");

@@ -689,10 +689,10 @@ public:
         PruneBefore(m.heals, nowMs);
     }
 
-    // The killer a death is reported with. A Spirit of Redemption expiry is a core self-kill (spell 27965), so the hook
-    // names the dead priest; a death with no killer unit names nobody. Either way the newest hit by someone else in the
-    // last kSelfKillLookbackMs is the real killing blow (the same rule as PlayerbotAI::SetLastKiller for deaths.csv);
-    // with none the killer stays blank, never the victim.
+    // The killer a death is reported with. The death hook can name the dead player itself (a core self-kill) or nobody
+    // (a lethal DoT whose caster left the map); either way the newest hit by someone else in the last
+    // kSelfKillLookbackMs is the real killing blow. With none the killer stays blank, never the victim. Environmental
+    // damage is not recorded as a hit, so it never names anyone.
     static std::string ResolveKiller(std::string const& victim, std::deque<Hit> const& hits, std::string const& killer,
                                      uint32_t atMs)
     {

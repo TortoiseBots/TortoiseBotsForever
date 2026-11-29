@@ -3,6 +3,7 @@
 #include "dash/TbDashEndpoint.h"
 #include "dash/TbDashboardStatePure.h"
 #include "host/TbBehaviourStats.h"
+#include "host/TbDashboardAutostartPure.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbTalents.h"
 #include "host/TbTalentsPure.h"
@@ -1278,7 +1279,9 @@ void SendCycle()
                     target = unit->GetName();
                 Group* group = player->GetGroup();
                 TortoiseBots::engine::Telemetry const noEngine;
-                ss << "{\"name\":\"" << Escape(player->GetName()) << "\",\"guid\":" << player->GetGUID().GetCounter()
+                ss << "{\"name\":\"" << Escape(player->GetName()) << "\",\"surname\":\""
+                   << Escape(sCharacterCache->GetCharacterSurnameByGuid(player->GetGUID()))
+                   << "\",\"guid\":" << player->GetGUID().GetCounter()
                    << ",\"player\":true,\"kind\":\"player\",\"class\":\"" << ClassName(player->GetClass()) << "\",\"role\":\"\""
                    << ",\"group\":" << (group ? group->GetGUID().GetCounter() : 0)
                    << ",\"subgroup\":" << (group ? uint32(group->GetMemberGroup(player->GetGUID())) : 0)
@@ -1307,7 +1310,9 @@ void SendCycle()
             Sender::BrainInfo const& brain = s.brains[bot->GetGUID()];
             TortoiseBots::engine::Telemetry const& engineState = telemetry[bot->GetGUID()];
             uint8 const botState = s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].state : uint8(TortoiseBots::dashboard_state::Idle);
-            ss << "{\"name\":\"" << Escape(bot->GetName()) << "\",\"guid\":" << bot->GetGUID().GetCounter()
+            ss << "{\"name\":\"" << Escape(bot->GetName()) << "\",\"surname\":\""
+               << Escape(sCharacterCache->GetCharacterSurnameByGuid(bot->GetGUID()))
+               << "\",\"guid\":" << bot->GetGUID().GetCounter()
                << ",\"player\":false"
                << ",\"kind\":\"" << (mgr.MasterOf(bot->GetGUID()).IsEmpty() ? "pool" : "hired") << "\""
                << ",\"class\":\"" << ClassName(bot->GetClass()) << "\",\"role\":\"" << Escape(brain.role) << "\""
@@ -1363,6 +1368,16 @@ void SendCycle()
 
 namespace TortoiseBots::Dashboard
 {
+namespace
+{
+// ForeverCore ships LogsDir = "" ("the current path") as a present setting, so the core's own fallback never applies:
+// build the module's own files from the folder "" means, never from an empty string (which yields "/<name>").
+std::string LogsDirPath(char const* name)
+{
+    return dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", "")) + "/" + name;
+}
+}
+
 void LoadConfig()
 {
     Sender& s = Get();
@@ -1381,13 +1396,13 @@ void LoadConfig()
     int32 const port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", 9195);
     s.itemsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "");
     if (s.itemsFile.empty())
-        s.itemsFile = sConfigMgr->GetStringDefault("LogsDir", ".") + "/tortoisebots-items.json";
+        s.itemsFile = LogsDirPath("tortoisebots-items.json");
     s.uiMapsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", "");
     if (s.uiMapsFile.empty())
-        s.uiMapsFile = sConfigMgr->GetStringDefault("LogsDir", ".") + "/tortoisebots-uimaps.json";
+        s.uiMapsFile = LogsDirPath("tortoisebots-uimaps.json");
     s.traceDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", "");
     if (s.traceDir.empty())
-        s.traceDir = sConfigMgr->GetStringDefault("LogsDir", ".") + "/runs";
+        s.traceDir = LogsDirPath("runs");
     s.socket.reset();
     if (!s.enabled)
         return;
@@ -1515,7 +1530,7 @@ uint32 IconOf(uint32 itemId)
 std::string DataFilePath(char const* key, char const* name)
 {
     std::string path = sConfigMgr->GetStringDefault(key, "");
-    return path.empty() ? sConfigMgr->GetStringDefault("LogsDir", ".") + "/" + name : path;
+    return path.empty() ? LogsDirPath(name) : path;
 }
 
 bool WriteJsonFile(std::string const& path, std::string const& body, char const* what, size_t count)
@@ -1913,7 +1928,7 @@ void OnBotActivity(std::string const& event, std::string const& info1, std::stri
         "QuestRewarded", "AcceptQuestAction", "AcceptQuestShareAction", "TalkToQuestGiverAction", "QuestUpdateCompleteAction",
         "QuestCompleted", "QuestDropped",
         // loot & money
-        "StoreLootAction", "GatherLoot", "LootMoney", "RollWon",
+        "StoreLootAction", "GatherLoot", "LootMoney", "RollWon", "RollWonPending",
         // vendor / trainer / repair / auction
         "SellAction", "BuyAction", "RepairAllAction", "TrainerAction", "NearbyService", "AhAction", "AhBidAction",
         // guild orders: auction buys and relists for the guild, mail taken
@@ -1934,7 +1949,7 @@ void OnBotActivity(std::string const& event, std::string const& info1, std::stri
         return;
 
     static std::set<std::string> const itemEvents = {
-        "StoreLootAction", "GatherLoot", "SellAction", "BuyAction", "AhAction", "AhBidAction", "RollWon",
+        "StoreLootAction", "GatherLoot", "SellAction", "BuyAction", "AhAction", "AhBidAction", "RollWon", "RollWonPending",
     };
     std::string extra;
     if (itemEvents.count(event))

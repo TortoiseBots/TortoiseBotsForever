@@ -65,22 +65,30 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     recover = function_body(service, "void RecoverBuyouts(")
     sold_mail = function_body(service, "void SendSoldMail(")
     refund_mail = function_body(service, "void SendRefundMail(")
+    refund_queue = function_body(service, "void QueueRefundMail(")
+    missing_payout = function_body(service, "void SendMissingPayout(")
+    finish_listed = function_body(service, "void FinishListedJournalSale(")
     if not enqueue or not step or not settle or not restore or not dispose or not drop or not facts or not owner or not kind:
         raise AssertionError("TbHostAhBot.cpp must have EnqueueBuyCycle, StepBuyOne, ProcessSettlements, "
                              "RestoreSettlement, DisposeBoughtItems, CandidateFactsFor and OwnerKindFor")
     if not evidence or not journal_write or not journal_load or not journal_drop or not journal_probe or not journal_create:
         raise AssertionError("TbCharStore.h must carry the buyout journal: probe, create, write, drop, load and "
                              "the combined settlement-evidence read")
-    if not recover or not sold_mail or not refund_mail:
-        raise AssertionError("TbHostAhBot.cpp must have RecoverBuyouts, SendSoldMail and SendRefundMail")
+    if not recover or not sold_mail or not refund_mail or not refund_queue or not missing_payout or not finish_listed:
+        raise AssertionError("TbHostAhBot.cpp must have RecoverBuyouts, SendSoldMail, SendRefundMail, QueueRefundMail, "
+                             "SendMissingPayout and FinishListedJournalSale")
 
     # --- Finding 1: no gold can be claimed from a settlement that has not landed. ---
     # One transaction holds the refund, the sold mail, the auction delete and the bought items' deletes (no
     # separate cleanup), and both of its mail receivers must be offline, because the core hands mail to a
     # connected player's mailbox before the commit.
-    require(step, "StepBuyOne", "if (state.buyBlocked)", "house->RemoveAuction(trans, posting)",
+    require(step, "StepBuyOne", "if (!state.buyoutsRecovered)", "if (state.buyBlocked)",
+            "house->RemoveAuction(trans, posting)",
             "CharacterDatabase.AsyncCommitTransaction(trans)", "settlement.node = std::move(removedNode)",
-            "house->SendAuctionSold(", "house->SendAuctionOutbid(")
+            "house->SendAuctionSold(", "QueueRefundMail(house, record, trans)")
+    if "SendAuctionOutbid(" in step:
+        raise AssertionError("the refund mail must carry the delivery delay: a mail claimable at once can be gone "
+                             "before the settlement reads its proof back, and the refund would be sent twice")
     if step.count("BeginTransaction(") != 1:
         raise AssertionError("the settlement must be one transaction: the refund, the removal and the sold mail")
     if "item->SaveToDB(" in step or "FSetState(" in step:
@@ -91,15 +99,16 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     if "SendAuctionWon(" in step or "SendAuctionWon(" in settle or "SendAuctionWon(" in dispose:
         raise AssertionError("bought items are deleted with the auction, not mailed to the offline buyer")
 
-    # --- Review s, finding 1: a reconnect must not leave a paid auction live. ---
-    # The pinned core retries a statement on a new autocommit connection after a lost connection, so a
-    # transaction can split into a rolled-back head and a committed tail. The auction delete is the LAST statement:
-    # every committed tail then contains it, and a row still present proves nothing was paid.
+    # --- Review s, finding 1, and #469 finding 1: a reconnect must not leave a paid auction live. ---
+    # The pinned core retries a statement on a new autocommit connection after a lost connection, so one statement
+    # can commit alone. The auction delete is the LAST statement, so a payout mail can land while the delete does
+    # not; the settlement never restores such a row (PlanSettlement finishes it instead). The delete stays last
+    # because that keeps the window smallest: a split before it never commits a payout together with the delete.
     remove_at = step.find("house->RemoveAuction(trans, posting)")
     sold_at = step.find("house->SendAuctionSold(")
-    outbid_at = step.find("house->SendAuctionOutbid(")
+    refund_at = step.find("QueueRefundMail(house, record, trans)")
     commit_at = step.find("CharacterDatabase.AsyncCommitTransaction(trans)")
-    if not (0 <= outbid_at < sold_at < remove_at < commit_at):
+    if not (0 <= refund_at < sold_at < remove_at < commit_at):
         raise AssertionError("the buyout must append the refund, then the sold mail, then the auction delete LAST, "
                              "then commit: a split transaction must never commit a payout without the delete")
     tail = step[remove_at + len("house->RemoveAuction(trans, posting)"):commit_at]
@@ -129,14 +138,20 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     require(journal_create, "TbCharStore::CreateBuyoutJournal", "CREATE TABLE IF NOT EXISTS")
     require(journal_drop, "TbCharStore::DropBuyout", "DELETE FROM")
     require(evidence, "TbCharStore::BuyoutEvidenceFor", "`auctionhouse`", "`mail`", "`subject`", "`receiver`")
-    require(settle, "ProcessSettlements", "EvidenceFor(settlement.record)",
-            "tbhost::ahbot::NextPayoutAction(", "SendSoldMail(settlement.record)", "SendRefundMail(settlement.record)",
+    require(settle, "ProcessSettlements", "EvidenceFor(settlement.record)", "PayoutFacts(settlement.record",
+            "tbhost::ahbot::PlanSettlement(", "if (step.restore)", "else if (step.deleteRow)",
+            "TbCharStore::DeleteAuctionRow(settlement.record.auctionId)", "SendMissingPayout(settlement,",
+            "else if (step.payout != tbhost::ahbot::PayoutAction::Done)",
             "DisposeBoughtItems(settlement)", "TbCharStore::DropBuyout(settlement.record.auctionId)",
             "++state.bought", "state.copperSpent += settlement.record.total")
-    if settle.find("++state.bought") < settle.find("PayoutAction::SendRefund"):
-        raise AssertionError("a sale must not be counted while a payout is still to be sent")
+    if "if (evidence->auctionListed)" in settle:
+        raise AssertionError("a listed row must not decide the settlement on its own (review: a split can commit a "
+                             "payout and leave the delete behind; PlanSettlement also reads the payout mails)")
     if settle.find("++state.bought") < settle.find("DisposeBoughtItems(settlement)"):
         raise AssertionError("the sale counts only once its items are disposed of, after both payouts landed")
+    finish_at = settle.find("else if (step.finish)")
+    if finish_at < 0 or settle.find("++state.bought") < finish_at:
+        raise AssertionError("the sale may be counted only by the finish step")
     if settle.count("++state.bought") != 1:
         raise AssertionError("exactly one place counts a sale")
     if "state.bought" in settle[settle.find("Phase::Waiting"):settle.find("Phase::Verifying")]:
@@ -144,23 +159,34 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     require(sold_mail, "SendSoldMail", "MailDraft(SoldMailSubject(record)",
             "AuctionHouseMgr::BuildAuctionSoldMailBody(", "CalculateAuctionHouseCut(", "AddMoney(",
             "MailReceiver(nullptr, record.sellerGuid)", "DirectCommitTransaction(")
-    require(refund_mail, "SendRefundMail", "MailDraft(RefundMailSubject(record)", "AddMoney(record.refund)",
-            "MailReceiver(nullptr, record.bidderGuid)", "DirectCommitTransaction(")
+    require(refund_mail, "SendRefundMail", "QueueRefundMail(house, record, trans)", "DirectCommitTransaction(")
+    require(refund_queue, "QueueRefundMail", "MailDraft(RefundMailSubject(record)", "AddMoney(record.refund)",
+            "MailReceiver(nullptr, record.bidderGuid)", "CONFIG_MAIL_DELIVERY_DELAY")
     require(service, "std::string SoldMailSubject(", "BuildAuctionMailSubject(", "AuctionMailType::Sold")
     require(service, "std::string RefundMailSubject(", "AuctionMailType::Outbid")
     if "CharacterDatabase.CommitTransaction(trans)" in sold_mail or "CharacterDatabase.CommitTransaction(trans)" in refund_mail:
         raise AssertionError("a payout mail is committed directly: a queued commit could land after the read-back "
                              "and make the settlement send the same mail twice")
-    require(pure, "TbHostAhBotBuyerPure.h", "enum class PayoutAction", "inline PayoutAction NextPayoutAction(")
+    require(pure, "TbHostAhBotBuyerPure.h", "enum class PayoutAction", "inline PayoutAction NextPayoutAction(",
+            "struct SettlementFacts", "struct SettlementStep", "inline SettlementStep PlanSettlement(",
+            "inline std::vector<std::size_t> RecoveryPass(")
     require(store, "TbCharStore::BuyoutRecord", "struct BuyoutEvidence", "bool RefundDue() const",
             "inline std::optional<BuyoutEvidence> BuyoutEvidenceFor(")
-    if "if (!soldMail)" not in function_body(pure, "inline PayoutAction NextPayoutAction("):
-        raise AssertionError("a missing sold mail must be sent before the refund is considered")
-    require(recover, "RecoverBuyouts", "TbCharStore::LoadBuyouts(", "EvidenceFor(record)",
+    if "if (!soldMail && soldPayable)" not in function_body(pure, "inline PayoutAction NextPayoutAction("):
+        raise AssertionError("a missing sold mail must be sent before the refund is considered, and only to a "
+                             "receiver that still exists")
+    require(recover, "RecoverBuyouts", "TbCharStore::LoadBuyouts(", "RecoveryPass(", "state.recoveryCursor",
+            "EvidenceFor(record)", "tbhost::ahbot::PlanSettlement(", "FinishListedJournalSale(record)",
             "SendSoldMail(record)", "SendRefundMail(record)", "DisposeJournalItems(record)",
-            "TbCharStore::DropBuyout(record.auctionId)", "evidence->auctionListed")
-    if "auctionListed" not in recover:
-        raise AssertionError("a journal row whose auction row is still there was never bought: it is dropped")
+            "TbCharStore::DropBuyout(record.auctionId)")
+    if "if (evidence->auctionListed)" in recover:
+        raise AssertionError("a listed journal row must not be dropped on its own (review: a split can commit a "
+                             "payout and leave the delete behind)")
+    require(finish_listed, "FinishListedJournalSale", "house->RemoveAuction(trans, auction)", "FSetState(ITEM_REMOVED)",
+            "item->SaveToDB(trans)", "TbCharStore::DeleteAuctionRow(record.auctionId)")
+    require(journal_load, "TbCharStore::LoadBuyouts", "ORDER BY")
+    if "processed >= kJournalRecoveryPerTick" in recover:
+        raise AssertionError("the recovery pass must rotate through the journal, not always read the first rows")
     require(restore, "RestoreSettlement", "TbCharStore::DropBuyout(settlement.record.auctionId)")
     require(dispose, "DisposeBoughtItems", "FSetState(ITEM_REMOVED)", "item->SaveToDB(cleanup)",
             "CharacterDatabase.CommitTransaction(cleanup)")
@@ -243,6 +269,9 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("the buyer must take no listing while its journal is unusable")
     if "if (!EnsureBuyoutJournal(state))" not in enqueue:
         raise AssertionError("the buy cycle must not start while its journal is unusable")
+    if "if (!state.buyoutsRecovered)" not in enqueue:
+        raise AssertionError("the buy cycle must wait for the journal recovery: a row of this run's in-flight "
+                             "buyout must never be read by the recovery")
 
     # --- Finding 2b: unknown ownership is not a player. ---
     require(kind, "CandidateKind", "ClassifyPoolOwnership(", "OwnerKind::Unknown")

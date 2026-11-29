@@ -1,4 +1,5 @@
 #include "host/TbHostFishing.h"
+#include "host/TbBackpackSlots.h"
 
 #include "host/TbFishingGearPure.h"
 #include "host/TbHostCapitalErrands.h"
@@ -145,7 +146,7 @@ void ForEachBagItem(Player* bot, Visitor&& visit)
 {
     if (!bot)
         return;
-    for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             visit(item);
     for (std::uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)

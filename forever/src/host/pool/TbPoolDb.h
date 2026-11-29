@@ -17,6 +17,7 @@
 #include "host/TbCharStore.h"
 #include "host/TbSqlNames.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -191,6 +192,35 @@ inline bool RealmCharacterCount(std::uint32_t accountId, std::uint64_t& count)
 {
     count = 0;
     return CharacterCount("`account` = " + std::to_string(accountId) + " AND `deleteDate` IS NULL", count);
+}
+
+// Pool characters in `guids` whose `characters.surname` is NULL or empty. Batched in chunks so a large pool never sends
+// an oversized IN list. false = the `surname` column is absent.
+inline bool CharactersMissingSurname(std::vector<std::uint64_t> const& guids, std::vector<std::uint64_t>& missingOut)
+{
+    missingOut.clear();
+    if (guids.empty())
+        return true;
+    if (!TbCharStore::HasColumns("characters", { "guid", "surname" }))
+        return false;
+    constexpr std::size_t kChunkSize = 200;
+    for (std::size_t offset = 0; offset < guids.size(); offset += kChunkSize)
+    {
+        std::size_t const end = std::min(guids.size(), offset + kChunkSize);
+        std::string list;
+        for (std::size_t i = offset; i < end; ++i)
+            list += (i == offset ? "" : ",") + std::to_string(guids[i]);
+        std::string const sql = "SELECT `guid` FROM `characters` WHERE `guid` IN (" + list +
+            ") AND (`surname` IS NULL OR `surname` = '')";
+        QueryResult result = TbCharStore::Query(sql);
+        if (!result)
+            continue;
+        do
+        {
+            missingOut.push_back(result->Fetch()[0].GetUInt64());
+        } while (result->NextRow());
+    }
+    return true;
 }
 
 // One synchronous write: the caller has checked the table's columns just before it (the registry's Writable), and only a

@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 #include <set>
 #include <string>
+#include <utility>
 
 #ifdef TORTOISEBOTS_SLICE1
 
@@ -26,6 +28,7 @@
 #include "host/pool/TbPoolDb.h"
 #include "AccountMgr.h"
 #include "CharacterCache.h"
+#include "Config.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "ObjectGuid.h"
@@ -549,7 +552,10 @@ Step MakeOne(State& s)
         return Step::Made;
     }
 
-    std::string const error = BotMgr::Instance().CreateCharacter(chosen.id, name, composition.race, composition.klass, gender);
+    std::string surname;
+    if (sConfigMgr->GetBoolDefault("TortoiseBots.Names.Surnames", true) && CharacterCache::AreSurnamesEnabled())
+        surname = PickBotCharacterSurname(composition.race);
+    std::string const error = BotMgr::Instance().CreateCharacter(chosen.id, name, composition.race, composition.klass, gender, surname);
     if (!error.empty())
     {
         // The core made no character, and the reason is the composition (a race the realm's client data cannot create):
@@ -749,6 +755,54 @@ void Reconcile()
             finished, failed, stale, retained);
 }
 
+void BackfillSurnames()
+{
+    if (!Enabled())
+        return;
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Names.Surnames", true) || !CharacterCache::AreSurnamesEnabled())
+        return;
+
+    std::vector<Character> const& chars = Characters();
+    if (chars.empty())
+        return;
+
+    std::vector<std::uint64_t> guids;
+    guids.reserve(chars.size());
+    std::map<std::uint64_t, std::uint8_t> raceByGuid;
+    for (Character const& ch : chars)
+    {
+        if (ch.guid)
+        {
+            guids.push_back(ch.guid);
+            raceByGuid[ch.guid] = ch.race;
+        }
+    }
+    if (guids.empty())
+        return;
+
+    std::vector<std::uint64_t> missing;
+    if (!TbPoolDb::CharactersMissingSurname(guids, missing) || missing.empty())
+        return;
+
+    constexpr std::size_t kBackfillBatchLimit = 500;
+    std::size_t const limit = std::min(missing.size(), kBackfillBatchLimit);
+    std::vector<std::pair<std::uint64_t, std::string>> updates;
+    updates.reserve(limit);
+    for (std::size_t i = 0; i < limit; ++i)
+    {
+        std::uint64_t const guid = missing[i];
+        std::string surname = PickBotCharacterSurname(raceByGuid[guid]);
+        if (!surname.empty())
+            updates.emplace_back(guid, std::move(surname));
+    }
+    if (updates.empty())
+        return;
+
+    BotMgr::Instance().ApplyCharacterSurnames(updates);
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: backfilled surnames for {} of {} pool character(s) missing one",
+        updates.size(), missing.size());
+}
+
 namespace
 {
 // The body of both requests: `count` characters of the pool's own composition, or the one lineage alt when `lineage` is set.
@@ -841,6 +895,34 @@ CreateStart StartJob(std::uint32_t count, LineageCreate const* lineage)
 CreateStart StartCreate(std::uint32_t count)
 {
     return StartJob(count, nullptr);
+}
+
+CreateStart RefillAtStartup(std::uint32_t targetOnline)
+{
+    CreateStart start;
+    // A running reset owns the pool and starts its own rebuild; one that failed leaves the pool paused until the next
+    // restart, so neither is a moment to add characters.
+    if (Reset::Active() || !Reset::PoolAvailable())
+        return start;
+    if (!Enabled() || !CreatePerMinute())
+        return start;
+    std::uint32_t const cap = MaxCharacters();
+    std::uint32_t const needed = std::min(targetOnline, cap);
+    if (!needed)
+        return start;
+    if (Creating())
+        return start;                       // nothing can run this early, but a job is never stacked
+    std::uint32_t const present = PoolCharacters();
+    if (present == kPoolCountUnknown)
+    {
+        start.message = "the characters database did not answer how many characters the pool holds: the startup refill did not start";
+        return start;
+    }
+    if (present >= needed)
+        return start;
+    // The reset's rebuild asks for the cap and lets StartJob clamp it to what still fits; resuming that rebuild sizes the
+    // job the same way, so an interrupted refill ends at the pool size the reset would have made.
+    return StartCreate(cap);
 }
 
 CreateStart StartLineage(LineageCreate const& request)
@@ -1206,6 +1288,8 @@ namespace pool
 
 void Reconcile() {}
 
+void BackfillSurnames() {}
+
 PruneReport Prune(bool /*confirm*/)
 {
     PruneReport report;
@@ -1218,6 +1302,11 @@ CreateStart StartCreate(std::uint32_t /*count*/)
     CreateStart start;
     start.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool can create nothing";
     return start;
+}
+
+CreateStart RefillAtStartup(std::uint32_t /*targetOnline*/)
+{
+    return CreateStart();
 }
 
 CreateStart StartLineage(LineageCreate const& /*request*/)

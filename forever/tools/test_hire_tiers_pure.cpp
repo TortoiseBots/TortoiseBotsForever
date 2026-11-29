@@ -115,6 +115,53 @@ void RowLookup()
     Check(!hire::HasTierSet(rows, 4, 1, "arms", 2), "no set at that tier");
 }
 
+void PoolMaskAndWornCopy()
+{
+    hire::TierGearRow rows[3] = {};
+    rows[0].classId = 1;
+    std::strcpy(rows[0].spec, "arms");
+    rows[0].tier = 3;
+    rows[0].slot = 0;
+    rows[0].itemId = 100;
+    rows[0].itemLevel = 70;
+
+    rows[1] = rows[0];
+    rows[1].slot = 15;
+    rows[1].itemId = 101;
+    rows[1].itemLevel = 80;
+
+    rows[2] = rows[0];
+    rows[2].slot = 16;
+    rows[2].itemId = 0;
+    rows[2].itemLevel = 0;
+
+    // Above the cap the weapon row is not the kit's; the empty off-hand row and the under-cap head row are.
+    uint32_t const capped = hire::TierPoolFillSlotMask(rows, 3, 1, "arms", 0, 3, 75);
+    Check((capped & (1u << 15)) != 0, "an above-cap row is left to the pool");
+    Check((capped & (1u << 0)) == 0, "an under-cap row is the kit's");
+    Check((capped & (1u << 16)) == 0, "an item-0 row is the kit's, not a miss");
+    Check((capped & (1u << 1)) != 0, "a slot with no row is the pool's");
+
+    uint32_t const uncapped = hire::TierPoolFillSlotMask(rows, 3, 1, "arms", 0, 3, 0);
+    Check((uncapped & (1u << 15)) == 0, "without a cap every kit row is the kit's");
+    Check((uncapped & (1u << 1)) != 0, "a slot with no row stays the pool's");
+
+    uint32_t worn[hire::kTierEquipSlotCount] = {};
+    worn[10] = 500;
+    Check(hire::TierWornCopySlot(worn, 10, 500) == hire::kTierNoSlot, "the same slot is not a second copy");
+    worn[11] = 500;
+    Check(hire::TierWornCopySlot(worn, 10, 500) == 11, "a copy in the paired finger slot is found");
+    Check(hire::TierWornCopySlot(worn, 12, 500) == hire::kTierNoSlot, "a finger copy is not a trinket copy");
+    worn[15] = 600;
+    Check(hire::TierWornCopySlot(worn, 16, 600) == hire::kTierNoSlot, "a main-hand copy never pairs with the off hand");
+    Check(hire::TierSlotsArePaired(10, 11) && hire::TierSlotsArePaired(12, 13), "ring and trinket pairs");
+    Check(!hire::TierSlotsArePaired(10, 12), "a ring never pairs with a trinket");
+
+    Check(hire::RecordedTierUsable(60, 3), "a recorded tier refits at level 60 with the switch off");
+    Check(!hire::RecordedTierUsable(59, 3), "below 60 a recorded tier does not refit");
+    Check(!hire::RecordedTierUsable(60, 0) && !hire::RecordedTierUsable(60, 7), "only a real tier");
+}
+
 void Quests()
 {
     Check(hire::QuestForTier(1) == 100050, "tier 1 quest is 100050");
@@ -262,6 +309,7 @@ int main()
     Eligibility();
     SpecKeys();
     RowLookup();
+    PoolMaskAndWornCopy();
     Quests();
     Counters();
     KillRules();

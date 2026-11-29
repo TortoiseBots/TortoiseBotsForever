@@ -8,7 +8,7 @@ namespace TortoiseBots
 {
 namespace addonverbs
 {
-// Registers add/logout/remove/summon/stats/who/maintenance/autogear. World thread, startup only, after addon::AddScripts().
+// Registers add/logout/remove/summon/invite/stats/who/maintenance/autogear/armory. World thread, startup only, after addon::AddScripts().
 void RegisterAddonVerbsPassthrough();
 } // namespace addonverbs
 } // namespace TortoiseBots
