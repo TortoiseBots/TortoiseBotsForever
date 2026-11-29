@@ -4,8 +4,8 @@
 namespace ai
 {
     // Opt-in mimicry strategy (off by default; `.bot behavior <bot> mimic
-    // on|off`). Lives on the non-combat engine; the trigger fires only from
-    // the master's CMSG_USE_ITEM packet and the action re-checks range,
+    // on|off`). Lives on the non-combat engine; the trigger fires from the
+    // host's item-use hook on the master and the action re-checks range,
     // combat and mount state before casting.
     class MimicConsumableStrategy : public Strategy
     {

@@ -87,7 +87,7 @@ void UnportedPacketHandler(std::string const& name)
         { Feature::IncomingGroup, { "group invite", "uninvite", "uninvite guid", "group set leader", "party command",
             "summon request", "duel requested" } },
         { Feature::IncomingTradeAndItems, { "trade status", "trade status extended", "not enough money", "not enough reputation",
-            "cannot equip", "inventory change failure", "item push result", "master use item" } },
+            "cannot equip", "inventory change failure", "item push result" } },
         { Feature::IncomingBattleground, { "bg status" } },
         { Feature::IncomingExperience, { "levelup", "xpgain", "honorgain" } },
         { Feature::IncomingEmotes, { "receive text emote", "receive emote" } },

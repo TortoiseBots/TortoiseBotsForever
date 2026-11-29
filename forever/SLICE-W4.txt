@@ -480,3 +480,11 @@ ai/playerbot/strategy/actions/ResistGearActions.cpp
 # (forever/src/host/TbReadyCheckPure.h, TB's checkers with TB's thresholds). Registered keys: READY_KEYS in
 # forever/tools/slice_gen_context.py.
 ai/playerbot/strategy/actions/ReadyCheckAction.cpp
+
+# Player toggles: the nowar and return strategies with their two actions, and the mimic consumable action. Each
+# header sits beside the class it defines; the faction action registers with the chat actions (its creator is in
+# ChatActionContext.h) and the mimic action with the packet actions. The master's item use reaches the bot through
+# forever/src/host/TbHostMimic.*; the keys are TOGGLE_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/generic/ReturnStrategy.cpp
+ai/playerbot/strategy/actions/FactionAction.cpp
+ai/playerbot/strategy/actions/MimicConsumableAction.cpp

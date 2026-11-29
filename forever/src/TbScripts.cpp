@@ -56,6 +56,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostMimic.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
 #include "host/TbHostAltGuild.h"
@@ -2401,6 +2402,7 @@ void AddSC_tortoisebots()
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
+    tbhost::mimic::RegisterScripts();                 // the master's item use -> the mimic consumable row
 #endif
     TortoiseBots::addon::AddScripts();      // #130: PlayerScript::OnAddonMessageSent -> the TBM addon channel (host/TbAddonChannel.cpp)
     TortoiseBots::addoninfo::RegisterAddonVerbsInfo(); // #130 f-info: the "features" and "run" verbs (host/TbAddonInfo.cpp)

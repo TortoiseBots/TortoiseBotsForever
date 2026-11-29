@@ -37,6 +37,7 @@
 #include "playerbot/strategy/actions/DropQuestAction.h"
 #include "playerbot/strategy/actions/EmoteAction.h"
 #include "playerbot/strategy/actions/EquipAction.h"
+#include "playerbot/strategy/actions/FactionAction.h"
 #include "playerbot/strategy/actions/FollowActions.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
@@ -51,6 +52,7 @@
 #include "playerbot/strategy/actions/LootAction.h"
 #include "playerbot/strategy/actions/LootRollAction.h"
 #include "playerbot/strategy/actions/MailAction.h"
+#include "playerbot/strategy/actions/MimicConsumableAction.h"
 #include "playerbot/strategy/actions/MoveToRpgTargetAction.h"
 #include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
 #include "playerbot/strategy/actions/MovementActions.h"
@@ -135,6 +137,7 @@
 #include "playerbot/strategy/generic/RangedCombatStrategy.h"
 #include "playerbot/strategy/generic/ReactionStrategy.h"
 #include "playerbot/strategy/generic/ResistGearStrategy.h"
+#include "playerbot/strategy/generic/ReturnStrategy.h"
 #include "playerbot/strategy/generic/RpgStrategy.h"
 #include "playerbot/strategy/generic/RunawayStrategy.h"
 #include "playerbot/strategy/generic/SayStrategy.h"
@@ -263,7 +266,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (78 of its keys)
+    // the registry of StrategyContext (80 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -347,6 +350,8 @@ namespace slice
             creators["dungeon"] = [](PlayerbotAI* ai) { return new DungeonStrategy(ai); };
             creators["boss tactics"] = [](PlayerbotAI* ai) { return new BossTacticsStrategy(ai); };
             creators["raid consumables"] = [](PlayerbotAI* ai) { return new RaidConsumablesStrategy(ai); };
+            creators["nowar"] = [](PlayerbotAI* ai) { return new NoWarStrategy(ai); };
+            creators["return"] = [](PlayerbotAI* ai) { return new ReturnStrategy(ai); };
         }
     };
 
@@ -389,7 +394,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (146 of its keys)
+    // the registry of ActionContext (148 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -541,10 +546,12 @@ namespace slice
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastAction(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandAction(ai); };
             creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
+            creators["set return position"] = [](PlayerbotAI* ai) { return new SetReturnPositionAction(ai); };
+            creators["return"] = [](PlayerbotAI* ai) { return new ReturnAction(ai); };
         }
     };
 
-    // the registry of ChatActionContext (70 of its keys)
+    // the registry of ChatActionContext (71 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -620,10 +627,11 @@ namespace slice
             creators["set value"] = [](PlayerbotAI* ai) { return new SetValueAction(ai); };
             creators["repop"] = [](PlayerbotAI* ai) { return new RepopAction(ai); };
             creators["speak"] = [](PlayerbotAI* ai) { return new SpeakAction(ai); };
+            creators["faction"] = [](PlayerbotAI* ai) { return new FactionAction(ai); };
         }
     };
 
-    // the registry of WorldPacketActionContext (15 of its keys)
+    // the registry of WorldPacketActionContext (16 of its keys)
     class SliceWorldPacketActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -644,10 +652,11 @@ namespace slice
             creators["accept quest share"] = [](PlayerbotAI* ai) { return new AcceptQuestShareAction(ai); };
             creators["check mount state"] = [](PlayerbotAI* ai) { return new CheckMountStateAction(ai); };
             creators["ready check"] = [](PlayerbotAI* ai) { return new ReadyCheckAction(ai); };
+            creators["mimic consumable"] = [](PlayerbotAI* ai) { return new MimicConsumableAction(ai); };
         }
     };
 
-    // the registry of TriggerContext (171 of its keys)
+    // the registry of TriggerContext (173 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -824,6 +833,8 @@ namespace slice
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastTrigger(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandTrigger(ai); };
             creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
+            creators["at war"] = [](PlayerbotAI* ai) { return new AtWarTrigger(ai); };
+            creators["return"] = [](PlayerbotAI* ai) { return new ReturnTrigger(ai); };
         }
     };
 
@@ -908,7 +919,7 @@ namespace slice
         }
     };
 
-    // the registry of WorldPacketTriggerContext (10 of its keys)
+    // the registry of WorldPacketTriggerContext (11 of its keys)
     class SliceWorldPacketTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -924,6 +935,7 @@ namespace slice
             creators["check mount state"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "check mount state"); };
             creators["duel requested"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "duel requested"); };
             creators["ready check"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "ready check"); };
+            creators["master use item"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "master use item"); };
         }
     };
 
@@ -1214,7 +1226,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 90, kActions = 231, kTriggers = 253, kValues = 277;
+    constexpr unsigned kStrategies = 92, kActions = 235, kTriggers = 256, kValues = 277;
 }
 }
 

@@ -363,10 +363,10 @@ PULL_KEYS = {
     "trigger": "should pull",
     "value": "",
 }
-# The collision row: the bot unstacked itself from a real player in TB. The full factory adds the strategy to every
-# random and real-player bot (AiFactory.cpp:1546, :1588, :1631); the slice kit does not, so the strategy stays a
-# player add (.bot nc collision) and the keys below only make that add work. The action is useful only when the
-# bot overlaps a unit and a non-bot player is within reach (MovementActions.cpp:5492).
+# The collision row: the bot unstacked itself from a real player. SliceAiFactory adds the strategy to every
+# non-combat kit (the one common block near the top of AddDefaultNonCombatStrategies, so free, grouped and hired
+# bots all get it); the keys below make a player's own `.bot nc collision` work too. The action is useful only
+# when the bot overlaps a unit and a non-bot player is within reach (MovementActions.cpp:5492).
 COLLISION_KEYS = {
     "strategy": "collision",
     "action": "move out of collision",
@@ -628,7 +628,19 @@ READY_KEYS = {
     "trigger": "ready check",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS)
+# The everyday toggles a player adds: `nowar` clears every at-war flag it can, `return` walks a bot back to the
+# departure spot, and `mimic` copies the master's consumable. The faction and return actions were already compiled
+# (PositionAction.cpp, the nowar and return rows of NonCombatStrategy.cpp); this block registers their creators.
+# The mimic action reads the master's used item from the host's item-use hook (host/TbHostMimic.*), not from a packet
+# the bot never receives. The rogue poison upkeep stays out (the apply-poison actions are not compiled), so a rogue's
+# weapon-imbue mimic does nothing from level 20 on.
+TOGGLE_KEYS = {
+    "strategy": "nowar, return",
+    "action": "faction, set return position, return, mimic consumable",
+    "trigger": "at war, return, master use item",
+    "value": "",
+}
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, TOGGLE_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
