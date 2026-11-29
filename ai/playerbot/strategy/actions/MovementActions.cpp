@@ -3465,7 +3465,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
         case ai::TransportFollowPolicy::TransportFollowStep::DetachStale:
             // State with no transport behind it freezes every later move: drop
             // it here, without a teleport, and let ordinary following resume.
-            tbcompat::ClearStaleTransportStateCompat(bot);
+            ClearStaleTransportStateCompat(bot);
             return false;
         case ai::TransportFollowPolicy::TransportFollowStep::Wait:
             // The platform is not in 3D reach yet: never snap across the shaft;
