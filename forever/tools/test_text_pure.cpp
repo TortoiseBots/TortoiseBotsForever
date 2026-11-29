@@ -48,13 +48,11 @@ static void DeDeGetsGerman()
 
 static void MissingCellFallsBackToEnglish()
 {
-    tbtext::TextRow const* row = tbtext::Find(tbtext::kTextRows, std::size(tbtext::kTextRows), "hello");
-    CHECK(row != nullptr);
-    if (!row)
-        return;
-    CHECK(tbtext::Pick(*row, 1) == "Hello");
-    CHECK(tbtext::Pick(*row, 10) == "Hello");
-    CHECK(tbtext::Pick(*row, 11) == "Hello");
+    // Synthetic row: the shipped catalog has every locale filled, so the fallback is pinned on a local one.
+    tbtext::TextRow const row = { "synthetic", { "Hello", "", "", "", "", "", "", "", "", "", "", "" } };
+    CHECK(tbtext::Pick(row, 1) == "Hello");
+    CHECK(tbtext::Pick(row, 10) == "Hello");
+    CHECK(tbtext::Pick(row, 11) == "Hello");
 }
 
 static void EsMxFallsBackToEsEs()

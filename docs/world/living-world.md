@@ -117,6 +117,7 @@ Pool characters are created at level 1. On a fresh bot's first login the module 
 | **Class-quest spells** (stances, forms, totems, pets, racials) when a quest of the running world teaches them, class-masked or implied by the spell | `TortoiseBots.ClassQuestSpells` (off; the class-line autotrain already teaches these, so turning it on adds a family-0 row such as the paladin's *Sense Undead*) |
 | **At level 5, a class-sensible pair of primary professions plus First Aid and Cooking** | `TortoiseBots.AutoProfessions` (on) |
 | **Profession tools** (pick, knife, hammer, spanner, rod, pole) in a free bag slot | `TortoiseBots.AutoTools` (on) |
+| **Four bag slots** (16-slot plain bags, a hunter's matching quiver or ammo pouch, upgraded at levels 40 and 60) on login, level-up and the equipment audit | always on |
 | **Food and water** fitting the bot's level, on login and level-up | `TortoiseBots.AutoFood` (on) |
 | **A starter hunter pet** at level 10, with its pet spells | `TortoiseBots.AutoHunterPet` (on) |
 | **Pet skills** on every level-up for pool bots and your own bots | [`AiPlayerbot.PetAutoTrain`](../server/settings/world-population.md#aiplayerbotpetautotrain) (on) |
@@ -129,8 +130,10 @@ Bots keep what they find and equip what is better:
 
 - **Loot upgrades:** with [`AiPlayerbot.AutoEquipUpgradeLoot`](../server/settings/world-population.md#aiplayerbotautoequipupgradeloot) on (it is), a bot equips a drop that beats the item in the slot. [`AiPlayerbot.EquipUpgradeThreshold`](../server/settings/world-population.md#aiplayerbotequipupgradethreshold) (1.1) is the margin an item must clear.
 - **Pool gear top-up:** [`AiPlayerbot.PoolGearTopUpOnLevel`](../server/settings/world-population.md#aiplayerbotpoolgeartopuponlevel) is off; when on, a pool bot fills empty slots and replaces clearly outdated grey and white gear once per level, never green or better.
+- **Replaced gear is kept:** a piece a gear pass takes off an owned, hired, claimed or player-grouped bot goes to its bags, or to its own mailbox (kept 30 days) when the bags are full; only a masterless pool bot's replaced piece is cleared. Gear the operation itself generated (the starting outfit of a new hire, the levelled kit a tier set replaces) is cleared.
 - **Autogear for your own bots:** `.bot autogear <bot>` re-gears one of your own bots; pool bots are refused and keep progressing on their own. The command is off until [`AiPlayerbot.OwnedBotAutogearEnabled`](../server/settings/world-population.md#aiplayerbotownedbotautogearnabled) is turned on, and it stays within the quality and item-level caps. The player-facing `.autogear` builds a level-appropriate outfit within [`AiPlayerbot.RandomGearMaxLevel`](../server/settings/world-population.md#aiplayerbotrandomgearmaxlevel) and [`AiPlayerbot.RandomGearMaxItemLevelAboveLevel`](../server/settings/world-population.md#aiplayerbotrandomgearmaxitemlevelabovelevel), skipping the item ids in [`AiPlayerbot.RandomGearBlacklist`](../server/settings/world-population.md#aiplayerbotrandomgearblacklist).
-- **Spawn kit:** a fresh pool bot rolls its start level on its first login and, at level 5 or above, receives one level- and spec-fitting gear kit ([`TortoiseBots.Pool.GearOnCreate`](../server/configuration.md#forevercore-module-keys-tortoisebotsconf), on by default). The Turtle build's hand-made starting bags, ammo pouches and thrown-weapon seeding are still not part of this build; ammo, tools and food come from the module's own upkeep.
+- **Four bag slots:** a pool bot and a hired companion keep all four filled, sixteen slots per plain bag from the start, upgrading to 18 slots at level 40 and 20 at 60. A hunter's one ammo slot holds a quiver with a bow or crossbow and an ammo pouch with a gun, upgraded with its level; the other three slots stay plain bags. The bags are filled on login, on level-up and by the out-of-combat equipment audit. A real player's bags and an owned alt's bags are never touched.
+- **Spawn kit:** a fresh pool bot rolls its start level on its first login and, at level 5 or above, receives one level- and spec-fitting gear kit ([`TortoiseBots.Pool.GearOnCreate`](../server/configuration.md#forevercore-module-keys-tortoisebotsconf), on by default). The Turtle build's thrown-weapon seeding is still not part of this build; ammo, tools and food come from the module's own upkeep.
 
 <a id="mount-rules"></a>
 ## Mounts
@@ -150,6 +153,6 @@ Bots keep themselves going between fights:
 ## Not on ForeverCore yet
 
 - Flight paths and boat travel for free bots; they walk.
-- The Turtle starting kit's bags, quivers, ammo pouches and thrown-weapon seeding. (A fresh pool bot does get the module's own one-time spawn kit, above.)
+- The Turtle starting kit's thrown-weapon seeding. (A fresh pool bot does get the module's own one-time spawn kit and its four bag slots, above.)
 - Camping sessions with a tent; the "stay at an inn hub" leisure trip exists, the camp kit does not.
 - Offline AHBot stocking and buying; online free bots use the auction house directly when `TortoiseBots.World.Auction = 1` (see [Bot economy](economy.md)).

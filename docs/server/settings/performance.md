@@ -36,6 +36,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
 | [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Spreads travel destination searches over background work. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
+| [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
 | [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Milliseconds a move may take before it is given up. |
 | [`AiPlayerbot.FailedActionRetryBase`](#aiplayerbotfailedactionretrybase) | `250` | First retry delay after an action fails, in milliseconds. |
@@ -43,6 +44,8 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.FailedActionCacheTtl`](#aiplayerbotfailedactioncachettl) | `30000` | Milliseconds a failed-action record is kept. |
 | [`AiPlayerbot.FailedActionCacheMaxEntries`](#aiplayerbotfailedactioncachemaxentries) | `64` | Failed actions remembered per bot. |
 | [`AiPlayerbot.LogInGroupOnly`](#aiplayerbotlogingrouponly) | `1` | Restricts detailed per-action logging to grouped bots. |
+| [`AiPlayerbot.PerfSlowStepMs`](#aiplayerbotperfslowstepms) | `250` | Writes one line when a single bot's update step takes longer than this. |
+| [`AiPlayerbot.PerfWatchdogMs`](#aiplayerbotperfwatchdogms) | `5000` | Names the work a stalled module pass is in, every 5 s while it lasts. |
 
 ### Core settings (`worldserver.conf`)
 
@@ -201,7 +204,22 @@ Builds the bot travel network once, when the travel tables are empty.
 
 On a fresh database the travel-node tables are empty. With this on, the module builds the network during server startup, before bots log in: nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats, zeppelins, zone centres and portals, linked by pathfinding over the extracted navigation mesh, with unreachable clusters pruned. The build takes minutes: the server prints a notice not to stop the server while building, logs progress by finished node with the pairs it tried and an estimate of the time left, and once a non-empty graph is saved confirms that later starts just load it (or reports an empty result if nothing survived pruning so the next start will build again).
 
+The one-time build is the heaviest thing the module ever does, and it runs on a single thread on purpose: it reads navigation-mesh and terrain data for every map with a node, which on a small server is minutes of disk work. To keep the box usable meanwhile it runs at idle CPU and disk priority, and it holds only a bounded working set of that data (a map's tiles are released when the map is finished), so the server's memory does not grow with the number of maps. A first run on a 4-core machine with a spinning disk can still take a while; later starts only load the saved graph in seconds. The network itself is not saved until the build ends, so stopping the server midway discards it and the next start builds again.
+
 `0` skips the build: bots use the saved tables if they exist, or move directly when they are empty too.
+
+</details>
+
+### `AiPlayerbot.TravelGraphBuildPause`
+Milliseconds slept every 50 finished nodes of the one-time travel-graph build.
+**Default:** `5` · **Values:** milliseconds (`0` to `1000`; `0` disables the pause) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+Only the first-boot build (`GenerateTravelNodes`, when the travel tables are empty) reads this. It sleeps this long after every 50 finished start nodes, letting a very small or shared server answer other work between chunks of pathfinding. The build already runs at idle CPU and disk priority and releases each map's map data when it moves on, so the pause is a manual extra on top, not the thing that keeps the server alive.
+
+`0` makes the build run without pausing. A larger value (for example `50` on a 2-core VPS with other services) stretches the one-time build but leaves the box responsive. Later starts, which only load the saved graph, ignore it.
 
 </details>
 
@@ -348,5 +366,59 @@ TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engi
 - `pool`: bots counted as the pool.
 
 **Reading it:** a high `passUs` with a lot of `pool` bots means the module is doing a lot of AI work; a high `coreMs` means the bottleneck is elsewhere in the server. If bots feel slow, raise `PoolTickBudgetUs` first, or run fewer bots.
+
+</details>
+
+## Naming the step behind a stall
+
+`BOTPERF` says a window was slow, not what made it slow. One world-thread window of several seconds inside the module pass is usually a few single huge bot steps. Two lines name them:
+
+```text
+TortoiseBots: BOTSLOW ms=4210 bot=Karg guid=1234 map=389 phase=engine step=action detail=reach_melee
+TortoiseBots: BOTHANG ms=8120 bot=Karg guid=1234 map=389 phase=engine step=pathfind detail=follow
+```
+
+- **`BOTSLOW`**: one bot's update step, or one piece of work inside it, took more than `AiPlayerbot.PerfSlowStepMs`. At most one line per bot per 10 seconds, so a bot repeating the same slow step does not flood the log.
+- **`BOTHANG`**: the module's whole pass has been running longer than `AiPlayerbot.PerfWatchdogMs`. One line as soon as it is seen, another every 5 seconds while the pass lasts. The watchdog is the module's own thread and reads only the published marker, so it still answers while the world thread is stuck; the core's own freeze detector (60 seconds) is then never the first thing to report the stall.
+
+The fields are the same in both lines:
+
+| Field | Meaning |
+| :--- | :--- |
+| `ms` | The time the named work took (`BOTSLOW`; the step's total when its pieces each stayed under the threshold) or the pass's elapsed time (`BOTHANG`). |
+| `bot`, `guid`, `map` | The bot the world thread was in. `-` when the stall is between bots. |
+| `phase` | `session`, `login`, `master-away`, `entry`, `think`, `errands`, `engine` or `pass`. |
+| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, or `botmgr`/`services` for the parts of the pass outside a bot. |
+| `detail` | What the named work was doing: the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
+
+So `phase=engine step=action detail=follow` is an engine action walking the bot, and `step=pathfind` inside it is the navigation-mesh query that action made. A stall in the login burst of a cold start reads `phase=login`.
+
+Both lines go to the `tortoisebots` log category (see [Logging](logging.md)). Keep them while investigating a stall, then set the keys to `0` to stop them.
+
+### `AiPlayerbot.PerfSlowStepMs`
+Milliseconds above which one bot's update step writes a `BOTSLOW` line.
+**Default:** `250` · **Values:** milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
+
+<details>
+<summary>How it works in detail</summary>
+
+Each bot's update step is timed on the world thread. The threshold applies to that one bot, not to the pass: a pass with sixty lively bots stays quiet while one bot that spent 4 seconds in a path query writes one line. The line names the piece of work that was running while the time went: every change of work closes the previous span, and a span over the threshold writes its line there, so a long action followed by cheap bookkeeping still names the action instead of the bookkeeping. A step whose pieces each stayed under the threshold but together went over writes one line at its end with the step's total. A bot writes at most one line per 10 seconds.
+
+`0` stops the timing and the line.
+
+</details>
+
+### `AiPlayerbot.PerfWatchdogMs`
+Milliseconds the module's pass may run before the watchdog writes a `BOTHANG` line.
+**Default:** `5000` · **Values:** milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
+
+<details>
+<summary>How it works in detail</summary>
+
+The pass is one world-tick call of the module: the bot updates and the module's other world services. A module-owned thread checks it every half second. Once it has run past this threshold the watchdog writes one line with the published marker (the bot and the work the world thread was in), then one more every 5 seconds until the pass returns. The defaults leave eleven lines before the core's 60-second freeze detector ends the server, which is the point: the log names the stuck step instead of only the hang.
+
+The watchdog reads atomics and the marker (a seqlock) only. It takes no lock, reads no container and touches no world state, so it keeps reporting while the world thread is stuck.
+
+`0` stops the watchdog; the thread is started with the world either way and stays idle.
 
 </details>

@@ -1234,14 +1234,14 @@
     const render = () => {
       const q = input.value.trim().toLowerCase();
       if (!q) { close(); return; }
-      const startsWith = r => (r.name.toLowerCase().startsWith(q) ? 0 : 1);
+      const startsWith = r => (charName(r).toLowerCase().startsWith(q) ? 0 : 1);
       items = botRows()
-        .filter(r => r.name.toLowerCase().includes(q))
-        .sort((a, b) => startsWith(a) - startsWith(b) || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
+        .filter(r => charName(r).toLowerCase().includes(q))
+        .sort((a, b) => startsWith(a) - startsWith(b) || Number(b.online) - Number(a.online) || charName(a).localeCompare(charName(b)))
         .slice(0, 8);
       active = 0;
       box.innerHTML = items.length
-        ? items.map(r => `<div class="qf-row" role="option" data-guid="${esc(r.guid)}"><span class="qf-name" style="color: ${classColor(r.cls)};">${esc(r.name)}</span><span class="qf-meta">L${esc(r.level)} ${esc(capClass(r.cls))}${r.live && r.live.player ? ' · player' : ''} · ${r.online ? 'online' : 'offline'}</span></div>`).join('')
+        ? items.map(r => `<div class="qf-row" role="option" data-guid="${esc(r.guid)}"><span class="qf-name" style="color: ${classColor(r.cls)};">${esc(charName(r))}</span><span class="qf-meta">L${esc(r.level)} ${esc(capClass(r.cls))}${r.live && r.live.player ? ' · player' : ''} · ${r.online ? 'online' : 'offline'}</span></div>`).join('')
         : '<div class="qf-empty">No bot matches.</div>';
       box.hidden = false;
       paint();
@@ -2786,7 +2786,7 @@
     const dot = document.createElement('div');
     dot.className = 'bot-dot' + (b.player ? ' player-dot' : '');
     if (b.player) {
-      dot.title = `${b.name} (player, L${b.level})`;
+      dot.title = `${charName(b)} (player, L${b.level})`;
       // Ring in the class colour: the CSS hollows the centre, the border
       // colour has to be set here (currentColor is the text colour).
       dot.style.borderColor = classColor(b.class);
@@ -2836,7 +2836,7 @@
       ? `<br><span style="color: var(--accent-red);">Issue:</span> ${esc(ISSUE_LABELS[issue.type] || issue.type)} (${esc(fmtDuration(issue.duration_sec))})`
       : '';
     el.mapTooltip.innerHTML = `
-      <strong style="color: #fff;">${esc(b.name)}</strong> (${esc(b.class)} Lvl ${esc(b.level)})${liveKindBadge(b)}<br>
+      <strong style="color: #fff;">${esc(charName(b))}</strong> (${esc(b.class)} Lvl ${esc(b.level)})${liveKindBadge(b)}<br>
       ${b.player
         ? `<span style="color: var(--text-muted);">Group:</span> ${b.group ? `#${esc(b.group)}` : 'solo'}<br>`
         : `<span style="color: var(--text-muted);">Role:</span> ${esc(roleLabel(b))}<br>`}
@@ -2997,10 +2997,22 @@
     return 'pool';
   }
 
+  // The name the page shows for a character: "Name Surname" when the module
+  // (or the database) reports a surname, the plain name otherwise. Identity
+  // comparisons — fight frames, ready checks, activity lookups — keep using
+  // `name`, which is what those datagrams carry.
+  function charName(o) {
+    if (!o) return '';
+    const name = o.name == null ? '' : String(o.name);
+    const surname = o.surname ? String(o.surname) : '';
+    return surname ? `${name} ${surname}` : name;
+  }
+
   function makeBotRow(db, live) {
     return {
       guid: live ? live.guid : db.guid,
       name: live ? live.name : db.name,
+      surname: (live && live.surname) || (db && db.surname) || '',
       kind: rowKind(db, live),
       cls: String((live && live.class) || (db ? classNameById(db.class) : '') || 'unknown').toLowerCase(),
       level: live ? live.level : db.level,
@@ -3087,7 +3099,7 @@
   const BOT_COLS = {
     name: {
       label: 'Name',
-      sort: r => r.name.toLowerCase(),
+      sort: r => charName(r).toLowerCase(),
       cell: (r, ctx) => {
         const issue = ctx.issues[r.guid];
         const badge = issue
@@ -3095,7 +3107,8 @@
           : '';
         const pvp = pvpBadge(r.live) || worldPvpBadge(r.live);
         const kind = kindBadge(r.kind);
-        return `<a class="bot-name bot-link" style="color: ${classColor(r.cls)};" title="${esc(r.name)}" href="${esc(routeHash({ tab: 'roster', bot: r.guid, ptab: state.profileTab }))}">${esc(r.name)}</a>${kind}${pvp ? ` ${pvp}` : ''}${badge}`;
+        const name = charName(r);
+        return `<a class="bot-name bot-link" style="color: ${classColor(r.cls)};" title="${esc(name)}" href="${esc(routeHash({ tab: 'roster', bot: r.guid, ptab: state.profileTab }))}">${esc(name)}</a>${kind}${pvp ? ` ${pvp}` : ''}${badge}`;
       }
     },
     class: {
@@ -3331,13 +3344,13 @@
   const profNames = r => r.profs.map(p => skillNameById(p.skill));
 
   function matchBotSearchWord(r, w) {
+    const text = charName(r).toLowerCase();
     if (w.includes(',')) {
       const parts = w.split(',').map(s => s.trim()).filter(Boolean);
       if (!parts.length) return true;
-      const name = r.name.toLowerCase();
-      return parts.some(p => name.includes(p));
+      return parts.some(p => text.includes(p));
     }
-    return r.name.toLowerCase().includes(w) || r.cls.includes(w) || r.spec.toLowerCase().includes(w) || r.kind.includes(w) || r.guild.toLowerCase().includes(w) || r.race.toLowerCase().includes(w);
+    return text.includes(w) || r.cls.includes(w) || r.spec.toLowerCase().includes(w) || r.kind.includes(w) || r.guild.toLowerCase().includes(w) || r.race.toLowerCase().includes(w);
   }
 
   function renderRoster() {
@@ -4734,7 +4747,7 @@
     const isPlayer = !!(live && live.player);
 
     if (el.armoryName) {
-      el.armoryName.textContent = s ? s.name : (live ? live.name : '…');
+      el.armoryName.textContent = s ? charName(s) : (live ? charName(live) : '…');
       el.armoryName.style.color = clsName ? classColor(clsName) : '#fff';
     }
     if (el.armorySubtitle) {
@@ -4938,8 +4951,10 @@
     const nameOf = m => {
       const cls = classNameById(m.class);
       const label = m.name || `#${m.guid}`;
-      if (m.guid === guid) return `<strong style="color: ${classColor(cls)};">${esc(label)}</strong>`;
-      return m.gone ? `<span class="cell-muted">${esc(label)} (deleted)</span>` : botLink(m.guid, label, cls);
+      const known = state.roster && state.roster.find(r => r.guid === m.guid);
+      const shown = known && known.surname ? `${label} ${known.surname}` : label;
+      if (m.guid === guid) return `<strong style="color: ${classColor(cls)};">${esc(shown)}</strong>`;
+      return m.gone ? `<span class="cell-muted">${esc(shown)} (deleted)</span>` : botLink(m.guid, shown, cls);
     };
     const founder = lin.members[0];
     const parent = lin.parent_guid ? lin.members.find(m => m.guid === lin.parent_guid) : null;
@@ -6280,9 +6295,9 @@
 
       state.lastSnapshotAt = Date.now();
       applyServerStatus(data.server);
-      // Server info rides outside the refresh gate alongside server health, so a queued snapshot cannot later overwrite a newer server_info (such as a disabled Behaviour panel).
+      // Server info rides outside the refresh gate alongside server health: it keeps updating while paused, and a queued snapshot cannot later overwrite a newer server_info (such as a disabled Behaviour panel).
       applyServerInfo(data.info);
-      // The roster, the issues and what draws them follow the refresh rate (frozen while paused); the server's health above does not.
+      // The roster, the issues and what draws them follow the refresh rate (frozen while paused); the server's health and info above do not.
       refreshGate.submit('snapshot', () => {
         const prevCount = state.bots.length;
         state.bots = Array.isArray(data.bots) ? data.bots : [];
@@ -8591,7 +8606,7 @@
         : '<span class="cmd-meter cmd-deadtxt">Dead</span><span class="cmd-meter"></span>';
       return `<div class="cmd-row ${r.alive ? '' : 'dead'}">
         ${cmdIcon(r.role, r.alive ? r.roleLabel : r.roleLabel + ' (dead)')}
-        <span class="cmd-who"><b>${r.lead ? '★ ' : ''}${cmdBotLink(r.guid, r.name)}</b> <span class="muted">${esc(r.cls)}${r.level ? ' · ' + esc(r.level) : ''}</span>${cmdDoingHtml(bind, r.guid)}</span>
+        <span class="cmd-who"><b>${r.lead ? '★ ' : ''}${cmdBotLink(r.guid, charName(r))}</b> <span class="muted">${esc(r.cls)}${r.level ? ' · ' + esc(r.level) : ''}</span>${cmdDoingHtml(bind, r.guid)}</span>
         ${bars}<span class="cmd-dist">${dist}</span></div>`;
     }).join('');
   }
@@ -8624,7 +8639,7 @@
     const tgtHtml = tgt ? `<span class="muted"> → ${esc(tgt)}</span>` : '';
     return `<div class="cmd-row ${r.alive ? '' : 'dead'}">
       ${cmdIcon(r.role, r.alive ? r.roleLabel : r.roleLabel + ' (dead)')}
-      <span class="cmd-who"><b>${r.lead ? '★ ' : ''}${cmdBotLink(r.guid, r.name)}</b> <span class="muted">${esc(r.cls)}${r.level ? ' · ' + esc(r.level) : ''}${b.act ? ' · ' + esc(b.act) + (b.res ? b.res : '') : ''}${cast}</span>${cmdDoingHtml(bind, r.guid)}${tgtHtml}</span>
+      <span class="cmd-who"><b>${r.lead ? '★ ' : ''}${cmdBotLink(r.guid, charName(r))}</b> <span class="muted">${esc(r.cls)}${r.level ? ' · ' + esc(r.level) : ''}${b.act ? ' · ' + esc(b.act) + (b.res ? b.res : '') : ''}${cast}</span>${cmdDoingHtml(bind, r.guid)}${tgtHtml}</span>
       ${bars}<span class="cmd-dist">${dist}${away}</span></div>`;
   }
 
@@ -9857,7 +9872,7 @@
       if (!(on.botnames || isLead || isFd || layoutNamed.indexOf(b.name) >= 0)) return;
       const p = CmdView.project(b.x, b.y);
       const rank = isLead || isFd ? 0 : CmdView.roleKey(b) === 'tank' ? 1 : 2;
-      labelCand.push({ b, rank, isLead, item: { id: 'b:' + (b.guid || b.name), name: (isLead ? '★ ' : '') + b.name, x: p.x, y: p.y } });
+      labelCand.push({ b, rank, isLead, item: { id: 'b:' + (b.guid || b.name), name: (isLead ? '★ ' : '') + charName(b), x: p.x, y: p.y } });
     });
     labelCand.sort((a, b) => a.rank - b.rank);
     const labelIds = {};
@@ -9876,7 +9891,7 @@
         + (on.bots ? `<circle class="dot" cx="${f(p.x)}" cy="${f(p.y)}" r="${f(6 * k)}"/>` : '')
         + (on.statusicons ? bossBotMarks(b, p, k) : '')
         + (on.bots ? overlay(b, 'bot', p, (isLead ? 11 : 6) * k) : '')
-        + (named ? `<text x="${f(p.x + 10 * k)}" y="${f(p.y + 4 * k)}" style="font-size:${f(11.5 * k)}px;stroke-width:${f(3 * k)}px">${isLead ? '★ ' : ''}${esc(b.name)}</text>` : '')
+        + (named ? `<text x="${f(p.x + 10 * k)}" y="${f(p.y + 4 * k)}" style="font-size:${f(11.5 * k)}px;stroke-width:${f(3 * k)}px">${isLead ? '★ ' : ''}${esc(charName(b))}</text>` : '')
         + '</g>';
     });
     // the bosses last: on top of every enemy and party dot, then the markers of the ones off the part of the map in view
@@ -10619,7 +10634,7 @@
       + `<span class="badge ${bind.view ? 'badge-info' : 'badge-warn'}" title="The commander's TBM:VIEW perception feed">feed ${bind.view ? 'on' : 'off'}</span>`);
     const leadBot = CmdView.leadBot(bind);
     const raidWhy = CmdView.isRaid(bind) ? CmdView.whyWaiting(bind, nowSec) : '';
-    setHtml(card.querySelector('.cmd-sub'), `Led by <b>${leadBot ? cmdBotLink(leadBot.guid, leadBot.name) : esc(bind.lead || '?')}</b> &middot; group ${esc(bind.group)}`
+    setHtml(card.querySelector('.cmd-sub'), `Led by <b>${leadBot ? cmdBotLink(leadBot.guid, charName(leadBot)) : esc(bind.lead || '?')}</b> &middot; group ${esc(bind.group)}`
       + (rb && rb.text ? ` &middot; <span class="cmd-runstep${rb.paused ? ' paused' : ''}" title="${esc((rb.note ? rb.note + '. ' : '') + (rb.changedAgo != null ? 'Last change ' + CmdView.ageText(rb.changedAgo) + ' ago.' : ''))}">${esc((bind.run.plan ? bind.run.plan + ' · ' : '') + rb.text)}</span>` : '')
       + (raidWhy ? ` &middot; <span class="cmd-waiting" title="What the run waits on and for how long">${esc(raidWhy)}</span>` : ''));
     const warns = CmdView.warnings(bind, { ageSec: demo ? 0 : age >= 0 ? age : null });
@@ -13641,7 +13656,7 @@
            <span class="cmd-meter">${r.hasPower ? cmdBarHtml(r.power, r.powerKind, r.powerKind + ' ' + r.powerText) : '<span class="muted">–</span>'}</span>`;
       return `<div class="cmd-row ${r.dead ? 'dead' : ''}">
         ${cmdIcon(r.role, r.roleLabel + (r.dead ? ' (dead)' : ''))}
-        <span class="cmd-who"><b>${cmdBotLink(r.guid, r.name)}</b>${r.player ? ' <span class="badge badge-info" title="A real player online in this run">player</span>' : ''} <span class="muted">${esc(r.cls)}${r.level ? ' · ' + esc(r.level) : ''}</span></span>
+        <span class="cmd-who"><b>${cmdBotLink(r.guid, charName(r))}</b>${r.player ? ' <span class="badge badge-info" title="A real player online in this run">player</span>' : ''} <span class="muted">${esc(r.cls)}${r.level ? ' · ' + esc(r.level) : ''}</span></span>
         ${bars}<span class="cmd-dist">${esc(r.state)}</span></div>`;
     };
     return DgnView.memberGroups(rows).map(g =>
@@ -13790,12 +13805,12 @@
           const word = RaidView.stateWord(group);
           const members = group.members || [];
           const bots = members.filter(m => !m.player).length;
-          const players = members.filter(m => m.player).map(m => m.name);
+          const players = members.filter(m => m.player).map(m => charName(m));
           const down = members.filter(m => m.dead || m.offline).length;
           return `<tr class="raid-run-row" data-run="${esc(run.key)}" data-group="${esc(String(group.group))}" title="Open the live view of this group">
             <td>${esc(dgnRunName(run))}</td>
             <td>${esc(group.key)}${group.bound && group.commander ? ' <span class="cell-muted">bound</span>' : ''}${group.observed ? '' : ' <span class="cell-muted">roster</span>'}</td>
-            <td>${group.leader ? esc(group.leader) : '<span class="cell-muted">–</span>'}</td>
+            <td>${group.leader ? esc(charName(members.find(m => m.name === group.leader)) || group.leader) : '<span class="cell-muted">–</span>'}</td>
             <td>${bots}${players.length ? ' + ' + esc(players.join(', ')) : ''}</td>
             <td>${down || '–'}</td>
             <td><span class="cmd-state s-${esc(word.replace(/\s+/g, '-'))}">${esc(word)}</span></td>
@@ -13816,7 +13831,7 @@
   function raidUngroupedListHtml(run) {
     const solo = (run && run.ungrouped) || [];
     if (!solo.length) return '';
-    const names = solo.map(m => m && m.name ? esc(m.name) : '').filter(Boolean).join(', ');
+    const names = solo.map(m => m && m.name ? esc(charName(m)) : '').filter(Boolean).join(', ');
     return `<div class="raid-ungrouped muted">${esc(dgnRunName(run))} &middot; Not in a group &middot; ${solo.length}: ${names}</div>`;
   }
 
@@ -13858,9 +13873,12 @@
         ? ` <a class="badge badge-info" href="#/commanders/${esc(encodeURIComponent(group.commander))}" title="Open the bound commander's card">bound &middot; ${esc(group.commander)}</a>`
         : '')
       + ` <span class="badge badge-info" title="Instance copy ${esc(String(run.instance))} of map ${esc(String(run.map))}">instance ${esc(String(run.instance))}</span>`);
-    setHtml(card.querySelector('.cmd-title'), `${esc(name)} &middot; group ${esc(group.key)} &middot; led by <b>${bind.lead ? cmdBotLink((bind.bots.find(b => b.name === bind.lead) || {}).guid, bind.lead) : esc(group.leader || '?')}</b> &middot; <span class="cmd-state s-${esc(word.replace(/\s+/g, '-'))}">${esc(word)}</span>`);
+    const leadBot = bind.lead ? bind.bots.find(b => b.name === bind.lead) : null;
+    const leadName = leadBot ? charName(leadBot) : (bind.lead || group.leader || '?');
+    const leadHtml = leadBot ? cmdBotLink(leadBot.guid, leadName) : esc(leadName);
+    setHtml(card.querySelector('.cmd-title'), `${esc(name)} &middot; group ${esc(group.key)} &middot; led by <b>${leadHtml}</b> &middot; <span class="cmd-state s-${esc(word.replace(/\s+/g, '-'))}">${esc(word)}</span>`);
     setHtml(card.querySelector('.cmd-sub'),
-      `Led by <b>${bind.lead ? cmdBotLink(bind.bots.find(b => b.name === bind.lead)?.guid, bind.lead) : esc(group.leader || '?')}</b> &middot; group ${esc(String(group.group))}`
+      `Led by <b>${leadHtml}</b> &middot; group ${esc(String(group.group))}`
       + (rb && rb.text ? ` &middot; <span class="cmd-runstep${rb.paused ? ' paused' : ''}" title="${esc((rb.note ? rb.note + '. ' : '') + (rb.changedAgo != null ? 'Last change ' + CmdView.ageText(rb.changedAgo) + ' ago.' : ''))}">${esc((bind.run.plan ? bind.run.plan + ' · ' : '') + rb.text)}${why ? ' · ' + esc(why) : ''}</span>` : why ? ` &middot; <span class="cmd-waiting" title="What the run waits on and for how long">${esc(why)}</span>` : ''));
     card.querySelector('.cmd-orders').parentElement.querySelector('.cmd-h').style.display = 'none';
     setHtml(card.querySelector('.cmd-orders'), '');
@@ -14120,7 +14138,7 @@
   function raidUngroupedHtml(run) {
     const solo = (run && run.ungrouped) || [];
     if (!solo.length) return '';
-    const names = solo.map(m => m && m.name ? esc(m.name) : '').filter(Boolean).join(', ');
+    const names = solo.map(m => m && m.name ? esc(charName(m)) : '').filter(Boolean).join(', ');
     return `<h4 class="cmd-subgroup cmd-ungrouped">Not in a group &middot; ${solo.length} up</h4>`
       + `<div class="cmd-row cmd-ungrouped-row"><span class="cmd-who muted">${names}</span></div>`;
   }
@@ -14277,7 +14295,7 @@
       ? '<table class="dgn-table"><thead><tr><th>Dungeon</th><th>Player</th><th>Bots</th><th>Down</th><th>State</th><th>Seen</th></tr></thead><tbody>'
         + runs.map((r, i) => {
           const labels = DgnView.copyLabels(runs);
-          const players = (r.members || []).filter(m => m.player).map(m => m.name);
+          const players = (r.members || []).filter(m => m.player).map(m => charName(m));
           return `<tr class="dgn-run-row" data-run="${esc(r.key)}" data-i="${i}" title="Open the live view of this run">
             <td>${esc(dgnRunName(r))}${labels[r.key] ? ` <span class="cell-muted">copy ${labels[r.key]}</span>` : ''}</td>
             <td>${players.length ? esc(players.join(', ')) : '<span class="cell-muted">no player</span>'}</td>

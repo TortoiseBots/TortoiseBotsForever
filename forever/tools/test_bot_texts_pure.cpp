@@ -67,14 +67,19 @@ static void LocaleCellWinsAndEmptyFallsBack()
     CHECK(bottexts::GetBotText(table, true, "hello", 0, 5) == "Hello");
 }
 
-static void PlaceholderFormFallsBackToTheName()
+// The failing case of #454: with the switch off the placeholder form answered the name, so a bot whispered
+// `use_command_item_error` to the player. Off now answers the empty text, like the one-argument lookup; on, a row the table
+// lacks still answers the name, which is how the engine passes a literal line as its own key.
+static void PlaceholderFormIsSilentWhenOffAndFallsBackToTheNameWhenOn()
 {
     bottexts::Table table;
     table["quest_accepted"].push_back(EntryOf("I have accepted %quest"));
     CHECK(bottexts::GetBotText(table, true, "quest_accepted", { { "%quest", "The Thing" } }, 0) ==
           "I have accepted The Thing");
     CHECK(bottexts::GetBotText(table, true, "no_such_key", { { "%quest", "The Thing" } }, 0) == "no_such_key");
-    CHECK(bottexts::GetBotText(table, false, "quest_accepted", { { "%quest", "The Thing" } }, 0) == "quest_accepted");
+    CHECK(bottexts::GetBotText(table, false, "quest_accepted", { { "%quest", "The Thing" } }, 0).empty());
+    CHECK(bottexts::GetBotText(table, false, "no_such_key", { { "%quest", "The Thing" } }, 0).empty());
+    CHECK(bottexts::GetBotText(table, false, "use_command_item_error", { { "%item", "[Potion]" } }, 0).empty());
 }
 
 static void ReplaceAllTerminates()
@@ -140,6 +145,18 @@ static void LegacyUseCommandNormalizesTargetPlaceholder()
     CHECK(taunt.loc[3] == "Beiß mich, <target>!");
 }
 
+static void LegacyFrenchQuestNormalizesPlaceholder()
+{
+    bottexts::Entry french = EntryOf("I have accepted %quest", { { 2, "J’ai accepté la %quête." } });
+    bottexts::NormalizeEntry("quest_accepted", french);
+    CHECK(french.loc[2] == "J’ai accepté la %quest.");
+
+    bottexts::Entry taunt = EntryOf("Bite me, <target>!", { { 2, "Va te faire voir, <target> !" } });
+    bottexts::NormalizeEntry("taunt", taunt);
+    CHECK(taunt.text == "Bite me, <target>!");
+    CHECK(taunt.loc[2] == "Va te faire voir, <target> !");
+}
+
 static void QuestAcceptPrivacyFollowsToggle()
 {
     CHECK(bottexts::QuestAcceptIsPrivate(true, true));
@@ -153,10 +170,11 @@ int main()
     LoadedRowAnswersWithToggleOn();
     RandomPickAmongTwoRows();
     LocaleCellWinsAndEmptyFallsBack();
-    PlaceholderFormFallsBackToTheName();
+    PlaceholderFormIsSilentWhenOffAndFallsBackToTheNameWhenOn();
     ReplaceAllTerminates();
     ReplacePlaceholdersSkipsTheEmptyFrom();
     LegacyUseCommandNormalizesTargetPlaceholder();
+    LegacyFrenchQuestNormalizesPlaceholder();
     QuestAcceptPrivacyFollowsToggle();
 
     if (g_fail)

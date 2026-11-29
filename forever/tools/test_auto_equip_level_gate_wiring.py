@@ -48,7 +48,7 @@ def check_gate(action_src):
         "sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel",
         "tbs_poolgear::IsPoolBot(bot)",
         "tbs_poolgear::IsHired(bot)",
-        "false,",
+        "TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),",
         "ai->HasRealPlayerMaster()",
         "ItemTemplate const* proto = item->GetTemplate();",
         "proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR",
@@ -98,7 +98,7 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
         self.assertIn('#include "runtime/GearEffectiveLevelPolicy.h"', USAGE)
         self.assertIn('#include "runtime/PoolGearTopUpPolicy.h"', USAGE)
         start = USAGE.index("ItemUsage ItemUsageValue::QueryItemUsageForEquip(")
-        gate = USAGE[start:USAGE.index("uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);", start)]
+        gate = USAGE[start:USAGE.index("uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, ai);", start)]
         for needle in (
             "TortoiseBots::PoolGearTopUpEligible(",
             "sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel",

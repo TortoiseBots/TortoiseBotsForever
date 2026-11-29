@@ -20,6 +20,7 @@
 #include <string>
 #include <unordered_map>
 #include <ctime>
+#include <utility>
 #include <vector>
 
 class Player;
@@ -58,7 +59,11 @@ public:
     // Empty string = the saves were QUEUED; the character commit is asynchronous, and only when it succeeds are the login side
     // committed, OnPlayerCreate fired and the character cache told (ConfirmCreations in Update). A caller that needs a confirmed
     // character reads the database (the pool's registry does; see host/pool/TbPoolCreate.cpp).
-    std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender);
+    std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender,
+        std::string const& surname = {});
+    // Batch-writes surnames to `characters.surname` via CHAR_UPD_CHAR_SURNAME and updates CharacterCache.
+    // No-op when updates is empty or Classic.CharacterSurnames is off.
+    void ApplyCharacterSurnames(std::vector<std::pair<uint64, std::string>> const& updates);
     // True from CreateCharacter until its creation is complete (the character commit answered, the login side committed and
     // OnPlayerCreate fired). The pool marks a row ready only after that, so a crash in the window never leaves a ready pool
     // character with no `realmcharacters` row.
@@ -212,12 +217,20 @@ public:
     bool RaidsEnabled() const { return _raidsEnabled; }
     // `.tb enter`: the bot walks into the area trigger's box (its engine is down meanwhile) and the core's own area-trigger handler is called for it
     // (WorldSession::HandleAreaTriggerOpcode, MiscHandler.cpp:538), which asks the core's entry rule and teleports it. `leader` (not empty) = the
-    // party leader's guid: the bot calls the handler only after the leader stands on the trigger's target map (followers enter after their leader
-    // into the SAME instance: the group's recent instance, MapManager.cpp:300). `direct` = the D1 fallback: no walk and no handler, the same checks,
+    // party leader's guid: the bot calls the handler only after the leader stands on the trigger's target map and the instance the core
+    // would select for the bot is the leader's (MapManager.cpp:264-303: a human member's live copy first, then a lock, then the recent one).
+    // `direct` = the D1 fallback: no walk and no handler, the same checks,
     // then Player::TeleportTo to the trigger's target (the instance's entrance when it names one), exactly the handler's last step.
     // Empty `code` = started (the walk begins), else the refusal (nothing was started or changed).
     struct EntryStart { std::string code; std::string text; };
     EntryStart StartEntry(ObjectGuid botGuid, uint32 triggerId, ObjectGuid leader, bool direct);
+    // `.tb enter map <id>` through a server-side area trigger spawn (host/TbH4.h): there is no DB2 box to walk into, so the
+    // bot walks into the spawn's real shape (its box/polygon/cylinder/disk or sphere with the spawn's rotation, tested the
+    // way the core's AreaTrigger::SearchUnitIn* test it) and the core's own trigger teleports it. The host never teleports
+    // an entrance itself. `leader` as in StartEntry: a follower waits at a point outside the shape until the core would
+    // select its leader's instance for it, and a refused leader refuses the rest (`leader-refused`). `safeLocId` and
+    // `targetMap` are the index's answer.
+    EntryStart StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint32 safeLocId, uint32 targetMap, ObjectGuid leader);
     // What `.tb state` shows: the way of the last map change and its refusal. `entering` is true while a walk or a teleport of an entry is running.
     struct EntryInfo
     {
@@ -267,14 +280,26 @@ private:
     struct Entry
     {
         bool active = false;
+        bool serverAt = false;         // a server-side trigger spawn: the bot walks into its shape, the core teleports it
+        uint32 spawnId = 0;            // that spawn (areatrigger.SpawnId), when serverAt
         uint32 triggerId = 0;
         uint32 targetMap = 0;
         uint32 safeLocId = 0;          // the trigger's target safe location (world_safe_locs id)
         ObjectGuid leader;             // empty = this bot is the leader (no gate)
+        ObjectGuid group;              // the party it was ordered with: a follower whose party changed is cancelled
+        uint32 instanceId = 0;         // the instance its leader was released into (0 = none to check on arrival)
+        bool released = false;         // the follower rule admitted this bot: a landing before it is not this job's transfer
+        uint32 sourceMap = 0;          // the way back out of a landing in another copy: the order spot, or for a
+                                       // server-side entrance a point checked to be outside the spawn's shape
+        float sourceX = 0.0f;
+        float sourceY = 0.0f;
+        float sourceZ = 0.0f;
+        float sourceO = 0.0f;
         bool direct = false;
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
         uint32 stepMs = 0;
+        uint32 enteringMs = 0;         // time spent inside a server-side spawn's shape waiting for the core's teleport
         uint32 noProgressMs = 0;
         float bestDist = 1.0e9f;
         std::string phase;
@@ -292,6 +317,7 @@ private:
         uint32 ownerLoadingMs = 0;   // how long the account's real session has been loading a character
         uint32 thinkMs = 0;
         uint32 lastTurnMs = 0;       // world time of this bot's last pass, so a budgeted bot gets the time since its last turn
+        std::int64_t lastSlowLogMs = 0;   // when this bot last wrote a BOTSLOW line (one per 10 s at most)
         bool useEngine = false;      // marked "engine": runs the real PlayerbotAI instead of the spike's follow/assist
         bool engineFailed = false;   // the brain could not be built: the bot stays on the spike behaviour until re-marked
         std::string engineNote;      // why, for `.tb where`
@@ -358,6 +384,9 @@ private:
     // H4 private steps
     void UpdateEntry(Bot& bot, Player* me, uint32 diff);
     void FailEntry(Bot& bot, std::string code, std::string text);
+    // A landing in another copy than the leader's is undone: the bot goes back to where its entry was ordered from, and the
+    // message says whether the core took the return teleport.
+    void UndoEntryLanding(Bot& bot, Player* me, std::string text);
     void TrackLife(Bot& bot, Player* me);
     void FreeThink(Bot& bot, Player* me);
     void GhostRescue(Bot& bot, Player* me);

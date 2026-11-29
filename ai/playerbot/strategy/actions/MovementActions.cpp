@@ -23,6 +23,7 @@
 #include "playerbot/TravelMgr.h"
 #include "host/travel/TbTravelNodeCore.h"
 #include "host/TbGuidKey.h"
+#include "host/TbPerfGuard.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/TravelRouteCachePolicy.h"
@@ -2218,6 +2219,7 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
 
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite)
 {
+    TortoiseBots::perfguard::ScopedStep perfWork("movement");
     WorldPosition endPos(mapId, x, y, z);
     if (endPos.isValid() && mapId == bot->GetMapId())
     {

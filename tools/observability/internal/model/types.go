@@ -24,9 +24,13 @@ var AcceptedAnomalyTypes = map[string]bool{
 // position, group) and leave bot-only detail empty; GroupID is the core
 // group id (0 = ungrouped).
 type BotSnapshot struct {
-	Name   string `json:"name"`
-	GUID   uint32 `json:"guid"`
-	Player bool   `json:"player,omitempty"`
+	Name string `json:"name"`
+	// Surname is the character's surname, additive to the roster: the page
+	// shows "Name Surname", while Name stays the identity the fight and
+	// commander datagrams carry. An older module omits it and it reads empty.
+	Surname string `json:"surname,omitempty"`
+	GUID    uint32 `json:"guid"`
+	Player  bool   `json:"player,omitempty"`
 	// Alt marks an autonomous owned alt-bot (Issue #872). Additive since
 	// protocol v10; an older module omits it and it reads false.
 	Alt bool `json:"alt,omitempty"`
@@ -550,6 +554,61 @@ type SnapshotPayload struct {
 	Info     *ServerInfoPayload `json:"info,omitempty"`
 }
 
+// MapPositionRow is one unit in the bounded map feed (GET /api/v1/map/positions):
+// the place and facing a 3D viewer draws, plus the health, target and state
+// its card shows. It is a projection of the roster row, not the row itself.
+type MapPositionRow struct {
+	GUID     uint32  `json:"guid"`
+	Name     string  `json:"name"`
+	Surname  string  `json:"surname,omitempty"`
+	Player   bool    `json:"player,omitempty"`
+	Kind     string  `json:"kind,omitempty"`
+	Class    string  `json:"class,omitempty"`
+	Role     string  `json:"role,omitempty"`
+	Level    uint32  `json:"level,omitempty"`
+	GroupID  uint32  `json:"group,omitempty"`
+	HP       uint32  `json:"hp"`
+	MaxHP    uint32  `json:"max_hp"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+	Z        float64 `json:"z"`
+	O        float64 `json:"o"` // facing in radians; 0 = +x north
+	Target   string  `json:"target,omitempty"`
+	State    string  `json:"state"` // combat, moving, busy, stalled, resting, dead, idle
+	SubGroup uint32  `json:"subgroup,omitempty"`
+	// Instance is the instance copy the unit is in (0 in the open world).
+	// Absent from a module older than the instance field, which the feed then
+	// reads as the open world.
+	Instance *uint32 `json:"instance,omitempty"`
+}
+
+// MapPositions is the answer of GET /api/v1/map/positions: the units of one
+// map (optionally one instance copy), capped, with the freshness of the roster
+// snapshot they come from. The rows are the module's own roster rows
+// (TortoiseBots.Dashboard.IntervalMs), so the endpoint adds no world-thread
+// work; a viewer polls no faster than refresh_ms unless it needs the age to grow.
+type MapPositions struct {
+	MapID uint32 `json:"map"`
+	// Instance is the copy that was asked for, nil when the feed holds every
+	// copy of the map.
+	Instance *uint32 `json:"instance,omitempty"`
+	// Seq is the roster cycle the rows come from, so a viewer can skip a
+	// repeat; 0 before the first complete cycle.
+	Seq       uint64 `json:"seq"`
+	UpdatedAt int64  `json:"updated_at"` // unix seconds of that cycle, 0 before the first
+	AgeMs     int64  `json:"age_ms"`
+	// RefreshMs is the gap between the last two published cycles (the
+	// module's roster interval as observed), 0 until two have arrived.
+	RefreshMs int64 `json:"refresh_ms"`
+	Stale     bool  `json:"stale"` // the roster is older than its TTL
+	// Total is every matching unit before the cap; Truncated says rows were
+	// dropped and Total is larger than len(rows).
+	Total     int              `json:"total"`
+	Limit     int              `json:"limit"`
+	Truncated bool             `json:"truncated"`
+	Rows      []MapPositionRow `json:"rows"`
+}
+
 // Issue is one persistent bot problem tracked as an episode (open while the
 // condition lasts, closed and archived when it clears).
 type Issue struct {
@@ -971,15 +1030,17 @@ type DungeonMobsMember struct {
 // DungeonMember is one unit (bot or real player) inside a dungeon run: the
 // fields the Dungeons tab shows (party list, map dots, state line).
 type DungeonMember struct {
-	Name   string `json:"name"`
-	GUID   uint32 `json:"guid"`
-	Player bool   `json:"player"` // a real online player, drawn apart from the bots
-	Kind   string `json:"kind"`
-	Class  string `json:"class"`
-	Role   string `json:"role"`
-	Level  uint32 `json:"level"`
-	HP     uint32 `json:"hp"`
-	MaxHP  uint32 `json:"max_hp"`
+	Name string `json:"name"`
+	// Surname is display only; Name stays what the raid telemetry names.
+	Surname string `json:"surname,omitempty"`
+	GUID    uint32 `json:"guid"`
+	Player  bool   `json:"player"` // a real online player, drawn apart from the bots
+	Kind    string `json:"kind"`
+	Class   string `json:"class"`
+	Role    string `json:"role"`
+	Level   uint32 `json:"level"`
+	HP      uint32 `json:"hp"`
+	MaxHP   uint32 `json:"max_hp"`
 	// Power is the unit's resource, the same fields the Bots tab's bar
 	// draws (issue #1112): current, max and type (mana, rage, energy,
 	// focus, happiness — the tab colours mana blue, rage red, energy

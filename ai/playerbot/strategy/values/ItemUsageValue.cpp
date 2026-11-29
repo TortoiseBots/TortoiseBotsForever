@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/AmmoBagPolicy.h"
 #include "ItemUsageValue.h"
@@ -20,6 +21,7 @@
 #include "host/TbAltBotHelpers.h"
 #include "playerbot/ChatLinkScan.h"
 #include "runtime/GearEffectiveLevelPolicy.h"
+#include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolGearTopUpPolicy.h"
 #include "AuctionHouseMgr.h"
@@ -223,7 +225,7 @@ ItemUsage ItemUsageValue::Calculate()
 
     if (forceUsage == ForceItemUsage::FORCE_USAGE_KEEP)
     {
-        ItemUsage equip = QueryItemUsageForEquip(itemQualifier, bot);
+        ItemUsage equip = QueryItemUsageForEquip(itemQualifier, bot, ai);
         if (equip == ItemUsage::ITEM_USAGE_EQUIP || equip == ItemUsage::ITEM_USAGE_BAD_EQUIP || equip == ItemUsage::ITEM_USAGE_BROKEN_EQUIP)
             return equip;
         return ItemUsage::ITEM_USAGE_KEEP;
@@ -231,7 +233,7 @@ ItemUsage ItemUsageValue::Calculate()
 
     if (forceUsage == ForceItemUsage::FORCE_USAGE_EQUIP)
     {
-        ItemUsage equip = QueryItemUsageForEquip(itemQualifier, bot);
+        ItemUsage equip = QueryItemUsageForEquip(itemQualifier, bot, ai);
         if (equip == ItemUsage::ITEM_USAGE_EQUIP || equip == ItemUsage::ITEM_USAGE_BAD_EQUIP || equip == ItemUsage::ITEM_USAGE_BROKEN_EQUIP)
             return equip;
         if (bot->CanUseItem(proto) == EQUIP_ERR_OK && proto->GetInventoryType() != INVTYPE_NON_EQUIP)
@@ -483,11 +485,11 @@ ItemUsage ItemUsageValue::Calculate()
     // The copy a bot needs was already kept above and quest items are handled
     // below; none of them is gear.
     const bool miscWeapon = proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_MISCELLANEOUS;
-    ItemUsage equip = miscWeapon ? ItemUsage::ITEM_USAGE_NONE : QueryItemUsageForEquip(itemQualifier, bot);
+    ItemUsage equip = miscWeapon ? ItemUsage::ITEM_USAGE_NONE : QueryItemUsageForEquip(itemQualifier, bot, ai);
     if (equip != ItemUsage::ITEM_USAGE_NONE)
         return equip;
 
-    if (!miscWeapon && IsFutureUpgrade(itemQualifier, bot))
+    if (!miscWeapon && IsFutureUpgrade(itemQualifier, bot, ai))
         return ItemUsage::ITEM_USAGE_KEEP;
 
 
@@ -740,13 +742,13 @@ std::vector<uint8> ItemUsageValue::GetEquipSlotCandidates(Player* bot, Item* ite
     return candidates;
 }
 
-uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemTemplate const* proto)
+uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemTemplate const* proto, PlayerbotAI* facade)
 {
     std::vector<uint8> candidates = GetEquipSlotCandidates(bot, item, proto);
     if (candidates.empty())
         return NULL_SLOT;
 
-    uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
+    uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, facade);
     if (!specId)
         specId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
 
@@ -795,7 +797,7 @@ uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemTemplat
             return slot; // off-spec weapon here: this is the slot to replace
         }
 
-        uint32 weight = sRandomItemMgr.ItemStatWeight(bot, equipped);
+        uint32 weight = sRandomItemMgr.ItemStatWeight(bot, equipped, facade);
         if (best == NULL_SLOT || weight < bestWeight)
         {
             best = slot;
@@ -848,7 +850,7 @@ static bool IsBestOwnedShield(Player* bot, Item* myself, ItemTemplate const* pro
     };
 
     consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND));
-    for (uint8 slotPos = INVENTORY_SLOT_ITEM_START; slotPos < INVENTORY_SLOT_ITEM_END; ++slotPos)
+    for (uint8 slotPos = INVENTORY_SLOT_ITEM_START; slotPos < TortoiseBots::BackpackSlotEnd(bot); ++slotPos)
         consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slotPos));
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
@@ -861,9 +863,9 @@ static bool IsBestOwnedShield(Player* bot, Item* myself, ItemTemplate const* pro
     return !better;
 }
 
-ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot)
+ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade)
 {
-    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    PlayerbotAI* ai = facade ? facade : PlayerbotAIStorage::Instance().GetAI(bot);
     AiObjectContext* context = ai->GetAiObjectContext();
     ChatHelper* chat = ai->GetChatHelper();
     ItemTemplate const* itemProto = itemQualifier.GetTemplate();
@@ -880,7 +882,8 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     if ((itemProto->GetClass() == ITEM_CLASS_WEAPON || itemProto->GetClass() == ITEM_CLASS_ARMOR) &&
         TortoiseBots::PoolGearTopUpEligible(sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
             bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID()),
-            bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()), false,
+            bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
+            bot && TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
             ai->HasRealPlayerMaster()) &&
         TortoiseBots::GearEffectiveRequiredLevel(tbhost::GetItemRequiredLevel(itemProto), itemProto->GetBaseItemLevel()) > bot->GetLevel())
         return ItemUsage::ITEM_USAGE_NONE;
@@ -899,13 +902,13 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         bot->GetClass() == CLASS_HUNTER &&
         GetWeaponForAttack(bot, WeaponAttackType::RANGED_ATTACK, false, false) != nullptr);
 
-    uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
+    uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, ai);
     if (!specId)
         specId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
 
     bool const canDualWield = bot->CanDualWield();
 
-    uint8 slot = ItemUsageValue::GetPreferredEquipSlot(bot, bagItem, itemProto);
+    uint8 slot = ItemUsageValue::GetPreferredEquipSlot(bot, bagItem, itemProto, ai);
     if (slot == NULL_SLOT && !isQuiverUpgradeCandidate)
     {
         // A two-hander in the main hand makes core resolve no off-hand slot, so
@@ -1030,7 +1033,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // Compare the items themselves: an enchant on the worn piece is lost on the
     // swap anyway and must not hide a better base item.
     ItemQualifier baseQualifier(itemQualifier.GetId(), itemQualifier.GetRandomPropertyId());
-    uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, baseQualifier);
+    uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, baseQualifier, ai);
     if (statWeight)
         shouldEquip = true;
 
@@ -1127,7 +1130,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     }
 
     ItemQualifier oldBaseQualifier(oldItemProto->GetId(), ItemRandomPropertyIdCompat(oldItem));
-    uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldBaseQualifier);
+    uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldBaseQualifier, ai);
 
     // When the weighted scores tie - the common case for low-level gear, since
     // armour-only pieces score 0 for nearly every spec - the sheet value breaks
@@ -2400,7 +2403,7 @@ uint32 ItemUsageValue::DesiredPricePerItem(Player* bot, ItemTemplate const* prot
     return desiredPricePerItem;
 }
 
-bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
+bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade)
 {
     ItemTemplate const* proto = itemQualifier.GetTemplate();
     if (!proto || !bot || (proto->GetClass() != ITEM_CLASS_WEAPON && proto->GetClass() != ITEM_CLASS_ARMOR))
@@ -2420,7 +2423,7 @@ bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
             return false;
     }
 
-    uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
+    uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, facade);
     if (!specId)
         specId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
 
@@ -2431,7 +2434,7 @@ bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
         return false;
 
     ItemQualifier baseQualifier(itemQualifier.GetId(), itemQualifier.GetRandomPropertyId());
-    uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, baseQualifier);
+    uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, baseQualifier, facade);
     if (!statWeight)
         return false;
 
@@ -2444,6 +2447,6 @@ bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
         return true;
 
     ItemQualifier wornQualifier(worn->GetTemplate()->GetId(), ItemRandomPropertyIdCompat(worn));
-    return ai::EquipUpgradeBetter(statWeight, sRandomItemMgr.ItemStatWeight(bot, wornQualifier),
+    return ai::EquipUpgradeBetter(statWeight, sRandomItemMgr.ItemStatWeight(bot, wornQualifier, facade),
         sPlayerbotAIConfig.equipUpgradeThreshold);
 }

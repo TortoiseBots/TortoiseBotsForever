@@ -29,7 +29,7 @@
       raidRun: r,
       bots: members.map((m) => {
         const bot = {
-          name: m.name, guid: m.guid, player: m.player, class: m.class, role: m.role, level: m.level,
+          name: m.name, surname: m.surname || "", guid: m.guid, player: m.player, class: m.class, role: m.role, level: m.level,
           hp: m.hp, max_hp: m.max_hp, power: m.power, max_power: m.max_power, power_type: m.power_type,
           map: m.map == null ? r.map : m.map, zone: m.zone, x: m.x, y: m.y, z: m.z, o: m.o,
           alive: !m.dead && !m.offline, state: m.offline ? "offline" : m.state,

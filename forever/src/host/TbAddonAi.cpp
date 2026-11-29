@@ -1,5 +1,6 @@
 // Piece P135-C (TBF #135): `.tb ai <bot> save|load|list|reset [preset]`,
 // `.tb cs <bot> [<name> ? | <name> <idx> [line]]`, and addon verb `ai` (Owner tier).
+#include "runtime/ClaimLifecycle.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbAddonAi.h"
 #include "slice/SliceCustomStrategyPure.h"
@@ -94,6 +95,7 @@ player::BotFacts FactsFor(Player* requester, Player* bot, std::uint32_t bnet)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     return facts;
 }
 

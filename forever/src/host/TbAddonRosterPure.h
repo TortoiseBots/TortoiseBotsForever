@@ -59,9 +59,8 @@ struct RosterRow
     std::string className;
 };
 
-// One guild-tab row (TB's TBM:CLAIMED shape). TBF fills name/class/level from
-// the live bot and "-" for what it has no store for (profs, gear lock,
-// alt autonomy); the stream stays well-formed so the addon commits it.
+// One guild-tab row (TB's TBM:CLAIMED shape): a guild bot or an own alt playing
+// on its own (isAlt). Professions and the gear lock are not sent ("-" and 0).
 struct ClaimedRow
 {
     std::uint32_t guidLow = 0;

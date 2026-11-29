@@ -18,6 +18,9 @@ enum class OrderStepAction : uint8_t
     Gather = 4,
     BuyAh = 5,
     CannotTravel = 6,
+    // Carried stock goes to delivery but no bank or mailbox is in reach yet:
+    // the order waits as a delivering row instead of ending the source ladder.
+    DeliverBags = 7,
 };
 
 struct OrderStepInput
@@ -84,9 +87,10 @@ inline OrderStepDecision DecideOrderStep(OrderStepInput const& in)
     }
 
     // Full bags stop a farm order from looting: deliver what it carries now
-    // instead of walking past sources it cannot take. Without a delivery
-    // endpoint in reach the ladder below still runs: ending the order here
-    // would lose stock the bot may hand in later.
+    // instead of walking past sources it cannot take. With no delivery
+    // endpoint in reach the stock still goes to delivery (the row waits as
+    // delivering): the source ladder would end "cannot: travel" on the first
+    // tick and drop the row out of Working before it could ever hand in.
     if (in.bagsFull && in.inBags > 0)
     {
         if (in.canDeliverBank)
@@ -101,6 +105,9 @@ inline OrderStepDecision DecideOrderStep(OrderStepInput const& in)
             out.reason = "bags-full";
             return out;
         }
+        out.action = OrderStepAction::DeliverBags;
+        out.reason = "bags-full";
+        return out;
     }
 
     if (in.type == OrderType::Craft)

@@ -153,13 +153,13 @@ def check_commands_registered(scripts_cpp, player_cmd_cpp):
 
 
 def check_engine_untouched(stubs_cpp):
-    # #305 R1 moved every PlayerbotTextMgr member to slice/SliceBotTexts.cpp; the stub file keeps only the unported help
-    # manager. The text table's own pins live in forever/tools/test_bot_texts_sql.py.
+    # #305 R1 moved every PlayerbotTextMgr member to slice/SliceBotTexts.cpp, and R2 moved the help manager to
+    # slice/SliceHelpTexts.cpp. Their own pins live in test_bot_texts_sql.py and test_help_filters_wiring.py.
     clean = strip_comments(stubs_cpp)
     if re.search(r"PlayerbotTextMgr::", clean):
         raise AssertionError("SliceLinkStubs.cpp must not define PlayerbotTextMgr members (they moved to SliceBotTexts.cpp)")
-    if "PlayerbotHelpMgr::GetBotText" not in clean:
-        raise AssertionError("SliceLinkStubs.cpp must keep the unported PlayerbotHelpMgr stand-ins")
+    if re.search(r"PlayerbotHelpMgr::", clean):
+        raise AssertionError("SliceLinkStubs.cpp must not define PlayerbotHelpMgr members (they moved to SliceHelpTexts.cpp)")
 
 
 def check_bot_texts_wiring(slice_texts, host_texts, conf_text):
@@ -196,8 +196,16 @@ def check_use_item_amount(use_item_action):
         raise AssertionError(
             'UseItemAction.cpp assigns uint32 count directly to replyArgs["%amount"] (std::string::operator=(char))'
         )
-    if not re.search(r'replyArgs\["%amount"\]\s*=\s*std::to_string\s*\(\s*count\s*\)\s*;', body):
-        raise AssertionError('UseItemAction.cpp must assign std::to_string(count) to replyArgs["%amount"]')
+    if not re.search(r'replyArgs\["%amount"\]\s*=\s*std::to_string\s*\(\s*remaining\s*\)\s*;', body):
+        raise AssertionError('UseItemAction.cpp must report the count left after the use in replyArgs["%amount"]')
+    if re.search(r"if\s*\(\s*count\s*>\s*1\s*\)", body):
+        raise AssertionError(
+            'UseItemAction.cpp treats one item left as "the last one"; only zero left is the last one'
+        )
+    if not re.search(r"if\s*\(\s*remaining\s*>\s*0\s*\)", body):
+        raise AssertionError("UseItemAction.cpp must choose the remaining line on remaining > 0")
+    if "countBeforeUse" not in body:
+        raise AssertionError("UseItemAction.cpp must read the stack count before the use (a cast takes its item later)")
 
 
 def check_quest_accept_privacy(quest_action, accept_quest_action, use_item_action, ai_chat):
@@ -382,6 +390,11 @@ def run_bot_texts_loader_cpp():
             "        std::printf(\"FAIL: Get() non-empty when schemaMissing is true\\n\");\n"
             "        return 1;\n"
             "    }\n"
+            "    if (!TortoiseBots::bottexts::Get(\"quest_accept\", { { \"%q\", \"x\" } }).empty() ||\n"
+            "        !TortoiseBots::bottexts::Get(\"no_such_key\", { { \"%q\", \"x\" } }).empty()) {\n"
+            "        std::printf(\"FAIL: placeholder Get() answered a key while bot texts are off\\n\");\n"
+            "        return 1;\n"
+            "    }\n"
             "    WorldDatabase.tablePresent = true;\n"
             "    TortoiseBots::bottexts::Load();\n"
             "    if (!TortoiseBots::bottexts::Enabled()) {\n"
@@ -394,6 +407,11 @@ def run_bot_texts_loader_cpp():
             "    }\n"
             "    if (TortoiseBots::bottexts::Get(\"quest_accept\") != \"Quest accepted\") {\n"
             "        std::printf(\"FAIL: Get(quest_accept) returned unexpected text\\n\");\n"
+            "        return 1;\n"
+            "    }\n"
+            "    if (TortoiseBots::bottexts::Get(\"quest_accept\", { { \"%q\", \"x\" } }) != \"Quest accepted\" ||\n"
+            "        TortoiseBots::bottexts::Get(\"no_such_key\", { { \"%q\", \"x\" } }) != \"no_such_key\") {\n"
+            "        std::printf(\"FAIL: placeholder Get() lost its text or its name fallback while bot texts are on\\n\");\n"
             "        return 1;\n"
             "    }\n"
             "    std::printf(\"test_bot_texts_load: passed\\n\");\n"
@@ -463,7 +481,7 @@ class TextWiring(unittest.TestCase):
     def test_commands_and_config_registered(self):
         check_commands_registered(self.scripts_cpp, self.player_cmd_cpp)
 
-    def test_engine_bot_text_stub_untouched(self):
+    def test_engine_text_stubs_gone(self):
         check_engine_untouched(self.stubs_cpp)
 
     def test_bot_texts_wiring(self):

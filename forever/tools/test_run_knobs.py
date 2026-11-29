@@ -17,11 +17,10 @@ FIX = "--fix" in sys.argv
 
 # The statements a hard-coded / ported-other row makes about the run glue, as code that must still be there (a line number would drift).
 CODE_CHECKS = {
-    "DungeonRunRaid": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
-    "DungeonRunRaidBossRules": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
-    "DungeonRunRaidHealerGuard": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
-    "DungeonRunGuardLeavesAssignedTank": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
-    "DungeonRunGuardClockHittable": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
+    "DungeonRunRaidBossRules": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.bossRules = false;"),
+    "DungeonRunRaidHealerGuard": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.healerGuard = false;"),
+    "DungeonRunGuardLeavesAssignedTank": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.guardLeavesAssigned = false;"),
+    "DungeonRunGuardClockHittable": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.guardClockHittable = false;"),
     "DungeonRunRezHold": ("forever/src/host/run/TbRunFacts.cpp", "f.rezHold = true;"),
     "DungeonRunWalkBackRescue": ("forever/src/host/run/TbRunFactsPure.h", "f.walkBackRescue = false;"),
     "DungeonRunDryWalk": ("forever/src/host/run/TbRunFactsPure.h", "f.dryWalk = false;"),

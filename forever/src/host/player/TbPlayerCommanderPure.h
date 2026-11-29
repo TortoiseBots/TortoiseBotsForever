@@ -278,19 +278,49 @@ inline BindRefusal DecideBind(BindFacts const& facts)
 // ---- R2: the order surface (`.bot cmd <order>`) ----
 
 // The order words the player surface takes: `.tb cmd`'s player-safe set and nothing more, after the two-word folds below.
-// Anything else is `unknown-verb`, so a future GameMaster-only `.tb cmd` verb never leaks to players (`#` words are refused
-// before this by the caller).
-inline bool IsPlayerCmdVerb(std::string const& verb)
+// Anything else is refused, so a future GameMaster-only `.tb cmd` verb never leaks to players (`#` words are refused
+// before this by the caller). The list is the one `.bot help` prints, so the two cannot drift apart.
+inline std::vector<std::string> const& PlayerCmdVerbs()
 {
-    static char const* const kPlayerCmdVerbs[] = {
+    static std::vector<std::string> const kVerbs = {
         "move", "walk", "attack", "pull", "pullback", "focus", "cc", "rest", "revive", "stay", "follow", "hold", "stop",
         "flee", "guard", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc", "sap", "corpserun", "loot", "open",
         "use", "gossip", "lootmethod", "state", "place", "rally", "fallback", "back", "resume",
     };
-    for (char const* known : kPlayerCmdVerbs)
+    return kVerbs;
+}
+
+inline bool IsPlayerCmdVerb(std::string const& verb)
+{
+    for (std::string const& known : PlayerCmdVerbs())
         if (verb == known)
             return true;
     return false;
+}
+
+// The words that are not player orders but are not made up either: the GameMaster's own `.tb` words a player may have read
+// about, and the run leader's in-game words of a dungeon run. They answer `unsupported` (the word exists, this surface does
+// not run it); any other word answers `unknown-verb`.
+inline bool IsNonPlayerCmdWord(std::string const& verb)
+{
+    static char const* const kWords[] = { "tele", "summon", "enter", "ritual", "scout", "master", "layout", "plan", "run" };
+    for (char const* known : kWords)
+        if (verb == known)
+            return true;
+    return false;
+}
+
+// "move, walk, attack, ..." for one help line; empty-safe.
+inline std::string PlayerCmdVerbList()
+{
+    std::string list;
+    for (std::string const& verb : PlayerCmdVerbs())
+    {
+        if (!list.empty())
+            list += ", ";
+        list += verb;
+    }
+    return list;
 }
 
 // The verb of an order as typed, lower case, with the two-word forms folded so the allowlist sees one word: `auto cc` ->
@@ -437,6 +467,111 @@ inline OrderDecision JudgeOrder(OrderFacts const& facts)
 inline OrderRefusal DecideOrder(OrderFacts const& facts)
 {
     return JudgeOrder(facts).refusal;
+}
+
+// ---- R3: the player's run surface (`.bot run`) ----
+
+// The verbs `.bot run` takes. The binding's lead bot is the run's leader, so the GameMaster surface's `<leader>` word is never
+// typed here; `decisions` is the GameMaster's read path, and `system`, `lfg`, `for` and `reloadplans` are GameMaster only.
+inline std::vector<std::string> const& PlayerRunVerbs()
+{
+    static std::vector<std::string> const kVerbs = { "start", "stop", "pause", "resume", "status", "events" };
+    return kVerbs;
+}
+
+inline bool IsPlayerRunVerb(std::string const& verb)
+{
+    for (std::string const& known : PlayerRunVerbs())
+        if (verb == known)
+            return true;
+    return false;
+}
+
+// A `.tb run` word that is not a player run word: it exists on the GameMaster surface, so the player surface refuses it
+// `unsupported` rather than `unknown-verb`.
+inline bool IsNonPlayerRunWord(std::string const& verb)
+{
+    static char const* const kWords[] = { "decisions", "system", "lfg", "for", "reloadplans", "list", "mode", "here", "skip" };
+    for (char const* known : kWords)
+        if (verb == known)
+            return true;
+    return false;
+}
+
+// "start, stop, pause, resume, status, events" for one help line.
+inline std::string PlayerRunVerbList()
+{
+    std::string list;
+    for (std::string const& verb : PlayerRunVerbs())
+    {
+        if (!list.empty())
+            list += ", ";
+        list += verb;
+    }
+    return list;
+}
+
+enum class RunRefusal : uint8_t
+{
+    None,
+    Disabled,
+    NotBound,
+};
+
+struct RunFacts
+{
+    RC::FeatureGates gates;
+    bool bound = false;
+    RC::BindingKind kind = RC::BindingKind::Remote;
+    std::string verb;
+};
+
+struct RunDecision
+{
+    RunRefusal refusal = RunRefusal::None;
+    std::string code;
+    std::string text;
+};
+
+inline std::string PlayerRunOffText(RC::BindingKind kind, RC::FeatureGates const& gates)
+{
+    if (!gates.dungeonSelfClear)
+        return "The run leader is off (AiPlayerbot.DungeonSelfClear = 0).";
+    switch (kind)
+    {
+        case RC::BindingKind::Remote:
+            return "Your binding is the outside one: the remote commander is off (AiPlayerbot.RemoteCommander = 0).";
+        case RC::BindingKind::InParty:
+            return "With AiPlayerbot.RemoteCommander = 0 an in-party binding cannot run a bot-led plan.";
+        case RC::BindingKind::PlayerLed:
+            return "Player-led runs are off (AiPlayerbot.DungeonSelfClear = 0).";
+        case RC::BindingKind::System:
+            return "A server-owned party is run by the server, not by a player.";
+    }
+    return "Runs are off.";
+}
+
+// The run surface's decision: the one switch, the caller's binding, then the card's own shape. The verb allowlist and the
+// run's own preflight answer before this, so a refused word or a bad plan is never reported as `not-bound`.
+inline RunDecision JudgeRun(RunFacts const& facts)
+{
+    auto fixed = [](RunRefusal refusal, char const* code, std::string text)
+    {
+        RunDecision decision;
+        decision.refusal = refusal;
+        decision.code = code;
+        decision.text = std::move(text);
+        return decision;
+    };
+
+    if (!RC::RunSurfaceOn(facts.gates))
+        return fixed(RunRefusal::Disabled, "disabled", "The run leader is off (AiPlayerbot.DungeonSelfClear = 0).");
+    if (!facts.bound)
+        return fixed(RunRefusal::NotBound, "not-bound",
+            "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+    if (!RC::RunAllowed(facts.kind, facts.gates))
+        return fixed(RunRefusal::Disabled, "disabled", PlayerRunOffText(facts.kind, facts.gates));
+    return RunDecision{};
 }
 
 // ---- R2: reading the captured `.tb cmd` reply ----

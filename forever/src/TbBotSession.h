@@ -6,6 +6,8 @@
 
 #include "ObjectGuid.h"
 #include "WorldSession.h"
+
+#include "host/TbReadyCheckPure.h"
 #include <atomic>
 #include <cstdint>
 #include <deque>
@@ -36,6 +38,18 @@ struct CastResult
     uint32 reason = 0;      // the core's SpellCastResult (SMSG_SPELL_FAILURE: uint16 on the wire, SMSG_CAST_FAILED: int32)
     uint32 delayMs = 0;     // SpellDelayed only: the pushback the core reported (SMSG_SPELL_DELAYED ActualDelay)
     bool injected = false;  // `.tb castfail` / `.tb pushback`, not the core
+};
+
+// A ready check the core started in the bot's party, copied out of the SMSG_READY_CHECK_STARTED the bot's session was
+// sent (Party::ReadyCheckStarted::Write, ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:423-431). Bots
+// have no client, so the session keeps the unanswered ones for the host's trigger poll; the engine's answer path is
+// forever/src/host/TbReadyCheck.h. World thread only on the read side.
+struct ReadyCheckStart
+{
+    int8_t partyIndex = 0;  // the group category the check runs in (0 the home party, 1 the instance party)
+    ObjectGuid party;       // the party it runs in
+    ObjectGuid initiator;   // the player who started it
+    int64_t durationMs = 0; // how long the core gives the members to answer
 };
 
 // What `.tb where` prints for a bot.
@@ -80,8 +94,9 @@ public:
     ObjectGuid GetCharacterGuid() const { return _characterGuid; }
 
     // Bots have no client: everything the server sends is dropped here, except (in a build with the engine, for a session
-    // whose cast-result sink is on) the asynchronous cast results and pushbacks, which are copied into the queue below. Called by the core
-    // from any thread that sends to this player, so everything it touches is the queue's mutex or an atomic.
+    // whose cast-result sink is on) the asynchronous cast results and pushbacks, which are copied into the queue below, and the
+    // opcode of a quest-share offer (QuestShareOfferOpcode). Called by the core from any thread that sends to this player, so
+    // everything it touches is a mutex or an atomic.
     void SendPacket(WorldPacket const* packet, bool forced = false) override;
 
     // The cast-result queue (SMSG_SPELL_FAILURE of the bot's own casts, SMSG_CAST_FAILED, and SMSG_SPELL_DELAYED whose caster is the bot).
@@ -90,6 +105,11 @@ public:
     static constexpr std::size_t CastResultCapacity = 32;
     void SetCastResultSink(bool on) { _castResultSink.store(on, std::memory_order_relaxed); }
     bool CastResultSink() const { return _castResultSink.load(std::memory_order_relaxed); }
+
+    // Guild invites and petition offers are copied into the host's slot while this is on (an owned alt with
+    // TortoiseBots.World.AltGuildAccept on). Any thread; no game action is taken on the sending thread.
+    void SetGuildOfferSink(bool on) { _guildOfferSink.store(on, std::memory_order_relaxed); }
+    bool GuildOfferSink() const { return _guildOfferSink.load(std::memory_order_relaxed); }
     void PushCastResult(CastResult const& result);                  // any thread
     std::size_t DrainCastResults(std::vector<CastResult>& out);     // appends the queued results in arrival order; counts them delivered
     std::size_t PeekCastResults(std::vector<CastResult>& out) const;  // appends a COPY of the queued results; the queue and the counts are untouched (`.tb castlog`)
@@ -106,6 +126,12 @@ public:
     // thread. Empty string = sent, else why not.
     std::string InjectSpellDelay(uint32 delayMs);
 
+    // The opcode of the last quest-share offer the core sent to this bot for `questId`, or 0 when the last offer was for another quest
+    // or there was none. The core writes the same pending share record for a hand share (SMSG_QUEST_GIVER_QUEST_DETAILS with a sharing
+    // player) and for the game's automatic party offer (SMSG_QUEST_CONFIRM_ACCEPT), and both are otherwise dropped: the answer needs
+    // to know which one it was. Any thread (SendPacket) writes it; the world thread reads it.
+    uint32 QuestShareOfferOpcode(uint32 questId) const;
+
     // While one of these lives on the world thread, an SMSG_CAST_FAILED sent to `session` is a refusal of the engine's own
     // call (Spell::prepare answers synchronously and the engine reads the same result from its call): it is counted, not queued.
     class EngineTickScope
@@ -119,10 +145,27 @@ public:
         BotSession const* _previous;
     };
 
+    // The oldest ready check the core sent to this session, left in place; one per group category is kept, so a home
+    // and an instance check both waiting for the bot's turn are both answered. `serial` names this particular check.
+    // False when there is none. The packet arrives on whatever thread the core broadcast it from; the peek runs on the
+    // world thread.
+    bool PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const;
+    // Removes the start with this serial once its answer has run; false when it is no longer held (answered, or a newer
+    // check in the same category replaced it).
+    bool ConsumeReadyCheckStart(uint64_t serial);
+    // Retires the automatic answer waiting for the group category a manual order just voted in, so that queued event
+    // cannot vote a second time; the other category's check keeps waiting. False when nothing was held for it.
+    bool ConsumeReadyCheckCategory(uint8_t category);
+    // The cheap tick exit: true while a start is waiting, without taking the lock.
+    bool HasReadyCheckStart() const;
+
 private:
     void AcknowledgeTeleports();
     void CaptureCastResult(WorldPacket const& packet);
     void CaptureSpellDelay(WorldPacket const& packet);
+    void CaptureQuestShareOffer(WorldPacket const& packet);
+    void CaptureReadyCheckStart(WorldPacket const& packet);
+    void CapturePartyUpdate(WorldPacket const& packet);
 
     std::function<void()> _teleportAckHook;
     ObjectGuid _characterGuid;
@@ -130,11 +173,23 @@ private:
     bool _logoutRequested = false;
     bool _sawPlayer = false;
 
+    // The guild-offer sink: while on, SendPacket copies a guild invite / petition offer into the host's slot for this
+    // bot. Any thread reads it; it is set on the world thread when the bot logs in or the config loads.
+    std::atomic<bool> _guildOfferSink{ false };
+
+    mutable std::mutex _readyCheckLock;                 // guards _readyCheckStarts; _hasReadyCheckStart mirrors it
+    readycheck::PendingStarts<ReadyCheckStart> _readyCheckStarts;
+    std::atomic<bool> _hasReadyCheckStart{ false };
+
     std::atomic<bool> _castResultSink{ false };
     mutable std::mutex _castResultLock;                 // guards _castResults and the counters below
     std::deque<CastResult> _castResults;
     CastResultCounts _castResultCounts;
     CastResult _inTickRefusal;
     bool _hasInTickRefusal = false;
+
+    mutable std::mutex _questShareOfferLock;            // guards the two fields below
+    uint32 _questShareOfferOpcode = 0;
+    uint32 _questShareOfferQuestId = 0;
 };
 }

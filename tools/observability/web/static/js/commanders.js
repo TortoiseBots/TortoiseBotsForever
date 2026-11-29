@@ -61,7 +61,7 @@
     const rows = ((bind && bind.bots) || []).map((b) => {
       const dist = b === lead ? null : distance(b, lead);
       return {
-        name: b.name, guid: b.guid || 0, lead: b === lead, alive: b.alive !== false,
+        name: b.name, surname: b.surname || "", guid: b.guid || 0, lead: b === lead, alive: b.alive !== false,
         role: roleKey(b), roleLabel: roleLabel(b), cls: pretty(b.class), level: b.level || 0,
         hp: Math.round(pct(b.hp, b.max_hp)), hasPower: b.max_power > 0, power: Math.round(pct(b.power, b.max_power)),
         powerKind: powerKind(b), hpText: b.hp + " / " + b.max_hp, powerText: b.power + " / " + b.max_power,

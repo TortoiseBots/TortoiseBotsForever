@@ -130,6 +130,9 @@ inline int ResolveKitSpecTab(unsigned classId, std::uint32_t level, int forcedSp
     if (forcedSpecTab >= 0 && forcedSpecTab <= 2)
         return forcedSpecTab;
 
+    // One tanking tree per class: a forced tank plays it even with talent
+    // points still in a damage tree, so the group that reads the bot as the
+    // tank gets a kit that can hold the mobs.
     if (effectiveRole == 1 /*RoleTank*/)
     {
         if (classId == ClassWarrior) return 2;
@@ -140,12 +143,26 @@ inline int ResolveKitSpecTab(unsigned classId, std::uint32_t level, int forcedSp
     {
         return tab;
     }
-    else if (effectiveRole != 0 /*RoleNone*/)
+    // One healing tree per class (priests split theirs over two): a forced
+    // healer is geared as a healer even with the points still in a damage
+    // tree, which is what `.tb role <bot> healer` on a retribution paladin
+    // has to do without paying for a respec.
+    else if (effectiveRole & 2 /*RoleHealer*/)
     {
-        if (classId == ClassWarrior && tab == 2)
-            return 0;
-        if (classId == ClassPaladin && tab == 1)
-            return effectiveRole == 2 /*RoleHealer*/ ? 0 : 2;
+        if (classId == ClassPaladin) return 0;  // holy
+        if (classId == ClassDruid) return 2;    // restoration
+        if (classId == ClassShaman) return 2;   // restoration
+        // A priest heals from two trees: keep the spent one, but never let
+        // shadow points (or a healer|damage bitmask) fall through to Shadow.
+        if (classId == ClassPriest) return tab == 2 ? 1 : tab;
+    }
+    // A damage role names the class's single damage tree; the classes with
+    // several keep the spent one. Protection is never a damage kit.
+    else if (effectiveRole & 4 /*RoleDps*/)
+    {
+        if (classId == ClassWarrior && tab == 2) return 0;  // arms
+        if (classId == ClassPaladin) return 2;              // retribution
+        if (classId == ClassPriest) return 2;               // shadow
     }
     return tab;
 }

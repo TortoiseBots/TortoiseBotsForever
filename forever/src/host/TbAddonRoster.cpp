@@ -13,6 +13,7 @@
 #include "host/TbAddonInfo.h"
 #include "host/TbAddonRosterPure.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
 #include "TbBotMgr.h"
 #include "host/TbHostAltBots.h"
@@ -168,6 +169,54 @@ RosterRow ToRosterRow(Player* bot, bool grouped)
     return row;
 }
 
+ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
+{
+    ClaimedRow row;
+    row.guidLow = guidLow;
+    row.isAlt = isAlt ? 1 : 0;
+    ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
+    Player* bot = ObjectAccessor::FindPlayer(guid);
+    if (bot && bot->IsInWorld())
+    {
+        row.name = bot->GetName();
+        row.classId = bot->GetClass();
+        row.level = bot->GetLevel();
+        row.grouped = InRequesterGroup(requester, bot);
+        row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
+    }
+    else if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
+    {
+        row.name = entry->Name;
+        row.classId = entry->Class;
+        row.level = entry->Level;
+        row.location = "-";
+    }
+    row.state = RosterStateOf(bot && bot->IsInWorld());
+    row.className = ClassName(std::uint8_t(row.classId));
+    return row;
+}
+
+// The Guild tab: the guild bots the caller controls, then the caller's own alts playing on their own in the caller's guild
+// (they take guild orders too).
+std::vector<ClaimedRow> ClaimedRows(Player* requester, std::uint32_t callerBnet)
+{
+    std::vector<ClaimedRow> rows;
+    for (std::uint32_t guidLow : ClaimLifecycle::Instance().GetControlledBots(requester))
+        rows.push_back(ToClaimedRow(requester, guidLow, false));
+    if (!requester->GetGuildId() || !callerBnet)
+        return rows;
+    for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
+    {
+        std::uint32_t const guidLow = std::uint32_t(guid.GetCounter());
+        if (!tbhost::altbots::IsAutonomous(guid) || tbhost::altbots::OwnerBnetOf(guidLow) != callerBnet)
+            continue;
+        Player* alt = ObjectAccessor::FindPlayer(guid);
+        if (alt && alt->GetGuildId() == requester->GetGuildId())
+            rows.push_back(ToClaimedRow(requester, guidLow, true));
+    }
+    return rows;
+}
+
 std::string TransportFor(Player* requester)
 {
     // TB's AddonCommandChannel exactly: the pre-BG group first, then the
@@ -233,8 +282,10 @@ void HandleRoster(Player* requester, std::string_view /*args*/)
     // The CC stream rides here (TB Info.cpp:501-505); f-info owns the lines.
     addoninfo::AppendCcAssign(requester);
 
-    // No claimed-guild-bot store on TBF yet; same well-formed empty pair.
-    addon::Send(requester, ClaimedBegin(0));
+    std::vector<ClaimedRow> const claimed = ClaimedRows(requester, caller.account);
+    addon::Send(requester, ClaimedBegin(claimed.size()));
+    for (ClaimedRow const& row : claimed)
+        addon::Send(requester, ClaimedLine(row));
     addon::Send(requester, "TBM:CLAIMED_END");
 
     std::vector<BotStateLine> states;

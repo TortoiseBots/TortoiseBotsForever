@@ -223,12 +223,22 @@ inline bool IsTankShieldSpec(uint8_t playerClass, std::string_view specName)
            (playerClass == 7 && specName == "shamantank");
 }
 
+// The one spec whose off hand is a second weapon rather than a shield or a
+// frill: fury. Only once Dual Wield is learned; before that the core refuses
+// every off-hand weapon and the spec levels on a two-hander.
+inline bool IsDualWieldSpec(uint8_t playerClass, std::string_view specName)
+{
+    return playerClass == 1 && specName == "fury";
+}
+
 inline bool ClassCanWearArmorSubClass(uint8_t playerClass, std::string_view specName, uint32_t level, uint8_t slot, uint8_t subClass)
 {
     if (slot == 14) // CLOAK
         return subClass == 1; // CLOTH
     if (slot == 1 || slot == 10 || slot == 11 || slot == 12 || slot == 13) // NECK / FINGER / TRINKET
         return subClass == 0; // MISC
+    if (IsDualWieldSpec(playerClass, specName) && slot == 16)
+        return false; // the pair takes a second one-hander, never a shield or frill
     if (slot == 16 && subClass == 6) // SHIELD
         return playerClass == 1 || playerClass == 2 || playerClass == 7;
     if (slot == 16) // HOLDABLE (frill offhand)
@@ -290,6 +300,10 @@ inline bool ClassCanWearWeaponForSlot(uint8_t playerClass, std::string_view spec
         if (playerClass == 4)
             return false;
         if (IsTankShieldSpec(playerClass, specName))
+            return false;
+        // A dual-wield spec wears the best one-hander it can pair; the
+        // two-hander is only its stand-in until Dual Wield is learned.
+        if (IsDualWieldSpec(playerClass, specName) && canDualWield)
             return false;
     }
 

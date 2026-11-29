@@ -19,6 +19,7 @@
 // World thread, from BotMgr's per-bot pass beside TickBotOrder and
 // TickGuildMail. No database call here: the store API owns every query.
 #include "host/TbHostGuildOrderDisenchant.h"
+#include "host/TbBackpackSlots.h"
 
 #include "host/TbHostCapitalErrands.h"
 #include "host/TbHostGuild.h"
@@ -143,7 +144,7 @@ std::unordered_map<uint32_t, uint32_t> BagCounts(Player* bot)
 uint32_t FreeBagSlots(Player* bot)
 {
     uint32_t free = 0;
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             ++free;
     for (uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
@@ -256,7 +257,7 @@ bool FindStackForMail(Player* bot, uint32_t itemId, uint32_t want, Item*& out)
         out = split;
         return true;
     };
-    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (trySlot(INVENTORY_SLOT_BAG_0, slot))
             return true;
     for (uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)

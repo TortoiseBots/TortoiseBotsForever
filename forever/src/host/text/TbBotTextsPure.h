@@ -57,15 +57,20 @@ inline void ReplacePlaceholders(std::string& text, std::map<std::string, std::st
         ReplaceAll(text, placeholder.first, placeholder.second);
 }
 
-// Legacy donor seeds of `use_command` spell the item slot `<target>` while UseItemAction fills `%target`;
-// normalizing on load prevents a legacy row alongside the shipped row from printing the raw `<target>` slot.
+// A server that ran the donor seed already holds its own spellings: the French quest cells say `%quête`, and the legacy
+// `use_command` row says `<target>` for the item slot. The engine fills `%quest` and `%target`, so rewrite both on load
+// or the player sees the raw placeholder. The taunt rows' literal `<target>` is not one of the slots this table fills.
 inline void NormalizeEntry(std::string const& name, Entry& entry)
 {
-    if (name != "use_command")
-        return;
-    ReplaceAll(entry.text, "<target>", "%target");
+    auto normalize = [&name](std::string& cell)
+    {
+        ReplaceAll(cell, "%quête", "%quest");
+        if (name == "use_command")
+            ReplaceAll(cell, "<target>", "%target");
+    };
+    normalize(entry.text);
     for (std::string& cell : entry.loc)
-        ReplaceAll(cell, "<target>", "%target");
+        normalize(cell);
 }
 
 // With bot texts enabled, quest-accept confirmations whisper the requester privately instead of announcing to party/raid;
@@ -86,11 +91,15 @@ inline std::string GetBotText(Table const& table, bool enabled, std::string cons
     return Pick(it->second, rnd, locale);
 }
 
-// The placeholder form (TB GetBotText(name, placeholders)): a missing text falls back to the name itself, then every
-// placeholder is replaced. That fallback is how the engine passes a literal line as its own key (ItemUsageValue.cpp).
+// The placeholder form (TB GetBotText(name, placeholders)): with the switch on a missing row falls back to the name itself,
+// then every placeholder is replaced. That fallback is how the engine passes a literal line as its own key
+// (ItemUsageValue.cpp). With the switch off it answers the empty text, like the one-argument form: the name is an internal
+// key there, and a reply made of it would print that key to the player instead of saying nothing.
 inline std::string GetBotText(Table const& table, bool enabled, std::string const& name,
     std::map<std::string, std::string> const& placeholders, std::uint32_t rnd, std::int32_t locale = -1)
 {
+    if (!enabled)
+        return std::string();
     std::string text = GetBotText(table, enabled, name, rnd, locale);
     if (text.empty())
         text = name;

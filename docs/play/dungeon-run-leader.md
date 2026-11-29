@@ -16,7 +16,7 @@ relates_to:
 
 > Work in progress: this page describes an unfinished feature that is still changing.
 
-`.tb run` lets a bound party of bots clear a stored dungeon plan by itself. It needs `AiPlayerbot.DungeonSelfClear = 1` (default `1`, on) and a party of host bots that one bot leads; every other member must already be bound with `.tb master party <leader> <commander>` (or `.tb master <bot> <commander>`). `start` sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends, so the leader needs no separate role step. A `.tb role` someone changed during the run is kept. The run sends at most one order per second, through the same order judge as a commander's own orders.
+`.tb run` lets a bound party of bots clear a stored dungeon plan by itself. It needs `AiPlayerbot.DungeonSelfClear = 1` (default `1`, on) and a party of host bots that one bot leads; every other member must already be bound with `.tb master party <leader> <commander>` (or `.tb master <bot> <commander>`). `start` sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends, so the leader needs no separate role step. A `.tb role` someone changed during the run is kept, and a member that leaves the party gets the role the run set back at once. The run sends at most one order per second, through the same order judge as a commander's own orders.
 
 The command is a GameMaster command: in game, on the console, over remote access or over SOAP. Its shape:
 
@@ -30,7 +30,7 @@ The command is a GameMaster command: in game, on the console, over remote access
 .tb run decisions <leader|run> [since=<seq>] [limit=<n>]
 ```
 
-`start` refuses a leader that is not a host bot leading a party (a raid group is refused; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
+`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, a party with a bot another live run still holds, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
 
 ### Reloading the plans (`.tb plan reload`)
 
@@ -244,13 +244,13 @@ The run protects itself with these rules:
   party has not pulled (`AiPlayerbot.DungeonRunReviveRouteReturn`, default `1`; `0` is the old follow). A member resurrected near its party just follows,
   and a player-led run always keeps the follow (the bots follow the player). If the member makes no progress to its next point for 30 s
   (`AiPlayerbot.DungeonRunRouteReturnStallSec`; the time the walk is held back by a party fight does not count), or meets a fight the party is not in, it
-  stops where it stands and the run pauses naming it. A pause drops the walk: after a resume the member starts the route again with a fresh clock. A member still dead is revived meanwhile.
+  stops where it stands and the run pauses naming it. A pause drops the walk: after a resume the member starts the route again with a fresh clock, even if a revive or a summon holds it for a moment after the resume. A member still dead is revived meanwhile.
 - It pauses when the same member dies 3 times at one step, naming it: a bot revived at the entrance that walks back alone through the same pack would otherwise die and revive without end. Deaths while the lead bot is down or the party is at the wipe level are not counted, a bot that is only teleporting or loading is not dead, and the pause waits for the fight to end. A resume or the next step starts the count over; the lead bot's own deaths and wipes keep their own limits.
 - It recovers a lead bot that is back at the entrance alone by regrouping on it and walking back over the plan's own points.
 - It always holds for a party resurrection when a living resurrector is available (`AiPlayerbot.DungeonRunRezHold` is hard-coded on in ForeverCore; the setting has no effect).
 - A revived bot over 40 yd away or 8 yd of height walks back; the run leader does not summon bots on ForeverCore (summon orders are refused as `unsupported`).
 - It regroups on resume by reviving, gathering over 60-180 s, and walking back.
-- When a player pause moves the lead bot off its last spot, a resume starts the walk back from the nearest route point the party had already reached rather than from the entrance, and from the point before a direct-step hole when the pause moved it behind one; if the way to the restored point is cut by such a hole (a route that folds back near it), it replays the plan's own points from before that hole. The whole way is still walked from the first move point when the lead bot was brought back there.
+- When a player pause moves the lead bot off its last spot, a resume starts the walk back from the nearest route point the party had already reached rather than from the entrance, and from the point before a direct-step hole when the pause moved it behind one; if the way to the restored point is cut by such a hole (a route that folds back near it), or only partly walkable, it replays the plan's own points from before that hole. The whole way is still walked from the first move point when the lead bot was brought back there. That restore belongs to that resume's walk back: a resume that needs no walk back spends it, so a later wipe's walk back is read on its own.
 - It gathers back on the run's anchor when a fight left the lead bot off it.
 - It passes hop pulls that draw no fight for the rest of the run.
 - It walks back over the plan's own points across a navmesh hole.
@@ -280,7 +280,7 @@ The run protects itself with these rules:
 - Risky fear families (`AiPlayerbot.DungeonRunAutoCcRisky`) are **Not on ForeverCore yet**.
 - `AiPlayerbot.DungeonRunNearWipeStopParty` gives parties the near-wipe stop too (raid default).
 - `AiPlayerbot.DungeonRunPackClearMarginYd` (default 10) is the pack-clear band, and `AiPlayerbot.DungeonRunPackClearRepulls` (default 3) the repulls before pausing.
-- The raid healer-guard (`AiPlayerbot.DungeonRunRaidHealerGuard`) is **Not on ForeverCore yet** (a run never leads a raid).
+- The raid healer-guard (`AiPlayerbot.DungeonRunRaidHealerGuard`) is **Not on ForeverCore yet** (a raid run reads no guard: pathing and trash only).
 
 Retreat at 2 dead is opt-in with `AiPlayerbot.DungeonRunRetreatAt2Dead = 1` (default `0`), see the [dungeon and raid settings](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunretreatat2dead).
 Walk back to the stand after every guarded fight is opt-in with `AiPlayerbot.DungeonRunWalkBackAfterWonFight = 1` (default `0`). `DungeonRunWalkBackRescue` and `DungeonRunDryWalk` are hard-coded off on ForeverCore (the settings have no effect).
@@ -361,7 +361,8 @@ Staying away from the dungeon instance for over `AiPlayerbot.DungeonRunPlayerLed
 
 ### Raids
 
-A run is a party feature. A raid group is refused at start (`group-raid`), so the run never leads a raid. Raid fights and their tactics belong to the bots' own combat AI and to the raid material outside the run.
+A run is a party feature by default. A raid group is refused at start (`group-raid`) on the Turtle core, and so is everything but a party on the ForeverCore build until `AiPlayerbot.DungeonRunRaid = 1` (
+`group-bg`, `group-too-large`, `raid-map`, `mixed-faction` are the other group refusals). On the ForeverCore build with that key on, a raid group starts a run of its own on a raid map: up to 40 members, the leader the one main tank, the raid's regroup, wipe level, rest floor and near-wipe stop (a member out of the world counts dead in its role, so a raid that loses its only healer reads the core down), and pathing and trash only (no raid boss rules, no off-tank guard order, no healer guard, no per-subgroup pulls). Raid fights and their tactics belong to the bots' own combat AI and to the raid material outside the run.
 
 ### Plans on the server
 

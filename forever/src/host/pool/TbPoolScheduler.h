@@ -37,6 +37,10 @@ void LoadConfig();
 // with TargetOnline > 0, or arms it to start once an active startup reset finishes.
 void StartAtStartup();
 
+// TortoiseBots.Pool.TargetOnline as the startup refill reads it: the configured target, before the day rhythm's first
+// pass or a `.tb pool population` change can move it. Loads the keys when nothing has yet.
+std::uint32_t StartupTargetOnline();
+
 // One world tick, right after BotMgr::Update (TbScripts.cpp): runs the pass when a second has passed. True = this tick started
 // a login, and the creation step waits a tick (the spec's budget: never a character creation in the same tick as a login).
 bool Update(std::uint32_t diff);
