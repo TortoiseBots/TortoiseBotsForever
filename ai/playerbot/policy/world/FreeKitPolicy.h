@@ -46,10 +46,11 @@ inline char const* FreeSpecStrategy(std::uint8_t classId)
 }
 
 // The rest of the kit, in the order the factory adds it. `nullptr` ends the array (Strategy::addStrategies takes a NULL-terminated
-// list). Everything here is registered in the slice's context.
+// list). Everything here is registered in the slice's context. `gather` is TortoiseBots's always-on node sweep (every bot's
+// non-combat kit carries it there); TortoiseBots.World.Professions gates the row, not the kit.
 inline char const* const* FreeWorldKit()
 {
-    static char const* const kit[] = { "grind", "travel", "food", "loot", "roll", "default", "buff", "emote", nullptr };
+    static char const* const kit[] = { "grind", "travel", "food", "loot", "gather", "roll", "default", "buff", "emote", nullptr };
     return kit;
 }
 

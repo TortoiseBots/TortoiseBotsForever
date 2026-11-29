@@ -100,16 +100,18 @@ bool OpenLootAction::Execute(Event& event)
     // no longer lootable; keep the guid the attempt was made on.
     ObjectGuid const lootGuid = lootObject.guid;
 
-    // A bot in a commanded group opens a game object only on the commander's
+    // A bot in a commanded group opens a chest or quest object only on the commander's
     // order (that order watches the object): a chest it picked before the bind
-    // is dropped, not opened. The stack offers no other one (OrderByDistance).
+    // is dropped, not opened. The stack offers no other chest (OrderByDistance); the node
+    // its own gather sweep queued is its own, so the two rules agree.
     if (lootGuid.IsGameObject())
     {
         uint32 onlyItem = 0;
         bool const ordered = TortoiseBots::RemoteCommander::LootOrders().Watching(
             tbhost::GuidKey(bot->GetGUID()), tbhost::GuidKey(lootGuid), onlyItem);
         if (!TortoiseBots::RemoteCommander::OwnLootTakesObject(true,
-                !ordered && TortoiseBots::BotCommands::IsInCommandedGroup(bot), ordered))
+                !ordered && TortoiseBots::BotCommands::IsInCommandedGroup(bot), ordered,
+                lootObject.skillId != SKILL_NONE))
         {
             context->GetValue<LootObject>("loot target")->Set(LootObject());
             return false;

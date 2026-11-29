@@ -34,6 +34,7 @@ SLICE_CTX = read("forever/src/slice/SliceAiObjectContext.cpp")
 GEN = read("forever/tools/slice_gen_context.py")
 HOST_LOOT = read("forever/src/host/TbLootHelpers.h")
 HOST_ROLL = read("forever/src/host/TbRollWon.cpp")
+HEADER_TASKS = "runtime/RemoteCommanderTasks.h"
 
 
 def body(text, start, end="\n}\n"):
@@ -179,9 +180,12 @@ class LootWonPickup(unittest.TestCase):
 
     def test_commanded_group_game_object_gate_matches_open_loot(self):
         order_fn = body(LOOT_STACK, "std::vector<LootObject> LootObjectStack::OrderByDistance(")
-        go_gate = order_fn[order_fn.index("if (guid.IsGameObject())"):order_fn.index("LootObject lootObject(")]
+        go_gate = order_fn[order_fn.index("if (guid.IsGameObject())"):order_fn.index("if (!lootObject.IsLootPossible(bot))")]
         open_fn = body(LOOT_ACTION, "bool OpenLootAction::Execute(")
         open_gate = open_fn[open_fn.index("if (lootGuid.IsGameObject())"):open_fn.index("stoppedForCast = false;")]
+        # The rule itself, as the header writes it (the header's other inline helpers need the engine).
+        header = read(HEADER_TASKS)
+        rule = header[header.index("inline bool OwnLootTakesObject("):header.index("\n}", header.index("inline bool OwnLootTakesObject(")) + 2]
 
         # Compile and run the extracted OrderByDistance and OpenLootAction game-object gates
         # against the real OwnLootTakesObject rule.
@@ -191,8 +195,9 @@ class LootWonPickup(unittest.TestCase):
 #include <cstdio>
 #include <vector>
 
-// Stub minimal types to compile RemoteCommanderTasks.h's OwnLootTakesObject and the extracted gates.
+// Stub minimal types to compile the extracted gates.
 using uint32 = uint32_t;
+constexpr uint32 SKILL_NONE = 0;
 struct ObjectGuid {
     bool go = true;
     bool IsGameObject() const { return go; }
@@ -206,24 +211,24 @@ struct LootOrdersStub {
     bool Watching(uint64_t, uint64_t, uint32_t&) const { return watching; }
 };
 namespace TortoiseBots { namespace RemoteCommander {
-    inline bool OwnLootTakesObject(bool isGameObject, bool inCommandedGroup, bool commanderOrdered)
-    {
-        return !isGameObject || !inCommandedGroup || commanderOrdered;
-    }
+""" + rule + """
     inline LootOrdersStub& LootOrders() { static LootOrdersStub s; return s; }
 }}
 struct LootTarget { ObjectGuid guid; bool playerOrder; };
-struct LootObject { ObjectGuid guid; };
+struct LootObject { ObjectGuid guid; uint32 skillId = 0; };
 struct Val { void Set(LootObject) {} };
 struct Ctx { Val v; template <class T> Val* GetValue(const char*) { return &v; } };
 
-static bool OrderGatePasses(Player* bot, ObjectGuid guid, bool playerOrder)
+static bool OrderGatePasses(Player* bot, ObjectGuid guid, bool playerOrder, uint32 skillId)
 {
     LootTarget entry{guid, playerOrder};
     LootTarget* i = &entry;
     (void)i;
     int commanded = -1;
     (void)commanded;
+    LootObject lootObject;
+    lootObject.guid = guid;
+    lootObject.skillId = skillId;
     for (int pass = 0; pass < 1; ++pass)
     {
 """ + go_gate + """
@@ -232,8 +237,11 @@ static bool OrderGatePasses(Player* bot, ObjectGuid guid, bool playerOrder)
     return false;
 }
 
-static bool OpenGatePasses(Player* bot, ObjectGuid lootGuid, Ctx* context)
+static bool OpenGatePasses(Player* bot, ObjectGuid lootGuid, Ctx* context, uint32 skillId)
 {
+    LootObject lootObject;
+    lootObject.guid = lootGuid;
+    lootObject.skillId = skillId;
 """ + open_gate + """
     return true;
 }
@@ -247,8 +255,8 @@ int main()
     // Commanded bot, no commander LootOrders watch, chest queued with playerOrder=true (won roll or plain 'loot'):
     // OrderByDistance must not select a game object that OpenLootAction refuses.
     TortoiseBots::RemoteCommander::LootOrders().watching = false;
-    bool const selected = OrderGatePasses(&bot, chest, true);
-    bool const opened = OpenGatePasses(&bot, chest, &ctx);
+    bool const selected = OrderGatePasses(&bot, chest, true, 0);
+    bool const opened = OpenGatePasses(&bot, chest, &ctx, 0);
     if (selected && !opened)
     {
         std::printf("FAIL: OrderByDistance selected chest (playerOrder=true) while OpenLootAction refused it\\n");
@@ -256,9 +264,13 @@ int main()
     }
     assert(!selected && !opened);
 
+    // The herb/ore node the bot's own gather sweep queued is its own: both gates take it without an order.
+    assert(OrderGatePasses(&bot, chest, false, 182));
+    assert(OpenGatePasses(&bot, chest, &ctx, 182));
+
     // When commander's LootOrders watches the chest, OpenLootAction accepts it.
     TortoiseBots::RemoteCommander::LootOrders().watching = true;
-    assert(OpenGatePasses(&bot, chest, &ctx));
+    assert(OpenGatePasses(&bot, chest, &ctx, 0));
     std::printf("OK\\n");
     return 0;
 }
@@ -281,7 +293,9 @@ int main()
             pathlib.Path(src_path).unlink(missing_ok=True)
             pathlib.Path(exe_path).unlink(missing_ok=True)
 
-        self.assertIn("OwnLootTakesObject(true, commanded == 1, false)", go_gate)
+        self.assertIn("OwnLootTakesObject(true, commanded == 1, false,", go_gate)
+        self.assertIn("lootObject.skillId != SKILL_NONE", go_gate)
+        self.assertIn("lootObject.skillId != SKILL_NONE", open_gate)
 
     def test_store_won_loot_checks_can_make_room_before_destroying_junk(self):
         store = body(LOOT_ACTION, "bool StoreLootAction::Execute(")

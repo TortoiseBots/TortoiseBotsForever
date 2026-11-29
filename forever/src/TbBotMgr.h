@@ -219,6 +219,9 @@ public:
     world::FreeMapCaps GetFreeMapCaps() const { return _freeMapCaps; }
     // TortoiseBots.Raid.Enable: host joins may turn a full party into a raid and fill it up to 40.
     bool RaidsEnabled() const { return _raidsEnabled; }
+    // TortoiseBots.World.Professions: every bot's automatic gather sweep (the non-combat `gather` strategy and
+    // its "add gathering loot" row, ai/playerbot/strategy/actions/AddLootAction.cpp) asks this again on every pass.
+    bool ProfessionsEnabled() const { return _professionsEnabled; }
     // `.tb enter`: the bot walks into the area trigger's box (its engine is down meanwhile) and the core's own area-trigger handler is called for it
     // (WorldSession::HandleAreaTriggerOpcode, MiscHandler.cpp:538), which asks the core's entry rule and teleports it. `leader` (not empty) = the
     // party leader's guid: the bot calls the handler only after the leader stands on the trigger's target map and the instance the core
@@ -443,7 +446,7 @@ private:
     bool _guildAcceptPlayers = false;
     std::uint32_t _guildAcceptMinLevel = 10;
     bool _groupQuestsEnabled = false;
-    bool _professionsEnabled = false;
+    bool _professionsEnabled = true;
     bool _fishingEnabled = false;
     bool _disenchantUpkeepEnabled = true;
     bool _enchantGearEnabled = true;

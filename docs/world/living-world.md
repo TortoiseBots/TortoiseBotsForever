@@ -57,7 +57,7 @@ With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bo
 | **Questing** | Bots accept level-appropriate quests, do the objectives and turn them in. See the rules below. |
 | **Leisure mixer** | A free bot picks its next journey from a weighted roll: questing 60, grinding 15, a stay at an inn hub 10 (level 5 and up), exploration 5. It re-rolls at once when the winner stops being possible. |
 | **Town services** | Within 50 yards a bot uses the quest giver, trainer or vendor next to it; from 85% bag fill it sells at the next vendor whatever the batching says. |
-| **Gathering** | Off by default (`TortoiseBots.World.Professions`). When on, free bots gather herb and ore nodes within 150 yards in their zone. |
+| **Gathering** | On by default (`TortoiseBots.World.Professions`): a free bot, and a commanded bot walking with its player, harvests the herb and ore nodes it passes with its own gathering skill and tool. Only nodes within reach, and never through a hostile pack. Off, no bot picks a node up on its own (an ordered gather still works). |
 | **Fishing** | On by default (`TortoiseBots.World.Fishing`): a free bot with a pole now and then fishes a hole or open water near where it already stands — one session an hour, at most five casts in five minutes, never in a dungeon or raid and never in combat. |
 | **Capital errands** | On by default (`TortoiseBots.World.CapitalErrands`): in a capital a bot runs mailbox, trainer and bank errands, duels other bots at the gates, and (with the mount grant off) buys riding and its mount from its own gold at 40 and 60. Auction-house errands need `TortoiseBots.World.Auction`. |
 | **Quest parties** | Free bots with the same group quest form a party nearby; see [Grouping](social.md#grouping). |

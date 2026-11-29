@@ -796,8 +796,6 @@ std::vector<LootObject> LootObjectStack::OrderByDistance(float maxDistance)
 
     std::map<float, LootObject> sortedMap;
     LootTargetList safeCopy(availableLoot);
-    // A bot in a commanded group leaves game objects to the commander's orders
-    // (RemoteCommander::OwnLootTakesObject); asked once, and only when one is queued.
     int commanded = -1;
     for (LootTargetList::iterator i = safeCopy.begin(); i != safeCopy.end(); i++)
     {
@@ -805,17 +803,22 @@ std::vector<LootObject> LootObjectStack::OrderByDistance(float maxDistance)
         if (IsAbandoned(guid))
             continue;
 
+        // The entry's own provenance: a player's order on a chest holding only common loot
+        // must survive Refresh here, or it is cleared before GetLoot can return it.
+        LootObject lootObject(bot, guid, i->playerOrder);
+
+        // A bot in a commanded group leaves chests and quest objects to the commander's orders
+        // (RemoteCommander::OwnLootTakesObject) and keeps the nodes its own gather sweep queued;
+        // the group lookup is asked once for the whole pass.
         if (guid.IsGameObject())
         {
             if (commanded < 0)
                 commanded = TortoiseBots::BotCommands::IsInCommandedGroup(bot) ? 1 : 0;
-            if (!TortoiseBots::RemoteCommander::OwnLootTakesObject(true, commanded == 1, false))
+            if (!TortoiseBots::RemoteCommander::OwnLootTakesObject(true, commanded == 1, false,
+                    lootObject.skillId != SKILL_NONE))
                 continue;
         }
 
-        // The entry's own provenance: a player's order on a chest holding only common loot
-        // must survive Refresh here, or it is cleared before GetLoot can return it.
-        LootObject lootObject(bot, guid, i->playerOrder);
         if (!lootObject.IsLootPossible(bot))
             continue;
 

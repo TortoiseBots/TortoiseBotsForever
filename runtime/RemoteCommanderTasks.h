@@ -839,13 +839,14 @@ inline std::string ActCastBrokenText(uint32_t sinceStartMs, float movedYards, bo
 // The bound group's own looting
 // ---------------------------------------------------------------------------
 
-// A bot in a group a commander has bound leaves game objects (chests, herb and
-// ore nodes, quest objects) to the commander's orders; corpses stay its own.
-// Its own 5 s Opening casts on a chest (several bots at once, on arrival) broke
-// on their next follow step, and raced the bot the commander had ordered.
-inline bool OwnLootTakesObject(bool isGameObject, bool inCommandedGroup, bool commanderOrdered)
+// A bot in a group a commander has bound leaves chests and quest objects to the commander's orders; corpses
+// stay its own, and so does a node its own gather sweep found (a herb, an ore, a lockbox or a skin), which
+// the bot harvests as it walks. Its own 5 s Opening casts on a chest (several bots at once, on arrival) broke
+// on their next follow step, and raced the bot the commander had ordered; a gather cast is slept through
+// like any other cast (OpenLootAction's duration), so the node does not race the follow.
+inline bool OwnLootTakesObject(bool isGameObject, bool inCommandedGroup, bool commanderOrdered, bool gatheringNode = false)
 {
-    return !isGameObject || !inCommandedGroup || commanderOrdered;
+    return !isGameObject || !inCommandedGroup || commanderOrdered || gatheringNode;
 }
 
 // ---------------------------------------------------------------------------

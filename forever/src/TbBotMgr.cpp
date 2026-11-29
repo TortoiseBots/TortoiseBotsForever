@@ -291,7 +291,7 @@ void BotMgr::LoadConfig()
     _guildAcceptPlayers = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false);
     _guildAcceptMinLevel = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.GuildAcceptPlayers.MinLevel", 10), 1, 255));
     _groupQuestsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GroupQuests", true);
-    _professionsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", false);
+    _professionsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", true);
     _fishingEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Fishing", true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     tbhost::altguild::LoadConfig();
@@ -2233,11 +2233,6 @@ void BotMgr::Update(uint32 diff)
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickGuildOrderQueues(me);
         tbhost::guild_orders::TickEnchantOrder(me);
-        if (bot.free && _professionsEnabled)
-        {
-            if (tbhost::prof::AdvanceFreeGatherTimer(guid.GetCounter(), diff))
-                tbhost::prof::TickFreeGather(me);
-        }
         if (freePool && _capitalErrandsEnabled)
             tbhost::errands::TickCapitalErrands(me, diff);
         if (bot.owned)

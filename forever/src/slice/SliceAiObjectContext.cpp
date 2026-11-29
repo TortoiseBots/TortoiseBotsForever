@@ -271,7 +271,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (87 of its keys)
+    // the registry of StrategyContext (88 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -364,6 +364,7 @@ namespace slice
             creators["ruins of ahn'qiraj"] = [](PlayerbotAI* ai) { return new RuinsOfAhnqirajDungeonStrategy(ai); };
             creators["ahn'qiraj temple"] = [](PlayerbotAI* ai) { return new AhnqirajTempleDungeonStrategy(ai); };
             creators["raid consumables"] = [](PlayerbotAI* ai) { return new RaidConsumablesStrategy(ai); };
+            creators["gather"] = [](PlayerbotAI* ai) { return new GatherStrategy(ai); };
         }
     };
 
@@ -407,7 +408,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (169 of its keys)
+    // the registry of ActionContext (170 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -582,6 +583,7 @@ namespace slice
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandAction(ai); };
             creators["boss protection potion"] = [](PlayerbotAI* ai) { return new UseBossProtectionPotionAction(ai); };
             creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
+            creators["add gathering loot"] = [](PlayerbotAI* ai) { return new AddGatheringLootAction(ai); };
         }
     };
 
@@ -1291,7 +1293,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 100, kActions = 256, kTriggers = 283, kValues = 281;
+    constexpr unsigned kStrategies = 101, kActions = 257, kTriggers = 283, kValues = 281;
 }
 }
 
