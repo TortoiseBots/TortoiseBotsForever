@@ -52,6 +52,12 @@ def check(scripts=SCRIPTS, hdr=H3_HDR, off=H3_OFF, kit=KIT, pure=PURE, docs=DOCS
     # The instance is found by GUID, never by entry, count or slot.
     if "GetItemByGuid(guid)" not in fn:
         raise AssertionError("unequip must find the instance with Player::GetItemByGuid")
+    # An open trade refuses the move: the core sets Item::IsInTrade only while an offer is accepted, so an offered worn piece is unflagged.
+    if "bot->GetTradeData()" not in fn or '"in-trade"' not in fn:
+        raise AssertionError("unequip must refuse while the target has an open trade (Player::GetTradeData, in-trade)")
+    remove_at = fn.find("bot->RemoveItem(")
+    if remove_at < 0 or fn.index("bot->GetTradeData()") > remove_at:
+        raise AssertionError("unequip checks the open trade after Player::RemoveItem")
     if not re.search(r'Player::IsEquipmentPos\(', fn):
         raise AssertionError("unequip must refuse an instance that is not worn (Player::IsEquipmentPos)")
     # The core's own unequip and store calls, the ones `.bot item ... unequip` makes (TbAddonInv.cpp).
@@ -80,7 +86,7 @@ def check(scripts=SCRIPTS, hdr=H3_HDR, off=H3_OFF, kit=KIT, pure=PURE, docs=DOCS
     line = next((l for l in docs.splitlines() if l.startswith("* `.tb unequip ")), "")
     if not line:
         raise AssertionError("TB-COMMANDS.md has no `.tb unequip` contract line")
-    for needle in ("unequip bot=..", "guid=<guid low part>", "not-worn", "bags-full"):
+    for needle in ("unequip bot=..", "guid=<guid low part>", "not-worn", "bags-full", "in-trade"):
         if needle not in line:
             raise AssertionError("TB-COMMANDS.md `.tb unequip` line must carry %s" % needle)
     if "`.tb unequip" not in admin:

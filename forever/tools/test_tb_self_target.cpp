@@ -49,6 +49,17 @@ int main()
     CHECK(!tg::IsUnequipWord("Mtank"));
     CHECK(!tg::IsUnequipWord("123"));
     CHECK(!tg::IsUnequipWord(""));
+    // `.tb equip`'s first word: an item id or the `guid` keyword of the instance form.
+    for (char const* word : { "guid", "1", "1234", "999999999" })
+        CHECK(tg::IsEquipWord(word));
+    CHECK(!tg::IsEquipWord("GUID"));
+    CHECK(!tg::IsEquipWord("0"));
+    CHECK(!tg::IsEquipWord("00"));
+    CHECK(!tg::IsEquipWord("Mount"));
+    CHECK(!tg::IsEquipWord("12a"));
+    CHECK(!tg::IsEquipWord("1000000000"));
+    CHECK(!tg::IsEquipWord(""));
+    CHECK(!tg::IsEquipWord("replace"));
     for (char const* word : { "1", "1234", "999999999" })
         CHECK(tg::IsIdWord(word));
     CHECK(!tg::IsIdWord("0"));
