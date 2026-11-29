@@ -20,9 +20,11 @@
 #include <utility>
 #include <vector>
 
+#include "host/bg/TbBgAb.h"
 #include "host/bg/TbBgAv.h"
 #include "host/bg/TbBgMapData.h"
 #include "host/bg/TbBgObjective.h"
+#include "host/bg/TbBgWsg.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/bg/BgHealerPolicy.h"
@@ -826,11 +828,15 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
         track.ghostSinceMs = 0;
     }
 
-    // R2: the Alterac Valley objective layer, after the death handling and before the leave decision. Before the start the bots
-    // wait at their start location, in progress they take their step; the policy answers None for a bound bot and for any bot
-    // outside an AV match, and the layer is inert while Bg.Av.Tactics is 0.
+    // The battleground objective rounds, after the death handling and before the leave decision. Before the start the bots wait
+    // at their start location, in progress they take their step; each policy answers None for a bound bot, each round is inert
+    // outside its own map, and Alterac Valley alone has its own switch (on unless an admin sets Bg.Av.Tactics = 0).
     if (!track.leaving && player->IsAlive() && (status == STATUS_WAIT_JOIN || status == STATUS_IN_PROGRESS))
+    {
         TickAvTactics(player, now);
+        TickWsgTactics(player, now);
+        TickAbTactics(player, now);
+    }
 
     if (!track.havePos)
     {
@@ -1525,7 +1531,7 @@ void LoadConfig()
     s.autonomous = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Autonomous", 0) != 0;
     s.minPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MinPlayersPerTeam", 5), 0, 40));
     s.avMinPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 10), 0, 40));
-    s.avTactics = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0) != 0;
+    s.avTactics = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1) != 0;
     s.maxInstances = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxInstancesWithBots", 2), 0, 50));
     s.maxBots = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxBots", 50), 0, 2000));
     s.maxMinutes = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MaxMinutes", 45), 1, 240));
@@ -1564,15 +1570,20 @@ void LoadConfig()
     for (int slot = 0; slot < 3; ++slot)
         if (wasOn[slot] && !s.mapOn[slot])
             DrainMap(listIds[slot]);
-    if ((wasAvTactics && !s.avTactics) || (wasEnabled && !s.enabled))
+    // Turning the round off must not leave a bot with the last objective's leash point or an active objective walk. Turning only
+    // Alterac Valley's tactics off clears the AV matches; a WSG or AB match keeps playing while the round is on.
+    bool const clearAll = wasEnabled && !s.enabled;
+    if (clearAll || (wasAvTactics && !s.avTactics))
     {
         for (auto const& [guid, track] : s.bots)
         {
             if (!track.inside)
                 continue;
-            if (Player* player = BotMgr::Instance().FindBot(PlayerGuidOf(guid)))
-                if (player->GetMapId() == kAvMapId)
-                    ClearBgObjective(player);
+            Player* player = BotMgr::Instance().FindBot(PlayerGuidOf(guid));
+            if (!player)
+                continue;
+            if (clearAll || player->GetMapId() == kAvMapId)
+                ClearBgObjective(player);
         }
     }
 }
@@ -1889,9 +1900,16 @@ std::vector<std::string> Status()
         {
             std::uint32_t const now = NowMs();
             std::string const age = track.lastMoveMs ? std::to_string((now - track.lastMoveMs) / 1000) + "s" : "-";
+            char const* role = "-";
+            char const* objective = "-";
+            if (s.enabled && track.listId == kWsgListId)
+                WsgBotActivity(guid, role, objective);
+            else if (s.enabled && track.listId == kAbListId)
+                AbBotActivity(guid, role, objective);
             lines.push_back(Trinity::StringFormat(
-                "bg bot={} role=- objective=- map={} instance={} team={} alive={} move_age={}", player->GetName(),
-                BgMapName(track.listId), track.instance, TeamWord(player->GetBGTeam()), player->IsAlive() ? 1 : 0, age));
+                "bg bot={} role={} objective={} map={} instance={} team={} alive={} move_age={}", player->GetName(), role,
+                objective, BgMapName(track.listId), track.instance, TeamWord(player->GetBGTeam()), player->IsAlive() ? 1 : 0,
+                age));
         }
         else
         {

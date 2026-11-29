@@ -83,6 +83,9 @@ inline constexpr bool IsWsgCarrierAura(std::uint32_t aura)
 inline constexpr std::uint32_t kAbNodeBannerCount = 5;
 inline constexpr std::uint32_t kAbNodeBanners[kAbNodeBannerCount] =
     { 180087, 180088, 180089, 180090, 180091 };
+// The faction and contested banners the core puts the same click script on (battleground_arathi_basin.cpp, go_classic_ab_banner:
+// "180087 - 180091 neutral, 180058 - 180061 faction / contested").
+inline constexpr std::uint32_t kAbOtherBanners[4] = { 180058, 180059, 180060, 180061 };
 // NodeData[i].StateWorldState; the state is the id + 0 alliance, +1 horde, +2 alliance contested, +3 horde contested.
 inline constexpr std::int32_t kAbNodeStateWorldStates[kAbNodeBannerCount] =
     { 1767, 1782, 1772, 1792, 1787 };

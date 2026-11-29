@@ -260,36 +260,90 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t n
 
 } // namespace
 
-GameObject* NearestNodeBanner(Player* bot, std::int32_t node)
+namespace
 {
-    if (!bot || !bot->IsInWorld() || node < 0 || node >= std::int32_t(kAvNodeCount))
-        return nullptr;
 
+// The nearest ready game object among `entries` around the bot that `accept` takes. A banner mid-use is not used again: its spawn
+// event is between states and the core would refuse the click anyway.
+template <typename Accept>
+GameObject* NearestReadyGameObject(Player* bot, std::uint32_t const* entries, std::size_t count, float searchYd, Accept accept)
+{
     GameObject* nearest = nullptr;
     float nearestYd = 0;
     std::vector<GameObject*> reachable;
-    for (std::uint32_t entry : kAvBanners)
+    for (std::size_t i = 0; i < count; ++i)
     {
         reachable.clear();
-        bot->GetGameObjectListWithEntryInGrid(reachable, entry, kAvBannerSearchYd);
-        for (GameObject* banner : reachable)
+        bot->GetGameObjectListWithEntryInGrid(reachable, entries[i], searchYd);
+        for (GameObject* object : reachable)
         {
-            if (!banner || !banner->GetGameObjectData() || !banner->GetGameObjectData()->spawnGroupData)
+            if (!object || !accept(object))
                 continue;
-            if (AvNodeOfSpawnGroup(banner->GetGameObjectData()->spawnGroupData->groupId) != node)
+            if (object->GetGoState() != GO_STATE_READY || object->getLootState() != GO_READY)
                 continue;
-            // The one banner the node's spawn event has out is usable; a banner mid-use is not used again.
-            if (banner->GetGoState() != GO_STATE_READY || banner->getLootState() != GO_READY)
-                continue;
-            float const yd = bot->GetExactDist(banner->GetPositionX(), banner->GetPositionY(), banner->GetPositionZ());
+            float const yd = bot->GetExactDist(object->GetPositionX(), object->GetPositionY(), object->GetPositionZ());
             if (!nearest || yd < nearestYd)
             {
-                nearest = banner;
+                nearest = object;
                 nearestYd = yd;
             }
         }
     }
     return nearest;
+}
+
+} // namespace
+
+GameObject* NearestNodeBanner(Player* bot, std::int32_t node)
+{
+    if (!bot || !bot->IsInWorld() || node < 0 || node >= std::int32_t(kAvNodeCount))
+        return nullptr;
+
+    return NearestReadyGameObject(bot, kAvBanners, std::size(kAvBanners), kAvBannerSearchYd,
+        [node](GameObject* banner)
+        {
+            if (!banner->GetGameObjectData() || !banner->GetGameObjectData()->spawnGroupData)
+                return false;
+            return AvNodeOfSpawnGroup(banner->GetGameObjectData()->spawnGroupData->groupId) == node;
+        });
+}
+
+GameObject* NearestAbNodeBanner(Player* bot, std::int32_t node)
+{
+    if (!bot || !bot->IsInWorld() || node < 0 || node >= std::int32_t(kAbNodeBannerCount))
+        return nullptr;
+    BgMapInfo const* map = BgMapByMapId(kAbMapId);
+    if (!map || map->kind != BgMapKind::Ab)
+        return nullptr;
+
+    BgPoint const& centre = map->nodes[std::size_t(node)];
+    std::uint32_t entries[kAbNodeBannerCount + 4];
+    for (std::size_t i = 0; i < std::size(kAbNodeBanners); ++i)
+        entries[i] = kAbNodeBanners[i];
+    for (std::size_t i = 0; i < std::size(kAbOtherBanners); ++i)
+        entries[std::size(kAbNodeBanners) + i] = kAbOtherBanners[i];
+
+    // The neutral banner names its own node by entry; the faction and contested banners are shared entries and are the node's
+    // by standing where the core's GetNodeForBanner looks (within kAbBannerMatchYd of the neutral point).
+    return NearestReadyGameObject(bot, entries, std::size(entries), kBgClickSearchYd,
+        [node, &centre](GameObject* banner)
+        {
+            if (banner->GetEntry() == kAbNodeBanners[std::size_t(node)])
+                return true;
+            BgPoint at;
+            at.x = banner->GetPositionX();
+            at.y = banner->GetPositionY();
+            at.z = banner->GetPositionZ();
+            return Distance2d(at, centre) <= kAbBannerMatchYd;
+        });
+}
+
+GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searchYd)
+{
+    if (!bot || !bot->IsInWorld() || entry == 0 || searchYd <= 0)
+        return nullptr;
+    std::uint32_t const one = entry;
+    return NearestReadyGameObject(bot, &one, 1, searchYd, [](GameObject*) { return true; });
 }
 
 void ClearBgObjective(Player* bot)
@@ -312,12 +366,21 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     BgPoint moveTarget = step.point;
     bool approachBanner = false;
 
-    if (step.clickNode >= 0)
+    if (step.click.kind != BgClickKind::None)
     {
-        bool const nearPoint = Distance2d(bot, step.point) <= kAvClickYd;
-        if (GameObject* banner = NearestNodeBanner(bot, step.clickNode))
+        GameObject* target = nullptr;
+        switch (step.click.kind)
         {
-            if (tbhost::UseGameObject(bot, banner))
+            case BgClickKind::AvNode: target = NearestNodeBanner(bot, step.click.node); break;
+            case BgClickKind::AbNode: target = NearestAbNodeBanner(bot, step.click.node); break;
+            case BgClickKind::Entry: target = NearestGameObjectEntry(bot, step.click.entry, step.click.searchYd); break;
+            default: break;
+        }
+
+        bool const nearPoint = Distance2d(bot, step.point) <= kAvClickYd;
+        if (target)
+        {
+            if (tbhost::UseGameObject(bot, target))
             {
                 ClearObjectiveMove(bot);
                 WriteObjective(bot, step.point);
@@ -330,12 +393,12 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
                 return true;
             }
             // The core checks interaction against the live object, which can sit slightly offset from the static node point.
-            moveTarget = { banner->GetPositionX(), banner->GetPositionY(), banner->GetPositionZ() };
+            moveTarget = { target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() };
             approachBanner = true;
             if (step.result)
             {
                 step.result->atNode = nearPoint ||
-                    bot->GetExactDist(banner->GetPositionX(), banner->GetPositionY(), banner->GetPositionZ()) <= kAvClickYd;
+                    bot->GetExactDist(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()) <= kAvClickYd;
             }
         }
         else if (step.result)

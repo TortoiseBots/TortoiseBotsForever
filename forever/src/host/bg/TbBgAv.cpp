@@ -291,7 +291,11 @@ void TickAvTactics(Player* player, std::uint32_t now)
     BgObjectiveResult stepResult;
     BgObjectiveStep step;
     step.point = { objective.point.x, objective.point.y, objective.point.z };
-    step.clickNode = objective.action == AvAction::Click ? objective.node : -1;
+    if (objective.action == AvAction::Click)
+    {
+        step.click.kind = BgClickKind::AvNode;
+        step.click.node = objective.node;
+    }
     step.result = &stepResult;
     ApplyBgObjective(player, step);
 
@@ -299,7 +303,7 @@ void TickAvTactics(Player* player, std::uint32_t now)
         lane.routeRefusedAtMs[std::size_t(objective.node)] = now;
 
     bool const attemptedAtNode = stepResult.atNode && (stepResult.clickSent || !player->IsInCombat());
-    AvRecordClickAttempt(lane.click, step.clickNode, instance.nodes, attemptedAtNode, stepResult.clickSent, now);
+    AvRecordClickAttempt(lane.click, step.click.node, instance.nodes, attemptedAtNode, stepResult.clickSent, now);
 }
 
 } // namespace bg

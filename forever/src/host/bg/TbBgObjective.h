@@ -1,6 +1,6 @@
-// R2 (SPEC-tbf-303-av-and-random-bg.md): the shared battleground objective layer. BG3 reuses it; Alterac Valley is its first
-// caller (host/bg/TbBgAv.cpp). One step, once a second: the bot's leash key is the objective point, the bot walks to the point
-// when it is farther than kAvObjectiveMoveYd, and it uses the banner of a node it has come within kAvClickYd of.
+// The shared battleground objective layer. Alterac Valley, Warsong Gulch and Arathi Basin all take their step through it. One
+// step, once a second: the bot's leash key is the objective point, the bot walks to the point when it is farther than
+// kAvObjectiveMoveYd, and it uses the banner or flag the step names when it has come within kAvClickYd of it.
 //
 // World thread only. The click is `tbhost::UseGameObject` (the core's own game object use handler, which runs the banner's
 // gossip hook), never a spell or a hand-built click. Movement is a path this layer computes with the core's path search and
@@ -31,10 +31,29 @@ struct BgObjectiveResult
     bool routeRefused = false;        // no walkable route to the point for now: the step has none to take
 };
 
+// What a step wants used when it reaches its point: an Alterac Valley banner (by its spawn-group node), an Arathi Basin banner
+// (by its node's neutral banner point), or a Warsong Gulch flag object (by entry). The layer resolves the live object each tick,
+// because a node's banner is respawned by the core as the node changes state.
+enum class BgClickKind : std::uint8_t
+{
+    None = 0,
+    AvNode,
+    AbNode,
+    Entry,
+};
+
+struct BgClickSpec
+{
+    BgClickKind kind = BgClickKind::None;
+    std::int32_t node = -1;           // AvNode / AbNode
+    std::uint32_t entry = 0;          // Entry
+    float searchYd = 0;               // Entry only: how far around the bot the object is looked for
+};
+
 struct BgObjectiveStep
 {
     BgPoint point;
-    std::int32_t clickNode = -1;      // the node whose banner is used; -1 for a plain point
+    BgClickSpec click;
     BgObjectiveResult* result = nullptr;
 };
 
@@ -50,12 +69,21 @@ inline constexpr bool BgStepKeepsObjectiveWalk(bool walkActive, BgPoint const& w
     return dx * dx + dy * dy > kAvObjectiveMoveYd * kAvObjectiveMoveYd;
 }
 
-// Writes the objective, walks and clicks as the step asks. True when it moved the bot or used a banner.
+// Writes the objective, walks and clicks as the step asks. True when it moved the bot or used a banner or flag.
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step);
 
 // The nearest spawned banner of `node` within kAvBannerSearchYd of the bot, or nullptr: the node comes from the banner's own
 // spawn group, decoded the core's way (AvNodeOfSpawnGroup), so a banner of another node in reach is never used.
 GameObject* NearestNodeBanner(Player* bot, std::int32_t node);
+
+// The nearest ready banner of an Arathi Basin node within kBgClickSearchYd of the bot, or nullptr. A neutral banner is matched by
+// its entry; the four faction and contested banner entries are matched by standing within kAbBannerMatchYd of the node's point,
+// the core's own GetNodeForBanner rule.
+GameObject* NearestAbNodeBanner(Player* bot, std::int32_t node);
+
+// The nearest ready game object of `entry` within `searchYd` of the bot, or nullptr. Warsong Gulch's flag stands and dropped
+// flags are used through the core's object handler, not clicked directly.
+GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searchYd);
 
 // Forgets the leash position and cancels any active AV-owned objective MovePoint, leaving unrelated movement untouched.
 void ClearBgObjective(Player* bot);

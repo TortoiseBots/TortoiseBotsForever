@@ -58,4 +58,4 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
 - Chat with players on their own. They answer orders and the questions the engine knows; there is no conversation model.
 - Hold a raid together without a player or a GameMaster: the run leader is a GameMaster command, and the boss rules it would need are not ported.
-- Play on the opposite faction's side of a battleground queue, or run Warsong Gulch's flags and Arathi Basin's nodes (Alterac Valley's own tactics are behind `TortoiseBots.Bg.Av.Tactics`).
+- Play on the opposite faction's side of a battleground queue. Warsong Gulch's flags, Arathi Basin's nodes and (when `av` is enabled) Alterac Valley's towers and graveyards are played; Alterac Valley's tactics can be turned off with `TortoiseBots.Bg.Av.Tactics = 0`.

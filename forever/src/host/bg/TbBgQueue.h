@@ -56,8 +56,9 @@ bool Update(std::uint32_t diff);
 void RegisterScripts();
 
 // `.tb bg status`: the config line, the loaded maps, one line per instance holding bots (list id, status, world-state score, per
-// side humans/bots), one per bot inside (team, alive, last move age) and one per bot waiting in a queue. `role` and `objective`
-// are '-' until the WSG/AB rounds compute them.
+// side humans/bots), one per bot inside (role, objective, team, alive, last move age) and one per bot waiting in a queue. The role
+// and objective come from the map's round: carrier/defender/midfielder for WSG, attacker/defender for AB; '-' for a map without a
+// round (Alterac Valley's steps are events, not a status field).
 std::vector<std::string> Status();
 
 // `.tb bg events [since=<seq>]` (D11): the ring of the last 1024 events above `since`, oldest first, and the ring's bounds so a

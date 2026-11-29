@@ -41,6 +41,20 @@ inline constexpr float kAvDefendStandYd = 10.0f;           // a defender with no
 inline constexpr std::uint32_t kAvObjectiveRouteRetryMs = 5000;  // an objective with no walkable route is tried again after this, not every tick
 inline constexpr std::uint32_t kAvObjectiveRouteBlockMs = 60000; // a node whose objective could not be routed is skipped by the step for this long
 
+// BG3/BG4 (WsgObjectivePolicy.h, AbObjectivePolicy.h): the Warsong Gulch flag round and the Arathi Basin node round.
+inline constexpr float kBgClickSearchYd = 12.0f;           // a flag or node banner is searched this far around the bot
+inline constexpr float kWsgDroppedSearchYd = 800.0f;       // fallback grid search when a drop has no cached carrier point (the gulch is about 650 yd long)
+inline constexpr float kWsgDroppedPickupYd = 20.0f;        // a dropped flag is found around the cached drop point inside this (a second of carrier movement plus margin)
+inline constexpr float kWsgDefendStandYd = 12.0f;          // a defender with nothing to do stands this far from its own flag stand
+inline constexpr float kWsgEscortYd = 8.0f;                // an escort walks to within this of its carrier
+inline constexpr float kWsgAssistYd = 60.0f;               // a flag on the ground is picked up or returned by a non-specialist only inside this
+inline constexpr float kAbHoldYd = 8.0f;                   // a bot waits this close to a node it is taking until it flips
+inline constexpr float kAbDefendStandYd = 10.0f;           // a defender with nothing to save stands this far from the node it guards
+inline constexpr float kAbBannerMatchYd = 10.0f;           // the core identifies a faction banner by this distance from the node's neutral banner point
+inline constexpr std::uint32_t kAbObjectiveRouteBlockMs = 60000;   // a node whose objective could not be routed is skipped for this long
+inline constexpr std::uint32_t kAbClickBlockMs = 60000;    // a node whose banner did not change the node's state after the retries is skipped for this long
+inline constexpr std::uint8_t kAbMaxClickAttempts = 6;     // seconds a bot stands at a banner before the node counts as unusable
+
 
 } // namespace bg
 } // namespace TortoiseBots
