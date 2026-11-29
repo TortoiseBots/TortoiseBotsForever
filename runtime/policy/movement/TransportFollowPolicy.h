@@ -24,7 +24,7 @@ namespace ai::TransportFollowPolicy
         None = 0,       // both on the same platform, or both on solid ground: ordinary following
         Board = 1,      // the master is aboard a platform the bot is not on, and it is in reach
         Leave = 2,      // the bot is aboard and the master is on solid ground: step off with the master
-        Wait = 3,       // the master's platform is out of reach in 3D: hold at the edge
+        Wait = 3,       // the master's platform is out of reach in 3D: keep walking, do not board yet
         DetachStale = 4 // transport state with no transport behind it: clear it, never teleport
     };
 

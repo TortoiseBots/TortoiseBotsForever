@@ -3468,10 +3468,10 @@ bool MovementAction::FollowOnTransport(Unit* target)
             tbcompat::ClearStaleTransportStateCompat(bot);
             return false;
         case ai::TransportFollowPolicy::TransportFollowStep::Wait:
-            // The platform is not in 3D reach yet: hold at the edge and look
-            // again next tick instead of snapping across the shaft.
-            ai->StopMoving();
-            return true;
+            // The platform is not in 3D reach yet: never snap across the shaft;
+            // ordinary following walks the bot to the edge and this step looks
+            // again next tick.
+            return false;
         case ai::TransportFollowPolicy::TransportFollowStep::Board:
         case ai::TransportFollowPolicy::TransportFollowStep::Leave:
             break;
