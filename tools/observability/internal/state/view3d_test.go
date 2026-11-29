@@ -1,0 +1,178 @@
+package state
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"tortoise-observability/internal/model"
+)
+
+func view3dBot(guid uint32, name string, mapID, instance uint32, x, y float64) model.BotSnapshot {
+	b := mapBot(guid, name, mapID, instance)
+	b.X, b.Y, b.Z, b.O = x, y, 12, 1.5
+	b.Power, b.MaxPower, b.PowerType = 40, 100, "mana"
+	b.Target, b.Surname, b.Class, b.Level = "Healer", "the Brave", "warrior", 60
+	return b
+}
+
+func TestView3DFrameFiltersAndFocus(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	s.SetCharacterLook(map[uint32]uint8{1: 1, 2: 2, 3: 1, 9: 5}, map[uint32]uint8{1: 0, 2: 1}) // alliance/horde races, one female
+	tank := view3dBot(1, "Tank", 70, 5, 0, 0)
+	tank.Target = "Orc the Brave"
+	publishRoster(s, 1,
+		tank,
+		view3dBot(2, "Orc", 70, 5, 10, 0),
+		view3dBot(3, "Ally", 70, 6, 0, 0), // another copy
+		view3dBot(4, "OtherMap", 71, 5, 0, 0),
+		view3dBot(9, "Dead", 70, 5, 20, 0),
+	)
+
+	frame := s.View3DFrame(70, 5, 2, MaxView3DUnits)
+	if frame.State != "live" || frame.Total != 3 || frame.Shown != 3 {
+		t.Fatalf("frame: %+v", frame)
+	}
+	if frame.Focus != "2" || frame.Agent != "" {
+		t.Fatalf("focus: %+v", frame)
+	}
+	byID := map[string]model.View3DUnit{}
+	for _, u := range frame.Units {
+		byID[u.ID] = u
+	}
+	if byID["1"].Kind != "party" || byID["1"].Faction != "alliance" {
+		t.Errorf("alliance bot: %+v", byID["1"])
+	}
+	if byID["2"].Kind != "agent" || byID["2"].Faction != "horde" {
+		t.Errorf("focus bot must be the agent, not its faction kind: %+v", byID["2"])
+	}
+	if byID["9"].Kind != "hostile" || byID["9"].Faction != "horde" {
+		t.Errorf("undead bot: %+v", byID["9"])
+	}
+	if byID["1"].Target != "2" {
+		t.Errorf("a target that is in the frame must be its id, got %q", byID["1"].Target)
+	}
+	if byID["1"].Power != 40 || byID["1"].MaxPower != 100 || byID["1"].PowerType != "mana" {
+		t.Errorf("power: %+v", byID["1"])
+	}
+	if byID["1"].Race != 1 || byID["1"].Gender != 0 || byID["2"].Gender != 1 || byID["1"].Action != "idle" {
+		t.Errorf("look/action: %+v", byID["1"])
+	}
+	if byID["1"].Name != "Tank the Brave" || byID["1"].Level != 60 || byID["1"].Class != "warrior" {
+		t.Errorf("card fields: %+v", byID["1"])
+	}
+}
+
+func TestView3DFrameNearestCap(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	bots := []model.BotSnapshot{
+		view3dBot(1, "Focus", 0, 0, 0, 0),
+		view3dBot(2, "Near", 0, 0, 1, 0),
+		view3dBot(3, "Far", 0, 0, 100, 0),
+		view3dBot(4, "Farther", 0, 0, 500, 0),
+	}
+	publishRoster(s, 1, bots...)
+
+	frame := s.View3DFrame(0, 0, 1, 2)
+	if frame.Total != 4 || frame.Shown != 2 || len(frame.Units) != 2 {
+		t.Fatalf("cap: %+v", frame)
+	}
+	if frame.Units[0].ID != "1" || frame.Units[1].ID != "2" {
+		t.Fatalf("nearest first: %+v", frame.Units)
+	}
+	if !strings.Contains(frame.Note, "nearest 2 of 4") {
+		t.Errorf("note: %q", frame.Note)
+	}
+}
+
+// An unknown focus guid falls back to the lowest guid so the set stays put
+// between polls instead of jumping when the followed bot leaves the map.
+func TestView3DFrameFocusFallback(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	publishRoster(s, 1, view3dBot(8, "Eight", 0, 0, 0, 0), view3dBot(3, "Three", 0, 0, 5, 0))
+
+	frame := s.View3DFrame(0, 0, 99, MaxView3DUnits)
+	if frame.Focus != "3" || frame.Units[0].ID != "3" || frame.Units[0].Kind != "agent" {
+		t.Fatalf("fallback focus: %+v", frame)
+	}
+}
+
+func TestView3DFrameFreshness(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+
+	waiting := s.View3DFrame(0, 0, 0, MaxView3DUnits)
+	if waiting.State != "waiting" || waiting.Units == nil || len(waiting.Units) != 0 {
+		t.Fatalf("empty store: %+v", waiting)
+	}
+
+	publishRoster(s, 1, view3dBot(1, "One", 0, 0, 0, 0))
+	live := s.View3DFrame(0, 0, 0, MaxView3DUnits)
+	if live.State != "live" || live.At == "" || live.Seq != 1 || live.AgeMs != 0 || live.Total != 1 {
+		t.Fatalf("live frame: %+v", live)
+	}
+
+	c.Advance(9 * time.Second)
+	stale := s.View3DFrame(0, 0, 0, MaxView3DUnits)
+	if stale.State != "no-serve" || !strings.HasPrefix(stale.Reason, "the roster is stale") {
+		t.Fatalf("stale frame: %+v", stale)
+	}
+}
+
+func TestView3DSlots(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	publishRoster(s, 1,
+		mapBot(1, "A", 70, 5),
+		mapBot(2, "B", 70, 5),
+		mapBot(3, "C", 70, 6),
+		mapBot(4, "D", 0, 0),
+	)
+	slots := s.View3DSlots()
+	if len(slots) != 3 {
+		t.Fatalf("slots: %+v", slots)
+	}
+	if slots[0].MapID != 0 || slots[0].Instance != 0 || slots[0].Count != 1 {
+		t.Errorf("open world: %+v", slots[0])
+	}
+	if slots[1].MapID != 70 || slots[1].Instance != 5 || slots[1].Count != 2 {
+		t.Errorf("copy 5: %+v", slots[1])
+	}
+	if slots[2].MapID != 70 || slots[2].Instance != 6 || slots[2].Count != 1 {
+		t.Errorf("copy 6: %+v", slots[2])
+	}
+}
+
+// The wire names are the viewer's contract; a rename must fail here.
+func TestView3DFrameJSONShape(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	publishRoster(s, 1, view3dBot(1, "One", 0, 0, 0, 0))
+	frame := s.View3DFrame(0, 0, 0, MaxView3DUnits)
+	raw, err := json.Marshal(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"mode", "state", "map", "units", "total", "shown", "seq", "age_ms"} {
+		if _, ok := doc[key]; !ok {
+			t.Errorf("missing %q", key)
+		}
+	}
+	var units []map[string]json.RawMessage
+	if err := json.Unmarshal(doc["units"], &units); err != nil || len(units) != 1 {
+		t.Fatalf("units: %v %v", err, units)
+	}
+	for _, key := range []string{"id", "name", "kind", "x", "y", "z", "facing", "hp", "max_hp", "power", "max_power"} {
+		if _, ok := units[0][key]; !ok {
+			t.Errorf("unit missing %q", key)
+		}
+	}
+}

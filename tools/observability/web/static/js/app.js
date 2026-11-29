@@ -66,6 +66,9 @@
     // turtle-agent run maps from --agent-maps-dir (issue #1102): a read-only list of SVG maps and single-file HTML replays. The
     // daemon answers 404 while the folder is unset, which is how the page learns to keep the tab hidden.
     agentMaps: { probed: false, enabled: false, error: false, files: [], open: '', at: 0 },
+    // The 3D map tab: the component runs in its own frame. signature changes only when the set of map/instance
+    // slots or their units changes, so a 2 s roster snapshot never rebuilds the pickers or reloads the frame.
+    view3d: { signature: '', src: '', slotKey: '', focus: 0 },
     server: {
       online: false,
       stale: true,
@@ -694,6 +697,15 @@
     agentMapsBack: document.getElementById('am-back'),
     agentMapsRefresh: document.getElementById('am-refresh'),
 
+    // 3D map
+    view3dEmpty: document.getElementById('v3d-empty'),
+    view3dBody: document.getElementById('v3d-body'),
+    view3dSlot: document.getElementById('v3d-slot'),
+    view3dFollow: document.getElementById('v3d-follow'),
+    view3dNote: document.getElementById('v3d-note'),
+    view3dFrame: document.getElementById('v3d-frame'),
+    armory3dBtn: document.getElementById('armory-3d-btn'),
+
     // Chart & Console
     activityChart: document.getElementById('activity-chart'),
     tickChart: document.getElementById('tick-chart'),
@@ -872,6 +884,7 @@
     overview: { hash: 'overview', title: 'Overview' },
     roster: { hash: 'bots', title: 'Bots' },
     map: { hash: 'map', title: 'Map' },
+    view3d: { hash: '3d-map', title: '3D map' },
     dungeons: { hash: 'dungeons', title: 'Dungeons' },
     raids: { hash: 'raids', title: 'Raids' },
     agentmaps: { hash: 'agent-maps', title: 'Agent maps' },
@@ -963,14 +976,20 @@
     }
     const q = new URLSearchParams(query || '');
     const bot = parseInt(q.get('bot'), 10);
-    const map = parseInt(q.get('map'), 10);
+    const mapRaw = q.get('map');
+    const map = parseInt(mapRaw, 10);
+    // The 3D map names one map (0 is a real map: the open world) and instance copy, plus the bot to follow.
+    const instanceRaw = q.get('instance');
+    const instance = parseInt(instanceRaw, 10);
+    const focusRaw = q.get('focus');
+    const focus = parseInt(focusRaw, 10);
     // The debugger with a fight picked (a finished one, or the live view) carries its view in the query: range, filter, aura pick,
     // night, replay place and speed, live window. Every part is checked alone and a bad one is dropped (FdView.fromQuery).
     const fdq = cmdMode === 'debug' && cmdFight && typeof FdView !== 'undefined' ? FdView.fromQuery(q, { live: cmdFight === 'live' }) : null;
     // #/coverage[/<raid>][?missing=1][&boss=<entry>] is parsed by coverage.js, the one owner of the coverage route.
     const cov = tab === 'coverage' && typeof Coverage !== 'undefined' && Coverage.parseHash
       ? Coverage.parseHash(window.location.hash) : null;
-    return { tab, bot: Number.isFinite(bot) ? bot : null, ptab: q.get('p'), demo: q.get('demo') === '1', run: q.get('run'), map: Number.isFinite(map) && map > 0 ? map : null, cmd, cmdMode, cmdFight, cov, group: q.get('group'), fdq };
+    return { tab, bot: Number.isFinite(bot) ? bot : null, ptab: q.get('p'), demo: q.get('demo') === '1', run: q.get('run'), map: mapRaw !== null && Number.isFinite(map) && map >= 0 ? map : null, instance: instanceRaw !== null && Number.isFinite(instance) && instance >= 0 ? instance : null, focus: focusRaw !== null && Number.isFinite(focus) && focus > 0 ? focus : null, cmd, cmdMode, cmdFight, cov, group: q.get('group'), fdq };
   }
 
   function routeHash(r) {
@@ -982,6 +1001,11 @@
       if (r.ptab && r.ptab !== 'overview') q.set('p', r.ptab);
     }
     if (r.run) q.set('run', r.run);
+    if (r.tab === 'view3d' && r.map !== null && r.map !== undefined) {
+      q.set('map', r.map);
+      q.set('instance', r.instance || 0);
+      if (r.focus) q.set('focus', r.focus);
+    }
     if (r.tab === 'raids' && r.group) q.set('group', r.group);
     if (r.demo && r.tab === 'commanders') q.set('demo', '1');
     let qs = q.toString();
@@ -1004,10 +1028,22 @@
   // keeps the open raid tab it already shows, so a profile drawn over the Fight debugger closes back onto it.
   function go(partial, opts) {
     const cur = parseRoute();
-    const next = Object.assign({ tab: state.activeTab, bot: state.profileGuid, ptab: state.profileTab, run: state.activeTab === 'raids' ? state.raids.openKey : state.dungeons.openKey, group: state.raids.openGroup, demo: cur.demo, cmd: cur.cmd, cmdMode: cur.cmdMode, cmdFight: cur.cmdFight, cov: cur.cov, fdq: cur.fdq }, partial);
+    const onView3D = state.activeTab === 'view3d';
+    const next = Object.assign({ tab: state.activeTab, bot: state.profileGuid, ptab: state.profileTab, run: state.activeTab === 'raids' ? state.raids.openKey : state.dungeons.openKey, group: state.raids.openGroup, demo: cur.demo, cmd: cur.cmd, cmdMode: cur.cmdMode, cmdFight: cur.cmdFight, cov: cur.cov, fdq: cur.fdq, map: onView3D ? cur.map : null, instance: onView3D ? cur.instance : null, focus: onView3D ? cur.focus : null }, partial);
     if (partial.tab && !('bot' in partial)) next.bot = null;
     if (partial.tab && !('run' in partial)) next.run = null;
     if (partial.tab && partial.tab !== 'coverage' && !('cov' in partial)) next.cov = null;
+    if (partial.tab && partial.tab !== 'view3d' && !('map' in partial)) {
+      next.map = null;
+      next.instance = null;
+      next.focus = null;
+    }
+    if ('map' in partial && partial.map !== null && partial.map !== undefined && !('instance' in partial)) next.instance = 0;
+    if (partial.tab === 'view3d' && !('map' in partial)) {
+      // A plain #/3d-map opens the first slot; the tab then owns its choice.
+      next.instance = null;
+      next.focus = null;
+    }
     if (partial.tab && partial.tab !== state.activeTab && !('cmd' in partial)) {
       next.cmd = null;
       next.cmdMode = null;
@@ -1045,6 +1081,7 @@
     else if (tab === 'dungeons' && state.dungeons.openKey !== prevRunKey) renderDungeons();
     else if (tab === 'raids' && (state.raids.openKey !== prevRaidRun || state.raids.openGroup !== prevRaidGroup)) renderRaids();
     else if (tab === 'commanders' && (fdPage.open !== prevCmd || fdPage.fight !== prevFight || fdPage.pending !== prevPending)) renderCommanders();
+    else if (tab === 'view3d') renderView3d();
     else if (tab === 'coverage') renderCoverage();
     routeApplied = true;
     if (r.map && tab === 'dungeon-runs') dgSelect(r.map); // #/dungeon-runs?map=209 (the glance panel's links)
@@ -1077,6 +1114,7 @@
     else if (tab === 'dungeon-runs') renderDgRuns();
     else if (tab === 'coverage') renderCoverage();
     else if (tab === 'agentmaps') renderAgentMaps();
+    else if (tab === 'view3d') renderView3d();
     else if (tab === 'roster') renderBotsTab();
     else if (tab === 'progress') renderProgress();
     else if (tab === 'activity') renderActivityTab();
@@ -1121,6 +1159,7 @@
 
   function showTab(tab) {
     if (!TABS[tab]) tab = 'overview';
+    if (state.activeTab === 'view3d' && tab !== 'view3d') stopView3D();
     state.activeTab = tab;
     closeNavDrawer();
     el.tabViews.forEach(v => {
@@ -3107,8 +3146,11 @@
           : '';
         const pvp = pvpBadge(r.live) || worldPvpBadge(r.live);
         const kind = kindBadge(r.kind);
+        const three = r.live
+          ? ` <a class="bot-3d" title="Open this bot in the 3D map" href="${esc(routeHash({ tab: 'view3d', map: r.live.map, instance: r.live.instance || 0, focus: r.live.guid }))}">3D</a>`
+          : '';
         const name = charName(r);
-        return `<a class="bot-name bot-link" style="color: ${classColor(r.cls)};" title="${esc(name)}" href="${esc(routeHash({ tab: 'roster', bot: r.guid, ptab: state.profileTab }))}">${esc(name)}</a>${kind}${pvp ? ` ${pvp}` : ''}${badge}`;
+        return `<a class="bot-name bot-link" style="color: ${classColor(r.cls)};" title="${esc(name)}" href="${esc(routeHash({ tab: 'roster', bot: r.guid, ptab: state.profileTab }))}">${esc(name)}</a>${kind}${pvp ? ` ${pvp}` : ''}${badge}${three}`;
       }
     },
     class: {
@@ -4778,6 +4820,7 @@
       el.armoryKind.style.display = (live || s) ? '' : 'none';
     }
     if (el.armoryMapBtn) el.armoryMapBtn.style.display = live ? '' : 'none';
+    if (el.armory3dBtn) el.armory3dBtn.style.display = live ? '' : 'none';
     if (el.armoryMoney) el.armoryMoney.innerHTML = s ? formatMoney(s.money) : '';
     if (el.armoryPlayed) el.armoryPlayed.textContent = s ? formatPlayed(s.totaltime) : '';
 
@@ -5019,10 +5062,16 @@
     if (b) openZone(isForever ? b.ui_map : b.zone, b.guid);
   }
 
+  function showIn3D() {
+    const b = liveBot(state.profileGuid);
+    if (b) go({ tab: 'view3d', map: b.map, instance: b.instance || 0, focus: b.guid });
+  }
+
   function initProfile() {
     if (el.closeProfile) el.closeProfile.addEventListener('click', closeProfile);
     if (el.profileBackdrop) el.profileBackdrop.addEventListener('click', closeProfile);
     if (el.armoryMapBtn) el.armoryMapBtn.addEventListener('click', showOnMap);
+    if (el.armory3dBtn) el.armory3dBtn.addEventListener('click', showIn3D);
     if (el.profileTabs) {
       el.profileTabs.addEventListener('click', e => {
         const btn = e.target.closest('.armory-subtab[data-subtab]');
@@ -6270,6 +6319,7 @@
     if (tab === 'overview') { renderStates(); renderAttention(); }
     else if (tab === 'map') renderMap();
     else if (tab === 'roster') renderRoster();
+    else if (tab === 'view3d') renderView3d();
     else if (tab === 'progress') { renderProgressKpis(); renderLevelBands(); }
     renderProfileLive();
   }
@@ -9642,7 +9692,9 @@
     const rp = liveBind ? (act && act.track ? act : fdRunActive(key) || (fmSrc && fmSrc.rest) || null) : null;
     // Live: the positions are interpolated between samples (no glide during a fight replay, which has its own track).
     const bind = rp ? fdReplayBind(liveBind, rp.fight, rp.track, rp.tS) : Glide.apply(liveBind, cmdGlide[key] || (cmdGlide[key] = Glide.create()), performance.now());
-    if (!card || !bind) return;
+    if (!card) return;
+    if (cmdMaps[key] && cmdMaps[key].threeD) cmd3DSync(key);
+    if (!bind) return;
     const stage = card.querySelector('.cmd-stage'), svg = card.querySelector('svg.cmd-map');
     const pw = stage.clientWidth, ph = stage.clientHeight;
     if (!pw || !ph) return; // the tab is hidden
@@ -10101,6 +10153,12 @@
       const btn = e.target.closest('button[data-act]');
       if (!btn) return;
       if (btn.dataset.act === 'layers') { openCmdLayers(); return; }
+      if (btn.dataset.act === '3d') {
+        const m = ms();
+        m.threeD = !m.threeD;
+        cmd3DSync(key);
+        return;
+      }
       const m = ms(), [pw, ph] = size();
       if (btn.dataset.act === 'follow') {
         m.follow = !m.follow;
@@ -10132,6 +10190,65 @@
       }
       drawCmdMap(key);
     });
+  }
+
+  // The 3D toggle over a card's map: the same component as the 3D map tab, focused on this party's lead. It covers
+  // the 2D stage while on and keeps the 2D map untouched underneath; the frame is cleared when switched off.
+  function cmd3DParty(key) {
+    const bind = cmdBindForCard(key);
+    if (!bind) return null;
+    const lead = typeof CmdView !== 'undefined' && CmdView.leadBot ? CmdView.leadBot(bind) : null;
+    return lead || (bind.bots || [])[0] || null;
+  }
+
+  // The component's page is built for a full tab. Inside a Commander card it keeps only the 3D canvas and the agent
+  // and target frames: its header (mode/slot pickers), footer and the chat/event panels are dropped. The component
+  // files stay untouched; this styles only the document the frame loads.
+  function cmd3DEmbedStyle(frame) {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc || doc.getElementById('tbf-embed-style')) return;
+      const style = doc.createElement('style');
+      style.id = 'tbf-embed-style';
+      style.textContent = '#bar, footer, .v3d-overlay { display: none !important; }';
+      doc.head.appendChild(style);
+      if (doc.defaultView) doc.defaultView.dispatchEvent(new Event('resize'));
+    } catch (e) { /* a frame from another origin keeps the full page */ }
+  }
+
+  function cmd3DSync(key) {
+    const card = cmdCards.get(key);
+    if (!card) return;
+    const on = !!(cmdMaps[key] && cmdMaps[key].threeD);
+    const btn = card.querySelector('button[data-act="3d"]');
+    if (btn) btn.classList.toggle('on', on);
+    const box = card.querySelector('.cmd-3d');
+    if (!box) return;
+    const mapbox = box.closest('.cmd-mapbox');
+    if (mapbox) mapbox.classList.toggle('cmd-3d-on', on);
+    const frame = box.querySelector('iframe.cmd-3d-frame');
+    if (!on) {
+      box.hidden = true;
+      if (frame && frame.getAttribute('src')) frame.setAttribute('src', 'about:blank');
+      return;
+    }
+    const lead = cmd3DParty(key);
+    if (!lead) { box.hidden = true; return; }
+    const live = liveBot(lead.guid);
+    const map = live ? live.map : lead.map;
+    const instance = live ? (live.instance || 0) : 0;
+    box.hidden = false;
+    const src = `/static/view3d/?live=${encodeURIComponent(view3DID(map, instance, lead.guid))}`;
+    if (frame && frame.getAttribute('src') !== src) {
+      frame.addEventListener('load', () => cmd3DEmbedStyle(frame), { once: true });
+      frame.setAttribute('src', src);
+    }
+    const note = box.querySelector('.cmd-3d-note');
+    if (note) {
+      const bind = cmdBindForCard(key);
+      const n = ((bind && bind.bots) || []).length;
+      note.textContent = `${n} in this group · drag to orbit, wheel to zoom`;
+    }
   }
 
   function newCmdCard(key) {
@@ -10180,9 +10297,11 @@
             <div class="fm-focus" hidden></div>
             <div class="cmd-stage">
               <svg class="cmd-map" role="img" aria-label="Map of the party" preserveAspectRatio="xMidYMid meet"><g class="pic"></g><g class="static"></g><g class="dyn"></g></svg>
+              <div class="cmd-3d" hidden><iframe class="cmd-3d-frame" title="3D view of this party" loading="lazy"></iframe><span class="cmd-3d-note"></span></div>
               <div class="cmd-maptools">
                 <select class="cmd-pic" hidden title="Which picture of this map to draw under the party" aria-label="Map picture"></select>
                 <button type="button" data-act="layers" title="Which things the map draws (the one Maps layer panel)">Layers</button>
+                <button type="button" data-act="3d" class="cmd-3dbtn" title="Show this party in 3D">3D</button>
                 <button type="button" data-act="in" title="Zoom in" aria-label="Zoom in">+</button>
                 <button type="button" data-act="out" title="Zoom out" aria-label="Zoom out">&minus;</button>
                 <button type="button" data-act="follow" class="follow" title="Keep the party in view">Follow</button>
@@ -14315,6 +14434,163 @@
     }
   }
 
+  // ---- 3D map: the agent's reusable viewer (web/static/view3d/, copied verbatim) fed by the roster ----
+  // The component polls its own routes in an iframe, so the frame is created only while the tab is shown and
+  // torn down on leave: an unwatched 3D view costs nothing in the background.
+
+  const VIEW3D_MAX_UNITS = 200;
+
+  function view3DID(map, instance, focus) {
+    return `m${Number(map) || 0}i${Number(instance) || 0}` + (focus ? `g${focus}` : '');
+  }
+
+  // One group per map and instance copy, with the zone most of its units stand in. Sorting is stable by map and
+  // copy, so the picker never reshuffles between snapshots.
+  function view3DGroups() {
+    const groups = new Map();
+    state.bots.forEach(b => {
+      const map = Number(b.map) || 0;
+      const instance = Number(b.instance) || 0;
+      const key = `${map}:${instance}`;
+      let g = groups.get(key);
+      if (!g) {
+        g = { key, map, instance, bots: [], zones: new Map() };
+        groups.set(key, g);
+      }
+      g.bots.push(b);
+      if (b.zone) g.zones.set(b.zone, (g.zones.get(b.zone) || 0) + 1);
+    });
+    const list = [...groups.values()];
+    list.forEach(g => {
+      let zone = 0, best = -1;
+      g.zones.forEach((count, id) => {
+        if (count > best || (count === best && Number(id) < zone)) { zone = Number(id); best = count; }
+      });
+      g.zone = zone;
+    });
+    list.sort((a, b) => (a.map - b.map) || (a.instance - b.instance));
+    return list;
+  }
+
+  function view3DGroupLabel(g) {
+    const name = g.zone ? getZoneName(g.zone, g.map) : `Map ${g.map}`;
+    const place = g.instance ? `copy ${g.instance}` : 'open world';
+    return `${name} · ${place} · ${g.bots.length} ${g.bots.length === 1 ? 'unit' : 'units'}`;
+  }
+
+  function stopView3D() {
+    state.view3d.src = '';
+    if (el.view3dFrame && el.view3dFrame.getAttribute('src')) el.view3dFrame.setAttribute('src', 'about:blank');
+  }
+
+  // The component's footer points at the agent's manual and claims a walkable surface stage 1 does not draw here; its
+  // back link would load the dashboard inside the frame. Drop both inside the tab, keep the status bar.
+  function styleView3DFrame(frame) {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc || doc.getElementById('tbf-view3d-style')) return;
+      const style = doc.createElement('style');
+      style.id = 'tbf-view3d-style';
+      style.textContent = 'footer, .back { display: none !important; }';
+      doc.head.appendChild(style);
+      if (doc.defaultView) doc.defaultView.dispatchEvent(new Event('resize'));
+    } catch (e) { /* a frame from another origin keeps its own page */ }
+  }
+
+  function renderView3d() {
+    if (!el.view3dBody) return;
+    const groups = view3DGroups();
+    if (!groups.length) {
+      if (el.view3dEmpty) el.view3dEmpty.style.display = '';
+      if (el.view3dBody) el.view3dBody.style.display = 'none';
+      stopView3D();
+      state.view3d.signature = '';
+      state.view3d.slotKey = '';
+      return;
+    }
+
+    const route = parseRoute();
+    const routeKey = route.map !== null && route.map !== undefined ? `${route.map}:${route.instance || 0}` : '';
+    const group = groups.find(g => g.key === routeKey) ||
+      groups.find(g => g.key === state.view3d.slotKey) || groups[0];
+    if (el.view3dEmpty) el.view3dEmpty.style.display = 'none';
+    if (el.view3dBody) el.view3dBody.style.display = '';
+    state.view3d.slotKey = group.key;
+
+    // A route naming a slot that has emptied out is repaired in place, so a stale link lands on the view it shows.
+    if (route.tab === 'view3d' && route.map !== null && routeKey !== group.key) {
+      go({ tab: 'view3d', map: group.map, instance: group.instance, focus: null }, { replace: true });
+      return;
+    }
+
+    const bots = [...group.bots].sort((a, b) => (charName(a) || '').localeCompare(charName(b) || ''));
+    const wanted = route.focus && bots.some(b => b.guid === route.focus) ? route.focus
+      : (state.view3d.focus && bots.some(b => b.guid === state.view3d.focus) ? state.view3d.focus : 0);
+    const signature = groups.map(g => `${g.key}:${g.bots.length}`).join('|') + `#${group.key}#${wanted}`;
+    if (el.view3dSlot && state.view3d.signature !== signature) {
+      el.view3dSlot.replaceChildren();
+      groups.forEach(g => {
+        const o = document.createElement('option');
+        o.value = g.key;
+        o.textContent = view3DGroupLabel(g);
+        el.view3dSlot.appendChild(o);
+      });
+      if (el.view3dFollow) {
+        el.view3dFollow.replaceChildren();
+        const all = document.createElement('option');
+        all.value = '0';
+        all.textContent = `Everyone (${bots.length}) — the nearest bot leads the camera`;
+        el.view3dFollow.appendChild(all);
+        bots.forEach(b => {
+          const o = document.createElement('option');
+          o.value = String(b.guid);
+          o.textContent = `Follow ${charName(b)} · L${b.level || '?'} ${capClass(b.class)}${b.player ? ' · player' : ''}`;
+          el.view3dFollow.appendChild(o);
+        });
+      }
+      state.view3d.signature = signature;
+    }
+    state.view3d.focus = wanted;
+    if (el.view3dSlot) el.view3dSlot.value = group.key;
+    if (el.view3dFollow) el.view3dFollow.value = String(wanted || 0);
+
+    if (el.view3dNote) {
+      let note = `${group.bots.length} ${group.bots.length === 1 ? 'unit' : 'units'} on this map. Drag to orbit, wheel to zoom, right-drag to pan.`;
+      if (group.bots.length > VIEW3D_MAX_UNITS) {
+        note += ` The scene draws the nearest ${VIEW3D_MAX_UNITS} around the followed bot.`;
+      }
+      el.view3dNote.textContent = note;
+    }
+
+    const src = `/static/view3d/?live=${encodeURIComponent(view3DID(group.map, group.instance, wanted))}`;
+    if (el.view3dFrame && state.view3d.src !== src) {
+      el.view3dFrame.addEventListener('load', () => styleView3DFrame(el.view3dFrame), { once: true });
+      el.view3dFrame.setAttribute('src', src);
+      state.view3d.src = src;
+    }
+  }
+
+  function view3DCurrentGroup() {
+    const groups = view3DGroups();
+    return groups.find(g => g.key === state.view3d.slotKey) || groups[0] || null;
+  }
+
+  function initView3D() {
+    if (el.view3dSlot) {
+      el.view3dSlot.addEventListener('change', () => {
+        const group = view3DGroups().find(g => g.key === el.view3dSlot.value);
+        if (group) go({ tab: 'view3d', map: group.map, instance: group.instance, focus: null });
+      });
+    }
+    if (el.view3dFollow) {
+      el.view3dFollow.addEventListener('change', () => {
+        const group = view3DCurrentGroup();
+        const focus = Number(el.view3dFollow.value) || 0;
+        if (group) go({ tab: 'view3d', map: group.map, instance: group.instance, focus: focus || null });
+      });
+    }
+  }
+
   // ---- Agent maps (issue #1102): turtle-agent run maps from --agent-maps-dir, read-only ----
 
   let agentMapsInflight = false;
@@ -14886,6 +15162,7 @@
   initDgRuns();
   initRefreshPicker();
   initAgentMaps();
+  initView3D();
   refreshGate.onGap(() => { CmdView.markGap(cmdTracker); CmdPaths.markGap(cmdTrails); });
   refreshGate.onChange(() => { seedCmdTrails(state.commanders.list); if (cmdDemo.on) { clearInterval(cmdDemo.timer); cmdDemo.timer = setInterval(refreshGate.guard(cmdDemoTick), cmdDemoMs()); } });
   fetchCommanders();

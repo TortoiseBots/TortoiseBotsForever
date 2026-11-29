@@ -138,6 +138,7 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 | **Overview** | Is the server healthy? | Population, world tick rate, population graphs, state census. |
 | **Bots** | Who is online and what are they doing? | Roster with level, class, role, gold, gear and guild; real players are shown too. |
 | **Map** | Where is the fleet? | 2D world and zone map with player and bot markers and trails. |
+| **3D map** | Where are the bots in 3D? | The agent repository's reusable 3D viewer in a frame, fed by the roster: pick a map or dungeon copy, follow a bot. |
 | **Commanders** | Who leads a bot party? | Bound commanders, party health, orders, live fight view and map layers. |
 | **Dungeon runs** | How did the traced runs go? | Run summaries from `-trace-dir`: success rate, clear times, boss kills, wipes, deaths. |
 | **Dungeons** | What is running now? | Instance copies with bots, member health, player badges. |
@@ -214,7 +215,7 @@ Query parameters:
 
 The answer carries `map`, `instance` (when asked), the roster `seq`, `updated_at`, `age_ms`, `refresh_ms` (the observed gap between the last two cycles), `stale` (older than the roster's 8 s TTL), `total` (matching units before the cap), `limit`, `truncated` and `rows`. One row holds `guid`, `name`, `player`, `kind`, `class`, `role`, `level`, `group`, `hp`, `max_hp`, `x`, `y`, `z`, `o` (facing in radians, 0 = +x north), `target`, `state`, `subgroup` and `instance`.
 
-The cap keeps the lowest guids, so the same units stay in the scene between polls instead of reshuffling; `total`/`truncated` say what did not fit. Poll no faster than `refresh_ms` once it is known, and skip a cycle whose `seq` did not change. The dashboard page does not draw a 3D scene yet; this is the contract the agent's viewer embeds against.
+The cap keeps the lowest guids, so the same units stay in the scene between polls instead of reshuffling; `total`/`truncated` say what did not fit. Poll no faster than `refresh_ms` once it is known, and skip a cycle whose `seq` did not change.
 
 ```bash
 # log in with a GM game account (rank 2 or higher), then read one map
@@ -225,7 +226,35 @@ curl -s -b /tmp/tbdash.cookies \
   'http://127.0.0.1:8095/api/v1/map/positions?map=0&limit=20' | python3 -m json.tool
 ```
 
-The module serves no scene geometry yet. The server has the navigation-mesh files, but they are binary triangle tiles meant for pathfinding, and turning them into a walkable surface is not a cheap read of the roster; the viewer builds its own scene from the agent's mesh instead. Real walls and textures stay the optional client-file stage.
+The module serves no scene geometry. The server has the navigation-mesh files, but they are binary triangle tiles meant for pathfinding, and turning them into a walkable surface is not a cheap read of the roster. The 3D view draws the units on an empty ground; real terrain, walls and textures stay the optional client-file stage below.
+
+### The 3D map tab
+
+The **3D map** tab embeds the agent repository's reusable viewer (`tools/observability/web/static/view3d/`, copied with its own licence and one compatibility edit in `overlay.js` so a structured cast renders its name) in a frame. The frame is created only when the tab is shown and unloaded when it is left, so an unwatched view costs nothing. Bots and real players appear together with name and health, coloured by faction: Alliance blue, Horde red, an unknown race grey, and the followed unit gold. The map or dungeon-copy picker lists every slot that currently holds units, with its count; **Follow** chooses the unit the camera tracks. The scene keeps the nearest 200 units around the follow target and the caption says when the rest are left out.
+
+The Commander tab's map has the same **3D** button next to Layers: it covers the 2D map with the viewer, focused on that group's lead and following its party, and toggles back. The 2D map and its layers keep working underneath. The Bots list and a bot's profile also open the standalone tab on that bot.
+
+The component reads these routes (all read-only and behind the normal GM login):
+
+| Route | Answer |
+| :--- | :--- |
+| `GET /api/view3d/live?id=m<map>i<instance>[g<guid>]` | One frame of the roster on that map and instance copy, capped to the nearest 200 units around the focus. `state` is `live`; `waiting` (no complete roster yet) and `no-serve` (stale roster) answer 503, which clears the markers. |
+| `GET /api/state` | The component's own slot picker: one entry per map/instance copy, then one per unit (the same ids). |
+| `GET /api/view3d/scene?map=<id>&tiles=<row>:<col>,...` | An empty scene with a note: this dashboard has no navigation-mesh reader, so no ground is drawn. A malformed map or tile list is a 400. |
+| `GET /api/view3d/records` | An empty list (there is no replay on this dashboard). |
+| `GET /api/view3d/assets/<mapId>/...` | The optional scene folder, served read-only. |
+
+A live unit carries its position, facing, health, power, target and state; `race`, `gender` and `action` are joined from the dashboard's own data (the character sweep and the commander report). A cast is included when the commander report has one (`cast.name`, `cast.target`); the module does not yet report a bot's cast id or cast time in the roster, and no display id, so those fields are absent until it does.
+
+## 3D scene files (generated locally)
+
+The optional scene folder is the same one the agent's `forever-agent scene3d-export` writes from the operator's own game client. Nothing in it is committed or distributed:
+
+```bash
+forever-agent scene3d-export --install "/path/to/World of Warcraft" --map 70 --out ~/forever-agent/scene3d
+```
+
+Point the daemon at it with `-scene3d-dir` (or `TBDASH_SCENE3D_DIR`). The folder's layout is `<out>/<mapId>/` with `index.json`, `terrain/<row>_<col>.glb`, `placements/*.json` and `wmo|m2/<fdid>.glb`; `internal/scene3d` serves only those names, only regular files inside the folder, and never follows a symlink out of it. A viewer version that loads the GLBs picks them up from that route; the component copied today draws the units only. Unset, the daemon logs that no scene folder is configured and the view stays on its empty ground.
 
 ### Dungeons and raids
 
@@ -268,6 +297,7 @@ Selected REST endpoints (login required, same GM rank):
 
 - `GET /api/v1/status`, `/api/v1/bots`, `/api/v1/issues`
 - `GET /api/v1/map/positions` (one map's units, capped; see below)
+- `GET /api/view3d/live`, `/api/view3d/scene`, `/api/view3d/records`, `/api/view3d/assets/...`, `/api/state` (the 3D map; see below)
 - `GET /api/v1/armory/bots`, `/api/v1/armory/bot/{guid}`
 - `GET /api/v1/behaviour`
 - `GET /api/v1/commanders`, `/api/v1/dungeons`, `/api/v1/raids`

@@ -1,0 +1,137 @@
+/* The 3D map tab: a small picker over the agent's reusable viewer (web/static/view3d/), which runs in its own
+   frame so its poll, renderer and overlay are torn down when the tab is left. Colours follow both skins through
+   the app's own variables where they exist. */
+.v3d-picker {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.v3d-picker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.v3d-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted, #8b949e);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.v3d-field select {
+  min-width: 240px;
+  max-width: min(520px, 60vw);
+  padding: 4px 8px;
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 4px;
+  background: var(--bg-card, #161b22);
+  color: var(--text-main, #e6edf3);
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.v3d-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+  color: var(--text-muted, #8b949e);
+  font-size: 0.75rem;
+}
+
+.v3d-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.v3d-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.v3d-dot-agent { background: #ffd257; }
+.v3d-dot-alliance { background: #5fb3ff; }
+.v3d-dot-horde { background: #ff5f5f; }
+.v3d-dot-neutral { background: #9aa4ad; }
+
+.v3d-note {
+  margin: 8px 0 0;
+}
+
+.v3d-frame {
+  display: block;
+  width: 100%;
+  height: clamp(520px, calc(100vh - 220px), 1200px);
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 6px;
+  background: #0c1116;
+}
+
+/* A row's 3D shortcut: the router reads the href, so ctrl-click and a middle click work like every other link. */
+.bot-3d {
+  margin-left: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 3px;
+  color: var(--text-muted, #8b949e);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  vertical-align: 1px;
+}
+
+.bot-3d:hover {
+  border-color: var(--accent-blue, #58a6ff);
+  color: var(--accent-blue, #58a6ff);
+}
+
+/* The Commander tab's map: the 3D toggle covers the stage while on, leaving the 2D map drawn underneath. The map's
+   own toolbar stays above both, so Layers, zoom and Follow keep working (the 2D map keeps following in the
+   background). */
+.cmd-stage .cmd-3d {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: #0c1116;
+}
+
+.cmd-3d-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.cmd-3d-note {
+  position: absolute;
+  left: 10px;
+  bottom: 6px;
+  color: var(--text-dim, #8b949e);
+  font-size: 0.7rem;
+  pointer-events: none;
+}
+
+.cmd-stage .cmd-maptools {
+  z-index: 3;
+}
+
+.cmd-mapbox.cmd-3d-on .cmd-stage {
+  height: 440px;
+}
+
+@media (max-width: 640px) {
+  .cmd-mapbox.cmd-3d-on .cmd-stage {
+    height: 320px;
+  }
+}

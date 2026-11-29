@@ -158,6 +158,12 @@ type Store struct {
 	// Replaced wholesale by SetGear on every sweep (it is DB truth, not
 	// session state), so it stays bounded by the pool that sweep saw.
 	gear map[uint32]model.BotGear
+	// races and genders are the character table's ids per GUID from the same
+	// slow sweep. The roster carries neither, so the 3D view reads them here
+	// to colour markers by faction and size/scale them by race and gender; a
+	// bot the sweep has not seen yet reads neutral.
+	races   map[uint32]uint8
+	genders map[uint32]uint8
 
 	botStats map[uint32]botStatsRecord
 
@@ -457,6 +463,17 @@ func (s *Store) SetGear(stats map[uint32]model.BotGear) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.gear = stats
+}
+
+// SetCharacterLook replaces the character race and gender tables read by the
+// same slow sweep. The roster has neither, so the 3D view needs them to colour
+// a unit by faction and scale its marker; the maps are DB truth and replaced
+// wholesale, never merged.
+func (s *Store) SetCharacterLook(races, genders map[uint32]uint8) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.races = races
+	s.genders = genders
 }
 
 // gearForLocked returns a copy of one bot's gear summary, or nil when the last

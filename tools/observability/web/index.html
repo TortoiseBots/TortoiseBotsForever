@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/static/css/v2-profile.css?v=4">
   <link rel="stylesheet" href="/static/css/v2-map.css?v=2">
   <link rel="stylesheet" href="/static/css/v2-3d.css?v=1">
+  <link rel="stylesheet" href="/static/css/v3d-map.css?v=2">
   <script src="/static/js/uiv2.js?v=3"></script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%232ea043%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22><polygon points=%2212 2 2 7 12 12 22 7 12 2%22/><polyline points=%222 17 12 22 22 17%22/><polyline points=%222 12 12 17 22 12%22/></svg>">
 </head>
@@ -46,6 +47,11 @@
       <a class="menu-item" data-tab="map" href="#/map" title="Where the bots are right now">
         <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
         <span>Map</span>
+      </a>
+
+      <a class="menu-item" data-tab="view3d" href="#/3d-map" title="The bots on one map or dungeon copy in 3D; follow a bot">
+        <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5"/><path d="M12 12v10"/></svg>
+        <span>3D map</span>
       </a>
 
       <a class="menu-item" data-tab="dungeons" href="#/dungeons" title="Live view of every dungeon copy that has bots in it">
@@ -569,6 +575,30 @@
         </div>
       </section>
 
+      <!-- TAB: 3D MAP — the agent's reusable viewer fed by the module's roster; opens nothing until the tab is shown -->
+      <section id="tab-view3d" class="tab-view" style="display: none;">
+        <div id="v3d-empty" class="card cmd-empty" style="display: none;">
+          <h2 class="cmd-empty-title">No units to draw yet</h2>
+          <p class="empty-hint">Bots appear here as soon as the dashboard receives a roster snapshot. The 3D view draws every bot and player on one map or dungeon copy; pick another map, or follow a bot from the Bots list or its profile.</p>
+        </div>
+        <div id="v3d-body" style="display: none;">
+          <div class="card v3d-picker">
+            <div class="v3d-picker-row">
+              <label class="v3d-field">Map / instance <select id="v3d-slot" aria-label="Which map or dungeon copy to draw"></select></label>
+              <label class="v3d-field">Follow <select id="v3d-follow" aria-label="Which bot the camera follows"></select></label>
+              <span class="v3d-legend" aria-label="Marker colours">
+                <span><i class="v3d-dot v3d-dot-agent"></i>Followed</span>
+                <span><i class="v3d-dot v3d-dot-alliance"></i>Alliance</span>
+                <span><i class="v3d-dot v3d-dot-horde"></i>Horde</span>
+                <span><i class="v3d-dot v3d-dot-neutral"></i>Unknown</span>
+              </span>
+            </div>
+            <p id="v3d-note" class="empty-hint v3d-note"></p>
+          </div>
+          <iframe id="v3d-frame" class="v3d-frame" title="3D map of the bots" allow="fullscreen"></iframe>
+        </div>
+      </section>
+
       <!-- TAB: DUNGEON RUNS — how do the dungeon runs go: success rate, clear and boss times, wipes (run trace summaries) -->
       <section id="tab-dungeon-runs" class="tab-view" style="display: none;">
         <div id="dg-root"></div>
@@ -840,6 +870,7 @@
       <div class="profile-actions">
         <span id="armory-online" class="badge badge-success">Online</span>
         <span id="armory-kind" class="badge badge-info" style="display: none;">Bot</span>
+        <button class="btn" id="armory-3d-btn" title="Open this bot in the 3D map">3D</button>
         <button class="btn" id="armory-map-btn" title="Open the map on this bot">Show on map</button>
         <button id="close-profile" class="close-btn" aria-label="Close profile">&times;</button>
       </div>
@@ -953,6 +984,6 @@
 <script src="/static/js/trash.js?v=1"></script>
 <script src="/static/js/underperf.js?v=2"></script>
 <script src="/static/js/model3d.js?v=7"></script>
-<script src="/static/js/app.js?v=69"></script>
+<script src="/static/js/app.js?v=74"></script>
 </body>
 </html>
