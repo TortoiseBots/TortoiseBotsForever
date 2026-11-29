@@ -624,10 +624,12 @@ type View3DUnit struct {
 	Level   uint32 `json:"level,omitempty"`
 	Player  bool   `json:"player,omitempty"`
 	// Race and Gender are the character table's ids, joined from the slow
-	// character sweep (the roster carries neither). DisplayID is absent until
-	// the module reports one.
-	Race   uint8 `json:"race,omitempty"`
-	Gender uint8 `json:"gender,omitempty"`
+	// character sweep (the roster carries neither), for players and bots.
+	// DisplayID is only for NPC/mob units: a character is drawn from its
+	// race model and never gets a creature display id.
+	Race      uint8  `json:"race,omitempty"`
+	Gender    uint8  `json:"gender,omitempty"`
+	DisplayID uint32 `json:"display_id,omitempty"`
 	// Action is what the unit is doing in one short phrase: the engine's
 	// newest action when a commander binding carries it, else the roster's
 	// last action, else its state.

@@ -176,3 +176,31 @@ func TestView3DFrameJSONShape(t *testing.T) {
 		}
 	}
 }
+
+// Players and bots carry the character race/gender the viewer draws the race model from, and never a
+// creature display id; the display id belongs to NPC/mob units only.
+func TestView3DFrameCarriesCharacterLook(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	s.SetCharacterLook(map[uint32]uint8{1: 1, 2: 6}, map[uint32]uint8{1: 0, 2: 1})
+	player := view3dBot(1, "Human", 70, 5, 0, 0)
+	player.Player = true
+	bot := view3dBot(2, "Tauren", 70, 5, 5, 0)
+	publishRoster(s, 1, player, bot)
+
+	frame := s.View3DFrame(70, 5, 0, MaxView3DUnits)
+	if len(frame.Units) != 2 {
+		t.Fatalf("units: %+v", frame.Units)
+	}
+	for _, u := range frame.Units {
+		if u.Race == 0 {
+			t.Errorf("%s has no race", u.Name)
+		}
+		if u.DisplayID != 0 {
+			t.Errorf("%s carried a creature display id", u.Name)
+		}
+	}
+	if frame.Units[0].Race != 1 || frame.Units[0].Gender != 0 || frame.Units[1].Race != 6 || frame.Units[1].Gender != 1 {
+		t.Errorf("race/gender: %+v", frame.Units)
+	}
+}

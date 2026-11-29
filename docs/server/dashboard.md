@@ -246,7 +246,7 @@ The component reads these routes (all read-only and behind the normal GM login):
 | `GET /api/view3d/records` | An empty list (there is no replay on this dashboard). |
 | `GET /api/view3d/assets/<mapId>/...` | The optional scene folder, served read-only. |
 
-A live unit carries its position, facing, health, power, target and state; `race`, `gender` and `action` are joined from the dashboard's own data (the character sweep and the commander report). A cast is included when the commander report has one (`cast.name`, `cast.target`); the module does not yet report a bot's cast id or cast time in the roster, and no display id, so those fields are absent until it does.
+A live unit carries its position, facing, health, power, target and state. Players and bots carry `race` and `gender` from the character sweep, so the viewer draws their race model; they never carry a creature `display_id`. NPC and mob units are the only ones for which `display_id` is meaningful, and the commander report does not carry one yet, so it stays absent until that feed or a creature-table join supplies it. `action` comes from the commander report or the roster. A cast is included when the commander report has one (`cast.name`, `cast.target`); the module does not yet report a bot's cast id or cast time.
 
 ## Dungeon and raid map art (generated locally)
 
