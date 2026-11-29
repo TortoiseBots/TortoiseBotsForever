@@ -91,7 +91,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunBurnMana` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.BossStandOutranksBreathDodge` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.BossStandEvents` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.BossStandWholeRaid` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
+| `AiPlayerbot.BossStandWholeRaid` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.BossTacticsKeepsEngagedBoss` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunRangedOnly` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RangedReachHoverTarget` | `0` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.h` |

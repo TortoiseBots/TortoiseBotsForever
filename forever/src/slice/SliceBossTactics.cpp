@@ -1,5 +1,6 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/BossStandMgr.h"
+#include "playerbot/BossStandReaderPolicy.h"
 #include "playerbot/BossTacticsFiveManPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/generic/BossTacticsStrategy.h"
@@ -7,7 +8,10 @@
 #include "playerbot/strategy/generic/DungeonStrategy.h"
 #include "playerbot/strategy/triggers/BossTacticsTriggers.h"
 #include "playerbot/strategy/AiObjectContext.h"
+#include "playerbot/GroupMembers.h"
 #include "runtime/CommandedGroupQuery.h"
+#include "runtime/PlayerbotAIStorage.h"
+#include "host/TbUnitHelpers.h"
 #include "Creature.h"
 #include "Group.h"
 #include "Map.h"
@@ -16,7 +20,10 @@
 #include "PathGenerator.h"
 #include "Spell.h"
 #include "SpellInfo.h"
+#include <atomic>
+#include <mutex>
 #include <set>
+#include <unordered_map>
 
 namespace ai
 {
@@ -99,6 +106,59 @@ public:
         move.Launch();return true;
     }
 };
+// What a bot remembers between reads of a stand set: the window hold (BossStandPolicy.h StandHold) and the seats the
+// mover refused (StandFailure). Bots tick on several map threads, so the map is locked; readers skip the lock while
+// no bot keeps anything (the usual case outside a stand window).
+struct StandReaderState
+{
+    std::mutex lock;
+    std::unordered_map<std::uint64_t,StandHold> holds;
+    std::unordered_map<std::uint64_t,StandFailure> failures;
+};
+StandReaderState& StandReader()
+{
+    static StandReaderState state;
+    return state;
+}
+std::atomic<std::uint32_t> standReaderSize{0};
+struct StandMemory
+{
+    StandHold hold;
+    StandFailure failure;
+};
+bool ReadStandMemory(std::uint64_t key,StandMemory& out)
+{
+    if (!standReaderSize.load(std::memory_order_relaxed)) return false;
+    std::lock_guard<std::mutex> lock(StandReader().lock);
+    auto hold=StandReader().holds.find(key);
+    auto failure=StandReader().failures.find(key);
+    if (hold==StandReader().holds.end() && failure==StandReader().failures.end()) return false;
+    if (hold!=StandReader().holds.end()) out.hold=hold->second;
+    if (failure!=StandReader().failures.end()) out.failure=failure->second;
+    return true;
+}
+void WriteStandMemory(std::uint64_t key,StandHold const* hold,StandFailure const* failure)
+{
+    std::lock_guard<std::mutex> lock(StandReader().lock);
+    if (hold) StandReader().holds[key]=*hold; else StandReader().holds.erase(key);
+    if (failure) StandReader().failures[key]=*failure; else StandReader().failures.erase(key);
+    standReaderSize.store(static_cast<std::uint32_t>(StandReader().holds.size()+StandReader().failures.size()),
+        std::memory_order_relaxed);
+}
+void ForgetStandMemory(std::uint64_t key)
+{
+    if (!standReaderSize.load(std::memory_order_relaxed)) return;
+    std::lock_guard<std::mutex> lock(StandReader().lock);
+    StandReader().holds.erase(key);
+    StandReader().failures.erase(key);
+    standReaderSize.store(static_cast<std::uint32_t>(StandReader().holds.size()+StandReader().failures.size()),
+        std::memory_order_relaxed);
+}
+StandRole StandRoleFor(PlayerbotAI* ai,Player* bot)
+{
+    if (PlayerbotAI::IsTank(bot)) return StandRole::Tank;
+    return StandRoleOf(false,PlayerbotAI::IsHeal(bot),ai->IsRanged(bot));
+}
 }
 BossTacticsScanScope::BossTacticsScanScope() { if (!cache.depth++) { cache.ai=nullptr;cache.fight={}; } }
 BossTacticsScanScope::~BossTacticsScanScope() { if (cache.depth && !--cache.depth) { cache.ai=nullptr;cache.fight={}; } }
@@ -172,21 +232,86 @@ BossCastDanger FindBossCastDanger(PlayerbotAI*,Player* bot,BossTacticsFight cons
 }
 BossStandTarget FindBossStand(PlayerbotAI* ai,Player* bot)
 {
-    if (!Ready(ai,bot)) return {};
-    bool tank=PlayerbotAI::IsTank(bot);
-    StandRole role=tank?StandRole::Tank:StandRoleOf(false,PlayerbotAI::IsHeal(bot),ai->IsRanged(bot));
-    for (Unit* boss:ScanBossTactics(ai,bot).units)
+    if (!Ready(ai,bot)) { ForgetStandMemory(GuidKeyCompat(bot->GetGUID()));return {}; }
+    std::uint64_t const self=GuidKeyCompat(bot->GetGUID());
+    StandRole const role=StandRoleFor(ai,bot);
+    std::uint32_t const mapId=bot->GetMapId();
+    std::uint32_t const now=WorldTimer::getMSTime();
+    StandMemory memory;
+    ReadStandMemory(self,memory);
+
+    // One pass over the engaged units: the first boss whose stand set is open (or still held) is the one this read
+    // seats the bot for. While a hold is armed only its own boss is read, so another boss with rows cannot clear it.
+    bool sawBoss=false;
+    Unit* boss=nullptr;
+    std::vector<BossStandRow> const* rows=nullptr;
+    std::uint32_t casting=0;
+    bool stoppedNoTarget=false;
+    std::vector<const BossStandRow*> points;
+    for (Unit* unit:ScanBossTactics(ai,bot).units)
     {
-        if (tank && (boss->GetVictim()!=bot || !bot->IsWithinMeleeRange(boss))) continue;
-        auto* rows=GetBossStands().Rows(bot->GetMapId(),boss->GetEntry());
-        if (!rows) continue;
-        for (auto const& row:*rows)
-            if (row.role==role && row.slots==1 && row.holdMs &&
-                StandRowActive(row,boss->GetPositionX(),boss->GetPositionY(),row.aura && boss->HasAura(row.aura),CastId(boss,CURRENT_GENERIC_SPELL)))
-                return {true,false,row.x,row.y,row.z};
+        if (!unit) continue;
+        // A tank row only seats the tank that already holds the boss at melee range (the RFC row's rule).
+        if (role==StandRole::Tank && (unit->GetVictim()!=bot || !bot->IsWithinMeleeRange(unit))) continue;
+        auto* unitRows=GetBossStands().Rows(mapId,unit->GetEntry());
+        if (!unitRows) continue;
+        if (memory.hold.armed && memory.hold.bossEntry && unit->GetEntry()!=memory.hold.bossEntry) continue;
+        sawBoss=true;
+        casting=CastId(unit,CURRENT_GENERIC_SPELL);
+        stoppedNoTarget=unit->IsStopped() && unit->GetTarget().IsEmpty();
+        points=StandPointsNow(*unitRows,role,unit->GetPositionX(),unit->GetPositionY(),casting,
+            [unit](std::uint32_t aura){return unit->HasAura(aura);},memory.hold,now,stoppedNoTarget);
+        if (!points.empty()) { boss=unit;rows=unitRows;break; }
     }
-    return {};
+    if (!boss)
+    {
+        // A boss that dropped off the attacker list for a tick keeps the seat until the hold runs out (StandPointsNow
+        // cleared the hold itself when it saw a boss and the hold was over).
+        bool const keep=memory.hold.armed && (sawBoss || std::uint32_t(now-memory.hold.lastOpenMs)<memory.hold.holdMs);
+        if (keep) WriteStandMemory(self,&memory.hold,&memory.failure);
+        else ForgetStandMemory(self);
+        return {};
+    }
+
+    // The bots that share the seats: this group's bots of the same role that take part by one rule for every bot that
+    // evaluates the plan (StandMemberCounts), so all of them compute the same one. A bot elsewhere in the instance, or
+    // one the boss is not fighting, reserves no seat.
+    auto const candidateOf=[&](Player* member,StandHold const& memberHold){
+        StandCandidate candidate;
+        candidate.id=GuidKeyCompat(member->GetGUID());
+        candidate.x=member->GetPositionX();
+        candidate.y=member->GetPositionY();
+        candidate.engaged=StandMemberEngaged(boss->GetThreatManager().GetThreat(member)>0.0f,boss->GetVictim()==member,
+            sPlayerbotAIConfig.bossStandWholeRaid,member->IsInCombat(),boss->IsInCombat());
+        candidate.holdsSameAnchor=memberHold.armed && memberHold.bossEntry==boss->GetEntry() &&
+            memberHold.anchor==points[0]->anchor;
+        return candidate;
+    };
+    std::vector<StandCandidate> members;
+    members.push_back(candidateOf(bot,memory.hold));
+    if (Group* group=bot->GetGroup())
+        for (Player* member:LiveGroupMembers(group))
+        {
+            if (!member || member==bot || !member->IsInWorld() || !member->IsAlive() || member->GetMapId()!=mapId) continue;
+            PlayerbotAI* memberAi=PlayerbotAIStorage::Instance().GetAI(member);
+            if (!memberAi || !memberAi->HasStrategy("boss tactics",BotState::BOT_STATE_COMBAT)) continue;
+            if (StandRoleFor(memberAi,member)!=role) continue;
+            StandMemory memberMemory;
+            ReadStandMemory(GuidKeyCompat(member->GetGUID()),memberMemory);
+            members.push_back(candidateOf(member,memberMemory.hold));
+        }
+
+    StandReadSeat seat=ReadStandSeat(*rows,role,boss->GetPositionX(),boss->GetPositionY(),casting,
+        [boss](std::uint32_t aura){return boss->HasAura(aura);},stoppedNoTarget,memory.hold,now,members,self);
+    // A seat the mover refused three times in a row is given up on (the reach and the dodge take over) until the
+    // window re-seats the bot.
+    if (seat.valid && StandSeatGivenUp(memory.failure,seat.x,seat.y)) seat.valid=false;
+    if (memory.hold.armed || memory.failure.count) WriteStandMemory(self,&memory.hold,&memory.failure);
+    else ForgetStandMemory(self);
+    if (!seat.valid) return {};
+    return {true,false,seat.x,seat.y,seat.z};
 }
+
 bool BossTacticsInterruptAction::Execute(Event&)
 {
     auto pick=FindBossInterrupt(ai,bot,ScanBossTactics(ai,bot));
@@ -240,7 +365,14 @@ bool BossTacticsStandAction::Execute(Event&)
         if (length>3) { seat.x=bot->GetPositionX()+(seat.x-bot->GetPositionX())*3/length;seat.y=bot->GetPositionY()+(seat.y-bot->GetPositionY())*3/length;seat.z=bot->GetPositionZ(); }
     }
     CheckedMove move(ai);
-    if (!move.Run(seat.x,seat.y,seat.z,boss)) return false;
+    bool moved=move.Run(seat.x,seat.y,seat.z,boss);
+    std::uint64_t const self=GuidKeyCompat(bot->GetGUID());
+    StandMemory memory;
+    ReadStandMemory(self,memory);
+    if (moved) StandNoteMoveSuccess(memory.failure);
+    else StandNoteMoveFailure(memory.failure,seat.x,seat.y);
+    WriteStandMemory(self,&memory.hold,&memory.failure);
+    if (!moved) return false;
     Note(bot,"stand",boss);return true;
 }
 bool BossTacticsEnterTrigger::IsActive() { return Wanted(bot) && !ai->HasStrategy("boss tactics",BotState::BOT_STATE_COMBAT); }
