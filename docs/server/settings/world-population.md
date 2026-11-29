@@ -121,6 +121,20 @@ Assigns a race-flavoured surname (`Name Surname`) to pool bots and lineage alts 
 
 Surnames are drawn from per-race lore-flavoured pools (whole surnames and race compounds; orcs and trolls may occasionally have no surname, and undead mix grim surnames with former human ones). Real Blizzard named-character surnames are excluded. Only registered pool characters are ever touched; with `Classic.CharacterSurnames = 0` or this key at `0`, the module writes nothing.
 
+## Follow mode
+
+### `AiPlayerbot.UseWanderAsDefaultFollowStrategy`
+The follow style of a bot whose master is not a real player: `1` gives it the `wander` style, `0` tight `follow`.
+**Default:** `1` · **Values:** `0` tight follow, `1` wander · **Restart:** needed
+
+A wandering bot follows its master back beyond `AiPlayerbot.WanderMaxDistance`, drifts inside that band and stops within `AiPlayerbot.WanderMinDistance`, so a group spreads instead of standing on one spot. A real player's own bot and a hire always follow tightly, whatever this says, and a battleground installs neither style.
+
+### `AiPlayerbot.WanderMinDistance` / `AiPlayerbot.WanderMaxDistance`
+The inner and outer radius of a wandering bot's band around its master, in yards.
+**Default:** `5` / `50` · **Values:** yards · **Restart:** needed
+
+Inside the minimum the bot stands still; past the maximum it runs back to its master.
+
 ## Travel, death & getting unstuck
 
 ### `AiPlayerbot.AvoidHostileTowns`
@@ -407,9 +421,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.TurtleMountAtLevel` | Nothing acts on it; the mount seeding it configured is not part of this build. Bots buy mounts at 40 and 60. |
 | `AiPlayerbot.LevelUpMounts` | Mounts come from the capital errand, not from a level-up grant. |
 | `AiPlayerbot.BotInstantFlight` | The instant-arrival shortcut it switched on is not implemented; a bot flies the real route. |
-| `AiPlayerbot.UseWanderAsDefaultFollowStrategy` | The wander strategy is not part of the build. |
-| `AiPlayerbot.WanderMinDistance` | Only the `wander` strategy reads it, and that strategy is not part of the build. |
-| `AiPlayerbot.WanderMaxDistance` | See `WanderMinDistance`. |
 | `AiPlayerbot.AutoLearnQuestSpells` | Class-quest spells are `TortoiseBots.ClassQuestSpells`. |
 | `AiPlayerbot.AutoLearnQuestSpellsAlts` | See `AutoLearnQuestSpells`. |
 | `AiPlayerbot.AutoLearnTrainerSpells` | Class spells are `TortoiseBots.AutoLearnOnLevel`. |

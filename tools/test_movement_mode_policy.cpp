@@ -12,6 +12,7 @@
     } \
 } while (0)
 
+using ai::DefaultFollowIsWander;
 using ai::IsMovementModeStrategy;
 using ai::NeedsDefaultMovementMode;
 using ai::StoredStrategyRows;
@@ -85,6 +86,16 @@ int main()
     CHECK(!NeedsDefaultMovementMode(false, false, false)); // pool bots keep their own rules
     CHECK(!NeedsDefaultMovementMode(true, true, false));   // battlegrounds run their own kit
     std::cout << "  [PASS] rebuild restores a missing movement mode\n";
+
+    // The factory's default follow mode: wander only for a bot nobody really
+    // plays, and only while the owner's key is on.
+    CHECK(DefaultFollowIsWander(false, false, false, true));
+    CHECK(!DefaultFollowIsWander(false, false, false, false));
+    CHECK(!DefaultFollowIsWander(true, false, false, true));   // a real player's companion follows tightly
+    CHECK(!DefaultFollowIsWander(false, true, false, true));   // a hire follows tightly
+    CHECK(!DefaultFollowIsWander(false, false, true, true));   // battlegrounds install neither mode
+    CHECK(!DefaultFollowIsWander(true, true, true, true));
+    std::cout << "  [PASS] wander is the default only for a masterless non-hire outside a battleground\n";
 
     std::cout << "All TortoiseBots movement-mode policy tests passed.\n";
     return 0;
