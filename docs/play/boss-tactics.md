@@ -87,12 +87,12 @@ in combat, so a threat wipe does not cost a bot its seat.
 
 The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
-`heal_reserve`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
+`heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
 `AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows.
 
 ## Not on ForeverCore yet
 
-Raid boss rows (they arrive per raid), `add_crew`, `gate_hold` pull gates, the seek walk-out and meet ladder, spread
+Raid boss rows (they arrive per raid), `add_crew`, pull gates, the seek walk-out and meet ladder, spread
 ring slots, and the `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
 
 ## Checks
