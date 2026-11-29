@@ -8,12 +8,16 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "TbBotMgr.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/AiFactory.h"
+#include "playerbot/PlayerbotAI.h"
 #endif
 
+#include <chrono>
 #include <cstdint>
+#include <unordered_map>
 
 namespace TortoiseBots
 {
@@ -31,6 +35,14 @@ std::uint32_t MaxStackOf(std::uint32_t itemId)
         return 0;
     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     return proto ? proto->GetMaxStackSize() : 0;
+}
+
+// The last combat-item top-up per bot guid (steady clock), so a pool or free bot is stocked on the same hourly cadence
+// a hire gets and no faster.
+std::unordered_map<std::uint64_t, std::uint64_t>& CombatTopUpMs()
+{
+    static std::unordered_map<std::uint64_t, std::uint64_t> last;
+    return last;
 }
 
 Item* RangedSlot(Player* bot)
@@ -54,6 +66,13 @@ KitFacts FactsOf(Player* bot)
     facts.level = bot->GetLevel();
     facts.manaUser = bot->GetMaxPower(POWER_MANA) > 0;
     facts.firstAidSkill = static_cast<std::uint16_t>(bot->GetSkillValue(kSkillFirstAid));
+    facts.engineeringSkill = static_cast<std::uint16_t>(bot->GetSkillValue(SKILL_ENGINEERING));
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // The role is the engine's (forced role, the kit's strategies, else the talents); a build without the engine has no
+    // bots to ask about, and answers no for both.
+    facts.tank = PlayerbotAI::IsTank(bot);
+    facts.healer = PlayerbotAI::IsHeal(bot);
+#endif
     return facts;
 }
 
@@ -135,6 +154,34 @@ std::uint32_t StockConsumables(Player* bot)
     return granted;
 }
 
+std::uint32_t StockCombatItems(Player* bot)
+{
+    if (!bot)
+        return 0;
+    CombatPlan const plan = BuildCombatItems(FactsOf(bot), MaxStackOf);
+    std::uint32_t granted = 0;
+    for (std::size_t i = 0; i < plan.count; ++i)
+        granted += Grant(bot, plan.slots[i]);
+    return granted;
+}
+
+void TickTopUp(Player* bot)
+{
+    if (!bot || !bot->IsInWorld())
+        return;
+    ObjectGuid const guid = bot->GetGUID();
+    if (!BotMgr::Instance().IsPoolBot(guid) && !BotMgr::Instance().IsFreeBot(guid))
+        return;
+
+    std::uint64_t const nowMs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+    std::uint64_t& lastMs = CombatTopUpMs()[guid.GetCounter()];
+    if (lastMs != 0 && (nowMs < lastMs || nowMs - lastMs < kRestockIntervalMs))
+        return;
+    lastMs = nowMs;
+    StockCombatItems(bot);
+}
+
 std::uint32_t StockRations(Player* bot)
 {
     return autofood::StockRations(bot, false, "field-kit");
@@ -146,6 +193,7 @@ Summary Stock(Player* bot)
     if (!bot)
         return summary;
     summary.itemsGranted += StockKinds(bot, [](KitKind) { return true; });
+    summary.itemsGranted += StockCombatItems(bot);
     summary.itemsGranted += StockRations(bot);
     return summary;
 }

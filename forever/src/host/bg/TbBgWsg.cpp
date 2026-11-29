@@ -8,6 +8,7 @@
 #include <map>
 #include <vector>
 
+#include "host/TbBackpackSlots.h"
 #include "host/bg/TbBgMapData.h"
 #include "host/bg/TbBgObjective.h"
 #include "host/bg/TbBgQueue.h"
@@ -16,13 +17,18 @@
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
 #include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
+#include "ai/playerbot/policy/combat/NamedCombatItemPolicy.h"
 
+#include "Bag.h"
 #include "Battleground.h"
 #include "GameObject.h"
+#include "Item.h"
 #include "Log.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "SpellDefines.h"
+#include "SpellHistory.h"
 #include "WorldStateDefines.h"
 #include "WorldStateMgr.h"
 
@@ -220,6 +226,48 @@ void LogStep(Lane& lane, Player* player, WsgRole role, WsgWhy why)
         LogObjectiveEvent(player, "bg ws", WsgWhyWord(why), -1);
 }
 
+bool IsRocketBoots(Item* item)
+{
+    return item && item->GetEntry() == ai::nameditem::kGoblinRocketBootsItemId;
+}
+
+// Goblin Rocket Boots, worn or in the bags: TortoiseBots' "player has flag" row needs the pair the carrier owns.
+Item* RocketBootsOf(Player* player)
+{
+    if (Item* worn = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_FEET))
+        if (IsRocketBoots(worn))
+            return worn;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(player); ++slot)
+        if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot); IsRocketBoots(item))
+            return item;
+    for (uint8 bagPos = INVENTORY_SLOT_BAG_START; bagPos < INVENTORY_SLOT_BAG_END; ++bagPos)
+    {
+        Bag* bag = player->GetBagByPos(bagPos);
+        if (!bag)
+            continue;
+        for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            if (Item* item = bag->GetItemByPos(slot); IsRocketBoots(item))
+                return item;
+    }
+    return nullptr;
+}
+
+// A carrier that owns the boots sprints home on them, as TortoiseBots' UseRocketBootsAction does on the flag trigger: no
+// speed buff up and the item off cooldown, or the 5 min cooldown would only be spent twice.
+void TryRocketBoots(Player* player)
+{
+    if (!ai::nameditem::RocketBootsUseful(player->HasAura(ai::nameditem::kGoblinRocketBootsSpellId)))
+        return;
+    if (player->GetSpellHistory()->HasCooldown(ai::nameditem::kGoblinRocketBootsSpellId))
+        return;
+    Item* boots = RocketBootsOf(player);
+    if (!boots)
+        return;
+    SpellCastTargets targets;
+    targets.SetUnitTarget(player);
+    player->CastItemUseSpell(boots, ai::nameditem::kGoblinRocketBootsSpellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
+}
+
 } // namespace
 
 void TickWsgTactics(Player* player, std::uint32_t now)
@@ -284,6 +332,9 @@ void TickWsgTactics(Player* player, std::uint32_t now)
 
     WsgObjective const objective = WsgChooseObjective(facts);
     LogStep(lane, player, facts.role, objective.why);
+    // The carrier's own pair of boots is a run-home tool, not a bot order: a bound bot keeps its human's calls.
+    if (facts.carriesEnemyFlag && !facts.bound)
+        TryRocketBoots(player);
     if (objective.action == WsgAction::None)
     {
         // A bot that just got a master stops walking its old objective; the human's orders take over.

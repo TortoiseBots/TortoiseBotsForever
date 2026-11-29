@@ -119,6 +119,7 @@ Pool characters are created at level 1. On a fresh bot's first login the module 
 | **Profession tools** (pick, knife, hammer, spanner, rod, pole) in a free bag slot | `TortoiseBots.AutoTools` (on) |
 | **Four bag slots** (16-slot plain bags, a hunter's matching quiver or ammo pouch, upgraded at levels 40 and 60) on login, level-up and the equipment audit | always on |
 | **Food and water** fitting the bot's level, on login and level-up | `TortoiseBots.AutoFood` (on) |
+| **The named combat items** its kits fire, in small counts topped up hourly: Thistle Tea (a level-60 rogue), a Goblin Sapper Charge (an engineer at Engineering 205), a Greater Stoneshield Potion (a tank spec at 60) and a Free Action Potion (from level 20) | always on (field kit) |
 | **A starter hunter pet** at level 10, with its pet spells | `TortoiseBots.AutoHunterPet` (on) |
 | **Pet skills** on every level-up for pool bots and your own bots | [`AiPlayerbot.PetAutoTrain`](../server/settings/world-population.md#aiplayerbotpetautotrain) (on) |
 

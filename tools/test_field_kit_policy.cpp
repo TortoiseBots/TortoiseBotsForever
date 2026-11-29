@@ -1,8 +1,8 @@
 // Standalone regression test for the shared field kit (runtime/policy/fieldkit/FieldKitPolicy.h):
 // the per-class reagent brackets, the level potion ladder, First Aid bandages, the rogue/warrior thrown ladder,
-// the class-consumable lines `.bot maintenance` stocks, the bounded stack targets and the fact that a fresh hire
-// of every reagent-using class plans a full kit. Ids and stack sizes were checked against ForeverCore's
-// ItemSparse.db2.
+// the class-consumable lines `.bot maintenance` stocks, the named combat items, the bounded stack targets and the
+// fact that a fresh hire of every reagent-using class plans a full kit. Ids and stack sizes were checked against
+// ForeverCore's ItemSparse.db2.
 //
 // Build and run:
 //   g++ -std=c++17 -Wall -Wextra -pedantic -I. tools/test_field_kit_policy.cpp -o /tmp/test_field_kit
@@ -61,6 +61,8 @@ constexpr StackRow kStacks[] = {
     { 6947, 20 }, { 6949, 20 }, { 6950, 20 }, { 8926, 20 }, { 8927, 20 }, { 8928, 20 },
     { 2892, 20 }, { 2893, 20 }, { 8984, 20 }, { 8985, 20 }, { 20844, 20 },
     { 3775, 20 }, { 3776, 20 }, { 5237, 20 }, { 6951, 20 }, { 9186, 20 },
+    // Named combat items (tea and sapper stack 10, the two potions 5).
+    { 7676, 10 }, { 10646, 10 }, { 13455, 5 }, { 5634, 5 },
 };
 
 std::uint32_t MaxStack(std::uint32_t itemId)
@@ -248,6 +250,79 @@ void TestClassConsumables()
     CHECK(ConsumablesOf(BuildConsumables(kClassMage, 45, false, [](std::uint32_t) { return 0u; })).empty());
 }
 
+CombatPlan Combat(std::uint8_t classId, std::uint8_t level, std::uint16_t engineering = 0, bool tank = false,
+    bool healer = false)
+{
+    KitFacts facts;
+    facts.classId = classId;
+    facts.level = level;
+    facts.engineeringSkill = engineering;
+    facts.tank = tank;
+    facts.healer = healer;
+    return BuildCombatItems(facts, MaxStack);
+}
+
+std::vector<std::uint32_t> CombatItemsOf(CombatPlan const& plan)
+{
+    std::vector<std::uint32_t> items;
+    for (std::size_t i = 0; i < plan.count; ++i)
+        items.push_back(plan.slots[i].itemId);
+    return items;
+}
+
+KitSlot const* CombatSlot(CombatPlan const& plan, std::uint32_t itemId)
+{
+    for (std::size_t i = 0; i < plan.count; ++i)
+        if (plan.slots[i].itemId == itemId)
+            return &plan.slots[i];
+    return nullptr;
+}
+
+// The named combat items the field kit stocks for a hire, a maintained bot and a pool/free bot: each row only for the
+// bot its own usefulness gate names, and a small bounded count below the stack.
+void TestCombatItems()
+{
+    CombatPlan const rogue = Combat(kClassRogue, 60);
+    CHECK(CombatItemsOf(rogue) == (std::vector<std::uint32_t>{ 7676, 5634 }));
+    CHECK(CombatSlot(rogue, 7676)->want == 5 && CombatSlot(rogue, 7676)->threshold == 5);
+    CHECK(CombatSlot(rogue, 5634)->want == 2 && CombatSlot(rogue, 5634)->threshold == 2);
+    CHECK(CombatSlot(rogue, 7676)->kind == KitKind::CombatItem);
+    CHECK(CombatItemsOf(Combat(kClassRogue, 59)) == (std::vector<std::uint32_t>{ 5634 }));
+    CHECK(!CombatSlot(Combat(kClassMage, 60), 7676));
+
+    // The Sapper Charge needs the item's own Engineering 205 and a damage role.
+    CHECK(CombatSlot(Combat(kClassWarrior, 60, 205), 10646));
+    CHECK(CombatSlot(Combat(kClassWarrior, 60, 205), 10646)->want == 5);
+    CHECK(!CombatSlot(Combat(kClassWarrior, 60, 204), 10646));
+    CHECK(!CombatSlot(Combat(kClassPriest, 60, 300, false, true), 10646));
+    CHECK(!CombatSlot(Combat(kClassWarrior, 60, 0), 10646));
+
+    // Greater Stoneshield: a tank spec at the cap.
+    CombatPlan const tank = Combat(kClassWarrior, 60, 0, true);
+    CHECK(CombatSlot(tank, 13455));
+    CHECK(CombatSlot(tank, 13455)->want == 2);
+    CHECK(!CombatSlot(Combat(kClassWarrior, 59, 0, true), 13455));
+    CHECK(!CombatSlot(Combat(kClassWarrior, 60, 0, false), 13455));
+    CHECK(!CombatSlot(Combat(kClassDruid, 60, 0, false), 13455));
+
+    // Free Action: everyone past the potion's own level 20.
+    CHECK(CombatSlot(Combat(kClassMage, 20), 5634));
+    CHECK(!CombatSlot(Combat(kClassMage, 19), 5634));
+
+    // Order and the stack cap: a template the core does not carry plans nothing, a small stack bounds the keep count.
+    CHECK(CombatItemsOf(Combat(kClassRogue, 60, 205, true)) ==
+        (std::vector<std::uint32_t>{ 7676, 10646, 13455, 5634 }));
+    CHECK(CombatItemsOf(BuildCombatItems(KitFacts{}, [](std::uint32_t) { return 0u; })).empty());
+    KitFacts oneStack;
+    oneStack.classId = kClassRogue;
+    oneStack.level = 60;
+    CombatPlan const capped = BuildCombatItems(oneStack, [](std::uint32_t itemId) { return itemId == 7676 ? 1u : 0u; });
+    CHECK(CombatSlot(capped, 7676) && CombatSlot(capped, 7676)->want == 1);
+
+    // The regular kit plans no combat item: they are their own step, so a hire's potion counts stay as they were.
+    CHECK(ItemsOfKind(Kit(kClassRogue, 60), KitKind::CombatItem).empty());
+}
+
 } // namespace
 
 int main()
@@ -263,6 +338,8 @@ int main()
     std::printf("  [PASS] bounded top-up targets\n");
     TestClassConsumables();
     std::printf("  [PASS] class consumable lines\n");
+    TestCombatItems();
+    std::printf("  [PASS] named combat items\n");
     std::printf("All field kit policy tests passed (%d checks).\n", checks);
     return 0;
 }

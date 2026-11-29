@@ -4,6 +4,7 @@
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
+#include "host/TbFieldKit.h"
 #include "host/TbHostGroupQuestPure.h"
 #include "host/TbRaidGroupsPure.h"
 #include "host/TbRaidLayout.h"
@@ -2528,6 +2529,9 @@ void BotMgr::Think(Bot& bot, Player* me)
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
     // master and no pool record, so the free-bot path below never reached it.
     autofood::TickTopUp(me);
+    // A pool or free bot never sees `.bot maintenance` or a hire's sweep: keep the named combat item its class kit fires
+    // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
+    fieldkit::TickTopUp(me);
     // W1: a free bot has no master and no host steering: its engine plays the world (grind, food, loot, roll, buff) and the
     // dead kit (release, corpse run, spirit healer). Think only builds the brain once and otherwise stays out of the way.
     if (bot.free)
