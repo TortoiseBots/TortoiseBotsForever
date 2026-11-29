@@ -22,7 +22,7 @@ These settings configure class-specific artificial intelligence behaviors, abili
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
 | [`AiPlayerbot.AnnounceSunderStacks`](#aiplayerbotannouncesunderstacks) | `0` | A warrior says in party or raid chat when its elite or boss target has five Sunder Armor stacks. |
-| [`AiPlayerbot.EnableOffSpecStrategies`](#aiplayerbotenableoffspecstrategies) | `1` | Not on ForeverCore yet: the Forever build never adds off-spec kits. |
+| [`AiPlayerbot.EnableOffSpecStrategies`](#aiplayerbotenableoffspecstrategies) | `1` | Adds the hybrid off-spec kit by default: healers attack when the group is stable, damage specs spot-heal a low ally. |
 | [`AiPlayerbot.HolyPaladinMeleeWeave`](#aiplayerbotholypaladinmeleeweave) | `1` | Grouped Holy paladins walk into melee of non-raid targets to weave Holy Strike and Seal of Wisdom when no urgent heal is needed. |
 | [`AiPlayerbot.HunterCarveInReachOnly`](#aiplayerbothuntercarveinreachonly) | `0` | Survival hunters cast Carve only on a target already in melee reach, never walking in for it. |
 | [`AiPlayerbot.HunterViperOnLowMana`](#aiplayerbothunterviperonlowmana) | `1` | Switches hunters to Aspect of the Viper when low on mana. |
@@ -51,10 +51,10 @@ A warrior bot, tank or damage dealer, that sees five *Sunder Armor* stacks on it
 </details>
 
 ### `AiPlayerbot.EnableOffSpecStrategies`
-**Not on ForeverCore yet.** The key is still read, but the Forever build's kit builder never adds an off-spec kit, so a hybrid bot fights with its spec kit only.
+Adds a second kit beside the spec kit to the hybrid classes: Discipline and Holy priests, Restoration shamans and druids, and Holy paladins get `offdps` (they attack when nobody needs healing and their mana is healthy); Shadow priests, Elemental and Enhancement shamans, Retribution paladins, and Balance and cat druids get `offheal` (an emergency heal when an ally drops low). Protection paladins, Protection warriors and bear druids get neither. A spec or role change (`.tb spec`, `.tb role`, a respec) re-runs the default kit, so the off-spec kit follows the new spec.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Players can still switch a kit on or off per bot at any time (`/w <BotName> co +offheal` or `/w <BotName> co -offdps`); that path is separate from this default. See [healer off-DPS](../../classes/overview.md#healer-off-dps-offdps) and [off-healing](../../classes/overview.md#dps-off-healing-offheal) for what each kit does.
+At `0` every bot fights with its spec kit only. Players can still switch off-spec per bot at any time (`/w <BotName> co +offheal` or `/w <BotName> co -offdps`, and `.bot behavior`); that path is separate from this default. See [healer off-DPS](../../classes/overview.md#healer-off-dps-offdps) and [off-healing](../../classes/overview.md#dps-off-healing-offheal) for what each kit does.
 
 ### `AiPlayerbot.HunterCarveInReachOnly`
 Makes Survival hunters cast Carve only on a target that is already within melee reach, instead of walking onto it. It is off by default (new behaviour flags ship off) but recommended on: turn it on so a hunter at a tank-held boss stays at range instead of walking in and being carried back out.

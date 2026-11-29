@@ -86,6 +86,7 @@
 #include <unordered_map>
 #include "SliceHybridPolicy.h"
 #include "SliceSpecPolicy.h"
+#include "playerbot/strategy/generic/OffSpecPolicy.h"
 #include "playerbot/policy/world/FreeKitPolicy.h"
 #include "host/TbRaidConsumables.h"
 #include "SliceMissingKeyGuard.h"
@@ -98,6 +99,10 @@ static_assert(unsigned(TortoiseBots::slice::hybrid::ClassDruid) == unsigned(CLAS
 static_assert(uint8(TortoiseBots::slice::hybrid::RoleTank) == uint8(BOT_ROLE_TANK), "SliceHybridPolicy.h: tank role");
 static_assert(uint8(TortoiseBots::slice::hybrid::RoleHealer) == uint8(BOT_ROLE_HEALER), "SliceHybridPolicy.h: healer role");
 static_assert(uint8(TortoiseBots::slice::hybrid::RoleDps) == uint8(BOT_ROLE_DPS), "SliceHybridPolicy.h: dps role");
+static_assert(unsigned(ai::ClassPaladin) == unsigned(CLASS_PALADIN), "OffSpecPolicy.h: paladin id");
+static_assert(unsigned(ai::ClassPriest) == unsigned(CLASS_PRIEST), "OffSpecPolicy.h: priest id");
+static_assert(unsigned(ai::ClassShaman) == unsigned(CLASS_SHAMAN), "OffSpecPolicy.h: shaman id");
+static_assert(unsigned(ai::ClassDruid) == unsigned(CLASS_DRUID), "OffSpecPolicy.h: druid id");
 
 AiObjectContext* AiFactory::createAiObjectContext(Player* player, PlayerbotAI* ai)
 {
@@ -423,6 +428,16 @@ void ApplyResistGearNonCombatKit(Player* player, Engine* nonCombatEngine)
         return;
     nonCombatEngine->addStrategy("resist gear");
 }
+
+// The off-spec kit TB gives a hybrid beside its spec kit (AiPlayerbot.EnableOffSpecStrategies, on by default): a healer
+// nukes when the group is stable (`offdps`), a damage spec throws an emergency heal (`offheal`). The spec-to-strategy
+// rule is pure in OffSpecPolicy.h; this reads the kit tab and the tank role off the same sources the class kit did.
+void AddDefaultOffSpecStrategy(Player* player, PlayerbotAI* const facade, Engine* combatEngine, int tab)
+{
+    bool const tank = EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK);
+    if (char const* const strategy = ai::DefaultOffSpecStrategy(player->GetClass(), tab, tank, sPlayerbotAIConfig.enableOffSpecStrategies))
+        combatEngine->addStrategy(strategy);
+}
 } // namespace
 
 void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* combatEngine)
@@ -450,9 +465,15 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         case CLASS_PRIEST:
         {
             if (tab == 2)
+            {
                 combatEngine->addStrategies("shadow", "dps assist", "ranged", "flee", "cure", "buff", "cast time", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             else
-                combatEngine->addStrategies(tab == 1 ? "holy" : "discipline", "offdps", "dps assist", "ranged", "flee", "cure", "buff", "cast time", "heal interrupt", "cc", "aoe", "boost", NULL);
+            {
+                combatEngine->addStrategies(tab == 1 ? "holy" : "discipline", "dps assist", "ranged", "flee", "cure", "buff", "cast time", "heal interrupt", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             break;
         }
         case CLASS_DRUID:
@@ -470,11 +491,18 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
                     return;
                 }
                 combatEngine->addStrategies("dps feral", "dps assist", "close", "behind", "cure", "buff", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
             }
             else if (tab == 0)
+            {
                 combatEngine->addStrategies("balance", "dps assist", "ranged", "flee", "oom melee", "cure", "buff", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             else
+            {
                 combatEngine->addStrategies("restoration", "dps assist", "ranged", "flee", "cure", "buff", "cast time", "heal interrupt", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             break;
         }
         case CLASS_PALADIN:
@@ -485,19 +513,34 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
                 return;
             }
             if (tab == 2)
+            {
                 combatEngine->addStrategies("retribution", "dps assist", "close", "behind", "cure", "buff", "aura", "blessing", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             else
+            {
                 combatEngine->addStrategies("holy", "dps assist", "ranged", "flee", "cure", "buff", "aura", "blessing", "cast time", "heal interrupt", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             break;
         }
         case CLASS_SHAMAN:
         {
             if (tab == 0)
+            {
                 combatEngine->addStrategies("elemental", "dps assist", "ranged", "flee", "cure", "totems", "buff", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             else if (tab == 1)
+            {
                 combatEngine->addStrategies("enhancement", "dps assist", "close", "behind", "cure", "totems", "buff", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             else
+            {
                 combatEngine->addStrategies("restoration", "dps assist", "ranged", "flee", "cure", "totems", "buff", "cast time", "heal interrupt", "cc", "aoe", "boost", NULL);
+                AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
+            }
             break;
         }
         case CLASS_MAGE:

@@ -32,7 +32,7 @@ Paladins provide resilient group utility, customizable auras, coordinated blessi
 - On Forever, keeps *Oath of Light* on the group's main tank: while the oath holds, the paladin's *Holy Light* and *Flash of Light* heal that ally harder. It is kept up outside combat too (normal-priority band), so the tank has it before the pull.
 - On Forever, also keeps *Light's Vigil* on the main tank while the tank is in combat, below every real heal: the next *Holy Shock* on that ally costs no cooldown. It only fires when the paladin knows *Holy Shock*.
 - Weaves *Holy Strike* only when already in melee reach, without moving out of healing position.
-- Deals off-spec damage (*Hammer of Wrath* on dying targets, *Holy Shock*, *Judgement*, *Exorcism* on Undead or Demon targets, *Consecration* into packs) per [healer off-DPS rules](overview.md#shared-bot-behaviors).
+- Deals off-spec damage (*Hammer of Wrath* on dying targets, *Holy Shock*, *Judgement*, *Exorcism* on Undead or Demon targets, *Consecration* into packs) per [healer off-DPS rules](overview.md#shared-bot-behaviors) (the `offdps` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 - Casts *Divine Shield* (Bubble) when personally critically wounded.
 
 ### Protection (Tank)
@@ -51,7 +51,7 @@ Paladins provide resilient group utility, customizable auras, coordinated blessi
 - Uses *Holy Strike* as its melee strike. *Crusader Strike* is not on Forever (no class can learn the client's 2537), so the strike row and its action node are compiled out; without that node's melee fallback, *Holy Strike* gets the tick.
 - Fires *Exorcism* instantly upon *Art of War* procs (procced Exorcism hits any enemy; unprocced Exorcism only hits Undead and Demon targets).
 - Casts *Hammer of Wrath* as an execute when targets drop below 20% health.
-- Off-heals wounded allies (*Lay on Hands* at critical health, *Holy Light* at low health, *Blessing of Protection* on an attacked ally) per [off-healing rules](overview.md#shared-bot-behaviors).
+- Off-heals wounded allies (*Lay on Hands* at critical health, *Holy Light* at low health, *Blessing of Protection* on an attacked ally) per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 <details>
 <summary>Judgement upkeep in groups</summary>

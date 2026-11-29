@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 550 keys, 541 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 168 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 551 keys, 542 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 167 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -1525,6 +1525,9 @@ AiPlayerbot.BotLogFile =
 
 # AiPlayerbot.BotLogDebug  (bool, PlayerbotAIConfig.cpp:1486)
 AiPlayerbot.BotLogDebug = 0
+
+# AiPlayerbot.EnableOffSpecStrategies  (bool, PlayerbotAIConfig.cpp:1489)
+AiPlayerbot.EnableOffSpecStrategies = 1
 
 # AiPlayerbot.DefaultFormation  (string, PlayerbotAIConfig.cpp:1491)
 AiPlayerbot.DefaultFormation = chaos
