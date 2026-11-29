@@ -803,7 +803,7 @@ public:
             // Four bag slots (16-slot baseline), a hunter's matching quiver/pouch and the level's bag tier.
             TortoiseBots::poolbags::Sync(player, "login");
 #endif
-            // #593: a free pool bot already at 40/60 enters on the riding and mount grant.
+            // A free pool bot already at 40/60 enters on the riding and mount grant.
             tbhost::mountshop::SyncMounts(player, "login");
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
