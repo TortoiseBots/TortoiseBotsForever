@@ -112,6 +112,7 @@
 #include "SpellHistory.h"
 #include "SpellPackets.h"
 #include "TbBotSession.h"
+#include "runtime/RangedShotLedger.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbSpellDelayPure.h"
 #include "host/TbResistGear.h"
@@ -695,7 +696,7 @@ public:
 class tortoisebots_player : public PlayerScript
 {
 public:
-    tortoisebots_player() : PlayerScript("tortoisebots_player") { }
+    tortoisebots_player() : PlayerScript("tortoisebots_player") { TortoiseBots::DungeonRun::RangedShotLedger::Instance().Arm(); }
 
     // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
     // inherit the old one's remembered gear mode.
@@ -723,7 +724,16 @@ public:
     }
     void OnLootItem(Player* player, Item* item) override { TortoiseBots::Dashboard::OnLootItem(player, item); }
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
-    void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override { TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr); }
+    void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
+    {
+        TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
+        // A shot that executed, for the run leader's participation clock (runtime/RangedShotLedger.h): the hook is past
+        // the spell's target checks, so a shot CheckCast refused is not counted. Auto Shot and a wand's Shoot are both
+        // auto-repeat spells; the repeating Spell object that fires each shot passes here.
+        if (player && spell)
+            if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
+                TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
+    }
 
     // #15: a commander's whisper to one of its own bots is the same command `.tb cmd place|rally|fallback` takes.
     void OnChatSent(Player* player, uint32 type, uint32 /*lang*/, std::string const& msg, Player* receiver) override
