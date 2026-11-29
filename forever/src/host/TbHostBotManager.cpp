@@ -4,11 +4,13 @@
 // The legacy engine asks `TortoiseBots::BotManager` (runtime/BotManager.h) who is a module-owned bot and `RandomBotFacade` whether
 // it belongs to the random-bot pool; `AltBotService` (whether a bot plays on its own) answers from host/TbHostAltBots.cpp. On
 // ForeverCore every bot the engine runs is a host bot: a BotMgr entry that exists from `BotMgr::Login` on, with a master (or
-// none), never a pool bot. The functions below keep the legacy names and signatures and answer exactly that; every answer is
-// listed in forever/docs/SLICE1-R6B-NOTES.md (section 3, choice c). Nothing here keeps state of its own.
+// none); the pool scheduler's own flag (BotMgr::IsPoolBot) is the pool identity. The functions below keep the legacy names and
+// signatures and answer from that table; every answer is listed in forever/docs/SLICE1-R6B-NOTES.md (section 3, choice c).
+// Nothing here keeps state of its own except the read-only record view FindBot hands to the legacy callers.
 
 #include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
+#include "runtime/PoolBotIdentityPolicy.h"
 
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -44,17 +46,47 @@ bool BotManager::IsBot(ObjectGuid guid) const
     return BotMgr::Instance().IsBot(guid);
 }
 
-// Host bots are never pool bots (the random-bot pool is not ported).
-bool BotManager::IsRandomBot(ObjectGuid /*guid*/) const
+// A bot the pool scheduler logged in is a random bot; a hire, an owner's alt, a console login and a free bot that is not the
+// pool's are not (runtime/PoolBotIdentityPolicy.h).
+bool BotManager::IsRandomBot(ObjectGuid guid) const
 {
-    return false;
+    BotIdentityFlags flags;
+    flags.bot = BotMgr::Instance().IsBot(guid);
+    flags.pool = BotMgr::Instance().IsPoolBot(guid);
+    return EngineAnswersPoolBot(flags);
 }
 
-// There is no BotRecord on ForeverCore: the host's entry has no legacy record. Null = "no record"; the callers read it as an
-// unowned or pre-ownership bot (PlayerbotAI.cpp IsBotOwnerOrGm falls through to the account check).
-BotRecord* BotManager::FindBot(ObjectGuid /*guid*/)
+namespace
 {
-    return nullptr;
+// FindBot's read-only view of BotMgr's entry. The legacy callers read it and drop it inside the same call (PlayerbotAI.cpp
+// IsBotOwnerOrGm, the hire re-adoption in DoNextAction), so one record per character is enough. World thread only, like
+// every other answer here (TbEngineBrain.h).
+std::map<uint32, BotRecord>& RecordViews()
+{
+    static std::map<uint32, BotRecord> views;
+    return views;
+}
+}
+
+// There is no durable legacy BotRecord on ForeverCore, but a host bot does have an entry (BotMgr): report its game account,
+// its master binding and its pool flag, so an ownership check sees the character it runs and a hire keeps its hirer (the
+// record the hire re-adoption compares against). Null = "no record" (a character this host does not run).
+BotRecord* BotManager::FindBot(ObjectGuid guid)
+{
+    if (!BotMgr::Instance().IsBot(guid))
+    {
+        RecordViews().erase(guid.GetCounter());
+        return nullptr;
+    }
+    BotRecord& record = RecordViews()[guid.GetCounter()];
+    record = BotRecord{};
+    record.characterGuid = guid;
+    record.accountId = BotMgr::Instance().AccountOf(guid);
+    record.masterGuid = BotMgr::Instance().MasterOf(guid);
+    record.random = BotMgr::Instance().IsPoolBot(guid);
+    record.enteredWorld = true;
+    record.lifecycle = BotLifecycle::InWorld;
+    return &record;
 }
 
 bool BotManager::GetOwnedCharacter(ObjectGuid /*characterGuid*/, OwnedCharacter& /*result*/)
@@ -110,15 +142,16 @@ bool BotManager::RemoveBot(ObjectGuid guid, bool /*save*/)
 }
 }
 
-// RandomBotFacade (ai/playerbot/RandomBotFacade.h): the pool questions. A host bot is not a random bot and not a free alt.
-bool RandomBotFacade::IsRandomBot(Player* /*bot*/)
+// RandomBotFacade (ai/playerbot/RandomBotFacade.h): the pool questions. The pool identity on this host is the scheduler's
+// flag (BotMgr::IsPoolBot); a hire, an owned alt and a console login answer no.
+bool RandomBotFacade::IsRandomBot(Player* bot)
 {
-    return false;
+    return bot && IsRandomBot(bot->GetGUID().GetCounter());
 }
 
-bool RandomBotFacade::IsRandomBot(uint32 /*guid*/)
+bool RandomBotFacade::IsRandomBot(uint32 guid)
 {
-    return false;
+    return TortoiseBots::BotMgr::Instance().IsPoolBot(ObjectGuid::Create<HighGuid::Player>(guid));
 }
 
 bool RandomBotFacade::IsFreeBot(Player* bot)

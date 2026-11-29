@@ -16,6 +16,8 @@ relates_to:
 
 **How this is measured.** The compiled file list comes from `CMakeLists.txt` with `TORTOISEBOTS_SLICE1=ON` (the build that ships this config): the `forever/src` glob, the `forever/SLICE-W4.txt` legacy files, the slice and host additions, and the headers those units include. A key is *wired* when its exact name is read by one of those files and the `PlayerbotAIConfig` member it fills is named there too, or when the loader consumes the value at the read itself (a cast, a clamp, a setter). The attribution and consumption rules are `tools/verify_config_usage.py`.
 
+**Notable keys.** `AiPlayerbot.XPRate`: a free pool bot's kill earns this multiple of the server's experience (`3.0` by default); a hire, an owned alt, an autonomous alt and a bot with a player master stay at the server rate, and `1` turns it off.
+
 ## Every advertised key
 
 | Key | Default | Type | Wired | Consumed by |

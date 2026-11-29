@@ -46,13 +46,13 @@ byte-identical. If a file named in `SliceLinkStubs.cpp` is ported into the slice
 |---|---|---|
 | `BotManager::Instance()` | an object whose tables stay empty | the legacy call sites need an object; `BotEntry::~BotEntry` and `PlayerbotAIAdapter::~PlayerbotAIAdapter` are defined (`= default`) because the empty table's destructor names them |
 | `BotManager::IsBot(guid)` | `BotMgr::IsBot` (an entry from `Login` on) | findings items 1 and 10: the bot counts as OWNED before `new PlayerbotAI` |
-| `BotManager::IsRandomBot` | false | no random-bot pool |
-| `BotManager::FindBot`, `GetOwnedCharacter` | null / false | no legacy record; callers fall through to the account check |
+| `BotManager::IsRandomBot` | `BotMgr::IsPoolBot` | the pool scheduler's flag is the pool identity (`runtime/PoolBotIdentityPolicy.h`) |
+| `BotManager::FindBot`, `GetOwnedCharacter` | a record view of `BotMgr`'s entry (game account, master guid, pool flag) / false | the host's own store answers the record lookup; `GetOwnedCharacter` stays false because there is no durable ownership table and the account check answers |
 | `BotManager::GetBotsForMaster` | `BotMgr::BotsOfMaster` (new) | formations |
 | `BotManager::BindBotMaster` / `ClearBotMaster` | `BotMgr::SetMaster` (new) + `PlayerbotAI::SetMaster` | the host's master guid and the engine's pointer move together; see finding 1 |
 | `BotManager::RemoveBot` | `BotMgr::Logout` | idle-logout path |
 | `AltBotService::IsAutonomous` | false | no autonomous alts |
-| `RandomBotFacade::IsRandomBot / IsFreeBot / GetValue` | false / false / 0 | not a pool bot |
+| `RandomBotFacade::IsRandomBot / IsFreeBot / GetValue` | `BotMgr::IsPoolBot` / `BotMgr::IsFreeBot` / 0 | a pool bot is the pool's; a hire, an owned alt and a console login answer no |
 | `HireLifecycle::IsHired / GetMaster`, `ClaimLifecycle::IsClaimedByPlayer` | not hired, not claimed | |
 | `BotActivityLeaseManager::GetActivity` | Idle unless commanded; `PlayerMaster` for a commanded bot without a release entrance; otherwise `Dungeon`, a lease that is answered for a live run's member or leader too (issue #313 (c): the abandoned-instance sweep exempts a Dungeon crew) | `H4` lease answer: a commanded bot is a dungeon crew for its instance (`runtime/RunReleaseHold.h`), and a run's leader has no commander entry of its own while its binding is what keeps it inside |
 | `PlayerConvenience::RequestSummon` | false, counted | the host's own placement teleports a far bot next to its master |
@@ -71,7 +71,8 @@ text NAME (an empty text would make the caller say nothing); `GetNumberOfEmoteVa
 
 ## 4. Host wiring
 
-* **Owned before `new PlayerbotAI`** (findings 1, 10): see 3a. `PlayerbotAI::IsOwnedBot` reads `BotManager::IsBot && !IsRandomBot` (PlayerbotAI.cpp:268), true for a host bot from `Login`.
+* **Owned before `new PlayerbotAI`** (findings 1, 10): see 3a. `PlayerbotAI::IsOwnedBot` reads `BotManager::IsBot && !IsRandomBot` (PlayerbotAI.cpp:268), true for a host bot from `Login`
+  except a pool bot, which the host answers as a random bot.
   `TbEngineBrain.cpp` `Create`: the constructor's only write to the Player is the taxi-cheat flag (PlayerbotAI.cpp:212); the flag is read first and put back on
   every failure path (a thrown exception, no context, not usable). Nothing else in the constructor path writes to the Player (checked: `HasCheat`, `AccountIdOfCharacterCompat`, the engines' `Init`).
 * **R6A's three lines** (`TbScripts.cpp`): `#define TB_UNPORTED_TABLE_ONLY 1` + `compat/TbCompat_Unported.h`; the boot line `TortoiseBots: slice: 72 features not ported: ...` after the "enabled" line (only when

@@ -817,6 +817,18 @@ public:
 #endif
     }
 
+    // A pool bot's kill earns AiPlayerbot.XPRate times the experience; the death counter survives exploration and quest
+    // experience and clears only on a kill the living bot made itself.
+    void OnGiveXP(Player* player, uint32& amount, Unit* victim) override
+    {
+        if (!player || !BotMgr::Instance().IsBot(player->GetGUID()))
+            return;
+        if (!victim || !player->IsAlive())
+            return;
+        TortoiseBots::engine::NoteBotSelfKill(player);
+        TortoiseBots::engine::ApplyBotXpRate(player, amount);
+    }
+
     // A level gained any way (XP, `.character level`, `.tb level`) teaches the class-quest spells the new level earns.
     void OnLevelChanged(Player* player, uint8 /*oldLevel*/) override
     {
@@ -837,6 +849,8 @@ public:
             TortoiseBots::autohunterpet::Sync(player, "level");
             TortoiseBots::autofood::Sync(player, "level");
             TortoiseBots::poolbags::Sync(player, "level");
+            // New spells make trainer travel relevant, so the old trip may be stale.
+            TortoiseBots::engine::NoteBotLevelChanged(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
             TortoiseBots::luabots::Invalidate(player->GetGUID());   // TBF-B1: the level's talents change the cached spec/role
 #endif

@@ -144,6 +144,11 @@ python3 -m unittest forever/tools/test_spell_targeting_wiring.py
 echo "✓ Cast-gate targeting override verified."
 
 echo ""
+echo "=== 8e. Verifying the Pool Bot Kill-Experience Multiplier ==="
+python3 -m unittest forever/tools/test_pool_xp_hook_wiring.py
+echo "✓ Pool bot experience multiplier verified."
+
+echo ""
 echo "=========================================="
 echo "🎉 ALL TORTOISEBOTS CHECKS PASSED CLEANLY!"
 echo "=========================================="

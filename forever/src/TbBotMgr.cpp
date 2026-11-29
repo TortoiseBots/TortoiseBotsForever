@@ -345,6 +345,12 @@ void BotMgr::LoadConfig()
     }
 }
 
+uint32 BotMgr::AccountOf(ObjectGuid characterGuid) const
+{
+    auto const itr = _bots.find(characterGuid);
+    return itr == _bots.end() || !itr->second.session ? 0 : itr->second.session->GetAccountId();
+}
+
 bool BotMgr::AccountHasBot(uint32 accountId) const
 {
     for (auto const& entry : _bots)

@@ -186,10 +186,10 @@ Free bots quest and travel on their own.
 Off leaves the grind and travel kit in place but no questing, and stops the guild-charter errand that rides the questing strategy.
 
 ### `AiPlayerbot.BotQuestLogUpkeep`
-Enables quest-log triage: drop what a solo bot can never finish, keep what it can.
+Enables quest-log triage for pool bots: drop what a solo pool bot can never finish, keep what it can. An owned alt, a hired companion and a bot with a player master keep the normal rules.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Failed quests, quests more than three levels over, elite, dungeon, raid and group quests, and quests belonging to another zone are dropped when slots run low. Finished quests are never dropped, grey quests that cannot progress are, and war-effort material turn-ins are refused at accept.
+Failed quests, quests more than three levels over, elite, dungeon, raid and group quests, and quests belonging to another zone are dropped when slots run low. Finished quests are never dropped, grey quests that cannot progress are, and war-effort material turn-ins are refused at accept. A pool bot also hands finished quests in at one instead of five and buys a vendor weapon or shield upgrade when it can afford one; an owned alt, a hire and a bot with a player master do neither.
 
 ### `AiPlayerbot.AutoPickReward`
 How a bot picks its reward when a quest offers a choice.
@@ -204,6 +204,12 @@ The start level of a fresh pool bot, rolled uniformly on its first login.
 **Default:** `5` / `60` · **Values:** levels 1 to 60 (a maximum below the minimum reads as the minimum) · **Restart:** needed
 
 A bot is raised to the rolled level, never lowered, before its level-bound spells, talents and professions are synced. From then on it levels by playing. A bot that spawns below level 5 keeps the core's starter outfit for good; from level 5 it receives the one-time spawn kit of [`TortoiseBots.Pool.GearOnCreate`](../configuration.md#forevercore-module-keys-tortoisebotsconf) (default on). Every pool bot and hired companion also gets all four bag slots filled (16-slot plain bags as the baseline, a hunter's matching quiver or ammo pouch in one of them) and the level's bag tier, independent of the gear kit.
+
+### `AiPlayerbot.XPRate`
+How much more experience a free pool bot earns for a kill than a player would.
+**Default:** `3.0` · **Values:** float, `1` (or below) leaves the server rate · **Restart:** needed
+
+Only a free, masterless pool bot gets it: an owned alt (also when it plays on its own), a hired companion, a bot with a player master and a `.tb login` bot gain the server amount. The dashboard shows the value in use.
 
 ## Gear
 
@@ -413,7 +419,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomGearProgression` | Nothing acts on it. |
 | `AiPlayerbot.RandomGearSeedEpicChance` | The spawn kit never includes epics. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
-| `AiPlayerbot.XPRate` | Nothing acts on it: the experience bonus action is not part of the build. Bots level at the server's own rate. |
 | `AiPlayerbot.RndBotCheats` | The cheat mask is compiled as a stub that always answers "no cheats", so no bot receives a repair, breath or item cheat. |
 | `AiPlayerbot.CampEnabled` | Nothing acts on it: the camp action is not part of the build. The "stay at an inn hub" leisure trip still exists. |
 | `AiPlayerbot.CampChancePct` | See `CampEnabled`. |

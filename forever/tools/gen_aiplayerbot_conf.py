@@ -64,6 +64,13 @@ FOREVER_DEFAULTS = {
     "AiPlayerbot.AhBot.Neutral.MaxItems": "300",
 }
 
+# Keys whose behaviour the census cannot show in a "consumed by" column, and that a reader needs in words.
+DOC_NOTES = {
+    "AiPlayerbot.XPRate": "a free pool bot's kill earns this multiple of the server's experience (`3.0` by default); "
+                          "a hire, an owned alt, an autonomous alt and a bot with a player master stay at the server "
+                          "rate, and `1` turns it off",
+}
+
 
 def split_args(text, start):
     """Arguments of the call whose '(' is just before `start`: (list of argument texts, index after the ')')."""
@@ -414,6 +421,10 @@ def render_docs(entries, order, wired, readers):
                "it fills is named there too, or when the loader consumes the value at the read itself (a cast, a "
                "clamp, a setter). The attribution and consumption rules are `tools/verify_config_usage.py`.")
     out.append("")
+    noted = [key for key in order if key in DOC_NOTES and wired[key]]
+    if noted:
+        out.append("**Notable keys.** " + " ".join("`%s`: %s." % (key, DOC_NOTES[key]) for key in noted))
+        out.append("")
     out.append("## Every advertised key")
     out.append("")
     out.append("| Key | Default | Type | Wired | Consumed by |")

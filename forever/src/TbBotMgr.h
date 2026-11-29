@@ -111,6 +111,10 @@ public:
     // D-3: the Battle.net account that logged the bot in as its alt (0 when it was not an owned login). The alt-bot session's
     // owner: `.bot alts`, the owner's logout and taking it back all key on it.
     uint32 AddingOwnerBnetOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? 0 : itr->second.ownerBnet; }
+    // The game account the bot's session logs in on (0 when the guid is not a bot). The legacy record view
+    // (host/TbHostBotManager.cpp FindBot) reports it as the character's account, which is what a legacy ownership check
+    // compares a whisperer's account against.
+    uint32 AccountOf(ObjectGuid characterGuid) const;
 
     // #24: TortoiseBots.World.PoolShareMobs.*, read and clamped by LoadConfig; the host table (host/TbHostShareMobs.cpp) reads it.
     world::ShareMobsConfig GetShareMobsConfig() const { return _shareMobs; }

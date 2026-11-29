@@ -123,9 +123,10 @@ void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 }
 
 // TB random-bot rule for the strategy store, with Forever pool membership
-// standing in for the random flag (IsRandomBot stays false): a pool bot with
-// no real player relation keeps no co/nc/dead/react snapshot. The relation is
-// TB's own first three HasPlayerRelation clauses, without the random-bot tail.
+// standing in for the random flag (IsRandomBot answers yes for the same bots):
+// a pool bot with no real player relation keeps no co/nc/dead/react snapshot.
+// The relation is TB's own first three HasPlayerRelation clauses, without the
+// random-bot tail.
 bool PoolSkipsStrategies(PlayerbotAI* ai)
 {
     Player* bot = ai ? ai->GetBot() : nullptr;
