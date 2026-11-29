@@ -55,6 +55,7 @@
 #include "playerbot/strategy/actions/MoveToRpgTargetAction.h"
 #include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/actions/OutfitAction.h"
 #include "playerbot/strategy/actions/PoolGearTopUpAction.h"
 #include "playerbot/strategy/actions/PositionAction.h"
 #include "playerbot/strategy/actions/PullActions.h"
@@ -230,6 +231,7 @@
 #include "playerbot/strategy/values/NearestUnitsValue.h"
 #include "playerbot/strategy/values/NewPlayerNearbyValue.h"
 #include "playerbot/strategy/values/OperatorValues.h"
+#include "playerbot/strategy/values/OutfitListValue.h"
 #include "playerbot/strategy/values/PartyMemberToDispel.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/values/PartyMemberToResurrect.h"
@@ -408,7 +410,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (176 of its keys)
+    // the registry of ActionContext (177 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -589,11 +591,12 @@ namespace slice
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandAction(ai); };
             creators["boss protection potion"] = [](PlayerbotAI* ai) { return new UseBossProtectionPotionAction(ai); };
             creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
+            creators["outfit"] = [](PlayerbotAI* ai) { return new OutfitAction(ai); };
             creators["add gathering loot"] = [](PlayerbotAI* ai) { return new AddGatheringLootAction(ai); };
         }
     };
 
-    // the registry of ChatActionContext (71 of its keys)
+    // the registry of ChatActionContext (73 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -669,6 +672,8 @@ namespace slice
             creators["set value"] = [](PlayerbotAI* ai) { return new SetValueAction(ai); };
             creators["repop"] = [](PlayerbotAI* ai) { return new RepopAction(ai); };
             creators["speak"] = [](PlayerbotAI* ai) { return new SpeakAction(ai); };
+            creators["destroy"] = [](PlayerbotAI* ai) { return new DestroyItemAction(ai); };
+            creators["reward"] = [](PlayerbotAI* ai) { return new QuestRewardAction(ai, "reward"); };
             creators["cast"] = [](PlayerbotAI* ai) { return new CastCustomSpellAction(ai); };
         }
     };
@@ -907,7 +912,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatTriggerContext (73 of its keys)
+    // the registry of ChatTriggerContext (77 of its keys)
     class SliceChatTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -985,6 +990,10 @@ namespace slice
             creators["log"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "log"); };
             creators["set value"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "set value"); };
             creators["speak"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "speak"); };
+            creators["outfit"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "outfit"); };
+            creators["destroy"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "destroy"); };
+            creators["reward"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "reward"); };
+            creators["r"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "r"); };
             creators["cast"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "cast"); };
         }
     };
@@ -1008,7 +1017,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (281 of its keys)
+    // the registry of ValueContext (282 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1293,13 +1302,14 @@ namespace slice
             creators["has enemy player targets"] = [](PlayerbotAI* ai) { return new HasEnemyPlayersValue(ai); };
             creators["enemy flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, false, true); };
             creators["team flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, true, true); };
+            creators["outfit list"] = [](PlayerbotAI* ai) { return new OutfitListValue(ai); };
             creators["line target"] = [](PlayerbotAI* ai) { return new LineTargetValue(ai); };
             creators["near leader"] = [](PlayerbotAI* ai) { return new IsNearLeaderValue(ai); };
         }
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 101, kActions = 263, kTriggers = 283, kValues = 281;
+    constexpr unsigned kStrategies = 101, kActions = 266, kTriggers = 287, kValues = 282;
 }
 }
 

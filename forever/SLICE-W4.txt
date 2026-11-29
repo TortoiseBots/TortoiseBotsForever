@@ -497,3 +497,7 @@ ai/playerbot/strategy/generic/WanderStrategy.cpp
 # each follower in `.bot formation queue` walks behind the party member ahead of it. The order itself is pure
 # (ai/playerbot/policy/group/LineTargetPolicy.h). Registered keys: LINE_KEYS in forever/tools/slice_gen_context.py.
 ai/playerbot/strategy/values/LineTargetValue.cpp
+# TBF #623 (the gear words): the `outfit` action and the saved-set value it reads (`outfit list`, persisted through
+# PlayerbotDbStore). The word's parser is header-only (forever/src/host/cmd/TbOutfitCommandPure.h), so it needs no line.
+ai/playerbot/strategy/actions/OutfitAction.cpp
+ai/playerbot/strategy/values/OutfitListValue.cpp

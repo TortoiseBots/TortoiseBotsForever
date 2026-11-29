@@ -24,7 +24,8 @@ namespace ai
 #endif
 
     protected:
-        void DestroyItem(FindItemVisitor* visitor, Player* requester);
+        // True when a carried item of the visitor's id was found: destroyed, or refused because it is order stock.
+        bool DestroyItem(FindItemVisitor* visitor, Player* requester);
     };
 
     class SmartDestroyItemAction : public DestroyItemAction

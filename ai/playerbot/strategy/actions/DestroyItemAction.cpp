@@ -16,17 +16,46 @@ bool DestroyItemAction::Execute(Event& event)
     std::string text = event.GetParam();
     ItemIds ids = chat->parseItems(text);
 
+    // Item names and the outfit names the other item words resolve (equip/use) go through the inventory lookup.
+    if (ids.empty())
+    {
+        std::list<Item*> found = ai->InventoryParseItems(text, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
+        for (std::list<Item*>::iterator i = found.begin(); i != found.end(); ++i)
+        {
+            if (*i && (*i)->GetTemplate())
+                ids.insert((*i)->GetTemplate()->GetId());
+        }
+    }
+
+    if (ids.empty())
+    {
+        if (!text.empty())
+        {
+            std::map<std::string, std::string> args;
+            args["%item"] = text;
+            ai->TellPlayer(requester, BOT_TEXT2("use_command_item_not_owned", args), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        }
+        return true;
+    }
+
     for (ItemIds::iterator i =ids.begin(); i != ids.end(); i++)
     {
         FindItemByIdVisitor visitor(*i);
-        DestroyItem(&visitor, requester);
+        if (DestroyItem(&visitor, requester))
+            continue;
+
+        std::map<std::string, std::string> args;
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(*i);
+        args["%item"] = proto ? ChatHelper::formatItem(proto) : std::to_string(*i);
+        ai->TellPlayer(requester, BOT_TEXT2("use_command_item_not_owned", args), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     }
 
     return true;
 }
 
-void DestroyItemAction::DestroyItem(FindItemVisitor* visitor, Player* requester)
+bool DestroyItemAction::DestroyItem(FindItemVisitor* visitor, Player* requester)
 {
+    bool handled = false;
     ai->InventoryIterateItems(visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
     std::list<Item*> items = visitor->GetResult();
 	for (std::list<Item*>::iterator i = items.begin(); i != items.end(); ++i)
@@ -34,11 +63,19 @@ void DestroyItemAction::DestroyItem(FindItemVisitor* visitor, Player* requester)
 		Item* item = *i;
         // Never destroy order stock on an explicit id call.
         if (item && bot->GetGuildId() && GuildOrderConsumesItem(bot, item->GetEntry()))
+        {
+            std::ostringstream refused;
+            refused << chat->formatItem(item) << " is order stock; not destroyed";
+            ai->TellPlayer(requester, refused, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            handled = true;
             continue;
+        }
         std::ostringstream out; out << chat->formatItem(item) << " destroyed";
         bot->DestroyItem(item->GetBagSlot(),item->GetSlot(), true);
         ai->TellPlayer(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        handled = true;
     }
+    return handled;
 }
 
 bool SmartDestroyItemAction::DestroyGreyJunk(Player* requester)

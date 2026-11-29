@@ -19,7 +19,6 @@
 #include "RepairAllAction.h"
 #include "UseItemAction.h"
 #include "TellItemCountAction.h"
-#include "RewardAction.h"
 #include "BuyAction.h"
 #include "SellAction.h"
 #include "UnequipAction.h"
@@ -128,7 +127,7 @@ namespace ai
             creators["sell"] = [](PlayerbotAI* ai) { return new SellAction(ai); };
             creators["buy"] = [](PlayerbotAI* ai) { return new BuyAction(ai); };
             creators["buy back"] = [](PlayerbotAI* ai) { return new BuyBackAction(ai); };
-            creators["reward"] = [](PlayerbotAI* ai) { return new RewardAction(ai); };
+            creators["reward"] = [](PlayerbotAI* ai) { return new QuestRewardAction(ai, "reward"); };
             creators["trade"] = [](PlayerbotAI* ai) { return new TradeAction(ai); };
             creators["talents"] = [](PlayerbotAI* ai) { return new ChangeTalentsAction(ai); };
             creators["spells"] = [](PlayerbotAI* ai) { return new ListSpellsAction(ai); };

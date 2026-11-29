@@ -31,7 +31,7 @@ Commands fall into three tiers, checked before the bot acts:
 | Tier | Who may use it | Examples |
 | :--- | :--- | :--- |
 | **Group member** | The bot's master, its commander, or a member of its group | `follow`, `stay`, `attack`, `flee`, `pull`, `rti`, `position`, `who`, `stats`, `spells`, `c`, `help` |
-| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `mail`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
+| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `destroy`, `outfit`, `mail`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
 | **GM only** | A GameMaster | `debug`, `cdebug`, `cs`, `log`, `set value`, `reset ai`, `reset strats`, `reset values` |
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
@@ -87,6 +87,14 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `e` / `equip` | `<item link or name>` | Owner or GM | Equips the item from the bags. |
 | `ue` | `<slot>` | Owner or GM | Unequips the item in that slot. |
 | `u` / `use` | `<item link or name>` | Owner or GM | Uses an item from the bags. |
+| `destroy` | `<item link or name>` | Owner or GM | Destroys that item and every stack of it in the bags. Answers `I don't have <item> in my inventory` when the bags hold none. |
+| `outfit` | `[?\|list]` | Owner or GM | Lists the saved gear sets. |
+| `outfit` | `<name> <item links>` | Owner or GM | Adds the linked items to the named set, or saves a new one. |
+| `outfit` | `<name> -<item links>` | Owner or GM | Removes the linked items from the named set. |
+| `outfit` | `<name>` or `<name> equip` | Owner or GM | Wears the items of the named set that are in the bags. |
+| `outfit` | `<name> replace` | Owner or GM | Takes every worn piece off into the bags, then wears the named set. |
+| `outfit` | `<name> update` | Owner or GM | Replaces the set with the items the bot is wearing now. |
+| `outfit` | `<name> reset` | Owner or GM | Forgets the named set. |
 | `loot` / `add all loot` | none | Owner or GM | Loots nearby corpses, nodes and chests. |
 
 ### Vendors, repairs and money
@@ -110,7 +118,8 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `accept` | none | Owner or GM | Accepts the quest offered by the target NPC. |
 | `share` | none | Owner or GM | Shares eligible quests with the party. |
 | `drop` | `<quest link or name>` | Owner or GM | Abandons the quest. |
-| `quest reward` | `<reward index>` | Owner or GM | Picks the reward and turns the quest in. |
+| `quest reward` | `[auto\|list\|ask\|reset\|?]` | Owner or GM | Sets or shows how the bot picks the reward of a quest it turns in: `auto` picks for it, `list` posts the choices, `ask` waits for the owner's pick, `reset` follows the server setting, `?` shows the current mode. |
+| `r` / `reward` | same as `quest reward` | Owner or GM | The Turtle build's short and long names for `quest reward`. |
 
 ### Training, spells and strategies
 
@@ -309,7 +318,7 @@ A success answers `soulstone on <Name>`.
 
 ## Not on ForeverCore yet
 
-These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `outfit`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
+These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
 
 ## See also
 

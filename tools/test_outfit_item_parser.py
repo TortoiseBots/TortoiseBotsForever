@@ -13,6 +13,8 @@ class OutfitItemParserTest(unittest.TestCase):
         source = (root / "ai/playerbot/PlayerbotAIItems.cpp").read_text()
         start = source.index("ItemIds PlayerbotAI::InventoryParseOutfitItems(std::string text)")
         method = source[start:source.index("Item* PlayerbotAI::FindPoison()", start)]
+        name_start = source.index("std::string PlayerbotAI::InventoryParseOutfitName(std::string outfit)")
+        name_method = source[name_start:source.index("ItemIds PlayerbotAI::InventoryParseOutfitItems", name_start)]
         harness = r'''
 #include <cassert>
 #include <cstdint>
@@ -22,11 +24,17 @@ class OutfitItemParserTest(unittest.TestCase):
 using uint8 = uint8_t;
 using uint32 = uint32_t;
 using ItemIds = std::set<uint32>;
-struct PlayerbotAI { ItemIds InventoryParseOutfitItems(std::string); };
+struct PlayerbotAI { ItemIds InventoryParseOutfitItems(std::string); std::string InventoryParseOutfitName(std::string); };
 '''
-        harness += method + r'''
+        harness += method + "\n" + name_method + r'''
 int main() {
     PlayerbotAI ai;
+    // The stored row is `name=id,id,...`: the name is everything before the first '='.
+    assert(ai.InventoryParseOutfitName("raid=10001,10002") == "raid");
+    assert(ai.InventoryParseOutfitName("raid =10001") == "raid ");
+    assert(ai.InventoryParseOutfitName("raid") == "");
+    assert(ai.InventoryParseOutfitName("") == "");
+    assert(ai.InventoryParseOutfitName("=10001") == "");
     assert(ai.InventoryParseOutfitItems("raid=10001,10002") == (ItemIds{10001,10002}));
     assert(ai.InventoryParseOutfitItems("").empty());
     assert(ai.InventoryParseOutfitItems("raid=").empty());

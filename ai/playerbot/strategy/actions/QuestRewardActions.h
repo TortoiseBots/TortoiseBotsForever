@@ -7,7 +7,7 @@ namespace ai
     class QuestRewardAction : public ChatCommandAction
     {
     public:
-        QuestRewardAction(PlayerbotAI* ai) : ChatCommandAction(ai, "quest reward") {}
+        QuestRewardAction(PlayerbotAI* ai, std::string name = "quest reward") : ChatCommandAction(ai, name) {}
         virtual bool Execute(Event& event) override;
     };
 }
