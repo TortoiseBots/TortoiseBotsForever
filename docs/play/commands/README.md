@@ -126,3 +126,5 @@ The words a bot obeys by whisper or party chat, their tiers and their parameters
 ## Party-wide commands elsewhere
 
 The party action, commander and hiring pages describe the full design. Where a page describes a command you cannot find in this index, this page is the current list for the ForeverCore build.
+
+Placement order lifetime: a successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. `resume` waits for its own follow result even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do.

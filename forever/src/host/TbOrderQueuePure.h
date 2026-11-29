@@ -32,6 +32,24 @@ inline std::size_t CancelFromRun(Queue& queue, OnCancelled&& cancelled)
     return removed;
 }
 
+template <class Queue, class OnCancelled>
+inline std::size_t CancelPlaceWalkBacks(Queue& queue, OnCancelled&& cancelled)
+{
+    std::size_t removed = 0;
+    for (auto it = queue.begin(); it != queue.end();)
+    {
+        if (it->placeMaintenance && it->verb == "come")
+        {
+            cancelled(*it);
+            it = queue.erase(it);
+            ++removed;
+        }
+        else
+            ++it;
+    }
+    return removed;
+}
+
 // R6 (review item 5): the run's leader must not follow its commander. EndStayForOrder (the legacy relax of a pull) gives a bot with no movement mode the default
 // back, which is `follow` of its commander, and the run never rebinds its leader (the commander may stand outside the instance, far away). The hold: a run's
 // leader out of combat, with no pull under way, that follows, is put on `stay` at the spot it stands on. The commander's position is not an input: it must not

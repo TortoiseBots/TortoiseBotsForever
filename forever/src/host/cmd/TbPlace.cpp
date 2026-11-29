@@ -413,9 +413,10 @@ bool ResolveAnchor(Player* commander, Binding const& binding, Command const& com
 }
 
 bool QueueCome(Player* bot, float x, float y, float z, bool placed, bool disengage, uint32 passiveToken, uint32& seq, std::string& code,
-    std::string& detail)
+    std::string& detail, bool maintenance = false)
 {
     h3::OrderSpec spec;
+    spec.placeMaintenance = maintenance;
     spec.verb = "come";
     spec.x = x;
     spec.y = y;
@@ -427,9 +428,10 @@ bool QueueCome(Player* bot, float x, float y, float z, bool placed, bool disenga
     return h3::QueueOrder(bot, spec, code, detail, seq);
 }
 
-bool QueueFollow(Player* bot, uint32& seq, std::string& code, std::string& detail)
+bool QueueFollow(Player* bot, uint32& seq, std::string& code, std::string& detail, bool maintenance = false)
 {
     h3::OrderSpec spec;
+    spec.placeMaintenance = maintenance;
     spec.verb = "follow";
     return h3::QueueOrder(bot, spec, code, detail, seq);
 }
@@ -480,7 +482,7 @@ bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> c
             continue;
         }
         // A cursor request that waited for the ping: a bot ordered since then (`guard`, `follow`, any queued order) keeps that newer order.
-        if (parkedSeq && OrderedSincePark(h3::LastOrder(bot->GetGUID()).seq, *parkedSeq,
+        if (parkedSeq && OrderedSincePark(h3::LastCommandSeq(bot->GetGUID()), *parkedSeq,
                 HoldRowSeq(Memory(), commander->GetGUID().GetCounter(), KeyOf(bot->GetGUID()))))
         {
             Rec rec("cmd");
@@ -630,7 +632,7 @@ void ReleaseRow(HoldRow const& row, Release how)
         {
             uint32 seq = 0;
             std::string code, detail;
-            QueueFollow(bot, seq, code, detail);
+            QueueFollow(bot, seq, code, detail, true);
         }
     }
     else
@@ -1170,6 +1172,7 @@ void NoteBotOrdered(Player* bot, std::string const& verb)
 {
     if (!bot || !OrderReplacesHold(verb))
         return;
+    h3::CancelPlaceWalkBackOrders(bot->GetGUID());
     for (HoldRow const& row : DropBotRows(Memory(), KeyOf(bot->GetGUID())))
         if (row.disengage)
             h3::ReleasePlacePassive(bot, PassiveOwner(row));
@@ -1313,16 +1316,26 @@ void Update()
             else if (row.resumeSeq != 0)
             {
                 // `resume` queued a follow for this row: wait for it, then drop the row (no walk back meanwhile).
-                h3::OrderStatus const last = h3::LastOrder(bot->GetGUID());
-                ResumeStep const step = ResumeProgress(row.resumeSeq, last.seq, last.result);
+                std::string result;
+                if (!h3::OrderOutcome(row.resumeSeq, result))
+                    result = "fail:evicted";
+                ResumeStep const step = ResumeProgress(row.resumeSeq, row.resumeSeq, result);
                 if (step == ResumeStep::Wait)
                     continue;
                 if (step == ResumeStep::Done)
                     end = RowEnd::Resumed;
                 else
                 {
-                    sLog.outString("TortoiseBots place: %s's resume follow failed (%s): the hold stays", bot->GetName().c_str(), last.result.c_str());
+                    sLog.outString("TortoiseBots place: %s's resume follow failed (%s): the hold stays", bot->GetName().c_str(), result.c_str());
+                    if (commander && commander->GetSession())
+                    {
+                        ChatHandler handler(commander->GetSession());
+                        std::string const message = "Resume failed for " + bot->GetName() + " (" + result +
+                            "): the placement is kept; try resume again.";
+                        handler.SendSysMessage(message.c_str());
+                    }
                     row.resumeSeq = 0;
+                    continue; // Re-check stay ownership next tick before any walk-back.
                 }
             }
             else
@@ -1378,7 +1391,7 @@ void Update()
                 {
                     uint32 seq = 0;
                     std::string code, detail;
-                    if (QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, PassiveOwner(row), seq, code, detail))
+                    if (QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, PassiveOwner(row), seq, code, detail, true))
                         AfterWalkBack(row, seq, now);
                 }
             }

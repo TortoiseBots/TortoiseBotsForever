@@ -102,6 +102,7 @@ struct Order
     uint32 map = 0;
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (Codex review fix)
     uint32 queuedAt = 0;
+    bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
     bool disengage = false;     // come: the fall back (stop the attack/cast/pet and hold passive on the way)
     bool placed = false;        // come: the placement's own order (only it keeps the combat-time behaviour)
@@ -115,6 +116,7 @@ struct BotRec
     // through the ring's own cursor. The `seq/verb/result` slot below stays the record's newest word for `.tb state`; an order a
     // newer one overwrote still reaches the engine as its own transition, and the ring is erased with the record at logout.
     OrderTransitionRing ring;
+    uint32 commandSeq = 0;      // newest order excluding placement maintenance
     uint32 seq = 0;             // the last order that finished or is queued
     std::string verb = "none";
     std::string result = "none";   // ok | fail:<code> | queued
@@ -990,6 +992,8 @@ bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, u
     order.seq = ++SeqCounter();
     order.queuedAt = NowMs();
     seq = order.seq;
+    if (!order.placeMaintenance)
+        rec.commandSeq = order.seq;
     rec.seq = order.seq;
     rec.verb = order.verb;
     rec.result = "queued";
@@ -1282,6 +1286,26 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
 bool IsCommandedBot(Player* bot)
 {
     return bot && !CommanderGuid(bot->GetGUID()).IsEmpty();
+}
+
+uint32 LastCommandSeq(ObjectGuid bot)
+{
+    auto const rec = Recs().find(bot);
+    return rec == Recs().end() ? 0 : rec->second.commandSeq;
+}
+
+uint32 CancelPlaceWalkBackOrders(ObjectGuid bot)
+{
+    auto rec = Recs().find(bot);
+    if (rec == Recs().end())
+        return 0;
+    return uint32(CancelPlaceWalkBacks(rec->second.queue, [bot](Order const& order)
+    {
+        PushOrderOutcome(bot, order.seq, order.verb, "fail:cancelled");
+        auto rec = Recs().find(bot);
+        if (rec != Recs().end() && rec->second.seq == order.seq)
+            rec->second.result = "fail:cancelled";
+    }));
 }
 
 OrderStatus LastOrder(ObjectGuid bot)
@@ -1623,6 +1647,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.z = spec.z;
     order.map = spec.map;
     order.instance = spec.instance;
+    order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
     order.disengage = spec.disengage;
     order.placed = spec.placed;

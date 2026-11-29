@@ -1317,7 +1317,7 @@ inline uint32_t HoldRowSeq(State const& state, uint32_t commander, GuidKey bot)
 // Review #383: `resume` queues a `follow` per held bot. The row is kept until that order has run, so a follow that is still waiting in the
 // queue, or that fails, never leaves the bot on the placement's stay with no row to release it.
 //   Wait   - the follow is still queued (or not the last order yet): keep the row, no walk back, no stay check.
-//   Done   - the follow ran ("ok"), or a newer order owns the bot: drop the row (its own stay and passive are cleared).
+//   Done   - this follow ran ("ok"): drop the row (its own stay and passive are cleared).
 //   Failed - the follow failed: the row stays a hold (resumeSeq cleared), exactly as before the resume.
 enum class ResumeStep { None, Wait, Done, Failed };
 
@@ -1325,9 +1325,9 @@ inline ResumeStep ResumeProgress(uint32_t resumeSeq, uint32_t lastSeq, std::stri
 {
     if (resumeSeq == 0)
         return ResumeStep::None;
-    if (lastSeq > resumeSeq)
-        return ResumeStep::Done;
-    if (lastSeq < resumeSeq || lastResult == "queued")
+    if (lastSeq != resumeSeq)
+        return ResumeStep::Wait;
+    if (lastResult == "queued")
         return ResumeStep::Wait;
     if (lastResult.substr(0, 5) == "fail:")
         return ResumeStep::Failed;
@@ -1356,8 +1356,7 @@ inline bool ResumeHasWork(State const& state, uint32_t commander)
     return it != state.holds.end() && !it->second.rows.empty();
 }
 
-// The latest player order wins: `guard` on a bot with a hold row replaces the row instead of being refused. The row is dropped before the guard
-// runs, so no walk back pulls the bot off the spot it now guards.
+// A successful guard replaces the hold; a failed guard leaves its row available for resume.
 inline bool OrderReplacesHold(std::string_view verb)
 {
     return Lower(verb) == "guard";
