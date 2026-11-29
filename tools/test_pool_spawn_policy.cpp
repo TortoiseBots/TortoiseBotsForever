@@ -1,4 +1,5 @@
-// Standalone policy check for when a pool bot spawns (runtime/PoolSpawnPolicy.h) and the start-level range.
+// Standalone policy check for when a pool bot spawns (runtime/PoolSpawnPolicy.h), the start-level range and the
+// starting purse.
 // Build: g++ -std=c++17 -Wall -Wextra -I. tools/test_pool_spawn_policy.cpp -o /tmp/t
 #include "../runtime/PoolSpawnPolicy.h"
 
@@ -62,6 +63,29 @@ int main()
         r = NormalizeSpawnLevelRange(10, 80);
         CHECK(r.minLevel == 10 && r.maxLevel == 60);
     }
+
+    // Starting purse: five gold of headroom per level (at least one), one gold per rolled unit, so 1-300 gold at
+    // level 60 and 1-25 at level 5.
+    {
+        CHECK(StartingPurseRollBound(0) == 1);
+        CHECK(StartingPurseRollBound(1) == 5);
+        CHECK(StartingPurseRollBound(5) == 25);
+        CHECK(StartingPurseRollBound(12) == 60);
+        CHECK(StartingPurseRollBound(60) == 300);
+
+        CHECK(StartingPurseCopper(60, 1) == 10000);          // the floor is one gold, never zero
+        CHECK(StartingPurseCopper(60, 300) == 3000000);      // 300 gold at the top of the roll
+        CHECK(StartingPurseCopper(5, 25) == 250000);         // 25 gold at level 5
+        CHECK(StartingPurseCopper(0, 1) == 10000);           // level 0 still rolls one
+        CHECK(StartingPurseCopper(10, 0) == 10000);          // a below-range roll clamps to one
+        CHECK(StartingPurseCopper(10, 999) == 500000);       // an above-range roll clamps to 50 gold
+    }
+
+    // The guard: only an empty purse is seeded, so a re-spawn, re-gear or repair never refills it.
+    CHECK(NeedsStartingPurse(0));
+    CHECK(!NeedsStartingPurse(1));
+    CHECK(!NeedsStartingPurse(10000));
+    CHECK(!NeedsStartingPurse(3000000));
 
     std::printf("PASS: test_pool_spawn_policy (%d checks, 0 failed)\n", checks);
     return 0;

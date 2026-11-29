@@ -199,6 +199,15 @@ void SeedSpawnKit(Player* bot)
     Store().state[key] = SpawnState::No;
 
     uint32 const level = bot->GetLevel();
+    // The purse belongs to the spawn alone, and the empty-purse guard keeps a re-spawn, a re-gear or a repair from
+    // refilling it. It is granted before the level-5 kit gate, so a bot that spawns below 5 starts with coin too.
+    if (NeedsStartingPurse(bot->GetMoney()))
+    {
+        uint64 const money = StartingPurseCopper(level, urand(1, StartingPurseRollBound(level)));
+        bot->SetMoney(money);
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG,
+            "TortoiseBots: pool bot {} seeded with {} copper (level {})", bot->GetName(), money, level);
+    }
     if (!s_seedEnabled)
     {
         Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: spawn kit for {} is off ({} = 0); it keeps the starter outfit",
