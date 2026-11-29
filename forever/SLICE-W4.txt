@@ -493,3 +493,7 @@ ai/playerbot/strategy/actions/CastCustomSpellAction.cpp
 # forever/tools/slice_gen_context.py; the factory picks the mode per bot
 # (forever/src/slice/SliceAiFactory.cpp).
 ai/playerbot/strategy/generic/WanderStrategy.cpp
+# Queue formation: the "line target" value QueueFormation::GetTargetName names, which `follow target` reads, so
+# each follower in `.bot formation queue` walks behind the party member ahead of it. The order itself is pure
+# (ai/playerbot/policy/group/LineTargetPolicy.h). Registered keys: LINE_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/values/LineTargetValue.cpp

@@ -212,6 +212,7 @@
 #include "playerbot/strategy/values/LastSpellCastTimeValue.h"
 #include "playerbot/strategy/values/LastSpellCastValue.h"
 #include "playerbot/strategy/values/LeastHpTargetValue.h"
+#include "playerbot/strategy/values/LineTargetValue.h"
 #include "playerbot/strategy/values/LogLevelValue.h"
 #include "playerbot/strategy/values/LootStrategyValue.h"
 #include "playerbot/strategy/values/LootValues.h"
@@ -999,7 +1000,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (279 of its keys)
+    // the registry of ValueContext (281 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1284,11 +1285,13 @@ namespace slice
             creators["has enemy player targets"] = [](PlayerbotAI* ai) { return new HasEnemyPlayersValue(ai); };
             creators["enemy flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, false, true); };
             creators["team flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, true, true); };
+            creators["line target"] = [](PlayerbotAI* ai) { return new LineTargetValue(ai); };
+            creators["near leader"] = [](PlayerbotAI* ai) { return new IsNearLeaderValue(ai); };
         }
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 100, kActions = 256, kTriggers = 283, kValues = 279;
+    constexpr unsigned kStrategies = 100, kActions = 256, kTriggers = 283, kValues = 281;
 }
 }
 
