@@ -389,7 +389,7 @@ def render(entries, order, nonliteral_keys, wired):
             out.append("#   default is computed in the code: %s" % " ".join(e["expr"].split()))
             out.append("# %s =" % key)
         else:
-            out.append("%s = %s" % (key, e["lit"]))
+            out.append(("%s = %s" % (key, e["lit"])).rstrip() if e["lit"] == "" else "%s = %s" % (key, e["lit"]))
         out.append("")
     return "\n".join(out)
 

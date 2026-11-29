@@ -1689,8 +1689,8 @@ public:
         tbhost::autotrain::TeachClassSpells(bot, tally);
         handler->PSendSysMessage("TortoiseBots: train: %u retail-era chainless class-line spell(s) not taught, %u retail-era trainer spell(s) taken away again: %s",
             tally.retailSkipped, tally.removedCount, tally.removed.c_str());
-        handler->PSendSysMessage("TortoiseBots: %s learned %u spell(s) from %u class trainer(s) and %u from the class skill lines, in %u pass(es); trainer pass not taught: %u known, %u other class/race, %u level, %u ability, %u skill line, %u other.",
-            name.c_str(), tally.trainerTaught, tally.trainers, tally.lineTaught, tally.passes,
+        handler->PSendSysMessage("TortoiseBots: %s learned %u spell(s) from %u class trainer(s), %u from the class skill lines, %u book spell(s) and %u extra spell(s), in %u pass(es); trainer pass not taught: %u known, %u other class/race, %u level, %u ability, %u skill line, %u other.",
+            name.c_str(), tally.trainerTaught, tally.trainers, tally.lineTaught, tally.bookTaught, tally.extraTaught, tally.passes,
             tally.trainerTally.known, tally.trainerTally.class_race, tally.trainerTally.level, tally.trainerTally.ability, tally.trainerTally.skill_line, tally.trainerTally.other);
         return true;
     }
