@@ -265,7 +265,7 @@ enum class ShareConfirm : uint8
 };
 
 // Which of the core's two offers left the bot with a pending share. It writes the same pending record for both and a bot session
-// drops both packets, so the offer kind is recorded when the packet arrives (BotSession::QuestShareOfferOpcode): a hand share keeps
+// drops both packets, so the offer kind is recorded when the packet arrives (BotSession::TakeQuestShareOffer, bound to the pending quest and sharer): a hand share keeps
 // the sharing player as the quest's giver and answers him; the game's automatic party offer is taken with no giver, as the core's
 // own confirm handler does. A quest being marked to push itself to the party on accept says nothing about how this share arrived.
 enum class ShareOffer : uint8
@@ -318,13 +318,16 @@ inline ShareConfirm AcceptShareDirect(Player* bot, Player* requester, uint32 que
     bot->ClearQuestSharingInfo();
     if (!allowAccept || !quest)
         return ShareConfirm::PolicyRefused;
+    // The core only allows a player quest object to be a share source while the
+    // two players are still in the same raid (HandleQuestgiverAcceptQuestOpcode);
+    // a pending share must not survive a leave, kick, disband or logout. Keep
+    // the manual source only when that relation and the quest are still live.
     Player* sharer = ObjectAccessor::FindPlayer(sharerGuid);
-    if (!sharer)
-        sharer = requester;
+    if (!sharer || !bot->IsInSameRaidWith(sharer) || !sharer->IsActiveQuest(questId))
+        return ShareConfirm::Refused;
     if (!bot->CanTakeQuest(quest, false))
         return ShareConfirm::Refused;
-    if (sharer)
-        sharer->SendPushToPartyResponse(bot, QuestPushReason::Accepted, quest);
+    sharer->SendPushToPartyResponse(bot, QuestPushReason::Accepted, quest);
     if (!bot->CanAddQuest(quest, false))
         return ShareConfirm::Refused;
     bot->AddQuestAndCheckCompletion(quest, sharer ? static_cast<Object*>(sharer) : static_cast<Object*>(bot));

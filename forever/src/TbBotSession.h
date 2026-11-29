@@ -4,6 +4,8 @@
 // class is not one of them. That is on purpose (see docs/SPIKE.md, "private members").
 #pragma once
 
+#include "host/TbQuestShareOfferPure.h"
+
 #include "ObjectGuid.h"
 #include "WorldSession.h"
 
@@ -95,7 +97,7 @@ public:
 
     // Bots have no client: everything the server sends is dropped here, except (in a build with the engine, for a session
     // whose cast-result sink is on) the asynchronous cast results and pushbacks, which are copied into the queue below, and the
-    // opcode of a quest-share offer (QuestShareOfferOpcode). Called by the core from any thread that sends to this player, so
+    // opcode of a quest-share offer (TakeQuestShareOffer). Called by the core from any thread that sends to this player, so
     // everything it touches is a mutex or an atomic.
     void SendPacket(WorldPacket const* packet, bool forced = false) override;
 
@@ -130,7 +132,10 @@ public:
     // or there was none. The core writes the same pending share record for a hand share (SMSG_QUEST_GIVER_QUEST_DETAILS with a sharing
     // player) and for the game's automatic party offer (SMSG_QUEST_CONFIRM_ACCEPT), and both are otherwise dropped: the answer needs
     // to know which one it was. Any thread (SendPacket) writes it; the world thread reads it.
-    uint32 QuestShareOfferOpcode(uint32 questId) const;
+    // The offer kind recorded for the core's pending share of `questId` by `sharer` (SMSG_QUEST_CONFIRM_ACCEPT for the
+    // game's party confirm, SMSG_QUEST_GIVER_QUEST_DETAILS for a hand share, 0 when no record matches both), and clears the
+    // record: one offer is consumed by one answer.
+    uint32 TakeQuestShareOffer(uint32 questId, ObjectGuid const& sharer);
 
     // While one of these lives on the world thread, an SMSG_CAST_FAILED sent to `session` is a refusal of the engine's own
     // call (Spell::prepare answers synchronously and the engine reads the same result from its call): it is counted, not queued.
@@ -188,8 +193,7 @@ private:
     CastResult _inTickRefusal;
     bool _hasInTickRefusal = false;
 
-    mutable std::mutex _questShareOfferLock;            // guards the two fields below
-    uint32 _questShareOfferOpcode = 0;
-    uint32 _questShareOfferQuestId = 0;
+    mutable std::mutex _questShareOfferLock;            // guards _questShareOffer
+    tbhost::quest::share_packet::Captured _questShareOffer;
 };
 }

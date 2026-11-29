@@ -20,7 +20,10 @@ using namespace ai;
 static tbhost::quest::ShareOffer QuestShareOfferOf(Player* bot, uint32 questId)
 {
     auto* session = dynamic_cast<TortoiseBots::BotSession*>(bot ? bot->GetSession() : nullptr);
-    if (session && session->QuestShareOfferOpcode(questId) == SMSG_QUEST_CONFIRM_ACCEPT)
+    // Bound to the core's pending share (its quest AND its sharer) and consumed here, so a stale record of an earlier offer
+    // of the same quest, or one from another sharer, can never classify this one.
+    if (session && bot->GetSharedQuestID() == questId &&
+        session->TakeQuestShareOffer(questId, bot->GetPlayerSharingQuest()) == SMSG_QUEST_CONFIRM_ACCEPT)
         return tbhost::quest::ShareOffer::PartyConfirm;
     return tbhost::quest::ShareOffer::Manual;
 }
