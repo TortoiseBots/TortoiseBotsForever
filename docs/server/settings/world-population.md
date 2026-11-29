@@ -48,6 +48,25 @@ The scheduler logs in one bot per second at most, alternates factions and takes 
 With `TortoiseBots.Pool.CensusComposition = 1` (the default) new characters follow what real WoW Forever players run (aotc.gg, read 2026-11-24): the class by its share of its faction, the race within the faction and only where ForeverCore can make the pair, and the gender by the class's female share. The faction still alternates, so the pool stays 50/50 Alliance and Horde. The two Skyborne races (95 High Order, 96 Windshaper) are part of the mix. At `0` the pool uses the balanced vanilla sequence it had before. With `TortoiseBots.Pool.CensusSpec = 1` (the default) a pool bot's spec tree is rolled with the live spec shares of its class; `0` keeps the pool's own roll, and a commanded bot always gets the spec its role needs. The Server tab of the [dashboard]…
 Pool lineages (on by default) keep the bands below the cap stocked. Once a minute, when those bands hold fewer characters than `AiPlayerbot.LineageLowBandReserve` times their online target, the level 60 whose line is smallest rolls a level 1 alt on a new pool account: the class the line does not have yet, in the parent's faction, at most `AiPlayerbot.LineagePerHour` alts an hour and never past `AiPlayerbot.LineagePoolCeiling` times the online target. The alt is a normal pool character from then on (the level ladder raises it in its turn); nothing is ever deleted, and a pool reset is the only thing that clears the lineage history. The lineage intent is stored on the pool character claim before the character is made, so a crash in between is finished at the next start. With `AiPlayerbot.LineageJoinParentGuild` an alt joins its parent's guild at creation, and only when every member of that guild is a pool character: a real player's guild is never joined unasked, and a guild at `AiPlayerbot.GuildMaxBotLimit` members takes no more. The Server tab's POOL · LINEAGES panel and each character's profile page show the lines; `.tb pool status` carries one lineage line.
 
+## Strategy sets and their rotation
+
+The class, spec and role kit is built at login and on every rebuild (`.tb role`, `.tb master`, `.tb free`). Four `aiplayerbot.conf` lists then add to or remove from it with TB's `+name`/`-name` grammar, one per engine. A free pool bot takes the `RandomBot*` list; every other bot (a hire, an owned alt, a GM's bot) takes the generic one. A bot whose kit a forced role or a real player's party built keeps it, so a healer the dungeon finder placed keeps its healing kit and a party bot keeps the party's.
+
+| Setting | Default | What it does |
+| :--- | :---: | :--- |
+| `AiPlayerbot.CombatStrategies` | *(empty)* | Generic combat list for a non-pool bot, e.g. `+threat`. |
+| `AiPlayerbot.NonCombatStrategies` | `+return,+delayed roll,+loot` | Generic non-combat list for a non-pool bot. |
+| `AiPlayerbot.ReactStrategies` | *(empty)* | Generic reaction list for a non-pool bot. |
+| `AiPlayerbot.DeadStrategies` | *(empty)* | Generic dead list for a non-pool bot. |
+| `AiPlayerbot.RandomBotCombatStrategies` | `+dps assist,-threat` | A free pool bot's combat list. |
+| `AiPlayerbot.RandomBotNonCombatStrategies` | `+grind,+loot,+custom::say,+tfish,+wander,+rpg craft` | A free pool bot's non-combat list. |
+| `AiPlayerbot.RandomBotReactStrategies` | *(empty)* | A free pool bot's reaction list. |
+| `AiPlayerbot.RandomBotDeadStrategies` | *(empty)* | A free pool bot's dead list. |
+| `AiPlayerbot.MinRandomBotChangeStrategyTime` | `1800` | Shortest time, in seconds, a free pool bot keeps a set before the pool lists are re-applied. `0` switches the rotation off. |
+| `AiPlayerbot.MaxRandomBotChangeStrategyTime` | `7200` | Longest time, in seconds; each bot rolls an interval in this range. |
+
+The rotation runs on the pool scheduler once a second: every `Min..MaxRandomBotChangeStrategyTime` seconds (30 minutes to 2 hours by default) the `RandomBot*` lists are re-applied to a free pool bot that is not held by a dungeon crew, not in a real player's party and carries no forced role. A bot that leaves the world starts a whole new interval when it comes back. Player orders survive: the rotation puts back only a `threat` back-off the bot already holds (so `.bot behavior <bot> threat off` stays off), and a tank's `tank assist` is never swapped for `dps assist`.
+
 ## Day rhythm
 
 `AiPlayerbot.WorldDayRhythm = 1` makes the pool's population follow the server's local time and lets a departing bot walk out of sight instead of disappearing. Off by default; with `0` every pass plans exactly what it planned before. The keys keep the `AiPlayerbot.` names the issue asked for although they live in `tortoisebots.conf.dist` with the other pool keys.
@@ -426,7 +445,4 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.CampJoinMaxSec` | See `CampEnabled`. |
 | `AiPlayerbot.CampGreetChancePct` | See `CampEnabled`. |
 | `AiPlayerbot.CampGreetCooldownSec` | See `CampEnabled`. |
-| `AiPlayerbot.RandomBotNonCombatStrategies` | A free bot's kit is built by the engine, not from a config string. |
-| `AiPlayerbot.RandomBotCombatStrategies` | See `RandomBotNonCombatStrategies`. |
-| `AiPlayerbot.CombatStrategies` | The dashboard reports the value; no engine reads it. |
 | `AiPlayerbot.AllowIsolatedCustomStartingZones` | Keeps bots out of three isolated custom starting zones from the Turtle data. No Forever zone carries those ids, so it changes nothing here. |

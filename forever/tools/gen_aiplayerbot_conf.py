@@ -374,7 +374,8 @@ def render(entries, order, nonliteral_keys, wired):
             out.append("#   default is computed in the code: %s" % " ".join(e["expr"].split()))
             out.append("# %s =" % key)
         else:
-            out.append("%s = %s" % (key, e["lit"]))
+            # An empty default would leave "key = " with a trailing space; the config line is the same without it.
+            out.append(("%s = %s" % (key, e["lit"])).rstrip())
         out.append("")
     return "\n".join(out)
 
