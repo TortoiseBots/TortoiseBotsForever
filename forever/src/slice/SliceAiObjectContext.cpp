@@ -404,7 +404,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (169 of its keys)
+    // the registry of ActionContext (175 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -496,6 +496,12 @@ namespace slice
             creators["use trinket"] = [](PlayerbotAI* ai) { return new UseTrinketAction(ai); };
             creators["apply stone"] = [](PlayerbotAI* ai) { return new ImbueWithStoneAction(ai); };
             creators["apply oil"] = [](PlayerbotAI* ai) { return new ImbueWithOilAction(ai); };
+            creators["thistle tea"] = [](PlayerbotAI* ai) { return new UseThistleTeaAction(ai); };
+            creators["goblin sapper"] = [](PlayerbotAI* ai) { return new UseGoblinSapperChargeAction(ai); };
+            creators["stoneshield potion"] = [](PlayerbotAI* ai) { return new UseStoneshieldPotionAction(ai); };
+            creators["free action potion"] = [](PlayerbotAI* ai) { return new UseFreeActionPotionAction(ai); };
+            creators["rocket boots"] = [](PlayerbotAI* ai) { return new UseRocketBootsAction(ai); };
+            creators["bg banner"] = [](PlayerbotAI* ai) { return new UseBgBannerAction(ai); };
             creators["use lightwell"] = [](PlayerbotAI* ai) { return new UseLightwellAction(ai); };
             creators["reach party member for totem"] = [](PlayerbotAI* ai) { return new ReachPartyMemberForTotemAction(ai); };
             creators["dps aoe"] = [](PlayerbotAI* ai) { return new DpsAoeAction(ai); };
@@ -1282,7 +1288,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 99, kActions = 256, kTriggers = 280, kValues = 278;
+    constexpr unsigned kStrategies = 99, kActions = 262, kTriggers = 280, kValues = 278;
 }
 }
 
