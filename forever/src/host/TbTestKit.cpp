@@ -256,15 +256,15 @@ bool EquipBagInstance(ChatHandler* handler, Words const& args, Player* bot, size
     if (args.w.size() > start + 2)
         return Fail(handler, args, "equip", "unexpected-argument", args.w[start + 2]);
     std::string const& word = args.w[start + 1];
-    ObjectGuid guid;
+    ObjectGuid instance;
     uint64 counter = 0;
     if (target::ParseGuidCounterWord(word, counter))
-        guid = ObjectGuid::Create<HighGuid::Item>(counter);
-    else if (!ParseGuidText(word, guid) || !guid.IsItem())
+        instance = ObjectGuid::Create<HighGuid::Item>(counter);
+    else if (!ParseGuidText(word, instance) || !instance.IsItem())
         return Fail(handler, args, "equip", "bad-guid", word);
-    counter = guid.GetCounter();
+    counter = instance.GetCounter();
 
-    Item* const bagged = bot->GetItemByGuid(guid);
+    Item* const bagged = bot->GetItemByGuid(instance);
     uint32 const entry = bagged ? bagged->GetEntry() : 0;
     ItemTemplate const* const proto = bagged ? bagged->GetTemplate() : nullptr;
     std::string const name = proto ? proto->GetName(LOCALE_enUS) : std::string();
@@ -353,7 +353,7 @@ bool EquipBagInstance(ChatHandler* handler, Words const& args, Player* bot, size
     uint16 const from = bagged->GetPos();
     bot->SwapItem(from, dest);
     Item* const worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-    if (!worn || worn->GetGUID() != guid)
+    if (!worn || worn->GetGUID() != instance)
     {
         // The swap can still refuse after the checks above (a dead character, a child item that cannot move), and then nothing moved.
         say({ .why = "swap-failed", .notes = "item-stayed-in-bags" });

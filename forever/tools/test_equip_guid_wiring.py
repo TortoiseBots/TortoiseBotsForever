@@ -44,7 +44,7 @@ def check(scripts=SCRIPTS, kit=KIT, party=PARTY, pure=PURE, docs=DOCS, admin=ADM
 
     fn = function(kit, "bool EquipBagInstance(")
     # The instance is found by GUID, never by entry, count or slot, and only out of the bags.
-    if "bot->GetItemByGuid(guid)" not in fn:
+    if "bot->GetItemByGuid(instance)" not in fn:
         raise AssertionError("equip-by-guid must find the instance with Player::GetItemByGuid")
     if "target::IsBagStack(" not in fn or "IsInTrade()" not in fn:
         raise AssertionError("equip-by-guid must take only a bag stack (target::IsBagStack, no traded piece)")
@@ -109,7 +109,7 @@ class EquipGuidWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check(kit=KIT.replace('Lower(args.w[start]) == "guid"', 'Lower(args.w[start]) == "guidX"'))
         with self.assertRaises(AssertionError):
-            check(kit=KIT.replace("bot->GetItemByGuid(guid)", "bot->GetItemByGuid(ObjectGuid::Empty)"))
+            check(kit=KIT.replace("bot->GetItemByGuid(instance)", "bot->GetItemByGuid(ObjectGuid::Empty)"))
         with self.assertRaises(AssertionError):
             check(kit=KIT.replace("bot->SwapItem(from, dest)", "bot->RemoveItem(from, 0, true)"))
         with self.assertRaises(AssertionError):
