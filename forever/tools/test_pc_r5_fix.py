@@ -89,8 +89,8 @@ def r5_read_set():
 TABLE_VALUES_NOT_REGISTERED = {
     # #147/#256 (the free-bot life and quest travel rounds) registered the town and quest values this set used to
     # hold (can sell, should sell, vendor trip needed, free quest log slots, can repair, should repair, can fight
-    # equal); only these three are still unregistered.
-    "can fight boss", "can ah sell", "should ah sell",
+    # equal, can fight boss); only these two are still unregistered.
+    "can ah sell", "should ah sell",
 }
 
 

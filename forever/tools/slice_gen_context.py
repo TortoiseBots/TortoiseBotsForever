@@ -467,13 +467,19 @@ LIFE_RPG_KEYS = {
 # The value answers through the bot's own party, so a free bot with no master is its own authority (PartyFollowPolicy.h);
 # the key itself must exist, or the gate reads the inert false and every quest destination is inactive - no bot walks to
 # a giver, a taker or an objective, and the quest search parks with "rejected[inactive=...]".
+# `can fight boss` (CanFightBossValue, next to `can fight elite` in MaintenanceValues.h) is the group answer the free
+# bot's accept gate passes to QuestAcceptSoloCapable: four or more members, every one able to fight an equal-level mob
+# and following, nobody leaving for a vendor (AcceptQuestAction.cpp). Unregistered it read as the inert false, so a
+# masterless bot turned down every group and dungeon quest; the travel quest rows read the same answer through
+# PlayerTravelInfo.
 LIFE_QUEST_KEYS = {
     "strategy": "",
     "action": "",
     "trigger": "",
     "value": "following party, free quest log slots, has rewardable finished quest, dialog status, dialog status quest, "
              "can accept quest npc, can accept quest low level npc, need quest reward, can turn in quest npc, "
-             "can repeat quest npc, need quest objective, can use item on, need for quest, has nearby quest taker",
+             "can repeat quest npc, need quest objective, can use item on, need for quest, has nearby quest taker, "
+             "can fight boss",
 }
 # Town verbs (package C): the bag-pressure destroy action, the quest-log-near-full trigger whose upkeep rows are inert
 # for host bots (IsRandomBot is false), and the vendor/repair/mail/nearby-service values.
