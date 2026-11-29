@@ -21,8 +21,6 @@ namespace
 {
 std::atomic<std::uint32_t> g_slowStepMs{250};
 std::atomic<std::uint32_t> g_watchdogMs{5000};
-// Set when either key is on: with both off the hot path is one relaxed load and a return.
-std::atomic<bool> g_record{true};
 
 // The published mark and the world thread's copy of it (the writer is the world thread alone).
 Cell g_cell;
@@ -55,11 +53,6 @@ std::int64_t NowMs()
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-bool Recording()
-{
-    return g_record.load(std::memory_order_relaxed);
-}
-
 void Commit()
 {
     if (Recording())
@@ -89,13 +82,21 @@ void CloseSpan(std::int64_t nowMs)
         TC_LOG_INFO("tortoisebots", "{}", Line("BOTSLOW", g_mark, ms));
 }
 
-// The step alone changes; the bot, phase and detail stay, so a query inside "follow" names itself while
-// it runs and leaves "follow" in detail.
-void SetStep(char const* step)
+// A nested scope ended: name its own work when it was the slow piece; the enclosing span resumes.
+void PopSpan(std::int64_t nowMs)
+{
+    if (!g_lastSlowLogMs)
+        return;
+    std::uint32_t ms = 0;
+    if (g_tracker.Pop(nowMs, *g_lastSlowLogMs, ms))
+        TC_LOG_INFO("tortoisebots", "{}", Line("BOTSLOW", g_mark, ms));
+}
+
+// The step alone changes without closing the span: the system is part of the work already running.
+void SetStepNow(char const* step)
 {
     if (!t_inPass || !Recording())
         return;
-    CloseSpan(NowMs());
     CopyField(g_mark.step, kStepLen, step);
     Commit();
 }
@@ -217,13 +218,44 @@ ScopedStep::ScopedStep(char const* step)
         return;
     std::memcpy(_step, g_mark.step, kStepLen);
     _active = true;
-    SetStep(step);
+    _nested = g_tracker.Push(NowMs());
+    SetStepNow(step);
 }
 
 ScopedStep::~ScopedStep()
 {
-    if (_active)
-        SetStep(_step);
+    if (!_active)
+        return;
+    if (_nested)
+        PopSpan(NowMs());
+    SetStepNow(_step);
+}
+
+ScopedWork::ScopedWork(char const* phase, char const* step, char const* detail)
+{
+    if (!t_inPass || !Recording())
+        return;
+    std::memcpy(_phase, g_mark.phase, kPhaseLen);
+    std::memcpy(_step, g_mark.step, kStepLen);
+    std::memcpy(_detail, g_mark.detail, kDetailLen);
+    _active = true;
+    _nested = g_tracker.Push(NowMs());
+    CopyField(g_mark.phase, kPhaseLen, phase);
+    CopyField(g_mark.step, kStepLen, step);
+    CopyField(g_mark.detail, kDetailLen, detail);
+    Commit();
+}
+
+ScopedWork::~ScopedWork()
+{
+    if (!_active)
+        return;
+    if (_nested)
+        PopSpan(NowMs());
+    std::memcpy(g_mark.phase, _phase, kPhaseLen);
+    std::memcpy(g_mark.step, _step, kStepLen);
+    std::memcpy(g_mark.detail, _detail, kDetailLen);
+    Commit();
 }
 
 StepScope::StepScope(std::uint32_t guidLow, char const* bot, std::uint32_t mapId, std::int64_t& lastSlowLogMs)
@@ -260,8 +292,9 @@ StepScope::~StepScope()
         return;
     std::int64_t const now = NowMs();
     std::uint32_t ms = 0;
-    if (g_tracker.End(now, _lastSlowLogMs, ms))
-        TC_LOG_INFO("tortoisebots", "{}", Line("BOTSLOW", g_mark, ms));
+    bool total = false;
+    if (g_tracker.End(now, _lastSlowLogMs, ms, total))
+        TC_LOG_INFO("tortoisebots", "{}", Line("BOTSLOW", total ? TotalMark(g_mark) : g_mark, ms));
     ClearMark();
     g_lastSlowLogMs = nullptr;
     _active = false;

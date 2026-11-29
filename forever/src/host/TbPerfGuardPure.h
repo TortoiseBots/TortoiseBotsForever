@@ -21,6 +21,15 @@ inline constexpr std::size_t kPhaseLen = 24;   // session, login, entry, think, 
 inline constexpr std::size_t kStepLen = 32;    // ai, values, triggers, action, pathfind, travel, movement
 inline constexpr std::size_t kDetailLen = 72;  // the action/trigger name, or the subsystem's own name
 
+// Set when either key is on. The world thread reads it before it builds a name or formats anything, so
+// with both keys off a step costs one relaxed load and a return.
+inline std::atomic<bool> g_record{true};
+
+inline bool Recording()
+{
+    return g_record.load(std::memory_order_relaxed);
+}
+
 // One point in the module's work: whose step, where and what it was doing.
 struct Mark
 {
@@ -125,16 +134,29 @@ struct SlowStepRule
     }
 };
 
-// One bot's update step, split at every mark change. A long step is usually one long piece of work
-// followed by cheap ones; naming the last mark would blame a phase that only followed the stall. The
-// tracker closes the span when the mark changes and writes the line then, with the mark that was
-// running, and the bot's rate limit (one line per 10 s) decides how often. A step whose parts each
-// stayed under the threshold but together went over writes one line at the end, and only when no span
-// already named it: the mark at the end may be cheap work.
+// One bot's update step, split at every mark change and at every nested scope. A long step is usually one
+// long piece of work followed by cheap ones; naming the last mark would blame a phase that only followed
+// the stall. The tracker closes a span when the mark changes at the same level and writes the line then,
+// with the mark that was running, and the bot's rate limit (one line per 10 s) decides how often.
+//
+// A nested scope (a navmesh query inside an action) is part of the work that encloses it: its time is
+// folded into the enclosing span, so a quick query cannot cut a slow action into two spans that each look
+// cheap, and the action is still named. A nested scope that is itself over the threshold names itself when
+// it ends. A step whose parts each stayed under the threshold but together went over writes one line at the
+// end naming the step total, never the cheap work it happened to end in.
 struct SlowStepTracker
 {
+    static constexpr int kMaxDepth = 16;
+
+    struct Frame
+    {
+        std::int64_t startMs = 0;
+        std::int64_t nestedMs = 0;   // time spent in child scopes, part of this span
+    };
+
     SlowStepRule rule;
-    std::int64_t spanStartMs = 0;
+    Frame frames[kMaxDepth];
+    int depth = 0;                   // 0 = no step, 1 = the step itself, more = nested scopes
     std::int64_t stepStartMs = 0;
     bool logged = false;
 
@@ -145,16 +167,54 @@ struct SlowStepTracker
 
     void Begin(std::int64_t nowMs)
     {
-        spanStartMs = stepStartMs = nowMs;
+        frames[0].startMs = stepStartMs = nowMs;
+        frames[0].nestedMs = 0;
+        depth = 1;
         logged = false;
     }
 
-    // The mark is about to change at `nowMs`: true when the span that just ended writes the line,
-    // with its own time in `outMs`.
+    // A nested scope began at `nowMs`: the enclosing span pauses, so the scope's time is counted once.
+    bool Push(std::int64_t nowMs)
+    {
+        if (depth <= 0 || depth >= kMaxDepth)
+            return false;
+        Frame& parent = frames[depth - 1];
+        parent.nestedMs += nowMs - parent.startMs;
+        parent.startMs = nowMs;
+        frames[depth].startMs = nowMs;
+        frames[depth].nestedMs = 0;
+        ++depth;
+        return true;
+    }
+
+    // The nested scope ended at `nowMs`: its own span writes the line when it was the slow piece, then it is
+    // folded into the enclosing span, which resumes.
+    bool Pop(std::int64_t nowMs, std::int64_t& lastLogMs, std::uint32_t& outMs)
+    {
+        if (depth <= 1)
+            return false;
+        Frame const top = frames[--depth];
+        std::uint32_t const spanMs = Ms(top.nestedMs + (nowMs - top.startMs));
+        Frame& parent = frames[depth - 1];
+        parent.nestedMs += spanMs;
+        parent.startMs = nowMs;
+        if (rule.thresholdMs == 0 || spanMs <= rule.thresholdMs)
+            return false;
+        logged = true;
+        outMs = spanMs;
+        return rule.ShouldLog(spanMs, nowMs, lastLogMs);
+    }
+
+    // The mark is about to change at `nowMs` in the current scope: true when the span that just ended
+    // writes the line, with its time in `outMs`.
     bool CloseSpan(std::int64_t nowMs, std::int64_t& lastLogMs, std::uint32_t& outMs)
     {
-        std::uint32_t const spanMs = Ms(nowMs - spanStartMs);
-        spanStartMs = nowMs;
+        if (depth <= 0)
+            return false;
+        Frame& top = frames[depth - 1];
+        std::uint32_t const spanMs = Ms(top.nestedMs + (nowMs - top.startMs));
+        top.startMs = nowMs;
+        top.nestedMs = 0;
         if (rule.thresholdMs == 0 || spanMs <= rule.thresholdMs)
             return false;
         // The span names the step even when the rate limit drops its line: the fallback at the end must
@@ -164,19 +224,25 @@ struct SlowStepTracker
         return rule.ShouldLog(spanMs, nowMs, lastLogMs);
     }
 
-    // The step ended at `nowMs` without a span line: a long final span, or the step's total, names it.
-    bool End(std::int64_t nowMs, std::int64_t& lastLogMs, std::uint32_t& outMs)
+    // The step ended at `nowMs`: the span still running is named like any other, and when no span reached
+    // the threshold the step total is reported with `outTotal` set, so the line does not name the work the
+    // step happened to end in.
+    bool End(std::int64_t nowMs, std::int64_t& lastLogMs, std::uint32_t& outMs, bool& outTotal)
     {
-        if (logged || rule.thresholdMs == 0)
+        outTotal = false;
+        if (depth <= 0 || rule.thresholdMs == 0)
             return false;
-        std::uint32_t const spanMs = Ms(nowMs - spanStartMs);
+        if (CloseSpan(nowMs, lastLogMs, outMs))
+            return true;
+        if (logged)
+            return false;
         std::uint32_t const stepMs = Ms(nowMs - stepStartMs);
-        std::uint32_t const ms = spanMs > rule.thresholdMs ? spanMs : stepMs;
-        if (ms <= rule.thresholdMs)
+        if (stepMs <= rule.thresholdMs)
             return false;
         logged = true;
-        outMs = ms;
-        return rule.ShouldLog(ms, nowMs, lastLogMs);
+        outMs = stepMs;
+        outTotal = true;
+        return rule.ShouldLog(stepMs, nowMs, lastLogMs);
     }
 };
 
@@ -197,6 +263,17 @@ struct WatchdogRule
         return true;
     }
 };
+
+// The line for a step whose pieces each stayed under the threshold names the whole step: `step=total`, no
+// phase and no detail, so neither the cheap phase the step happened to end in nor its last work is blamed.
+inline Mark TotalMark(Mark const& mark)
+{
+    Mark total = mark;
+    total.phase[0] = 0;
+    CopyField(total.step, kStepLen, "total");
+    total.detail[0] = 0;
+    return total;
+}
 
 // One log line: `TortoiseBots: BOTSLOW ms=<n> bot=<name> guid=<n> map=<n> phase=<p> step=<s> detail=<d>`.
 // BOTHANG uses the same shape with the pass's elapsed time. A field the mark did not fill reads `-`; the map

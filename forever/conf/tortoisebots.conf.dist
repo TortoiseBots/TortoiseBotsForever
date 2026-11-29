@@ -124,8 +124,10 @@ Logger.tortoisebots = 3,Console Server
 #    AiPlayerbot.PerfSlowStepMs
 #        Description: One bot update step, or one piece of work inside it, longer than this writes one BOTSLOW line:
 #                     the bot, its map, the phase, the step (session/login, entry, think, errands, engine, pathfind,
-#                     travel, movement), the action or subsystem name, and that work's milliseconds. At most one line
-#                     per bot per 10 s. 0 = no BOTSLOW lines.
+#                     travel, movement), the action or subsystem name, and that work's milliseconds. Work done inside
+#                     a step is timed as part of it (a path query inside an action), so a quick nested call cannot hide
+#                     a slow action; a step whose pieces each stayed under the threshold writes one line with
+#                     step=total instead. At most one line per bot per 10 s. 0 = no BOTSLOW lines.
 #        Default:     250
 #
 

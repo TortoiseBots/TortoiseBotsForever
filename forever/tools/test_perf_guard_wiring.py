@@ -18,6 +18,7 @@ Run: python3 -m unittest forever/tools/test_perf_guard_wiring.py
 """
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -85,6 +86,9 @@ class PerfGuardWiring(unittest.TestCase):
                      "a slow piece of work is named before a later cheap one",
                      "the step's long tail and summed pieces still write one line",
                      "a quick nested call leaves the caller's slow span to be named",
+                     "the summed step is labelled as a total, not as the last phase",
+                     "a slow nested call names itself and keeps the enclosing span",
+                     "a nested pop without a push does not steal the step's span",
                      "a long step names each slow span it is allowed to",
                      "a rate-limited slow piece keeps the step silent",
                      "the watchdog reports after the threshold, repeats every 5 s and stops at 0"):
@@ -131,20 +135,60 @@ class PerfGuardWiring(unittest.TestCase):
         self.assertNotIn("lock", close)
         scoped = body(cpp, "ScopedStep::ScopedStep(char const* step)")
         self.assertIn("std::memcpy(_step, g_mark.step, kStepLen);", scoped)   # the caller's step is kept
-        self.assertIn("SetStep(step);", scoped)
+        self.assertIn("SetStepNow(step);", scoped)                           # the name changes without closing the span
         restore = body(cpp, "ScopedStep::~ScopedStep()")
-        self.assertIn("SetStep(_step);", restore)                            # ... and restored on every return
+        self.assertIn("SetStepNow(_step);", restore)                         # ... and restored on every return
         self.assertIn("class ScopedStep", read(GUARD_H))
         step = body(cpp, "StepScope::StepScope(")
         self.assertNotIn("lock", step)
         self.assertIn("g_tracker.Begin(", step)
         self.assertIn("g_lastSlowLogMs = &_lastSlowLogMs;", step)
         end = body(cpp, "StepScope::~StepScope()")
-        self.assertIn("g_tracker.End(now, _lastSlowLogMs, ms)", end)
+        self.assertIn("g_tracker.End(now, _lastSlowLogMs, ms, total)", end)
         self.assertIn("TC_LOG_INFO", end)
         self.assertIn("g_lastSlowLogMs = nullptr;", end)
         # Only the watchdog's wait uses a mutex; the world thread never waits on it.
         self.assertNotIn("g_waitMutex", work)
+
+    def test_candidate_marked_before_its_checks(self):
+        engine = read(ENGINE)
+        loop = body(engine, "bool Engine::DoNextAction(")
+        check = 'TortoiseBots::perfguard::Work("engine", "check"'
+        self.assertIn(check, loop)
+        # The candidate is marked before its usefulness check: isUseful(), the multipliers and the
+        # prerequisites all belong to it, not to the action the loop ran before.
+        self.assertLess(loop.index(check), loop.index("action->isUseful()"))
+        self.assertIn('"check", actionNode->getName()', loop)
+        # One marker per candidate: the old one just before isPossible only split it in two.
+        self.assertEqual(loop.count(check), 1)
+
+    def test_names_not_built_when_off(self):
+        # getName() returns a std::string by value, so the copy happens before Work() runs. With both keys
+        # off every such call must be behind the recording check, or the hot path still pays the copy.
+        engine = read(ENGINE)
+        for hit in re.finditer(r"perfguard::(?:Work|ScopedWork)\([^;]*getName\(\)", engine):
+            prefix = engine[max(0, hit.start() - 140):hit.start()]
+            self.assertIn("Recording()", prefix, hit.group(0))
+        self.assertIn("inline bool Recording()", read(PURE_H))
+
+    def test_nested_scope_keeps_the_enclosing_span(self):
+        cpp = read(GUARD_CPP)
+        scoped = body(cpp, "ScopedStep::ScopedStep(char const* step)")
+        self.assertIn("g_tracker.Push(", scoped)
+        self.assertNotIn("CloseSpan", scoped)      # a nested scope must not cut the enclosing span in two
+        restore = body(cpp, "ScopedStep::~ScopedStep()")
+        self.assertIn("PopSpan(NowMs());", restore)   # the nested work is named, then the caller resumes
+        self.assertIn("g_tracker.Pop(", body(cpp, "void PopSpan(std::int64_t nowMs)"))
+        pure = read(PURE_H)
+        self.assertIn("bool Push(std::int64_t nowMs)", pure)
+        self.assertIn("bool Pop(std::int64_t nowMs", pure)
+        self.assertIn("inline Mark TotalMark(", pure)
+        end = body(cpp, "StepScope::~StepScope()")
+        self.assertIn("TotalMark(g_mark)", end)    # the summed-pieces line is labelled as the step's total, not the last phase
+        # An explicit action is a nested scope too: the caller's marker comes back when it returns.
+        execute = body(read(ENGINE), "ActionResult Engine::ExecuteAction(")
+        self.assertIn("TortoiseBots::perfguard::ScopedWork perfWork(", execute)
+        self.assertIn("name.c_str()", execute)
 
     def test_watchdog_thread(self):
         cpp = read(GUARD_CPP)
@@ -199,7 +243,7 @@ class PerfGuardWiring(unittest.TestCase):
         self.assertIn('TortoiseBots::perfguard::Work("engine", "tick", BotStateName(state));', engine)
         self.assertIn('TortoiseBots::perfguard::Work("engine", "values", "");', engine)
         self.assertIn('TortoiseBots::perfguard::Work("engine", "triggers", "");', engine)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "check", action->getName().c_str());', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str());', engine)
         execute = body(engine, "bool Engine::ListenAndExecute(Action* action, Event& event)")
         self.assertIn('TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str());', execute)
         self.assertLess(execute.index('perfguard::Work("engine", "action"'), execute.index("Action* prevExecutedAction"))

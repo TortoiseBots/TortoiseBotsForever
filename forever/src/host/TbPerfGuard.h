@@ -44,7 +44,8 @@ void Work(char const* phase, char const* step, char const* detail);
 
 // A subsystem inside the running work, for the length of the call: a navmesh query inside "follow"
 // reads step=pathfind detail=follow while it runs and the caller's step is restored on every return, so
-// a quick query cannot leave pathfind behind to be blamed for slower work that follows it.
+// a quick query cannot leave pathfind behind to be blamed for slower work that follows it. The time it
+// takes stays part of the enclosing span: a query inside a slow action does not split that action in two.
 class ScopedStep
 {
 public:
@@ -55,6 +56,26 @@ public:
 
 private:
     char _step[kStepLen] = {};
+    bool _nested = false;
+    bool _active = false;
+};
+
+// The whole mark for the length of one call that must not leave it behind: an explicit action or command
+// run inside another step restores the caller's phase, step and detail on every return, and its time is
+// part of the enclosing span.
+class ScopedWork
+{
+public:
+    ScopedWork(char const* phase, char const* step, char const* detail);
+    ~ScopedWork();
+    ScopedWork(ScopedWork const&) = delete;
+    ScopedWork& operator=(ScopedWork const&) = delete;
+
+private:
+    char _phase[kPhaseLen] = {};
+    char _step[kStepLen] = {};
+    char _detail[kDetailLen] = {};
+    bool _nested = false;
     bool _active = false;
 };
 

@@ -90,7 +90,9 @@ int main()
     CHECK(trackerMs == 300);
     CHECK(trackerLast == 1400);
     CHECK(!tracker.CloseSpan(1450, trackerLast, trackerMs));      // the cheap phase after it is not named
-    CHECK(!tracker.End(1500, trackerLast, trackerMs));
+    bool trackerTotal = true;
+    CHECK(!tracker.End(1500, trackerLast, trackerMs, trackerTotal));
+    CHECK(!trackerTotal);
     std::cout << "  [PASS] a slow piece of work is named before a later cheap one\n";
 
     // A long final span writes at the step's end; so does a step whose parts each stayed under the threshold.
@@ -98,32 +100,70 @@ int main()
     tail.rule.thresholdMs = 250;
     std::int64_t tailLast = 0;
     std::uint32_t tailMs = 0;
+    bool tailTotal = true;
     tail.Begin(0);
     CHECK(!tail.CloseSpan(100, tailLast, tailMs));
-    CHECK(tail.End(600, tailLast, tailMs));
+    CHECK(tail.End(600, tailLast, tailMs, tailTotal));
     CHECK(tailMs == 500);
+    CHECK(!tailTotal);                                     // the final span is named, not the step total
     SlowStepTracker sum;
     sum.rule.thresholdMs = 250;
     std::int64_t sumLast = 0;
     std::uint32_t sumMs = 0;
+    bool sumTotal = false;
     sum.Begin(0);
     CHECK(!sum.CloseSpan(100, sumLast, sumMs));
     CHECK(!sum.CloseSpan(200, sumLast, sumMs));
-    CHECK(sum.End(300, sumLast, sumMs));
+    CHECK(sum.End(300, sumLast, sumMs, sumTotal));
     CHECK(sumMs == 300);
+    CHECK(sumTotal);                                        // no span reached it: the number is the step's total
     std::cout << "  [PASS] the step's long tail and summed pieces still write one line\n";
 
-    // A quick nested call (a path query inside an action) does not hide the slow caller's span.
+    // The total must not be credited to the cheap phase the step ended in.
+    Mark const totalMark = TotalMark(MakeMark());
+    CHECK(std::string(totalMark.step) == "total");
+    CHECK(totalMark.phase[0] == 0);
+    CHECK(totalMark.detail[0] == 0);
+    CHECK(std::string(totalMark.bot) == "Bob");
+    CHECK(Line("BOTSLOW", totalMark, 411).find(" phase=- step=total detail=-") != std::string::npos);
+    std::cout << "  [PASS] the summed step is labelled as a total, not as the last phase\n";
+
+    // A quick nested call (a path query inside an action) does not hide the slow caller's span: its time
+    // stays in the action's span and the action is named with its whole duration.
     SlowStepTracker nested;
     nested.rule.thresholdMs = 250;
     std::int64_t nestedLast = 0;
     std::uint32_t nestedMs = 0;
     nested.Begin(0);
-    CHECK(!nested.CloseSpan(200, nestedLast, nestedMs));   // the caller's first span, 200 ms
-    CHECK(!nested.CloseSpan(210, nestedLast, nestedMs));   // the nested call, 10 ms
-    CHECK(nested.CloseSpan(600, nestedLast, nestedMs));    // the caller again, 390 ms: this is the one named
-    CHECK(nestedMs == 390);
+    CHECK(nested.Push(200));                            // the action runs for 200 ms ...
+    CHECK(!nested.Pop(210, nestedLast, nestedMs));      // ... a 10 ms query inside it ...
+    CHECK(nested.CloseSpan(410, nestedLast, nestedMs)); // ... then 200 ms more: 410 ms in one span
+    CHECK(nestedMs == 410);
     std::cout << "  [PASS] a quick nested call leaves the caller's slow span to be named\n";
+
+    // A query that is itself slow names itself when it ends; the enclosing work keeps the time too, but the
+    // bot's 10 s rate limit allows only the one line.
+    SlowStepTracker deep;
+    deep.rule.thresholdMs = 250;
+    std::int64_t deepLast = 0;
+    std::uint32_t deepMs = 0;
+    deep.Begin(0);
+    CHECK(deep.Push(10));
+    CHECK(deep.Pop(420, deepLast, deepMs));             // the query: 410 ms, named
+    CHECK(deepMs == 410);
+    CHECK(!deep.CloseSpan(430, deepLast, deepMs));      // the 430 ms action around it is over too, rate-limited
+    std::cout << "  [PASS] a slow nested call names itself and keeps the enclosing span\n";
+
+    // Unbalanced nesting never names anything: a Pop with no Push is a no-op.
+    SlowStepTracker flat;
+    flat.rule.thresholdMs = 250;
+    std::int64_t flatLast = 0;
+    std::uint32_t flatMs = 0;
+    flat.Begin(0);
+    CHECK(!flat.Pop(400, flatLast, flatMs));
+    CHECK(flat.CloseSpan(500, flatLast, flatMs));       // 500 ms at the step level, rate limit fresh
+    CHECK(flatMs == 500);
+    std::cout << "  [PASS] a nested pop without a push does not steal the step's span\n";
 
     // The rate limit is per bot, not per step: two slow spans in one step, 10 s apart, both name themselves.
     SlowStepTracker multi;
@@ -136,7 +176,8 @@ int main()
     CHECK(multi.CloseSpan(15000, multiLast, multiMs));
     CHECK(multiMs == 14600);
     CHECK(multiLast == 15000);
-    CHECK(!multi.End(15050, multiLast, multiMs));          // the fallback never adds another line
+    bool multiTotal = true;
+    CHECK(!multi.End(15050, multiLast, multiMs, multiTotal));          // the fallback never adds another line
     std::cout << "  [PASS] a long step names each slow span it is allowed to\n";
 
     // A rate-limited slow piece does not let a later cheap phase name the step.
@@ -146,7 +187,8 @@ int main()
     std::uint32_t limitedMs = 0;
     limited.Begin(10500);
     CHECK(!limited.CloseSpan(10900, limitedLast, limitedMs));   // 400 ms, but the bot wrote 0.9 s ago
-    CHECK(!limited.End(11400, limitedLast, limitedMs));
+    bool limitedTotal = true;
+    CHECK(!limited.End(11400, limitedLast, limitedMs, limitedTotal));
     std::cout << "  [PASS] a rate-limited slow piece keeps the step silent\n";
 
     // The watchdog rule: a pass over the threshold reports, then again every 5 s while it lasts; 0 = off.

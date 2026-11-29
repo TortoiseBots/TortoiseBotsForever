@@ -385,13 +385,15 @@ The fields are the same in both lines:
 
 | Field | Meaning |
 | :--- | :--- |
-| `ms` | The time the named work took (`BOTSLOW`; the step's total when its pieces each stayed under the threshold) or the pass's elapsed time (`BOTHANG`). |
+| `ms` | The time the named work took (`BOTSLOW`) or the pass's elapsed time (`BOTHANG`). A `BOTSLOW` line with `step=total` names no work: `phase`, `step` and `detail` are `-` because it is the whole step's time, its pieces each having stayed under the threshold. |
 | `bot`, `guid`, `map` | The bot the world thread was in. `-` when the stall is between bots. |
-| `phase` | `session`, `login`, `master-away`, `entry`, `think`, `errands`, `engine` or `pass`. |
-| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, or `botmgr`/`services` for the parts of the pass outside a bot. |
+| `phase` | `session`, `login`, `master-away`, `entry`, `think`, `errands`, `engine` or `pass`; `-` on a `step=total` line, which names no work. |
+| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, or `botmgr`/`services` for the parts of the pass outside a bot. |
 | `detail` | What the named work was doing: the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
 
 So `phase=engine step=action detail=follow` is an engine action walking the bot, and `step=pathfind` inside it is the navigation-mesh query that action made. A stall in the login burst of a cold start reads `phase=login`.
+
+Work inside a step is nested, not spliced: a navigation-mesh query made by an action is timed as part of that action, so a slow action with a quick query in the middle is still named with its whole duration. A query that is itself slow is named as `pathfind` when it ends, and the action around it keeps its own time.
 
 Both lines go to the `tortoisebots` log category (see [Logging](logging.md)). Keep them while investigating a stall, then set the keys to `0` to stop them.
 
@@ -402,7 +404,7 @@ Milliseconds above which one bot's update step writes a `BOTSLOW` line.
 <details>
 <summary>How it works in detail</summary>
 
-Each bot's update step is timed on the world thread. The threshold applies to that one bot, not to the pass: a pass with sixty lively bots stays quiet while one bot that spent 4 seconds in a path query writes one line. The line names the piece of work that was running while the time went: every change of work closes the previous span, and a span over the threshold writes its line there, so a long action followed by cheap bookkeeping still names the action instead of the bookkeeping. A step whose pieces each stayed under the threshold but together went over writes one line at its end with the step's total. A bot writes at most one line per 10 seconds.
+Each bot's update step is timed on the world thread. The threshold applies to that one bot, not to the pass: a pass with sixty lively bots stays quiet while one bot that spent 4 seconds in a path query writes one line. The line names the piece of work that was running while the time went: every change of work closes the previous span, and a span over the threshold writes its line there, so a long action followed by cheap bookkeeping still names the action instead of the bookkeeping. Work done inside a span (a navigation-mesh query inside an action) is timing of that span, so a quick query cannot hide a slow action behind two short halves. A step whose pieces each stayed under the threshold but together went over writes one line at its end with `step=total`: the step's time, not the cheap work it ended in. A bot writes at most one line per 10 seconds.
 
 `0` stops the timing and the line.
 

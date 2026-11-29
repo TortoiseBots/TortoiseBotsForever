@@ -376,6 +376,11 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             }
             // NOTE: queue.Pop() deletes basket
             ActionNode* actionNode = queue.Pop();
+            // The candidate is the unit the timing names: its construction, usefulness check, multipliers,
+            // prerequisites and possibility check all run under it, not under the action the loop ran
+            // before. The name is only built while the guard records (ActionNode::getName returns a copy).
+            if (TortoiseBots::perfguard::Recording())
+                TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str());
             Action* action = InitializeAction(actionNode);
 
             std::string actionName = (action ? action->getName() : "unknown");
@@ -493,7 +498,6 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     }
 
                     // E2E green: PerformanceMonitor stub
-                    TortoiseBots::perfguard::Work("engine", "check", action->getName().c_str());
                     bool isPossible = action->isPossible();
 // E2E green: pmo stub
 
@@ -795,6 +799,9 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
     ActionNode* actionNode = CreateActionNode(name);
     if (actionNode)
     {
+        // An explicit action runs inside whatever step asked for it: its own name is the mark for the
+        // length of the call, and the caller's mark comes back when it returns.
+        TortoiseBots::perfguard::ScopedWork perfWork("engine", "check", name.c_str());
         // E2E green: PerformanceMonitor stub
         Action* action = InitializeAction(actionNode);
         if (action)
@@ -1116,7 +1123,9 @@ Action* Engine::InitializeAction(ActionNode* actionNode)
 bool Engine::ListenAndExecute(Action* action, Event& event)
 {
     // The mark a BOTSLOW/BOTHANG line carries while the action runs: its name, kept until the next phase sets one.
-    TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str());
+    // getName() returns a copy, so the name is only built while the guard records.
+    if (TortoiseBots::perfguard::Recording())
+        TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str());
     bool actionExecuted = false;
     Action* prevExecutedAction = lastExecutedAction;
     std::string lastActionName = prevExecutedAction ? prevExecutedAction->getName() : "";
