@@ -150,11 +150,17 @@ public:
         BotSession const* _previous;
     };
 
-    // The oldest ready check the core sent to this session, left in place; one per group category is kept, so a home
-    // and an instance check both waiting for the bot's turn are both answered. `serial` names this particular check.
-    // False when there is none. The packet arrives on whatever thread the core broadcast it from; the peek runs on the
-    // world thread.
+    // The oldest ready check the core sent to this session that the engine has not taken yet, left in place; one per
+    // group category is kept, so a home and an instance check both waiting for the bot's turn are both answered.
+    // `serial` names this particular check. False when there is none. The packet arrives on whatever thread the core
+    // broadcast it from; the peek runs on the world thread.
     bool PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const;
+    // The oldest start the engine holds for its deferred ready reply (the top-off is running), left in place. False
+    // when there is none.
+    bool PeekDeferredReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const;
+    // Holds the start for the deferred reply: the poll stops raising it, and the reply answers it by serial. False when
+    // the start is no longer held (answered, replaced by a newer check in the same category, or dropped with its party).
+    bool DeferReadyCheckStart(uint64_t serial);
     // Removes the start with this serial once its answer has run; false when it is no longer held (answered, or a newer
     // check in the same category replaced it).
     bool ConsumeReadyCheckStart(uint64_t serial);

@@ -619,13 +619,15 @@ RESIST_KEYS = {
 # rewritten against ForeverCore (actions/ReadyCheckAction.cpp, on forever/SLICE-W4.txt): it answers through the core's
 # own response handler and reports readiness with TB's checkers and thresholds (host/TbReadyCheckPure.h). The trigger
 # comes from the default strategy's pass-through list (WorldPacketHandlerStrategy.cpp `supported`), so no strategy key is
-# new. Left out on purpose: TB's `ready check` strategy and its `timer` row (TB's chat handler used them to run the
-# action once; the host runs it directly), `finish ready check` (`ready check finished` is not read) and `ready reply` +
-# `force rebuff` (the deferred force-rebuff confirm, AiPlayerbot.ForceRebuffOnReadyCheck, is not part of this port).
+# new. The deferred force-rebuff confirm is here too: an incoming check held while AiPlayerbot.ForceRebuffOnReadyCheck
+# is on and the bot is out of combat opens the top-off window, and the `force rebuff pending` trigger fires `ready reply`
+# once the buff pass settles or its cap hits. Left out on purpose: TB's `ready check` strategy and its `timer` row (TB's
+# chat handler used them to run the action once; the host runs it directly) and `finish ready check` (`ready check
+# finished` is not read).
 READY_KEYS = {
     "strategy": "",
-    "action": "ready check",
-    "trigger": "ready check",
+    "action": "ready check, ready reply",
+    "trigger": "ready check, force rebuff pending",
     "value": "",
 }
 KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS)

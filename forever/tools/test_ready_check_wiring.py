@@ -124,6 +124,11 @@ class ReadyCheckWiring(unittest.TestCase):
         # A start stays held until its answer runs: the peek does not remove it.
         self.assertIn("_readyCheckStarts.Peek(out, serial)", self.session_cpp)
         self.assertIn("_readyCheckStarts.Drop(serial)", self.session_cpp)
+        # The deferred confirm holds the start: the poll stops raising it, the reply takes it by serial.
+        self.assertIn("DeferReadyCheckStart", self.session_h)
+        self.assertIn("PeekDeferredReadyCheckStart", self.session_h)
+        self.assertIn("_readyCheckStarts.MarkRaised(serial)", self.session_cpp)
+        self.assertIn("_readyCheckStarts.PeekDeferred(out, serial)", self.session_cpp)
         # The start is bound to the bot's membership: the core's own "party destroyed for this player" update (sent by
         # RemoveMember and Disband) drops that party's starts, so a start cannot answer a check the bot missed while it
         # was out of the group, even if it rejoins the same surviving group before the next poll.
@@ -182,21 +187,36 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn('if (name == "ready check")', self.loot_roll)
         self.assertIn("tbhost::readycheck::Poll(bot, trigger)", self.loot_roll)
 
-    # 5. The engine action is the one path: the trigger's action and `.bot action ready` both run it.
+    # 5. The engine action is the one path: the trigger's action and `.bot action ready` both run it. The deferred
+    #    confirm's reply and its trigger are registered too, so the default strategy's row finds them.
     def test_engine_action_and_registry(self):
         self.assertIn('creators["ready check"]', self.ctx)
         self.assertIn("new ReadyCheckAction(ai)", self.ctx)
+        self.assertIn('creators["ready reply"]', self.ctx)
+        self.assertIn("new ReadyReplyAction(ai)", self.ctx)
+        self.assertIn('creators["force rebuff pending"]', self.ctx)
+        self.assertIn("new ForceRebuffPendingTrigger(ai)", self.ctx)
         self.assertIn("new WorldPacketTrigger(ai, \"ready check\")", self.ctx)
-        self.assertIn('"action": "ready check"', self.gen)
-        self.assertIn('"trigger": "ready check"', self.gen)
+        self.assertIn('"action": "ready check, ready reply"', self.gen)
+        self.assertIn('"trigger": "ready check, force rebuff pending"', self.gen)
         self.assertIn("ai/playerbot/strategy/actions/ReadyCheckAction.cpp", read(SLICE_LIST))
         for token in ("AI_VALUE2(uint8, \"health\", \"self target\")", '"mana"', "item count",
                       '"food"', '"water"', '"healing potion"', '"mana potion"',
                       "sPlayerbotAIConfig.almostFullHealth", "sPlayerbotAIConfig.mediumHealth",
-                      "sPlayerbotAIConfig.sightDistance", "GetHappinessState", "IsInMap",
+                      "sPlayerbotAIConfig.sightDistance", "GetHappinessState", "FillRequester",
                       "readycheck::Answer"):
             self.assertIn(token, self.action, f"ReadyCheckAction.cpp missing {token}")
+        # The requester's distance and map half of the facts is the host's (the reply judges the same way).
+        self.assertIn("IsInMap", self.hdr)
         self.assertIn("class ReadyCheckAction", read(ACTION_H))
+        self.assertIn("class ReadyReplyAction", read(ACTION_H))
+        # The deferred confirm: the hold decision, the session hand-off and the reply, plus the host entry points.
+        self.assertIn("ReadyRebuffShouldHold", self.action)
+        self.assertIn("readycheck::Defer", self.action)
+        self.assertIn("readycheck::Report", self.action)
+        self.assertIn("readycheck::Reply", self.action)
+        for token in ("bool Report(", "bool Defer(", "Outcome Reply(", "Outcome Answer("):
+            self.assertIn(token, self.hdr, f"TbReadyCheck.h missing {token}")
 
     # 6. `.bot action ready` and the addon's ready button reach that same action.
     def test_addon_and_player_paths(self):
@@ -246,6 +266,8 @@ class ReadyCheckWiring(unittest.TestCase):
             "one per group category",
             "a second peek still sees the home check",
             "the replaced check's serial is stale",
+            "the reply sees the held check",
+            "the replacement waits for the poll",
             "the left party's start is dropped",
             "the automatic response queued for that same",
             "group category is retired with it",

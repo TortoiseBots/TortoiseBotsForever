@@ -16,10 +16,22 @@ using ai::ReadyRebuffCapSec;
 using ai::ReadyRebuffDue;
 using ai::ReadyRebuffExpirySlackSec;
 using ai::ReadyRebuffGraceSec;
+using ai::ReadyRebuffShouldHold;
 
 int main()
 {
     std::cout << "Starting TortoiseBots ready-rebuff defer tests...\n";
+
+    // The hold decision: only a real incoming check, with the switch on and the bot out of combat. A manual "ready"
+    // order (fromCore false) is an explicit answer even at the height of the top-off.
+    CHECK(ReadyRebuffShouldHold(true, false, true));
+    CHECK(!ReadyRebuffShouldHold(false, false, true));
+    CHECK(!ReadyRebuffShouldHold(true, true, true));
+    CHECK(!ReadyRebuffShouldHold(false, true, true));
+    CHECK(!ReadyRebuffShouldHold(true, false, false));
+    CHECK(!ReadyRebuffShouldHold(true, true, false));
+    CHECK(!ReadyRebuffShouldHold(false, false, false));
+    std::cout << "  [PASS] switch, combat and manual-order hold decision\n";
 
     // Grace lets the buff pass run; the cap keeps the reply inside a normal
     // ready-check window so the pull never leaves without an answer.

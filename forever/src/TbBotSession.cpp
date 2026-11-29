@@ -180,6 +180,18 @@ bool BotSession::PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) con
     return _readyCheckStarts.Peek(out, serial);
 }
 
+bool BotSession::PeekDeferredReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    return _readyCheckStarts.PeekDeferred(out, serial);
+}
+
+bool BotSession::DeferReadyCheckStart(uint64_t serial)
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    return _readyCheckStarts.MarkRaised(serial);
+}
+
 bool BotSession::ConsumeReadyCheckStart(uint64_t serial)
 {
     std::lock_guard<std::mutex> lock(_readyCheckLock);

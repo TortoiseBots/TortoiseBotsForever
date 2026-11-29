@@ -296,7 +296,7 @@ What a bot does at a class trainer.
 A free bot always trains at a trainer it visits; `free` waives the cost, `no` leaves the spells unbought.
 
 ### `AiPlayerbot.ForceRebuffOnReadyCheck`
-The Turtle engine's deferred ready-check confirmation, not ported.
+Hold a bot's answer to an incoming party ready check until its buff and food top-off settles.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 Read, but no effect on this build: a bot answers a ready check as soon as it runs, mid-fight too, and never holds the answer back for a rebuff.

@@ -1111,7 +1111,7 @@ cmd-end count=1 records=1 verb=cc lead=Mtank bots=1 #c1
 
 `TortoiseBots.Orders.Tactical` (default 1) is the kill switch: at 0 every tactical verb (the pull options are the judge's and stay available) answers `error code=disabled cmd=<order|cmd> msg=TortoiseBots.Orders.Tactical%20is%200` and nothing is queued. Read on each command.
 
-Rebuff opens the same force-rebuff window (begin ms = now, pending/proposed false) the ready-check bot uses: the bot's normal buff pass tops the party up while the two-minute window runs. It has no `force rebuff` strategy gate (that strategy is not compiled): the window values are the gate. `AiPlayerbot.ForceRebuffOnReadyCheck` does not gate this order; it gates the ready-check hold of a later round.
+Rebuff opens the same force-rebuff window (begin ms = now, pending/proposed false) the ready-check bot uses: the bot's normal buff pass tops the party up while the two-minute window runs. It has no `force rebuff` strategy gate (that strategy is not compiled): the window values are the gate. `AiPlayerbot.ForceRebuffOnReadyCheck` does not gate this order; it gates the ready-check hold, which opens the same window and answers once the pass settles or its cap hits.
 
 ## Onyxia observation
 
