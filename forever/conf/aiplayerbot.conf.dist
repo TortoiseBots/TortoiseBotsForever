@@ -1489,7 +1489,7 @@ AiPlayerbot.GuildOrderAlwaysActive = 1
 AiPlayerbot.CraftToolsAlways = 1
 
 # AiPlayerbot.GuildOrderBankGold  (bool, PlayerbotAIConfig.cpp:1439)
-AiPlayerbot.GuildOrderBankGold = 0
+AiPlayerbot.GuildOrderBankGold = 1
 
 # AiPlayerbot.GuildOrderSubOrderDepth  (int, PlayerbotAIConfig.cpp:1442)
 AiPlayerbot.GuildOrderSubOrderDepth = 3
