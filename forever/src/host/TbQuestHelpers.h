@@ -318,13 +318,16 @@ inline ShareConfirm AcceptShareDirect(Player* bot, Player* requester, uint32 que
     bot->ClearQuestSharingInfo();
     if (!allowAccept || !quest)
         return ShareConfirm::PolicyRefused;
+    // The core only allows a player quest object to be a share source while the
+    // two players are still in the same raid (HandleQuestgiverAcceptQuestOpcode);
+    // a pending share must not survive a leave, kick, disband or logout. Keep
+    // the manual source only when that relation and the quest are still live.
     Player* sharer = ObjectAccessor::FindPlayer(sharerGuid);
-    if (!sharer)
-        sharer = requester;
+    if (!sharer || !bot->IsInSameRaidWith(sharer) || !sharer->IsActiveQuest(questId))
+        return ShareConfirm::Refused;
     if (!bot->CanTakeQuest(quest, false))
         return ShareConfirm::Refused;
-    if (sharer)
-        sharer->SendPushToPartyResponse(bot, QuestPushReason::Accepted, quest);
+    sharer->SendPushToPartyResponse(bot, QuestPushReason::Accepted, quest);
     if (!bot->CanAddQuest(quest, false))
         return ShareConfirm::Refused;
     bot->AddQuestAndCheckCompletion(quest, sharer ? static_cast<Object*>(sharer) : static_cast<Object*>(bot));

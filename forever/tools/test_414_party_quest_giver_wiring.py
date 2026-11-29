@@ -24,6 +24,7 @@ ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptQuestAction.cpp").read_tex
 SESSION_H = (ROOT / "forever/src/TbBotSession.h").read_text()
 SESSION_CPP = (ROOT / "forever/src/TbBotSession.cpp").read_text()
 PURE = (ROOT / "forever/src/host/TbQuestShareOfferPure.h").read_text()
+POLL = (ROOT / "forever/src/host/TbQuestActionHelpers.h").read_text()
 
 HELPER_SIGNATURE = "inline ShareConfirm ConfirmPartyAccept(Player* bot, uint32 questId, Quest const* quest, bool allowAccept = true)"
 ACTION_SIGNATURE = "bool ConfirmQuestAction::Execute(Event& event)"
@@ -168,6 +169,20 @@ def check_share_action_uses_the_entry(text):
         raise AssertionError("the share action must not add the quest itself; the host entry owns the take")
     if "GetSrcSpell" in action or "CastSpell" in action:
         raise AssertionError("the share action must not cast the quest source spell")
+
+
+def check_poll_drops_a_share_after_the_party_relation_gone(text):
+    """A pending share must die with the group relation even when the quest strategy is off."""
+    if "ObjectAccessor::FindPlayer(sharerGuid)" not in text:
+        raise AssertionError("the share poll must resolve the pending sharer")
+    if "!bot->IsInSameRaidWith(sharer)" not in text:
+        raise AssertionError("the share poll must check the sharer's live group relation")
+    if "bot->ClearQuestSharingInfo()" not in text:
+        raise AssertionError("the share poll must clear a stale pending share")
+    begin = text.index("inline void PollQuestShareCompat")
+    body = text[begin:text.index("\n}\n", begin)]
+    if body.index("IsInSameRaidWith") > body.index("ClearQuestSharingInfo"):
+        raise AssertionError("the group check must run before clearing / replying")
 
 
 FAKE_HEADERS = {
@@ -554,6 +569,36 @@ int main()
         assert(sharer.acceptedReplies == 0);
     }
 
+    // 13. A hand share whose sharer has left the party (or the bot has) is
+    // refused, cleared, and answers nobody: the pending offer is stale.
+    {
+        Player bot;
+        bot.guid = ObjectGuid{32};
+        bot.inRaid = false;
+        bot.SetQuestSharingInfo(sharer.guid, 42);
+        sharer.acceptedReplies = 0;
+        auto res = tbhost::quest::AcceptShareDirect(&bot, nullptr, 42, &q42, true, tbhost::quest::ShareOffer::Manual);
+        assert(res == tbhost::quest::ShareConfirm::Refused);
+        assert(bot.GetPlayerSharingQuest().IsEmpty() && bot.GetSharedQuestID() == 0);
+        assert(bot.addedQuests.empty());
+        assert(sharer.acceptedReplies == 0);
+    }
+
+    // 14. A sharer who logged out is not silently replaced by the requester.
+    {
+        Player bot;
+        bot.guid = ObjectGuid{33};
+        bot.SetQuestSharingInfo(sharer.guid, 42);
+        sharer.acceptedReplies = 0;
+        ObjectAccessor::players.erase(sharer.guid.raw);
+        auto res = tbhost::quest::AcceptShareDirect(&bot, nullptr, 42, &q42, true, tbhost::quest::ShareOffer::Manual);
+        ObjectAccessor::players[sharer.guid.raw] = &sharer;
+        assert(res == tbhost::quest::ShareConfirm::Refused);
+        assert(bot.GetPlayerSharingQuest().IsEmpty() && bot.GetSharedQuestID() == 0);
+        assert(bot.addedQuests.empty());
+        assert(sharer.acceptedReplies == 0);
+    }
+
     return 0;
 }
 """
@@ -582,6 +627,9 @@ class PartyQuestGiverWiring(unittest.TestCase):
 
     def test_share_action_reads_the_recorded_offer(self):
         check_share_action_uses_the_recorded_offer(ACCEPT)
+
+    def test_poll_drops_a_share_after_the_party_relation_gone(self):
+        check_poll_drops_a_share_after_the_party_relation_gone(POLL)
 
     def test_bot_session_records_the_offer(self):
         check_bot_session_records_the_offer(SESSION_H, SESSION_CPP)

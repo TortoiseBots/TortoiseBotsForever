@@ -183,6 +183,17 @@ inline void PollQuestShareCompat(Player* bot, TriggerType& trigger)
         return;
     if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() == 0)
         return;
+    // A pending share dies with the party relation that allowed it. Clear it
+    // before the action sees it, even when the bot's quest strategy is off;
+    // otherwise a later enable would answer a share from a player who has
+    // already left, disbanded, been kicked or logged out.
+    ObjectGuid const sharerGuid = bot->GetPlayerSharingQuest();
+    Player* const sharer = ObjectAccessor::FindPlayer(sharerGuid);
+    if (!sharer || !bot->IsInSameRaidWith(sharer))
+    {
+        bot->ClearQuestSharingInfo();
+        return;
+    }
     WorldPacket event;
     event << uint32(bot->GetSharedQuestID());
     trigger.ExternalEvent(event, nullptr);
