@@ -1,5 +1,6 @@
 // An owned item's on-use spell through the core's own item cast (Player::CastItemUseSpell): self, unit and item targets.
-// A game-object target and a cast with no owned Item* stay unported (the action answers "not cast").
+// A game-object target stays unported (the action answers "not cast"). A cast with no owned Item* exists only for an
+// on-item use (a mimic stone or oil onto a weapon), which builds the core's Spell with the weapon as its target.
 //
 // Threading: world thread only (the engine tick); the core's cast is the call a client's use-item packet ends in.
 #pragma once
@@ -157,6 +158,25 @@ inline bool CastItemOnTarget(Player* bot, Unit* target, Item* item)
     return bot->GetItemCount(itemId) < countBefore || bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) ||
         bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL) || target->HasAura(spellId) ||
         (bot->GetSpellHistory() && bot->GetSpellHistory()->HasCooldown(spellId));
+}
+
+// An item's on-use spell cast onto a weapon the bot owns, with no cast item: the stone or oil
+// exists only in the bot's head, so nothing is consumed. The weapon is the spell's target, not
+// its cast item (the core accepts item-target spells without m_CastItem).
+inline bool CastUnownedItemOnItem(Player* bot, uint32 spellId, Item* itemTarget)
+{
+    if (!bot || !itemTarget || !spellId)
+        return false;
+
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!spellInfo)
+        return false;
+
+    SpellCastTargets targets;
+    targets.SetItemTarget(itemTarget);
+
+    Spell* spell = new Spell(bot, spellInfo, TRIGGERED_NONE);
+    return spell->prepare(targets) == SPELL_CAST_OK;
 }
 
 }

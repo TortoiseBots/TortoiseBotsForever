@@ -501,3 +501,10 @@ ai/playerbot/strategy/values/LineTargetValue.cpp
 # PlayerbotDbStore). The word's parser is header-only (forever/src/host/cmd/TbOutfitCommandPure.h), so it needs no line.
 ai/playerbot/strategy/actions/OutfitAction.cpp
 ai/playerbot/strategy/values/OutfitListValue.cpp
+# Player toggles: the nowar and return strategies with their two actions, and the mimic consumable action. Each
+# header sits beside the class it defines; the faction action registers with the chat actions (its creator is in
+# ChatActionContext.h) and the mimic action with the packet actions. The master's item use reaches the bot through
+# forever/src/host/TbHostMimic.*; the keys are TOGGLE_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/generic/ReturnStrategy.cpp
+ai/playerbot/strategy/actions/FactionAction.cpp
+ai/playerbot/strategy/actions/MimicConsumableAction.cpp

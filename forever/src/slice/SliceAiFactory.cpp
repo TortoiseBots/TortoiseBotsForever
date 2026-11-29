@@ -689,6 +689,8 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         // The mount toggle: without it CheckMountStateAction::isUseful refuses every
         // unmounted bot, so a bot that owns a mount would never ride it.
         nonCombatEngine->addStrategy("mount");
+        // Steps a bot off a real player it overlaps; the trigger reads nothing else and stays quiet otherwise.
+        nonCombatEngine->addStrategy("collision");
         // TB gives every bot outside a battleground the duel strategy (AiFactory.cpp:1489-1495): its rows answer the
         // challenge and take the duel's own opponent as the target, for a free bot and a hired one alike.
         if (player && !player->InBattleground())

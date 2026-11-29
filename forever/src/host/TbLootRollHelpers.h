@@ -11,6 +11,7 @@
 #include "host/TbQuestActionHelpers.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbReadyCheck.h"
+#include "host/TbHostMimic.h"
 #endif
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollVote.h"
@@ -51,6 +52,11 @@ inline void PollPacketEventCompat(Player* bot, std::string const& name, TriggerT
     if (name == "ready check")
     {
         tbhost::readycheck::Poll(bot, trigger);
+        return;
+    }
+    if (name == "master use item")
+    {
+        tbhost::mimic::Poll(bot, trigger);
         return;
     }
 #endif
