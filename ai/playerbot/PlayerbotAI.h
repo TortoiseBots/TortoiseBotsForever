@@ -724,10 +724,10 @@ public:
     // turned off stays off. 0 = nothing held.
     uint8 instanceGuardWithheld = 0;
 
-    // Issue #1043: raw guid of the last pet BotManager::CheckNewPetSpawn
-    // checked (0 = none). Each summon makes a new pet object with a new guid,
-    // so a pet is checked once. World thread and map-thread player hook only,
-    // which never run at the same time for one bot.
+    // GuidKeyCompat key of the last pet BotManager::CheckNewPetSpawn checked
+    // (0 = none). Each summon makes a new pet object with a new guid, so a pet
+    // is checked once. World thread only: the engine turn runs before the maps
+    // update, so the pet has not acted yet.
     uint64 lastSpawnCheckedPetGuid = 0;
 
     // BotActionLog: track last combat state so we only log STATE snapshots
