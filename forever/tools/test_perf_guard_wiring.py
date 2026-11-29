@@ -89,6 +89,8 @@ class PerfGuardWiring(unittest.TestCase):
                      "the summed step is labelled as a total, not as the last phase",
                      "a slow nested call names itself and keeps the enclosing span",
                      "a nested pop without a push does not steal the step's span",
+                     "closed segments inside a nested scope count toward the enclosing span",
+                     "a nested scope's closed segments count toward its own line",
                      "a long step names each slow span it is allowed to",
                      "a rate-limited slow piece keeps the step silent",
                      "the watchdog reports after the threshold, repeats every 5 s and stops at 0"):

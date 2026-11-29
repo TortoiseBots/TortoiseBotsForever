@@ -55,7 +55,8 @@ public:
     ScopedStep& operator=(ScopedStep const&) = delete;
 
 private:
-    char _step[kStepLen] = {};
+    // Filled on construction and read only while `_active`: no bytes are zeroed on the hot path.
+    char _step[kStepLen];
     bool _nested = false;
     bool _active = false;
 };
@@ -72,9 +73,9 @@ public:
     ScopedWork& operator=(ScopedWork const&) = delete;
 
 private:
-    char _phase[kPhaseLen] = {};
-    char _step[kStepLen] = {};
-    char _detail[kDetailLen] = {};
+    char _phase[kPhaseLen];
+    char _step[kStepLen];
+    char _detail[kDetailLen];
     bool _nested = false;
     bool _active = false;
 };

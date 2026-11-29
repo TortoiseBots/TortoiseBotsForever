@@ -165,6 +165,33 @@ int main()
     CHECK(flatMs == 500);
     std::cout << "  [PASS] a nested pop without a push does not steal the step's span\n";
 
+    // A segment closed inside a nested scope (a command's short "check" span closed by the action's marker)
+    // is part of the enclosing span too: the parent is named with all of it, not only its own last piece.
+    SlowStepTracker carry;
+    carry.rule.thresholdMs = 250;
+    std::int64_t carryLast = 0;
+    std::uint32_t carryMs = 0;
+    carry.Begin(0);
+    CHECK(carry.Push(80));                               // the parent's own 80 ms, then a nested scope
+    CHECK(!carry.CloseSpan(140, carryLast, carryMs));    // 60 ms of it closed inside the scope
+    CHECK(!carry.Pop(200, carryLast, carryMs));          // another 60 ms: the scope took 120 ms
+    CHECK(carry.CloseSpan(280, carryLast, carryMs));     // the parent's last 80 ms: 280 ms in all
+    CHECK(carryMs == 280);
+    std::cout << "  [PASS] closed segments inside a nested scope count toward the enclosing span\n";
+
+    // The nested scope's own line counts them too: 130 ms closed plus 130 ms open is 260 ms, over the
+    // threshold, even though neither piece was.
+    SlowStepTracker carryDeep;
+    carryDeep.rule.thresholdMs = 250;
+    std::int64_t carryDeepLast = 0;
+    std::uint32_t carryDeepMs = 0;
+    carryDeep.Begin(0);
+    CHECK(carryDeep.Push(0));
+    CHECK(!carryDeep.CloseSpan(130, carryDeepLast, carryDeepMs));
+    CHECK(carryDeep.Pop(260, carryDeepLast, carryDeepMs));
+    CHECK(carryDeepMs == 260);
+    std::cout << "  [PASS] a nested scope's closed segments count toward its own line\n";
+
     // The rate limit is per bot, not per step: two slow spans in one step, 10 s apart, both name themselves.
     SlowStepTracker multi;
     multi.rule.thresholdMs = 250;

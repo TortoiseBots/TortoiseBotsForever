@@ -151,7 +151,8 @@ struct SlowStepTracker
     struct Frame
     {
         std::int64_t startMs = 0;
-        std::int64_t nestedMs = 0;   // time spent in child scopes, part of this span
+        std::int64_t nestedMs = 0;   // time spent in child scopes, part of the segment now open
+        std::int64_t closedMs = 0;   // segments already closed at this level, part of this span too
     };
 
     SlowStepRule rule;
@@ -169,6 +170,7 @@ struct SlowStepTracker
     {
         frames[0].startMs = stepStartMs = nowMs;
         frames[0].nestedMs = 0;
+        frames[0].closedMs = 0;
         depth = 1;
         logged = false;
     }
@@ -183,20 +185,23 @@ struct SlowStepTracker
         parent.startMs = nowMs;
         frames[depth].startMs = nowMs;
         frames[depth].nestedMs = 0;
+        frames[depth].closedMs = 0;
         ++depth;
         return true;
     }
 
     // The nested scope ended at `nowMs`: its own span writes the line when it was the slow piece, then it is
-    // folded into the enclosing span, which resumes.
+    // folded into the enclosing span, which resumes. Its whole span counts, not only the segment still open:
+    // the segments its caller closed inside it (a command's check, the action's own part) are its time too.
     bool Pop(std::int64_t nowMs, std::int64_t& lastLogMs, std::uint32_t& outMs)
     {
         if (depth <= 1)
             return false;
         Frame const top = frames[--depth];
-        std::uint32_t const spanMs = Ms(top.nestedMs + (nowMs - top.startMs));
+        std::int64_t const frameMs = top.closedMs + top.nestedMs + (nowMs - top.startMs);
+        std::uint32_t const spanMs = Ms(frameMs);
         Frame& parent = frames[depth - 1];
-        parent.nestedMs += spanMs;
+        parent.nestedMs += frameMs;
         parent.startMs = nowMs;
         if (rule.thresholdMs == 0 || spanMs <= rule.thresholdMs)
             return false;
@@ -212,9 +217,12 @@ struct SlowStepTracker
         if (depth <= 0)
             return false;
         Frame& top = frames[depth - 1];
-        std::uint32_t const spanMs = Ms(top.nestedMs + (nowMs - top.startMs));
+        std::int64_t const segmentMs = top.nestedMs + (nowMs - top.startMs);
+        // Keep the closed segment: a nested scope still has to hand it to its enclosing span at Pop.
+        top.closedMs += segmentMs;
         top.startMs = nowMs;
         top.nestedMs = 0;
+        std::uint32_t const spanMs = Ms(segmentMs);
         if (rule.thresholdMs == 0 || spanMs <= rule.thresholdMs)
             return false;
         // The span names the step even when the rate limit drops its line: the fallback at the end must
