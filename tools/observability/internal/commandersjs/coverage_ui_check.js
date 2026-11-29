@@ -87,6 +87,13 @@ assert.ok(banner.includes("World database not reachable: answers from tactic and
   "the rows=null banner names what is unknown");
 assert.ok(banner.includes("1 unknown") || banner.includes("unknown"), "the counts carry the unknown lines");
 
+// ---- a map with no world rows says it is data only; one with rows does not ---------------------------
+const empty = C.compute(TABLE, { tactics: [], stands: [], planKillFirst: [], bossKillFirst: [], source: "world", loadedAt: ROWS.loadedAt });
+const noRows = C.renderRaid(empty, { raid: "testraid", missing: false, boss: null }, {});
+assert.ok(noRows.includes("No boss tactic rows for this map yet: the boss rows here are data only."),
+  "a rowless map says its boss rows are data only");
+assert.ok(plain.indexOf("No boss tactic rows for this map yet") < 0, "a map with rows carries no data-only note");
+
 // ---- a chip's aria label and the boss= card -----------------------------------------------------------
 assert.ok(/<span class="cov-st cov-st-missing" title="[^"]*" aria-label="coverage: missing">✗<\/span>/.test(plain), "the line chip carries its status");
 const focused = C.renderRaid(result, { raid: "testraid", missing: false, boss: 90002 }, {});

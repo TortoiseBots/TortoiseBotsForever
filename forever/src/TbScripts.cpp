@@ -17,6 +17,7 @@
 #include "host/cmd/TbPlace.h"
 #include "host/cmd/TbCmdFeeds.h"
 #include "host/cmd/TbCmdCombat.h"
+#include "host/raids/TbObservedRaids.h"
 #include "host/cmd/TbCmdTrace.h"
 #include "host/run/TbPlanCommands.h"
 #include "host/run/TbRunCommands.h"
@@ -585,6 +586,7 @@ public:
         TortoiseBots::cmd::UpdateFeeds(diff);   // P4: the live position report (TortoiseBots.Commander.PosMs, 100 ms)
         TortoiseBots::cmd::UpdateView(diff);    // the `.bot commander view on|off` TBM:VIEW feed (AiPlayerbot.RemoteCommanderViewMs)
         TortoiseBots::cmd::combat::Update(diff);   // P5: the fight monitor's 1 Hz sample, 250 ms cast poll and COMBAT_FIGHT/EVENTS
+        TortoiseBots::raids::Update(diff);         // the Raids tab's observed-raid fight books (AiPlayerbot.ObservabilityRaids)
         TortoiseBots::RunTraceService::Instance().Update(diff);   // run trace: the frame, the end poll, listener detach
         TortoiseBots::WhyTraceService::Instance().Update(diff);   // why trace: the timeout, a bot gone, strategy lines
         TortoiseBots::DecisionCaptureService::Instance().Update();   // decision capture: reap finished segment writers

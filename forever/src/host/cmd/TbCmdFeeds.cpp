@@ -877,6 +877,15 @@ void FillBinding(Player* lead, CT::BindingInfo& binding, uint32 nowMs, WatchedBi
 
 }
 
+void FillRaidBotDetail(Player* bot, CT::BotExtra& extra, uint32 nowMs)
+{
+    if (!bot)
+        return;
+    ReadReadyFacts(bot, extra, nowMs);
+    // The raid's own members are the friendly side, so an aura from a creature or from outside the group is a boss debuff.
+    FillBotDebuffs(bot, extra, {});
+}
+
 void LoadFeeds()
 {
     State& s = Get();
@@ -1368,6 +1377,7 @@ void LoadFeeds() {}
 void UpdateFeeds(uint32) {}
 void UpdateView(uint32) {}
 void FillFeeds(std::vector<::TortoiseBots::CommanderTelemetry::BindingInfo>&) {}
+void FillRaidBotDetail(Player*, ::TortoiseBots::CommanderTelemetry::BotExtra&, uint32) {}
 bool FeedsActive() { return false; }
 bool ResolveWireUnit(ObjectGuid, uint64_t, ObjectGuid&) { return false; }
 }

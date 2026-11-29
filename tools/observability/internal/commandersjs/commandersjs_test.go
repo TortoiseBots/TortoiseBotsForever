@@ -32,6 +32,12 @@ func TestCoreNoticeUIJS(t *testing.T) {
 	runCheck(t, "core_notice_ui_check.js", "../../web/static/js/app.js", "../../web/static/js/commanders.js")
 }
 
+// TestServerPanelUIJS runs server_panel_check.js: the ForeverCore Server tab draws the pool, tuning, group, world and log
+// settings the module sends in SERVER_INFO (its pool size and interval included).
+func TestServerPanelUIJS(t *testing.T) {
+	runCheck(t, "server_panel_check.js", "../../web/static/js/app.js")
+}
+
 // TestReadyCheckJS runs readycheck_check.js: the ready check's pure rules on the attempt-2 bind of Onyxia's plan (the
 // buff, consumable and key-cooldown facts, the dead, mana and stand rules) and on a party.
 func TestReadyCheckJS(t *testing.T) {

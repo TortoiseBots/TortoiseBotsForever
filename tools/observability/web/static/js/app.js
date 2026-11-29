@@ -2333,6 +2333,63 @@
     </div>`;
   }
 
+  // The ForeverCore Server tab's live bot settings: the pool block, tuning, group, world and log flags the module sends in
+  // SERVER_INFO.pool, .bots and .diagnostics, in the same sections the Turtle core uses. Split out so the panel's rows can
+  // be checked without a browser.
+  function foreverBotsSections(info, num, flagBadge, settingsSection, cfg, poolSection, poolCensusSection, behaviourSection) {
+    const rates = info.rates || {}, bots = info.bots || {}, diag = info.diagnostics || {};
+    const poolRows = [
+      ['Active alone', num(bots.active_alone), cfg('botActiveAlone')],
+      ['Pool budget', `${num(bots.pool_budget_us)} µs / ${num(bots.pool_budget_gate_ms)} ms`, `${cfg('PoolTickBudgetUs')} / ${cfg('PoolBudgetWhenTickOverMs')}`],
+      ['Dashboard interval', bots.dashboard_interval_ms !== undefined ? `${num(bots.dashboard_interval_ms)} ms` : '–', 'TortoiseBots.Dashboard.IntervalMs']
+    ];
+    const tuningRows = [
+      ['XP rate', num(rates.bot_xp_mult), cfg('XPRate')],
+      ['Loot rate uncommon', num(bots.bot_loot_uncommon), cfg('BotLootRateUncommon')],
+      ['Loot rate rare', num(bots.bot_loot_rare), cfg('BotLootRateRare')],
+      ['AH market enabled', flagBadge(bots.ah_market), cfg('AhMarketEnabled')],
+      ['Auto-learn trainer spells', flagBadge(bots.auto_learn_trainer_spells), cfg('AutoLearnTrainerSpells')],
+      ['Auto-learn quest spells', flagBadge(bots.auto_learn_quest_spells), cfg('AutoLearnQuestSpells')],
+      ['Auto-learn quest spells (alts)', flagBadge(bots.auto_learn_quest_spells_alts), cfg('AutoLearnQuestSpellsAlts')],
+      ['Level-up mounts', flagBadge(bots.level_up_mounts), cfg('LevelUpMounts')],
+      ['Turtle mount at level', num(bots.turtle_mount_at_level), cfg('TurtleMountAtLevel')]
+    ];
+    const groupRows = [
+      ['Group nearby', flagBadge(bots.group_nearby), cfg('RandomBotGroupNearby')],
+      ['Raid nearby', flagBadge(bots.raid_nearby), cfg('RandomBotRaidNearby')],
+      ['Invite player', flagBadge(bots.invite_player), cfg('RandomBotInvitePlayer')],
+      ['Timed logout', flagBadge(bots.timed_logout), cfg('RandomBotTimedLogout')],
+      ['Remote commander', flagBadge(bots.remote_commander), cfg('RemoteCommander')],
+      ['Force active near', flagBadge(bots.force_active_near), cfg('ForceActiveWhenNearPlayer')],
+      ['Limit combat', flagBadge(bots.limit_combat), cfg('LimitCombatActivity')],
+      ['Auto quests', flagBadge(bots.auto_do_quests), cfg('AutoDoQuests')]
+    ];
+    const worldRows = [
+      ['Avoid towns', flagBadge(bots.avoid_towns), cfg('AvoidHostileTowns')],
+      ['Leave zones', flagBadge(bots.leave_zones), cfg('LeaveOutgrownZones')],
+      ['LFT', flagBadge(bots.lft), cfg('RandomBotLftEnabled')],
+      ['Battlegrounds', flagBadge(bots.bg), cfg('RandomBotBgEnabled')],
+      ['AH buyer', flagBadge(bots.ah_buyer), cfg('AhMarketBuyer')],
+      ['Level ladder', flagBadge(bots.level_ladder), cfg('LevelLadder')],
+      ['Activity priorities off', flagBadge(bots.disable_activity), cfg('DisableActivityPriorities')],
+      ['Camps', flagBadge(bots.camps_enabled), cfg('CampEnabled')]
+    ];
+    const logRows = [
+      ['PerfMon', flagBadge(diag.perf_mon), cfg('PerfMonEnabled')],
+      ['bot_events log', flagBadge(diag.bot_events), 'forwarded activity stream (bot_events.csv)'],
+      ['unreachable log', flagBadge(diag.unreachable), 'unreachable_targets.csv'],
+      ['deaths log', flagBadge(diag.deaths), 'deaths.csv']
+    ];
+    return settingsSection('BOTS · POOL', poolRows)
+      + poolSection(info.pool, num, cfg)
+      + settingsSection('BOTS · TUNING', tuningRows)
+      + settingsSection('BOTS · GROUPS', groupRows)
+      + settingsSection('BOTS · WORLD', worldRows)
+      + poolCensusSection(info.pool_census, num)
+      + behaviourSection(info.behaviour, num)
+      + settingsSection('DIAGNOSTICS · LOGS', logRows);
+  }
+
   function renderServerPanel() {
     const bv = document.querySelector('.brand-version[data-core="forever"]');
     if (bv) {
@@ -2389,8 +2446,7 @@
           ${rateRows.length ? settingsSection('RATES · CORE WORLD', rateRows) : ''}
           ${botRows.length ? settingsSection('BOTS · SLICE', botRows) : ''}
           ${diagRows.length ? settingsSection('DIAGNOSTICS · CORE', diagRows) : ''}
-          ${poolCensusSection(info.pool_census, num)}
-          ${behaviourSection(info.behaviour, num)}
+          ${foreverBotsSections(info, num, flagBadge, settingsSection, cfg, poolSection, poolCensusSection, behaviourSection)}
         </div>`;
       return;
     }
@@ -13863,7 +13919,7 @@
     if (!card) { card = newCmdCard(key); cmdCards.set(key, card); }
     const host = document.getElementById('raid-card');
     if (!host.contains(card)) host.appendChild(card);
-    const flagNote = 'the server sends no RAIDS: AiPlayerbot.ObservabilityRaids = 0, so no fight numbers for unbound raids';
+    const flagNote = 'the server sent no RAIDS report: no leader, offline member or fight numbers for unbound raids';
     setHtml(card.querySelector('.cmd-title'), `${esc(name)} &middot; group ${esc(group.key)} &middot; <span class="cmd-state s-${esc(word.replace(/\s+/g, '-'))}">${esc(word)}</span>`);
     setHtml(card.querySelector('.cmd-badges'),
       (group.observed

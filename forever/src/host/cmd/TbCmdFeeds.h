@@ -21,6 +21,8 @@
 
 #include <vector>
 
+class Player;
+
 namespace TortoiseBots
 {
 namespace cmd
@@ -35,6 +37,9 @@ void UpdateFeeds(uint32 diff);
 void UpdateView(uint32 diff);
 // The dash-runs collector, before it sends its COMMANDERS datagram: fills the map layers of every binding that has a lead in the world.
 void FillFeeds(std::vector<::TortoiseBots::CommanderTelemetry::BindingInfo>& out);
+// The ready check and boss debuffs of one bot for the Raids tab's detail rows: the same reads the card's extras make (the
+// aura and cooldown caches are shared), with the group's own members as the friendly side.
+void FillRaidBotDetail(Player* bot, ::TortoiseBots::CommanderTelemetry::BotExtra& extra, uint32 nowMs);
 // Whether the feed is on (config, engine build) - the position clock's gate.
 bool FeedsActive();
 // The unit a TBM:VIEW id names on `anchor`'s map and instance (the way back from the id the frame emits): a Creature, Pet, Vehicle or Player
