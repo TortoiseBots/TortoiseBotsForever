@@ -864,10 +864,10 @@
     const p = core.ported;
     const name = core.core === "forever" ? "ForeverCore" : String(core.core || "this core");
     if (tab === "raids" && p.raids === false) {
-      return "Raids are not ported to " + name + " yet: the bots run no raid logic here. A raid group with bots in it is listed as a roster only, with no fight, no boss and no layout.";
+      return "Raids are not ported to " + name + " yet: the bots run no raid boss logic here. A raid group is listed from its roster, and with AiPlayerbot.ObservabilityRaids on an unbound group also carries its live fight window (and with AiPlayerbot.ObservabilityRaidsDetail its ready and debuff rows).";
     }
     if (tab === "coverage" && p.coverage === false) {
-      return "Raids are not ported to " + name + ", so no bot acts on a boss tactic row. The rows listed here are data only, and every boss shows as a gap.";
+      return "The bots on " + name + " do not read the boss tactic rows, so no tactic row answers anything: every boss shows as a gap and the rows listed here are data only.";
     }
     if (tab === "commanders") {
       const missing = [];
