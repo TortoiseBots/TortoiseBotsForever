@@ -202,6 +202,7 @@ func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8
 	if action == "" {
 		action = snap.State
 	}
+	raceValue, genderValue := race, gender
 	return model.View3DUnit{
 		ID:        strconv.FormatUint(uint64(snap.GUID), 10),
 		Name:      name,
@@ -210,8 +211,8 @@ func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8
 		Class:     snap.Class,
 		Level:     snap.Level,
 		Player:    snap.Player,
-		Race:      race,
-		Gender:    gender,
+		Race:      &raceValue,
+		Gender:    &genderValue,
 		Action:    action,
 		X:         snap.X,
 		Y:         snap.Y,

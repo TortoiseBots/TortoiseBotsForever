@@ -57,7 +57,8 @@ func TestView3DFrameFiltersAndFocus(t *testing.T) {
 	if byID["1"].Power != 40 || byID["1"].MaxPower != 100 || byID["1"].PowerType != "mana" {
 		t.Errorf("power: %+v", byID["1"])
 	}
-	if byID["1"].Race != 1 || byID["1"].Gender != 0 || byID["2"].Gender != 1 || byID["1"].Action != "idle" {
+	if byID["1"].Race == nil || *byID["1"].Race != 1 || byID["1"].Gender == nil || *byID["1"].Gender != 0 ||
+		byID["2"].Gender == nil || *byID["2"].Gender != 1 || byID["1"].Action != "idle" {
 		t.Errorf("look/action: %+v", byID["1"])
 	}
 	if byID["1"].Name != "Tank the Brave" || byID["1"].Level != 60 || byID["1"].Class != "warrior" {
@@ -151,6 +152,7 @@ func TestView3DSlots(t *testing.T) {
 func TestView3DFrameJSONShape(t *testing.T) {
 	c := newClock()
 	s := newTestStore(c)
+	s.SetCharacterLook(map[uint32]uint8{1: 1}, map[uint32]uint8{1: 0})
 	publishRoster(s, 1, view3dBot(1, "One", 0, 0, 0, 0))
 	frame := s.View3DFrame(0, 0, 0, MaxView3DUnits)
 	raw, err := json.Marshal(frame)
@@ -170,10 +172,13 @@ func TestView3DFrameJSONShape(t *testing.T) {
 	if err := json.Unmarshal(doc["units"], &units); err != nil || len(units) != 1 {
 		t.Fatalf("units: %v %v", err, units)
 	}
-	for _, key := range []string{"id", "name", "kind", "x", "y", "z", "facing", "hp", "max_hp", "power", "max_power"} {
+	for _, key := range []string{"id", "name", "kind", "x", "y", "z", "facing", "hp", "max_hp", "power", "max_power", "race", "gender"} {
 		if _, ok := units[0][key]; !ok {
 			t.Errorf("unit missing %q", key)
 		}
+	}
+	if _, ok := units[0]["display_id"]; ok {
+		t.Error("a character unit must not carry display_id")
 	}
 }
 
@@ -193,14 +198,14 @@ func TestView3DFrameCarriesCharacterLook(t *testing.T) {
 		t.Fatalf("units: %+v", frame.Units)
 	}
 	for _, u := range frame.Units {
-		if u.Race == 0 {
-			t.Errorf("%s has no race", u.Name)
+		if u.Race == nil || u.Gender == nil {
+			t.Errorf("%s has no race/gender", u.Name)
 		}
 		if u.DisplayID != 0 {
 			t.Errorf("%s carried a creature display id", u.Name)
 		}
 	}
-	if frame.Units[0].Race != 1 || frame.Units[0].Gender != 0 || frame.Units[1].Race != 6 || frame.Units[1].Gender != 1 {
+	if *frame.Units[0].Race != 1 || *frame.Units[0].Gender != 0 || *frame.Units[1].Race != 6 || *frame.Units[1].Gender != 1 {
 		t.Errorf("race/gender: %+v", frame.Units)
 	}
 }
