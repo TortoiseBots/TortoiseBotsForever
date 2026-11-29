@@ -413,6 +413,17 @@ JUMP_KEYS = {
     "trigger": "jump",
     "value": "",
 }
+# TBF #569 (the default follow spread): TB's `wander` strategy (strategy/generic/WanderStrategy.cpp) is
+# FollowMasterStrategy with three range rows: beyond `AiPlayerbot.WanderMaxDistance` the bot follows back,
+# inside it drifts, and within `AiPlayerbot.WanderMinDistance` it stops. The rows read the two radii through
+# `can free move` ("wandermin"/"wandermax", registered since slice 1) and use the `follow` and `stop follow`
+# actions, so no other key is new. The factory picks the mode per bot (SliceAiFactory.cpp, MovementModePolicy.h).
+WANDER_KEYS = {
+    "strategy": "wander",
+    "action": "",
+    "trigger": "wander far, wander medium, wander near",
+    "value": "",
+}
 # TBF #142 (diagnostics): the whisper words `debug`/`cdebug` (the DebugAction families that survive on
 # ForeverCore plus the stubs in forever/src/slice/SliceDebugStubs.cpp), `log` (LogLevelAction), `set value`
 # (SetValueAction) and the log-level value they read. The debug strategies are registered too, so bare
@@ -492,13 +503,19 @@ LIFE_RPG_KEYS = {
 # The value answers through the bot's own party, so a free bot with no master is its own authority (PartyFollowPolicy.h);
 # the key itself must exist, or the gate reads the inert false and every quest destination is inactive - no bot walks to
 # a giver, a taker or an objective, and the quest search parks with "rejected[inactive=...]".
+# `can fight boss` (CanFightBossValue, next to `can fight elite` in MaintenanceValues.h) is the group answer the free
+# bot's accept gate passes to QuestAcceptSoloCapable: four or more members, every one able to fight an equal-level mob
+# and following, nobody leaving for a vendor (AcceptQuestAction.cpp). Unregistered it read as the inert false, so a
+# masterless bot turned down every group and dungeon quest; the travel quest rows read the same answer through
+# PlayerTravelInfo.
 LIFE_QUEST_KEYS = {
     "strategy": "",
     "action": "",
     "trigger": "",
     "value": "following party, free quest log slots, has rewardable finished quest, dialog status, dialog status quest, "
              "can accept quest npc, can accept quest low level npc, need quest reward, can turn in quest npc, "
-             "can repeat quest npc, need quest objective, can use item on, need for quest, has nearby quest taker",
+             "can repeat quest npc, need quest objective, can use item on, need for quest, has nearby quest taker, "
+             "can fight boss",
 }
 # Town verbs (package C): the bag-pressure destroy action, the quest-log-near-full trigger whose upkeep rows are inert
 # for host bots (IsRandomBot is false), and the vendor/repair/mail/nearby-service values.
@@ -694,7 +711,32 @@ CATCHUP_KEYS = {
     "trigger": "out of react range",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, CAST_KEYS, CATCHUP_KEYS)
+# Queue formation and the group-leader dungeon travel gate: `line target` is the party member each queue follower
+# walks behind (QueueFormation::GetTargetName, read by `follow target`), `near leader` is what the dungeon travel
+# step ANDs into every member's group check. Both classes were compiled but unregistered, so `follow target` read
+# the inert stand-in (every bot in the column lost its target) and the travel gate read a false value (a bot
+# leading its party refused the step into a dungeon in sight). `group and` is unchanged: it ANDs the qualifier
+# over the party.
+LINE_KEYS = {
+    "strategy": "",
+    "action": "",
+    "trigger": "",
+    "value": "line target, near leader",
+}
+# The automatic gather sweep (TBF #608): a herb or ore node a bot passes goes onto its loot list, and the
+# `loot` strategy's own rows (registered since slice 2) walk over and open it. TortoiseBots puts `gather`
+# in every bot's non-combat kit outside a battleground (AiFactory.cpp:1492-1497); here it joins the free
+# kit (ai/playerbot/policy/world/FreeKitPolicy.h) and every commanded bot's kit (SliceAiFactory.cpp), and
+# the row's action asks TortoiseBots.World.Professions before it scans anything. `timer` is registered
+# since slice 2. Left out on purpose: the `reveal` strategy and `reveal gathering item` (announcing nodes
+# to the master is a separate feature; nothing adds the strategy).
+GATHER_KEYS = {
+    "strategy": "gather",
+    "action": "add gathering loot",
+    "trigger": "",
+    "value": "",
+}
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, GATHER_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")

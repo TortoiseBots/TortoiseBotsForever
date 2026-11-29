@@ -514,13 +514,12 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
         // The engines were built before the master was known, so saved strategies and values are applied now (:41-44).
         pai->ResetStrategies();
         auto const resetMs = lap();
-        // The movement mode. The adapter re-applies the default (:45-49): "follow" for a master with a network session,
-        // "wander" otherwise (GetDefaultMovementStrategy). A host master is whoever the console or the hire flow named; it is
-        // a bot session when no client drives it, and the default would then pick "wander" (a free-roaming mode the slice does
-        // not register). The host bound this master on purpose, so the bot follows it: the same strategy change the chat
-        // order "follow" makes (SetMovementStrategy("follow")).
-        // W1: a free bot is masterless; it owns the ground it stands on. "free" is the engine's own movement marker (not "wander",
-        // which this slice does not register, and not "follow"): it drops passive and leaves the grind kit's movement alone.
+        // The movement mode. The adapter re-applies the default when the engines
+        // leave the bot without one. A host-bound master is set on purpose, so
+        // the bot follows it tightly (the same strategy change the chat order
+        // "follow" makes), even for a bot whose master is only a bot session.
+        // W1: a free bot is masterless; it owns the ground it stands on. "free" is the engine's own movement marker (not "follow"):
+        // it drops passive and leaves the grind kit's movement alone.
         if (!pai->HasActiveMovementStrategy())
             pai->SetMovementStrategy(free && !master ? "free" : "follow");
         // How long the world thread was held (the `.tb perf` worst tick of an engine start): the constructor builds the context and the four engines,

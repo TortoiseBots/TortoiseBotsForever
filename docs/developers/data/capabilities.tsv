@@ -19,7 +19,7 @@ AH	host	Auction-house market reading/supply and seller/buyer service	yes (slice)
 LFG	host	Dungeon-finder fill: module-owned queue groups a player with bots; nothing writes sLFGMgr	yes (slice)	forever/src/host/TbHostLfgFill.cpp, TbLfgFillPure.h	client has no dungeon list
 BG	host	Battleground queue fill, invites, leaves, spirit-healer handling and the WSG/AB/AV objective rounds	yes	forever/src/host/bg/TbBg*.cpp; ai/playerbot/policy/bg/*	world-tick service; pure policies in forever/tools/test_bg_*
 PVP-SEEK	host	Gives the open-world PvP seek role to a share of free bots	yes (slice)	forever/src/host/TbHostWorldPvp.cpp	world-tick service; engine keys pvp/world pvp
-PROFESSIONS	host	Professional errands: gather timers, craft, trainer, fishing, pickpocketing	yes (slice)	forever/src/host/TbHostProfession.cpp, TbHostFishing.cpp, TbHostThievery.cpp	world-tick service
+PROFESSIONS	host	Professional errands: ordered gather and craft, trainer, fishing, pickpocketing (the automatic node sweep is the engine's `gather` row)	yes (slice)	forever/src/host/TbHostProfession.cpp, TbHostFishing.cpp, TbHostThievery.cpp	world-tick service
 RAIDS-RUNS	host	Dungeon plans, run controller, boss tactics, opt-in Onyxia observer	yes; engine-dependent parts slice-only; tables in forever/sql	forever/src/host/run/*, TbTactics.cpp, TbOnyxia.cpp	plan tables; tools/test_forever_onyxia.cpp
 DASHBOARD	host	Dashboard state, commander/roster feeds, run summaries	yes	forever/src/TbDashboard.cpp, forever/src/dash/*	2 s snapshot cycle; UDP link
 LUA-API	host	Provider for the ForeverLua bot API	conditional: engine + BUILD_FOREVER_LUA	forever/src/host/TbLuaBots.cpp	CMake guards the source and definition

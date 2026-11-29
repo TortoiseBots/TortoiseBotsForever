@@ -488,3 +488,12 @@ ai/playerbot/strategy/actions/ReadyCheckAction.cpp
 # PlayerbotAI::CastSpell attempt, the same call the addon's service verb makes); the target choice is
 # ai/playerbot/CastRequestPolicy.h. Registered keys: CAST_KEYS in forever/tools/slice_gen_context.py.
 ai/playerbot/strategy/actions/CastCustomSpellAction.cpp
+# TBF #569 (the default follow spread): the `wander` movement strategy, added after
+# the W1 list so that list stays a prefix. Registered keys: WANDER_KEYS in
+# forever/tools/slice_gen_context.py; the factory picks the mode per bot
+# (forever/src/slice/SliceAiFactory.cpp).
+ai/playerbot/strategy/generic/WanderStrategy.cpp
+# Queue formation: the "line target" value QueueFormation::GetTargetName names, which `follow target` reads, so
+# each follower in `.bot formation queue` walks behind the party member ahead of it. The order itself is pure
+# (ai/playerbot/policy/group/LineTargetPolicy.h). Registered keys: LINE_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/values/LineTargetValue.cpp

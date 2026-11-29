@@ -412,11 +412,15 @@ TortoiseBots.Dashboard.Behaviour = 1
 
 #
 #    TortoiseBots.World.Professions
-#        Description: Allow free bots (`free`) to gather herb/ore nodes within 150 yd in the current zone.
-#        Default:     0
+#        Description: Every bot's automatic gathering: a herb or ore node it passes (or, for a bot
+#                     under a player, one near that player) goes onto its loot list and is harvested
+#                     with its own skill and tool. Only nodes inside the gathering distance, never
+#                     through a hostile pack, and never a trip planned for a node. Off, no bot picks
+#                     a node up on its own; an ordered gather still works.
+#        Default:     1
 #
 
-TortoiseBots.World.Professions = 0
+TortoiseBots.World.Professions = 1
 
 #
 #    TortoiseBots.World.Fishing

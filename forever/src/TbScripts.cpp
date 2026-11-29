@@ -803,6 +803,8 @@ public:
             // Four bag slots (16-slot baseline), a hunter's matching quiver/pouch and the level's bag tier.
             TortoiseBots::poolbags::Sync(player, "login");
 #endif
+            // A free pool bot already at 40/60 enters on the riding and mount grant.
+            tbhost::mountshop::SyncMounts(player, "login");
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
         // A GM can open the dashboard that this server runs; the port is the one it actually picked (the next free one
@@ -861,6 +863,8 @@ public:
             TortoiseBots::poolbags::Sync(player, "level");
             // New spells make trainer travel relevant, so the old trip may be stale.
             TortoiseBots::engine::NoteBotLevelChanged(player);
+            // Dinging 40 or 60 grants riding and the tier mount of a free pool bot.
+            tbhost::mountshop::SyncMounts(player, "level");
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
             TortoiseBots::luabots::Invalidate(player->GetGUID());   // TBF-B1: the level's talents change the cached spec/role
 #endif
@@ -1692,7 +1696,7 @@ public:
 
     // .tb mount <bot> [status|train|buy]: what the bot still needs and the nearest riding trainer / racial mount vendor;
     // `train`/`buy` pay that NPC now and require the bot to stand within interaction range. The bot's own money is spent;
-    // nothing is granted.
+    // this command never grants (the login/level-up grant is host/TbMountShop.cpp's SyncMounts).
     static bool HandleMount(ChatHandler* handler, std::string name, Optional<std::string> verbArg)
     {
         if (!RequireEngine(handler))
