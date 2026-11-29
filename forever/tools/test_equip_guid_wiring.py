@@ -42,12 +42,24 @@ def check(scripts=SCRIPTS, kit=KIT, party=PARTY, pure=PURE, docs=DOCS, admin=ADM
     if 'Lower(args.w[start]) == "guid"' not in equip or "EquipBagInstance(handler, args, bot, start)" not in equip:
         raise AssertionError("HandleEquip must route the `guid` form to EquipBagInstance")
 
+    # An open trade refuses the move: the core sets Item::IsInTrade only while an offer is accepted, so a piece merely offered still
+    # reads as a bag stack and an equip would bind it for good.
+    if "bot->GetTradeData()" not in equip or equip.index("bot->GetTradeData()") > equip.index("bot->CanEquipNewItem("):
+        raise AssertionError("the item-id form must refuse an open trade before it changes anything")
+    if '"in-trade"' not in equip:
+        raise AssertionError("the item-id form lacks the refusal reason in-trade")
+
     fn = function(kit, "bool EquipBagInstance(")
     # The instance is found by GUID, never by entry, count or slot, and only out of the bags.
     if "bot->GetItemByGuid(instance)" not in fn:
         raise AssertionError("equip-by-guid must find the instance with Player::GetItemByGuid")
     if "target::IsBagStack(" not in fn or "IsInTrade()" not in fn:
         raise AssertionError("equip-by-guid must take only a bag stack (target::IsBagStack, no traded piece)")
+    if "bot->GetTradeData()" not in fn or '"in-trade"' not in fn:
+        raise AssertionError("equip-by-guid must refuse while the target has an open trade (Player::GetTradeData, in-trade)")
+    swap_at = fn.find("bot->SwapItem(from, dest)")
+    if swap_at < 0 or fn.index("bot->GetTradeData()") > swap_at:
+        raise AssertionError("equip-by-guid checks the open trade after Player::SwapItem")
     # The core's own equip and move calls: the check names the slot, SwapItem does the move (no hand-moved slots, no destroy).
     if "bot->CanEquipItem(NULL_SLOT, dest, bagged, true)" not in fn:
         raise AssertionError("equip-by-guid must ask Player::CanEquipItem for the slot and the refusal (swap = true)")
@@ -87,9 +99,17 @@ def check(scripts=SCRIPTS, kit=KIT, party=PARTY, pure=PURE, docs=DOCS, admin=ADM
     line = next((l for l in docs.splitlines() if l.startswith("* `.tb equip [<character>] guid <guid>`")), "")
     if not line:
         raise AssertionError("TB-COMMANDS.md has no `.tb equip ... guid <guid>` contract line")
-    for needle in ("equip bot=.. guid=<guid low part>", "worn=<guid low part>", "displaced=<guid low part>", "no-such-item", "not-in-bags", "bags-full"):
+    for needle in ("equip bot=.. guid=<guid low part>", "worn=<guid low part>", "displaced=<guid low part>", "no-such-item", "not-in-bags", "bags-full", "in-trade"):
         if needle not in line:
             raise AssertionError("TB-COMMANDS.md equip-by-guid line must carry %s" % needle)
+    # item= and name= are absent when the instance is unknown: the contract must bracket them, not promise them on every record.
+    if "[item=<id>] [name=..]" not in line:
+        raise AssertionError("TB-COMMANDS.md equip-by-guid line must bracket item= and name= (no-such-item omits them)")
+    item_line = next((l for l in docs.splitlines() if l.startswith("* `.tb equip [<character>] <item id>")), "")
+    if not item_line:
+        raise AssertionError("TB-COMMANDS.md has no `.tb equip ... <item id>` contract line")
+    if "[name=..]" not in item_line or "in-trade" not in item_line:
+        raise AssertionError("TB-COMMANDS.md item-id line must bracket name= and carry in-trade")
     gear_line = next((l for l in docs.splitlines() if l.startswith("* `.tb gear <bot|party [leader]> show")), "")
     if "guid=<item instance low part>" not in gear_line:
         raise AssertionError("TB-COMMANDS.md gear show line must carry the worn instance's GUID")
@@ -116,6 +136,8 @@ class EquipGuidWiring(unittest.TestCase):
             check(kit=KIT.replace("target::IsBagStack(", "Player::IsInventoryPos("))
         with self.assertRaises(AssertionError):
             check(kit=KIT.replace('"not-in-bags"', '"not-worn"'))
+        with self.assertRaises(AssertionError):
+            check(kit=KIT.replace("bot->GetTradeData()", "bot->GetItemByGuid(ObjectGuid::Empty)"))
         with self.assertRaises(AssertionError):
             check(kit=KIT.replace('"bags-full"', '"full"'))
         with self.assertRaises(AssertionError):

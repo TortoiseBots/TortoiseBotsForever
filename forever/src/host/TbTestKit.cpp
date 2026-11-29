@@ -309,7 +309,14 @@ bool EquipBagInstance(ChatHandler* handler, Words const& args, Player* bot, size
         say({ .why = "no-such-item" });
         return true;
     }
-    // Only the bags: an equipped, banked, keyring or traded instance is never touched by a name (the bench equips a give's own copy).
+    // A trade window blocks the move, accepted or not: TradeData::SetItem records an offered GUID without setting Item::IsInTrade (only
+    // setAcceptTradeMode does, during acceptance), so IsBagStack alone lets a merely offered piece through and equipping it binds it for good.
+    if (bot->GetTradeData())
+    {
+        say({ .why = "in-trade" });
+        return true;
+    }
+    // Only the bags: an equipped, banked, keyring or child-equipment instance is never touched by a name (the bench equips a give's own copy).
     uint8 const backpackSlots = uint8(bot->GetInventorySlotCount());
     if (!target::IsBagStack(bagged->GetBagSlot(), bagged->GetSlot(), backpackSlots, bagged->IsInTrade()))
     {
@@ -461,6 +468,12 @@ bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!proto)
     {
         say("refused", "unknown-item");
+        return true;
+    }
+    // The same trade rule as the instance form: nothing moves while a window is open, and the two-hander path releases the off hand before the swap.
+    if (bot->GetTradeData())
+    {
+        say("refused", "in-trade");
         return true;
     }
 
@@ -663,7 +676,7 @@ bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 // the 32-hex GUID text. The calls are the ones `.bot item ... unequip` makes (TbAddonInv.cpp): Player::CanUnequipItem, Player::CanStoreItem,
 // then Player::RemoveItem and Player::StoreItem, so the core's own bag rules apply (the piece may merge into an equal stack in the bags, and
 // then its GUID is gone: it is in the bags all the same). ONE record `unequip bot=.. guid=<low part> item=<id>
-// result=<unequipped|refused> why=<empty|no-such-item|not-worn|bags-full|EQUIP_ERR_...> [code=..] [bag=.. slot=..]`; errors are typed:
+// result=<unequipped|refused> why=<empty|no-such-item|not-worn|in-trade|bags-full|EQUIP_ERR_...> [code=..] [bag=.. slot=..]`; errors are typed:
 // missing-bot / no-such-player / not-a-bot / no-character / engine-not-built / missing-argument / unexpected-argument / bad-guid.
 
 bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
@@ -715,6 +728,12 @@ bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!Player::IsEquipmentPos(worn->GetBagSlot(), worn->GetSlot()))
     {
         say("refused", "not-worn");
+        return true;
+    }
+    // The same trade rule as `.tb equip`: an off-body move never races a trade window, where a merely offered piece is still unflagged.
+    if (bot->GetTradeData())
+    {
+        say("refused", "in-trade");
         return true;
     }
     InventoryResult result = bot->CanUnequipItem(worn->GetPos(), false);
