@@ -119,6 +119,7 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `trainer` | none | Owner or GM | Learns every class spell and rank it can afford from the selected trainer. |
 | `spells` | none | Group member | Lists known spells. |
 | `spell` | `<spell link or name>` | Owner or GM | Describes one spell. |
+| `cast` | `<spell id, link or name>` | Owner or GM | Casts a spell the bot knows for one attempt, on your selected target. |
 | `co` / `nc` / `de` / `react` / `all` | `[+/-/~strategy]` or `?` | Owner or GM | Edits combat, non-combat, dead, reaction or all strategies. |
 | `reset ai` | none | GM only | Resets the bot's strategy setup. |
 | `reset strats` | none | GM only | Resets strategies to the defaults. |
@@ -306,7 +307,7 @@ A success answers `soulstone on <Name>`.
 
 ## Not on ForeverCore yet
 
-These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `cast`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `outfit`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
+These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `outfit`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
 
 ## See also
 
