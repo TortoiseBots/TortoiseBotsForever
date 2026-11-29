@@ -127,13 +127,15 @@ SLICE10_KEYS = {
 # Slice 11 (package H11, FOREVER-SLICE11-PETS-SPEC sections 3 and 10, listed with creator file:line in forever/docs/SLICE11-NOTES.md section 5): the generic pet keys the hunter and
 # warlock kits fire, and the hunter's dead-zone and range keys. Left unregistered on purpose (each one makes the bot do less, spec section 3): the chat `tame` action and
 # trigger (TameAction.cpp stays out), `flee with pet`, `boss tactics seek pet`, `thaddius *`, the `choice pet` / `choice sting` / `choice aspect` rows
-# (so `.bot choice` stays off, as S10 D5), `apply oil`, `apply stone`, `equip upgrades`, `dispel enrage` (Tranquilizing Shot is level 60), `player has flag`, `nearest stealthed unit`,
-# `warlock spread attacker my aura` (the raid DoT spread). `pet target` is registered since slice 1.
+# (so `.bot choice` stays off, as S10 D5), `apply oil`, `apply stone`, `equip upgrades`, `dispel enrage` (Tranquilizing Shot is level 60), `player has flag`,
+# `warlock spread attacker my aura` (the raid DoT spread). `pet target` is registered since slice 1. `nearest stealthed unit` is the single-unit
+# form of `nearest stealthed units` (NearestStealthedSingleUnitValue, values/NearestUnitsValue.h): the hunter's `stealthed nearby` trigger and its `flare`
+# action read it, and only the list form was registered, so the trigger read the missing-value stand-in (null) and the row never fired.
 SLICE11_KEYS = {
     "strategy": "",
     "action": "initialize pet, toggle pet spell, set pet stance, pet attack, pet, cancel channel, switch to melee, switch to ranged",
     "trigger": "no pet, has pet, new pet, pet attack, pet, enemy ten yards, enemy fifteen yards, low mana, target of attacker close, has aggro in raid group",
-    "value": "pet dead, pet happy, active spell",
+    "value": "pet dead, pet happy, active spell, nearest stealthed unit",
 }
 # World-life slice W1 (FOREVER-W1-W6A-SPEC section 1.3, forever/docs/W1-NOTES.md): the grind target value and its strategy, the
 # actions and triggers of the open-world dead kit, and the graveyard values. Left out of the free kit on purpose (each one does less, spec
@@ -413,8 +415,10 @@ DEBUG_KEYS = {
     "value": "log level",
 }
 # Riding (#152, forever/docs/MOUNT-RIDE-NOTES.md): the mount state action, the mount list and the mount
-# speed values, and the travel-target state the action reads to mount on a long walk. Left unregistered on
-# purpose (each one does less): `enemy player target` and `has enemy player targets` (EnemyPlayerValue.cpp is
+# speed values, and the travel-target state the action reads to mount on a long walk. `mounted` is the
+# trigger of the same name (IsMountedTrigger, triggers/GenericTriggers.h): the value existed since slice 1,
+# the trigger did not, so the class and combat strategies' `mounted` -> `check mount state` rows never fired.
+# Left unregistered on purpose (each one does less): `enemy player target` and `has enemy player targets` (EnemyPlayerValue.cpp is
 # not in the slice, so the dismount decision sees the dps target only), `possible rpg targets`
 # (PossibleRpgTargetsValue.cpp is not in the slice, so the speculative safe-place mount never fires), and the
 # purchase values `mount skilltype`, `can train mount`, `can buy mount`, `available mount vendors`,
@@ -422,7 +426,7 @@ DEBUG_KEYS = {
 MOUNT_KEYS = {
     "strategy": "mount",
     "action": "check mount state",
-    "trigger": "check mount state",
+    "trigger": "check mount state, mounted",
     "value": "mount list, current mount speed, max mount speed, travel target traveling, travel target working",
 }
 # Travel chooser and walker: the travel strategy rows, the actions that pick a destination and walk
