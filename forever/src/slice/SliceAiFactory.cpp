@@ -21,15 +21,20 @@
 // context does not know is skipped by the engine, and logged once by the guard (SliceMissingKeyGuard.h).
 // Slice 3 (FOREVER-SLICE3-SPEC section 3, lead decisions D1/D2): the warrior has a ROLE, read from the forced role (`.tb role` sets the player-wide
 // stored role and the bot's own; PlayerbotAI::ResetStrategies re-runs this file afterwards). tank (AiFactory.cpp:727, :1445, without "pull back"):
-// combat "protection", "tank assist", "pull", "close", "tank face"; non-combat "protection", "tank assist", "follow", "food", "default". Any other
+// combat "protection", "tank assist", "pull", "close", "tank face", "buff", "cc", "aoe", "boost"; non-combat "protection", "tank assist", "follow", "buff",
+// "food", "loot", "roll", "default", "boost". "buff" keeps Battle Shout on the party, applies a weapon stone outside combat, and its flag makes the spec's
+// "buff protection pve" kit apply (the "protection/tank" + "buff" rule in WarriorActions.h). Any other
 // warrior (dps): the arms kit as before plus "threat" (where KeepsPartyThreatBackoff says so) and non-combat "food". The priest gets "threat" the same
-// way. Left out on purpose (spec): "pull back", "behind", "aoe", "cc", "boost", "should pull" (autonomous pulls), "chat".
+// way. An ungrouped pool warrior or rogue, or one with no real player master, also gets the generic "flee" in combat
+// (AiPlayerbot.PoolMeleeHoldGround takes it back for the two melee classes), as the full factory grants it outside the
+// class kits; the caster kits name "flee" themselves.
+// Left out on purpose (spec): "pull back", "behind", "should pull" (autonomous pulls), "chat".
 // Slice 8 (FOREVER-SLICE-MAGE-ROGUE-SPEC sections 2 and 6, lead decisions D1-D5; forever/docs/SLICE8-H-NOTES.md): a mage and a rogue get their own contexts
 // (MageAiObjectContext, RogueAiObjectContext, compiled as they are), the talent tab 1 the full factory gives them without talents (AiFactory.cpp:169-185: mage fire,
 // rogue combat), a damage role, and these kits. Mage: combat "fire", "dps assist", "ranged", "cc", "buff", "boost" (+ "threat" where KeepsPartyThreatBackoff says so);
 // non-combat "fire", "dps assist", "follow", "buff", "food", "default"; reaction "fire". Rogue: combat "combat", "dps assist", "close", "behind", "cc", "buff", "boost" (+ "threat");
-// non-combat "combat", "dps assist", "follow", "buff", "food", "default"; reaction "combat". Left out on purpose (the spec's list): the full kits' "flee", "cure", "aoe" (both),
-// the mage's "loot", and for the rogue "stealth", "poisons" (D4: stealth is measured by a toggle, poisons need level 20). The rogue KEEPS "cc" (G8 kit decision, M8 live test e): Kick and
+// non-combat "combat", "dps assist", "follow", "buff", "food", "default"; reaction "combat". Left out on purpose (the spec's list): the full kits' "cure", "aoe" (both),
+// the mage's "flee" and "loot" (the rogue gets the pool "flee" described above), and for the rogue "stealth", "poisons" (D4: stealth is measured by a toggle, poisons need level 20). The rogue KEEPS "cc" (G8 kit decision, M8 live test e): Kick and
 // Kick on enemy healer live in RogueCcStrategy; its Sap rows need a real player master (D3: no Sap in this slice) and stay silent in a bot-led run.
 // Slice 10 (FOREVER-SLICE10-HYBRIDS-SPEC sections 2 and 7, lead decisions D1-D6; forever/docs/SLICE10-H-NOTES.md): a druid, a paladin and a shaman get their own contexts
 // (DruidAiObjectContext, PaladinAiObjectContext, ShamanAiObjectContext, compiled as they are), a talent tab read from the ORDERED role (the slice never reads talents:
@@ -58,6 +63,7 @@
 #include "host/TbBotSay.h"
 #include "host/TbResistHelpers.h"
 #include "playerbot/AiFactory.h"
+#include "playerbot/SurvivePolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/ReactionEngine.h"
 #include "playerbot/strategy/warrior/WarriorAiObjectContext.h"
@@ -458,6 +464,13 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     // combat kit of every bot outside a battleground (AiFactory.cpp:664-671).
     if (!player->InBattleground())
         combatEngine->addStrategy("duel");
+    // A pool warrior or rogue breaks off a losing fight: ungrouped, or with no real player master,
+    // it answers to itself or its own bot party. AiPlayerbot.PoolMeleeHoldGround (off) keeps the
+    // rage/energy classes fighting instead; the caster kits name "flee" themselves.
+    bool const meleeClass = player->GetClass() == CLASS_WARRIOR || player->GetClass() == CLASS_ROGUE;
+    if (meleeClass && ai::ShouldGrantPoolMeleeFlee(!player->GetGroup(), facade->HasRealPlayerMaster(),
+            sPlayerbotAIConfig.poolMeleeHoldGround))
+        combatEngine->addStrategy("flee");
     int const tab = KitSpecTab(player, facade);
 
     switch (player->GetClass())
@@ -563,7 +576,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         {
             if (tab == 2)
             {
-                combatEngine->addStrategies("protection", "tank assist", "pull", "close", "tank face", "cc", "aoe", "boost", NULL);
+                combatEngine->addStrategies("protection", "tank assist", "pull", "close", "tank face", "buff", "cc", "aoe", "boost", NULL);
                 return;
             }
             combatEngine->addStrategies(tab == 1 ? "fury" : "arms", "dps assist", "close", "behind", "buff", "cc", "aoe", "boost", NULL);
@@ -681,7 +694,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         default:
         {
             if (tab == 2)
-                nonCombatEngine->addStrategies("protection", "tank assist", "follow", "food", "loot", "roll", "default", "boost", NULL);
+                nonCombatEngine->addStrategies("protection", "tank assist", "follow", "buff", "food", "loot", "roll", "default", "boost", NULL);
             else
                 nonCombatEngine->addStrategies(tab == 1 ? "fury" : "arms", "dps assist", "follow", "food", "loot", "roll", "default", "boost", NULL);
             return;
