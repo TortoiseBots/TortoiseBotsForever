@@ -209,3 +209,73 @@ func TestView3DFrameCarriesCharacterLook(t *testing.T) {
 		t.Errorf("race/gender: %+v", frame.Units)
 	}
 }
+
+// Every character unit carries the spec the viewer builds a dressed model
+// from: the module's reported look when it has one, the character sweep's
+// race/gender otherwise, and the equipped display items from the armory sweep.
+func TestView3DFrameCarriesAppearance(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	s.SetCharacterLook(map[uint32]uint8{1: 1, 2: 6}, map[uint32]uint8{1: 0, 2: 1})
+	s.ApplyAppearance(0, []model.CharacterAppearance{{
+		GUID: 1, Race: 1, Gender: 0, Class: 1,
+		Customizations: []model.AppearanceCustomization{{OptionID: 9020, ChoiceID: 60771}},
+	}})
+	s.SetAppearanceItems(map[uint32][]model.View3DItem{
+		1: {{Slot: 1, DisplayID: 500}, {Slot: 21, DisplayID: 900}},
+		2: {{Slot: 5, DisplayID: 700}},
+	})
+	reported := view3dBot(1, "Human", 70, 5, 0, 0)
+	swept := view3dBot(2, "Tauren", 70, 5, 5, 0)
+	unknown := view3dBot(3, "New", 70, 5, 10, 0) // no race yet: no body to build
+	publishRoster(s, 1, reported, swept, unknown)
+
+	frame := s.View3DFrame(70, 5, 0, MaxView3DUnits)
+	byID := map[string]model.View3DUnit{}
+	for _, u := range frame.Units {
+		byID[u.ID] = u
+	}
+
+	app := byID["1"].Appearance
+	if app == nil {
+		t.Fatalf("reported character has no appearance: %+v", byID["1"])
+	}
+	if app.Race != 1 || app.Gender != 0 || app.Class != 1 {
+		t.Errorf("reported look: %+v", app)
+	}
+	if len(app.Customizations) != 1 || app.Customizations[0].OptionID != 9020 || app.Customizations[0].ChoiceID != 60771 {
+		t.Errorf("customizations: %+v", app.Customizations)
+	}
+	if len(app.Items) != 2 || app.Items[0] != (model.View3DItem{Slot: 1, DisplayID: 500}) {
+		t.Errorf("items: %+v", app.Items)
+	}
+	if byID["1"].Race == nil || *byID["1"].Race != 1 || byID["1"].Gender == nil || *byID["1"].Gender != 0 {
+		t.Errorf("unit race/gender must follow the reported look: %+v", byID["1"])
+	}
+
+	sweptApp := byID["2"].Appearance
+	if sweptApp == nil || sweptApp.Race != 6 || sweptApp.Gender != 1 || sweptApp.Class != 0 {
+		t.Fatalf("swept character appearance: %+v", sweptApp)
+	}
+	if sweptApp.Customizations == nil || len(sweptApp.Customizations) != 0 {
+		t.Errorf("an unreported look must carry an empty (not null) customization list: %+v", sweptApp.Customizations)
+	}
+	if len(sweptApp.Items) != 1 || sweptApp.Items[0].DisplayID != 700 {
+		t.Errorf("swept items: %+v", sweptApp.Items)
+	}
+
+	if byID["3"].Appearance != nil {
+		t.Errorf("a character the sweep has not seen has no race to draw: %+v", byID["3"].Appearance)
+	}
+
+	// The wire names are the exporter's contract.
+	raw, err := json.Marshal(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"race":1`, `"gender":0`, `"class":1`, `"optionId":9020`, `"choiceId":60771`, `"slot":1`, `"displayId":500`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("spec JSON %s lacks %s", raw, want)
+		}
+	}
+}

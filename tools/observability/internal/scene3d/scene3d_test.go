@@ -1,6 +1,9 @@
 package scene3d
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -121,4 +124,60 @@ func serve(d *Dir, asset string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	d.Handle(rec, req)
 	return rec
+}
+
+// The dressed-character cache is one GLB per appearance spec, named by the
+// spec's SHA-256. Only that shape is served; a wrong hash is a miss, not a
+// path the handler can be steered to.
+func TestCharGLB(t *testing.T) {
+	if got := (&Dir{}).CharGLB(""); got != "" {
+		t.Errorf("empty spec resolved to %q", got)
+	}
+	off, err := New("")
+	if err != nil || off.CharGLB("x") != "" {
+		t.Errorf("off folder: %v %v %q", off, err, off.CharGLB("x"))
+	}
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "chars"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	spec := `{"race":1,"gender":0,"class":1,"customizations":[],"items":[]}`
+	sum := sha256.Sum256([]byte(spec))
+	name := hex.EncodeToString(sum[:])
+	file := filepath.Join(root, "chars", name+".glb")
+	if err := os.WriteFile(file, []byte("glTF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.CharGLB(spec); got != file {
+		t.Fatalf("CharGLB = %q, want %q", got, file)
+	}
+	if got := d.CharGLB("another spec"); got != "" {
+		t.Errorf("uncached spec resolved to %q", got)
+	}
+
+	// The other exporter spelling hashes the decoded JSON; a base64url spec
+	// (what the viewer sends) finds that file too.
+	decoded := `{"race":2,"gender":1,"class":3}`
+	sum = sha256.Sum256([]byte(decoded))
+	decodedName := hex.EncodeToString(sum[:])
+	decodedFile := filepath.Join(root, "chars", decodedName+".glb")
+	if err := os.WriteFile(decodedFile, []byte("glTF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.CharGLB(base64.RawURLEncoding.EncodeToString([]byte(decoded))); got != decodedFile {
+		t.Errorf("decoded-spec cache = %q, want %q", got, decodedFile)
+	}
+	if !ValidAsset("chars/" + name + ".glb") {
+		t.Error("the exporter's chars/ cache name must be an allowed asset")
+	}
+	for _, bad := range []string{"chars/" + name + ".GLB", "chars/" + name + ".gltf", "chars/../" + name + ".glb", "chars/abc.glb"} {
+		if ValidAsset(bad) {
+			t.Errorf("%q must not be served", bad)
+		}
+	}
 }

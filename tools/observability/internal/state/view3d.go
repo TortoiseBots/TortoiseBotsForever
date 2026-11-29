@@ -167,6 +167,7 @@ func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View
 	out.Shown = len(matched)
 	for _, snap := range matched {
 		race := s.races[snap.GUID]
+		gender := s.genders[snap.GUID]
 		faction := factionFromRace(race)
 		kind := "neutral"
 		switch {
@@ -177,7 +178,7 @@ func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View
 		case faction == "horde":
 			kind = "hostile"
 		}
-		out.Units = append(out.Units, view3DUnit(snap, kind, faction, race, s.genders[snap.GUID]))
+		out.Units = append(out.Units, view3DUnit(snap, kind, faction, race, gender, s.appearanceForLocked(snap.GUID, race, gender)))
 	}
 	// A bot's target is the unit's name on the wire; the renderer matches
 	// units by guid, so translate the ones that are in this frame.
@@ -193,7 +194,7 @@ func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View
 	return out
 }
 
-func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8) model.View3DUnit {
+func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8, appearance *model.View3DAppearance) model.View3DUnit {
 	name := snap.Name
 	if snap.Surname != "" {
 		name += " " + snap.Surname
@@ -202,30 +203,66 @@ func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8
 	if action == "" {
 		action = snap.State
 	}
+	if appearance != nil {
+		race, gender = appearance.Race, appearance.Gender
+	}
 	raceValue, genderValue := race, gender
 	return model.View3DUnit{
-		ID:        strconv.FormatUint(uint64(snap.GUID), 10),
-		Name:      name,
-		Kind:      kind,
-		Faction:   faction,
-		Class:     snap.Class,
-		Level:     snap.Level,
-		Player:    snap.Player,
-		Race:      &raceValue,
-		Gender:    &genderValue,
-		Action:    action,
-		X:         snap.X,
-		Y:         snap.Y,
-		Z:         snap.Z,
-		Facing:    snap.O,
-		HP:        snap.HP,
-		MaxHP:     snap.MaxHP,
-		Power:     snap.Power,
-		MaxPower:  snap.MaxPower,
-		PowerType: snap.PowerType,
-		Target:    snap.Target,
-		Dead:      snap.State == "dead",
+		ID:         strconv.FormatUint(uint64(snap.GUID), 10),
+		Name:       name,
+		Kind:       kind,
+		Faction:    faction,
+		Class:      snap.Class,
+		Level:      snap.Level,
+		Player:     snap.Player,
+		Race:       &raceValue,
+		Gender:     &genderValue,
+		Appearance: appearance,
+		Action:     action,
+		X:          snap.X,
+		Y:          snap.Y,
+		Z:          snap.Z,
+		Facing:     snap.O,
+		HP:         snap.HP,
+		MaxHP:      snap.MaxHP,
+		Power:      snap.Power,
+		MaxPower:   snap.MaxPower,
+		PowerType:  snap.PowerType,
+		Target:     snap.Target,
+		Dead:       snap.State == "dead",
 	}
+}
+
+// appearanceForLocked builds the viewer's character spec: the module's
+// reported look when it has one (race, gender, class, saved choices), else the
+// race/gender from the character sweep, plus the equipped display items from
+// the armory sweep. A GUID the sweep has not seen has no race to build a body
+// from, so it gets no appearance and the viewer draws its plain marker.
+func (s *Store) appearanceForLocked(guid uint32, race, gender uint8) *model.View3DAppearance {
+	reported, seen := s.appearances[guid]
+	if seen {
+		race, gender = reported.Race, reported.Gender
+	}
+	items := s.appearanceItems[guid]
+	if race == 0 {
+		return nil
+	}
+	app := &model.View3DAppearance{
+		Race:           race,
+		Gender:         gender,
+		Customizations: []model.AppearanceCustomization{},
+		Items:          []model.View3DItem{},
+	}
+	if seen {
+		app.Class = reported.Class
+		if reported.Customizations != nil {
+			app.Customizations = reported.Customizations
+		}
+	}
+	if items != nil {
+		app.Items = items
+	}
+	return app
 }
 
 func squaredDistance(x, y, fx, fy float64) float64 {

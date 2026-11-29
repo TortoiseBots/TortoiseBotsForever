@@ -11,6 +11,9 @@
 package scene3d
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,12 +32,12 @@ const (
 	tileEdge = 63
 )
 
-var assetRe = regexp.MustCompile(`^([0-9]{1,4})/(?:` +
+var assetRe = regexp.MustCompile(`^(?:([0-9]{1,4})/(?:` +
 	`index\.json` +
 	`|placements/(?:global|[0-9]{1,2}_[0-9]{1,2})\.json` +
 	`|terrain/[0-9]{1,2}_[0-9]{1,2}\.glb` +
 	`|(?:wmo|m2)/[0-9]{1,12}\.glb` +
-	`)$`)
+	`)|chars/[0-9a-f]{64}\.glb)$`)
 
 // Dir is one scene folder. A nil Dir is the feature off: nothing is served.
 type Dir struct{ root string }
@@ -85,6 +88,9 @@ func ValidAsset(path string) bool {
 	if m == nil {
 		return false
 	}
+	if strings.HasPrefix(path, "chars/") {
+		return true
+	}
 	if id, err := strconv.Atoi(m[1]); err != nil || id > MaxMapID {
 		return false
 	}
@@ -132,6 +138,29 @@ func (d *Dir) path(asset string) string {
 		return ""
 	}
 	return resolved
+}
+
+// CharGLB resolves the exported character model for an appearance spec. The
+// exporter caches one GLB per spec under chars/<sha256(spec)>.glb; the hash is
+// taken over the spec string the viewer sends, or (the other exporter spelling)
+// over its base64url-decoded JSON. Either cache name is served; empty when
+// neither exists, so the handler can answer 404 and the viewer falls back.
+func (d *Dir) CharGLB(spec string) string {
+	if d == nil || spec == "" {
+		return ""
+	}
+	if full := d.charFile(spec); full != "" {
+		return full
+	}
+	if raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(spec, "=")); err == nil && len(raw) > 0 {
+		return d.charFile(string(raw))
+	}
+	return ""
+}
+
+func (d *Dir) charFile(spec string) string {
+	sum := sha256.Sum256([]byte(spec))
+	return d.path("chars/" + hex.EncodeToString(sum[:]) + ".glb")
 }
 
 // Handle serves one asset. GET and HEAD only (the route pattern enforces it);

@@ -22,7 +22,7 @@ The module's dashboard sender (`TortoiseBots.Dashboard.*`) builds the datagrams 
 
 ```text
 Game server (TortoiseBots module)
-    │  UDP: HEARTBEAT + BOT_BATCH, SERVER_INFO, BOT_EVENTS, anomalies
+    │  UDP: HEARTBEAT + BOT_BATCH, BOT_APPEARANCE, SERVER_INFO, BOT_EVENTS, anomalies
     ▼
 Go daemon (tools/observability)
     ├──► Web dashboard (:8095/dashboard)
@@ -245,8 +245,21 @@ The component reads these routes (all read-only and behind the normal GM login):
 | `GET /api/view3d/scene?map=<id>&tiles=<row>:<col>,...` | An empty scene with a note: this dashboard has no navigation-mesh reader, so no ground is drawn. A malformed map or tile list is a 400. |
 | `GET /api/view3d/records` | An empty list (there is no replay on this dashboard). |
 | `GET /api/view3d/assets/<mapId>/...` | The optional scene folder, served read-only. |
+| `GET /api/view3d/char?spec=<json>` | The dressed character GLB for one unit's `appearance` spec; see [Dressed character models](#dressed-character-models-generated-locally). |
 
 A live unit carries its position, facing, health, power, target and state. Players and bots carry `race` and `gender` from the character sweep, so the viewer draws their race model; they never carry a creature `display_id`. NPC and mob units leave `race`/`gender` absent and are the only ones for which `display_id` is meaningful; the commander report does not carry one yet, so it stays absent until that feed or a creature-table join supplies it. `action` comes from the commander report or the roster. A cast is included when the commander report has one (`cast.name`, `cast.target`); the module does not yet report a bot's cast id or cast time.
+
+Every character unit also carries an `appearance` spec with the race, gender, class, the saved customization choices and the equipped display items, so a viewer can request a dressed model instead of a plain capsule:
+
+```json
+"appearance": {
+  "race": 2, "gender": 0, "class": 1,
+  "customizations": [{"optionId": 9020, "choiceId": 62227}],
+  "items": [{"slot": 1, "displayId": 50000}, {"slot": 21, "displayId": 60000}]
+}
+```
+
+`items[].slot` is the WoW inventory type (head 1, shoulder 3, chest 5, legs 7, feet 8, wrists 9, hands 10, back 16, tabard 19, main hand 21, off hand 22, ranged 15/25/26), so the exporter can place a piece without the item template. The choices come from the module: `BOT_APPEARANCE` datagrams carry the in-memory `Player` customizations for a character whose look is new or changed, and repeat an unchanged look every 5 minutes to repair a lost datagram. The equipped items come from the character database: the daemon looks them up for the live roster once a minute. A character the character sweep has not reached yet has no race, so it has no `appearance` and the viewer keeps its plain marker.
 
 ## Dungeon and raid map art (generated locally)
 
@@ -275,6 +288,20 @@ forever-agent scene3d-export --install "/path/to/World of Warcraft" --map 70 --o
 ```
 
 Point the daemon at it with `-scene3d-dir` (or `TBDASH_SCENE3D_DIR`). The folder's layout is `<out>/<mapId>/` with `index.json`, `terrain/<row>_<col>.glb`, `placements/*.json` and `wmo|m2/<fdid>.glb`; `internal/scene3d` serves only those names, only regular files inside the folder, and never follows a symlink out of it. A viewer version that loads the GLBs picks them up from that route; the component copied today draws the units only. Unset, the daemon logs that no scene folder is configured and the view stays on its empty ground.
+
+### Dressed character models (generated locally)
+
+The live frame's `appearance` spec lets the viewer draw a character as it looks in game: the race body with its saved customization choices and the equipped armour, weapons and accessories. The model is exported from the operator's own client by a running forever-agent dashboard, and the TBF dashboard only forwards the request:
+
+```bash
+./tortoise-observability ... -view3d-char-url http://127.0.0.1:8081
+```
+
+(or `TBDASH_VIEW3D_CHAR_URL`). The value names the forever-agent dashboard root; the TBF daemon answers `GET /api/view3d/char?spec=...` by asking that dashboard's own `/api/view3d/char` with the same spec and streaming the GLB back, so the browser stays on the TBF origin and needs no CORS setup. Credentials may be in the URL (`http://user:pass@host:port`); the agent's own login rules still apply.
+
+Without `-view3d-char-url`, the daemon serves an already exported cache from the scene folder: `chars/<sha256-of-the-spec>.glb`, hashed either over the spec string the viewer sends or over its base64url-decoded JSON (the two cache spellings the exporter may use). That is the name the exporter writes when it caches a model, so a folder exported ahead of time works with no agent running. The scene-folder allowlist accepts exactly that name.
+
+Any miss (no flag, no cached file, an unreachable agent, a spec the exporter refuses) is a 404 or the agent's own error; the viewer then falls back to the character's race miniature.
 
 ### Dungeons and raids
 
@@ -317,7 +344,7 @@ Selected REST endpoints (login required, same GM rank):
 
 - `GET /api/v1/status`, `/api/v1/bots`, `/api/v1/issues`
 - `GET /api/v1/map/positions` (one map's units, capped; see below)
-- `GET /api/view3d/live`, `/api/view3d/scene`, `/api/view3d/records`, `/api/view3d/assets/...`, `/api/state` (the 3D map; see below)
+- `GET /api/view3d/live`, `/api/view3d/scene`, `/api/view3d/records`, `/api/view3d/assets/...`, `/api/view3d/char`, `/api/state` (the 3D map; see below)
 - `GET /api/v1/armory/bots`, `/api/v1/armory/bot/{guid}`
 - `GET /api/v1/behaviour`
 - `GET /api/v1/commanders`, `/api/v1/dungeons`, `/api/v1/raids`
