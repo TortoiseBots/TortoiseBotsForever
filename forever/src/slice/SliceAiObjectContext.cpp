@@ -99,6 +99,7 @@
 #include "playerbot/strategy/actions/ValueActions.h"
 #include "playerbot/strategy/actions/WaitForAttackAction.h"
 #include "playerbot/strategy/actions/WhoAction.h"
+#include "playerbot/strategy/generic/AoeFearStrategy.h"
 #include "playerbot/strategy/generic/AttackEnemyPlayersStrategy.h"
 #include "playerbot/strategy/generic/AutoCcStrategy.h"
 #include "playerbot/strategy/generic/BattlegroundStrategy.h"
@@ -268,7 +269,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (86 of its keys)
+    // the registry of StrategyContext (87 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -308,6 +309,7 @@ namespace slice
             creators["mimic consumables"] = [](PlayerbotAI* ai) { return new MimicConsumableStrategy(ai); };
             creators["spread"] = [](PlayerbotAI* ai) { return new SpreadStrategy(ai); };
             creators["no blink instance"] = [](PlayerbotAI* ai) { return new NoBlinkInstanceStrategy(ai); };
+            creators["aoe fear"] = [](PlayerbotAI* ai) { return new AoeFearStrategy(ai); };
             creators["custom"] = [](PlayerbotAI* ai) { return new CustomStrategy(ai); };
             creators["map"] = [](PlayerbotAI* ai) { return new MapStrategy(ai); };
             creators["map full"] = [](PlayerbotAI* ai) { return new MapFullStrategy(ai); };
@@ -1277,7 +1279,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 98, kActions = 256, kTriggers = 278, kValues = 277;
+    constexpr unsigned kStrategies = 99, kActions = 256, kTriggers = 278, kValues = 277;
 }
 }
 

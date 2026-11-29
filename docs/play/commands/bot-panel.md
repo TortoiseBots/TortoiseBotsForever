@@ -155,6 +155,8 @@ Keys: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`
 
 The addon's behavior verb takes `bot`, `party` or `raid` (raid means the same party scope) and refreshes each changed bot's `TBM:BOTSTATE` line.
 
+Area-of-effect fears are a strategy, not a behaviour key: the priest's *Psychic Scream*, the warlock's *Howl of Terror* and the warrior's *Intimidating Shout* stay off inside dungeons and raids and with a real player master until that bot holds `aoe fear`. Set it with `.bot strategy +aoe fear` (the addon's AoE Fear tactic sends the same change) and clear it with `.bot strategy -aoe fear`.
+
 ## Totems
 
 ```text
