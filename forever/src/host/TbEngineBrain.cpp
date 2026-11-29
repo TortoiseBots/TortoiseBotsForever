@@ -57,6 +57,7 @@
 #include "playerbot/strategy/values/LastSpellCastValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BotManager.h"
 
 namespace TortoiseBots
 {
@@ -570,6 +571,9 @@ void Tick(Brain* brain, uint32 diff)
         TortoiseBots::perfguard::Work("engine", "ai", "");
         if (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat())
             brain->ai->UpdateAI(diff);
+        // Before the maps update: a pet the turn just summoned must be moved
+        // before its own update can act on a spawn the bot cannot use.
+        BotManager::CheckNewPetSpawn(brain->bot, brain->ai);
         NoteCastStart(brain);
     }
     catch (ByteBufferException const&)

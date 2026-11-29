@@ -10,14 +10,22 @@
 #include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
 
+#include "Map.h"
 #include "ObjectAccessor.h"
+#include "Pet.h"
 #include "Player.h"
+#include "StringFormat.h"
 
+#include "host/TbUnitHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/RandomBotFacade.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/BotManager.h"
 #include "runtime/PlayerbotAIAdapter.h"
+#include "runtime/policy/pet/PetSpawnPolicy.h"
+#include "slice/SliceLog.h"
+
+#include <cmath>
 
 namespace TortoiseBots
 {
@@ -107,6 +115,37 @@ bool BotManager::ClearBotMaster(ObjectGuid botGuid)
 bool BotManager::RemoveBot(ObjectGuid guid, bool /*save*/)
 {
     return BotMgr::Instance().Logout(guid, "engine asked for a logout");
+}
+
+void BotManager::CheckNewPetSpawn(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->GetTransport())
+        return;
+    ObjectGuid const petGuid = bot->GetPetGUID();
+    uint64 const petKey = GuidKeyCompat(petGuid);
+    if (!IsUncheckedPet(petKey, ai->lastSpawnCheckedPetGuid))
+        return;
+    // Map lookup, not Player::GetPet: that one clears the owner's pet guid
+    // when the pet is not on the map yet.
+    Map* map = bot->GetMap();
+    Pet* pet = map ? map->GetPet(petGuid) : nullptr;
+    if (!pet || !pet->IsInWorld() || pet->GetMap() != map)
+        return; // not placed yet: checked on a later turn
+    ai->lastSpawnCheckedPetGuid = petKey;
+
+    PetSpawnCheckInputs inputs;
+    inputs.dx = pet->GetPositionX() - bot->GetPositionX();
+    inputs.dy = pet->GetPositionY() - bot->GetPositionY();
+    inputs.dz = pet->GetPositionZ() - bot->GetPositionZ();
+    inputs.ownerSeesPet = bot->IsWithinLOSInMap(pet);
+    if (!ShouldPullNewPetToOwner(inputs))
+        return;
+
+    float const distance = std::sqrt(inputs.dx * inputs.dx + inputs.dy * inputs.dy + inputs.dz * inputs.dz);
+    ai::slice::LogInfo(Trinity::StringFormat(
+        "pet of {} appeared {:.1f} yd off (dz {:.1f}, los {}); moved to its owner",
+        bot->GetName(), distance, inputs.dz, inputs.ownerSeesPet ? 1 : 0));
+    pet->NearTeleportTo(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation());
 }
 }
 
