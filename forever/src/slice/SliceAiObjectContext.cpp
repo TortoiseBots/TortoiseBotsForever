@@ -1219,7 +1219,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 90, kActions = 232, kTriggers = 254, kValues = 277;
+    constexpr unsigned kStrategies = 90, kActions = 233, kTriggers = 255, kValues = 277;
 }
 }
 
