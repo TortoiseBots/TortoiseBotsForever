@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 571 keys, 562 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 147 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 580 keys, 571 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 138 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -991,6 +991,12 @@ AiPlayerbot.LineageJoinParentGuild = 1
 # AiPlayerbot.MaxRandomRandomizeTime  (int, PlayerbotAIConfig.cpp:871)
 AiPlayerbot.MaxRandomRandomizeTime = 86400
 
+# AiPlayerbot.MinRandomBotChangeStrategyTime  (int, PlayerbotAIConfig.cpp:872)
+AiPlayerbot.MinRandomBotChangeStrategyTime = 1800
+
+# AiPlayerbot.MaxRandomBotChangeStrategyTime  (int, PlayerbotAIConfig.cpp:873)
+AiPlayerbot.MaxRandomBotChangeStrategyTime = 7200
+
 # AiPlayerbot.PinnedBots  (string, PlayerbotAIConfig.cpp:883)
 AiPlayerbot.PinnedBots =
 
@@ -1421,8 +1427,29 @@ AiPlayerbot.OpenGoSpell = 6477
 # AiPlayerbot.RandomChangeMultiplier  (float, PlayerbotAIConfig.cpp:1230)
 AiPlayerbot.RandomChangeMultiplier = 1.0
 
+# AiPlayerbot.RandomBotCombatStrategies  (string, PlayerbotAIConfig.cpp:1232)
+AiPlayerbot.RandomBotCombatStrategies = +dps assist,-threat
+
+# AiPlayerbot.RandomBotNonCombatStrategies  (string, PlayerbotAIConfig.cpp:1233)
+AiPlayerbot.RandomBotNonCombatStrategies = +grind,+loot,+custom::say,+tfish,+wander,+rpg craft
+
+# AiPlayerbot.RandomBotReactStrategies  (string, PlayerbotAIConfig.cpp:1234)
+AiPlayerbot.RandomBotReactStrategies =
+
+# AiPlayerbot.RandomBotDeadStrategies  (string, PlayerbotAIConfig.cpp:1235)
+AiPlayerbot.RandomBotDeadStrategies =
+
 # AiPlayerbot.CombatStrategies  (string, PlayerbotAIConfig.cpp:1236)
 AiPlayerbot.CombatStrategies =
+
+# AiPlayerbot.NonCombatStrategies  (string, PlayerbotAIConfig.cpp:1237)
+AiPlayerbot.NonCombatStrategies = +return,+delayed roll,+loot
+
+# AiPlayerbot.ReactStrategies  (string, PlayerbotAIConfig.cpp:1238)
+AiPlayerbot.ReactStrategies =
+
+# AiPlayerbot.DeadStrategies  (string, PlayerbotAIConfig.cpp:1239)
+AiPlayerbot.DeadStrategies =
 
 # AiPlayerbot.CommandPrefix  (string, PlayerbotAIConfig.cpp:1241)
 AiPlayerbot.CommandPrefix =

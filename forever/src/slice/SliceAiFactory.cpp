@@ -97,6 +97,7 @@
 #include "playerbot/strategy/generic/OffSpecPolicy.h"
 #include "playerbot/policy/world/FreeKitPolicy.h"
 #include "host/TbRaidConsumables.h"
+#include "host/TbStrategyReapply.h"
 #include "SliceMissingKeyGuard.h"
 
 // Slice 10: the role policy (SliceHybridPolicy.h) names the core's classes by number so it stays core-free; these are the ids it means.
@@ -447,11 +448,73 @@ void AddDefaultOffSpecStrategy(Player* player, PlayerbotAI* const facade, Engine
     if (char const* const strategy = ai::DefaultOffSpecStrategy(player->GetClass(), tab, tank, sPlayerbotAIConfig.enableOffSpecStrategies))
         combatEngine->addStrategy(strategy);
 }
+
+// The four configured strategy lists (AiPlayerbot.CombatStrategies and its siblings) and the pool's four
+// (RandomBot*Strategies), applied after the class and spec kit as TB does (AiFactory.cpp:1001, :1619, :1972, :2179).
+// A free pool bot takes the pool list; every other bot takes the generic one. A bot whose kit a forced role or a
+// real player's party built keeps it: the pool list is not applied, the same rule the timed rotation uses
+// (runtime/StrategyReapplyPolicy.h).
+bool UsesPoolStrategyList(Player* player, PlayerbotAI* const facade)
+{
+    if (!player || !sRandomBotFacade.IsFreeBot(player))
+        return false;
+    return !TortoiseBots::StrategyReapplyHoldsKit(TortoiseBots::StrategyReapplyInputsFor(player, facade));
+}
+
+void ChangeStrategyList(Engine* engine, std::string const& list)
+{
+    if (engine && !list.empty())
+        engine->ChangeStrategy(list);
+}
+
+// "tank assist" and "dps assist" are siblings (Engine::addStrategy drops one for the other), so a list carrying
+// "+dps assist" must not leave a tank picking targets like dps. "threat" is the party back-off: the shipped pool
+// list carries "-threat", and a player's `.bot behavior <bot> threat off` must survive a re-apply, so only a
+// back-off the bot already holds goes back.
+void ChangeCombatStrategyList(Player* player, PlayerbotAI* const facade, Engine* engine, std::string const& list)
+{
+    if (!engine)
+        return;
+    bool const tankAssist = engine->HasStrategy("tank assist");
+    bool const threat = engine->HasStrategy("threat") && AiFactory::KeepsPartyThreatBackoff(player, facade);
+    ChangeStrategyList(engine, list);
+    if (tankAssist && !engine->HasStrategy("tank assist") && engine->HasStrategy("dps assist"))
+        engine->addStrategy("tank assist");
+    if (threat && !engine->HasStrategy("threat"))
+        engine->addStrategy("threat");
+}
+
+void ApplyConfiguredCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* combatEngine)
+{
+    bool const pool = UsesPoolStrategyList(player, facade);
+    ChangeCombatStrategyList(player, facade, combatEngine,
+        pool ? sPlayerbotAIConfig.randomBotCombatStrategies : sPlayerbotAIConfig.combatStrategies);
+}
+
+void ApplyConfiguredNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
+{
+    bool const pool = UsesPoolStrategyList(player, facade);
+    ChangeStrategyList(nonCombatEngine,
+        pool ? sPlayerbotAIConfig.randomBotNonCombatStrategies : sPlayerbotAIConfig.nonCombatStrategies);
+}
+
+void ApplyConfiguredDeadStrategies(Player* player, PlayerbotAI* const facade, Engine* deadEngine)
+{
+    bool const pool = UsesPoolStrategyList(player, facade);
+    ChangeStrategyList(deadEngine, pool ? sPlayerbotAIConfig.randomBotDeadStrategies : sPlayerbotAIConfig.deadStrategies);
+}
+
+void ApplyConfiguredReactionStrategies(Player* player, PlayerbotAI* const facade, Engine* reactionEngine)
+{
+    bool const pool = UsesPoolStrategyList(player, facade);
+    ChangeStrategyList(reactionEngine, pool ? sPlayerbotAIConfig.randomBotReactStrategies : sPlayerbotAIConfig.reactStrategies);
+}
 } // namespace
 
 void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* combatEngine)
 {
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });
+    AtScopeExit const configuredKit([&] { ApplyConfiguredCombatStrategies(player, facade, combatEngine); });
     if (!player)
         return;
     // TBF #335: the generic say rows are a player's opt-in (TortoiseBots.Chat.Say, off by default); the action checks
@@ -618,6 +681,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             nonCombatEngine->addStrategy("raid consumables");
     });
     AtScopeExit const resistGearKit([&] { ApplyResistGearNonCombatKit(player, nonCombatEngine); });
+    AtScopeExit const configuredKit([&] { ApplyConfiguredNonCombatStrategies(player, facade, nonCombatEngine); });
     if (nonCombatEngine)
     {
         nonCombatEngine->addStrategy("maintenance");
@@ -718,8 +782,9 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
     }
 }
 
-void AiFactory::AddDefaultDeadStrategies(Player* /*player*/, PlayerbotAI* const /*facade*/, Engine* deadEngine)
+void AiFactory::AddDefaultDeadStrategies(Player* player, PlayerbotAI* const facade, Engine* deadEngine)
 {
+    AtScopeExit const configuredKit([&] { ApplyConfiguredDeadStrategies(player, facade, deadEngine); });
     // Slice 4 (FOREVER-SLICE4-SPEC section 2): the dead engine runs "dead" only (the full factory adds "dead stay default follow group",
     // AiFactory.cpp:1776; the stay, follow and group parts are the corpse run, which is out of the slice). "dead" fires `auto release`
     // (the dungeon-crew rule: runtime/RunReleaseHold.h); `accept resurrect` is called by the host when the core's resurrection request arrives
@@ -732,6 +797,7 @@ void AiFactory::AddDefaultDeadStrategies(Player* /*player*/, PlayerbotAI* const 
 
 void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const facade, ReactionEngine* reactionEngine)
 {
+    AtScopeExit const configuredKit([&] { ApplyConfiguredReactionStrategies(player, facade, reactionEngine); });
     // The class strategy's reaction triggers are the
     // ones that move the bot between the engines ("combat start" -> "set combat state", "combat end" -> "set non combat state",
     // "death" -> "set dead state": ClassStrategy::InitReactionTriggers), exactly as the full factory adds it (AiFactory.cpp:2085,
@@ -773,6 +839,17 @@ void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const 
             break;
     }
     reactionEngine->addStrategy(spec);
+}
+
+void AiFactory::ReapplyPoolStrategies(Player* player, PlayerbotAI* const facade)
+{
+    if (!player || !facade)
+        return;
+    ChangeCombatStrategyList(player, facade, facade->GetEngineByState(BotState::BOT_STATE_COMBAT),
+        sPlayerbotAIConfig.randomBotCombatStrategies);
+    ChangeStrategyList(facade->GetEngineByState(BotState::BOT_STATE_NON_COMBAT), sPlayerbotAIConfig.randomBotNonCombatStrategies);
+    ChangeStrategyList(facade->GetEngineByState(BotState::BOT_STATE_DEAD), sPlayerbotAIConfig.randomBotDeadStrategies);
+    ChangeStrategyList(facade->GetEngineByState(BotState::BOT_STATE_REACTION), sPlayerbotAIConfig.randomBotReactStrategies);
 }
 
 Engine* AiFactory::createCombatEngine(Player* player, PlayerbotAI* const facade, AiObjectContext* AiObjectContext)

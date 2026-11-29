@@ -25,7 +25,11 @@
 
 #include "ai/playerbot/policy/world/PoolSchedulePolicy.h"
 #include "runtime/AltBotPolicy.h"
+#include "runtime/BotActivityLease.h"
 #include "runtime/ClaimLifecycle.h"
+#include "runtime/PlayerbotAIStorage.h"
+#include "host/TbStrategyReapply.h"
+#include "playerbot/AiFactory.h"
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
 // core's `sLog`, so the lines below log through Log::instance() as TbCompat_W2.h does.
@@ -73,6 +77,7 @@ struct Tracked
     world::PoolBotState state;
     std::string name;
     bool departureFromTarget = false; // the walk began to lower the population, not because its session ended
+    std::int64_t nextStrategyMs = 0;  // the timed strategy rotation's next due time (0 = not started this session)
 };
 
 struct State
@@ -518,6 +523,55 @@ void WalkDepartures(State& s, std::int64_t now, bool shuttingDown)
     }
 }
 
+// The timed strategy rotation (TB RandomBotService.cpp:1992 with RandomBotFacade::ChangeStrategy): every
+// Min..MaxRandomBotChangeStrategyTime seconds a free pool bot re-applies the pool's RandomBot* lists, so an operator's
+// edit changes the kit of bots already in the world. The hold rule is runtime/StrategyReapplyPolicy.h: a bot in a real
+// player's party, or one carrying a forced role while grouped, keeps the kit the group built; a dungeon crew's bot is
+// left alone; MinRandomBotChangeStrategyTime = 0 switches the rotation off. A bot that leaves the world drops its
+// deadline, so a new session starts a whole interval instead of rotating at login.
+void RotateStrategies(State& s, std::int64_t now)
+{
+    if (s.stopping || !Enabled())
+        return;
+    std::uint32_t const minSeconds = sPlayerbotAIConfig.minRandomBotChangeStrategyTime;
+    std::uint32_t const maxSeconds = sPlayerbotAIConfig.maxRandomBotChangeStrategyTime;
+    for (auto& [guid, track] : s.bots)
+    {
+        ObjectGuid const botGuid = PlayerGuidOf(guid);
+        Player* const player = BotMgr::Instance().FindBot(botGuid);
+        if (!player)
+        {
+            track.nextStrategyMs = 0;
+            continue;
+        }
+        std::uint32_t const interval = StrategyReapplyIntervalSeconds(minSeconds, maxSeconds, rand32());
+        if (!interval)
+        {
+            track.nextStrategyMs = 0;
+            continue;
+        }
+        if (!track.nextStrategyMs)
+        {
+            track.nextStrategyMs = now + std::int64_t(interval) * 1000;
+            continue;
+        }
+        if (now < track.nextStrategyMs)
+            continue;
+        track.nextStrategyMs = now + std::int64_t(interval) * 1000;
+        if (!BotMgr::Instance().IsFreeBot(botGuid))
+            continue;
+        if (BotActivityLeaseManager::Instance().GetActivity(std::uint32_t(guid)) == BotActivity::Dungeon)
+            continue;
+        PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(player);
+        if (!ai)
+            continue;
+        if (StrategyReapplyHoldsKit(StrategyReapplyInputsFor(player, ai)))
+            continue;
+        AiFactory::ReapplyPoolStrategies(player, ai);
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: pool strategies rotated for {}", track.name);
+    }
+}
+
 // One pass: the states in, the policy's plan out, the core's Login/Logout and the registry's stamps. Returns true when a login
 // was started.
 bool Pass(State& s)
@@ -660,6 +714,7 @@ bool Pass(State& s)
 
     Trim(s.logins, now, world::kPoolLoginWindowMs);
     Trim(s.logouts, now, world::kPoolLogoutWindowMs);
+    RotateStrategies(s, now);
 
     if (s.stopping && !Draining(s))
     {
