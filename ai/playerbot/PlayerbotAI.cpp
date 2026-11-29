@@ -845,8 +845,6 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
     }
 
-    // Transport boarding and alighting are not modelled on this core.
-
     // Viscidus (opt-in "viscidus glob focus", map 531 only): sample the encounter.
     UpdateViscidus(this);
 

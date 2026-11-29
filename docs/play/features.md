@@ -81,6 +81,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Behaviour toggles: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps` | Always | — | [`.bot behavior`](commands/bot-panel.md) |
 | A shaman's totem set, a paladin's blessing, an aura/aspect/poison/sting/pet choice | Always | — | [`.bot choice`](commands/bot-panel.md) |
 | `rest`, `drink`, `eat`, `repair`, `sell`, `learn`, `release` orders | Always | — | [Whisper commands](commands/whispers.md) |
+| Bots follow you onto a boat, zeppelin, tram or city lift, ride with you, and step off with you | Always | — | [Movement](../developers/bot-mechanics.md#3-movement) |
 
 These are the party orders both the `.tb order` console command and the addon's `action` verb accept. Chat users get the four movement/combat orders (`.bot follow`, `stay`, `attack`, `flee`); the rest are reached through the addon or as a server admin with `.tb order`.
 
