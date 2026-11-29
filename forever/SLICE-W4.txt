@@ -508,3 +508,8 @@ ai/playerbot/strategy/values/OutfitListValue.cpp
 ai/playerbot/strategy/generic/ReturnStrategy.cpp
 ai/playerbot/strategy/actions/FactionAction.cpp
 ai/playerbot/strategy/actions/MimicConsumableAction.cpp
+# Server-configured world buffs: the self-apply action the `wbuff` strategy and `need world buff` trigger fire. The
+# parser and gate decision are core-free in ai/playerbot/WorldBuffPolicy.h; the strategy and trigger were already
+# compiled, and SliceAiFactory gives `wbuff` to every non-combat engine. Registered keys: WORLDBUFF_KEYS in
+# forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/WorldBuffAction.cpp

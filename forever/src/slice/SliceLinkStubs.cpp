@@ -51,7 +51,6 @@
 #include "playerbot/strategy/triggers/RpgTriggers.h"
 #include "playerbot/strategy/actions/TellLosAction.h"
 #include "playerbot/strategy/actions/UseMeetingStoneAction.h"
-#include "playerbot/strategy/actions/WorldBuffAction.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
 #include "playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
@@ -206,9 +205,8 @@ bool SummonAction::FindSpotBeside(Player*, Player*, float, float, float&, float&
 // Absent = nothing to log. Value: nothing. Effect: one bot_events.csv row not written.
 void LogDispelPick(PlayerbotAI*, Player*, DispelVerdict const&, Unit*, float) {}
 void LogDispelExcluded(PlayerbotAI*, Player*, DispelVerdict const&, Unit*, float) {}
-// WorldBuffAction.cpp (feature "other legacy services"): absent = the unit needs no world buff. Value: empty list. Effect: NeedWorldBuffTrigger (CureTriggers.cpp)
-// is never active; the trigger key itself is not registered in the slice either (LESS: no buff is asked for).
-std::vector<uint32> WorldBuffAction::NeedWorldBuffs(Unit*) { NoteMisc(); return {}; }
+// WorldBuffAction.cpp is in the slice: it answers NeedWorldBuffs from the AiPlayerbot.WorldBuff lines, so the feature
+// no longer counts here.
 
 // TellLosAction.cpp's three stand-ins (ParseLosModifiers, GoGuidListToObjList, FilterGameObjects) are gone: S1-R2 compiles the real file for
 // the `los` chat command, so the "use gos <modifiers>" form of the use command reads the real ones too. The `GameObjectUse` counter itself

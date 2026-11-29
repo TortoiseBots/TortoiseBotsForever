@@ -611,7 +611,7 @@ void Tick(Brain* brain, uint32 diff)
         // engine's follow walked it off the dock and out of the deck in world space. A fight still gets the engine.
         TortoiseBots::perfguard::Work("engine", "ai", "");
         if (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat())
-            brain->ai->UpdateAI(diff);
+            brain->ai->UpdateAI(diff, false);
         // Before the maps update: a pet the turn just summoned must be moved
         // before its own update can act on a spawn the bot cannot use.
         BotManager::CheckNewPetSpawn(brain->bot, brain->ai);

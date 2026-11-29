@@ -331,7 +331,14 @@ def census(entries):
 def advertised_unread(conf_text, wired):
     """Keys listed in a config file that the compiled build does not consume."""
     listed = re.findall(r"^(?:#\s*)?(AiPlayerbot\.[A-Za-z0-9_.]+)\s*=", conf_text, re.M)
-    return [key for key in dict.fromkeys(listed) if not wired.get(key, False)]
+    # AiPlayerbot.WorldBuff is a repeated-key family whose suffix is parsed by
+    # WorldBuffPolicy.h, not a single key the census can attribute: the loader
+    # reads each full name it enumerates. The template's examples are therefore
+    # not unread knobs.
+    return [key for key in dict.fromkeys(listed)
+            if not wired.get(key, False)
+            and key != "AiPlayerbot.WorldBuff"
+            and not key.startswith("AiPlayerbot.WorldBuff.")]
 
 
 def load_knobs():
@@ -392,6 +399,22 @@ def render(entries, order, nonliteral_keys, wired):
             # An empty default would leave "key = " with a trailing space; the config line is the same without it.
             out.append(("%s = %s" % (key, e["lit"])).rstrip())
         out.append("")
+    out.append("# World buffs a bot gives itself out of combat when it lacks the aura.")
+    out.append("# AiPlayerbot.WorldBuff[.Faction[.Class[.Spec[.MinLevel[.MaxLevel[.EventId]]]]]] = spellId[,spellId...]")
+    out.append("# An absent field and 0 both mean \"do not gate on this\". Faction 1 is Alliance-side and 2 Horde-side;")
+    out.append("# class uses the game's class ids; spec is the talent tab (1-3); the levels are a 1-60 band; event id 0")
+    out.append("# means any time and a nonzero id needs that game event running. A malformed line is logged once and")
+    out.append("# ignored. See docs/server/configuration.md#world-buffs-for-bots.")
+    out.append("#")
+    out.append("# All bots: Rallying Cry of the Dragonslayer.")
+    out.append("# AiPlayerbot.WorldBuff = 22888")
+    out.append("# All level 40 bots: Spirit of Zandalar.")
+    out.append("# AiPlayerbot.WorldBuff.0.0.0.40 = 24425")
+    out.append("# Alliance rogues at level 60: Plainsrunning, Sprint and Speed.")
+    out.append("# AiPlayerbot.WorldBuff.1.4.0.60 = 12566,11305,2379")
+    out.append("# Darkmoon Faire only (event 4): Sayge's Dark Fortune of Damage.")
+    out.append("# AiPlayerbot.WorldBuff.0.0.0.0.0.4 = 23768")
+    out.append("")
     return "\n".join(out)
 
 

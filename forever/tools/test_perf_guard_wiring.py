@@ -253,7 +253,7 @@ class PerfGuardWiring(unittest.TestCase):
         tick = body(read(ENGINE_TICK), "void Tick(Brain* brain, uint32 diff)")
         self.assertIn('TortoiseBots::perfguard::Work("engine", "deliver", "");', tick)
         self.assertIn('TortoiseBots::perfguard::Work("engine", "ai", "");', tick)
-        self.assertLess(tick.index('perfguard::Work("engine", "ai"'), tick.index("UpdateAI(diff)"))
+        self.assertLess(tick.index('perfguard::Work("engine", "ai"'), tick.index("UpdateAI(diff, false)"))
 
         # Each nested subsystem is a scope: a quick query cannot leave its name behind for the caller.
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("pathfind");',

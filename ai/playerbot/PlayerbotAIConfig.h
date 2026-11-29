@@ -8,6 +8,7 @@
 #include "Talentspec.h"
 #include "ActionLogPolicy.h"
 #include "LogFileRotation.h"
+#include "WorldBuffPolicy.h"
 #include "SharedDefines.h"
 #include "GitRevision.h"
 
@@ -1554,15 +1555,7 @@ public:
 
     std::vector<std::string> BotCheatMaskName = { "taxi", "gold", "health", "mana", "power", "item", "cooldown", "repair", "movespeed", "attackspeed", "breath", "quest", "maxMask" };
 
-    struct worldBuff{
-        uint32 spellId;
-        uint32 factionId = 0;
-        uint32 classId = 0;
-        uint32 specId = 0;
-        uint32 minLevel = 0;
-        uint32 maxLevel = 0;
-        uint32 eventId = 0;
-    };
+    using worldBuff = ai::worldbuff::Entry;
 
     std::vector<worldBuff> worldBuffs;
 

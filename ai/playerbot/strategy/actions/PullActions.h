@@ -28,6 +28,7 @@ namespace ai
     {
     public:
         PullRequestAction(PlayerbotAI* ai, std::string name) : ChatCommandAction(ai, name) {}
+        using Action::GetTarget;
 
     protected:
         virtual bool Execute(Event& event) override;

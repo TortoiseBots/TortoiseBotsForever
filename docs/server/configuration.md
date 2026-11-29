@@ -76,6 +76,34 @@ Every setting is documented in a settings page:
 | [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf` + `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
 | [Diagnostic logging](settings/logging.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Module log levels, telemetry streams, CSV logs, and per-bot action log rotation. |
 
+## World buffs for bots
+
+`aiplayerbot.conf` can give bots the aura an event or a city would give a player, without travel or gold. A line lists one or more spell ids; a bot that passes the line's gates and lacks the aura casts it on itself out of combat, wherever it stands. This is separate from the paid [recruiter purchase](settings/hiring.md); the two coexist. The engine reads the lines once, so a change needs a server restart.
+
+```ini
+# all bots: Rallying Cry of the Dragonslayer
+AiPlayerbot.WorldBuff = 22888
+# all level 40 bots: Spirit of Zandalar
+AiPlayerbot.WorldBuff.0.0.0.40 = 24425
+# Alliance rogues at level 60: Plainsrunning, Sprint and Speed
+AiPlayerbot.WorldBuff.1.4.0.60 = 12566,11305,2379
+# only while the Darkmoon Faire (event 4) runs: Sayge's Dark Fortune of Damage
+AiPlayerbot.WorldBuff.0.0.0.0.0.4 = 23768
+```
+
+The key is `AiPlayerbot.WorldBuff` followed by up to six dot-separated fields, in this order; a field that is absent or `0` does not gate.
+
+| Field | Values |
+| :--- | :--- |
+| Faction | `1` Alliance-side (friendly to the human faction template), `2` Horde-side, `0` either |
+| Class | the game's class id (`1` warrior, `2` paladin, `3` hunter, `4` rogue, `5` priest, `7` shaman, `8` mage, `9` warlock, `11` druid), `0` any |
+| Spec | the talent tab, `1`-`3`, `0` any |
+| Minimum level | no buff below this level, `0` no floor |
+| Maximum level | no buff above this level, `0` no ceiling |
+| Event id | the buff needs this game event running, `0` any time |
+
+A malformed line (a non-numeric field, more than six fields, or an empty or non-numeric spell list) is logged once at startup and ignored; the other lines still load. A spell id repeated inside one line is applied once; listed in several lines, the bot skips it as soon as it carries the aura. Removing a line stops its buffs at the next config load; a bot that already carries an aura keeps it until it expires or the `wbuff` strategy is removed.
+
 ## Decision capture
 
 Off by default and meant for test servers: it writes every tick of a running run leader, roughly 12-40 KB a second. What it records, how the files rotate and how a live failure becomes a replay fixture: [Decision capture](decision-capture.md).

@@ -648,7 +648,7 @@ relates_to:
 | `AiPlayerbot.GuildOrderBankGold` | `1` | bool | yes | `forever/src/host/TbHostGuildOrders.cpp` |
 | `AiPlayerbot.GuildOrderPlayerBuy` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.GuildOrderSubOrders` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1442`) |
+| `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1434`) |
 | `AiPlayerbot.GuildOrderBotRank` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.botActiveAlone` | `10` | int | yes | `ai/playerbot/PlayerbotAIActivity.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.RandombotsWalkingRPG` | `0` | bool | yes | `ai/playerbot/strategy/actions/MoveToRpgTargetAction.cpp` |
@@ -679,7 +679,7 @@ relates_to:
 | `AiPlayerbot.ActionCountsLog` | `0` | bool | yes | `ai/playerbot/BotDiagnostics.cpp` |
 | `AiPlayerbot.HealerDiagnostics` | `0` | bool | yes | `ai/playerbot/HealerDiagnostics.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h` |
 | `AiPlayerbot.BotLogFile` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1486`) |
+| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1478`) |
 | `AiPlayerbot.EnableOffSpecStrategies` | `1` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.UseWanderAsDefaultFollowStrategy` | `1` | bool | yes | `ai/playerbot/MovementModePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.DefaultFormation` | `chaos` | string | yes | `ai/playerbot/strategy/values/Formations.cpp` |

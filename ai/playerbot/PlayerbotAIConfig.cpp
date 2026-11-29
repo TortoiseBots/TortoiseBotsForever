@@ -1383,34 +1383,26 @@ bool PlayerbotAIConfig::Initialize()
 
     worldBuffs.clear();
 
-    //Get all config values starting with AiPlayerbot.WorldBuff
-    std::vector<std::string> values = configA.GetValues("AiPlayerbot.WorldBuff");
-
-    if (values.size())
+    // The key family is read by name (its suffix carries the gates), so its
+    // lines are not advertised as single keys: docs/server/configuration.md
+    // documents the form, forever/tools/gen_aiplayerbot_conf.py shows an
+    // example in the template.
+    std::vector<std::string> worldBuffKeys = configA.GetValues("AiPlayerbot.WorldBuff");
+    if (!worldBuffKeys.empty())
     {
+        std::string const prefix = "AiPlayerbot.WorldBuff";
         sLog.outString("Loading WorldBuffs");
-        BarGoLink wbuffBar(values.size());
+        BarGoLink wbuffBar(worldBuffKeys.size());
 
-        for (auto value : values)
+        for (std::string const& key : worldBuffKeys)
         {
-            std::vector<std::string> ids = split(value, '.');
-            std::vector<uint32> params = { 0,0,0,0,0,0 };
-
-            //Extract faction, class, spec, minlevel, maxlevel
-            for (uint8 i = 0; i < 6; i++)
-                if (ids.size() > i + 2)
-                    params[i] = stoi(ids[i + 2]);
-
-            //Get list of buffs for this combination.
-            std::list<uint32> buffs;
-            LoadList<std::list<uint32>>(config.GetStringDefault(value.c_str(), ""), buffs);
-
-            //Store buffs for later application.
-            for (auto buff : buffs)
-            {
-                worldBuff wb = { buff, params[0], params[1], params[2], params[3], params[4], params[5] };
-                worldBuffs.push_back(wb);
-            }
+            std::string const suffix = key.compare(0, prefix.size(), prefix) == 0 ? key.substr(prefix.size()) : key;
+            std::vector<ai::worldbuff::Entry> parsed;
+            std::string error;
+            if (!ai::worldbuff::ParseLine(suffix, config.GetStringDefault(key.c_str(), ""), parsed, error))
+                sLog.outError("AiPlayerbot.WorldBuff line '%s' is malformed (%s); ignored", key.c_str(), error.c_str());
+            else
+                worldBuffs.insert(worldBuffs.end(), parsed.begin(), parsed.end());
 
             wbuffBar.step();
         }

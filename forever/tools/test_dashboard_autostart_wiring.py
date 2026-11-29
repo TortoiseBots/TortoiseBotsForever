@@ -80,12 +80,67 @@ class DashboardAutostartWiring(unittest.TestCase):
         cpp = text(LAUNCHER_CPP)
         self.assertIn("constexpr int kStopGraceMs = 15000;", cpp)
         self.assertIn("CREATE_NEW_PROCESS_GROUP", cpp)
-        stop = re.search(r"void Stop\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
-        self.assertIn("GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid)", stop)
-        self.assertIn("WaitForSingleObject(proc, kStopGraceMs)", stop)
+        stop = re.search(r"void Stop\(\)\s*\{(.*)\n\}", cpp, re.S).group(1)  # greedy: Stop is the last function; a lazy match ends at the first inner block
+        self.assertIn("g_childStdinWrite", stop)
+        # Linux: SIGTERM, then up to the grace period for the daemon's own shutdown.
         self.assertIn("waited < kStopGraceMs", stop)
-        self.assertLess(stop.index("GenerateConsoleCtrlEvent"), stop.index("TerminateProcess"),
-                        "the child is asked to stop before it is killed")
+        self.assertIn("CreatePipe(&hChildStdin, &hStdinWrite", cpp)
+
+    def test_windows_stop_terminates_at_once(self):
+        # Windows live check of 55e74e901: the stop took 17 s instead of 2 s. A CREATE_NO_WINDOW child runs on a hidden
+        # console of its own, GenerateConsoleCtrlEvent reaches only the caller's console yet reported success, and Stop()
+        # waited the whole grace period for a Ctrl+Break that never arrived. Nothing can ask the child to stop today (#510).
+        cpp = text(LAUNCHER_CPP)
+        stop = re.search(r"void Stop\(\)\s*\{(.*)\n\}", cpp, re.S).group(1)
+        win = stop[stop.index("#ifdef _WIN32"):stop.index("#else")]
+        self.assertNotIn("GenerateConsoleCtrlEvent(", win)
+        self.assertNotIn("kStopGraceMs", win)
+        self.assertIn("TerminateProcess(proc, 0);", win)
+        self.assertIn("#510", win)
+        # stdin EOF still goes first, then the kill.
+        self.assertLess(win.index("g_childStdinWrite"), win.index("TerminateProcess(proc, 0)"))
+
+    def test_stop_aborts_the_port_scan(self):
+        # Stop() joins the worker, which may sit in the ten-port probe loop; the flag check keeps the join short.
+        cpp = text(LAUNCHER_CPP)
+        self.assertIn("ChooseHttpPortAvoiding(cfg.httpPort, cfg.serverPorts,", cpp)
+        self.assertIn("[] { return g_stopping.load(); }", cpp)
+        policy = text(POLICY)
+        self.assertIn("if (shouldStop())", policy)
+        self.assertIn("return PortChoice{};", policy)
+
+    def test_the_dashboard_never_takes_a_port_of_the_server(self):
+        # Windows live check of 55e74e901: with WorldServerPort = 8095 (the dashboard's default port) the dashboard took
+        # 8095 in OnWorldInitialized, before the world network started, and the world stopped ("Failed to initialize
+        # network"). The server's own ports are read at Start() and kept out of the choice.
+        cpp = text(LAUNCHER_CPP)
+        ports = cpp[cpp.index("dashboard_autostart::ServerPorts ServerTcpPorts()"):cpp.index("uint16_t ConfiguredHttpPort()")]
+        # The world port is the core's own loaded (clamped) value; the others go through the core's conversions
+        # (review of 4238895f1: an out-of-range setting was dropped while the core still listened on it).
+        self.assertIn("sWorld->getIntConfig(CONFIG_PORT_WORLD)", ports)
+        self.assertIn("ServerPortsFromConfig(", ports)
+        for key, default in (("Ra.Port", 3443), ("SOAP.Port", 7878), ("StatusServer.Port", 8087)):
+            self.assertIn('GetIntDefault("%s", %d)' % (key, default), ports)
+        self.assertNotIn("port <= 65535", ports)
+        start = re.search(r"void Start\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertIn("cfg.serverPorts = ServerTcpPorts();", start)
+        self.assertNotIn("ServerTcpPorts()", cpp[cpp.index("void Worker(LaunchConfig cfg)"):cpp.index("uint16_t HttpPort()")])
+        self.assertIn("is one this server opens itself", cpp)
+        # The daemon binds exactly the chosen port (review of eddc58d47): its own scan has no exclusions, so the
+        # auto-start passes -http-port-exact and the daemon honours it.
+        self.assertIn('plan.args.push_back("-http-port-exact");', text(ROOT / "forever/src/host/TbDashboardAutostartPure.h"))
+        main_go = text(ROOT / "tools/observability/cmd/server/main.go")
+        self.assertIn('flag.Bool("http-port-exact"', main_go)
+        self.assertIn("listenHTTP(*httpHost, *httpPort, *httpPortExact)", main_go)
+        self.assertNotIn("dashboard_autostart::ChooseHttpPort(", cpp)
+
+    def test_child_death_clears_running(self):
+        # Running() gates the GM login line; a dashboard that dies mid-run must stop advertising its URL.
+        cpp = text(LAUNCHER_CPP)
+        self.assertIn("MonitorChild(", cpp)
+        self.assertIn("g_running.store(false);", cpp)
+        stop = re.search(r"void Stop\(\)\s*\{(.*)\n\}", cpp, re.S).group(1)  # greedy: Stop is the file's last function
+        self.assertIn("g_running.store(false);", stop)
 
     def test_catalog_filenames_are_forwarded(self):
         # The module can write its catalogs anywhere; the daemon must read those files, not fixed names in -data-dir.

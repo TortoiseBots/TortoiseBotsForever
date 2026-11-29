@@ -1525,7 +1525,7 @@ void TravelTarget::CheckStatus()
 
     if (GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
     {
-        bool HasArrived = tDestination->IsIn(bot);
+        bool HasArrived = tDestination->IsIn(bot, 0);
 
         if (HasArrived)
         {
