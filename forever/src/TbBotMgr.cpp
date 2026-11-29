@@ -2525,6 +2525,9 @@ void BotMgr::TickQuestGroups(uint32 diff)
 
 void BotMgr::Think(Bot& bot, Player* me)
 {
+    // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
+    // master and no pool record, so the free-bot path below never reached it.
+    autofood::TickTopUp(me);
     // W1: a free bot has no master and no host steering: its engine plays the world (grind, food, loot, roll, buff) and the
     // dead kit (release, corpse run, spirit healer). Think only builds the brain once and otherwise stays out of the way.
     if (bot.free)
@@ -2812,7 +2815,6 @@ void BotMgr::FreeThink(Bot& bot, Player* me)
 {
     if (bot.entry.active)
         return;
-    autofood::TickTopUp(me);
     if (bot.useEngine && !bot.engineFailed && !bot.brain)
     {
         std::string error;

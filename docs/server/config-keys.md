@@ -548,7 +548,7 @@ relates_to:
 | `AiPlayerbot.HireGearTiersEnabled` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRecruiter.cpp` +1 more |
 | `AiPlayerbot.HireGearStartTier` | `0` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/hire/TbHireTiers.cpp` |
 | `AiPlayerbot.HireGearUnlockAccountWide` | `0` | bool | yes | `forever/src/host/hire/TbHireTiers.cpp` |
-| `AiPlayerbot.HireGearAllQuestsAvailable` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
+| `AiPlayerbot.HireGearAllQuestsAvailable` | `0` | bool | yes | `forever/src/host/hire/TbHireTiers.cpp` |
 | `AiPlayerbot.HireGearOptionalMaps` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.HireGearTierCostMultipliers` | `1,1.5,2,3,4,5,6,6` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireTiers.cpp` |
 | `AiPlayerbot.WorldBuffsEnabled` | `1` | bool | yes | `forever/src/host/hire/TbHireWorldBuffs.cpp` |

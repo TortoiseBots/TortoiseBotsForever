@@ -1236,6 +1236,9 @@ AiPlayerbot.HireGearStartTier = 0
 # AiPlayerbot.HireGearUnlockAccountWide  (bool, PlayerbotAIConfig.cpp:1111)
 AiPlayerbot.HireGearUnlockAccountWide = 0
 
+# AiPlayerbot.HireGearAllQuestsAvailable  (bool, PlayerbotAIConfig.cpp:1112)
+AiPlayerbot.HireGearAllQuestsAvailable = 0
+
 # AiPlayerbot.HireGearOptionalMaps  (string, PlayerbotAIConfig.cpp:1115)
 AiPlayerbot.HireGearOptionalMaps = 
 
