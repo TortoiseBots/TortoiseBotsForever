@@ -58,6 +58,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostAbandoned.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
 #include "host/TbHostAltGuild.h"
@@ -528,6 +529,8 @@ public:
         TortoiseBots::HireLifecycle::Instance().Update(diff);
         // Alt-bots: the queued group leaves and the alone-in-instance sweep (host/TbHostAltBots.cpp).
         tbhost::altbots::Update();
+        // The abandoned-instance and orphaned-party sweeps (host/TbHostAbandoned.cpp), every 15 s.
+        tbhost::abandoned::Update(diff);
 #endif
         TortoiseBots::pool::Reset::Update(diff);   // the startup reset, one step and at most one deletion per tick
 #ifdef TORTOISEBOTS_SLICE1
@@ -2435,6 +2438,7 @@ void AddSC_tortoisebots()
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
+    tbhost::abandoned::AddScripts();                  // PlayerScript::OnMapChanged -> owned bots follow their player out of an instance
 #endif
     TortoiseBots::addon::AddScripts();      // #130: PlayerScript::OnAddonMessageSent -> the TBM addon channel (host/TbAddonChannel.cpp)
     TortoiseBots::addoninfo::RegisterAddonVerbsInfo(); // #130 f-info: the "features" and "run" verbs (host/TbAddonInfo.cpp)

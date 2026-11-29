@@ -216,6 +216,12 @@ A dead masterless bot comes back at the nearest graveyard of its faction instead
 The random pause, in seconds, before a free bot releases its spirit.
 **Default:** `3` / `10` · **Values:** seconds · **Restart:** needed
 
+### `AiPlayerbot.AbandonedInstanceGraceSec`
+How long a pool or autonomous bot may stay in a dungeon or raid that no real player is in before the server brings it home.
+**Default:** `90` · **Values:** seconds, `0` disables · **Restart:** needed
+
+The server sweeps these instances every 15 seconds. After the grace the bot leaves its bot-only party, is revived if dead, and teleports to its home bind with its travel target cleared, so the instance copy can close. A party with no real player is disbanded over the same grace. When a real player walks out of an instance, the owned bots still inside follow through the ordinary catch-up; a remotely commanded bot stays with its commander, and a bot in a running dungeon party stays with the run.
+
 ## Questing
 
 ### `AiPlayerbot.AutoDoQuests`
@@ -448,7 +454,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotStartZoneWeights` | See `RandomBotEvenStartZones`. |
 | `AiPlayerbot.RandomBotFactionRatio` | Pool composition balances the factions. |
 | `AiPlayerbot.RelocateHopelessDeaths` | Does nothing. |
-| `AiPlayerbot.AbandonedInstanceGraceSec` | Free-bot instance entry is capped by `TortoiseBots.Free.MaxPerMap.*` instead. |
 | `AiPlayerbot.AmmoStacksNonHunter` | There is no ammo kit on this build. |
 | `AiPlayerbot.RandomBotInvitePlayer` | The engine's own invite row is not part of the build; bots form quest parties through `TortoiseBots.World.GroupQuests`. |
 | `AiPlayerbot.RandomBotGroupNearby` | Same reason as `RandomBotInvitePlayer`. |

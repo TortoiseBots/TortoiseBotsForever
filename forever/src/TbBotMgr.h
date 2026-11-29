@@ -257,6 +257,8 @@ public:
     bool RunningBack(ObjectGuid botGuid) const { auto itr = _bots.find(botGuid); return itr != _bots.end() && itr->second.runBack; }
     bool Practice(ObjectGuid botGuid) const { auto itr = _bots.find(botGuid); return itr != _bots.end() && itr->second.practice; }
     void MarkPractice(ObjectGuid botGuid);
+    // The bot's master left the instance it is still in: the next catch-up may cross from the instance to the open world.
+    void AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master);
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
     // `.tb order <bot> release` and the release rule read this: false while the instance the bot is in has NO entrance (no script or no trigger target),
@@ -344,6 +346,10 @@ private:
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
         std::string followBlockedWhy;
+        // The master left the instance this bot is still in: the next catch-up may cross out of it. Cleared when it lands, when the
+        // master is in an instance again, or when the master binding changes.
+        bool instanceExit = false;
+        ObjectGuid instanceExitMaster;
         // Slice 4 (H4)
         Entry entry;
         Landing landing;

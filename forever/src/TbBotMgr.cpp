@@ -1223,6 +1223,15 @@ bool BotMgr::SetMaster(ObjectGuid characterGuid, ObjectGuid master)
     return true;
 }
 
+void BotMgr::AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master)
+{
+    auto itr = _bots.find(characterGuid);
+    if (itr == _bots.end() || itr->second.master != master)
+        return;
+    itr->second.instanceExit = true;
+    itr->second.instanceExitMaster = master;
+}
+
 // #42: the player accepted the offer. The host has already made him the leader of the two-member group; the bot takes him
 // as its master (the engine's own follow and assist then play it for him) and remembers why.
 bool BotMgr::BindQuestBuddy(ObjectGuid botGuid, ObjectGuid playerGuid)
@@ -2606,6 +2615,13 @@ void BotMgr::Think(Bot& bot, Player* me)
     {
         bool const inInstance = me->GetMap()->Instanceable();
         bool const masterInInstance = master->GetMap()->Instanceable();
+        // The master's map change out of an instance lifts the instance brake for this bot only, until it lands.
+        bool const instanceExitHere = bot.instanceExit && bot.instanceExitMaster == master->GetGUID() && inInstance && !masterInInstance;
+        if (bot.instanceExit && !instanceExitHere)
+        {
+            bot.instanceExit = false;
+            bot.instanceExitMaster.Clear();
+        }
         std::string reason;
         bool wanted = true;
         if (bot.questBuddy)
@@ -2642,7 +2658,7 @@ void BotMgr::Think(Bot& bot, Player* me)
             reason = "commander in another instance";
         else if (masterInInstance)
             reason = "commander in an instance (a bot enters one by its own entry or a console command)";
-        else if (inInstance)
+        else if (inInstance && !instanceExitHere)
             reason = "bot in an instance";
         else if (sameMap && !bot.placed && !far)
             wanted = false;
@@ -2675,6 +2691,8 @@ void BotMgr::Think(Bot& bot, Player* me)
                 if (me->TeleportTo(master->GetWorldLocation()))
                 {
                     bot.followBlocked = false;
+                    bot.instanceExit = false;
+                    bot.instanceExitMaster.Clear();
                     ++bot.catchups;
                     return;
                 }

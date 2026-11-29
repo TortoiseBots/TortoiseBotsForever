@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 580 keys, 571 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 138 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 581 keys, 572 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 137 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -1119,6 +1119,9 @@ AiPlayerbot.WalkTargetOffset = 2.5
 
 # AiPlayerbot.HuntRares  (bool, PlayerbotAIConfig.cpp:993)
 AiPlayerbot.HuntRares = 1
+
+# AiPlayerbot.AbandonedInstanceGraceSec  (int, PlayerbotAIConfig.cpp:994)
+AiPlayerbot.AbandonedInstanceGraceSec = 90
 
 # AiPlayerbot.RepopAtGraveyard  (bool, PlayerbotAIConfig.cpp:995)
 AiPlayerbot.RepopAtGraveyard = 1
