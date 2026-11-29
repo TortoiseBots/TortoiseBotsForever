@@ -79,7 +79,7 @@ body:
     id: version
     attributes:
       label: TortoiseBots version
-      description: The release (Server tab of the dashboard, or the VERSION file), or the commit if you build from source.
+      description: The release (Server tab of the dashboard, or the VERSION.txt file), or the commit if you build from source.
       placeholder: v1.1.0
     validations:
       required: true

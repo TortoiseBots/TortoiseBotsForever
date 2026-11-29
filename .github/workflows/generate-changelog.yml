@@ -86,7 +86,7 @@ jobs:
                   target_ver = f"{maj}.{min_}.{pat + 1}"
 
           print(f"Computed release version: {target_ver} (from previous: {latest_semver}, bump: {bump})")
-          with open("VERSION", "w") as f:
+          with open("VERSION.txt", "w") as f:
               f.write(target_ver + "\n")
 
           github_output = os.environ.get("GITHUB_OUTPUT")
@@ -112,11 +112,11 @@ jobs:
             --tag "${{ steps.version.outputs.release_tag }}" \
             --date "${{ steps.version.outputs.release_tag }} (${{ steps.version.outputs.release_date }})"
 
-      - name: Commit CHANGELOG.md and VERSION
+      - name: Commit CHANGELOG.md and VERSION.txt
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md VERSION
+          git add CHANGELOG.md VERSION.txt
           git commit -m "docs: release ${{ steps.version.outputs.release_tag }} [skip ci]" || echo "Nothing to commit"
           git pull --rebase origin main
           git push origin main
