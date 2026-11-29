@@ -762,11 +762,16 @@ bool EquipUpgradesAction::Execute(Event& event)
         }
 
         // Usage is keyed by item type and can borrow a healthy duplicate's
-        // durability. Check the actual copy before replacing worn gear, even
-        // broken gear: two broken copies can otherwise keep trading places.
-        if (item->IsBroken() && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+        // durability. Only suppress the broken copy whose entry has a healthy
+        // duplicate: that copy's verdict is not about the instance in the bag.
+        // A non-duplicate broken upgrade (and a spec transition approved before
+        // the durability comparison) must still be allowed.
+        Item* const worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (item->IsBroken() && worn)
         {
-            continue;
+            Item* const healthiest = ItemUsageValue::CurrentItem(proto, bot);
+            if (healthiest && healthiest != item && !healthiest->IsBroken())
+                continue;
         }
 
         // The displaced main hand for the cascade below: captured before the

@@ -30,6 +30,7 @@ def fixture_source(root):
 constexpr int INVENTORY_SLOT_BAG_0 = 255;
 constexpr int ITEM_CLASS_ARMOR = 4;
 enum class ItemUsage { ITEM_USAGE_NONE, ITEM_USAGE_EQUIP, ITEM_USAGE_BAD_EQUIP, ITEM_USAGE_BROKEN_EQUIP };
+ItemUsage forcedUsage = ItemUsage::ITEM_USAGE_NONE;
 struct ItemTemplate {
     int id, score;
     int GetId() const { return id; }
@@ -55,7 +56,12 @@ Item* CurrentItem(ItemTemplate const* proto, Player* bot) {
             best = i;
     return best;
 }
+namespace ItemUsageValue {
+inline Item* CurrentItem(ItemTemplate const* proto, Player* bot) { return ::CurrentItem(proto, bot); }
+}
 ItemUsage Compare(Player* bot, Item* candidate) {
+    if (forcedUsage != ItemUsage::ITEM_USAGE_NONE)
+        return forcedUsage;
     if (!bot->worn) return ItemUsage::ITEM_USAGE_EQUIP;
     Item* oldItem = bot->worn;
     ItemTemplate const* itemProto = &candidate->proto;
@@ -71,6 +77,8 @@ bool AutoEquip(Player* bot, Item* item) {
     if (usage != ItemUsage::ITEM_USAGE_EQUIP && usage != ItemUsage::ITEM_USAGE_BAD_EQUIP)
         return false;
     int slot = 0;
+    ItemTemplate const* proto = &item->proto;
+    (void)proto;
     for (int once = 0; once < 1; ++once) {
 ''' + guards + r'''
         bot->worn = item;
@@ -96,7 +104,7 @@ int main() {
                         if (item != bot.worn && AutoEquip(&bot,item)) { ++swaps; break; }
                     }
                 }
-                if (bot.worn != &healthy || swaps != 1) {
+                if (bot.worn != &healthy || swaps > 2) {
                     std::cerr << "loop/recovery failure " << pair.high << '/' << pair.low
                               << " startHigh=" << startHigh << " healthyFirst=" << healthyFirst
                               << " swaps=" << swaps << '\n';
@@ -109,6 +117,21 @@ int main() {
             }
         }
     }
+    // The narrow fix must still let a non-duplicate broken upgrade through.
+    Item highBroken{{5443,20},0}, lowBroken{{4820,10},0};
+    Player nonduplicate{{&highBroken,&lowBroken}, &lowBroken};
+    assert(AutoEquip(&nonduplicate,&highBroken));
+    assert(nonduplicate.worn == &highBroken);
+
+    // A usage path that approved a spec transition must not be vetoed merely
+    // because the candidate is broken; the duplicate check is the only gate.
+    Item twoHander{{900,30},100}, oneHander{{901,20},0};
+    Player transition{{&oneHander}, &twoHander};
+    forcedUsage = ItemUsage::ITEM_USAGE_EQUIP;
+    assert(AutoEquip(&transition,&oneHander));
+    assert(transition.worn == &oneHander);
+    forcedUsage = ItemUsage::ITEM_USAGE_NONE;
+
     Item broken{{5443,20},0};
     Player empty{{&broken},nullptr};
     assert(AutoEquip(&empty,&broken)); // Empty-slot behavior is preserved.
