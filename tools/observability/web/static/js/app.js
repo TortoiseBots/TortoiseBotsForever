@@ -68,7 +68,10 @@
     agentMaps: { probed: false, enabled: false, error: false, files: [], open: '', at: 0 },
     // The 3D map tab: the component runs in its own frame. signature changes only when the set of map/instance
     // slots or their units changes, so a 2 s roster snapshot never rebuilds the pickers or reloads the frame.
-    view3d: { signature: '', src: '', slotKey: '', focus: 0 },
+    view3d: { signature: '', src: '', slotKey: '', focus: 0, floor: null, big: false, underlay: false },
+    // The generated in-game dungeon/raid map art (`gen_forever_art.py --only dungeons`): one entry per instance and floor,
+    // served from /forever-art/dungeons/. Fetched once; a missing folder leaves the panel off.
+    dungeonMaps: { index: { dungeons: [] }, at: 0, loading: false, failed: false },
     server: {
       online: false,
       stale: true,
@@ -705,6 +708,16 @@
     view3dNote: document.getElementById('v3d-note'),
     view3dFrame: document.getElementById('v3d-frame'),
     armory3dBtn: document.getElementById('armory-3d-btn'),
+    view3dUnderlay: document.getElementById('v3d-underlay'),
+    view3dUnderlayImg: document.getElementById('v3d-underlay-img'),
+    view3dDungeon: document.getElementById('v3d-dungeon'),
+    view3dDungeonName: document.getElementById('v3d-dungeon-name'),
+    view3dDungeonFloor: document.getElementById('v3d-dungeon-floor'),
+    view3dDungeonImg: document.getElementById('v3d-dungeon-img'),
+    view3dDungeonSvg: document.getElementById('v3d-dungeon-svg'),
+    view3dDungeonNote: document.getElementById('v3d-dungeon-note'),
+    view3dDungeonEnlarge: document.getElementById('v3d-dungeon-enlarge'),
+    view3dDungeonUnderlay: document.getElementById('v3d-dungeon-underlay'),
 
     // Chart & Console
     activityChart: document.getElementById('activity-chart'),
@@ -3146,8 +3159,8 @@
           : '';
         const pvp = pvpBadge(r.live) || worldPvpBadge(r.live);
         const kind = kindBadge(r.kind);
-        const three = r.live
-          ? ` <a class="bot-3d" title="Open this bot in the 3D map" href="${esc(routeHash({ tab: 'view3d', map: r.live.map, instance: r.live.instance || 0, focus: r.live.guid }))}">3D</a>`
+        const three = r.live && r.live.instance
+          ? ` <a class="bot-3d" title="Open this bot in the 3D dungeon map" href="${esc(routeHash({ tab: 'view3d', map: r.live.map, instance: r.live.instance, focus: r.live.guid }))}">3D</a>`
           : '';
         const name = charName(r);
         return `<a class="bot-name bot-link" style="color: ${classColor(r.cls)};" title="${esc(name)}" href="${esc(routeHash({ tab: 'roster', bot: r.guid, ptab: state.profileTab }))}">${esc(name)}</a>${kind}${pvp ? ` ${pvp}` : ''}${badge}${three}`;
@@ -4820,7 +4833,7 @@
       el.armoryKind.style.display = (live || s) ? '' : 'none';
     }
     if (el.armoryMapBtn) el.armoryMapBtn.style.display = live ? '' : 'none';
-    if (el.armory3dBtn) el.armory3dBtn.style.display = live ? '' : 'none';
+    if (el.armory3dBtn) el.armory3dBtn.style.display = live && live.instance ? '' : 'none';
     if (el.armoryMoney) el.armoryMoney.innerHTML = s ? formatMoney(s.money) : '';
     if (el.armoryPlayed) el.armoryPlayed.textContent = s ? formatPlayed(s.totaltime) : '';
 
@@ -5064,7 +5077,7 @@
 
   function showIn3D() {
     const b = liveBot(state.profileGuid);
-    if (b) go({ tab: 'view3d', map: b.map, instance: b.instance || 0, focus: b.guid });
+    if (b && b.instance) go({ tab: 'view3d', map: b.map, instance: b.instance, focus: b.guid });
   }
 
   function initProfile() {
@@ -9141,8 +9154,11 @@
   // Navmesh; a missing one says why). A stale list is asked for again in the background (30 s with no picture at all, 5 min with one
   // missing) while the list already on screen stays there: a redraw never flashes an empty map.
   function ensureCmdPics(mapId) {
-    if (!state.commanders.realMaps || mapId == null) return undefined;
+    if (mapId == null) return undefined;
+    const fallback = dungeonPicSlots(mapId);
+    if (!state.commanders.realMaps) return fallback || undefined;
     const have = cmdPics.get(mapId);
+    if (!Array.isArray(have) && fallback) return fallback;
     if (have === 'loading') return have;
     if (cmdPics.has(mapId)) {
       const wait = CmdView.pictureRefreshAfter(have);
@@ -9152,9 +9168,9 @@
     cmdPicAsk.set(mapId, Date.now());
     fetch('/api/v1/maps/' + encodeURIComponent(mapId)).then(r => (r.ok ? r.json() : null)).then(ls => {
       const l = CmdView.pictureSlots(ls);
-      cmdPics.set(mapId, l.length ? l : null);
+      cmdPics.set(mapId, l.length ? l : (fallback || null));
       if (state.activeTab === 'commanders') renderCommanders();
-    }).catch(() => { if (!Array.isArray(cmdPics.get(mapId))) cmdPics.set(mapId, null); });
+    }).catch(() => { if (!Array.isArray(cmdPics.get(mapId))) cmdPics.set(mapId, fallback || null); });
     return cmdPics.get(mapId);
   }
 
@@ -14440,6 +14456,43 @@
 
   const VIEW3D_MAX_UNITS = 200;
 
+  // The generated dungeon art is optional and local. One fetch per load is enough; a 404 leaves the panel off and the
+  // 3D view unchanged. A new file is picked up on the next page load.
+  function fetchDungeonMaps() {
+    if (state.dungeonMaps.loading) return;
+    state.dungeonMaps.loading = true;
+    fetch('/forever-art/dungeons/index.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(doc => {
+        state.dungeonMaps.index = DungeonMapView.parse(doc);
+        state.dungeonMaps.at = Date.now();
+        state.dungeonMaps.failed = !doc;
+        cmdPics.clear();
+        cmdPicAsk.clear();
+        if (state.activeTab === 'view3d') renderView3d();
+        if (state.activeTab === 'commanders') renderCommanders();
+        if (state.activeTab === 'dungeons') renderDungeons();
+      })
+      .catch(() => { state.dungeonMaps.failed = true; })
+      .finally(() => { state.dungeonMaps.loading = false; });
+  }
+
+  // The Commander card's picture slots, when the daemon has no map folder: the generated floor art is the same
+  // world-to-drawing projection, so it plugs into the existing picture path as one slot per floor.
+  function dungeonPicSlots(mapID) {
+    const d = typeof DungeonMapView !== 'undefined' ? DungeonMapView.forMap(state.dungeonMaps.index, mapID) : null;
+    if (!d) return null;
+    return d.floors.map((f, i) => ({
+      kind: 'worldmap',
+      floor: `${i + 1}f`,
+      key: `worldmap ${i + 1}f`,
+      label: d.floors.length > 1 ? `Dungeon floor ${f.floor}` : 'Dungeon map',
+      available: true,
+      url: DungeonMapView.imageURL(f),
+      x: -f.left, y: -f.top, w: f.left - f.right, h: f.top - f.bottom,
+    }));
+  }
+
   function view3DID(map, instance, focus) {
     return `m${Number(map) || 0}i${Number(instance) || 0}` + (focus ? `g${focus}` : '');
   }
@@ -14451,6 +14504,8 @@
     state.bots.forEach(b => {
       const map = Number(b.map) || 0;
       const instance = Number(b.instance) || 0;
+      // Dungeons and raids only: the open world and battlegrounds are out of scope for this view.
+      if (!instance || b.pvp === 'bg') return;
       const key = `${map}:${instance}`;
       let g = groups.get(key);
       if (!g) {
@@ -14473,7 +14528,8 @@
   }
 
   function view3DGroupLabel(g) {
-    const name = g.zone ? getZoneName(g.zone, g.map) : `Map ${g.map}`;
+    const d = typeof DungeonMapView !== 'undefined' ? DungeonMapView.forMap(state.dungeonMaps.index, g.map) : null;
+    const name = d ? d.name : (g.zone ? getZoneName(g.zone, g.map) : `Map ${g.map}`);
     const place = g.instance ? `copy ${g.instance}` : 'open world';
     return `${name} · ${place} · ${g.bots.length} ${g.bots.length === 1 ? 'unit' : 'units'}`;
   }
@@ -14497,6 +14553,98 @@
     } catch (e) { /* a frame from another origin keeps its own page */ }
   }
 
+  const V3D_SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function hideDungeonPanel() {
+    if (el.view3dDungeon) el.view3dDungeon.hidden = true;
+    if (el.view3dUnderlay) el.view3dUnderlay.hidden = true;
+  }
+
+  // The corner in-game map: the current floor of the instance the followed unit stands in, its party as dots, and a
+  // click-to-follow on each dot. It reads the roster the dashboard already holds; the art is the operator's own
+  // generated folder, so a missing index simply leaves the panel off.
+  function renderDungeonPanel(group) {
+    if (!el.view3dDungeon || typeof DungeonMapView === 'undefined') { hideDungeonPanel(); return; }
+    const dungeon = DungeonMapView.forMap(state.dungeonMaps.index, group.map);
+    if (!dungeon) { hideDungeonPanel(); return; }
+
+    const bots = group.bots;
+    const focusBot = bots.find(b => b.guid === state.view3d.focus) || bots[0] || null;
+    const floor = DungeonMapView.floorAt(dungeon, focusBot ? focusBot.z : null, state.view3d.floor);
+    if (!floor) { hideDungeonPanel(); return; }
+    state.view3d.floor = floor.floor;
+
+    el.view3dDungeon.hidden = false;
+    if (el.view3dDungeonName) el.view3dDungeonName.textContent = `${dungeon.name} · floor ${floor.floor}`;
+
+    if (el.view3dDungeonFloor) {
+      const wanted = String(floor.floor);
+      if (el.view3dDungeonFloor.options.length !== dungeon.floors.length || el.view3dDungeonFloor.dataset.map !== String(dungeon.map)) {
+        el.view3dDungeonFloor.dataset.map = String(dungeon.map);
+        el.view3dDungeonFloor.replaceChildren(...dungeon.floors.map(f => {
+            const o = document.createElement('option');
+            o.value = String(f.floor);
+            o.textContent = `Floor ${f.floor}`;
+            return o;
+          }));
+      }
+      el.view3dDungeonFloor.value = wanted;
+      el.view3dDungeonFloor.hidden = dungeon.floors.length < 2;
+    }
+
+    const url = DungeonMapView.imageURL(floor);
+    if (el.view3dDungeonImg && el.view3dDungeonImg.getAttribute('src') !== url) el.view3dDungeonImg.setAttribute('src', url);
+    if (el.view3dUnderlayImg && el.view3dUnderlayImg.getAttribute('src') !== url) el.view3dUnderlayImg.setAttribute('src', url);
+    if (el.view3dUnderlay) el.view3dUnderlay.hidden = !state.view3d.underlay;
+    const stage = el.view3dDungeon.closest('.v3d-stage');
+    if (stage) stage.classList.toggle('v3d-underlay-on', !!state.view3d.underlay);
+
+    const svg = el.view3dDungeonSvg;
+    if (!svg) return;
+    svg.setAttribute('viewBox', `0 0 ${floor.width} ${floor.height}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.replaceChildren();
+    const radius = Math.max(6, Math.round(floor.width / 120));
+    bots.forEach(b => {
+      const p = DungeonMapView.dot(floor, b);
+      if (!p) return;
+      const color = classColor(b.class);
+      const g = document.createElementNS(V3D_SVG_NS, 'g');
+      g.setAttribute('class', 'v3d-unit' + (b.guid === state.view3d.focus ? ' followed' : '') + (b.player ? ' player' : '') + (b.state === 'dead' ? ' dead' : '') + (p.off ? ' off' : ''));
+      g.setAttribute('data-guid', String(b.guid));
+      const title = document.createElementNS(V3D_SVG_NS, 'title');
+      title.textContent = `${charName(b)} · ${b.hp || 0}/${b.max_hp || 0}`;
+      g.appendChild(title);
+      if (b.guid === state.view3d.focus) {
+        const ring = document.createElementNS(V3D_SVG_NS, 'circle');
+        ring.setAttribute('cx', p.x); ring.setAttribute('cy', p.y);
+        ring.setAttribute('r', radius * 1.75);
+        ring.setAttribute('class', 'v3d-unit-ring');
+        g.appendChild(ring);
+      }
+      const dir = DungeonMapView.facing(b.o);
+      const line = document.createElementNS(V3D_SVG_NS, 'line');
+      line.setAttribute('x1', p.x); line.setAttribute('y1', p.y);
+      line.setAttribute('x2', p.x + dir.x * radius * 2.6);
+      line.setAttribute('y2', p.y + dir.y * radius * 2.6);
+      line.setAttribute('class', 'v3d-unit-facing');
+      line.setAttribute('stroke', color);
+      g.appendChild(line);
+      const dot = document.createElementNS(V3D_SVG_NS, 'circle');
+      dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y); dot.setAttribute('r', radius);
+      dot.setAttribute('fill', b.state === 'dead' ? '#6b7280' : color);
+      dot.setAttribute('class', 'v3d-unit-dot');
+      g.appendChild(dot);
+      svg.appendChild(g);
+    });
+
+    if (el.view3dDungeonNote) {
+      const off = bots.filter(b => { const p = DungeonMapView.dot(floor, b); return p && p.off; }).length;
+      el.view3dDungeonNote.textContent = `${bots.length} ${bots.length === 1 ? 'unit' : 'units'} on this floor`
+        + (off ? `, ${off} off the map` : '') + ' · click a dot to follow';
+    }
+  }
+
   function renderView3d() {
     if (!el.view3dBody) return;
     const groups = view3DGroups();
@@ -14504,6 +14652,7 @@
       if (el.view3dEmpty) el.view3dEmpty.style.display = '';
       if (el.view3dBody) el.view3dBody.style.display = 'none';
       stopView3D();
+      hideDungeonPanel();
       state.view3d.signature = '';
       state.view3d.slotKey = '';
       return;
@@ -14515,6 +14664,7 @@
       groups.find(g => g.key === state.view3d.slotKey) || groups[0];
     if (el.view3dEmpty) el.view3dEmpty.style.display = 'none';
     if (el.view3dBody) el.view3dBody.style.display = '';
+    if (state.view3d.slotKey !== group.key) state.view3d.floor = null;
     state.view3d.slotKey = group.key;
 
     // A route naming a slot that has emptied out is repaired in place, so a stale link lands on the view it shows.
@@ -14568,6 +14718,7 @@
       el.view3dFrame.setAttribute('src', src);
       state.view3d.src = src;
     }
+    renderDungeonPanel(group);
   }
 
   function view3DCurrentGroup() {
@@ -14576,6 +14727,7 @@
   }
 
   function initView3D() {
+    fetchDungeonMaps();
     if (el.view3dSlot) {
       el.view3dSlot.addEventListener('change', () => {
         const group = view3DGroups().find(g => g.key === el.view3dSlot.value);
@@ -14587,6 +14739,37 @@
         const group = view3DCurrentGroup();
         const focus = Number(el.view3dFollow.value) || 0;
         if (group) go({ tab: 'view3d', map: group.map, instance: group.instance, focus: focus || null });
+      });
+    }
+    if (el.view3dDungeonFloor) {
+      el.view3dDungeonFloor.addEventListener('change', () => {
+        state.view3d.floor = Number(el.view3dDungeonFloor.value) || null;
+        const group = view3DCurrentGroup();
+        if (group) renderDungeonPanel(group);
+      });
+    }
+    if (el.view3dDungeonEnlarge) {
+      el.view3dDungeonEnlarge.addEventListener('click', () => {
+        state.view3d.big = !state.view3d.big;
+        if (el.view3dDungeon) el.view3dDungeon.classList.toggle('v3d-dungeon-big', state.view3d.big);
+        el.view3dDungeonEnlarge.textContent = state.view3d.big ? 'Shrink' : 'Enlarge';
+      });
+    }
+    if (el.view3dDungeonUnderlay) {
+      el.view3dDungeonUnderlay.addEventListener('click', () => {
+        state.view3d.underlay = !state.view3d.underlay;
+        el.view3dDungeonUnderlay.classList.toggle('on', state.view3d.underlay);
+        const group = view3DCurrentGroup();
+        if (group) renderDungeonPanel(group);
+      });
+    }
+    if (el.view3dDungeonSvg) {
+      el.view3dDungeonSvg.addEventListener('click', (e) => {
+        const node = e.target.closest && e.target.closest('[data-guid]');
+        if (!node) return;
+        const group = view3DCurrentGroup();
+        const guid = Number(node.dataset.guid);
+        if (group && guid) go({ tab: 'view3d', map: group.map, instance: group.instance, focus: guid });
       });
     }
   }

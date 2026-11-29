@@ -803,6 +803,7 @@ func main() {
 	}))
 
 	mux.Handle("/forever-art/maps/", requireAuth(noCache(serveArtSubdir(*artDir, "maps", "/forever-art/maps/")).ServeHTTP))
+	mux.Handle("/forever-art/dungeons/", requireAuth(noCache(serveArtSubdir(*artDir, "dungeons", "/forever-art/dungeons/")).ServeHTTP))
 	mux.Handle("/forever-art/icons/", requireAuth(noCache(serveArtSubdir(*artDir, "icons", "/forever-art/icons/")).ServeHTTP))
 
 	// The 3D map (`web/static/view3d/`, the agent's reusable component): one live frame from the roster the module already

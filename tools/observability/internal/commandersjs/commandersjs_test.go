@@ -61,6 +61,12 @@ func TestPartyRowsJS(t *testing.T) {
 	runCheck(t, "partyrows_check.js", "../../web/static/js/app.js")
 }
 
+// TestDungeonMapJS runs dungeonmap_check.js: the generated dungeon index, the floor a height belongs to and the
+// world-to-image projection.
+func TestDungeonMapJS(t *testing.T) {
+	runCheck(t, "dungeonmap_check.js")
+}
+
 // TestPathsJS runs paths_check.js: bot trails and their stored history, run steps and their route, stall spots, objects, aggro radius, heal
 // and crowd-control lines.
 func TestPathsJS(t *testing.T) {

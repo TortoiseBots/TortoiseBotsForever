@@ -230,9 +230,11 @@ The module serves no scene geometry. The server has the navigation-mesh files, b
 
 ### The 3D map tab
 
-The **3D map** tab embeds the agent repository's reusable viewer (`tools/observability/web/static/view3d/`, copied with its own licence and one compatibility edit in `overlay.js` so a structured cast renders its name) in a frame. The frame is created only when the tab is shown and unloaded when it is left, so an unwatched view costs nothing. Bots and real players appear together with name and health, coloured by faction: Alliance blue, Horde red, an unknown race grey, and the followed unit gold. The map or dungeon-copy picker lists every slot that currently holds units, with its count; **Follow** chooses the unit the camera tracks. The scene keeps the nearest 200 units around the follow target and the caption says when the rest are left out.
+The **3D map** tab embeds the agent repository's reusable viewer (`tools/observability/web/static/view3d/`, copied with its own licence and one compatibility edit in `overlay.js` so a structured cast renders its name) in a frame. It covers **dungeons and raids only**: the picker lists instance copies that currently hold units, with their count. Bots and real players appear together with name and health, coloured by faction: Alliance blue, Horde red, an unknown race grey, and the followed unit gold. **Follow** chooses the unit the camera tracks. The scene keeps the nearest 200 units around the follow target and the caption says when the rest are left out.
 
-The Commander tab's map has the same **3D** button next to Layers: it covers the 2D map with the viewer, focused on that group's lead and following its party, and toggles back. The 2D map and its layers keep working underneath. The Bots list and a bot's profile also open the standalone tab on that bot.
+A corner panel shows the client's own in-game dungeon map for the followed unit's floor: selected from its height against the floor's z range, or with a floor picker when the art has no z bands. Unit dots use class colours, the followed unit is ringed in gold, and a click on a dot follows that unit. **Enlarge** grows the panel; **Underlay** shows the same floor art faintly under the 3D frame.
+
+The Commander tab's map has the same **3D** button next to Layers: it covers the 2D map with the viewer, focused on that group's lead and following its party, and toggles back. The 2D map and its layers keep working underneath, and when no `--map-dir` picture folder is configured it reuses the generated dungeon floor art in the same picture picker. The Bots list and a bot's profile also open the standalone tab on that bot.
 
 The component reads these routes (all read-only and behind the normal GM login):
 
@@ -245,6 +247,24 @@ The component reads these routes (all read-only and behind the normal GM login):
 | `GET /api/view3d/assets/<mapId>/...` | The optional scene folder, served read-only. |
 
 A live unit carries its position, facing, health, power, target and state; `race`, `gender` and `action` are joined from the dashboard's own data (the character sweep and the commander report). A cast is included when the commander report has one (`cast.name`, `cast.target`); the module does not yet report a bot's cast id or cast time in the roster, and no display id, so those fields are absent until it does.
+
+## Dungeon and raid map art (generated locally)
+
+The panel's floor art is the client's own in-game dungeon map, generated from the operator's install. It is never committed or shipped:
+
+```bash
+python3 tools/observability/scripts/gen_forever_art.py \
+  --client "/path/to/World of Warcraft" \
+  --dbc-dir "/path/to/extracted/dbc/enUS" \
+  --listfile /path/to/build-listfile.csv \
+  --out /path/to/forever-art --only dungeons
+```
+
+The script prefers UiMap rows of type Dungeon/Micro with `UiMapAssignment` world bounds. The classic-derived client this project targets has none, so it falls back to the client's own `interface/worldmap/<dungeon>/<stem><floor>_<tile>.blp` folders, found through the build listfile, and takes the map bounds from `web/data/zones.json`. It writes `<out>/dungeons/<id>.webp` per floor plus `<out>/dungeons/index.json` (map, name, floor, image, `loc_left`/`loc_right`/`loc_top`/`loc_bottom`, optional `z_min`/`z_max`). Point the daemon's `--art-dir` at `<out>`; the daemon serves the folder read-only under `/forever-art/dungeons/`. The listfile can be generated for the installed build with any CASC listfile source; the art itself always comes from the local client.
+
+The classic build has one bounds rectangle per instance, so every floor shares it and the index carries no z band; the floor picker is then the way to change floors. A client with dungeon UiMaps gives each floor its own bounds and z range.
+
+
 
 ## 3D scene files (generated locally)
 

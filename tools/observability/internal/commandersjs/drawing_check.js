@@ -169,7 +169,7 @@ const picsFn = (() => { const i = src.indexOf("  function ensureCmdPics("); asse
 assert.ok(/CmdView\.pictureRefreshAfter\(have\)/.test(picsFn), "the retry interval comes from the slots (30 s none, 5 min partial, never complete)");
 assert.ok(/if \(!cmdPics\.has\(mapId\)\) cmdPics\.set\(mapId, 'loading'\);/.test(picsFn), "only the first ask sets the loading state");
 assert.ok(/if \(have === 'loading'\) return have;/.test(picsFn), "an answer in flight is not asked for again");
-assert.ok(/if \(!Array\.isArray\(cmdPics\.get\(mapId\)\)\) cmdPics\.set\(mapId, null\);/.test(picsFn), "a failed refresh keeps a list on screen");
+assert.ok(/if \(!Array\.isArray\(cmdPics\.get\(mapId\)\)\) cmdPics\.set\(mapId, fallback \|\| null\);/.test(picsFn), "a failed refresh keeps a list on screen (or falls back to the generated dungeon art)");
 
 // ---- a path with a teleport is drawn in pieces, with a swirl where it broke and a skull where the bot died
 {
