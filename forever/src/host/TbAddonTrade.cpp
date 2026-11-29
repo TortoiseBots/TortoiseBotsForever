@@ -12,6 +12,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/run/TbRunHooks.h"
 #include "host/TbHostGuildOrderEnchant.h"
+#include "host/TbHostThievery.h"
 #include "TbBotMgr.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -303,7 +304,7 @@ class tortoisebots_trade_tick : public WorldScript
 public:
     tortoisebots_trade_tick() : WorldScript("tortoisebots_trade_tick") { }
 
-    void OnUpdate(uint32 /*diff*/) override
+    void OnUpdate(uint32 diff) override
     {
         if (!BotMgr::Instance().Enabled())
         {
@@ -340,12 +341,19 @@ public:
             in.serial = myTrade->GetSerial();
             in.awaitingProposerBusy = myTrade->IsAwaitingProposerBusy();
             in.traderAllowed = trader && CheckOwnerVerdict(trader, bot) == player::Verdict::Allowed;
+            in.awaitingTradePick = tbhost::thievery::TradeLockboxPending(bot);
             if (in.hasPartnerTrade)
             {
                 in.hisAccepted = hisTrade->IsAccepted();
                 in.myAccepted = myTrade->IsAccepted();
                 in.hisServerStateIndex = hisTrade->GetServerStateIndex();
             }
+
+            // A locked box the player parks in the Do Not Trade slot is
+            // picked in this window (TbHostThievery.cpp); the tick only
+            // reaches an owner-level trade, as the accept below does.
+            if (in.traderAllowed)
+                tbhost::thievery::TickTradedLockbox(bot, diff);
 
             TradeBotState prevState;
             if (auto it = g_tradeStates.find(key); it != g_tradeStates.end())
@@ -373,6 +381,9 @@ public:
                     WorldPackets::Trade::AcceptTrade accept{ WorldPacket(CMSG_ACCEPT_TRADE) };
                     accept.StateIndex = in.hisServerStateIndex;
                     bot->GetSession()->HandleAcceptTradeOpcode(accept);
+                    // The core applied a stored Pick Lock while completing the
+                    // trade: read the box's unlocked flag back.
+                    tbhost::thievery::ConfirmTradedLockbox(bot);
                     break;
                 }
                 case TradeTickAction::None:
@@ -398,7 +409,10 @@ public:
                 }
             }
             if (!stillActive)
+            {
+                tbhost::thievery::ForgetTradedLockbox(static_cast<std::uint32_t>(it->first));
                 it = g_tradeStates.erase(it);
+            }
             else
                 ++it;
         }

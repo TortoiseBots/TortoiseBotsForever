@@ -103,6 +103,15 @@ inline bool LockboxNeedsARogue(LockboxGate gate)
     return gate == LockboxGate::NoPickLockSpell || gate == LockboxGate::NoSkill;
 }
 
+// A real player parks a locked box in the trade window's Do Not Trade slot
+// and the rogue picks it there. Only the player's own box, and only one the
+// bag gate would open now: an already unlocked box is the player's to take,
+// and a box this rogue is short of skill for stays where it is.
+inline bool TradeLockboxUseful(bool isRogue, bool traderIsPlayer, bool hasBox, LockboxGate gate)
+{
+    return isRogue && traderIsPlayer && hasBox && gate == LockboxGate::Ok;
+}
+
 enum class PickpocketBotGate : std::uint8_t
 {
     Ready,

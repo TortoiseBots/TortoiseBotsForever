@@ -259,6 +259,30 @@ int main()
         CHECK(prof::kLockpickingSkillId == 633, "Lockpicking skill line is 633");
     }
 
+    // 11. Trade window: a real player's locked box is picked, nothing else.
+    {
+        CHECK(prof::TradeLockboxUseful(true, true, true, prof::LockboxGate::Ok),
+              "a player's locked box is picked");
+        CHECK(!prof::TradeLockboxUseful(false, true, true, prof::LockboxGate::Ok),
+              "a non-rogue leaves the box alone");
+        CHECK(!prof::TradeLockboxUseful(true, false, true, prof::LockboxGate::Ok),
+              "another bot's box is left alone");
+        CHECK(!prof::TradeLockboxUseful(true, true, false, prof::LockboxGate::Ok),
+              "an empty Do Not Trade slot is left alone");
+        CHECK(!prof::TradeLockboxUseful(true, true, true, prof::LockboxGate::Unlocked),
+              "an already open box is left alone");
+        CHECK(!prof::TradeLockboxUseful(true, true, true, prof::LockboxGate::LowSkill),
+              "a box below the rogue's skill is left alone");
+        CHECK(!prof::TradeLockboxUseful(true, true, true, prof::LockboxGate::NoPickLockSpell),
+              "a rogue without Pick Lock leaves it");
+        CHECK(!prof::TradeLockboxUseful(true, true, true, prof::LockboxGate::NotLockpicking),
+              "a lock the core does not open with Lockpicking is left");
+        CHECK(!prof::TradeLockboxUseful(true, true, true, prof::LockboxGate::NoLock),
+              "an item without a lock is left");
+        CHECK(!prof::TradeLockboxUseful(true, true, true, prof::LockboxGate::NotAContainer),
+              "a locked item with no loot is left");
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

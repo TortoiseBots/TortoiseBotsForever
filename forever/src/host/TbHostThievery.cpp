@@ -1,4 +1,5 @@
-// Host thievery (TBF #153): the three rogue services on the per-bot tick.
+// Host thievery (TBF #153): the rogue services, three on the per-bot tick and
+// the trade window's on the trade tick.
 //
 // Pickpocket: Stealth 1784 then Pick Pocket 921 on a nearby humanoid whose
 // pickpocketing loot is still there (Creature::CanGeneratePickPocketLoot,
@@ -11,6 +12,11 @@
 // the guild's best rogue bot (online or offline), the rogue opens it at a
 // mailbox and mails the contents back; the core charges the 30-copper
 // postage per mail (MailHandler.cpp:171) and the box's own coins cover it.
+// Trade box: a real player parks a locked box in their Do Not Trade slot and
+// the rogue's Pick Lock, cast at the trade item, opens that item when the
+// trade completes (SpellCastTargets::Update resolves TARGET_FLAG_TRADE_ITEM
+// through the trade data, Spell.cpp:415; the Do Not Trade item is never
+// traded, so the box comes back to the player unlocked).
 //
 // The gates are in ai/playerbot/policy/profession/ThieveryPolicy.h
 // (core-free, standalone-tested). Nothing here is stored: the mailbox is the
@@ -62,6 +68,7 @@
 #include "SharedDefines.h"
 #include "SpellDefines.h"
 #include "SpellPackets.h"
+#include "TradeData.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -101,6 +108,7 @@ constexpr uint64_t kBoxErrandTimeoutMs = 60000;
 constexpr uint64_t kPickErrandTimeoutMs = 25000;
 constexpr uint64_t kPickBackoffMs = 60000;
 constexpr uint64_t kStealthRetryMs = 1200;
+constexpr uint64_t kTradeRetryMs = 3000;
 constexpr float kPickSearchYd = 20.0f;
 constexpr float kPickCastYd = 5.0f;
 constexpr float kMailboxWalkYd = 500.0f;
@@ -183,6 +191,28 @@ struct BotState
 std::unordered_map<uint32_t, BotState>& States()
 {
     static std::unordered_map<uint32_t, BotState> states;
+    return states;
+}
+
+// A trade window's Do Not Trade box, by bot guid low. The serial and the box
+// tell a new window or a new box from the one already picked; the retry clock
+// keeps a refused cast from being sent on every world tick. `armed` is the
+// core's stored Pick Lock (TradeData::SetSpell at the end of the cast), which
+// the trade completion applies to the box.
+struct TradeBoxState
+{
+    uint64_t nowMs = 0;
+    uint64_t tradeSerial = 0;
+    uint64_t boxGuidLow = 0;
+    uint64_t nextTryMs = 0;
+    uint32_t traderGuidLow = 0;
+    uint32_t casts = 0;
+    bool armed = false;
+};
+
+std::unordered_map<uint32_t, TradeBoxState>& TradeBoxStates()
+{
+    static std::unordered_map<uint32_t, TradeBoxState> states;
     return states;
 }
 
@@ -1273,6 +1303,37 @@ bool StartPickpocket(Player* bot, BotState& st)
     return true;
 }
 
+// The trade window's two sides and the box the partner parked in its Do Not
+// Trade slot. False when there is no live window between the two players.
+struct TradedBox
+{
+    TradeData* myTrade = nullptr;
+    Player* trader = nullptr;
+    Item* box = nullptr;
+    uint64_t serial = 0;
+    uint64_t boxGuidLow = 0;
+};
+
+bool ReadTradedBox(Player* bot, TradedBox& out)
+{
+    out = TradedBox{};
+    if (!bot || !bot->GetSession() || !bot->IsInWorld())
+        return false;
+    TradeData* myTrade = bot->GetTradeData();
+    if (!myTrade)
+        return false;
+    Player* trader = myTrade->GetTrader();
+    TradeData* hisTrade = trader ? trader->GetTradeData() : nullptr;
+    if (!hisTrade || hisTrade->GetTrader() != bot)
+        return false;
+    out.myTrade = myTrade;
+    out.trader = trader;
+    out.serial = myTrade->GetSerial();
+    out.box = hisTrade->GetItem(TRADE_SLOT_NONTRADED);
+    out.boxGuidLow = out.box ? out.box->GetGUID().GetCounter() : 0;
+    return true;
+}
+
 } // namespace
 
 void LoadConfig()
@@ -1383,6 +1444,131 @@ void TickThievery(Player* bot, uint32_t diffMs)
     }
 }
 
+// The pick the trade window still has to receive: a useful box sits in the
+// partner's Do Not Trade slot, its flag is still set, and this side's trade
+// data does not hold the stored pick. Only a live bot that can cast holds the
+// accept, so a box nobody can open never blocks the trade.
+bool TradeLockboxPending(Player* bot)
+{
+    if (!LockboxesEnabled())
+        return false;
+    TradedBox traded;
+    if (!ReadTradedBox(bot, traded) || !traded.box || !traded.box->IsLocked())
+        return false;
+    if (!bot->IsAlive() || bot->IsInCombat())
+        return false;
+    LockboxGate const gate = ClassifyBox(bot, traded.box);
+    if (!TradeLockboxUseful(bot->GetClass() == CLASS_ROGUE, !IsBotCharacter(traded.trader->GetGUID()),
+            true, gate))
+        return false;
+    return traded.myTrade->GetSpell() == 0;
+}
+
+void TickTradedLockbox(Player* bot, uint32_t diffMs)
+{
+    if (!LockboxesEnabled())
+        return;
+    TradedBox traded;
+    if (!ReadTradedBox(bot, traded))
+        return;
+
+    uint32_t const key = bot->GetGUID().GetCounter();
+    auto found = TradeBoxStates().find(key);
+    if (found != TradeBoxStates().end() &&
+        (found->second.tradeSerial != traded.serial || found->second.boxGuidLow != traded.boxGuidLow))
+        found = TradeBoxStates().erase(found);
+
+    if (!traded.box)
+    {
+        if (found != TradeBoxStates().end())
+            TradeBoxStates().erase(found);
+        return;
+    }
+
+    LockboxGate const gate = ClassifyBox(bot, traded.box);
+    if (gate == LockboxGate::Unlocked)
+    {
+        if (found != TradeBoxStates().end() && found->second.casts)
+            TC_LOG_INFO("tortoisebots", "[W7] lockbox-traded-open bot={} item={} guid={}",
+                bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow);
+        if (found != TradeBoxStates().end())
+            TradeBoxStates().erase(found);
+        return;
+    }
+
+    if (!TradeLockboxUseful(bot->GetClass() == CLASS_ROGUE, !IsBotCharacter(traded.trader->GetGUID()),
+            true, gate))
+    {
+        if (found != TradeBoxStates().end())
+            TradeBoxStates().erase(found);
+        return;
+    }
+
+    if (found == TradeBoxStates().end())
+    {
+        found = TradeBoxStates().emplace(key, TradeBoxState{}).first;
+        found->second.tradeSerial = traded.serial;
+        found->second.boxGuidLow = traded.boxGuidLow;
+        found->second.traderGuidLow = traded.trader->GetGUID().GetCounter();
+    }
+    TradeBoxState& st = found->second;
+    st.nowMs += diffMs;
+
+    // The core stores the pick in this side's trade data when the cast bar
+    // ends (Spell.cpp:3840); the trade completion then applies it to the box.
+    if (traded.myTrade->GetSpell() != 0)
+    {
+        if (!st.armed)
+        {
+            st.armed = true;
+            TC_LOG_DEBUG("tortoisebots", "[W7] lockbox-traded-cast bot={} item={} guid={}",
+                bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow);
+        }
+        return;
+    }
+    st.armed = false;
+
+    if (!bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false))
+        return;
+    if (st.nowMs < st.nextTryMs)
+        return;
+
+    // TARGET_FLAG_TRADE_ITEM resolves to the other side's Do Not Trade item
+    // (SpellCastTargets::Update, Spell.cpp:415); EffectOpenLock clears its
+    // unlocked flag on trade completion. No trade slot is written here.
+    if (st.casts)
+        TC_LOG_DEBUG("tortoisebots", "[W7] lockbox-traded-retry bot={} item={} guid={} casts={}",
+            bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow, st.casts);
+    ++st.casts;
+    st.nextTryMs = st.nowMs + kTradeRetryMs;
+    CastSpellAt(bot, kPickLockSpellId, TARGET_FLAG_TRADE_ITEM, ObjectGuid::Empty, ObjectGuid::TradeItem);
+}
+
+bool ConfirmTradedLockbox(Player* bot)
+{
+    if (!bot)
+        return false;
+    uint32_t const key = bot->GetGUID().GetCounter();
+    auto const found = TradeBoxStates().find(key);
+    if (found == TradeBoxStates().end() || !found->second.armed || !found->second.traderGuidLow)
+        return false;
+    if (bot->GetTradeData())
+        return false;   // the accept did not complete the window: keep waiting
+
+    TradeBoxState const st = found->second;
+    TradeBoxStates().erase(found);
+
+    Player* trader = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(st.traderGuidLow));
+    Item* box = trader ? trader->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(st.boxGuidLow)) : nullptr;
+    if (box && !box->IsLocked())
+        TC_LOG_INFO("tortoisebots", "[W7] lockbox-traded-open bot={} item={} guid={}",
+            bot->GetName(), box->GetEntry(), st.boxGuidLow);
+    else
+        TC_LOG_INFO("tortoisebots", "[W7] lockbox-traded-fail bot={} guid={} reason=not-opened",
+            bot->GetName(), st.boxGuidLow);
+    return true;
+}
+
 bool HasActiveErrand(Player const* bot)
 {
     if (!bot)
@@ -1394,9 +1580,15 @@ bool HasActiveErrand(Player const* bot)
     return st.boxActive || st.pickActive || st.walking || st.mailTask != MailTask::None;
 }
 
+void ForgetTradedLockbox(uint32_t botGuidLow)
+{
+    TradeBoxStates().erase(botGuidLow);
+}
+
 void ForgetBot(uint32_t botGuidLow)
 {
     States().erase(botGuidLow);
+    ForgetTradedLockbox(botGuidLow);
 }
 
 } // namespace thievery

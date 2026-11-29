@@ -1,15 +1,15 @@
 #pragma once
 
 // Host thievery (TBF #153): rogue pickpocketing, lockbox opening from the
-// bot's own bags, and the lockbox-by-mail service between guild bots. No
-// legacy action exists for any of the three (TB has no pickpocket action and
-// only a trade/bag unlock action, and ForeverCore carries neither), so the
-// work rides the core's own handlers from the per-bot host tick: Pick Lock
-// 1804 on a bag item, Stealth 1784 + Pick Pocket 921 on a creature, the
-// item's loot window through CMSG_OPEN_ITEM / CMSG_LOOT_ITEM /
-// CMSG_LOOT_MONEY, and the guild mail seam for the mailed box and its
-// return. World thread, memory only: the mailbox owns the queued box until
-// the rogue takes it out.
+// bot's own bags, the lockbox-by-mail service between guild bots, and the
+// box a player parks in an open trade window's Do Not Trade slot. No legacy
+// action exists for any of the four (TB has no pickpocket action and its
+// trade/bag unlock action is not carried by ForeverCore), so the work rides
+// the core's own handlers: Pick Lock 1804 on a bag or trade item, Stealth
+// 1784 + Pick Pocket 921 on a creature, the item's loot window through
+// CMSG_OPEN_ITEM / CMSG_LOOT_ITEM / CMSG_LOOT_MONEY, and the guild mail seam
+// for the mailed box and its return. World thread, memory only: the mailbox
+// owns the queued box until the rogue takes it out.
 #include "ObjectGuid.h"
 
 #include <cstdint>
@@ -32,6 +32,24 @@ bool LockboxMailEnabled();
 // One per-bot pass: advance the running errand else look for work. Free bots
 // only (the caller decides), beside the other host services.
 void TickThievery(Player* bot, uint32_t diffMs);
+
+// The trade window's Do Not Trade slot: a real player parks a locked box
+// there and this rogue picks it. Called from the host trade tick for every
+// bot with an open trade; a no-op when the slot holds nothing to pick.
+void TickTradedLockbox(Player* bot, uint32_t diffMs);
+
+// True while that box still waits for the pick to land in this side's trade
+// data: the trade tick holds its accept until it does, or the core would
+// complete the window and drop the pick.
+bool TradeLockboxPending(Player* bot);
+
+// The bot's accept completed the trade: the core applied the stored pick
+// while finishing it. Reads the box's unlocked flag back once. False when
+// this window had no picked box, or the window is still open.
+bool ConfirmTradedLockbox(Player* bot);
+
+// The trade window closed for this bot: its picked-box state goes.
+void ForgetTradedLockbox(uint32_t botGuidLow);
 
 // True while the bot is stealthing, walking to a pocket, opening a box or
 // walking to a mailbox for the service: the engine pauses.

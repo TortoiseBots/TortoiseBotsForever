@@ -83,6 +83,7 @@ struct TradeTickInput
     std::uint64_t serial = 0;
     bool awaitingProposerBusy = false;
     bool traderAllowed = false;
+    bool awaitingTradePick = false;   // a stored Pick Lock is not yet in this side's trade data
     bool hisAccepted = false;
     bool myAccepted = false;
     std::uint32_t hisServerStateIndex = 0;
@@ -133,7 +134,11 @@ inline TradeTickDecision DecideTradeTick(TradeTickInput const& in, TradeBotState
         return out;
     }
 
-    if (in.hisAccepted && !in.myAccepted)
+    // A Pick Lock the trade window still has to receive: accepting now would
+    // complete the trade before the core stores the spell, and the box would
+    // come back still locked. The partner's own accept is cleared when the
+    // spell lands, so this hold only covers the same-tick case.
+    if (in.hisAccepted && !in.myAccepted && !in.awaitingTradePick)
     {
         bool const alreadyTriedThisState = state.hasAcceptAttempt &&
             state.lastAcceptSerial == in.serial &&

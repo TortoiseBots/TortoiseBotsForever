@@ -61,6 +61,7 @@ class TestThieveryWiring(unittest.TestCase):
             "LockboxReturnCopper",
             "MailPostageCopper",
             "IsLockboxServiceSubject",
+            "TradeLockboxUseful",
         ):
             self.assertIn(symbol, policy, symbol)
 
@@ -134,6 +135,55 @@ class TestThieveryWiring(unittest.TestCase):
             body = body.replace("out.push_back(candidate);", "")
         self.assertEqual(body.count("out.push_back(candidate);"), 2,
                          "an online and an offline rogue both reach the pick")
+
+    def test_trade_window_pick_uses_the_lock_gate(self):
+        host = host_text()
+        host_h = read(HOST_H)
+        trade = read("forever/src/host/TbAddonTrade.cpp")
+        pure_test = read("forever/tools/test_thievery_policy.cpp")
+
+        for symbol in ("TickTradedLockbox", "TradeLockboxPending", "ConfirmTradedLockbox", "ForgetTradedLockbox"):
+            self.assertIn(symbol, host_h, symbol)
+            self.assertIn(symbol, host, symbol)
+
+        body = host.split("void TickTradedLockbox(Player* bot, uint32_t diffMs)", 1)[1]
+        body = body.split("\n}\n", 1)[0]
+        # The bag gate classifies the box, the pure rule is the decision, and
+        # the trade item target is the core's Do Not Trade slot.
+        self.assertIn("ClassifyBox(bot, traded.box)", body)
+        self.assertIn("TradeLockboxUseful(", body)
+        self.assertIn("IsBotCharacter(traded.trader->GetGUID())", body)
+        self.assertIn("ReadTradedBox(bot, traded)", body)
+        self.assertIn("hisTrade->GetItem(TRADE_SLOT_NONTRADED)", host)
+        self.assertIn("TARGET_FLAG_TRADE_ITEM", body)
+        self.assertIn("ObjectGuid::TradeItem", body)
+        self.assertIn("GetSpell()", body, "the stored pick is the armed state")
+        confirm = host.split("bool ConfirmTradedLockbox(Player* bot)", 1)[1]
+        confirm = confirm.split("\n}\n", 1)[0]
+        self.assertIn("!box->IsLocked()", confirm, "the unlocked flag is read back")
+        pending = host.split("bool TradeLockboxPending(Player* bot)", 1)[1]
+        pending = pending.split("\n}\n", 1)[0]
+        self.assertIn("traded.box->IsLocked()", pending)
+        self.assertIn("GetSpell() == 0", pending)
+        # No trade packet is sent here: the window's slots are never changed.
+        for packet in ("HandleAcceptTradeOpcode", "HandleSetTradeItemOpcode", "HandleClearTradeItemOpcode"):
+            self.assertNotIn(packet, body)
+        # The spell id still comes from the pure policy.
+        code = "\n".join(line.split("//", 1)[0] for line in body.splitlines())
+        self.assertNotRegex(code, r"\b1804\b")
+
+        self.assertIn('#include "host/TbHostThievery.h"', trade)
+        self.assertIn("tbhost::thievery::TickTradedLockbox(bot, diff)", trade)
+        self.assertIn("tbhost::thievery::TradeLockboxPending(bot)", trade)
+        self.assertIn("tbhost::thievery::ConfirmTradedLockbox(bot)", trade)
+        self.assertIn("tbhost::thievery::ForgetTradedLockbox(", trade)
+        self.assertIn("TradeLockboxUseful", pure_test)
+
+        # The trade tick holds its accept while the pick is pending.
+        pure_trade = read("forever/src/host/TbAddonTradePure.h")
+        self.assertIn("awaitingTradePick", pure_trade)
+        self.assertRegex(pure_trade, r"hisAccepted\s*&&\s*!in\.myAccepted\s*&&\s*!in\.awaitingTradePick")
+        self.assertIn("awaitingTradePick", read("forever/tools/test_addon_trade.cpp"))
 
     def test_pure_test_exists_and_runs_the_gates(self):
         test = read("forever/tools/test_thievery_policy.cpp")
