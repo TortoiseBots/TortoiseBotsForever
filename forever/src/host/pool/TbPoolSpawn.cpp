@@ -60,6 +60,7 @@ struct State
 {
     std::unordered_map<uint64_t, SpawnState> state;   // this login's answer, per character
     std::unordered_set<uint64_t> done;                // spawned during this server run
+    std::unordered_set<uint64_t> scatterDue;          // the spawn login's one-shot scatter has not run yet
     bool storeReady = false;
     bool storeTried = false;
     bool storeWarned = false;
@@ -194,6 +195,8 @@ void SeedSpawnKit(Player* bot)
         return;
 
     uint64_t const key = bot->GetGUID().GetCounter();
+    // The login block scatters this spawn after the kit; the marker is consumed there, so a relog never moves the bot.
+    Store().scatterDue.insert(key);
     // One attempt per spawn, whatever the outcome: a bot that finds no legal item, or spawns below level 5, keeps
     // what it has and progresses on drops from there.
     Store().state[key] = SpawnState::No;
@@ -237,9 +240,17 @@ void SeedSpawnKit(Player* bot)
     MarkSpawned(key);
 }
 
+bool TakeFreshSpawnScatter(Player* bot)
+{
+    if (!bot)
+        return false;
+    return Store().scatterDue.erase(bot->GetGUID().GetCounter()) != 0;
+}
+
 void Forget(ObjectGuid guid)
 {
     Store().state.erase(guid.GetCounter());
+    Store().scatterDue.erase(guid.GetCounter());
 }
 } // namespace poolspawn
 } // namespace TortoiseBots

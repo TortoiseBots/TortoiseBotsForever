@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 570 keys, 561 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 148 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 571 keys, 562 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 147 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -1083,6 +1083,9 @@ AiPlayerbot.HazardEvasionDistance = 12.0
 
 # AiPlayerbot.RandomBotMaxLevel  (int, PlayerbotAIConfig.cpp:960)
 AiPlayerbot.RandomBotMaxLevel = 60
+
+# AiPlayerbot.EnableRandomTeleports  (bool, PlayerbotAIConfig.cpp:963)
+AiPlayerbot.EnableRandomTeleports = 1
 
 # AiPlayerbot.RandomBotFactionRatio  (int, PlayerbotAIConfig.cpp:965)
 AiPlayerbot.RandomBotFactionRatio = 50
