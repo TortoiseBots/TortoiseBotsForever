@@ -609,6 +609,79 @@ type MapPositions struct {
 	Rows      []MapPositionRow `json:"rows"`
 }
 
+// View3DUnit is one unit of a 3D view frame (GET /api/view3d/live): the place
+// and facing a renderer draws plus the health, power and state its card shows.
+// ID is the guid as text because a renderer matches a unit between frames by
+// it and a JSON number would lose the high bits. Kind is the renderer's marker
+// class: agent (the unit the camera follows), party (alliance), hostile
+// (horde) or neutral.
+type View3DUnit struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Faction string `json:"faction,omitempty"`
+	Class   string `json:"class,omitempty"`
+	Level   uint32 `json:"level,omitempty"`
+	Player  bool   `json:"player,omitempty"`
+	// Race and Gender are the character table's ids, joined from the slow
+	// character sweep (the roster carries neither). DisplayID is absent until
+	// the module reports one.
+	Race   uint8 `json:"race,omitempty"`
+	Gender uint8 `json:"gender,omitempty"`
+	// Action is what the unit is doing in one short phrase: the engine's
+	// newest action when a commander binding carries it, else the roster's
+	// last action, else its state.
+	Action    string      `json:"action,omitempty"`
+	Cast      *View3DCast `json:"cast,omitempty"`
+	X         float64     `json:"x"`
+	Y         float64     `json:"y"`
+	Z         float64     `json:"z"`
+	Facing    float64     `json:"facing"`
+	HP        uint32      `json:"hp"`
+	MaxHP     uint32      `json:"max_hp"`
+	Power     uint32      `json:"power"`
+	MaxPower  uint32      `json:"max_power"`
+	PowerType string      `json:"power_type,omitempty"`
+	Target    string      `json:"target,omitempty"`
+	Dead      bool        `json:"dead,omitempty"`
+}
+
+// View3DCast is the spell a unit has in hand: the id and name when known, the
+// time left and the spell's own duration in milliseconds, and the guid of the
+// unit it is aimed at. Fields the module does not report are absent rather than
+// zero, so a renderer can tell "no cast" from "a 0 ms cast".
+type View3DCast struct {
+	ID      uint32 `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	LeftMS  uint32 `json:"leftMs,omitempty"`
+	TotalMS uint32 `json:"totalMs,omitempty"`
+	Target  string `json:"target,omitempty"`
+}
+
+// View3DFrame is the live answer of GET /api/view3d/live: one map or instance
+// copy with the units the renderer draws, the unit the camera follows, and how
+// fresh the roster behind them is. State is "live" when the frame holds units;
+// the handler answers 503 with "waiting" (no complete roster yet) or
+// "no-serve" (the roster is stale) otherwise.
+type View3DFrame struct {
+	Mode     string  `json:"mode"`
+	State    string  `json:"state"`
+	Reason   string  `json:"reason,omitempty"`
+	Agent    string  `json:"agent,omitempty"`
+	Focus    string  `json:"focus,omitempty"`
+	MapID    uint32  `json:"map"`
+	Instance *uint32 `json:"instance,omitempty"`
+	At       string  `json:"at,omitempty"`
+	Seq      uint64  `json:"seq"`
+	AgeMs    int64   `json:"age_ms"`
+	// Total is every unit on the map or copy before the nearest-N cap; Shown
+	// is how many the frame carries. Note explains a truncated frame.
+	Total int          `json:"total"`
+	Shown int          `json:"shown"`
+	Note  string       `json:"note,omitempty"`
+	Units []View3DUnit `json:"units"`
+}
+
 // Issue is one persistent bot problem tracked as an episode (open while the
 // condition lasts, closed and archived when it clears).
 type Issue struct {
