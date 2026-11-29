@@ -584,10 +584,29 @@ BG2_KEYS = {
     "trigger": "",
     "value": "enemy flag carrier, team flag carrier",
 }
+# TBF #532 round 2: the classic raid strategy family, the map-driven enter/leave switch and the per-encounter fight
+# strategy every raid strategy arms. Per-raid encounter rows (#534-#539) hang off these names; this round the strategies
+# are shells. `dungeon` carries the switch rows, so it comes with the boss-tactics keys it already needed.
 BOSS5_KEYS = {
-    "strategy": "dungeon, boss tactics",
-    "action": "enable boss tactics strategy, disable boss tactics strategy, boss tactics interrupt, boss tactics kill first, boss tactics step behind, boss tactics avoid cast, boss tactics stand",
-    "trigger": "enter boss tactics, leave boss tactics, boss tactics interrupt, boss tactics kill first, boss tactics front, boss tactics avoid cast, boss tactics stand",
+    "strategy": "dungeon, boss tactics, raid boss fight, onyxia's lair, molten core, blackwing lair, naxxramas, "
+                "zul'gurub, ruins of ahn'qiraj, ahn'qiraj temple",
+    "action": "enable raid dungeon strategy, disable raid dungeon strategy, "
+              "enable raid boss fight strategy, disable raid boss fight strategy, "
+              "enable boss tactics strategy, disable boss tactics strategy, boss tactics interrupt, boss tactics dispel sweep, "
+              "boss tactics kill first, boss tactics carrier strike, boss tactics hold kill, boss tactics dps hold, "
+              "boss tactics linked death, boss tactics freeze, boss tactics flee, boss tactics use object, "
+              "boss tactics object anchor, boss tactics tank swap, boss tactics tank swap hold, boss tactics taunt after, "
+              "boss tactics tank post, boss tactics tank post healer, boss tactics burn mana, boss tactics ranged only, "
+              "boss tactics seek, boss tactics spread slot, boss tactics step behind, boss tactics avoid cast, "
+              "boss tactics stand, boss protection potion",
+    "trigger": "enter raid dungeon, leave raid dungeon, raid boss fight start, raid boss fight end, "
+               "enter boss tactics, leave boss tactics, boss tactics interrupt, boss tactics dispel sweep, "
+               "boss tactics kill first, boss tactics carrier strike, boss tactics hold kill, boss tactics dps hold, "
+               "boss tactics linked death, boss tactics freeze, boss tactics flee, boss tactics use object, "
+               "boss tactics object anchor, boss tactics tank swap, boss tactics tank swap hold, boss tactics taunt after, "
+               "boss tank post, boss tank post healer, boss tactics burn mana, boss tactics ranged only, "
+               "boss tactics seek, boss tactics spread slot, boss tactics front, boss tactics avoid cast, "
+               "boss tactics stand, boss row protection potion ready",
     "value": "",
 }
 

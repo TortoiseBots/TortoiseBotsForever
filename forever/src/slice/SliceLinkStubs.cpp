@@ -101,44 +101,16 @@ namespace ai
 // and BossStandMgr.cpp now own their real loaders.
 
 // BossTacticsActions.cpp
-// The per-update bracket PlayerbotAI::UpdateAI opens around the scan (PlayerbotAI.cpp:383): it opens no scan slot here, so it is not counted
-// (it was the hottest unported counter: once per bot per tick, no feature behind it; R8).
+// The loose-add area-taunt count is not part of the boss rules and stays with the engine's own trigger (it would change
+// every five-man fight): the stand-in answers "no area taunt is needed".
 bool AoeTauntStillNeeded(PlayerbotAI*, Player*) { NoteBoss(); return false; }
-bool AreaTauntRefusedByPost(PlayerbotAI*, Player*, const char*) { NoteBoss(); return false; }
-// R9: the real function answers true when there is no live anchor row (the move is allowed, the point is left as it is); false means "the clamped
-// point has no floor", which refuses the move. There is never an anchor here.
-bool ClampMoveToBossAnchor(PlayerbotAI*, Player*, float&, float&, float&) { NoteBoss(); return true; }
-bool DispelCastBlocked(PlayerbotAI*, Unit*, std::uint32_t) { NoteBoss(); return false; }
-TankPostHealDuty FindTankPostHealDuty(PlayerbotAI*, Player*) { NoteBoss(); return TankPostHealDuty{}; }
-std::uint32_t GateHoldFighters(PlayerbotAI*, std::uint32_t, float) { NoteBoss(); return 0; }
-// "Whether a healer may top up the target": with no boss row (no live heal reserve) the real answer is today's mana rule, `mana >= mediumMana`
-// (BossTacticsActions.cpp:9550), not "yes" (R9: the old stand-in answered true at any mana).
-bool HealTopUpAllowedFor(PlayerbotAI* ai, Player* bot, Unit*)
-{
-    NoteBoss();
-    if (!ai || !bot)
-        return true;
-    std::uint8_t const mediumManaPct = static_cast<std::uint8_t>(std::min<std::uint32_t>(100, sPlayerbotAIConfig.mediumMana));
-    AiObjectContext* context = ai->GetAiObjectContext();
-    return AI_VALUE2(std::uint8_t, "mana", "self target") >= mediumManaPct;
-}
-bool HealReserveRefusesTopUp(PlayerbotAI*, Player*, Unit*, float) { NoteBoss(); return false; }
-std::uint32_t HoldKillBlockers(PlayerbotAI*, std::uint32_t) { NoteBoss(); return 0; }
-bool IsDpsHeld(PlayerbotAI*, Player*, Unit*, DpsHoldTrigger*) { NoteBoss(); return false; }
+// The action layer's per-bot reads (the target gates, the anchor, the hold, the heal reserve, the taunt gate, the dispel
+// ban and the potion) are real now in forever/src/slice/SliceBossTactics.cpp.
 bool IsLiveWalkoutPuller(Player*) { NoteBoss(); return false; }
-bool IsRangedOnlyHeld(PlayerbotAI*, Player*, Unit*, float*) { NoteBoss(); return false; }
-bool IsSeekSourceForTankPickup(PlayerbotAI*, Player*, Unit*) { NoteBoss(); return false; }
-bool IsSoughtCloudFor(PlayerbotAI*, Player*, DynamicObject*) { NoteBoss(); return false; }
-bool LiveBossAnchor(PlayerbotAI*, Player*, BossAnchorCircle&) { NoteBoss(); return false; }
 bool MeetSonChaseExempt(PlayerbotAI*, Player*, Unit*) { NoteBoss(); return false; }
 void ReleaseWalkoutPet(Player*) { NoteBoss(); }
-BossLinkedDeathScan ScanBossLinkedDeath(PlayerbotAI*, Player*) { NoteBoss(); return BossLinkedDeathScan{}; }
 std::uint64_t SeekMeetHealPuller(std::uint32_t) { NoteBoss(); return 0; }
 bool SeekMeetPrePlaceHoldsChase(PlayerbotAI*, Player*, Unit*, const char*) { NoteBoss(); return false; }
-std::uint64_t SoleKillGuid(PlayerbotAI*, std::uint32_t) { NoteBoss(); return 0; }
-bool TankIgnoresTarget(PlayerbotAI*, Player*, Unit*) { NoteBoss(); return false; }
-std::uint64_t TankPostLatchedUnit(Player*) { NoteBoss(); return 0; }
-bool TauntRefusedByGate(PlayerbotAI*, Player*, Unit*, const char*) { NoteBoss(); return false; }
 // Not boss logic (R9): the real body (BossTacticsActions.cpp:6865) is a victim check through the shared policy; a taunt stands down when another tank holds the target.
 bool TauntTargetHeldByOtherTank(Player* bot, Unit* target)
 {
@@ -236,21 +208,11 @@ bool SummonAction::FindSpotBeside(Player*, Player*, float, float, float&, float&
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
 
 // BossTacticsActions.cpp (feature "boss and raid tactics": counted once per second, like the slice-1 stand-ins above).
-// ScanBossTactics: absent = a fight with no boss row. Value: no units, no rows. Effect (PartyMemberToDispel.cpp): `rows` is empty, so the dispel pick is the
-// plain tier search (`ranked` false); CollectDispelAuras / NearestGroupMemberYd / LogDispel* below are only reached when rows exist, so never.
-// Absent = the unit carries no dispellable aura. Value: `out` left as the caller passed it (empty). Effect: no aura is offered to the dispel verdict (LESS).
-void CollectDispelAuras(Unit*, uint32, std::vector<AuraOnMember>&) { NoteBoss(); }
-// Absent = "a large value when the unit has none" (BossTacticsActions.h:55): the carrier counts as alone, i.e. clear. Value: the largest float, the same
-// "no group member near" the caller's own non-ranked branch uses. Effect: unreachable without rows; if reached, a `clear` row would release the dispel
-// (the only case where this is MORE than the real answer, and it needs a boss row, which the slice never has).
-float NearestGroupMemberYd(Unit*) { NoteBoss(); return std::numeric_limits<float>::max(); }
+// The dispel predicate, the aura collectors and the clear-distance read are real now (SliceBossTactics.cpp); only the
+// bot_events.csv rows stay unwritten here.
 // Absent = nothing to log. Value: nothing. Effect: one bot_events.csv row not written.
 void LogDispelPick(PlayerbotAI*, Player*, DispelVerdict const&, Unit*, float) {}
 void LogDispelExcluded(PlayerbotAI*, Player*, DispelVerdict const&, Unit*, float) {}
-// Absent = no live spread row names a potion for this bot (BossTacticsActions.h:743: "Nothing unless ... the map has a spread row"). Value: kNoProtectionPotion
-// (item 0). Effect (UseItemAction.cpp:1171): no boss protection potion is chosen or drunk (LESS).
-ProtectionPotion BossRowProtectionPotion(PlayerbotAI*, Player*) { NoteBoss(); return kNoProtectionPotion; }
-
 // WorldBuffAction.cpp (feature "other legacy services"): absent = the unit needs no world buff. Value: empty list. Effect: NeedWorldBuffTrigger (CureTriggers.cpp)
 // is never active; the trigger key itself is not registered in the slice either (LESS: no buff is asked for).
 std::vector<uint32> WorldBuffAction::NeedWorldBuffs(Unit*) { NoteMisc(); return {}; }

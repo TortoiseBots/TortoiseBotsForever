@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 551 keys, 542 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 167 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 563 keys, 554 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 155 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -52,19 +52,32 @@ AiPlayerbot.DungeonRunTotemFocus = 0
 #   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
 AiPlayerbot.DungeonRunPackFocusSparesTacticUnits = 0
 
+# AiPlayerbot.DungeonRunUseObject  (bool, PlayerbotAIConfig.cpp:156)
+AiPlayerbot.DungeonRunUseObject = 0
+
+# AiPlayerbot.DungeonRunTankSwap  (bool, PlayerbotAIConfig.cpp:157)
+AiPlayerbot.DungeonRunTankSwap = 0
+
+# AiPlayerbot.DungeonRunTankPost  (bool, PlayerbotAIConfig.cpp:158)
+AiPlayerbot.DungeonRunTankPost = 0
+
 # AiPlayerbot.DungeonRunGuardLeavesAssignedTank  (bool, PlayerbotAIConfig.cpp:161)
 #   TBF: hard-coded to 0, the value below is ignored (forever/docs/RUN-KNOBS-139-NOTES.md)
 AiPlayerbot.DungeonRunGuardLeavesAssignedTank = 0
 
 # AiPlayerbot.DungeonRunTankPostOwnsSubject  (bool, PlayerbotAIConfig.cpp:166)
-#   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
 AiPlayerbot.DungeonRunTankPostOwnsSubject = 0
+
+# AiPlayerbot.DungeonRunTankPostTaunts  (bool, PlayerbotAIConfig.cpp:167)
+AiPlayerbot.DungeonRunTankPostTaunts = 0
 
 # AiPlayerbot.DungeonRunTankPostKeepsUnit  (bool, PlayerbotAIConfig.cpp:171)
 AiPlayerbot.DungeonRunTankPostKeepsUnit = 0
 
+# AiPlayerbot.DungeonRunTankPostHealers  (bool, PlayerbotAIConfig.cpp:173)
+AiPlayerbot.DungeonRunTankPostHealers = 0
+
 # AiPlayerbot.DungeonRunSeekAura  (bool, PlayerbotAIConfig.cpp:174)
-#   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
 AiPlayerbot.DungeonRunSeekAura = 0
 
 # AiPlayerbot.DungeonRunSeekMeetNoHeal  (bool, PlayerbotAIConfig.cpp:178)
@@ -85,11 +98,26 @@ AiPlayerbot.DungeonRunPlaceUnstick = 0
 # AiPlayerbot.DungeonRunThreatResetWindow  (bool, PlayerbotAIConfig.cpp:196)
 AiPlayerbot.DungeonRunThreatResetWindow = 0
 
+# AiPlayerbot.DungeonRunBossSpread  (bool, PlayerbotAIConfig.cpp:198)
+AiPlayerbot.DungeonRunBossSpread = 0
+
 # AiPlayerbot.ReactionHealCastGuardPct  (int, PlayerbotAIConfig.cpp:201)
 AiPlayerbot.ReactionHealCastGuardPct = 0
 
+# AiPlayerbot.DungeonRunBossProtectionPotion  (bool, PlayerbotAIConfig.cpp:202)
+AiPlayerbot.DungeonRunBossProtectionPotion = 0
+
+# AiPlayerbot.DungeonRunHealReserve  (bool, PlayerbotAIConfig.cpp:203)
+AiPlayerbot.DungeonRunHealReserve = 0
+
+# AiPlayerbot.DungeonRunBurnMana  (bool, PlayerbotAIConfig.cpp:206)
+AiPlayerbot.DungeonRunBurnMana = 0
+
 # AiPlayerbot.BossStandWholeRaid  (bool, PlayerbotAIConfig.cpp:209)
 AiPlayerbot.BossStandWholeRaid = 0
+
+# AiPlayerbot.DungeonRunRangedOnly  (bool, PlayerbotAIConfig.cpp:211)
+AiPlayerbot.DungeonRunRangedOnly = 0
 
 # AiPlayerbot.RangedReachHoverTarget  (bool, PlayerbotAIConfig.cpp:212)
 AiPlayerbot.RangedReachHoverTarget = 0
@@ -102,6 +130,9 @@ AiPlayerbot.DungeonRunGateHold = 0
 
 # AiPlayerbot.DungeonRunCharmYield  (bool, PlayerbotAIConfig.cpp:216)
 AiPlayerbot.DungeonRunCharmYield = 0
+
+# AiPlayerbot.DungeonRunCarrierStrike  (bool, PlayerbotAIConfig.cpp:218)
+AiPlayerbot.DungeonRunCarrierStrike = 0
 
 # AiPlayerbot.DungeonRunCarrierHold  (bool, PlayerbotAIConfig.cpp:221)
 AiPlayerbot.DungeonRunCarrierHold = 0
