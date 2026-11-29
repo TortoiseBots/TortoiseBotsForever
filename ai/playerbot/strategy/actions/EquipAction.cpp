@@ -769,6 +769,19 @@ bool EquipUpgradesAction::Execute(Event& event)
             continue;
         }
 
+        // Usage is keyed by item type and can borrow a healthy duplicate's
+        // durability. Only suppress the broken copy whose entry has a healthy
+        // duplicate: that copy's verdict is not about the instance in the bag.
+        // A non-duplicate broken upgrade (and a spec transition approved before
+        // the durability comparison) must still be allowed.
+        Item* const worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (item->IsBroken() && worn)
+        {
+            Item* const healthiest = ItemUsageValue::CurrentItem(proto, bot);
+            if (healthiest && healthiest != item && !healthiest->IsBroken())
+                continue;
+        }
+
         // The displaced main hand for the cascade below: captured before the
         // equip moves it to the bags. Only a 1H upgrade on a dual-wielder
         // displaces a demotable hand (a 2H upgrade blocks the off hand).
