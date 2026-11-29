@@ -62,4 +62,12 @@ namespace ai
     {
         return (selfCentred ? allyToBotYd : allyToPointYd) <= kCharmedAllyAreaYd;
     }
+
+    // Whether one action stands down for the charmed member it would reach: an area action whose reach includes it,
+    // or a harmful single-target action aimed at it. Healing, buffing, curing and protecting the member are not harm
+    // and stay allowed (the callers decide those before they ask this rule).
+    inline bool CharmedAllyVetoes(bool keyOn, bool areaReachesMember, bool harmfulAimedAtMember)
+    {
+        return keyOn && (areaReachesMember || harmfulAimedAtMember);
+    }
 }

@@ -100,9 +100,6 @@ namespace ai
 // and BossStandMgr.cpp now own their real loaders.
 
 // BossTacticsActions.cpp
-// The loose-add area-taunt count is not part of the boss rules and stays with the engine's own trigger (it would change
-// every five-man fight): the stand-in answers "no area taunt is needed".
-bool AoeTauntStillNeeded(PlayerbotAI*, Player*) { NoteBoss(); return false; }
 // The action layer's per-bot reads (the target gates, the anchor, the hold, the heal reserve, the taunt gate, the dispel
 // ban and the potion) are real now in forever/src/slice/SliceBossTactics.cpp.
 bool IsLiveWalkoutPuller(Player*) { NoteBoss(); return false; }
@@ -125,10 +122,9 @@ bool TauntTargetHeldByOtherTank(Player* bot, Unit* target)
     return TauntStandsDownForTank(in);
 }
 
-// The multipliers the slice's combat strategies push (CombatStrategy.cpp, DungeonStrategy.cpp, AvoidAoeStrategy): 1.0 = no change.
+// The trap multiplier the slice's combat strategies push (CombatStrategy.cpp): 1.0 = no change.
 // The engine evaluates every multiplier for every action candidate on every tick, so counting them made them the hottest boss-tactics
-// counter by far (R8); they answer 1.0 without a count, the rows above and below stay counted.
-float CharmedAllyHoldMultiplier::GetValue(Action*) { return 1.0f; }
+// counter by far (R8); it answers 1.0 without a count, the rows above and below stay counted.
 float TrapHoldMultiplier::GetValue(Action*) { return 1.0f; }
 
 // Fankriss*Actions.cpp, FankrissSpawnTarget.cpp, FankrissGauntletPolicy

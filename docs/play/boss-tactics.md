@@ -20,9 +20,15 @@ starts and stops with each encounter. No raid boss rows ship yet, so in a raid n
 ## What a party sees
 
 - **Interrupt**: a bot with an interrupt known and ready answers a listed boss cast (a heal, a nuke, a fear).
-- **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win.
+- **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win. An add more
+  than 40 yards away is not worth the run, and of two adds at the same priority the one chewing on a healer comes first.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
-- **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs.
+- **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
+  holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
+- **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
+  (`AiPlayerbot.DungeonRunCharmYield`).
+- **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
+  Divine Shield), or a paladin puts Hand of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
   boss. A seat is given up after three refused moves, and the bot falls back to its ordinary reach.
 
