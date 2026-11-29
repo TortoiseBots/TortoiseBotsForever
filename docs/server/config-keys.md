@@ -389,7 +389,7 @@ relates_to:
 | `AiPlayerbot.JumpHSpeed` | `7.0` | float | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.JumpInBg` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.JumpWithPlayer` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.ForceRebuffOnReadyCheck` | `0` | bool | yes | `ai/playerbot/strategy/triggers/GenericTriggers.cpp` |
+| `AiPlayerbot.ForceRebuffOnReadyCheck` | `0` | bool | yes | `ai/playerbot/strategy/actions/ReadyCheckAction.cpp`, `ai/playerbot/strategy/triggers/GenericTriggers.cpp` |
 | `AiPlayerbot.JumpFollow` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.JumpChase` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.UseKnockback` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |

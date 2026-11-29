@@ -110,6 +110,12 @@ The scope is your selected bot when it is a live bot you may order, otherwise th
 
 The server advertises one token per intent in its list (`action:<intent>`), plus the `pull-seconds`, `flee` and `engage` capabilities. An intent the build refuses answers `TBM:ACTION_ERR`.
 
+### The ready-check rebuff wait
+
+`AiPlayerbot.ForceRebuffOnReadyCheck` (off by default) makes a bot answer a party ready check only after it has topped itself up. An incoming check that finds the bot out of combat is reported at once (the whisper line above); the answer is held while the bot opens the two-minute force-rebuff window and its normal upkeep refreshes buffs, eats and drinks. It answers when the buff pass settles — an 8-second grace, then the first tick the buff pass is idle and the bot is not mid-cast — and always by the 30-second cap, inside the core's 35-second check, so the leader never waits past the check's own timeout. The two-minute window keeps the buff pass running after the answer.
+
+A manual `ready` (chat, the addon button, `.bot action ready`) is an explicit order: it answers at once and cancels a held answer. In combat the answer is immediate too, with the switch on or off. A check that closes, or that a newer check replaces, before the held answer is due is not answered late.
+
 ## Raid Tactics
 
 `.bot raid status|tankface|douse` and the addon's `action raid ...` are one executor: the same intents, the same answers, no new tier.

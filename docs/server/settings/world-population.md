@@ -299,7 +299,7 @@ A free bot always trains at a trainer it visits; `free` waives the cost, `no` le
 Hold a bot's answer to an incoming party ready check until its buff and food top-off settles.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Read, but no effect on this build: a bot answers a ready check as soon as it runs, mid-fight too, and never holds the answer back for a rebuff.
+Off, a bot answers a ready check as soon as it runs, mid-fight too. On, an incoming check that finds the bot out of combat is reported to the player who started it at once (the readiness whisper), and the answer is held while the bot opens the two-minute force-rebuff window and its normal upkeep refreshes buffs, eats and drinks. The answer goes out when the buff pass settles — an 8-second grace, then the first tick the buff pass is idle and the bot is not mid-cast — and always by the 30-second cap, inside the core's 35-second check. The two-minute window keeps the buff pass running after the answer. A manual `ready` order (chat, the addon, `.bot action ready`) always answers at once and cancels a held answer, and a check that closes, or that a newer check replaces, is not answered late.
 
 ## Immersion settings in `tortoisebots.conf`
 

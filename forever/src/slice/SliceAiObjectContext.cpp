@@ -623,7 +623,7 @@ namespace slice
         }
     };
 
-    // the registry of WorldPacketActionContext (15 of its keys)
+    // the registry of WorldPacketActionContext (16 of its keys)
     class SliceWorldPacketActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -648,7 +648,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (171 of its keys)
+    // the registry of TriggerContext (172 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -1216,7 +1216,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 90, kActions = 231, kTriggers = 253, kValues = 277;
+    constexpr unsigned kStrategies = 90, kActions = 232, kTriggers = 254, kValues = 277;
 }
 }
 
