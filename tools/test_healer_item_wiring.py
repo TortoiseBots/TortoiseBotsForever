@@ -12,7 +12,6 @@ ACTIONS = (ROOT / "ai/playerbot/strategy/actions/UseItemAction.h").read_text()
 GENERIC = (ROOT / "ai/playerbot/strategy/generic/ClassStrategy.cpp").read_text()
 
 GATE_IF = "if (!DamageItemAllowed(ai->IsHeal(bot)))"
-GATE_RETURN = "return DamageItemAllowed(ai->IsHeal(bot)) &&"
 
 
 def strip_comments(text):
@@ -40,7 +39,10 @@ class HealerItemWiringTest(unittest.TestCase):
         self.assertIn(GATE_IF, body_from(SRC, "class ThrowGrenadeAction"))
 
     def test_sapper_refuses_for_healers(self):
-        self.assertIn(GATE_RETURN, body_from(SRC, "class UseGoblinSapperChargeAction"))
+        # The sapper's gate lives in the named-combat-item policy; the action hands it the healer flag.
+        self.assertIn("nameditem::GoblinSapperChargeUseful(\n                ai->IsHeal(bot)", body_from(SRC, "class UseGoblinSapperChargeAction"))
+        policy = strip_comments((ROOT / "ai/playerbot/policy/combat/NamedCombatItemPolicy.h").read_text())
+        self.assertIn("return DamageItemAllowed(isHealer) &&", body_from(policy, "inline bool GoblinSapperChargeUseful"))
 
     def test_oil_refuses_for_healers(self):
         self.assertIn(GATE_IF, body_from(SRC, "class UseOilOfImmolationAction"))
