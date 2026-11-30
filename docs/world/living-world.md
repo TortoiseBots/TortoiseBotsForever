@@ -51,7 +51,7 @@ With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bo
 
 | Activity | How it works |
 | :--- | :--- |
-| **Zone travel** | Free bots walk (and swim) to their destination, ride flight paths and boats, and use the shortcuts they have: a mage's or druid's class teleport, a hearthstone trip home, a spellcaster portal, or a dungeon area trigger whose conditions the bot meets. A destination area may be at most five levels above the bot; a trip whose walk crosses a hostile-faction town or a far-higher area is refused before it starts. |
+| **Zone travel** | Free bots walk (and swim) to their destination, fly a flight path from a flight master, board a boat, a zeppelin or the Deeprun Tram, ride the lifts, and use the shortcuts they have: a mage's or druid's class teleport, a hearthstone trip home, a spellcaster portal, or a dungeon area trigger whose conditions the bot meets. A destination area may be at most five levels above the bot; a trip whose walk crosses a hostile-faction town or a far-higher area is refused before it starts. |
 | **Grinding** | Bots pick level-appropriate creatures within sight distance and fight them with their class rotation. |
 | **Grind-spot ladder** | A grind destination's creatures sit between two levels below and one level above the bot (two above from level 10), so a bot moves on as it outgrows an area. |
 | **Questing** | Bots accept level-appropriate quests, do the objectives and turn them in. See the rules below. |
@@ -76,6 +76,8 @@ Bots choose a destination, then walk it. Three rescues cover the cases walking c
 - A bot that fails three times at the same spot within 20 minutes is rescued by its unstuck escape: a hearthstone back to its bind point, or a repop.
 - A trip that makes no progress until the retry limit is given up on with a teleport instead: with [`AiPlayerbot.StuckTravelTeleport`](../server/settings/world-population.md#aiplayerbotstucktravelteleport) on (it is), a masterless bot with no real player within 150 yards of either end is placed next to its destination, at most once every ten minutes.
 - A bot trapped off the walking graph (an island or a floor pocket) is moved to the nearest route node instead, under the same "nobody watching" rule.
+
+Travel out of the box is on foot (and by swimming), by flight path from a flight master, by boat or zeppelin, on the Deeprun Tram, and by the lifts; the travel graph chooses among them.
 
 The first-boot travel network also places one hub node at the mean centre of every explored zone, so a route through a zone with few other nodes stays connected.
 
@@ -174,5 +176,6 @@ A free bot with nothing else to do may stop at one of the world's scenic camp sp
 - **GameMasters:** `.bot camp add [name]`, `.bot camp show [all]` and `.bot camp remove` curate the list (see [Admin commands](../server/admin-commands.md#camp-spots)).
 
 ## Not on ForeverCore yet
+
 
 - The Turtle starting kit's thrown-weapon seeding. (A fresh pool bot does get the module's own one-time spawn kit and its four bag slots, above.)
