@@ -38,6 +38,9 @@ New here? Read [Getting Started](getting-started.md) first.
 | `.bot who` lists the bots you may order; a GM may add `all` | Always | — | [Inspecting](commands/bot-panel.md) |
 | `.bot stats [bot]` gives one line about the fleet or one bot | Always | — | [Inspecting](commands/bot-panel.md) |
 | `.bot summon <bot>` brings a bot to your side | Yes | `AiPlayerbot.OwnedBotSummonCooldown = 300` (seconds between summons of the same bot) | [Summon](commands/roster-and-hiring.md#summon) |
+| Invite a bot from your client and it joins your party | Yes | — | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
+| A bot summoned to you when it accepts your invite (owned bots and hires) | No | `AiPlayerbot.OwnedBotSummonWhenGroup = 0` and the five `OwnedBotSummon*` switches | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
+| A meeting stone or innkeeper you use moves your bot to you, or you to a bot at one | Yes | `AiPlayerbot.SummonAtInnkeepersEnabled = 1`; `AiPlayerbot.NonGmFreeSummon = 0` for the stoneless instant summon | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
 | `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (and the same per-bot wait) | [Revive](commands/roster-and-hiring.md#revive) |
 | `.bot goto <bot>` takes you to one of your own bots | No | `AiPlayerbot.PlayerGotoOwnBot = 0`, `PlayerGotoOwnBotCooldown = 0`, `PlayerGotoOwnBotCostCopper = 0` | [Go to](commands/roster-and-hiring.md#go-to) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |

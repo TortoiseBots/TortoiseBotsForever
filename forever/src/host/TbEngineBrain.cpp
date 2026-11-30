@@ -56,6 +56,7 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/values/LastSpellCastValue.h"
+#include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/HireLifecycle.h"
@@ -278,6 +279,7 @@ void Dispose(Brain* brain)
     {
         brain->session->SetCastResultSink(false);
         brain->session->SetFeedbackSink(false);
+        brain->session->SetSummonSink(false);
     }
     // PlayerbotAIAdapter::Shutdown (:149-158): RemoveAI first (hooks resolve the AI through the registry, so none can
     // reach it afterwards), then the action log, then the AI itself.
@@ -573,6 +575,8 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
     {
         brain->session->SetCastResultSink(true);
         brain->session->SetFeedbackSink(true);
+        // The summon requests and party invites the core sends this bot are kept for the summon flow (host/TbHostSummonFlow.cpp).
+        brain->session->SetSummonSink(true);
     }
 
     sLog.outString("TortoiseBots engine: PlayerbotAI attached for %s (%s) master %s", bot->GetName().c_str(),
@@ -691,6 +695,39 @@ void BindMaster(Brain* brain, Player* master)
     if (!brain->ai->IsJumping())     // a flight in the air is not cut by a rebind: it lands where it was thrown
         brain->ai->StopMoving();
     ReapplyStrategies(brain, false);
+}
+
+void FollowMaster(Player* bot, Player* master)
+{
+    PlayerbotAI* pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (!pai || !master || !master->IsInWorld())
+        return;
+    ai::Event event("host summon", std::string(), master);
+    pai->DoSpecificAction("follow chat shortcut", event, true);
+}
+
+void AnchorBotAt(Player* bot, uint32 mapId, float x, float y, float z)
+{
+    if (!bot)
+        return;
+    if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
+    {
+        if (AiObjectContext* context = pai->GetAiObjectContext())
+        {
+            ai::PositionMap& posMap = context->GetValue<ai::PositionMap&>("position")->Get();
+            ai::WorldPosition const landing(mapId, x, y, z, bot->GetOrientation());
+            for (char const* name : { "return", "stay", "guard" })
+            {
+                ai::PositionEntry pos = posMap[name];
+                if (!pos.isSet())
+                    continue;
+                pos.Set(landing);
+                posMap[name] = pos;
+            }
+        }
+    }
+    bot->GetMotionMaster()->Clear(false);
+    bot->StopMoving();
 }
 
 void HandleTeleportAck(Brain* brain)
@@ -946,6 +983,8 @@ Brain* Create(Player*, Player*, std::string& error, bool /*free*/)
 void ReapplyStrategies(Brain*, bool) {}
 void SetQuestGroupMember(Brain*, bool) {}
 void BindMaster(Brain*, Player*) {}
+void FollowMaster(Player*, Player*) {}
+void AnchorBotAt(Player*, uint32, float, float, float) {}
 void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}

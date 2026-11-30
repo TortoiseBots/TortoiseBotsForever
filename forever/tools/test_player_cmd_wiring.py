@@ -366,9 +366,9 @@ class Wiring(unittest.TestCase):
         # The shared function is exported: declared in TbH4.h, defined in namespace h4, and `.tb tele` calls it unchanged.
         hdr = read(SRC / "host" / "TbH4.h")
         self.assertIn("class Rec;", hdr)
-        self.assertIn("bool TeleportBotNextTo(Player* source, Player* dest, bool revive, h3::Rec& rec);", hdr)
+        self.assertIn("TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, h3::Rec& rec,", hdr)
         h4 = read(SRC / "host" / "TbH4.cpp")
-        self.assertIn("bool TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec& rec)", h4)
+        self.assertIn("TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec& rec,", h4)
         self.assertIn("TeleportBotNextTo(source, dest, revive, rec)", h4)   # `.tb tele` form 1
         self.assertNotIn("bool TeleportNextTo(", h4)                        # one definition, no leftover anonymous copy
 
@@ -416,7 +416,7 @@ class Wiring(unittest.TestCase):
         # state after the teleport and the cooldown would be spent. The shared rule refuses either side in flight, before the
         # teleport, so `.tb tele` and `.bot summon` both get it (D-8: one copy).
         h4 = read(SRC / "host" / "TbH4.cpp")
-        body = function_body(h4, r"bool TeleportBotNextTo\(Player\* source, Player\* dest, bool revive, Rec& rec\)\s*\{")
+        body = function_body(h4, r"TeleportResult TeleportBotNextTo\(Player\* source, Player\* dest, bool revive, Rec& rec,\s*WorldLocation const\* landing, bool allowCombat, bool allowDeadDestination, bool movePet\)\s*\{")
         self.assertIn("source->IsInFlight()", body)
         self.assertIn("dest->IsInFlight()", body)
         self.assertIn('"in-flight"', body)

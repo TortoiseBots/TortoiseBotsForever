@@ -3,6 +3,7 @@
 // `flee`, `summon` and `stats`; the pure rule (tiers, ownership, login cap, summon cooldown, the encoded-text decode) is
 // TbPlayerAuthPure.h and is tested standalone by forever/tools/test_player_auth.cpp.
 #include "runtime/ClaimLifecycle.h"
+#include "behavior/PlayerConvenience.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
@@ -779,11 +780,13 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", "in-battleground", "a battleground is not a place to summon to or from");
         return true;
     }
+#if !defined(TORTOISEBOTS_SLICE1) || !TORTOISEBOTS_SLICE1
     if (!bot->IsAlive())
     {
         Refuse(player, "summon", "dead", "that bot is dead; raise it first with `.bot revive <bot>`");
         return true;
     }
+#endif
     // The destination must hold still: the shared teleport refuses its own cases (combat, dead, instances), not these two.
     if (player->IsBeingTeleported())
     {
@@ -805,8 +808,27 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", "on-cooldown", "that bot was summoned moments ago; try again in " + std::to_string(left) + " s");
         return true;
     }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // The one summon service (host/TbHostSummon.cpp): the donor condition dials decide combat, death, revive and repair; the
+    // ownership, battleground, caller and wait rules above stay this command's. The wait is stamped here, once, so the service's
+    // own per-bot stamp stays for the group-accept route.
+    TortoiseBots::SummonConditions conditions;
+    conditions.allowInCombat = sPlayerbotAIConfig.ownedBotSummonAllowInCombat;
+    conditions.allowMasterDead = sPlayerbotAIConfig.ownedBotSummonAllowMasterDead;
+    conditions.allowBotDead = sPlayerbotAIConfig.ownedBotSummonAllowBotDead;
+    conditions.revive = sPlayerbotAIConfig.ownedBotSummonRevive;
+    conditions.repair = sPlayerbotAIConfig.ownedBotSummonRepair;
+    TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
+        TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions, /*requireMaster*/ false);
+    if (!outcome.started)
+    {
+        Refuse(player, "summon", outcome.code.c_str(),
+            outcome.text.empty() ? std::string("the summon did not start") : outcome.text);
+        return true;
+    }
+#else
     h3::Rec rec("summon");
-    bool const started = h4::TeleportBotNextTo(bot, player, false, rec);   // no revive for players (D-8)
+    bool const started = h4::TeleportBotNextTo(bot, player, false, rec).started;   // no revive for players (D-8)
     if (!started)
     {
         std::string refusal, text;
@@ -814,7 +836,8 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", refusal.c_str(), text);
         return true;
     }
-    SummonStamps()[bot->GetGUID().GetCounter()] = nowMs;   // D-8: stamped only by a teleport that started
+#endif
+    SummonStamps()[bot->GetGUID().GetCounter()] = nowMs;   // D-8: stamped only by a summon that started
     Say(player, "TortoiseBots: summon " + bot->GetName() + ": ok started; it arrives next to you");
     return true;
 }
@@ -1051,7 +1074,7 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
                 if (args.here)
                 {
                     h3::Rec rec("teleport");
-                    if (h4::TeleportBotNextTo(bot, player, false, rec))
+                    if (h4::TeleportBotNextTo(bot, player, false, rec, nullptr, false, false, /*movePet*/ true))
                     {
                         SummonStamps()[bot->GetGUID().GetCounter()] = nowMs;   // a `here` is a summon: no chaining
                         note = "; it arrives next to you";
@@ -1339,7 +1362,7 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
     if (fee)
         player->ModifyMoney(-static_cast<int64>(fee));
     h3::Rec rec("goto");
-    bool const started = h4::TeleportBotNextTo(player, bot, false, rec);
+    bool const started = h4::TeleportBotNextTo(player, bot, false, rec).started;
     if (!started)
     {
         if (fee)

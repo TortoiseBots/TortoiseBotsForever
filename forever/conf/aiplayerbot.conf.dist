@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 563 keys, 555 with a literal default, 8 computed; 18 reads with a non-literal key are not listed.
-# 155 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 571 keys, 563 with a literal default, 8 computed; 18 reads with a non-literal key are not listed.
+# 147 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -1059,6 +1059,9 @@ AiPlayerbot.BombRunoutDistance = 30.0
 # AiPlayerbot.HazardEvasionDistance  (float, PlayerbotAIConfig.cpp:957)
 AiPlayerbot.HazardEvasionDistance = 12.0
 
+# AiPlayerbot.SummonAtInnkeepersEnabled  (bool, PlayerbotAIConfig.cpp:959)
+AiPlayerbot.SummonAtInnkeepersEnabled = 1
+
 # AiPlayerbot.RandomBotMaxLevel  (int, PlayerbotAIConfig.cpp:960)
 AiPlayerbot.RandomBotMaxLevel = 60
 
@@ -1319,6 +1322,24 @@ AiPlayerbot.CompanionRegearCooldown = 300
 
 # AiPlayerbot.PlayerAutogearForAll  (bool, PlayerbotAIConfig.cpp:1170)
 AiPlayerbot.PlayerAutogearForAll = 0
+
+# AiPlayerbot.OwnedBotSummonWhenGroup  (bool, PlayerbotAIConfig.cpp:1171)
+AiPlayerbot.OwnedBotSummonWhenGroup = 0
+
+# AiPlayerbot.OwnedBotSummonAllowInCombat  (bool, PlayerbotAIConfig.cpp:1172)
+AiPlayerbot.OwnedBotSummonAllowInCombat = 0
+
+# AiPlayerbot.OwnedBotSummonAllowMasterDead  (bool, PlayerbotAIConfig.cpp:1173)
+AiPlayerbot.OwnedBotSummonAllowMasterDead = 0
+
+# AiPlayerbot.OwnedBotSummonAllowBotDead  (bool, PlayerbotAIConfig.cpp:1174)
+AiPlayerbot.OwnedBotSummonAllowBotDead = 0
+
+# AiPlayerbot.OwnedBotSummonRevive  (bool, PlayerbotAIConfig.cpp:1175)
+AiPlayerbot.OwnedBotSummonRevive = 0
+
+# AiPlayerbot.OwnedBotSummonRepair  (bool, PlayerbotAIConfig.cpp:1176)
+AiPlayerbot.OwnedBotSummonRepair = 0
 
 # AiPlayerbot.OwnedBotSummonCooldown  (int, PlayerbotAIConfig.cpp:1177)
 AiPlayerbot.OwnedBotSummonCooldown = 300
@@ -1635,6 +1656,9 @@ AiPlayerbot.ShareTargets = 1
 
 # AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1516)
 AiPlayerbot.GlobalSoundEffects = 0
+
+# AiPlayerbot.NonGmFreeSummon  (bool, PlayerbotAIConfig.cpp:1517)
+AiPlayerbot.NonGmFreeSummon = 0
 
 # AiPlayerbot.AutoPickReward  (string, PlayerbotAIConfig.cpp:1520)
 AiPlayerbot.AutoPickReward = yes

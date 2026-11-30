@@ -34,7 +34,10 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 | [`AiPlayerbot.VariedCompanionGear`](#aiplayerbotvariedcompaniongear) | `0` | Companions of one class and spec get different, equally strong gear; enables `.bot regear`. |
 | [`AiPlayerbot.CompanionRegearCooldown`](#aiplayerbotcompanionregearcooldown) | `300` | Seconds before the same companion may be re-geared again. |
 | [`AiPlayerbot.PlayerAutogearForAll`](#aiplayerbotplayerautogearforall) | `0` | Lets every player run `.autogear` on themselves instead of GMs only. |
-| [`AiPlayerbot.OwnedBotSummonCooldown`](#aiplayerbotownedbotsummoncooldown) | `300` | Seconds between two `.bot summon` uses for one bot. |
+| [`AiPlayerbot.OwnedBotSummonCooldown`](#aiplayerbotownedbotsummoncooldown) | `300` | Seconds between two summons of one bot. |
+| [`AiPlayerbot.OwnedBotSummonWhenGroup`](#aiplayerbotownedbotsummonwhengroup) | `0` | Summons an owned bot to you when it accepts your invite. |
+| [`AiPlayerbot.SummonAtInnkeepersEnabled`](#aiplayerbotsummonatinnkeepersenabled) | `1` | An innkeeper lets a bot summon you there (and come to you). |
+| [`AiPlayerbot.NonGmFreeSummon`](#aiplayerbotnongmfreesummon) | `0` | Instant summon from a summoning object without a stone or innkeeper. |
 | [`AiPlayerbot.PlayerGotoOwnBot`](#aiplayerbotplayergotoownbot) | `0` | Enables `.bot goto`. |
 | [`AiPlayerbot.PlayerGotoOwnBotCooldown`](#aiplayerbotplayergotoownbotcooldown) | `0` | Seconds between two `.bot goto` trips by one character. |
 | [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
@@ -233,15 +236,58 @@ Characters on a challenge mode stay GM-only whatever this says. Bots are never g
 </details>
 
 ### `AiPlayerbot.OwnedBotSummonCooldown`
-Seconds between two `.bot summon` uses for the same bot; the same wait bounds `.bot revive` of that bot, with its own stamp.
-**Default:** `300` · **Values:** seconds (`0` to `3600`; `0` no wait) · **Restart:** not needed (`.reload config` applies it)
+Seconds between two summons of the same bot: `.bot summon`, `.bot revive` (its own stamp) and the summon-on-invite.
+**Default:** `300` · **Values:** seconds (`0` to `3600`; `0` no wait) · **Restart:** not needed for `.bot summon` (`.reload config` applies it)
 
-On ForeverCore this key is read from `worldserver.conf` or `worldserver.conf.d/tortoisebots.conf`, not from `aiplayerbot.conf`.
+`.bot summon` and `.bot revive` read this key from `worldserver.conf` or `worldserver.conf.d/tortoisebots.conf`; the summon-on-invite reads the engine's copy in `aiplayerbot.conf`, which needs a restart.
 
 <details>
 <summary>How it works in detail</summary>
 
-`.bot summon <bot>` brings a bot to the caller. The caller must own that bot (a character on the same Battle.net account) or be the player who hired it; it need not be in the caller's party or raid, and a GameMaster may summon any bot. After a use the same bot cannot be summoned again for this many seconds, so it cannot be used in a loop. `.bot revive` counts the same number of seconds per bot on its own stamp.
+`.bot summon <bot>` brings a bot to the caller. The caller must own that bot (a character on the same Battle.net account) or be the player who hired it; it need not be in the caller's party or raid, and a GameMaster may summon any bot. After a use the same bot cannot be summoned again for this many seconds, so it cannot be used in a loop. `.bot revive` counts the same number of seconds per bot on its own stamp. The summon-on-invite keeps its own per-bot stamp (a refused accept spends nothing).
+
+</details>
+
+### `AiPlayerbot.OwnedBotSummonWhenGroup`
+Summons a bot to you when it accepts your party invite from the game client, if you are on the same map and farther apart than `AiPlayerbot.SightDistance`.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+Only your own bot (an owned character) or a hire is summoned; pool bots never are. The five companion keys below govern the summon: all are off by default, and all are read at the engine's config load.
+
+| Key | Default | What it opens |
+| :--- | :---: | :--- |
+| `AiPlayerbot.OwnedBotSummonAllowInCombat` | `0` | a summon while either of you fights (a reposition, never a free resurrection) |
+| `AiPlayerbot.OwnedBotSummonAllowMasterDead` | `0` | a summon to a dead master (the bot arrives at your body) |
+| `AiPlayerbot.OwnedBotSummonAllowBotDead` | `0` | a dead bot may be summoned |
+| `AiPlayerbot.OwnedBotSummonRevive` | `0` | with the key above, the bot is raised at once (never inside a fight unless `AllowInCombat` is on) |
+| `AiPlayerbot.OwnedBotSummonRepair` | `0` | the bot is fully repaired after it arrives (never inside a fight unless `AllowInCombat` is on) |
+
+`.bot summon` applies the same six switches, so a server that turns them on gets them for the command and the invite alike.
+
+</details>
+
+### `AiPlayerbot.SummonAtInnkeepersEnabled`
+Lets a bot beside an innkeeper summon you there when you use a summoning object, and lets a bot come to you when an innkeeper stands beside you.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The character that moves spends its hearthstone cooldown (item 6948, spell 8690). A missing hearthstone or one still cooling down refuses the route with a line from the bot (`You have no hearthstone`, `My hearthstone is not ready`). Meeting stones use the same routes without the hearthstone; see [Summon](../../play/commands/roster-and-hiring.md#summon).
+
+</details>
+
+### `AiPlayerbot.NonGmFreeSummon`
+Gives a non-GameMaster the instant summon when a bot answers a summoning object, with no meeting stone or innkeeper needed.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+Without it, a summoning object moves a bot only when a meeting stone or (with the key above) an innkeeper is involved. GameMasters are never limited by it. The bot must still be alive and out of combat.
 
 </details>
 
@@ -394,6 +440,4 @@ The two gaps and the group cap: per-bot seconds (2-120), the shortest gap in a g
 
 These settings from the Turtle WoW version have no effect in the ForeverCore build:
 
-- **Automatic summon on group invite** (`OwnedBotSummonWhenGroup`, `OwnedBotSummonAllowInCombat`, `OwnedBotSummonAllowMasterDead`, `OwnedBotSummonAllowBotDead`, `OwnedBotSummonRevive`, `OwnedBotSummonRepair`): use `.bot summon <bot>` instead.
-- **Innkeeper summoning** (`SummonAtInnkeepersEnabled`) and the free non-GM instant summon (`NonGmFreeSummon`): `.bot summon` has its own ownership checks.
 - **Cheat flags** (`BotCheats`, `RndBotCheats`): bots play by normal game rules here; none of the cheat keywords is applied.

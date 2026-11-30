@@ -1350,12 +1350,13 @@ TortoiseBots.AutoFood = 1
 
 #
 #    AiPlayerbot.OwnedBotSummonCooldown (it lives in aiplayerbot.conf, not in this file)
-#        Description: The wait between two `.bot summon <bot>`s of the same bot, in seconds (0 = no wait); capped at 3600. The key
-#                     already belongs to the bot brain's config and that read stays the one that owns it: `.bot summon` reads the
-#                     same key with the same default (300) and the same cap, so the two can never disagree. GameMasters are not
-#                     held by the wait. The other AiPlayerbot.OwnedBotSummon* keys (WhenGroup, AllowInCombat, AllowMasterDead,
-#                     AllowBotDead, Revive, Repair) are not read by `.bot summon`: its refusals are the shared `.tb tele` rules
-#                     (combat, death, instances) plus the master and cooldown checks of the player command spec (D-8).
+#        Description: The wait between two summons of the same bot, in seconds (0 = no wait); capped at 3600. The key already
+#                     belongs to the bot brain's config and that read stays the one that owns it: `.bot summon` reads the same key
+#                     with the same default (300) and the same cap, so the two can never disagree. The summon-on-group-accept
+#                     reads the engine's copy, with its own per-bot stamp. GameMasters are not held by the wait. The other
+#                     AiPlayerbot.OwnedBotSummon* keys (WhenGroup, AllowInCombat, AllowMasterDead, AllowBotDead, Revive, Repair)
+#                     are read from aiplayerbot.conf by the engine: WhenGroup opens the summon on a party invite, and the five dials
+#                     gate it and the `.bot summon` service (combat, dead master, dead bot, revive, repair).
 #        Default:     300
 #
 

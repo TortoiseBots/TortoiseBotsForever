@@ -13,16 +13,32 @@
 
 class ChatHandler;
 class Player;
+class WorldLocation;
 
 namespace TortoiseBots
 {
 namespace h3 { class Rec; class Reply; }
 namespace h4
 {
+// The answer of the shared teleport: `started` and, on a refusal, the player commands' `code` and `text` (the same values the record carries).
+struct TeleportResult
+{
+    bool started = false;
+    std::string code;
+    std::string text;
+    explicit operator bool() const { return started; }
+};
+
 // One teleport of `source` next to `dest` (the destination's map; into an instance: the destination's instance). This is the ONE teleport path:
 // `.tb tele <character> to <character>` and `.bot summon` both call it, so the map, instance, combat and death rules exist once (player-command
-// spec D-8). True = the core accepted the teleport; the record carries status=started|refused, and on a refusal code= and msg= (grammar v2, TbH3.h).
-bool TeleportBotNextTo(Player* source, Player* dest, bool revive, h3::Rec& rec);
+// spec D-8). The record carries status=started|refused, and on a refusal code= and msg= (grammar v2, TbH3.h).
+//
+// `landing` (not null) is where the character is put instead of `dest`'s own spot; it must sit on `dest`'s map (the summon's beside-spot). A
+// summon opens the two gates its condition dials govern: `allowCombat` (a combat summon the operator asked for) and `allowDeadDestination` (a
+// dead master). `movePet` hands a live bot pet to the core's temporary unsummon cache before the teleport, so the landing resummons it there,
+// and gives it back when Player::TeleportTo refuses (ai/playerbot/SummonPetFollowPolicy.h).
+TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, h3::Rec& rec,
+    WorldLocation const* landing = nullptr, bool allowCombat = false, bool allowDeadDestination = false, bool movePet = false);
 // `.tb grammar selftest`: one fixed example of every record kind and key this package adds (called by h3::HandleGrammar; defined in the slice build only).
 void SelfTestRecords(h3::Reply& reply);
 

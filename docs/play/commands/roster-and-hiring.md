@@ -130,10 +130,20 @@ Your own alts are never guild bots: they stay yours only.
 ```
 
 - You must own the bot (a character on your Battle.net account) or be the player who hired it (a GameMaster may summon any bot). It need not be in your party or raid, and it needs no master binding. The bot must be alive, out of combat, not on a taxi and not already teleporting; neither of you may be in a battleground, and in an instance the shared entry rules apply (the core lets a character into an instance only through the party that owns it).
-- A dead bot is refused `dead` with a hint: raise it first with [`.bot revive`](#revive).
+- The bot lands a few yards beside you on the ground the core finds, in your line of sight, not on your exact spot; when no such spot is safe it lands where you stand. A live pet comes along: it is handed to the core's temporary pet cache and resummoned beside the bot when the teleport lands, and given back if the teleport is refused.
+- On arrival the bot follows you. A `stay`, `guard` or `hold` you give **after** the summon is the later order: the bot keeps holding where it landed.
+- A dead bot is refused `bot-dead` unless the server sets `AiPlayerbot.OwnedBotSummonAllowBotDead = 1` (raised at once with `OwnedBotSummonRevive = 1`); a fight is refused `in-combat` unless `OwnedBotSummonAllowInCombat = 1`, and `OwnedBotSummonRepair = 1` repairs the bot after it arrives. These are the same six switches that govern a summon on a party invite; all are off by default.
 - The wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s, `0` = no wait, capped at 3600). Only a summon whose teleport started counts against it; a GameMaster is not held by it. The same key bounds `.bot revive`, with its own per-bot stamp.
-- Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `in-battleground`, `teleporting`, `in-flight`, `in-combat`, `dead`, `already-on-map`, `not-in-group`, `teleport-refused`, `on-cooldown`.
-- There is no repair or "summon on group accept" behaviour: the other `OwnedBotSummon*` keys are not read.
+- Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `in-battleground`, `teleporting`, `in-flight`, `in-combat`, `bot-dead`, `bot-not-revived`, `master-dead`, `busy`, `bot-unavailable`, `master-unavailable`, `already-on-map`, `not-in-group`, `no-spot`, `teleport-refused`, `on-cooldown`.
+
+## Being invited and summoned by the game
+
+A bot takes part in a group the way a player does:
+
+- **A party invite from your client.** Invite the bot as you would invite a player. It answers at the next world tick: it accepts when the invite is allowed (its owner, a guild bot's officers, the party it is already in, or a GameMaster; see `AiPlayerbot.RandomBotGroupNearby` for pool bots inviting each other) and declines otherwise. On joining it takes the inviter as its master and follows.
+- **Summon on the invite.** With `AiPlayerbot.OwnedBotSummonWhenGroup = 1`, a bot of your own (or a hire) that is on your map and farther than `AiPlayerbot.SightDistance` is summoned to you on the accept. The five condition switches above apply, plus `AiPlayerbot.OwnedBotSummonCooldown` as its own per-bot wait. Off by default.
+- **A summon request.** A warlock's Ritual of Summoning, or any spell that sends a summon request, brings the bot to the summon point: it accepts like a client would, and its live pet comes with it. A bot that is dead or in combat declines.
+- **A meeting stone or a summoning ritual you use.** Using a summoning object with a bot of yours selected (or, with nothing selected, a bot of your party) lets that bot answer: it comes to you; a meeting stone beside you also lets it come; a meeting stone beside the bot brings **you** to the bot (`Welcome!`). Both meeting-stone routes need the stone within `AiPlayerbot.SightDistance`. With `AiPlayerbot.SummonAtInnkeepersEnabled = 1` (default) an innkeeper beside one of you does the same, and the character that moves spends its hearthstone cooldown (`You have no hearthstone`, `My hearthstone is not ready`). `AiPlayerbot.NonGmFreeSummon = 1` gives a non-GameMaster the instant summon without a stone. When nothing applies the bot says `Not enough place to summon`.
 
 ## Revive
 

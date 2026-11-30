@@ -30,8 +30,11 @@
 #include "MapManager.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "Pet.h"
 #include "PhasingHandler.h"
 #include "StringFormat.h"
+
+#include "playerbot/SummonPetFollowPolicy.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -859,14 +862,19 @@ bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 }
 
 // ---- `.tb tele` ----
-// One teleport of `source` next to `dest` (the destination's map; into an instance: the destination's instance). Fills the record; true = the core
-// started the teleport. Exported (TbH4.h): `.bot summon` calls the same function, so no second copy of these rules exists.
-bool TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec& rec)
+// One teleport of `source` next to `dest` (the destination's map; into an instance: the destination's instance). Fills the record and the
+// caller's answer. Exported (TbH4.h): `.bot summon` and the summon service call the same function, so no second copy of these rules exists.
+TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec& rec,
+    WorldLocation const* landing, bool allowCombat, bool allowDeadDestination, bool movePet)
 {
+    TeleportResult result;
     auto const refuse = [&](char const* code, std::string const& text)
     {
+        result.started = false;
+        result.code = code;
+        result.text = text;
         rec.S("status", "refused").S("code", code).T("msg", text);
-        return false;
+        return result;
     };
     if (source == dest)
         return refuse("bad-target", "a character cannot be teleported to itself");
@@ -875,9 +883,9 @@ bool TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec& rec)
     // Player::TeleportTo does not end a taxi flight: a character in flight would keep its flight state at the new place.
     if (source->IsInFlight() || dest->IsInFlight())
         return refuse("in-flight", "one of the two is on a taxi");
-    if (source->IsInCombat() || dest->IsInCombat())
+    if (!allowCombat && (source->IsInCombat() || dest->IsInCombat()))
         return refuse("in-combat", "one of the two is in combat");
-    if (!dest->IsAlive())
+    if (!allowDeadDestination && !dest->IsAlive())
         return refuse("dead", dest->GetName() + " is dead");
     if (!source->IsAlive() && !revive)
         return refuse("dead", source->GetName() + " is dead (add `revive` to raise it at the teleport)");
@@ -903,17 +911,37 @@ bool TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec& rec)
                 return refuse(check.code.c_str(), check.text);
     }
     TeleportToOptions const options = revive && !source->IsAlive() ? TELE_REVIVE_AT_TELEPORT : TELE_TO_NONE;
-    bool const started = destMap && destMap->Instanceable() ? source->TeleportTo(dest->GetWorldLocation(), options, instanceId) : source->TeleportTo(dest->GetWorldLocation(), options);
+    WorldLocation const destination = landing ? *landing : dest->GetWorldLocation();
+    uint32 const destMapId = destination.GetMapId();
+
+    // The pet hand-over sits immediately before the teleport, and is given back on a refusal, so a leftover temporary unsummon never
+    // outlives a summon that did not happen (ai/playerbot/SummonPetFollowPolicy.h).
+    bool petFollows = false;
+    if (movePet)
+    {
+        Pet* const pet = source->GetPet();
+        petFollows = ai::SummonTeleportMovesPet(pet != nullptr, pet && pet->IsAlive(),
+            source->GetTemporaryUnsummonedPetNumber() == 0, !source->IsPetNeedBeTemporaryUnsummoned());
+        if (petFollows)
+            source->UnsummonPetTemporaryIfAny();
+    }
+
+    bool const started = destMap && destMap->Instanceable() ? source->TeleportTo(destination, options, instanceId) : source->TeleportTo(destination, options);
     if (!started)
+    {
+        if (petFollows)
+            source->ResummonPetTemporaryUnSummonedIfAny();
         return refuse("teleport-refused", "Player::TeleportTo refused the teleport (see the server log)");
+    }
     if (IsHostBot(source))
     {
-        BotMgr::Instance().NoteTeleportStarted(source->GetGUID(), "setup", dest->GetMapId());
+        BotMgr::Instance().NoteTeleportStarted(source->GetGUID(), "setup", destMapId);
         if (revive)
             BotMgr::Instance().MarkPractice(source->GetGUID());
     }
-    rec.S("status", "started").N("map", dest->GetMapId()).N("inst", instanceId).S("tag", revive ? "PRACTICE" : "SETUP");
-    return true;
+    rec.S("status", "started").N("map", destMapId).N("inst", instanceId).S("tag", revive ? "PRACTICE" : "SETUP");
+    result.started = true;
+    return result;
 }
 
 bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
@@ -956,7 +984,7 @@ bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         reply.Begin();
         Rec rec("tele");
         rec.S("bot", source->GetName()).S("to", dest->GetName());
-        bool const started = TeleportBotNextTo(source, dest, revive, rec);
+        bool const started = TeleportBotNextTo(source, dest, revive, rec).started;
         reply.Line(rec);
         Rec end("tele");
         end.S("target", source->GetName()).N("bots", 1).N("started", started ? 1 : 0).N("refused", started ? 0 : 1);

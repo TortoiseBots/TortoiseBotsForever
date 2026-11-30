@@ -26,6 +26,7 @@
 #include "host/TbHostProfessionUpkeep.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostRitualFill.h"
+#include "host/TbHostSummonFlow.h"
 #include "host/TbHostShareMobs.h"
 #include "host/TbHostQuestOffer.h"
 #include "TbBotSession.h"
@@ -2088,6 +2089,8 @@ void BotMgr::Update(uint32 diff)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // #14: the ritual fill's own once-a-second pass (the objects real players use, the summons that are channeled, the held bots).
     tbhost::ritualfill::Tick(diff);
+    // The summon service's arrivals and the meeting-stone/innkeeper clicks a real player made since the last pass.
+    tbhost::summon::Tick(diff);
 #endif
 
     ConfirmCreations();
@@ -2205,6 +2208,9 @@ void BotMgr::Update(uint32 diff)
         // and the brain is gone by then.
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         perfguard::Work("errands", "tick", "");
+        // A party invite or a summon request the core sent this bot: answered before the engine's own tick, so the engine follows
+        // the new master in the same tick (host/TbHostSummonFlow.h).
+        tbhost::summon::TickBot(me);
         // Every bot answers a duel, not only a free one: TB gives the duel strategy to any bot outside a battleground
         // (AiFactory.cpp:1489-1495), and the core's Player::duel is the only signal a socketless session gets.
         tbhost::errands::TickDuelResponse(me);

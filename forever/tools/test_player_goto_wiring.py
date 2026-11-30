@@ -117,7 +117,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("h4::TeleportBotNextTo(player, bot, false, rec)", handler)
         self.assertNotIn("TeleportTo(", strip_comments(handler))
         hdr = read(SRC / "host" / "TbH4.h")
-        self.assertIn("bool TeleportBotNextTo(Player* source, Player* dest, bool revive, h3::Rec& rec);", hdr)
+        self.assertIn("TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, h3::Rec& rec,", hdr)
 
     def test_ownership_is_the_summon_rule(self):
         handler = function_body(self.cpp, HANDLER)

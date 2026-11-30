@@ -79,7 +79,8 @@ class Wiring(unittest.TestCase):
         self.assertLess(body.index("ResurrectPlayer(1.0f, false)"), body.index("ClearCorpse(bot)"))
         # A core refusal (a realm rule) that leaves the bot dead clears no body: only a raise that happened.
         self.assertLess(body.index("if (!bot->IsAlive())"), body.index("ClearCorpse(bot)"))
-        self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec)", body)   # the one teleport path, no revive at the landing point
+        self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec, nullptr, false, false, /*movePet*/ true)",
+            body)   # the one teleport path, no revive at the landing point, the pet goes along
         self.assertIn('"PRACTICE: `.bot revive` raised {} for {}"', body)
         self.assertIn("ParseReviveArgs(", body)
 

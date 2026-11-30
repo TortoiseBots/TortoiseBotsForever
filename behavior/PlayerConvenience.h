@@ -2,8 +2,10 @@
 
 #include <cstdint>
 #include <ctime>
+#include <string>
 #include <unordered_map>
 #include "ObjectGuid.h"
+#include "SummonConditionPolicy.h"
 #include "SummonRestorePolicy.h"
 
 class Player;
@@ -11,58 +13,53 @@ class Unit;
 
 namespace TortoiseBots {
 
-// Player-owned convenience behaviours that need a short-lived world-tick
-// transition. This module owns only the behaviour state: BotManager remains
-// the sole owner of bot records, Headless lifecycle and durable master binding.
+// The one summon service: where a bot lands beside its master, the donor condition dials, the pet hand-over, and the
+// follow restore on arrival. `.bot summon`, the accept-on-group-invite hook, the engine's own catch-up summons and the
+// meeting-stone route all ask this class, so the rules exist once.
 //
-// A successful request means the behaviour was accepted and queued. Completion
-// is asynchronous and may still fail closed when the bot, target or requester
-// changes state before the action finishes.
+// This module owns only the behaviour state: BotMgr remains the sole owner of bot records, lifecycle and the durable
+// master binding.
+//
+// A successful request means the teleport was started. The arrival (follow restore or hold) is asynchronous; it fails
+// closed when the bot, target or requester changes state before the arrival finishes.
 class PlayerConvenience
 {
 public:
     static PlayerConvenience& Instance();
 
-    // Optional summon condition set (issue #473, donor summon-condition
-    // knobs). Plain data: the accept hook fills it from config, the policy
-    // helper decides, RequestSummon executes unchanged.
-    struct SummonConditions
+    // Why a request was refused, in the player commands' own words: `code` is a refusal code (`.bot summon`'s list) and
+    // `text` the sentence the shared teleport or a gate used. Both are empty when the summon started.
+    struct SummonOutcome
     {
-        bool allowInCombat = false;
-        bool allowMasterDead = false;
-        bool allowBotDead = false;
-        bool revive = false;
-        bool repair = false;
-        // Seconds between group summons per bot (0 = no cooldown). The accept
-        // hook passes the configured value; RequestGroupSummon enforces it.
-        uint32 cooldown = 0;
+        bool started = false;
+        std::string code;
+        std::string text;
+        explicit operator bool() const { return started; }
     };
 
-    // requester is the bot's master (the durable master binding must match).
-    // anchor, when given, is where the bot is summoned to instead of the
-    // master: the remote commander (issue #884) summons a bot to the lead
-    // bot of its group while the commander itself is elsewhere. The anchor
-    // then also carries the portal and the map/alive/teleport checks the
-    // master carries otherwise; the master check and the follow restore on
-    // arrival stay the master's.
-    bool RequestSummon(Player* requester, Player* bot, Player* anchor = nullptr);
-    // Conditional entry: applies the donor condition knobs before (and
-    // after) the native RequestSummon preconditions. Revive runs first when
-    // both the dead-bot and revive knobs are on; repair runs after arrival.
-    bool RequestGroupSummon(Player* requester, Player* bot, SummonConditions const& conditions);
+    // requester is the bot's master (the durable master binding must match) unless requireMaster is false; `.bot summon`
+    // keeps its own ownership rule and passes false.
+    // anchor, when given, is where the bot is summoned to instead of the master: the remote commander (issue #884)
+    // summons a bot to the lead bot of its group while the commander itself is elsewhere. The anchor then also carries
+    // the map/alive/teleport checks the master carries otherwise; the master check and the follow restore on arrival
+    // stay the master's.
+    SummonOutcome RequestSummon(Player* requester, Player* bot, Player* anchor = nullptr, bool requireMaster = true);
+    // The conditional entry (the donor summon-on-group-accept): the six dials gate the summon and may raise and repair
+    // the bot before and after it.
+    SummonOutcome RequestGroupSummon(Player* requester, Player* bot, SummonConditions const& conditions,
+        bool requireMaster = true);
     bool IsBusy(ObjectGuid botGuid) const;
-    // How many of this bot's summons were dropped before the teleport (it fought, died, flew or teleported while
-    // the portal waited) since the server started. A queued summon is answered "queued" at once; a dungeon run
-    // reads a rise of this count as a failed summon (DungeonRun::UpdateSummonOutcomes).
+    // How many of this bot's summons failed before or during the teleport (a refusal, or a change of state while the
+    // teleport was in the air) since the server started. A dungeon run reads a rise of this count as a failed summon
+    // (DungeonRun::UpdateSummonOutcomes).
     uint32 SummonCancels(ObjectGuid botGuid) const;
-    // An explicit stationary order (`stay`, `guard`, `hold`, `comestay`) for
-    // this bot: if a summon is pending, the follow restore on arrival is
-    // cancelled (latest explicit order wins). Returns true when a pending
-    // summon was affected. No-op otherwise.
+    // An explicit stationary order (`stay`, `guard`, `hold`, `comestay`) for this bot: if a summon is pending, the follow
+    // restore on arrival is cancelled (latest explicit order wins). Returns true when a pending summon was affected.
     bool NoteHoldOrder(ObjectGuid botGuid);
-    // An explicit `come` order: the latest order again means "come, then
-    // follow", so it clears a hold noted earlier while the summon was pending.
+    // An explicit `come` order: the latest order again means "come, then follow", so it clears a hold noted earlier
+    // while the summon was pending.
     bool NoteComeOrder(ObjectGuid botGuid);
+    // BotMgr::Update, world thread: the arrivals of the summons started since the last pass.
     void Update(uint32 diff);
 
 private:
@@ -71,30 +68,33 @@ private:
     struct SummonState
     {
         ObjectGuid botGuid;
+        // The follow restored on arrival: the bot's own master (the requester for the engine paths), or the requester when the bot
+        // had none. Empty when neither is known.
         ObjectGuid masterGuid;
-        // Empty: the master is the summon point (the normal case).
-        ObjectGuid anchorGuid;
+        // The summon point the bot lands beside: the master, the anchor, or the caller of `.bot summon`.
+        ObjectGuid originGuid;
         float destX = 0.0f;
         float destY = 0.0f;
         float destZ = 0.0f;
-        float destO = 0.0f;
         uint32 destMap = 0;
         uint32 elapsedMs = 0;
-        ObjectGuid portalGuid;
         SummonRestorePolicy restore;
-
-        enum class Phase { Delaying, AwaitingArrival } phase = Phase::Delaying;
+        // The arrival needs the bot's binding to still name `masterGuid` (the engine paths). `.bot summon` keeps its own ownership
+        // rule and works without a binding, so its arrival does not care whose master the bot is.
+        bool requireMaster = true;
     };
 
     void UpdateSummons(uint32 diff);
+    SummonOutcome Request(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowCombat,
+        bool allowDeadDestination);
+    static SummonOutcome Refuse(SummonOutcome& outcome, char const* code, char const* text);
 
-    std::unordered_map<uint32, SummonState> m_summons;
-    // Last successful group-accept summon per bot (character counter ->
-    // time). Bounds uninvite/invite macro abuse; entries are tiny and only
-    // created for bots that actually group-summoned.
-    std::unordered_map<uint32, time_t> m_groupSummonAt;
-    // Summons dropped before the teleport, per bot (character counter -> count): see SummonCancels.
-    std::unordered_map<uint32, uint32> m_summonCancels;
+    std::unordered_map<uint64, SummonState> m_summons;
+    // Last successful conditional summon per bot (character counter -> time). Bounds uninvite/invite macro abuse;
+    // entries are tiny and only created for bots that actually group-summoned.
+    std::unordered_map<uint64, time_t> m_groupSummonAt;
+    // Summons dropped before arrival, per bot (character counter -> count): see SummonCancels.
+    std::unordered_map<uint64, uint32> m_summonCancels;
 };
 
 } // namespace TortoiseBots

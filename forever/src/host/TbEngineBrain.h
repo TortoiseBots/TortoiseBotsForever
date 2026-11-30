@@ -62,6 +62,14 @@ void SetQuestGroupMember(Brain* brain, bool inGroup);
 // reset the adoption path does (travel and grind targets purged, the current path stopped) and the commanded kit. No-op without a brain.
 void BindMaster(Brain* brain, Player* master);
 
+// The summon's follow restore on arrival: the bot follows `master` again, the way the `follow chat shortcut` order does (with `master`
+// as the order's owner, so the engine reads it as its master's order). No-op without a brain or a master. World thread.
+void FollowMaster(Player* bot, Player* master);
+
+// A bot told to stay/guard/hold while its summon was pending must hold where it lands: its stay, guard and return anchors move to the
+// landing and any move toward the old spot is dropped. The stop runs with or without a brain. World thread.
+void AnchorBotAt(Player* bot, uint32 mapId, float x, float y, float z);
+
 // One tick of the engine. `diff` is the world tick's elapsed milliseconds. Before the engine's UpdateAI the bot's queued cast
 // results (BotSession, TbBotSession.h) are handed to the engine: SPELL_FAILURE and an asynchronous CAST_FAILED -> PlayerbotAI::SpellInterrupted
 // (the wait for the bar is cut), SPELL_DELAYED -> the wait grows by the pushback (PlayerbotAI::NoteSpellDelayed), CAST_FAILED -> the action

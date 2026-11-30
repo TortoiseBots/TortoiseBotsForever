@@ -124,6 +124,16 @@ void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
         else if (_feedbackSink.load(std::memory_order_relaxed) &&
                  (opcode == SMSG_BUY_FAILED || opcode == SMSG_INVENTORY_CHANGE_FAILURE))
             CaptureFailure(*packet);
+        if (_summonSink.load(std::memory_order_relaxed))
+        {
+            if (opcode == SMSG_SUMMON_REQUEST)
+                CaptureSummonRequest(*packet);
+            else if (opcode == SMSG_GROUP_INVITE)
+            {
+                std::lock_guard<std::mutex> lock(_summonLock);
+                _hasGroupInvite = true;
+            }
+        }
     }
 #else
     (void)packet;
@@ -180,6 +190,46 @@ void BotSession::CapturePartyUpdate(WorldPacket const& packet)
     std::lock_guard<std::mutex> lock(_readyCheckLock);
     if (_readyCheckStarts.DropWhere([&party](ReadyCheckStart const& start) { return start.party == party; }))
         _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
+}
+
+// SMSG_SUMMON_REQUEST (WorldPackets::Movement::SummonRequest::Write, MovementPackets.cpp:1100): ObjectGuid SummonerGUID, then the
+// realm address, area and reason, which the host does not read. The answer is Player::SummonIfPossible (host/TbHostSummonFlow.cpp),
+// the same call the client's CMSG_SUMMON_RESPONSE reaches.
+void BotSession::CaptureSummonRequest(WorldPacket const& packet)
+{
+    ObjectGuid summoner;
+    try
+    {
+        WorldPacket in(packet);
+        in.rpos(0);
+        in >> summoner;
+    }
+    catch (ByteBufferException const&)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(_summonLock);
+    _summoner = summoner;
+    _hasSummonRequest = true;
+}
+
+bool BotSession::TakeSummonRequest(ObjectGuid& summoner)
+{
+    std::lock_guard<std::mutex> lock(_summonLock);
+    if (!_hasSummonRequest)
+        return false;
+    summoner = _summoner;
+    _summoner.Clear();
+    _hasSummonRequest = false;
+    return true;
+}
+
+bool BotSession::TakeGroupInvite()
+{
+    std::lock_guard<std::mutex> lock(_summonLock);
+    bool const had = _hasGroupInvite;
+    _hasGroupInvite = false;
+    return had;
 }
 
 bool BotSession::PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const
