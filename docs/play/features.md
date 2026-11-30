@@ -187,6 +187,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
 | `.bot lfg join <dungeon id> <tank\|healer\|dps>` fills your group with free bots | Yes | `AiPlayerbot.RandomBotLftEnabled = 1` | [Dungeon fill](../world/queues.md) |
+| Bot crews advertise in LookingForGroup and take you into their open role | No | `AiPlayerbot.BotLfgGroups = 1` (with `AiPlayerbot.DungeonSelfClear = 1`) | [Bot crews](../world/queues.md#bot-formed-lfg-crews) |
 | Bots keep the role they have; no borrowing a role | Yes | `AiPlayerbot.RandomBotLftAllowRoleBorrow = 0` | [Dungeon fill](../world/queues.md) |
 | Battleground fill for human WSG, AB and (opt-in) AV queues | No | `TortoiseBots.Bg.Enable = 0` | [Battlegrounds](../world/queues.md) |
 | Bot-only battleground matches | No | `TortoiseBots.Bg.Autonomous = 0` | [Battlegrounds](../world/queues.md) |

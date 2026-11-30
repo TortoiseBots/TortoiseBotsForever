@@ -2,7 +2,7 @@
 id: world-queues
 title: Dungeon & battleground queues
 category: world
-summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch, Arathi Basin and Alterac Valley.
+summary: How pool bots fill a player's dungeon party through the module's own queue, how server-formed bot crews advertise in LookingForGroup, and how bots play Warsong Gulch, Arathi Basin and Alterac Valley.
 tags: [world, queues, dungeons, battlegrounds, pvp]
 relates_to:
   - world-living-world
@@ -36,6 +36,20 @@ Filling is demand-driven: with nobody waiting in the queue, no bot is grouped. T
 - The bot joins through the core's own invite and accept, wears the group's role bit, and is rebuilt into the role's kit (the same rebuild `.tb role` runs). When the party breaks up or you leave the queue, its role and group are cleared again.
 
 The fill never teleports anyone: the party walks to the instance portal. To bring a straggler, use [`.bot summon`](../play/commands/roster-and-hiring.md#bot-summon).
+
+<a id="bot-formed-lfg-crews"></a>
+## Bot-formed crews: LookingForGroup
+
+With [`AiPlayerbot.BotLfgGroups`](../server/settings/queues.md#aiplayerbotbotlfggroups) on (default `0`) and `AiPlayerbot.DungeonSelfClear = 1`, the server also forms its own crews out of the free pool. A player does not have to queue first:
+
+- A crew is four free bots of **one faction** in a proven plan's level band (`ai_bot_lfg_plan`). The bots are chosen from the plan's band, grouped under the one the plan's tank (else healer, else damage) role makes leader, and given the role kits they play.
+- The fifth slot is left open for a player: one tank, one healer and two damage bots, or a healer and three damage bots, or a tank and three damage bots, rotating as crews form.
+- While waiting, the leader posts in that faction's **LookingForGroup** channel every three minutes (at most one post per faction per 30 seconds) and answers whispers. Whisper the leader `inv`, `invite` or `join` to take the open slot. The leader invites immediately; a standing invite lasts 60 seconds, and only one player is invited at a time.
+- The reply checks the faction, the level band and the open role: damage fits every class; a tank or healer slot needs a class with that kit and, once you have spent ten talent points, talents leaned that way. Refusals say which rule stopped it (grouped, full, wrong level, wrong role).
+- If no player takes the slot within [`AiPlayerbot.BotLfgFillAfterMinutes`](../server/settings/queues.md#aiplayerbotbotlfgfillafterminutes) (default `10`), a free bot of the open role fills it. That bot-only group is released after two minutes: the module holds the crew for a player, it does not walk it to the dungeon.
+- A crew with a real player stays together. It lets the bots go when the player leaves the group, a member is lost and no free bot can replace it, the leader leaves, the switch is turned off, or the server shuts down. The bots then return to the free pool.
+- How many crews exist scales with the bots online ([`AiPlayerbot.BotLfgGroupsPer100Bots`](../server/settings/queues.md#aiplayerbotbotlfggroupsper100bots), default `1` per hundred) and is capped by [`AiPlayerbot.BotLfgMaxGroups`](../server/settings/queues.md#aiplayerbotbotlfgmaxgroups) (default `5`). With [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](../server/settings/queues.md#aiplayerbotbotlfggroupsonlywithplayersonline) on (default), no new crew forms while no real player is online. With [`AiPlayerbot.BotLfgChat`](../server/settings/queues.md#aiplayerbotbotlfgchat) off, a crew still forms but never posts or answers a whisper.
+- `.bot lfg join` remains the way to ask for your **own** group to be filled. The client has no dungeon-finder window, so there is no queue a player can enter from the game UI; the chat post and the command are the two entry points.
 
 <a id="battleground-auto-queue-human-demand"></a>
 ## Battlegrounds: Warsong Gulch, Arathi Basin and Alterac Valley

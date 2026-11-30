@@ -7,6 +7,7 @@
 // Nothing here reads or writes sLFGMgr: the 1.60 client has no dungeon list, so the queue is the module's.
 #include "host/TbHostLfgFill.h"
 #include "host/TbH3.h"
+#include "host/TbHostBotLfg.h"
 #include "host/TbLfgFillPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/player/TbPlayerCmd.h"
@@ -681,7 +682,7 @@ bool HandlePlayerLfg(Player* who, std::string_view tail)
         }
         if (!found)
         {
-            say("TortoiseBots: lfg: not queued (join <dungeon id> <tank|healer|dps>)");
+            say("TortoiseBots: lfg: not queued (join <dungeon id> <tank|healer|dps>, or whisper inv to a bot crew in LookingForGroup)");
             return true;
         }
         std::string filled;
@@ -741,6 +742,7 @@ bool HandlePlayerLfg(Player* who, std::string_view tail)
 void RegisterScripts()
 {
     new LfgFillWorldScript();
+    botlfg::RegisterScripts();
 }
 } // namespace lfg
 } // namespace TortoiseBots

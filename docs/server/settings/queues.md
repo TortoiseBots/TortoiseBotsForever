@@ -2,7 +2,7 @@
 id: server-settings-queues
 title: Queue settings (dungeon fill & battlegrounds)
 category: server
-summary: Settings for the module's dungeon-party fill and the Warsong Gulch, Arathi Basin and Alterac Valley bot round.
+summary: Settings for the module's dungeon-party fill, the server-formed bot LFG crews and the Warsong Gulch, Arathi Basin and Alterac Valley bot round.
 tags: [config, queues, dungeon, battlegrounds, pvp]
 relates_to:
   - world-queues
@@ -12,7 +12,7 @@ relates_to:
 
 # Queue Settings (Dungeon Fill & Battlegrounds)
 
-These settings configure the bot fill for a player's dungeon party and the battleground round that queues bots into Warsong Gulch, Arathi Basin and (when an operator lists it) Alterac Valley. The first four live in `aiplayerbot.conf`, the rest in `tortoisebots.conf`; see [How configuration works](../configuration.md).
+These settings configure the bot fill for a player's dungeon party, the server-formed bot LFG crews and the battleground round that queues bots into Warsong Gulch, Arathi Basin and (when an operator lists it) Alterac Valley. The dungeon-fill keys live in `aiplayerbot.conf`, the battleground keys in `tortoisebots.conf`; see [How configuration works](../configuration.md).
 
 For what the bots do, see [Dungeon & battleground queues](../../world/queues.md).
 
@@ -24,6 +24,12 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`AiPlayerbot.RandomBotLftUpdateInterval`](#aiplayerbotrandombotlftupdateinterval) | `aiplayerbot.conf` | `15000` | Milliseconds between fill passes. |
 | [`AiPlayerbot.RandomBotLftMaxFillsPerInterval`](#aiplayerbotrandombotlftmaxfillsperinterval) | `aiplayerbot.conf` | `1` | Most bots queued into a party per pass. |
 | [`AiPlayerbot.RandomBotLftAllowRoleBorrow`](#aiplayerbotrandombotlftallowroleborrow) | `aiplayerbot.conf` | `0` | Lets the fill pull a bot into a role its own spec does not cover. |
+| [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) | `aiplayerbot.conf` | `0` | Turns the server-formed bot LFG crews on. |
+| [`AiPlayerbot.BotLfgFillAfterMinutes`](#aiplayerbotbotlfgfillafterminutes) | `aiplayerbot.conf` | `10` | How long a crew waits for a player before a bot takes the open slot. |
+| [`AiPlayerbot.BotLfgGroupsPer100Bots`](#aiplayerbotbotlfggroupsper100bots) | `aiplayerbot.conf` | `1` | Crews at once per hundred bots online. |
+| [`AiPlayerbot.BotLfgMaxGroups`](#aiplayerbotbotlfgmaxgroups) | `aiplayerbot.conf` | `5` | The most crews at once. |
+| [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](#aiplayerbotbotlfggroupsonlywithplayersonline) | `aiplayerbot.conf` | `1` | Only form crews while a real player is online. |
+| [`AiPlayerbot.BotLfgChat`](#aiplayerbotbotlfgchat) | `aiplayerbot.conf` | `1` | Post a waiting crew in LookingForGroup and answer whispers. |
 | [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `0` | Turns the battleground round on. |
 | [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps the round plays (`wsg`, `ab`, `av`). |
 | [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots into a real player's WSG/AB queue. |
@@ -60,6 +66,42 @@ Lets the fill pull a bot into a role its own spec does not cover.
 **Default:** `0` · **Values:** `0` strict, `1` allow borrowing · **Restart:** needed
 
 At `0` a bot fills only a slot its spec covers. At `1` a missing tank may be a warrior, protection paladin or druid, and a missing healer a paladin, priest, shaman or druid; the bot is rebuilt into that role's kit and gets its own kit back when the party ends. Only the bot's own spec is a natural fit either way.
+
+### `AiPlayerbot.BotLfgGroups`
+Turns the server-formed bot LFG crews on.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
+
+A crew is four free bots of one faction in a proven plan's level band (`ai_bot_lfg_plan`) with one role left open for a player. It needs `AiPlayerbot.DungeonSelfClear = 1`; with that off the key stays dormant. A crew posts in LookingForGroup when [`AiPlayerbot.BotLfgChat`](#aiplayerbotbotlfgchat) is on and takes a player who whispers `inv`. With the key at `0` no crew forms, and crews already formed are released on the next pass.
+
+### `AiPlayerbot.BotLfgFillAfterMinutes`
+How long a crew waits for a player before a bot takes the open slot.
+**Default:** `10` · **Values:** 1 to 60 (a value outside is clamped) · **Restart:** not needed (`.reload config` re-reads it)
+
+When no player has joined by then, a free bot of the open role joins and the now bot-only group is released after two minutes. Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on.
+
+### `AiPlayerbot.BotLfgGroupsPer100Bots`
+How many crews exist at once per hundred bots online.
+**Default:** `1` · **Values:** 0 to 20 (a value outside is clamped) · **Restart:** not needed (`.reload config` re-reads it)
+
+`0` forms no crew by itself. A new crew forms at most once a minute while the count is below both this target and the maximum below. Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on.
+
+### `AiPlayerbot.BotLfgMaxGroups`
+The most crews at once.
+**Default:** `5` · **Values:** 0 to 20 (a value outside is clamped) · **Restart:** not needed (`.reload config` re-reads it)
+
+`0` forms no crew. Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on.
+
+### `AiPlayerbot.BotLfgOnlyWithPlayersOnline`
+Whether crews form only while at least one real player is online.
+**Default:** `1` · **Values:** `0` also on an empty server, `1` only with a player online · **Restart:** not needed (`.reload config` re-reads it)
+
+Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on. A waiting crew still posts only while a player of its faction is online.
+
+### `AiPlayerbot.BotLfgChat`
+Whether a waiting crew posts in LookingForGroup and invites a player who whispers it.
+**Default:** `1` · **Values:** `0` no post and a whisper is answered as full, `1` on · **Restart:** not needed (`.reload config` re-reads it)
+
+The post names the dungeon, the open role and the level band, and asks for a whisper (`inv`, `invite` or `join`). A post is at most once per group per three minutes and one per faction per 30 seconds; other whispers get at most one hint every five minutes. Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on.
 
 ## Battlegrounds
 

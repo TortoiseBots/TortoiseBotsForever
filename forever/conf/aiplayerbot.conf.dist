@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 563 keys, 554 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 155 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 568 keys, 559 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 150 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -219,6 +219,21 @@ AiPlayerbot.DungeonRunPlayerLedAwayMinutes = 10
 
 # AiPlayerbot.BotLfgGroups  (bool, PlayerbotAIConfig.cpp:274)
 AiPlayerbot.BotLfgGroups = 0
+
+# AiPlayerbot.BotLfgFillAfterMinutes  (int, PlayerbotAIConfig.cpp:275)
+AiPlayerbot.BotLfgFillAfterMinutes = 10
+
+# AiPlayerbot.BotLfgGroupsPer100Bots  (int, PlayerbotAIConfig.cpp:276)
+AiPlayerbot.BotLfgGroupsPer100Bots = 1
+
+# AiPlayerbot.BotLfgMaxGroups  (int, PlayerbotAIConfig.cpp:277)
+AiPlayerbot.BotLfgMaxGroups = 5
+
+# AiPlayerbot.BotLfgOnlyWithPlayersOnline  (bool, PlayerbotAIConfig.cpp:278)
+AiPlayerbot.BotLfgOnlyWithPlayersOnline = 1
+
+# AiPlayerbot.BotLfgChat  (bool, PlayerbotAIConfig.cpp:279)
+AiPlayerbot.BotLfgChat = 1
 
 # AiPlayerbot.AhBot.Enabled  (bool, PlayerbotAIConfig.cpp:320)
 AiPlayerbot.AhBot.Enabled = 1
