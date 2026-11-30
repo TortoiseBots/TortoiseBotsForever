@@ -47,6 +47,12 @@ SOURCES = (
     "ai/playerbot/strategy/actions/ServiceNearbyNpcAction.cpp",
 )
 
+# TBF #572: the town role-play step's own sources (the cast/craft live in the file above them on the list).
+ROLEPLAY_SOURCES = (
+    "ai/playerbot/strategy/actions/GossipHelloAction.cpp",
+    "ai/playerbot/strategy/values/CraftValues.cpp",
+)
+
 # (kind, key): every key the compiled life rows need, in the full build's kind.
 KEYS = [
     ("strategy", "rpg"),
@@ -110,15 +116,29 @@ KEYS = [
     ("value", "nearby service target"),
     ("value", "should service nearby npc"),
     ("value", "nearby service fail parks"),
+    ("strategy", "rpg craft"),
+    ("action", "rpg spell"),
+    ("action", "rpg craft"),
+    ("action", "rpg gossip talk"),
+    ("action", "cast random spell"),
+    ("action", "craft random item"),
+    ("action", "gossip hello"),
+    ("trigger", "rpg spell"),
+    ("trigger", "rpg craft"),
+    ("trigger", "rpg gossip talk"),
+    ("value", "craft spells"),
+    ("value", "can craft spell"),
+    ("value", "should craft spell"),
+    ("value", "has reagents for"),
 ]
 
 # Rows the life strategies name but this round leaves inert: a missing trigger reads as null in RpgAction's search of
-# the next rpg step, so the row is skipped, never mis-fired. `destroy all gray` has no creator in any build.
+# the next rpg step, so the row is skipped, never mis-fired. `destroy all gray` has no creator in any build. The town
+# role-play rows (`rpg spell`, `rpg craft`, `rpg gossip talk`) left this list with TBF #572 (RPG_TOWN_KEYS).
 UNREGISTERED = [
     ("strategy", "rpg guild"),
     ("trigger", "rpg heal"),
     ("trigger", "rpg camp"),
-    ("trigger", "rpg gossip talk"),
     ("trigger", "rpg repeat quest"),
     ("trigger", "rpg taxi"),
     ("trigger", "rpg discover"),
@@ -128,8 +148,6 @@ UNREGISTERED = [
     ("trigger", "rpg trade useful"),
     ("trigger", "rpg enchant"),
     ("trigger", "rpg duel"),
-    ("trigger", "rpg spell"),
-    ("trigger", "rpg craft"),
     ("trigger", "rpg item"),
     ("action", "destroy all gray"),
     ("value", "vendor map"),
@@ -158,6 +176,11 @@ class SliceMembership(unittest.TestCase):
     def test_the_eleven_sources_are_on_the_slice_list(self):
         paths = {line.strip() for line in read(LIST).splitlines() if line.strip() and not line.startswith("#")}
         for path in SOURCES:
+            self.assertIn(path, paths)
+
+    def test_the_roleplay_sources_are_on_the_slice_list(self):
+        paths = {line.strip() for line in read(LIST).splitlines() if line.strip() and not line.startswith("#")}
+        for path in ROLEPLAY_SOURCES:
             self.assertIn(path, paths)
 
 
@@ -208,9 +231,24 @@ class Registered(unittest.TestCase):
                               capture_output=True, text=True, timeout=300)
         self.assertEqual(proc.returncode, 0, proc.stdout[-2000:] + proc.stderr)
         self.assertIn("(a) slice keys that are not in the full build, or map elsewhere: 0", proc.stdout)
+
+        # The listing is grouped by kind, so a key that exists as one kind (an action and a trigger may share a name)
+        # only counts as missing in the kind the test asks about.
+        sections = {"strategies": "strategy", "actions": "action", "triggers": "trigger", "values": "value"}
+        missing = {}
+        current = None
+        for line in proc.stdout.splitlines():
+            header = re.match(r"^  (strategies|actions|triggers|values):", line)
+            if header:
+                current = sections[header.group(1)]
+                missing[current] = []
+                continue
+            if current and line.startswith("    "):
+                missing[current].append(line)
+
         for kind, key in KEYS:
-            self.assertIsNone(re.search(r"(?m)^    %s  " % re.escape(key), proc.stdout),
-                              "%s '%s' is still on the missing list" % (kind, key))
+            self.assertFalse(any(re.match(r"^    %s  " % re.escape(key), line) for line in missing.get(kind, [])),
+                             "%s '%s' is still on the missing list" % (kind, key))
 
 
 class FreeKit(unittest.TestCase):
@@ -226,7 +264,9 @@ class FreeKit(unittest.TestCase):
         free = re.search(r"IsFreeBot\(player\)[\s\S]*?return;\s*\}", factory)
         self.assertIsNotNone(free, "the free-kit branch is gone")
         self.assertRegex(free.group(0),
-                         r'if \(sPlayerbotAIConfig\.autoDoQuests\)\s*\n\s*nonCombatEngine->addStrategy\("rpg"\);')
+                         r'if \(sPlayerbotAIConfig\.autoDoQuests\)\s*\{\s*'
+                         r'nonCombatEngine->addStrategy\("rpg"\);\s*'
+                         r'nonCombatEngine->addStrategy\("rpg craft"\);')
 
     def test_the_kit_comment_names_the_factory_add(self):
         self.assertIn("AiPlayerbot.AutoDoQuests", read(KIT))

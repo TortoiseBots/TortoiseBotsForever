@@ -627,9 +627,13 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         for (char const* const* kit = TortoiseBots::world::FreeWorldKit(); *kit; ++kit)
             nonCombatEngine->addStrategy(*kit);
         // Questing is the owner's config: with AiPlayerbot.AutoDoQuests off a free bot only grinds and travels, exactly
-        // as the full build gates its rpg strategy.
+        // as the full build gates its rpg strategy. `rpg craft` carries the town role-play rows (a random buff cast and
+        // a craft at a bench); the full build's default random-bot list carries "+rpg craft" too.
         if (sPlayerbotAIConfig.autoDoQuests)
+        {
             nonCombatEngine->addStrategy("rpg");
+            nonCombatEngine->addStrategy("rpg craft");
+        }
         return;
     }
     if (!player)

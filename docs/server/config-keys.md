@@ -311,7 +311,7 @@ relates_to:
 | `AiPlayerbot.AhBot.RespectContentPhase` | `1` | bool | yes | `forever/src/host/TbHostAhBotPool.cpp` |
 | `AiPlayerbot.Enabled` | `1` | bool | yes | `ai/playerbot/BotInstantFlightPolicy.h`, `ai/playerbot/DungeonFollowHoldPolicy.h`, `ai/playerbot/PlayerbotAIConfig.cpp` +69 more |
 | `AiPlayerbot.ShowProgressBars` | `1` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:704`) |
-| `AiPlayerbot.GlobalCooldown` | `1500` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +8 more |
+| `AiPlayerbot.GlobalCooldown` | `1500` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +9 more |
 | `AiPlayerbot.MaxWaitForMove` | `3000` | int | yes | `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` +1 more |
 | `AiPlayerbot.ExpireActionTime` | `5000` | int | yes | `ai/playerbot/strategy/Queue.cpp` |
 | `AiPlayerbot.DispelAuraDuration` | `2000` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
