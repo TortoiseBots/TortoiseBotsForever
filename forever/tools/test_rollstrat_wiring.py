@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Wiring pin: every class in SliceAiFactory::AddDefaultNonCombatStrategies carries "loot" and "roll"."""
+"""Wiring pin: every full kit in SliceAiFactory::AddDefaultNonCombatStrategies carries "loot" and "roll".
+
+A class may add a short situational kit on top (the druid cat arms its stealth rows that way), so the
+pin covers the calls that carry a full kit ("food"); a supplement need not repeat the loot/roll rows.
+"""
 
 import re
 import sys
@@ -76,9 +80,11 @@ def check_all(factory_override: str | None = None) -> list[str]:
             continue
         calls = re.findall(r"nonCombatEngine->addStrategies\s*\(([^;]+)\);", blocks[cls])
         check(len(calls) > 0, f"{cls} has no addStrategies(...) calls")
-        for idx, call in enumerate(calls):
-            check('"loot"' in call, f'{cls} addStrategies #{idx + 1} missing "loot"')
-            check('"roll"' in call, f'{cls} addStrategies #{idx + 1} missing "roll"')
+        full_kits = [call for call in calls if '"food"' in call]
+        check(len(full_kits) > 0, f"{cls} has no full non-combat kit")
+        for idx, call in enumerate(full_kits):
+            check('"loot"' in call, f'{cls} addStrategies full kit #{idx + 1} missing "loot"')
+            check('"roll"' in call, f'{cls} addStrategies full kit #{idx + 1} missing "roll"')
 
     ctx = read("forever/src/slice/SliceAiObjectContext.cpp")
     check('creators["loot"]' in ctx, 'SliceAiObjectContext.cpp missing strategy "loot"')
@@ -91,7 +97,7 @@ def main() -> None:
     if "--mutate" in sys.argv:
         factory = read("forever/src/slice/SliceAiFactory.cpp")
         # Mutate CLASS_MAGE by dropping "roll" from its non-combat strategies.
-        target = 'case CLASS_MAGE:\n            nonCombatEngine->addStrategies(tab == 0 ? "arcane" : (tab == 2 ? "frost" : "fire"), "dps assist", "follow", "cure", "buff", "food", "loot", "roll", "default", "boost", NULL);'
+        target = 'case CLASS_MAGE:\n            nonCombatEngine->addStrategies(tab == 0 ? "arcane" : (tab == 2 ? "frost" : "fire"), "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", NULL);'
         replacement = target.replace('"roll", ', "")
         assert target in factory, "mutation anchor not found in SliceAiFactory.cpp"
         failures = check_all(factory_override=factory.replace(target, replacement, 1))
