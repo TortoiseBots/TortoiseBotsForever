@@ -27,6 +27,7 @@
 
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfoPure.h"
+#include "runtime/policy/hire/HireIntroPolicy.h"
 
 #include "TbBotMgr.h"
 
@@ -41,10 +42,13 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SpellMgr.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldSession.h"
 
+#include "playerbot/AiFactory.h"
+#include "playerbot/ChatHelper.h"
 #include "playerbot/PlayerbotAIConfig.h"
 
 #include <cstdint>
@@ -73,6 +77,11 @@ void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> messa
 constexpr time_t kPendingTimeoutSec = 120;
 constexpr uint32_t kUpdateStepMs = 250;
 constexpr uint32_t kProvisionPerStep = 2;
+
+// The intro prints the pending role through ai::ChatHelper::formatRole, so the
+// two role tables must keep the same bits.
+static_assert(kHireRoleTank == ai::BOT_ROLE_TANK && kHireRoleHealer == ai::BOT_ROLE_HEALER &&
+    kHireRoleDps == ai::BOT_ROLE_DPS, "HireSpecPolicy role bits must match ai::BotRoles");
 
 struct Pending
 {
@@ -147,23 +156,6 @@ std::string MoneyText(uint32_t copper)
         text += std::to_string(silver) + "s ";
     text += std::to_string(rest) + "c";
     return text;
-}
-
-std::string ClassName(uint8_t classId)
-{
-    ChrClassesEntry const* entry = sChrClassesStore.LookupEntry(classId);
-    if (entry && entry->Name[LOCALE_enUS])
-        return entry->Name[LOCALE_enUS];
-    return "class " + std::to_string(classId);
-}
-
-std::string RoleWord(uint8_t role)
-{
-    if (role == kHireRoleTank)
-        return "tank";
-    if (role == kHireRoleHealer)
-        return "healer";
-    return "damage";
 }
 
 bool CrossFactionHireEnabled()
@@ -261,16 +253,70 @@ void Provision(Player* bot, Pending const& pending)
     bot->SaveToDB();
 }
 
+void SendParty(Group* group, Player* speaker, std::string const& text)
+{
+    WorldPackets::Chat::Chat packet;
+    packet.Initialize(CHAT_MSG_PARTY, LANG_UNIVERSAL, speaker, nullptr, text);
+    group->BroadcastPacket(packet.Write(), true);
+}
+
+// Highest rank the bot knows in the chain holding `head`. The spellbook keeps
+// every learned rank while the client activates the top one, so the intro names
+// that; rank ids do not sort by rank, so the depth comes from the core chain.
+uint32_t HighestKnownRankInChain(Player* bot, uint32_t head)
+{
+    uint32_t const first = sSpellMgr->GetFirstSpellInChain(head);
+    uint32_t best = 0;
+    uint32_t bestDepth = 0;
+    for (auto const& known : bot->GetSpellMap())
+    {
+        if (known.second.state == PLAYERSPELL_REMOVED || known.second.disabled)
+            continue;
+        if (sSpellMgr->GetFirstSpellInChain(known.first) != first)
+            continue;
+        uint32_t depth = 0;
+        for (uint32_t p = known.first; p; ++depth)
+        {
+            uint32_t const prev = sSpellMgr->GetPrevSpellInChain(p);
+            if (!prev || prev == p)
+                break;
+            p = prev;
+        }
+        if (!best || depth > bestDepth)
+        {
+            best = known.first;
+            bestDepth = depth;
+        }
+    }
+    return best;
+}
+
+// What the hire is and what it brought: the live spec, its three talent-point
+// counts, then the class/role wishlist resolved to the highest known rank. The
+// pending entry is dropped as soon as this returns, so the intro posts once.
 void SendIntro(Player* bot, Pending const& pending)
 {
     Group* group = bot->GetGroup();
     if (!group)
         return;
-    std::string text = bot->GetName() + " reporting for duty: " + RoleWord(pending.role) + " " +
-        ClassName(bot->GetClass()) + ", level " + std::to_string(bot->GetLevel()) + ".";
-    WorldPackets::Chat::Chat packet;
-    packet.Initialize(CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, nullptr, text);
-    group->BroadcastPacket(packet.Write(), true);
+    uint8_t const role = pending.role ? pending.role : DefaultRoleForClass(bot->GetClass());
+    auto const tabs = AiFactory::GetPlayerSpecTabs(bot);
+    SendParty(group, bot, ComposeHireSpecLine(ai::ChatHelper::specName(bot),
+        ai::ChatHelper::formatClass(bot->GetClass()),
+        ai::ChatHelper::formatRole(static_cast<ai::BotRoles>(role)),
+        tabs.at(0), tabs.at(1), tabs.at(2)));
+
+    std::vector<std::string> const names = CollectHireKeySpells(bot->GetClass(), role,
+        [bot](uint32_t head) -> std::string
+        {
+            uint32_t const rank = HighestKnownRankInChain(bot, head);
+            SpellInfo const* info = rank ? sSpellMgr->GetSpellInfo(rank, DIFFICULTY_NONE) : nullptr;
+            if (!info || info->IsPassive())
+                return "";
+            return ai::ChatHelper::formatSpell(info);
+        });
+    if (!names.empty())
+        SendParty(group, bot, "Key spells: " + FormatHireSpellList(names));
 }
 
 // One step of a mustering hire. True when the entry is finished (joined or aborted).
