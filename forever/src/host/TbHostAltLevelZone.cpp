@@ -121,6 +121,23 @@ std::string Levels(std::vector<int> const& levels)
     }
     return text;
 }
+
+// One attempt of a plan: a guarded hostile-town point is skipped, a refused teleport is remembered so the caller can
+// name it. The caller logs the move, because the two callers rescue different bots.
+bool MoveToSpot(Player* bot, pure::Spot const& spot, bool& teleportRefused)
+{
+    if (TortoiseBots::engine::AvoidHostileTowns() &&
+        TortoiseBots::engine::IsGuardedHostileTownFor(bot, spot.map, spot.x, spot.y, spot.z, pure::kGuardRadiusYd))
+        return false;
+    bot->GetMotionMaster()->Clear();
+    bot->StopMoving();
+    if (!bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
+    {
+        teleportRefused = true;
+        return false;
+    }
+    return true;
+}
 } // namespace
 
 void LoadConfig()
@@ -290,17 +307,58 @@ bool TryMove(Player* bot)
     for (std::size_t const index : plan)
     {
         pure::Spot const& spot = g_spots[index];
-        if (TortoiseBots::engine::AvoidHostileTowns() &&
-            TortoiseBots::engine::IsGuardedHostileTownFor(bot, spot.map, spot.x, spot.y, spot.z, pure::kGuardRadiusYd))
+        if (!MoveToSpot(bot, spot, teleportRefused))
             continue;
-        bot->GetMotionMaster()->Clear();
-        bot->StopMoving();
-        if (!bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
-        {
-            teleportRefused = true;
-            continue;
-        }
         TC_LOG_INFO("server", "TortoiseBots: alt-bot {} level {} moved to {} (zone {}, level {}, safe loc {})",
+            bot->GetName(), botLevel, spot.name, spot.zone, spot.level, spot.safeLoc);
+        return true;
+    }
+
+    return Refuse(bot, teleportRefused ? pure::Reason::TeleportFailed : pure::Reason::NoSpot);
+}
+
+// Post-death rescue: the same validated spots, in the near window around the bot's level, minus the zone it stands in.
+// Unlike the alt start there is no band test on the current zone - the rescue is driven by the area the bot died in,
+// which can lie inside a zone whose average fits. The switch is the caller's (AiPlayerbot.RelocateHopelessDeaths).
+bool TryRelocate(Player* bot)
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        return Refuse(bot, pure::Reason::Teleporting);
+    if (!bot->IsAlive())
+        return Refuse(bot, pure::Reason::Dead);
+    if (bot->IsInCombat())
+        return Refuse(bot, pure::Reason::InCombat);
+    if (bot->IsInFlight())
+        return Refuse(bot, pure::Reason::InFlight);
+    Map* map = bot->GetMap();
+    if (!map || map->Instanceable())
+        return Refuse(bot, pure::Reason::Instance);
+    std::int32_t const botLevel = bot->GetLevel();
+    if (botLevel < pure::kMinBotLevel)
+        return Refuse(bot, pure::Reason::BelowMinLevel);
+    if (GroupedWithPlayer(bot))
+        return Refuse(bot, pure::Reason::GroupedWithPlayer);
+
+    pure::Team team;
+    if (bot->GetTeam() == ALLIANCE)
+        team = pure::Team::Alliance;
+    else if (bot->GetTeam() == HORDE)
+        team = pure::Team::Horde;
+    else
+        return Refuse(bot, pure::Reason::NoSpot);
+
+    bool teleportRefused = false;
+    std::vector<std::size_t> const plan = pure::AttemptPlan(g_spots,
+        pure::RelocationCandidates(g_spots, botLevel, team, bot->GetZoneId()), {}, [](std::size_t count)
+    {
+        return count ? std::size_t(urand(0, uint32(count - 1))) : std::size_t(0);
+    });
+    for (std::size_t const index : plan)
+    {
+        pure::Spot const& spot = g_spots[index];
+        if (!MoveToSpot(bot, spot, teleportRefused))
+            continue;
+        TC_LOG_INFO("server", "TortoiseBots: relocated bot {} level {} to {} (zone {}, level {}, safe loc {})",
             bot->GetName(), botLevel, spot.name, spot.zone, spot.level, spot.safeLoc);
         return true;
     }

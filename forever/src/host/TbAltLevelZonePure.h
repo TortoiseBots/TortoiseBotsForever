@@ -1,7 +1,9 @@
-// The alt level-zone rule, core- and engine-free: which graveyard spot of a level-fitting zone an alt that starts on
-// its own is moved to. The host half (TbHostAltLevelZone.cpp) answers the switches, the world and the teleport.
+// The level-zone spot rules, core- and engine-free: which validated graveyard spot of a level-fitting zone a bot is
+// moved to - an alt that starts on its own outside its band, or a pool bot rescued after dying where it cannot
+// survive. The host half (TbHostAltLevelZone.cpp) answers the switches, the world and the teleport.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -225,6 +227,20 @@ inline std::vector<std::size_t> Candidates(std::vector<Spot> const& spots, std::
             continue;
         found.push_back(i);
     }
+    return found;
+}
+
+// Spots a post-death rescue may move a bot to: the alt start's near window and team rules, minus the zone the bot
+// stands in. A rescue that landed back in the same zone would walk the bot into the same guards or mobs. An unknown
+// current zone excludes nothing (the caller fails closed on the miss before asking).
+inline std::vector<std::size_t> RelocationCandidates(std::vector<Spot> const& spots, std::int32_t botLevel, Team team,
+    std::uint32_t currentZone)
+{
+    std::vector<std::size_t> found = Candidates(spots, botLevel, kNearWindow, team);
+    if (!currentZone)
+        return found;
+    found.erase(std::remove_if(found.begin(), found.end(),
+        [&spots, currentZone](std::size_t index) { return spots[index].zone == currentZone; }), found.end());
     return found;
 }
 

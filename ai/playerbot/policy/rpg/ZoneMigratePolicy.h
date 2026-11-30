@@ -126,6 +126,79 @@ namespace ai
         return !pickIsNull && pickIsGrind && leaveCondition && leavePending;
     }
 
+    // The outgrown-zone leave decision (ShouldLeaveOutgrownZoneValue), the part below the scope and guild-order questions the
+    // caller already answered (leave switch, free bot without a real master, alive, level 10+). The order is the one the rule
+    // always had:
+    //  * the targetless trip the leave rule itself started, and the latch that waits for it, outrank every hold (else a bot
+    //    whose hand-in or capital errand never starts a trip resets forever);
+    //  * a finished, rewardable quest holds a bot that has not been outgrown for ten minutes - bounded, because an
+    //    unhand-in-able quest must never pin the bot in the zone;
+    //  * a capital holds a bot that still has a service errand there, and nothing else (capitals are service stops);
+    //  * two empty Grind searches inside ten minutes leave a zone that even fits;
+    //  * otherwise only an outgrown zone leaves.
+    constexpr std::time_t OUTGROWN_HAND_IN_GRACE_SECONDS = 10 * 60;
+    constexpr std::time_t GRIND_DRY_WINDOW_SECONDS = 10 * 60;
+    constexpr std::int32_t GRIND_DRY_STREAK = 2;
+
+    struct OutgrownLeaveFacts
+    {
+        bool outgrown = false;
+        bool capital = false;
+        bool capitalErrand = false;      // a service this bot still needs stands in the capital
+        bool handInAbleQuest = false;    // complete, unrewarded, rewardable now, not a dungeon quest it cannot fight
+        std::time_t outgrownSince = 0;   // first moment the zone was seen outgrown; 0 = not outgrown
+        bool targetlessTrip = false;     // the Grind trip the leave rule asked for is running
+        std::time_t targetlessLatchUntil = 0;
+        std::int32_t grindEmptyStreak = 0;
+        std::time_t grindEmptyAt = 0;
+        std::time_t now = 0;
+    };
+
+    enum class OutgrownLeaveReason : std::uint8_t
+    {
+        Stay,
+        Outgrown,
+        CapitalIdle,
+        TargetlessTrip,
+        TargetlessLatch,
+        GrindDry
+    };
+
+    inline char const* OutgrownLeaveReasonText(OutgrownLeaveReason reason)
+    {
+        switch (reason)
+        {
+            case OutgrownLeaveReason::Stay: return "stay";
+            case OutgrownLeaveReason::Outgrown: return "outgrown";
+            case OutgrownLeaveReason::CapitalIdle: return "capital";
+            case OutgrownLeaveReason::TargetlessTrip: return "targetless-trip";
+            case OutgrownLeaveReason::TargetlessLatch: return "targetless-latch";
+            case OutgrownLeaveReason::GrindDry: return "grind-dry";
+        }
+        return "stay";
+    }
+
+    inline OutgrownLeaveReason DecideOutgrownLeave(OutgrownLeaveFacts const& facts)
+    {
+        if (facts.targetlessTrip)
+            return OutgrownLeaveReason::TargetlessTrip;
+        if (facts.now < facts.targetlessLatchUntil)
+            return OutgrownLeaveReason::TargetlessLatch;
+
+        bool const outgrownLongEnough = facts.outgrown && facts.outgrownSince != 0 &&
+            facts.now >= facts.outgrownSince && facts.now - facts.outgrownSince > OUTGROWN_HAND_IN_GRACE_SECONDS;
+        if (!outgrownLongEnough && facts.handInAbleQuest)
+            return OutgrownLeaveReason::Stay;
+
+        if (facts.capital)
+            return facts.capitalErrand ? OutgrownLeaveReason::Stay : OutgrownLeaveReason::CapitalIdle;
+
+        if (facts.grindEmptyStreak >= GRIND_DRY_STREAK && facts.grindEmptyAt + GRIND_DRY_WINDOW_SECONDS > facts.now)
+            return OutgrownLeaveReason::GrindDry;
+
+        return facts.outgrown ? OutgrownLeaveReason::Outgrown : OutgrownLeaveReason::Stay;
+    }
+
     // Level-fitting teleport (login scatter, alt start, post-rez rescue):
     // the zone must sit within +-5 of the bot's level (clamped to 1..60) and
     // must not be a capital. Capitals carry a nominal zone level of 10, so

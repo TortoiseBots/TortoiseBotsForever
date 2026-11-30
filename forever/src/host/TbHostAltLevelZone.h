@@ -1,6 +1,7 @@
-// The alt level-zone start move: an alt that begins playing on its own, outside the zone band that fits its
-// level, is moved once to a graveyard of a zone that does. Data: host/data/TbAltLevelSpots.gen.h; rules:
-// host/TbAltLevelZonePure.h. Slice-only (the TbHost name keeps it out of the option-OFF build), world thread only.
+// Level-fitting moves: an alt that begins playing on its own, outside the zone band that fits its level, is moved
+// once to a graveyard of a zone that does; and a pool bot rescued after dying where it cannot survive (the host's
+// relocation) is moved to one too. Data: host/data/TbAltLevelSpots.gen.h; rules: host/TbAltLevelZonePure.h.
+// Slice-only (the TbHost name keeps it out of the option-OFF build), world thread only.
 #pragma once
 
 class Player;
@@ -20,5 +21,11 @@ void BuildIndex();
 // Moves `bot` once when it starts on its own outside its level band. True only when a teleport was queued; every
 // refusal is logged and answers false, and the caller ignores the answer (the alt then plays from where it stands).
 bool TryMove(Player* bot);
+
+// Moves `bot` to a validated point of a level-fitting zone other than the one it stands in, for the post-death
+// rescue: level 10+, alive, not in combat or flight, not in an instance, not grouped with a real player. No band test
+// on the current zone (the rescue is driven by the area the bot died in). True only when a teleport was queued;
+// every refusal is logged and answers false.
+bool TryRelocate(Player* bot);
 } // namespace altlevelzone
 } // namespace tbhost

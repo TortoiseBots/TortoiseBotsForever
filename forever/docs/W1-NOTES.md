@@ -29,7 +29,7 @@ kept between ticks: the rescue keeps two distances and a stall clock (`policy/de
 | Legacy | W1 |
 |---|---|
 | Ghost-stall hop, detailed-move teleport, 10-minute graveyard teleport, cross-map corpse resurrect + entrance teleport | never (`CorpseRunTeleportsEnabledCompat`/`CorpseRunCrossMapEnabledCompat` are false on F); the ghost walks |
-| `RelocateHopelessBot`, `SendStrandedLowbieHome` after a revive | never (no-ops on F) |
+| `RelocateHopelessBot`, `SendStrandedLowbieHome` after a revive | restored host-side (issue #582): `relocate::PostRevive` on the dead-to-alive transition, rules in `ai/playerbot/policy/death/RelocationPolicy.h`, destinations from the level-zone spot table |
 | Spirit healer by direct `ResurrectPlayer` + durability | the core's handler (sickness, durability, bones); the bot walks to the healer and activates it |
 | Ghost without corpse: repop + direct revive | activate a healer in reach, else walk to it, else stand (the host rescue covers a stuck ghost) |
 | `repop`, `self resurrect`, `unstuck`, `bg reset objective force` | unregistered |

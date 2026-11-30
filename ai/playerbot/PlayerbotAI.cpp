@@ -2250,7 +2250,7 @@ void PlayerbotAI::OnDeath()
             // check only covers named route nodes, never the graveyard leg or a
             // short hop. Count deaths within 120 yd of hostile guards (neutral-town
             // bruisers excluded); the post-rez rescue moves the bot away at
-            // kHostileTownLoopDeaths (BotManager::RelocateHopelessBot).
+            // kHostileTownLoopDeaths (the host's relocation).
             if (sPlayerbotAIConfig.avoidHostileTowns && WorldPosition(bot).IsGuardedHostileTownFor(bot, 120.0f, false))
             {
                 uint32 const nowTownMs = WorldTimer::getMSTime();
