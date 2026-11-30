@@ -7,8 +7,8 @@ TbHostProfessionUpkeep breaks down a free bot's junk and applies better gear enc
 TortoiseBots.World.Disenchant / .EnchantGear. The slice gives `maintenance` to every bot, so keeping
 the legacy rows would dismantle a commanded player's loot and spend its reagents outside those
 switches; TB itself adds maintenance only to a bot without a live master, and neither action's
-isUseful tests the master. The enchant row would also need `has reagents for` (CraftValues.cpp, not
-on the slice list), without which GetSpellPriority answers 0 for every spell.
+isUseful tests the master. The enchant row's `has reagents for` read is served since TBF #575, so
+the exclusion rests only on the upkeep rule above.
 
 Run: python3 -m unittest forever/tools/test_209c_maintenance_keys_wiring.py
 """

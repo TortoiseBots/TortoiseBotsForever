@@ -195,8 +195,8 @@ SLICE9_KEYS = {
 # `disenchant random item` / `enchant random item` stay out on purpose: TbHostProfessionUpkeep already does both for the bots the
 # design gives the upkeep to (free bots, gated by TortoiseBots.World.Disenchant / .EnchantGear), while the slice gives `maintenance`
 # to every bot, so the legacy rows would also dismantle a commanded player's loot and spend its reagents outside those switches (TB
-# adds maintenance only to a bot without a live master; their isUseful has no master gate). The enchant row would also need
-# `has reagents for` (CraftValues.cpp, not on the list) before it could score a spell at all.
+# adds maintenance only to a bot without a live master; their isUseful has no master gate). The enchant row's `has reagents for`
+# read is served since TBF #575 (REAGENT_KEYS); the exclusion still stands on the upkeep rule above.
 W6_KEYS = {
     "strategy": "maintenance",
     "action": "equip upgrades, pool gear top up",
@@ -783,7 +783,19 @@ WORLDBUFF_KEYS = {
     "trigger": "need world buff",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS)
+# TBF #575: the reagent-count answer ("has reagents for") that the compiled group-buff upgrade
+# (GenericSpellActions.cpp) and greater-buff trigger (GenericTriggers.cpp) read. The value answers
+# the casts the bot's bags pay for, so a priest, mage or druid upgrades to the group buff only when
+# its reagent is carried. Implemented in forever/src/slice/SliceCraftValues.cpp on top of
+# policy/item/ReagentCountPolicy.h. The rest of CraftValues.h stays unported: its keys (`craft spells`,
+# `enchant spells`, `can craft spell`, `should craft spell`) remain unregistered and answer as before.
+REAGENT_KEYS = {
+    "strategy": "",
+    "action": "",
+    "trigger": "",
+    "value": "has reagents for",
+}
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, REAGENT_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
