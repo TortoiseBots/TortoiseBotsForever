@@ -1,6 +1,8 @@
-// Autonomous profession grants, level-appropriate skill/rank growth, and Classic trainer recipe
-// catch-up for pool bots reaching level 5 (two primary professions + First Aid + Cooking).
-// Pure selection and scaling rules live in host/TbAutoProfsPure.h; this file applies them on the world thread.
+// Autonomous profession grants, level-appropriate skill/rank growth, Classic trainer recipe
+// catch-up and profession specialization branches for pool bots reaching level 5 (two primary
+// professions + First Aid + Cooking). Pure selection, scaling and specialization rules live in
+// host/TbAutoProfsPure.h and runtime/ProfessionSpecializationPolicy.h; this file applies them on
+// the world thread.
 #pragma once
 
 #include <cstdint>

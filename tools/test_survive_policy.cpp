@@ -21,6 +21,7 @@ using ai::ShouldDrinkAtManaPct;
 using ai::ShouldResumeDrink;
 using ai::ShouldFleeAtCriticalHealth;
 using ai::ShouldGrantPoolFlee;
+using ai::ShouldGrantPoolMeleeFlee;
 using ai::ShouldIgnoreHardHostile;
 using ai::OutnumberedFleeHealthLine;
 using ai::ShouldSeedDrink;
@@ -69,6 +70,19 @@ int main()
     CHECK(ShouldGrantPoolFlee(false, false));
     CHECK(ShouldGrantPoolFlee(true, false));
     CHECK(!ShouldGrantPoolFlee(true, true));
+
+    // Pool melee flee grant: the group/master gate around the key above. An
+    // ungrouped bot gets it whatever its master; a bot with no real player
+    // master gets it in or out of a group; a bot grouped under a real player
+    // does not. The hold-ground key is the only other veto.
+    CHECK(ShouldGrantPoolMeleeFlee(true, false, false));
+    CHECK(ShouldGrantPoolMeleeFlee(true, true, false));
+    CHECK(ShouldGrantPoolMeleeFlee(false, false, false));
+    CHECK(!ShouldGrantPoolMeleeFlee(false, true, false));
+    CHECK(!ShouldGrantPoolMeleeFlee(true, false, true));
+    CHECK(!ShouldGrantPoolMeleeFlee(true, true, true));
+    CHECK(!ShouldGrantPoolMeleeFlee(false, false, true));
+    CHECK(!ShouldGrantPoolMeleeFlee(false, true, true));
 
     // Attacker snapshot freshness: 30 s window, 0 means no sample yet.
     std::uint32_t const now = 1'000'000;

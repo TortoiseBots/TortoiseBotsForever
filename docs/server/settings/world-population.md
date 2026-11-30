@@ -51,6 +51,40 @@ With `AiPlayerbot.RandomBotLoginWithPlayer = 1` the pool is quiet on an empty or
 With `TortoiseBots.Pool.CensusComposition = 1` (the default) new characters follow what real WoW Forever players run (aotc.gg, read 2026-11-24): the class by its share of its faction, the race within the faction and only where ForeverCore can make the pair, and the gender by the class's female share. The faction still alternates, so the pool stays 50/50 Alliance and Horde. The two Skyborne races (95 High Order, 96 Windshaper) are part of the mix. At `0` the pool uses the balanced vanilla sequence it had before. With `TortoiseBots.Pool.CensusSpec = 1` (the default) a pool bot's spec tree is rolled with the live spec shares of its class; `0` keeps the pool's own roll, and a commanded bot always gets the spec its role needs. The Server tab of the [dashboard]…
 Pool lineages (on by default) keep the bands below the cap stocked. Once a minute, when those bands hold fewer characters than `AiPlayerbot.LineageLowBandReserve` times their online target, the level 60 whose line is smallest rolls a level 1 alt on a new pool account: the class the line does not have yet, in the parent's faction, at most `AiPlayerbot.LineagePerHour` alts an hour and never past `AiPlayerbot.LineagePoolCeiling` times the online target. The alt is a normal pool character from then on (the level ladder raises it in its turn); nothing is ever deleted, and a pool reset is the only thing that clears the lineage history. The lineage intent is stored on the pool character claim before the character is made, so a crash in between is finished at the next start. With `AiPlayerbot.LineageJoinParentGuild` an alt joins its parent's guild at creation, and only when every member of that guild is a pool character: a real player's guild is never joined unasked, and a guild at `AiPlayerbot.GuildMaxBotLimit` members takes no more. The Server tab's POOL · LINEAGES panel and each character's profile page show the lines; `.tb pool status` carries one lineage line.
 
+## Strategy sets and their rotation
+
+The class, spec and role kit is built at login and on every rebuild (`.tb role`, `.tb master`, `.tb free`). Four `aiplayerbot.conf` lists then add to or remove from it with TB's `+name`/`-name` grammar, one per engine. A free pool bot takes the `RandomBot*` list; every other bot (a hire, an owned alt, a GM's bot) takes the generic one. A bot whose kit a forced role or a real player's party built keeps it, so a healer the dungeon finder placed keeps its healing kit and a party bot keeps the party's.
+
+| Setting | Default | What it does |
+| :--- | :---: | :--- |
+| `AiPlayerbot.CombatStrategies` | *(empty)* | Generic combat list for a non-pool bot, e.g. `+threat`. |
+| `AiPlayerbot.NonCombatStrategies` | `+return,+delayed roll,+loot` | Generic non-combat list for a non-pool bot. |
+| `AiPlayerbot.ReactStrategies` | *(empty)* | Generic reaction list for a non-pool bot. |
+| `AiPlayerbot.DeadStrategies` | *(empty)* | Generic dead list for a non-pool bot. |
+| `AiPlayerbot.RandomBotCombatStrategies` | `+dps assist,-threat` | A free pool bot's combat list. |
+| `AiPlayerbot.RandomBotNonCombatStrategies` | `+grind,+loot,+custom::say,+wander` | A free pool bot's non-combat list. |
+| `AiPlayerbot.RandomBotReactStrategies` | *(empty)* | A free pool bot's reaction list. |
+| `AiPlayerbot.RandomBotDeadStrategies` | *(empty)* | A free pool bot's dead list. |
+| `AiPlayerbot.MinRandomBotChangeStrategyTime` | `1800` | Shortest time, in seconds, a free pool bot keeps a set before the pool lists are re-applied. `0` switches the rotation off. |
+| `AiPlayerbot.MaxRandomBotChangeStrategyTime` | `7200` | Longest time, in seconds; each bot rolls an interval in this range. |
+
+The rotation runs on the pool scheduler once a second: every `Min..MaxRandomBotChangeStrategyTime` seconds (30 minutes to 2 hours by default) the `RandomBot*` lists are re-applied to a free pool bot that is not held by a dungeon crew, not in a real player's party and carries no forced role. A bot that leaves the world starts a whole new interval when it comes back. Player orders survive: the rotation puts back only a `threat` back-off the bot already holds (so `.bot behavior <bot> threat off` stays off), and a tank's `tank assist` is never swapped for `dps assist`.
+
+TB's pool list also carries `tfish` and `rpg craft`. The slice build compiles neither the fishing rows nor the `craft spells` value, so the engine drops both names; the shipped list leaves them out until that port lands, and a list that names them today gets neither activity.
+
+## Pool health
+
+Two sweeps keep a large pool useful, and one small store remembers what the bot actions must not forget between searches.
+
+| Setting | Default | What it does |
+| :--- | :---: | :--- |
+| `AiPlayerbot.RandomBotStallRelogMinutes` | `45` | A free pool bot below level 60 that earns no experience for this long is logged out and requeued. Battlegrounds, a bot bound to a master, a player's guild bot and a bot on an unfinished guild order are busy, not stalled. `0` turns it off. |
+| `AiPlayerbot.MinRandomBotRandomizeTime` / `MaxRandomBotRandomizeTime` | `21600` / `86400` | The unseeded-gear backstop's window: each online free pool bot is checked once per rolled interval in this range (seconds), and a level-5+ bot with zero played time and no `seeded` mark gets its one-time kit then. `0` / `0` turns it off. |
+| `AiPlayerbot.PinnedBots` | *(empty)* | Comma-separated character names the quest-travel diagnostics log for. It does not keep a bot online; the pool schedule still owns logins and logouts. |
+| `AiPlayerbot.MaxRandomBotsPriceChangeInterval` | `172800` | How long a bot keeps its rolled buy/sell price multipliers (seconds). |
+
+The per-bot values behind the gear `seeded` mark, the quest-giver stall back-off, the auto hand-in retry counts, the always-online flag, the buy/sell price multipliers and the repeat-trade discount live in memory and reset with the world process. Only the gear gate has a persisted partner (`characters.totaltime`), so a restart never re-seeds a bot that has played.
+
 ## Day rhythm
 
 `AiPlayerbot.WorldDayRhythm = 1` makes the pool's population follow the server's local time and lets a departing bot walk out of sight instead of disappearing. Off by default; with `0` every pass plans exactly what it planned before. The keys keep the `AiPlayerbot.` names the issue asked for although they live in `tortoisebots.conf.dist` with the other pool keys.
@@ -240,6 +274,12 @@ How much more experience a free pool bot earns for a kill than a player would.
 
 Only a free, masterless pool bot gets it: an owned alt (also when it plays on its own), a hired companion, a bot with a player master and a `.tb login` bot gain the server amount. The dashboard shows the value in use.
 
+### `AiPlayerbot.EnableRandomTeleports`
+Scatters a fresh pool bot of level 10 or more to a zone that fits its level.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+On its first login, after the start level, the level-bound spells and the spawn kit are applied, a pool bot rolled at level 10 or above is moved once to a random generic role-play destination whose validated zone level is within five levels of its own. Capitals, isolated custom starting zones, enemy home zones, no-levelling zones and points inside a hostile guarded town are skipped; the destination must be on an overworld map with loaded terrain and navmesh and a ground or water height the point sits within. On any miss the bot stays at its race's start position and one log line says why. A relog never scatters it again, and a bot below level 10, a hired or owned bot, a grouped bot, a dead or ghost bot, a bot already being teleported and a pinned bot stay where they are.
+
 ## Gear
 
 ### `AiPlayerbot.AutoEquipUpgradeLoot`
@@ -358,6 +398,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.AutoTalentsOnLevel` | `1` | Bots spend talent points on login and level-up following a premade build, never resetting points. |
 | `TortoiseBots.ClassQuestSpells` | `0` | Bots learn the class-quest spells the running world offers (stances, forms, totems, pets, racials); a quest with no class mask counts when the spell it teaches is on the reviewed list. The class-line autotrain already covers nearly all of them. |
 | `TortoiseBots.AutoProfessions` | `1` | Level-5 pool bots learn a class-sensible pair of primary professions plus First Aid and Cooking. |
+| `AiPlayerbot.BotProfessionSpecializations` | `2` | Pool bots at the profession's specialization gate learn its branch spells and the recipes they gate. `0` off, `1` one branch per bot (even/odd guid, never flips), `2` every branch. |
 | `TortoiseBots.AutoTools` | `1` | Missing profession tools are granted in a free bag slot. |
 | `TortoiseBots.AutoFood` | `1` | Level-fitting vendor food and water are granted on login and level-up. |
 | `TortoiseBots.AutoHunterPet` | `1` | Level-10 hunters receive their race's starter pet and its spells. |
@@ -392,6 +433,12 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.Slice.EngineByDefault` | `0` | A bot that logs in runs the real bot engine instead of the follow/assist spike. |
 | `TortoiseBots.Slice.RestHealthPct` / `RestManaPct` | `90` / `80` | The bars at which `.tb state` reports a bot as rested. |
 
+### `AiPlayerbot.BotProfessionSpecializations`
+
+Pool bots never run the exclusive quest chains that players use to pick a specialization, so the profession pass grants the branch spells directly once the skill reaches the quest gate: Goblin or Gnomish Engineering and Armorsmith or Weaponsmith at skill 200, the Swordsmith/Hammersmith/Axesmith masters under Weaponsmith at 200, and Dragonscale, Elemental or Tribal Leatherworking at 225. The spec-gated schematics, plans and patterns follow through the recipe's own required spell. Jewelcrafting exists as a trainer profession here, but ForeverCore's spell data has no Gemology or Goldsmith specialization spells, and Tailoring, Alchemy and Enchanting have none either, so those professions get no branch. The grant is idempotent and runs on login and level-up, after the skill growth that may have reached the gate.
+
+**Values:** `0` off; `1` one branch per bot, picked by even/odd guid and never changed; `2` every branch (the shipped default). Only pool bots and hired companions are touched; real players and owned alts are not. The key keeps its `AiPlayerbot.` name although it lives in `tortoisebots.conf` with the other host-run keys.
+
 ### Pool bots and the real players' camps
 
 `TortoiseBots.World.PoolShareMobs` keeps the pool from competing with the people playing in the world. It is off by default, and a running world that already has both a pool and real players in one zone turns it on with `1` and a config reload.
@@ -420,14 +467,10 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotAutoCreate` | Pool characters are made by `.tb pool create` and the pool's refill. |
 | `AiPlayerbot.RandomBotPoolReset` | The reset is `TortoiseBots.Pool.Reset`, read only at world startup. |
 | `AiPlayerbot.RandomBotAccountPrefix` | The pool creates its own accounts (the `TBPOOL<nnnn>` pattern). |
-| `AiPlayerbot.PinnedBots` | No rotation table reads it. |
 | `AiPlayerbot.RandomBotTimedLogout` | Nothing acts on it; the pool's session lengths decide logouts. |
 | `AiPlayerbot.MaxRandomBotInWorldTime` | See `RandomBotTimedLogout`. |
-| `AiPlayerbot.MinRandomBotRandomizeTime` / `MaxRandomBotRandomizeTime` | There is no unseeded-gear backstop sweep. |
-| `AiPlayerbot.RandomBotStallRelogMinutes` | There is no experience-stall relog. |
 | `AiPlayerbot.RandomBotMaxLevel` | The gear tables are capped by `RandomGearMaxLevel`. |
 | `AiPlayerbot.minEnchantingBotLevel` | Gear enchanting comes from the profession upkeep (`TortoiseBots.World.EnchantGear`), not from a seed roll. |
-| `AiPlayerbot.EnableRandomTeleports` | New pool characters are not scattered; they start at their race's start position. |
 | `AiPlayerbot.RandomBotEvenStartZones` | The pool's character composition decides race and start zone. |
 | `AiPlayerbot.RandomBotStartZoneWeights` | See `RandomBotEvenStartZones`. |
 | `AiPlayerbot.RandomBotFactionRatio` | Pool composition balances the factions. |
@@ -439,7 +482,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
 | `AiPlayerbot.GuildOrderBotRank` | The guild-order bot rank is `TortoiseBots.World.GuildOrderBotRank`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
-| `AiPlayerbot.BotProfessionSpecializations` | Does nothing. |
 | `AiPlayerbot.RandomBotShowHelmet` / `RandomBotShowCloak` | Helmet and cloak visibility is not changed. |
 | `AiPlayerbot.PoolBotTradeMode` | A stranger can never trade with a pool bot; there is no mode key. |
 | `AiPlayerbot.TradeActionExcludedPrefixes` | Chat addon prefixes cannot open a trade window because no trade window is driven from chat. |
@@ -465,7 +507,4 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.CampJoinMaxSec` | See `CampEnabled`. |
 | `AiPlayerbot.CampGreetChancePct` | See `CampEnabled`. |
 | `AiPlayerbot.CampGreetCooldownSec` | See `CampEnabled`. |
-| `AiPlayerbot.RandomBotNonCombatStrategies` | A free bot's kit is built by the engine, not from a config string. |
-| `AiPlayerbot.RandomBotCombatStrategies` | See `RandomBotNonCombatStrategies`. |
-| `AiPlayerbot.CombatStrategies` | The dashboard reports the value; no engine reads it. |
 | `AiPlayerbot.AllowIsolatedCustomStartingZones` | Keeps bots out of three isolated custom starting zones from the Turtle data. No Forever zone carries those ids, so it changes nothing here. |

@@ -40,6 +40,16 @@ void SwiftJudgementIsHarmful()
     Check(TargetsEnemy(1310994, false), "Swift Judgement is an enemy spell if the core ever flips its answer");
 }
 
+void ViperSelfBuffStaysFriendly()
+{
+    // 415423 is a self mana-regen aspect; the core reads it as harmful and the
+    // gate refused every self cast with SPELL_FAILED_TARGET_FRIENDLY (136).
+    // The override must say "friendly" whatever the core answers, because the
+    // only target the spell is ever aimed at is the caster.
+    Check(!TargetsEnemy(415423, false), "Aspect of the Viper is a self buff though the core calls it harmful");
+    Check(!TargetsEnemy(415423, true), "Aspect of the Viper stays friendly if the core ever flips its answer");
+}
+
 void PositiveSpellStaysOffEnemies()
 {
     // The guard the override must not break: a truly positive spell is still
@@ -62,6 +72,7 @@ int main()
 {
     VictoryRushIsHarmful();
     SwiftJudgementIsHarmful();
+    ViperSelfBuffStaysFriendly();
     PositiveSpellStaysOffEnemies();
     HarmfulSpellStaysOnEnemies();
 
