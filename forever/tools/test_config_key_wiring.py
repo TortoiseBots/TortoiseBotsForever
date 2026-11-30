@@ -219,8 +219,6 @@ class LiveRepository(unittest.TestCase):
         "AiPlayerbot.AutoLearnQuestSpells",
         "AiPlayerbot.AutoLearnQuestSpellsAlts",
         "AiPlayerbot.AuctionPriceRefreshInterval",
-        "AiPlayerbot.BotLootRateRare",
-        "AiPlayerbot.BotLootRateUncommon",
         "AiPlayerbot.DungeonRunAggroRingYd",
         "AiPlayerbot.DungeonRunAutoCcAbove",
         "AiPlayerbot.DungeonRunGuardLeavesAssignedTank",

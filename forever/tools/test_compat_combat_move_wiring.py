@@ -88,8 +88,10 @@ def check_jump(movement, playerbot_ai, features, unported):
 
 
 def check_registry(generator, context):
-    for needle in ('"strategy": "follow jump"', '"action": "jump"', '"trigger": "jump"'):
-        if needle not in generator:
+    jump = generator[generator.index("JUMP_KEYS = {"):]
+    jump = jump[:jump.index("}")]
+    for needle in ('"strategy":', "follow jump", '"action": "jump"', '"trigger": "jump'):
+        if needle not in jump:
             raise AssertionError("the generator does not list the jump keys")
     for needle in ('creators["follow jump"] = [](PlayerbotAI* ai) { return new FollowJumpStrategy(ai); };',
                    'creators["jump"] = [](PlayerbotAI* ai) { return new JumpAction(ai); };',

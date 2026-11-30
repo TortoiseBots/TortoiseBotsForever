@@ -74,7 +74,7 @@ ORDER = [
     "kMinBotLevel",
     "GroupedWithPlayer(bot)",
     "TryGetValidatedAreaLevel",
-    "TeleportTo",
+    "MoveToSpot(bot, spot, teleportRefused)",
 ]
 
 GROUP_GUARD = "if (!TortoiseBots::BotMgr::Instance().IsBot(member->GetGUID()))"
@@ -198,8 +198,10 @@ class TheMove(unittest.TestCase):
 
     def test_the_teleport_keeps_a_pet(self):
         move = body(CPP, "bool TryMove(Player* bot)")
-        self.assertIn("TELE_TO_NOT_UNSUMMON_PET", move)
-        self.assertIn("bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation())", move)
+        self.assertIn("MoveToSpot(bot, spot, teleportRefused)", move)
+        teleport = body(CPP, "bool MoveToSpot(Player* bot, pure::Spot const& spot, bool& teleportRefused)")
+        self.assertIn("TELE_TO_NOT_UNSUMMON_PET", teleport)
+        self.assertIn("bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation())", teleport)
 
     def test_the_host_file_reads_no_database_and_no_translation_layer(self):
         check_no_compat_or_db(CPP)

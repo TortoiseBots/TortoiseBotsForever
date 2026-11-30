@@ -53,13 +53,13 @@ HOST_ANSWERED = {
     'guild remove': ('forever/src/host/TbHostGuildJoin.cpp', 'HandleWhisper'),
     'guild leave': ('forever/src/host/TbHostGuildJoin.cpp', 'HandleWhisper'),
     'guild leader': ('forever/src/host/TbHostGuildJoin.cpp', 'HandleWhisper'),
+    'bank': ('forever/src/host/TbHostBank.cpp', 'HandleChat'),
+    'gb': ('forever/src/host/TbHostBank.cpp', 'HandleChat'),
+    'gbank': ('forever/src/host/TbHostBank.cpp', 'HandleChat'),
 }
 
 # Words a larger feature owns; this round must leave them unregistered so the owning ticket wires them whole.
 FEATURE_WORDS = {
-    'bank': 'bank/gbank whisper words (#617)',
-    'gb': 'bank/gbank whisper words (#617)',
-    'gbank': 'bank/gbank whisper words (#617)',
     'unlock traded item': 'traded-item unlock',
     'castnc': 'cast/portal words',
     'portal': 'cast/portal words',

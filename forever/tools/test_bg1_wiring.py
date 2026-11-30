@@ -519,7 +519,7 @@ def check_pool_hold(sched, policy):
         "a queued bot must never hold the pool lease"
     assert "kPoolBgHoldMs" in policy and "bot.sessionEndsMs = now + kPoolBgHoldMs;" in policy, \
         "a session that ended in a battleground is deferred, not spent"
-    assert "bot.inBg" in policy.split("if (in.stopping)")[1].split("return out;")[0], \
+    assert "bot.inBg" in policy.split("if (in.stopping || waitingForPlayers)")[1].split("return out;")[0], \
         "a stop must skip a bot in a battleground"
     assert "bool inBg = false;" in policy
 
