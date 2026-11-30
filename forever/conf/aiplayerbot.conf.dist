@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 568 keys, 559 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 150 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 574 keys, 565 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 144 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -865,6 +865,12 @@ AiPlayerbot.UsePotionChance = 1.0
 # AiPlayerbot.AttackEmoteChance  (float, PlayerbotAIConfig.cpp:787)
 AiPlayerbot.AttackEmoteChance = 0.0
 
+# AiPlayerbot.JumpNoCombatChance  (float, PlayerbotAIConfig.cpp:789)
+AiPlayerbot.JumpNoCombatChance = 0.5
+
+# AiPlayerbot.JumpMeleeInCombatChance  (float, PlayerbotAIConfig.cpp:790)
+AiPlayerbot.JumpMeleeInCombatChance = 0.5
+
 # AiPlayerbot.JumpRandomChance  (float, PlayerbotAIConfig.cpp:791)
 AiPlayerbot.JumpRandomChance = 0.20
 
@@ -886,8 +892,20 @@ AiPlayerbot.JumpVSpeed = 7.96
 # AiPlayerbot.JumpHSpeed  (float, PlayerbotAIConfig.cpp:797)
 AiPlayerbot.JumpHSpeed = 7.0
 
+# AiPlayerbot.JumpInBg  (bool, PlayerbotAIConfig.cpp:798)
+AiPlayerbot.JumpInBg = 0
+
+# AiPlayerbot.JumpWithPlayer  (bool, PlayerbotAIConfig.cpp:799)
+AiPlayerbot.JumpWithPlayer = 0
+
 # AiPlayerbot.ForceRebuffOnReadyCheck  (bool, PlayerbotAIConfig.cpp:800)
 AiPlayerbot.ForceRebuffOnReadyCheck = 0
+
+# AiPlayerbot.JumpFollow  (bool, PlayerbotAIConfig.cpp:801)
+AiPlayerbot.JumpFollow = 1
+
+# AiPlayerbot.JumpChase  (bool, PlayerbotAIConfig.cpp:802)
+AiPlayerbot.JumpChase = 1
 
 # AiPlayerbot.BotAreaTriggers  (string, PlayerbotAIConfig.cpp:804)
 AiPlayerbot.BotAreaTriggers =

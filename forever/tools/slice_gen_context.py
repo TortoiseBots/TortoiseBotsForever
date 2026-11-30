@@ -392,13 +392,14 @@ SIT_KEYS = {
     "trigger": "sit",
     "value": "",
 }
-# Combat/movement port: the chat `jump` word, the melee kit's `jump::chase` row and the `follow jump` marker that makes
-# a following bot take a jump shortcut, now that JumpAction drives the core's jump spline instead of the 1.12 jump
-# packets (earlier slices left `jump` out because the jump did nothing).
+# Combat/movement port: the chat `jump` word, the `jump::chase` and `jump::random` rows of the melee and rpg jump
+# strategies, the `follow jump` marker that makes a following bot take a jump shortcut, and the `random jump` trigger
+# that fires the rpg hop, now that JumpAction drives the core's jump spline instead of the 1.12 jump packets (earlier
+# slices left `jump` out because the jump did nothing). The `very often` trigger of `chase jump` is registered already.
 JUMP_KEYS = {
-    "strategy": "follow jump",
+    "strategy": "follow jump, chase jump, rpg jump",
     "action": "jump",
-    "trigger": "jump",
+    "trigger": "jump, random jump",
     "value": "",
 }
 # TBF #569 (the default follow spread): TB's `wander` strategy (strategy/generic/WanderStrategy.cpp) is
@@ -469,7 +470,7 @@ STUCK_KEYS = {
 # AiPlayerbot.AutoDoQuests is on, as the full build does. Left unregistered on purpose (each row then does less; a
 # missing trigger reads as null in RpgAction's next-action search): `rpg camp`, `rpg heal`, `rpg gossip talk`,
 # `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`, `rpg trade useful`,
-# `rpg enchant`, `rpg duel`, `rpg spell`, `rpg craft`, `rpg item`, `rpg guild`, `castnc`, `random jump`, `destroy all gray`
+# `rpg enchant`, `rpg duel`, `rpg spell`, `rpg craft`, `rpg item`, `rpg guild`, `castnc`, `destroy all gray`
 # (no build has a creator for it) and the shared-context values (`vendor map`, `item vendor list`, `entry quest relation`,
 # `quest guidp map`, `quest givers`, `trainable spell map`), which have no LOCAL mapping below.
 LIFE_RPG_KEYS = {
