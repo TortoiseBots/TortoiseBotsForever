@@ -22,7 +22,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot add`](#logging-in-and-out) | player | Logs one of your own characters in as a bot in your party. |
 | [`.bot logout`](#logging-in-and-out) | owner | Logs a bot out (alias `remove`); on a hire it dismisses and deletes the companion. |
 | [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
-| [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
+| [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`); [`hire raid`](#hiring-a-raid) fills a whole raid in one quote. |
 | [`.bot summon`](#summon) | owner, hirer or GM | Brings a bot to your side. |
 | [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Puts an online bot into your party. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
@@ -85,6 +85,7 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 
 ```text
 .bot hire <class> [race] [male/female] [tank/healer/dps|<spec>] [tier] [level=<n>]
+.bot hire raid <preset|composition> [tier] [level=<n>]
 ```
 
 - Normal hiring is at a `<Mercenary Hire>` recruiter in an inn. The chat command is the fast path and works anywhere only when the server sets `AiPlayerbot.HireAnywhere = 1` (default 0); otherwise it answers `recruiter-required`.
@@ -93,6 +94,19 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 - `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) caps your live companions. The fee is `AiPlayerbot.HireBaseCostCopper` escalated by the party multipliers and scaled by level; it is charged only once the character exists, and a hire that fails later is undone with the fee returned. `AiPlayerbot.HireFreeMinSecurity` waives it for staff accounts.
 - Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `group-full`, `poor`, `tier-locked`, `failed`.
 - With `AiPlayerbot.VariedCompanionGear = 1`, companions of one class and spec get different but equally strong pieces: five rogues of one tier no longer wear five identical kits, and their average item levels stay within two item levels of each other. The two rings and the two trinkets always hold two different pieces.
+
+### Hiring a Raid
+
+```text
+.bot hire raid <preset|composition> [tier] [level=<n>]
+```
+
+- A preset name fills its whole composition: `zg` (Zul'Gurub) and `aq20` hire 19 companions, `onyxia`, `mc`, `bwl`, `aq40` and `naxx` hire 39. The composition grammar takes role counts (`3t 12h 24d`, or `3 tanks 12 healers 24 dps`), explicit classes (`3 warrior:tank 12 priest:healer 24 mage`), a tier word and `level=<n>`; the tier and level rules are the single hire's. The class spread for role-only slots is `AiPlayerbot.HireRaidSpread`; the presets are `AiPlayerbot.HireRaidPresets`, and a token after the preset still overrides its tier. Like `.bot hire`, this is the fast path and needs `AiPlayerbot.HireAnywhere = 1`.
+- The whole plan is quoted first: `hiring 39 companions: 3 tank / 10 healer / 26 dps, tier 3 (Molten Core), total fee ...`. A player who cannot pay the total is refused (`poor`) and no companion is created or charged.
+- `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) still caps your live companions, so a preset is cut to the room the cap leaves and the reply says it was capped; raise the cap to 39 for a full raid. The raid holds you and 39 companions.
+- A roster that outgrows a party turns the party into a raid, which needs `TortoiseBots.Raid.Enable = 1`. Only the party leader may do it. A party with a member inside a five-player instance is refused (`party-in-instance`), because a raid group gets no credit for the instance's quests; one with a commander binding or a running dungeon run is refused (`busy-group`), because a raid would end it. The other refusals are `raids-off`, `not-leader`, `raid-full`, `cap`, `poor`, `bad-choice` and `bad-shaman`, plus the single hire's gate codes.
+- Slots are hired a couple at a time: a loading or teleporting player pauses the batch, and logging out or leaving the group ends it. Each slot is the ordinary hire (character, level, spec, tier gear, login, party intro), so `.bot logout` on a companion still dismisses it.
+- The closing summary names what was hired (`hired 39: 3 tank / 10 healer / 26 dps, tier 3 (Molten Core), fee ...`) and what a stopped batch stopped on; the add-on also gets `TBM:HIRE_RAID` (see [Add-on protocol](addon.md)).
 
 ## GameMaster Roster Commands
 
@@ -299,4 +313,4 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Not on ForeverCore Yet
 
-Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+Recruiter menus, capital world-buff services, mercenary contracts, `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.

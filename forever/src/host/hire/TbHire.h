@@ -16,7 +16,11 @@
 class Creature;
 class Player;
 
-namespace TortoiseBots::hire
+namespace TortoiseBots
+{
+struct HireRaidRequest;
+
+namespace hire
 {
 struct Selection
 {
@@ -50,6 +54,16 @@ struct Outcome
     std::string message;   // plain player-facing text, never a TBM: line
     std::string botName;
     uint32 cost = 0;       // copper charged
+};
+
+// `.bot hire raid <preset|composition> [tier] [level=<n>]` (runtime/HireRaidPolicy.h): one order fills a
+// raid. Planned, quoted and refused synchronously; on success the slots are hired over the following ticks.
+struct RaidOutcome
+{
+    Status status = Status::Failed;
+    std::string code;      // the refusal code; empty = the status word
+    std::string message;   // the refusal text, or the accepted "hiring N companions..." line
+    bool started = false;  // the plan was accepted and its slots will be hired over the next ticks
 };
 
 // ---- Package P2 (TbHireProvision.cpp) ----
@@ -91,4 +105,10 @@ constexpr uint32 kSenderWorldBuffLast = 509;
 constexpr uint32 kSenderContractsFirst = 510;  // P4: 510-512
 constexpr uint32 kSenderContractsLast = 512;
 constexpr uint32 kSenderTierFirst = 520;       // P3: tier step 520+t, confirm 530+t, back 540 (runtime/HireTierRequestPolicy.h)
+
+// ---- `.bot hire raid` (TbHireProvision.cpp), after Hire ----
+// Plans, quotes and refuses synchronously; an accepted plan is hired over the following world ticks and ends
+// with the summary line and TBM:HIRE_RAID. Nothing is created when the plan is refused.
+RaidOutcome HireRaid(Player* hirer, HireRaidRequest const& request);
+}
 }

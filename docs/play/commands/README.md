@@ -50,6 +50,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot logout <bot>` (also `remove`) | Logs your bot out; on a hired companion it dismisses the hire and deletes its character. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot alts` | What your alts did while they played on their own (`AiPlayerbot.AltBots`). | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot hire <class> [race] [male/female] [tank/healer/dps\|spec] [tier] [level=<n>]` | Hires a companion at the recruiter; works anywhere only with `AiPlayerbot.HireAnywhere`. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot hire raid <preset\|composition> [tier] [level=<n>]` | Hires a whole raid of companions in one order, quoted up front; a preset (`mc`, `naxx`, ...) or role/class counts (`3t 12h 24d`). | [Roster and Hiring](roster-and-hiring.md#hiring-a-raid) |
 | `.bot summon <bot>` | Brings your own bot, or the companion you hired, to your side (no party needed), with a per-bot wait, and not in a battleground. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot invite <bot>` | Your own bot, or a guild bot you control, joins your party (a sixth member makes a raid when raids are on). | [Roster and Hiring](roster-and-hiring.md#guild-bots) |
 | `.bot revive <bot\|all> [here]` | Raises a dead bot of yours, or every dead bot you may raise, with full health and mana; `here` brings it to you too. | [Roster and Hiring](roster-and-hiring.md#revive) |
@@ -119,7 +120,7 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 
-Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
+Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`), `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 and `.bot hire raid` form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
 
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
 

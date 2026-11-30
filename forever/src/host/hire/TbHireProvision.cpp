@@ -9,6 +9,7 @@
 #include "host/hire/TbHire.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
+#include "host/hire/TbHireRaidPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -38,6 +39,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "Mail.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -45,8 +47,11 @@
 #include "World.h"
 #include "WorldSession.h"
 
+#include "host/TbRaidLayout.h"
+
 #include "playerbot/PlayerbotAIConfig.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <ctime>
 #include <string>
@@ -73,6 +78,9 @@ void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> messa
 constexpr time_t kPendingTimeoutSec = 120;
 constexpr uint32_t kUpdateStepMs = 250;
 constexpr uint32_t kProvisionPerStep = 2;
+// A raid order submits its slots a couple at a time, like the single hires finish, so a 39-companion plan never
+// runs 39 character creations inside one tick.
+constexpr uint32_t kRaidHiresPerStep = 2;
 
 struct Pending
 {
@@ -89,6 +97,7 @@ struct Pending
     uint8_t gearTier = 0;
     uint8_t level = 1;
     uint32_t cost = 0;
+    bool allowRaid = false;            // `.bot hire raid`: this login may join or make a raid
     ObjectGuid botGuid;
     bool claimed = false;
     bool charged = false;
@@ -97,6 +106,30 @@ struct Pending
 };
 
 std::vector<Pending> g_pending;
+
+// One accepted `.bot hire raid`, worked off a couple of slots per update.
+struct RaidJob
+{
+    ObjectGuid master;
+    std::vector<HireRaidSlot> roster;
+    size_t cursor = 0;
+    uint8_t level = 0;
+    uint8_t tier = 0;
+    bool raidSized = false;        // members + mustering + the plan outgrow a party
+    bool hadGroup = false;         // the master has been seen in a group (start or a later step)
+    bool convertedToRaid = false;
+    bool capped = false;
+    uint32_t requested = 0;
+    uint32_t planned = 0;
+    uint32_t hired = 0;
+    uint32_t tanks = 0;
+    uint32_t healers = 0;
+    uint32_t dps = 0;
+    uint64_t fee = 0;              // copper actually charged
+    std::string stopMessage;       // empty = the whole roster was submitted
+};
+
+std::vector<RaidJob> g_raidJobs;
 uint32_t g_elapsedMs = 0;
 
 HireFeeConfig FeeConfig()
@@ -134,6 +167,68 @@ uint32_t ActiveHires(ObjectGuid master)
             ++count;
     return count;
 }
+
+// The master's hires that hold no seat of its group yet: they take one when they join. A pending hire already
+// standing in the group is counted by the group's member count.
+uint32_t MusteringHires(ObjectGuid master, Group* group)
+{
+    uint32_t count = 0;
+    for (Pending const& pending : g_pending)
+    {
+        if (pending.master != master)
+            continue;
+        Player* bot = ObjectAccessor::FindPlayer(pending.botGuid);
+        if (group && bot && group->IsMember(bot->GetGUID()))
+            continue;
+        ++count;
+    }
+    return count;
+}
+
+// A battleground raid temporarily replaces GetGroup(); hiring stays with the ordinary group.
+Group* HireGroup(Player* player)
+{
+    if (!player)
+        return nullptr;
+    Group* group = player->GetGroup();
+    return group && group->isBGGroup() ? player->GetOriginalGroup() : group;
+}
+
+bool InFivePlayerInstance(Player* who)
+{
+    return who && who->GetMap() && who->GetMap()->IsDungeon() && !who->GetMap()->IsRaid();
+}
+
+// Converting a party inside a five-player instance would silently stop its quests: the core gives a raid group
+// no credit for a non-raid quest.
+bool PartyInFivePlayerInstance(Group* group)
+{
+    if (!group)
+        return false;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (InFivePlayerInstance(ObjectAccessor::FindConnectedPlayer(slot.guid)))
+            return true;
+    return false;
+}
+
+Status StatusForVerdict(HireVerdict verdict)
+{
+    switch (verdict)
+    {
+        case HireVerdict::Ok: return Status::Ok;
+        case HireVerdict::Disabled: return Status::Disabled;
+        case HireVerdict::NoPermission: return Status::NoPermission;
+        case HireVerdict::RecruiterRequired: return Status::RecruiterRequired;
+        case HireVerdict::GroupFull: return Status::GroupFull;
+        case HireVerdict::CapReached: return Status::CapReached;
+        case HireVerdict::Poor: return Status::Poor;
+        case HireVerdict::TierLocked: return Status::TierLocked;
+        default: return Status::Failed;
+    }
+}
+
+// The one-hire body with the raid flag; `.bot hire` calls it with false, a raid slot with true.
+Outcome HireOne(Player* hirer, Selection const& selection, Creature* recruiter, bool allowRaid);
 
 std::string MoneyText(uint32_t copper)
 {
@@ -328,7 +423,11 @@ bool StepCreate(Pending& pending)
         hirer->SaveToDB();
         pending.charged = true;
     }
-    std::string const error = BotMgr::Instance().Login(guid, pending.master, false, false, false, true);
+    // A party that became a raid while this hire was mustering: its login joins that raid. A party still
+    // keeps the single hire's 5-man rule (only `.bot hire raid` passes allowRaid into a conversion).
+    Group* hireGroup = HireGroup(hirer);
+    bool const joinRaid = pending.allowRaid || (hireGroup && hireGroup->isRaidGroup());
+    std::string const error = BotMgr::Instance().Login(guid, pending.master, false, false, false, true, joinRaid);
     if (!error.empty())
     {
         Abort(pending, error);
@@ -399,6 +498,132 @@ bool Step(Pending& pending)
     return pending.claimed ? StepLogin(pending) : StepCreate(pending);
 }
 
+// Closing summary and the structured line the add-on reads.
+void ReportRaidJob(Player* master, RaidJob const& job)
+{
+    bool const complete = job.cursor >= job.roster.size() && job.stopMessage.empty();
+    uint32_t const fee = static_cast<uint32_t>(std::min<uint64_t>(job.fee, 0xFFFFFFFFull));
+    std::string line = "TortoiseBots: hire raid: hired " + std::to_string(job.hired) + ": " +
+        std::to_string(job.tanks) + " tank / " + std::to_string(job.healers) + " healer / " +
+        std::to_string(job.dps) + " dps, tier " + std::to_string(static_cast<uint32_t>(job.tier)) + " (" +
+        TierName(job.tier) + "), fee " + MoneyText(fee) + ".";
+    if (job.capped)
+        line += " Capped by AiPlayerbot.HireMaxBotsPerPlayer or the free raid seats.";
+    if (job.hired)
+        line += " Your companions are mustering.";
+    Notify(job.master, line);
+    if (!job.stopMessage.empty())
+        Notify(job.master, "TortoiseBots: hire raid: stopped after " + std::to_string(job.hired) + " of " +
+            std::to_string(job.planned) + ": " + job.stopMessage);
+    addon::Send(master, "TBM:HIRE_RAID|" + std::string(complete ? "ok" : "partial") + "|" +
+        std::to_string(job.hired) + "|" + std::to_string(job.planned) + "|" + std::to_string(job.tanks) + "|" +
+        std::to_string(job.healers) + "|" + std::to_string(job.dps) + "|" +
+        std::to_string(static_cast<uint32_t>(job.tier)) + "|" + std::to_string(fee) + "|" + addon::Safe(job.stopMessage));
+}
+
+// One step of every queued raid job: at most kRaidHiresPerStep HireOne calls in total, so a 39-companion plan
+// spreads its character creations over ticks. A loading master holds its job; one that left the world or the
+// group ends it, and nothing more is hired or charged.
+void StepRaidJobs()
+{
+    uint32_t budget = kRaidHiresPerStep;
+    for (size_t index = 0; index < g_raidJobs.size();)
+    {
+        RaidJob& job = g_raidJobs[index];
+        Player* master = ObjectAccessor::FindConnectedPlayer(job.master);
+        bool const live = master && master->GetSession() != nullptr;
+        bool const inWorld = master && master->IsInWorld();
+        bool const teleporting = master && master->IsBeingTeleportedFar();
+        Group* group = master ? HireGroup(master) : nullptr;
+        if (group)
+            job.hadGroup = true;
+
+        RaidJobStepDecision const step =
+            DecideRaidJobStep(master != nullptr, live, inWorld, teleporting, job.hadGroup, group != nullptr);
+        if (step.step == RaidJobStep::Wait)
+        {
+            ++index;
+            continue;
+        }
+        bool finished = false;
+        if (step.step == RaidJobStep::Stop)
+        {
+            job.stopMessage = step.message;
+            finished = true;
+        }
+        else if (group && !group->IsLeader(master->GetGUID()))
+        {
+            job.stopMessage = "you are no longer the party leader.";
+            finished = true;
+        }
+
+        while (!finished && budget > 0 && job.cursor < job.roster.size())
+        {
+            // A master who started solo has no group until the first companions join: make it a raid before a
+            // sixth join would be refused as a full party. A binding or run started meanwhile would end, so the
+            // batch stops instead of taking the party over.
+            if (job.raidSized && group && !group->isRaidGroup() && !job.convertedToRaid)
+            {
+                std::string blocked;
+                if (h3::RaidConvertBlocked(group, blocked))
+                {
+                    job.stopMessage = blocked + " Nothing more was hired.";
+                    finished = true;
+                    break;
+                }
+                group->ConvertToRaid();
+                job.convertedToRaid = true;
+                Notify(job.master, "Your party became a raid.");
+            }
+            --budget;
+            HireRaidSlot const& slot = job.roster[job.cursor];
+            Selection selection;
+            selection.classId = slot.classId;
+            selection.role = slot.role;
+            selection.gearTier = job.tier;
+            selection.level = job.level;
+            selection.specIndex = RaidSlotSpecIndex(slot.classId, slot.role);
+            if (!PickHireRace(master, slot.classId, selection.race))
+            {
+                job.stopMessage = "no race of your faction can be a " + ClassName(slot.classId) + ".";
+                finished = true;
+                break;
+            }
+            selection.gender = static_cast<uint8_t>(urand(0, 1));
+            Outcome const one = HireOne(master, selection, nullptr, true);
+            if (one.status != Status::Ok)
+            {
+                job.stopMessage = one.message;
+                finished = true;
+                break;
+            }
+            ++job.cursor;
+            ++job.hired;
+            job.fee += one.cost;
+            if (slot.role == kHireRoleTank)
+                ++job.tanks;
+            else if (slot.role == kHireRoleHealer)
+                ++job.healers;
+            else
+                ++job.dps;
+        }
+
+        if (job.cursor >= job.roster.size())
+            finished = true;
+        if (!finished)
+        {
+            ++index;
+            continue;
+        }
+        LogAt("tortoisebots", LOG_LEVEL_INFO, "hire raid: {} of {} hired (planned {}, tier {}){}", job.hired,
+            job.requested, job.planned, static_cast<uint32_t>(job.tier),
+            job.stopMessage.empty() ? std::string() : "; stopped: " + job.stopMessage);
+        if (live && inWorld && master)
+            ReportRaidJob(master, job);
+        g_raidJobs.erase(g_raidJobs.begin() + index);
+    }
+}
+
 } // namespace
 
 bool Enabled()
@@ -422,7 +647,10 @@ uint32_t QuoteFee(Player* hirer, uint8_t level, uint8_t gearTier)
     return ChargeableHireFee(quoted, SecurityOf(hirer), sPlayerbotAIConfig.hireFreeMinSecurity);
 }
 
-Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
+namespace
+{
+
+Outcome HireOne(Player* hirer, Selection const& selection, Creature* recruiter, bool allowRaid)
 {
     Outcome outcome;
     if (!hirer || !hirer->GetSession() || !hirer->IsInWorld())
@@ -507,6 +735,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     facts.maxHires = sPlayerbotAIConfig.hireMaxBotsPerPlayer;
     facts.groupMembers = group ? group->GetMembersCount() : 0;
     facts.groupIsRaid = group && group->isRaidGroup();
+    facts.raidHire = allowRaid;
     uint32_t const cost = ChargeableHireFee(QuoteHireFee(FeeConfig(), facts.activeHires, level, tier),
         SecurityOf(hirer), sPlayerbotAIConfig.hireFreeMinSecurity);
     facts.canAfford = hirer->GetMoney() >= cost;
@@ -514,17 +743,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     HireGateResult const gate = DecideHireGates(facts);
     if (gate.verdict != HireVerdict::Ok)
     {
-        switch (gate.verdict)
-        {
-            case HireVerdict::Disabled: outcome.status = Status::Disabled; break;
-            case HireVerdict::NoPermission: outcome.status = Status::NoPermission; break;
-            case HireVerdict::RecruiterRequired: outcome.status = Status::RecruiterRequired; break;
-            case HireVerdict::GroupFull: outcome.status = Status::GroupFull; break;
-            case HireVerdict::CapReached: outcome.status = Status::CapReached; break;
-            case HireVerdict::Poor: outcome.status = Status::Poor; break;
-            case HireVerdict::TierLocked: outcome.status = Status::TierLocked; break;
-            default: outcome.status = Status::Failed; break;
-        }
+        outcome.status = StatusForVerdict(gate.verdict);
         outcome.message = gate.message;
         if (gate.verdict == HireVerdict::Poor)
             outcome.message = "You cannot afford that companion (" + MoneyText(cost) + ").";
@@ -580,6 +799,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     pending.gearTier = tier;
     pending.level = static_cast<uint8_t>(level);
     pending.cost = cost;
+    pending.allowRaid = allowRaid;
     pending.started = time(nullptr);
     g_pending.push_back(pending);
 
@@ -598,14 +818,234 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     return outcome;
 }
 
+} // namespace
+
+Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
+{
+    return HireOne(hirer, selection, recruiter, false);
+}
+
+RaidOutcome HireRaid(Player* hirer, HireRaidRequest const& request)
+{
+    RaidOutcome out;
+    auto refuse = [&out](char const* code, Status status, std::string message) -> RaidOutcome
+    {
+        out.code = code;
+        out.status = status;
+        out.message = std::move(message);
+        return out;
+    };
+
+    if (!hirer || !hirer->GetSession() || !hirer->IsInWorld())
+        return refuse("failed", Status::Failed, "You must be in-game to hire a companion.");
+    if (BotMgr::Instance().IsBot(hirer->GetGUID()))
+        return refuse("failed", Status::Failed, "Only a player can hire a companion.");
+
+    HireLevelResult const levelChoice = ResolveHireLevel(hirer->GetLevel(), request.level,
+        sPlayerbotAIConfig.hireMaxLevelAboveHirer, IsGm(hirer));
+    uint32_t const level = levelChoice.level;
+    uint8_t const tier = EffectiveGearTier(sPlayerbotAIConfig.hireGearTiersEnabled, level, request.tier);
+    uint8_t highest = 0;
+    if (tier > 0)
+        highest = HighestUnlockedTier(hirer);
+
+    Group* group = HireGroup(hirer);
+    uint32_t const owned = ActiveHires(hirer->GetGUID());
+    uint32_t const mustering = MusteringHires(hirer->GetGUID(), group);
+
+    HireGateFacts facts;
+    facts.realPlayer = true;
+    facts.enabled = Enabled();
+    facts.accountAllowed = SecurityOf(hirer) >= static_cast<int>(sPlayerbotAIConfig.hireMinAccountSecurity);
+    facts.pvpAllowedNow = MayHireForPvpState(sPlayerbotAIConfig.hireAllowPvP,
+        hirer->InBattleground(), hirer->InBattlegroundQueue());
+    facts.hasRecruiter = false;
+    facts.hireAnywhere = HireAnywhere();
+    facts.tiersEnabled = sPlayerbotAIConfig.hireGearTiersEnabled;
+    facts.requestedTier = tier;
+    facts.highestUnlockedTier = highest;
+    facts.hireLevel = level;
+    facts.activeHires = owned;
+    facts.maxHires = sPlayerbotAIConfig.hireMaxBotsPerPlayer;
+    facts.groupMembers = group ? group->GetMembersCount() : 1;
+    facts.groupIsRaid = group && group->isRaidGroup();
+    facts.raidHire = true;
+    facts.canAfford = true;
+    HireGateResult const gate = DecideHireGates(facts);
+    if (gate.verdict != HireVerdict::Ok)
+    {
+        out.status = StatusForVerdict(gate.verdict);
+        out.message = gate.message;
+        if (gate.verdict == HireVerdict::TierLocked)
+            out.message = "That equipment is not unlocked yet. Your highest available tier is " +
+                TierName(highest) + " (tier " + std::to_string(highest) + ").";
+        return out;
+    }
+
+    for (RaidJob const& job : g_raidJobs)
+        if (job.master == hirer->GetGUID())
+            return refuse("busy", Status::Failed, "A raid hire is already running. Wait for its summary line.");
+
+    RaidSeatFacts seatFacts;
+    seatFacts.configMax = sPlayerbotAIConfig.hireMaxBotsPerPlayer;
+    seatFacts.owned = owned;
+    seatFacts.groupMembers = group ? group->GetMembersCount() : 1;
+    seatFacts.mustering = mustering;
+    RaidSeatPlan const seat = DecideRaidSeats(seatFacts);
+    if (!seat.ok)
+        return refuse(seat.code.c_str(), seat.code == "cap" ? Status::CapReached : Status::GroupFull, seat.message);
+
+    if (group && !group->IsLeader(hirer->GetGUID()))
+        return refuse("not-leader", Status::GroupFull,
+            "Only the party leader can hire into the group. Nothing was hired.");
+
+    uint32_t requestedTotal = 0;
+    for (HireRaidEntry const& entry : request.entries)
+        requestedTotal += entry.count;
+    if (requestedTotal > kHireRaidMaxCompanions)
+        return refuse("raid-full", Status::GroupFull, "A raid holds at most " +
+            std::to_string(kHireRaidMaxCompanions) + " companions plus you; you asked for " +
+            std::to_string(requestedTotal) + ".");
+
+    uint32_t classMask = 0;
+    for (uint8_t classId : { kHireClassWarrior, kHireClassPaladin, kHireClassHunter, kHireClassRogue,
+        kHireClassPriest, kHireClassShaman, kHireClassMage, kHireClassWarlock, kHireClassDruid })
+    {
+        for (uint32 race = 1; race <= 11; ++race)
+        {
+            if (Player::TeamForRace(static_cast<uint8>(race)) == hirer->GetTeam() &&
+                sObjectMgr->GetPlayerInfo(race, classId))
+            {
+                classMask |= 1u << classId;
+                break;
+            }
+        }
+    }
+
+    HireRaidSpread spread;
+    if (!ParseHireRaidSpread(sPlayerbotAIConfig.hireRaidSpread, spread))
+        ParseHireRaidSpread(kHireRaidSpreadDefault, spread);
+    HireRaidClassRules rules;
+    rules.canRole = &ClassCanRole;
+    rules.defaultRole = &DefaultRoleForClass;
+
+    std::vector<HireRaidSlot> roster;
+    std::string error;
+    uint32_t requested = 0;
+    if (!BuildHireRaidRoster(request, spread, classMask, rules, seat.room, roster, requested, error,
+            kHireRaidMaxCompanions))
+        return refuse("bad-choice", Status::InvalidChoice, error);
+    uint32_t const planned = static_cast<uint32_t>(roster.size());
+    bool const capped = planned < requested;
+
+    std::string const shamanRefusal =
+        RaidShamanTankRefusal(roster, hirer->GetLevel(), sPlayerbotAIConfig.shamanTankEnabled);
+    if (!shamanRefusal.empty())
+        return refuse("bad-shaman", Status::InvalidChoice, shamanRefusal);
+
+    // One quote for the whole plan: slot i pays the fee at owned + i, as the single hire at that order would.
+    HireFeeConfig const fee = FeeConfig();
+    RaidHireQuote const quote = QuoteRaidHire(planned, hirer->GetMoney(), [&](uint32_t slot)
+    {
+        return ChargeableHireFee(QuoteHireFee(fee, owned + slot, level, tier), SecurityOf(hirer),
+            sPlayerbotAIConfig.hireFreeMinSecurity);
+    });
+    if (quote.total > hirer->GetMoney())
+        return refuse("poor", Status::Poor, "A raid of " + std::to_string(planned) + " companions costs " +
+            MoneyText(static_cast<uint32_t>(std::min<uint64_t>(quote.total, 0xFFFFFFFFull))) + "; you have " +
+            MoneyText(static_cast<uint32_t>(std::min<uint64_t>(hirer->GetMoney(), 0xFFFFFFFFull))) +
+            " (enough for " + std::to_string(quote.affordable) + "). Nothing was hired.");
+
+    RaidRoleCounts const counts = CountRaidRoles(roster);
+    uint32_t const planTanks = counts.tanks;
+    uint32_t const planHealers = counts.healers;
+    uint32_t const planDps = counts.dps;
+
+    uint32_t const members = group ? group->GetMembersCount() : 1;
+    bool const raidSized = members + mustering + planned > 5;
+    if (group && group->isRaidGroup() && !BotMgr::Instance().RaidsEnabled())
+        return refuse("raids-off", Status::GroupFull,
+            "TortoiseBots.Raid.Enable = 0: companions cannot join a raid on this server. Nothing was hired.");
+    std::string blockedReason;
+    bool const convertBlocked = group && h3::RaidConvertBlocked(group, blockedReason);
+    RaidConvertFacts convertFacts;
+    convertFacts.raidSized = raidSized;
+    convertFacts.hasGroup = group != nullptr;
+    convertFacts.isRaid = group && group->isRaidGroup();
+    convertFacts.raidsEnabled = BotMgr::Instance().RaidsEnabled();
+    convertFacts.isLeader = !group || group->IsLeader(hirer->GetGUID());
+    convertFacts.partyInInstance = group ? (PartyInFivePlayerInstance(group) || InFivePlayerInstance(hirer))
+                                         : InFivePlayerInstance(hirer);
+    convertFacts.convertBlocked = convertBlocked;
+    RaidConvertDecision const convert = DecideRaidConversion(convertFacts);
+    if (convert.step == RaidConvertStep::Refused)
+        return refuse(convert.code.c_str(), Status::GroupFull,
+            convert.code == "busy-group" && !blockedReason.empty()
+                ? blockedReason + ". Nothing was hired." : convert.message);
+    bool convertedToRaid = false;
+    if (convert.step == RaidConvertStep::Convert)
+    {
+        group->ConvertToRaid();
+        convertedToRaid = true;
+    }
+
+    RaidJob job;
+    job.master = hirer->GetGUID();
+    job.roster = std::move(roster);
+    job.level = static_cast<uint8_t>(level);
+    job.tier = tier;
+    job.raidSized = raidSized;
+    job.hadGroup = group != nullptr;
+    job.convertedToRaid = convertedToRaid;
+    job.capped = capped;
+    job.requested = requested;
+    job.planned = planned;
+    g_raidJobs.push_back(job);
+
+    out.status = Status::Ok;
+    out.started = true;
+    out.message = "hiring " + std::to_string(planned) + " companions: " + std::to_string(planTanks) +
+        " tank / " + std::to_string(planHealers) + " healer / " + std::to_string(planDps) + " dps, tier " +
+        std::to_string(static_cast<uint32_t>(tier)) + " (" + TierName(tier) + "), total fee " +
+        MoneyText(static_cast<uint32_t>(std::min<uint64_t>(quote.total, 0xFFFFFFFFull))) +
+        ". They arrive over the next few seconds; a summary follows.";
+    if (capped)
+        out.message += " Capped by AiPlayerbot.HireMaxBotsPerPlayer or the free raid seats.";
+    if (convertedToRaid)
+        out.message += " Your party became a raid.";
+    else if (raidSized && !group)
+        out.message += " Your party becomes a raid as the companions join.";
+    return out;
+}
+
+bool PickHireRace(Player* hirer, uint8 classId, uint8& race)
+{
+    if (!hirer || !classId)
+        return false;
+    std::vector<uint8> pool;
+    for (uint32 candidate = 1; candidate <= 11; ++candidate)
+        if (Player::TeamForRace(static_cast<uint8>(candidate)) == hirer->GetTeam() &&
+            sObjectMgr->GetPlayerInfo(candidate, classId))
+            pool.push_back(static_cast<uint8>(candidate));
+    if (pool.empty())
+        return false;
+    race = pool[urand(0, static_cast<uint32>(pool.size() - 1))];
+    return true;
+}
+
 void Update(uint32_t diff)
 {
-    if (g_pending.empty())
+    if (g_pending.empty() && g_raidJobs.empty())
         return;
     g_elapsedMs += diff;
     if (g_elapsedMs < kUpdateStepMs)
         return;
     g_elapsedMs = 0;
+
+    if (!g_raidJobs.empty())
+        StepRaidJobs();
+    if (g_pending.empty())
+        return;
 
     uint32_t finished = 0;
     for (auto it = g_pending.begin(); it != g_pending.end() && finished < kProvisionPerStep;)

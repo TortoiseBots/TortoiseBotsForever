@@ -57,7 +57,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `strategy <+/-/~>name[,name...] [@role|botName]` / `strategy reset` | The scoped bots' strategies. |
 | `downtime` | The same town errand as `.bot downtime`: the panel gets the ok line or the refusal code. |
 | `roster` / `list` | The roster snapshot, the handshake trailer and the party's movement states. |
-| `who`, `stats`, `add`, `logout`, `remove`, `summon`, `revive`, `maintenance`, `autogear`, `hire` | The same words as the `.bot` commands of those names (`hire` is the fast path and needs `AiPlayerbot.HireAnywhere`). `revive` answers the same `TBM:ACTION_ACK\|revive\|<scope>\|<count>\|<detail>` line: `bot:<Name>` with count 1 for one bot, and `party` with the number raised for `revive all` (its `revive-row` lines are sent as data before it). |
+| `who`, `stats`, `add`, `logout`, `remove`, `summon`, `revive`, `maintenance`, `autogear`, `hire` | The same words as the `.bot` commands of those names (`hire` is the fast path and needs `AiPlayerbot.HireAnywhere`; `hire raid <preset\|composition>` quotes and fills a whole raid, then sends `TBM:HIRE_RAID` at the end). `revive` answers the same `TBM:ACTION_ACK\|revive\|<scope>\|<count>\|<detail>` line: `bot:<Name>` with count 1 for one bot, and `party` with the number raised for `revive all` (its `revive-row` lines are sent as data before it). |
 | `role <bot\|self> <tank\|healer\|dps\|clear\|spec>` | The `.bot role` command: the bot's combat role or a class spec, with the kit and gear following. The Party tab's role and spec pickers send it. |
 | `talents <bot> [reset]` | The `.bot talents` command: spend the bot's free talent points, or with `reset` wipe and re-spend its build. |
 | `armory [<botName>]` | The gear readiness snapshot of the bots you may order (the `.bot armory` command): `TBM:ARMORY_BEGIN`, one `TBM:ARMORY` plus its `TBM:ARMORY_EQ` strip per bot, `TBM:ARMORY_END`, then the `TBM:ACTION_ACK\|armory\|roster\|<count>\|-` line. Advertised as the `armory` capability. |
@@ -119,6 +119,7 @@ Every structured line starts with `TBM:`. The ones the Forever server sends:
 | `ORDER_WHO_BEGIN`, `ORDER_WHO`, `ORDER_WHO_END` | A guild-wide craft or enchant search. |
 | `ORDER_PREVIEW` | What an order would do, from the same planner the order uses. |
 | `RUN`, `RUN_HERE` | The party's run status and the nearest plan on your map. |
+| `HIRE_RAID` | The closing summary of a `.bot hire raid`: `TBM:HIRE_RAID\|<ok\|partial>\|<hired>\|<planned>\|<tank>\|<healer>\|<dps>\|<tier>\|<feeCopper>\|<reason>`. A stopped batch names the reason; `ok` means the whole planned roster was submitted. |
 | `FEATURE`, `CONFIG_BEGIN`, `CONFIG`, `CONFIG_END` | The server's switches, and the result of a settings search. |
 | `ACTION_ACK`, `ACTION_ERR` | One answer to one request: what ran (with the scope and count) or why it did not. |
 

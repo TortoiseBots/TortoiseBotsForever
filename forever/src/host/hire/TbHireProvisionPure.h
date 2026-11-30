@@ -53,6 +53,7 @@ struct HireGateFacts
     uint32_t maxHires = 4;           // AiPlayerbot.HireMaxBotsPerPlayer
     uint32_t groupMembers = 0;       // the hirer's party, the hirer included
     bool groupIsRaid = false;
+    bool raidHire = false;           // `.bot hire raid`: its plan owns the seat and group checks
     bool canAfford = true;
 };
 
@@ -105,14 +106,16 @@ inline HireGateResult DecideHireGates(HireGateFacts const& facts)
         out.message = "You already command the maximum number of companions.";
         return out;
     }
-    if (facts.groupIsRaid)
+    // A raid hire plans its own seats (HireRaid reads the group and the companion cap itself), so the
+    // single-hire group checks would only refuse the batch before it starts.
+    if (!facts.raidHire && facts.groupIsRaid)
     {
         out.verdict = HireVerdict::GroupFull;
-        out.message = "You are in a raid: raid hiring is not available yet.";
+        out.message = "You are in a raid: use .bot hire raid for a raid of companions.";
         return out;
     }
     // The hire is one more member of the hirer's party; a party holds five.
-    if (facts.groupMembers >= 5)
+    if (!facts.raidHire && facts.groupMembers >= 5)
     {
         out.verdict = HireVerdict::GroupFull;
         out.message = "Your party is full. Leave room for the companion.";
