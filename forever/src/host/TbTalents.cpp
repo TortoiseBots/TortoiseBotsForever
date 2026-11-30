@@ -191,18 +191,9 @@ int8 ForcedSpecTab(ObjectGuid guid)
 #endif
 }
 
-struct SyncReport
+TalentsReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag, bool reset)
 {
-    uint32 applied = 0;
-    int32 spent = 0;
-    int32 free = 0;
-    int tab = -1;
-    int tabCounts[3] = { 0, 0, 0 };
-};
-
-SyncReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag)
-{
-    SyncReport report;
+    TalentsReport report;
     if (!bot || !BotMgr::Instance().IsBot(bot->GetGUID()))
         return report;
     if (!ignoreConfigFlag && !Enabled())
@@ -217,6 +208,10 @@ SyncReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag)
 
     ClassTalentCache const& cache = CacheForClass(bot->GetClass());
     WorldPackets::Traits::TraitConfig working(*currentConfig);
+    // A respec removes the points the player spent, never the granted ranks a class entry carries on its own.
+    if (reset)
+        for (WorldPackets::Traits::TraitEntry& entry : working.Entries)
+            entry.Rank = 0;
 
     auto countTabs = [&](WorldPackets::Traits::TraitConfig const& cfg)
     {
@@ -356,8 +351,10 @@ SyncReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag)
         runFallbackTabPass(false);
     }
 
-    if (report.applied > 0)
+    // A respec commits only when it re-spent at least one point: an order that cannot place a single point leaves the old build.
+    if (report.applied > 0 || (reset && report.spent > 0))
     {
+        report.respecced = reset;
         countTabs(working);
         report.free = std::max<int32>(0, expectedTotal - report.spent);
         report.tab = PickSpecTabForBot(
@@ -499,7 +496,27 @@ bool PoolCensusSpecEnabled()
 
 uint32_t Sync(Player* bot, char const* why)
 {
-    return ApplyTalents(bot, why, false).applied;
+    return ApplyTalents(bot, why, false, false).applied;
+}
+
+TalentsReport Apply(Player* bot, bool reset)
+{
+    TalentsReport const report = ApplyTalents(bot, reset ? "respec" : "talents", true, reset);
+    if (report.applied > 0 || report.respecced)
+        autogear::RefitRecordedGearMode(bot);
+    return report;
+}
+
+std::string Describe(Player* bot, TalentsReport const& report)
+{
+    std::ostringstream out;
+    if (report.respecced)
+        out << "reset and ";
+    out << "spent " << report.applied << " point(s)";
+    if (bot && report.tab >= 0)
+        out << " in " << SpecName(bot->GetClass(), report.tab);
+    out << " (" << report.tabCounts[0] << "/" << report.tabCounts[1] << "/" << report.tabCounts[2] << "), " << report.free << " free";
+    return out.str();
 }
 
 bool HandleTalentsCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args)
@@ -536,7 +553,7 @@ bool HandleTalentsCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args
         return false;
     }
 
-    SyncReport const r = ApplyTalents(bot, "command", true);
+    TalentsReport const r = ApplyTalents(bot, "command", true, false);
     autogear::RefitRecordedGearMode(bot);
     if (r.tab < 0)
     {

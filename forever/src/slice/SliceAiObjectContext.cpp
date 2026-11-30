@@ -25,6 +25,7 @@
 #include "playerbot/strategy/actions/CancelChannelAction.h"
 #include "playerbot/strategy/actions/CastCustomSpellAction.h"
 #include "playerbot/strategy/actions/ChangeStrategyAction.h"
+#include "playerbot/strategy/actions/ChangeTalentsAction.h"
 #include "playerbot/strategy/actions/ChatShortcutActions.h"
 #include "playerbot/strategy/actions/CheckMountStateAction.h"
 #include "playerbot/strategy/actions/CheckValuesAction.h"
@@ -629,7 +630,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatActionContext (76 of its keys)
+    // the registry of ChatActionContext (77 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -711,6 +712,7 @@ namespace slice
             creators["cast"] = [](PlayerbotAI* ai) { return new CastCustomSpellAction(ai); };
             creators["tell target"] = [](PlayerbotAI* ai) { return new TellTargetAction(ai); };
             creators["keep"] = [](PlayerbotAI* ai) { return new KeepItemAction(ai); };
+            creators["talents"] = [](PlayerbotAI* ai) { return new ChangeTalentsAction(ai); };
         }
     };
 
@@ -962,7 +964,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatTriggerContext (78 of its keys)
+    // the registry of ChatTriggerContext (79 of its keys)
     class SliceChatTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -1046,6 +1048,7 @@ namespace slice
             creators["r"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "r"); };
             creators["cast"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "cast"); };
             creators["keep"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "keep"); };
+            creators["talents"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "talents"); };
         }
     };
 
@@ -1368,7 +1371,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 107, kActions = 284, kTriggers = 304, kValues = 283;
+    constexpr unsigned kStrategies = 107, kActions = 285, kTriggers = 305, kValues = 283;
 }
 }
 

@@ -40,7 +40,7 @@ Bots cover all nine Vanilla classes. Each bot is assigned a spec for its class a
 
 The bot counts spent talent points in each of its three class trees. The tree with the most points picks the combat strategy. Hybrid classes also read stance, form, and gear to confirm the role.
 
-GameMasters can use `.tb role <bot> <tank|healer|dps|none>` to override the result. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec; `.tb spec` still wins when set.
+A player can override the result with `.bot role <self|bot> <tank|healer|dps|clear|spec>`; a GameMaster has the same write in `.tb role <bot> <tank|healer|dps|none>` and `.tb spec <bot> <tab|spec|none>`. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec; a class-spec word (or a forced spec tab) sets the tab itself and wins when set.
 Without an override, role detection uses:
 - Party composition, stance or form, and tanking gear.
 - A feral druid plays Bear only when given the tank role; otherwise it plays Cat.
@@ -113,7 +113,7 @@ Per bot, use [`.bot behavior <bot|party|raid> offheal|offdps <on|off>`](../play/
 - `/w <BotName> co +offheal` or `/w <BotName> co -offdps` (`co ?` lists active combat strategies).
 - `.tb strategy <bot> co +offdps`, or use `role:<tank|healer|dps>` in place of the bot, for one bot or every bot of a role.
 - Changes are saved per bot.
-- A spec change (`.tb spec`, `.tb role <bot> <tank|healer|dps|none>`, the addon's role buttons, or a talent respec) sets the new spec's default again: a healer spec gets `offdps` and loses `offheal`, a damage spec the other way round, a tank spec neither.
+- A spec change (`.bot role <bot> <spec>`, `.tb spec`, `.tb role <bot> <tank|healer|dps|none>`, the addon's role and spec pickers, or a talent respec) sets the new spec's default again: a healer spec gets `offdps` and loses `offheal`, a damage spec the other way round, a tank spec neither.
 - Server admins set the default with `AiPlayerbot.EnableOffSpecStrategies` (`1` on by default; `0` leaves every bot on its spec kit only). A per-bot switch still wins for that bot.
 
 ### Spell Downranking

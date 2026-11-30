@@ -236,7 +236,7 @@ inline bool ParseSpecArg(unsigned classId, std::string_view lowerWord, int& outT
             if (lowerWord == "survival" || lowerWord == "surv") { outTab = 2; return true; }
             return false;
         case ClassRogue:
-            if (lowerWord == "assassination" || lowerWord == "mut") { outTab = 0; return true; }
+            if (lowerWord == "assassination" || lowerWord == "assa" || lowerWord == "mut") { outTab = 0; return true; }
             if (lowerWord == "combat") { outTab = 1; return true; }
             if (lowerWord == "subtlety" || lowerWord == "sub") { outTab = 2; return true; }
             return false;

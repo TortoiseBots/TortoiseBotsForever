@@ -58,6 +58,8 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `downtime` | The same town errand as `.bot downtime`: the panel gets the ok line or the refusal code. |
 | `roster` / `list` | The roster snapshot, the handshake trailer and the party's movement states. |
 | `who`, `stats`, `add`, `logout`, `remove`, `summon`, `revive`, `maintenance`, `autogear`, `hire` | The same words as the `.bot` commands of those names (`hire` is the fast path and needs `AiPlayerbot.HireAnywhere`). `revive` answers the same `TBM:ACTION_ACK\|revive\|<scope>\|<count>\|<detail>` line: `bot:<Name>` with count 1 for one bot, and `party` with the number raised for `revive all` (its `revive-row` lines are sent as data before it). |
+| `role <bot\|self> <tank\|healer\|dps\|clear\|spec>` | The `.bot role` command: the bot's combat role or a class spec, with the kit and gear following. The Party tab's role and spec pickers send it. |
+| `talents <bot> [reset]` | The `.bot talents` command: spend the bot's free talent points, or with `reset` wipe and re-spend its build. |
 | `armory [<botName>]` | The gear readiness snapshot of the bots you may order (the `.bot armory` command): `TBM:ARMORY_BEGIN`, one `TBM:ARMORY` plus its `TBM:ARMORY_EQ` strip per bot, `TBM:ARMORY_END`, then the `TBM:ACTION_ACK\|armory\|roster\|<count>\|-` line. Advertised as the `armory` capability. |
 | `alts` | One line per owned bot playing on its own (free mode). |
 | `inv` / `inventory` / `item` | The inventory snapshot, and item moves into and out of a bot's bags. |

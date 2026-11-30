@@ -25,23 +25,25 @@ inline std::string Lower(std::string_view text)
 
 // Every `.bot` word the addon sends that the player layer answers. `remove` is the logout alias (the layer prints `logout`
 // lines for both). `follow`/`stay`/`attack`/`flee` ride the `action` verb (f-actions); `roster`/`list`/`alts` ride f-roster;
-// `action`, `cc`, `run`, `features`, `config` ride f-actions/f-info; `uninvite`, `role`, `command` and the rest have
-// no player-layer handler, so the channel answers those `unsupported` (f-chan). `formation`, `strategy`, `downtime` and
-// `armory` are the player entry's own words (host/player/TbPlayerOps.cpp, host/TbArmory.cpp), so the channel passes them
-// through.
+// `action`, `cc`, `run`, `features`, `config` ride f-actions/f-info; `uninvite`, `command` and the rest have
+// no player-layer handler, so the channel answers those `unsupported` (f-chan). `formation`, `strategy`, `downtime`,
+// `armory`, `role` and `talents` are the player entry's own words (host/player/TbPlayerOps.cpp, host/TbArmory.cpp,
+// host/player/TbPlayerCmd.cpp), so the channel passes them through. The panel's role and spec pickers send `role <bot>
+// <word>`; a spec word is one of its accepted words.
 inline bool IsPassthroughVerb(std::string_view verb)
 {
     std::string const word = Lower(verb);
     return word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "invite" || word == "revive" ||
            word == "stats" || word == "who" || word == "maintenance" || word == "autogear" || word == "hire" ||
-           word == "formation" || word == "strategy" || word == "downtime" || word == "armory";
+           word == "formation" || word == "strategy" || word == "downtime" || word == "armory" ||
+           word == "role" || word == "talents";
 }
 
 // The advertised TBM:VERBS tokens: one per registered word, sorted. Registering the word advertises the bare verb itself.
 inline std::vector<std::string> PassthroughVerbs()
 {
     return {"add", "armory", "autogear", "downtime", "formation", "hire", "invite", "logout", "maintenance", "remove", "revive",
-        "stats", "strategy", "summon", "who"};
+        "role", "stats", "strategy", "summon", "talents", "who"};
 }
 
 // The word the player layer prints for a sent verb (`remove` answers with `logout` lines).

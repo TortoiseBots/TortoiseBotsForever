@@ -117,7 +117,7 @@ The presets follow the level-60 picks of Forever druids on aotc.gg (read 2026-11
 | **Feral** | Tank or Melee DPS | `9 / 32 / 10` | One shared build: Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild. |
 | **Restoration** | Healer | `13 / 0 / 38` | Swiftmend, Nature's Swiftness, Wild Growth, Bloom, Gift of Nature. |
 
-A feral druid plays Bear only when it holds the tank role (`.tb role` or `.bot lfg`); otherwise the same build fights as Cat DPS.
+A feral druid plays Bear only when it holds the tank role (`.bot role <bot> tank` or `bear`, `.tb role` or `.bot lfg`); otherwise the same build fights as Cat DPS.
 
 ---
 

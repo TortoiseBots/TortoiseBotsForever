@@ -530,3 +530,6 @@ ai/playerbot/strategy/actions/InviteToGroupAction.cpp
 ai/playerbot/strategy/actions/GuildManagementActions.cpp
 ai/playerbot/strategy/actions/GuildCreateActions.cpp
 ai/playerbot/strategy/triggers/GuildTriggers.cpp
+# The player talent command and the whisper `talents` word: the action runs the module's own talent
+# build table (host/TbTalents.cpp). Registered keys: TALENTS_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/ChangeTalentsAction.cpp

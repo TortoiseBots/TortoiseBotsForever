@@ -816,17 +816,14 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     }
     if (o.verb == "role")
     {
-        // N4a: the role is committed HERE, when the queued order runs (the kit rebuild below reads the stored role first), never when the command
+        // N4a: the role is committed HERE, when the queued order runs (the kit rebuild reads the stored role first), never when the command
         // is typed: a refused or expired order must not change a role.
-        uint8 const role = uint8(std::atoi(o.arg.c_str()));
-        PlayerbotAIStorage::Instance().SetPlayerForcedRole(bot->GetGUID(), role);
-        if (role)
-            Roles()[bot->GetGUID()] = role;
-        else
-            Roles().erase(bot->GetGUID());
-        sPlayerbotDbStore.InvalidateStrategySnapshots(ai);
-        ApplyKit(ai, role, true);
-        return "ok";
+        RoleSpecWrite write;
+        write.roleSet = true;
+        write.role = uint8(std::atoi(o.arg.c_str()));
+        bool engineNow = false;
+        std::string code, detail;
+        return ApplyRoleSpec(bot, write, engineNow, code, detail) ? std::string("ok") : ("fail:" + code);
     }
     if (o.verb == "rekit")
     {
@@ -835,12 +832,11 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     }
     if (o.verb == "spec")
     {
-        int8 const tab = int8(std::atoi(o.arg.c_str()));
-        PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(bot->GetGUID(), tab);
-        sPlayerbotDbStore.InvalidateStrategySnapshots(ai);
-        ApplyKit(ai, ai->GetForcedRole(), false);
-        autogear::RefitRecordedGearMode(bot);
-        return "ok";
+        RoleSpecWrite write;
+        write.specTab = int8(std::atoi(o.arg.c_str()));
+        bool engineNow = false;
+        std::string code, detail;
+        return ApplyRoleSpec(bot, write, engineNow, code, detail) ? std::string("ok") : ("fail:" + code);
     }
     // ---- O6: the verbs the run leader needs (run/TbRunOrders.cpp), reached through QueueOrder only ----
     if (o.verb == "move-direct")
@@ -1706,6 +1702,77 @@ uint8 BotNaturalRoles(Player* bot)
     return bot ? uint8(AiFactory::GetPlayerRoles(bot)) : uint8(0);
 }
 
+bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std::string& code, std::string& detail)
+{
+    engineNow = false;
+    if (!bot)
+    {
+        code = "no-bot";
+        detail = "there is no such character in the world";
+        return false;
+    }
+    ObjectGuid const guid = bot->GetGUID();
+    bool const hostBot = BotMgr::Instance().IsBot(guid);
+    PlayerbotAI* ai = AiOf(bot);
+    bool const engine = ai && ai->GetAiObjectContext();
+
+    // Slice 10: a tank order is honoured only by a class this slice gives a tank kit. A real player has no bot kit, so the
+    // rule is about the bot characters only.
+    if (write.roleSet && hostBot)
+    {
+        TortoiseBots::slice::hybrid::TankOrderStep const plan = TortoiseBots::slice::hybrid::PlanTankOrder(
+            unsigned(bot->GetClass()), write.role == RoleTank,
+            PlayerbotAIStorage::Instance().GetPlayerForcedRole(guid) == RoleTank,
+            ai && ai->GetForcedRole() == RoleTank);
+        if (plan.refuse)
+        {
+            if (plan.clearStored)
+                PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, 0);
+            if (auto stored = Roles().find(guid); stored != Roles().end() && stored->second == RoleTank)
+                Roles().erase(stored);
+            if (ai && plan.clearAi)
+                ApplyKit(ai, 0, true);
+            else if (ai && plan.clearStored)
+                ApplyKit(ai, ai->GetForcedRole(), false);   // the kit was built from the stored bit just cleared
+            code = "no-tank-kit";
+            detail = bot->GetName() + " has no tank kit in this slice: the tank role needs a warrior, a druid (bear) or a paladin (protection, recorded only)";
+            return false;
+        }
+    }
+
+    if (write.roleSet)
+    {
+        PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, write.role);
+        if (hostBot)
+        {
+            if (write.role)
+                Roles()[guid] = write.role;
+            else
+                Roles().erase(guid);
+        }
+    }
+    int8 const oldSpecTab = PlayerbotAIStorage::Instance().GetPlayerForcedSpecTab(guid);
+    bool const specChanged = write.specTab >= -1 && write.specTab != oldSpecTab;
+    if (write.specTab >= -1)
+        PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(guid, write.specTab);
+
+    if (engine)
+    {
+        engineNow = true;
+        sPlayerbotDbStore.InvalidateStrategySnapshots(ai);
+        // A spec-only write rebuilds from the role the engine holds; a role write sets it first. The movement mode is kept.
+        ApplyKit(ai, write.roleSet ? write.role : ai->GetForcedRole(), write.roleSet);
+        if (specChanged)
+            autogear::RefitRecordedGearMode(bot);
+    }
+    else if (hostBot && specChanged)
+        ai::slice::aistore::InvalidateStrategySnapshots(guid.GetCounter());
+
+    code.clear();
+    detail.clear();
+    return true;
+}
+
 bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
 {
     PlayerbotAI* ai = bot ? AiOf(bot) : nullptr;
@@ -1715,35 +1782,14 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
         detail = "the bot has no running engine (`.tb engine <bot> on`)";
         return false;
     }
-    TortoiseBots::slice::hybrid::TankOrderStep const plan = TortoiseBots::slice::hybrid::PlanTankOrder(
-        unsigned(bot->GetClass()), role == RoleTank,
-        PlayerbotAIStorage::Instance().GetPlayerForcedRole(bot->GetGUID()) == RoleTank,
-        ai->GetForcedRole() == RoleTank);
-    if (plan.refuse)
-    {
-        if (plan.clearStored)
-            PlayerbotAIStorage::Instance().SetPlayerForcedRole(bot->GetGUID(), 0);
-        if (auto stored = Roles().find(bot->GetGUID()); stored != Roles().end() && stored->second == RoleTank)
-            Roles().erase(stored);
-        if (plan.clearAi)
-            ApplyKit(ai, 0, true);
-        else if (plan.clearStored)
-            ApplyKit(ai, ai->GetForcedRole(), false);
-        code = "no-tank-kit";
-        detail = bot->GetName() + " has no tank kit in this slice: the tank role needs a warrior, a druid (bear) or a paladin (protection, recorded only)";
+    RoleSpecWrite write;
+    write.roleSet = true;
+    write.role = role;
+    bool engineNow = false;
+    if (!ApplyRoleSpec(bot, write, engineNow, code, detail))
         return false;
-    }
-    PlayerbotAIStorage::Instance().SetPlayerForcedRole(bot->GetGUID(), role);
-    if (role)
-        Roles()[bot->GetGUID()] = role;
-    else
-        Roles().erase(bot->GetGUID());
-    sPlayerbotDbStore.InvalidateStrategySnapshots(ai);
-    ApplyKit(ai, role, true);
     // A bot taken out of free play keeps the free movement strategy through ApplyKit; a fill bot follows the player it was grouped with.
     ai->SetMovementStrategy("follow");
-    code.clear();
-    detail.clear();
     return true;
 }
 

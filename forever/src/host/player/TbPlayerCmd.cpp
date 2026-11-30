@@ -13,6 +13,7 @@
 #include "host/player/TbPlayerGotoRefund.h"
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbPlayerReviveRulePure.h"
+#include "host/player/TbPlayerRolePure.h"
 #include "host/player/TbUpkeep.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -50,6 +51,7 @@
 #include "WorldSession.h"
 #include "host/TbAddonInfo.h"
 #include "host/TbArmory.h"
+#include "host/TbTalents.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbText.h"
 #include "host/TbHostRaidChat.h"
@@ -291,6 +293,8 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
     Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
     Say(player, "TortoiseBots: help: .bot alts - your alts playing on their own, and what they did since your last logout");
+    Say(player, "TortoiseBots: help: .bot role <self|bot> <tank|healer|dps|clear|spec> - the combat role and spec (the kit and gear follow)");
+    Say(player, "TortoiseBots: help: .bot talents <bot> [reset] - spend the bot's free talent points, or reset and re-spend its build");
     Say(player, "TortoiseBots: help: .bot maintenance <bot> - refresh your bot's kit and repair (when enabled)");
     Say(player, "TortoiseBots: help: .bot regear <bot|all> - re-roll a companion's gear (varied companion gear; needs the switch)");
     Say(player, "TortoiseBots: help: .bot totem <bot|party|raid> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | mode <auto|prepull|manual> | status - a shaman's totems, until logout");
@@ -669,6 +673,153 @@ bool HandleMaintenance(Player* player, Caller const& caller, OwnerScope const& s
         return true;
     }
     Say(player, "TortoiseBots: maintenance " + bot->GetName() + ": ok " + upkeep::Describe(summary));
+    return true;
+}
+
+namespace
+{
+char const* RoleBitName(RoleBit role)
+{
+    switch (role)
+    {
+        case RoleBit::Tank:   return "tank";
+        case RoleBit::Healer: return "healer";
+        case RoleBit::Dps:    return "dps";
+        default:              return "none";
+    }
+}
+}
+
+// `.bot role <self|bot> <tank|healer|dps|clear|spec>`: the word rule is host/player/TbPlayerRolePure.h; the stored role, the
+// forced spec tab and the kit rebuild are the GameMaster path's own write (h3::ApplyRoleSpec). `self` is the caller's character:
+// it has no bot kit, so the role is only stored for the sessions that will play it.
+bool HandleRoleVerb(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::string_view const targetWord = FirstWord(tail);
+    std::string_view const wordText = FirstWord(AfterFirstWord(tail));
+    if (targetWord.empty() || wordText.empty())
+    {
+        Refuse(player, "role", "usage", ".bot role <self|bot> <tank|healer|dps|clear|spec>");
+        return true;
+    }
+
+    Player* bot = nullptr;
+    bool const self = Lower(targetWord) == "self" || (player && Lower(targetWord) == Lower(player->GetName()));
+    if (self)
+        bot = player;
+    else
+    {
+        std::string code;
+        if (!ResolveBot(targetWord, bot, code))
+        {
+            Refuse(player, "role", code.c_str(), code == "not-found" ? "no such online bot" : "that character is not a bot");
+            return true;
+        }
+        Verdict const verdict = DecideOwnerOrHirer(caller, FactsOf(player, bot, scope));
+        if (verdict != Verdict::Allowed)
+        {
+            Refuse(player, "role", CodeOf(verdict), "you may not set that bot's role");
+            return true;
+        }
+    }
+    if (!bot)
+    {
+        Refuse(player, "role", "not-found", "there is no such character");
+        return true;
+    }
+
+    RoleWord const parsed = ParseRoleWord(unsigned(bot->GetClass()), wordText);
+    if (!parsed.ok)
+    {
+        if (parsed.error == RoleWordError::NoSuchSpec)
+            Refuse(player, "role", "no-spec", bot->GetName() + " has no " + Lower(wordText) + " spec");
+        else
+            Refuse(player, "role", "bad-role", "tank, healer, dps, clear or a class spec word such as holy, bear or shadow");
+        return true;
+    }
+
+    h3::RoleSpecWrite write;
+    write.roleSet = true;
+    write.role = static_cast<uint8>(parsed.role);
+    // The last `.bot role` word owns the spec: a bare role (or clear) drops the tab an earlier spec word set, so the
+    // role's own tree applies again instead of being shadowed by it.
+    write.specTab = parsed.isSpec ? parsed.specTab : std::int8_t(-1);
+    bool engineNow = false;
+    std::string code, detail;
+    if (!h3::ApplyRoleSpec(bot, write, engineNow, code, detail))
+    {
+        Refuse(player, "role", code.c_str(), detail);
+        return true;
+    }
+
+    std::string answer;
+    if (parsed.clear)
+        answer = "cleared";
+    else if (parsed.isSpec)
+        answer = std::string(slice::spec::SpecTabName(unsigned(bot->GetClass()), parsed.specTab)) + " (" + RoleBitName(parsed.role) + ")";
+    else
+        answer = RoleBitName(parsed.role);
+    if (!engineNow && !self && parsed.isSpec)
+        answer += ", stored for its next engine tick";
+    Say(player, "TortoiseBots: role " + bot->GetName() + ": ok " + answer);
+    return true;
+}
+
+// `.bot talents <bot> [reset]`, the player face of the whisper `talents`: spend the bot's free talent points along its build,
+// or with `reset` clear the spent points and re-spend the whole build (a respec). The build table and the trait writes are
+// host/TbTalents.cpp, shared with `.tb talents` and the whisper word.
+bool HandleTalentsVerb(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::string_view const name = FirstWord(tail);
+    if (name.empty())
+    {
+        Refuse(player, "talents", "usage", ".bot talents <bot> [reset]");
+        return true;
+    }
+    Player* bot = nullptr;
+    std::string code;
+    if (!ResolveBot(name, bot, code))
+    {
+        Refuse(player, "talents", code.c_str(), code == "not-found" ? "no such online bot" : "that character is not a bot");
+        return true;
+    }
+    Verdict const verdict = DecideOwnerOrHirer(caller, FactsOf(player, bot, scope));
+    if (verdict != Verdict::Allowed)
+    {
+        Refuse(player, "talents", CodeOf(verdict), "you may not change that bot's talents");
+        return true;
+    }
+
+    std::string const option = Lower(FirstWord(AfterFirstWord(tail)));
+    bool reset = false;
+    if (!option.empty())
+    {
+        if (option == "reset" || option == "respec")
+            reset = true;
+        else
+        {
+            Refuse(player, "talents", "usage", ".bot talents <bot> [reset]");
+            return true;
+        }
+    }
+    if (bot->GetLevel() < 10)
+    {
+        Refuse(player, "talents", "no-talents", bot->GetName() + " has no talent points before level 10");
+        return true;
+    }
+
+    talents::TalentsReport const report = talents::Apply(bot, reset);
+    if (reset && !report.respecced)
+    {
+        Refuse(player, "talents", "respec-failed", "the build could not re-spend a point; the old build was kept");
+        return true;
+    }
+    if (report.tab < 0 && report.spent == 0 && report.free == 0)
+    {
+        Refuse(player, "talents", "no-build", bot->GetName() + " has no active talent build");
+        return true;
+    }
+    Say(player, "TortoiseBots: talents " + bot->GetName() + ": ok " + talents::Describe(bot, report));
     return true;
 }
 
@@ -1799,6 +1950,10 @@ bool Dispatch(Player* player, std::string_view rest)
         return playerops::HandleDowntime(player, AfterFirstWord(rest));
     if (verb == "maintenance")
         return HandleMaintenance(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "role")
+        return HandleRoleVerb(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "talents")
+        return HandleTalentsVerb(player, caller, scope, AfterFirstWord(rest));
     if (verb == "totem")
         return choice::HandleTotem(player, caller, scope, AfterFirstWord(rest));
     if (verb == "behavior" || verb == "behaviour")

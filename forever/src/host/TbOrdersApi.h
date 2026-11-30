@@ -89,6 +89,21 @@ bool QueueRekit(Player* bot, std::string& code, uint32* seq = nullptr);
 uint8 BotNaturalRoles(Player* bot);
 bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail);
 
+// One role and/or spec write, the same one `.tb role` and `.tb spec` make. `roleSet` false leaves the stored role and the role map
+// alone (a spec-only change); `specTab` -2 leaves the forced spec tab alone, -1 clears it, 0..2 forces that tab. A tank role is
+// refused (`no-tank-kit`) for a class this slice gives no tank kit, and a tank bit already on the bot is cleared, as `.tb role` does.
+// A bot with a running engine takes the change now: the strategy snapshots are invalidated, the kit is rebuilt from the new role and
+// tab (the movement mode kept), and a changed forced tab refits the gear mode the bot was last geared in. A bot without an engine
+// keeps the stored values for its first engine tick. A real player's character only stores the values (there is no bot kit to rebuild).
+// Empty code = done, else the refusal code and detail. World thread only.
+struct RoleSpecWrite
+{
+    bool roleSet = false;
+    uint8 role = 0;
+    int8 specTab = -2;
+};
+bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std::string& code, std::string& detail);
+
 // Issue #331: puts a role a run start set back, also when the bot is offline or has no engine. A bot in the world with an engine takes
 // the role now (SetBotRole: the stored role, the role map, the kit, `follow`), `how` = "engine"; without one the stored role and the role
 // map are written by guid and the kit follows at the bot's next engine tick (the BeforeEngineTick rule), `how` = "stored". No DB access.

@@ -28,6 +28,8 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, potions, food and drink, bandages, ammo and thrown weapons, repairs and saves. |
+| [`.bot role`](#roles-and-specs) | owner, hirer, guild bot controller or self | Sets the combat role or a class spec; the kit and gear follow. |
+| [`.bot talents`](#roles-and-specs) | owner, hirer or guild bot controller | Spends free talent points, or resets and re-spends the build. |
 | [`.bot autogear`](#gearing) | owner | Equips better gear up to a quality or item-level cap. |
 | [`.bot regear`](#gearing) | owner or GM | Re-rolls a companion's gear within the same strength. |
 | [`.autogear`](#gearing-a-player) | GM, or self | Gears a real player for a spec. |
@@ -264,19 +266,25 @@ The default ceiling is what a spawned bot of that level gets (rare at most); `il
 - `set` builds a fresh gear set for the level and quality (default: the bot's level and the level's quality cap). The spec word is optional; without one the bot's current spec is used. It also accepts your own character as the target. A worn piece the set replaces goes to the bot's bags, or to its own mailbox when the bags are full (the mail keeps 30 days); a displaced off hand is kept the same way, and only a masterless pool bot's piece is cleared. The pass remembers that the bot was last geared from the pool, and repeating the same command leaves the worn pieces, shirts and tabards alone.
 - `audit` reports the generated gear index for the level (defaults: 10, 30 and 60).
 
-Every gear pass (`.tb gear set`, `.bot autogear`, a hire's provisioning) remembers the mode it used: a contracted hire kit at its tier, or the pool under an item-level cap. An explicit `.tb spec` or `.tb talents` change refits that mode, so a hire respeced away from protection and back comes back in the protection kit with its unique rings and shield, not in a fresh pool draw. A bot with no such record keeps the old behaviour: a random-pool bot re-scores its gear, and every other bot keeps what it wears.
+Every gear pass (`.tb gear set`, `.bot autogear`, a hire's provisioning) remembers the mode it used: a contracted hire kit at its tier, or the pool under an item-level cap. An explicit `.tb spec`, `.tb talents`, `.bot role <spec>` or `.bot talents` change refits that mode, so a hire respeced away from protection and back comes back in the protection kit with its unique rings and shield, not in a fresh pool draw. A bot with no such record keeps the old behaviour: a random-pool bot re-scores its gear, and every other bot keeps what it wears.
 
 ## Roles and Specs
 
 ```text
+.bot role <self|bot> <tank|healer|dps|clear|spec>
+.bot talents <bot> [reset]
 .tb role <bot|party [leader]> tank|healer|dps|none
 .tb spec <bot|party [leader]> <tab 0|1|2|spec name|none>
 .tb talents <bot>
 ```
 
-`.tb role` sets the forced role and rebuilds the kit. `tank` needs a class with a tank kit: warrior, bear druid, or a protection paladin (recorded only); a shaman, priest, mage or rogue is refused `no-tank-kit`. `none` restores automatic role inference. The role also decides which spec the bot's gear is scored against, so a retribution paladin moved to `healer` equips intellect upgrades at once without a respec; on a class with one tree for that role, the role alone names it (holy paladin, restoration druid or shaman, holy priest from shadow points, retribution or shadow for damage).
+`.bot role` sets a bot's combat role or a class spec. `self` (or your own character's name) sets your character's choice instead: your character has no bot kit, so it only stores the role and spec for the sessions that will play it. `tank`, `healer` (alias `heal`), `dps` and `clear` (aliases `none`, `reset`) set the role. A role word drops the talent tab an earlier spec word set, so the role's own tree applies again; `clear` also returns the role to automatic inference. A class-spec word sets both the role and the talent tab the combat kit and gear scoring are built from, so a retribution paladin moved to `holy` equips intellect upgrades at once without a respec. The words are `arms`, `fury`, `protection`, `holy`, `retribution`, `discipline`, `shadow`, `hybrid`, `restoration`, `balance`, `boomkin`, `cat`, `bear`, `feral`, `bm`, `mm`, `survival`, `assassination`/`assa`, `combat`, `subtlety`, `ele`, `enh`, `frost`, `fire`, `arcane`, `affliction`, `demonology` and `destruction`. A shared word takes the bot's class (`holy` is a healer paladin or priest, `protection` a tank warrior or paladin), and a word the class does not have is refused `no-spec`. `bear` is the tank feral kit; `cat` and `feral` are its damage kit.
 
-`.tb spec` chooses the talent spec the kit is built from (`none` = automatic) and takes precedence over the role's tree. An explicit change refits the gear mode the bot was last geared in (see [`.tb gear`](#tb-gear)); `.tb talents <bot>` shows and applies the talent build (the spec's preset, built from the level-60 picks of Forever players) and refits the same way; see [Configuration](../../server/configuration.md).
+The change rebuilds the combat kit at once, so the [`.bot behavior`](bot-panel.md#bot-behavior) switches return to their defaults; [`.bot choice`](bot-panel.md#bot-choice) orders, the focus mark, the formation and crowd-control marks are kept. Item scoring and autogear follow the new role or spec. `tank` needs a class that has a tank kit: a warrior, a bear druid, or a protection paladin (recorded only); a shaman, priest, mage or rogue is refused `no-tank-kit`. A bot without a running engine keeps the stored role and spec for its first engine tick. A running dungeon run refuses the order, as it does every bot verb.
+
+`.bot talents` spends the bot's free talent points along the build of the spec it plays. `reset` (alias `respec`) wipes the points spent in the active combat configuration and re-spends the whole build, so a companion moved to a new role or spec can be realigned; the old build is kept when a reset could not spend a point. The automatic spend on login and level-up (`TortoiseBots.AutoTalentsOnLevel`) is unaffected, and the command works with it off.
+
+The GameMaster commands do the same from `.tb`: `.tb role` sets the forced role and rebuilds the kit (`none` restores automatic role inference), and `.tb spec` chooses the talent spec the kit is built from (`none` = automatic) and takes precedence over the role's tree. The role decides which spec the bot's gear is scored against; on a class with one tree for that role, the role alone names it (holy paladin, restoration druid or shaman, holy priest from shadow points, retribution or shadow for damage). An explicit `.tb spec` or `.tb talents` change refits the gear mode the bot was last geared in (see [`.tb gear`](#tb-gear)); `.tb talents <bot>` shows and applies the talent build (the spec's preset, built from the level-60 picks of Forever players); see [Configuration](../../server/configuration.md).
 
 ## Guild Orders
 
@@ -291,4 +299,4 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Not on ForeverCore Yet
 
-Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, `.bot role` spec ids, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.

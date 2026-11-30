@@ -129,9 +129,10 @@ class Wiring(unittest.TestCase):
     def test_role_commit_is_the_tb_role_commit(self):
         self.assertIn("uint8 BotNaturalRoles(Player* bot);", self.api)
         self.assertIn("bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail);", self.api)
-        self.assertIn("PlayerbotAIStorage::Instance().SetPlayerForcedRole(bot->GetGUID(), role);", self.orders)
+        self.assertIn("ApplyRoleSpec(bot, write, engineNow, code, detail)", self.orders)
+        self.assertIn("PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, write.role);", self.orders)
         self.assertIn("sPlayerbotDbStore.InvalidateStrategySnapshots(ai);", self.orders)
-        self.assertIn("ApplyKit(ai, role, true);", self.orders)
+        self.assertIn("ApplyKit(ai, write.roleSet ? write.role : ai->GetForcedRole(), write.roleSet);", self.orders)
         self.assertIn('ai->SetMovementStrategy("follow");', self.orders)
         self.assertIn("TortoiseBots::slice::hybrid::PlanTankOrder(", self.orders)
 

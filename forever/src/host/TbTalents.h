@@ -27,9 +27,31 @@ bool PoolCensusSpecEnabled();
 // Logs per-class build-step -> TraitNode mapping counts at world startup.
 void LogStartupSelfCheck();
 
+// One talent pass's result. `tab` is the spec the build spent into (-1 none), `spent` the points in the active config after
+// the pass, `free` the points still unspent, `applied` the points this pass spent, and `respecced` says the spent points were
+// cleared and the build was re-spent.
+struct TalentsReport
+{
+    uint32_t applied = 0;
+    int32_t spent = 0;
+    int32_t free = 0;
+    int32_t tab = -1;
+    int32_t tabCounts[3] = { 0, 0, 0 };
+    bool respecced = false;
+};
+
 // Spends any free talent points on the bot's active combat TraitConfig following the picked spec build.
 // Never resets existing spent points. Returns the number of points newly spent.
 uint32_t Sync(Player* bot, char const* why);
+
+// An explicit talent order (`.bot talents`, the whisper `talents`): the same spend as Sync, or with `reset` the points spent in
+// the active combat config are cleared first and the whole build is re-spent (a respec). Granted ranks are kept. The module's
+// automatic-spend switch is ignored; the old build is kept when a reset could not spend a single point. Refits the recorded
+// gear mode like an explicit spec change.
+TalentsReport Apply(Player* bot, bool reset);
+
+// One chat line for a report: "spent 3 point(s) in holy (12/0/2), 0 free", or "reset and spent 12 ...".
+std::string Describe(Player* bot, TalentsReport const& report);
 
 // One spent talent, as a read-out shows it: the Talent.db2 id (or the trait node id for a talent that table has no row
 // for), the rank-1 spell id, the rank spent, the node's maximum, the class tab (0-2, -1 when the node is in none) and the
