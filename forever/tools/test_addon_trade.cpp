@@ -107,7 +107,7 @@ int main()
         ok(d3.action == TradeTickAction::AcceptTrade);
     }
 
-    // 7. A lockbox pick still being cast holds the accept until the spell is armed
+    // 7. A lockbox pick not yet recorded on the trade holds the accept
     {
         TradeTickInput in;
         in.hasTrade = true;

@@ -13,10 +13,11 @@
 // mailbox and mails the contents back; the core charges the 30-copper
 // postage per mail (MailHandler.cpp:171) and the box's own coins cover it.
 // Trade box: a real player parks a locked box in their Do Not Trade slot and
-// the rogue's Pick Lock, cast at the trade item, opens that item when the
-// trade completes (SpellCastTargets::Update resolves TARGET_FLAG_TRADE_ITEM
-// through the trade data, Spell.cpp:415; the Do Not Trade item is never
-// traded, so the box comes back to the player unlocked).
+// the rogue records Pick Lock on its side of the trade data; the core casts
+// that record at the partner's Do Not Trade item when the window completes
+// (TradeHandler.cpp:386-460) and EffectOpenLock clears its unlocked flag
+// (SpellEffects.cpp:1793). The Do Not Trade item is never traded, so the box
+// comes back to the player unlocked.
 //
 // The gates are in ai/playerbot/policy/profession/ThieveryPolicy.h
 // (core-free, standalone-tested). Nothing here is stored: the mailbox is the
@@ -108,7 +109,6 @@ constexpr uint64_t kBoxErrandTimeoutMs = 60000;
 constexpr uint64_t kPickErrandTimeoutMs = 25000;
 constexpr uint64_t kPickBackoffMs = 60000;
 constexpr uint64_t kStealthRetryMs = 1200;
-constexpr uint64_t kTradeRetryMs = 3000;
 constexpr float kPickSearchYd = 20.0f;
 constexpr float kPickCastYd = 5.0f;
 constexpr float kMailboxWalkYd = 500.0f;
@@ -195,18 +195,14 @@ std::unordered_map<uint32_t, BotState>& States()
 }
 
 // A trade window's Do Not Trade box, by bot guid low. The serial and the box
-// tell a new window or a new box from the one already picked; the retry clock
-// keeps a refused cast from being sent on every world tick. `armed` is the
-// core's stored Pick Lock (TradeData::SetSpell at the end of the cast), which
-// the trade completion applies to the box.
+// tell a new window or a new box from the one already picked. `armed` says
+// this window carries our recorded Pick Lock (TradeData::SetSpell), which the
+// core casts at the box when the trade completes.
 struct TradeBoxState
 {
-    uint64_t nowMs = 0;
     uint64_t tradeSerial = 0;
     uint64_t boxGuidLow = 0;
-    uint64_t nextTryMs = 0;
     uint32_t traderGuidLow = 0;
-    uint32_t casts = 0;
     bool armed = false;
 };
 
@@ -1446,7 +1442,7 @@ void TickThievery(Player* bot, uint32_t diffMs)
 
 // The pick the trade window still has to receive: a useful box sits in the
 // partner's Do Not Trade slot, its flag is still set, and this side's trade
-// data does not hold the stored pick. Only a live bot that can cast holds the
+// data does not hold the pick. Only a live bot that can record it holds the
 // accept, so a box nobody can open never blocks the trade.
 bool TradeLockboxPending(Player* bot)
 {
@@ -1464,7 +1460,7 @@ bool TradeLockboxPending(Player* bot)
     return traded.myTrade->GetSpell() == 0;
 }
 
-void TickTradedLockbox(Player* bot, uint32_t diffMs)
+void TickTradedLockbox(Player* bot)
 {
     if (!LockboxesEnabled())
         return;
@@ -1486,16 +1482,6 @@ void TickTradedLockbox(Player* bot, uint32_t diffMs)
     }
 
     LockboxGate const gate = ClassifyBox(bot, traded.box);
-    if (gate == LockboxGate::Unlocked)
-    {
-        if (found != TradeBoxStates().end() && found->second.casts)
-            TC_LOG_INFO("tortoisebots", "[W7] lockbox-traded-open bot={} item={} guid={}",
-                bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow);
-        if (found != TradeBoxStates().end())
-            TradeBoxStates().erase(found);
-        return;
-    }
-
     if (!TradeLockboxUseful(bot->GetClass() == CLASS_ROGUE, !IsBotCharacter(traded.trader->GetGUID()),
             true, gate))
     {
@@ -1512,38 +1498,31 @@ void TickTradedLockbox(Player* bot, uint32_t diffMs)
         found->second.traderGuidLow = traded.trader->GetGUID().GetCounter();
     }
     TradeBoxState& st = found->second;
-    st.nowMs += diffMs;
 
-    // The core stores the pick in this side's trade data when the cast bar
-    // ends (Spell.cpp:3840); the trade completion then applies it to the box.
-    if (traded.myTrade->GetSpell() != 0)
+    if (traded.myTrade->GetSpell() == kPickLockSpellId)
     {
-        if (!st.armed)
-        {
-            st.armed = true;
-            TC_LOG_DEBUG("tortoisebots", "[W7] lockbox-traded-cast bot={} item={} guid={}",
-                bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow);
-        }
+        st.armed = true;
         return;
     }
-    st.armed = false;
-
-    if (!bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false))
-        return;
-    if (st.nowMs < st.nextTryMs)
+    if (traded.myTrade->GetSpell() != 0 || !bot->IsAlive() || bot->IsInCombat())
         return;
 
-    // TARGET_FLAG_TRADE_ITEM resolves to the other side's Do Not Trade item
-    // (SpellCastTargets::Update, Spell.cpp:415); EffectOpenLock clears its
-    // unlocked flag on trade completion. No trade slot is written here.
-    if (st.casts)
-        TC_LOG_DEBUG("tortoisebots", "[W7] lockbox-traded-retry bot={} item={} guid={} casts={}",
-            bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow, st.casts);
-    ++st.casts;
-    st.nextTryMs = st.nowMs + kTradeRetryMs;
-    CastSpellAt(bot, kPickLockSpellId, TARGET_FLAG_TRADE_ITEM, ObjectGuid::Empty, ObjectGuid::TradeItem);
+    // The core casts a trade-window spell only after both accepts, at the
+    // partner's Do Not Trade item (TradeHandler.cpp:386-460). Recording it is
+    // what TB does with a trade open (PlayerbotAISpells CastSpell) and what
+    // the enchant trade does (TbHostGuildOrderEnchant.cpp). A real cast is
+    // not used: Pick Lock takes five seconds, movement cancels it, and a pick
+    // that never lands would hold this side's accept for good.
+    traded.myTrade->SetSpell(kPickLockSpellId);
+    st.armed = true;
+    TC_LOG_INFO("tortoisebots", "[W7] lockbox-traded-pick bot={} item={} guid={}",
+        bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow);
 }
 
+// The window is gone: the core applied the recorded pick while finishing it.
+// Called after this side's accept and on the first tick with no window, so it
+// covers either accept order. False while the window is still open, and when
+// it carried no pick.
 bool ConfirmTradedLockbox(Player* bot)
 {
     if (!bot)

@@ -146,18 +146,22 @@ class TestThieveryWiring(unittest.TestCase):
             self.assertIn(symbol, host_h, symbol)
             self.assertIn(symbol, host, symbol)
 
-        body = host.split("void TickTradedLockbox(Player* bot, uint32_t diffMs)", 1)[1]
+        body = host.split("void TickTradedLockbox(Player* bot)", 1)[1]
         body = body.split("\n}\n", 1)[0]
-        # The bag gate classifies the box, the pure rule is the decision, and
-        # the trade item target is the core's Do Not Trade slot.
+        # The bag gate classifies the box and the pure rule is the decision.
         self.assertIn("ClassifyBox(bot, traded.box)", body)
         self.assertIn("TradeLockboxUseful(", body)
         self.assertIn("IsBotCharacter(traded.trader->GetGUID())", body)
         self.assertIn("ReadTradedBox(bot, traded)", body)
         self.assertIn("hisTrade->GetItem(TRADE_SLOT_NONTRADED)", host)
-        self.assertIn("TARGET_FLAG_TRADE_ITEM", body)
-        self.assertIn("ObjectGuid::TradeItem", body)
-        self.assertIn("GetSpell()", body, "the stored pick is the armed state")
+        # The pick is recorded on this side's trade data, as TB and the
+        # enchant trade do; the core casts it when the window completes. A
+        # client cast here is a five-second cast that movement cancels, and a
+        # pick that never armed holds the accept below for good.
+        self.assertIn("traded.myTrade->SetSpell(kPickLockSpellId)", body)
+        for dead in ("TARGET_FLAG_TRADE_ITEM", "ObjectGuid::TradeItem", "HandleCastSpellOpcode",
+                     "CastSpellAt", "kTradeRetryMs", "nextTryMs"):
+            self.assertNotIn(dead, body, f"{dead} must not be in the trade pick")
         confirm = host.split("bool ConfirmTradedLockbox(Player* bot)", 1)[1]
         confirm = confirm.split("\n}\n", 1)[0]
         self.assertIn("!box->IsLocked()", confirm, "the unlocked flag is read back")
@@ -165,7 +169,7 @@ class TestThieveryWiring(unittest.TestCase):
         pending = pending.split("\n}\n", 1)[0]
         self.assertIn("traded.box->IsLocked()", pending)
         self.assertIn("GetSpell() == 0", pending)
-        # No trade packet is sent here: the window's slots are never changed.
+        # No trade packet is sent from the pick: the window's slots never change.
         for packet in ("HandleAcceptTradeOpcode", "HandleSetTradeItemOpcode", "HandleClearTradeItemOpcode"):
             self.assertNotIn(packet, body)
         # The spell id still comes from the pure policy.
@@ -173,7 +177,6 @@ class TestThieveryWiring(unittest.TestCase):
         self.assertNotRegex(code, r"\b1804\b")
 
         self.assertIn('#include "host/TbHostThievery.h"', trade)
-        self.assertIn("tbhost::thievery::TickTradedLockbox(bot, diff)", trade)
         self.assertIn("tbhost::thievery::TradeLockboxPending(bot)", trade)
         self.assertIn("tbhost::thievery::ConfirmTradedLockbox(bot)", trade)
         self.assertIn("tbhost::thievery::ForgetTradedLockbox(", trade)
@@ -184,6 +187,24 @@ class TestThieveryWiring(unittest.TestCase):
         self.assertIn("awaitingTradePick", pure_trade)
         self.assertRegex(pure_trade, r"hisAccepted\s*&&\s*!in\.myAccepted\s*&&\s*!in\.awaitingTradePick")
         self.assertIn("awaitingTradePick", read("forever/tools/test_addon_trade.cpp"))
+
+    def test_traded_box_pick_is_recorded_before_the_accept(self):
+        """The accept may only be held for a pick the same tick can record:
+        recording it after the flags are read, or leaving it to a cast, is
+        the round-3 stall (the bot never accepted)."""
+        trade = read("forever/src/host/TbAddonTrade.cpp")
+        if MUTATE:
+            trade = trade.replace("tbhost::thievery::TickTradedLockbox(bot);", "")
+        self.assertIn("tbhost::thievery::TickTradedLockbox(bot);", trade,
+                      "the trade tick must record the pick")
+        arm = trade.index("tbhost::thievery::TickTradedLockbox(bot);")
+        pending = trade.index("in.awaitingTradePick = tbhost::thievery::TradeLockboxPending(bot);")
+        his = trade.index("in.hisAccepted = hisTrade->IsAccepted();")
+        self.assertLess(arm, pending, "the pick must be recorded before the hold is decided")
+        self.assertLess(arm, his, "recording the pick un-accepts both sides: read the flags after it")
+        # A window that is gone is read back, not forgotten: the partner's
+        # accept can be the one that completes it.
+        self.assertRegex(trade, r"if \(!myTrade\)\s*\n\s*\{\n[^}]*ConfirmTradedLockbox\(bot\);")
 
     def test_pure_test_exists_and_runs_the_gates(self):
         test = read("forever/tools/test_thievery_policy.cpp")

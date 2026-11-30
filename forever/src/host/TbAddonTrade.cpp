@@ -304,7 +304,7 @@ class tortoisebots_trade_tick : public WorldScript
 public:
     tortoisebots_trade_tick() : WorldScript("tortoisebots_trade_tick") { }
 
-    void OnUpdate(uint32 diff) override
+    void OnUpdate(uint32 /*diff*/) override
     {
         if (!BotMgr::Instance().Enabled())
         {
@@ -321,7 +321,12 @@ public:
 
             TradeData* myTrade = bot->GetTradeData();
             if (!myTrade)
+            {
+                // The window ended (either side's accept finished it): read
+                // back the pick recorded on it.
+                tbhost::thievery::ConfirmTradedLockbox(bot);
                 continue;
+            }
 
             std::uint64_t const key = guid.GetCounter();
             activeBotCounters.push_back(key);
@@ -341,19 +346,22 @@ public:
             in.serial = myTrade->GetSerial();
             in.awaitingProposerBusy = myTrade->IsAwaitingProposerBusy();
             in.traderAllowed = trader && CheckOwnerVerdict(trader, bot) == player::Verdict::Allowed;
+
+            // A locked box the player parks in the Do Not Trade slot is
+            // recorded on this side's trade data first (TbHostThievery.cpp):
+            // recording it un-accepts both sides, so the flags below are read
+            // after it, and the hold only covers a tick whose arm did not
+            // happen.
+            if (in.traderAllowed)
+                tbhost::thievery::TickTradedLockbox(bot);
             in.awaitingTradePick = tbhost::thievery::TradeLockboxPending(bot);
+
             if (in.hasPartnerTrade)
             {
                 in.hisAccepted = hisTrade->IsAccepted();
                 in.myAccepted = myTrade->IsAccepted();
                 in.hisServerStateIndex = hisTrade->GetServerStateIndex();
             }
-
-            // A locked box the player parks in the Do Not Trade slot is
-            // picked in this window (TbHostThievery.cpp); the tick only
-            // reaches an owner-level trade, as the accept below does.
-            if (in.traderAllowed)
-                tbhost::thievery::TickTradedLockbox(bot, diff);
 
             TradeBotState prevState;
             if (auto it = g_tradeStates.find(key); it != g_tradeStates.end())
