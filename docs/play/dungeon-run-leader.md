@@ -365,10 +365,13 @@ Staying away from the dungeon instance for over `AiPlayerbot.DungeonRunPlayerLed
 
 A run is a party feature by default. A raid group is refused at start (`group-raid`) on the Turtle core, and so is everything but a party on the ForeverCore build until `AiPlayerbot.DungeonRunRaid = 1` (
 `group-bg`, `group-too-large`, `raid-map`, `mixed-faction` are the other group refusals). On the ForeverCore build with that key on, a raid group starts a run of its own on a raid map: up to 40 members, the leader the one main tank, the raid's regroup, wipe level, rest floor and near-wipe stop (a member out of the world counts dead in its role, so a raid that loses its only healer reads the core down), and pathing and trash only (no raid boss rules, no off-tank guard order, no healer guard, no per-subgroup pulls). Raid fights and their tactics belong to the bots' own combat AI and to the raid material outside the run.
+The install ships a route for Molten Core, Blackwing Lair, Onyxia's Lair, Naxxramas, Ruins of Ahn'Qiraj, Temple of Ahn'Qiraj and Zul'Gurub (all drafts, none live-checked: the rows and boss entries load, the fights are the bots' own AI); the [dungeon reference](dungeon-reference.md#raid-plans) lists their bosses. A raid plan's rows do not depend on any per-boss tactic row: the route loads with none.
 
 ### Plans on the server
 
-The plan rows' own `comment` column records their state: `shadowfang_keep` is marked `live-checked`; `ragefire_chasm` and `wailing_caverns` are `mapped (not live-checked)`; the rest are `draft (not mapped, not live-checked)`, including `deadmines` and the Scarlet plans. `.tb plan list` shows what the server loaded.
+The plan rows' own `comment` column records their state: `shadowfang_keep` is marked `live-checked`; `ragefire_chasm` and `wailing_caverns` are `mapped (not live-checked)`; the rest are `draft`, including `deadmines`, the Scarlet plans, Uldaman, Sunken Temple, Dire Maul West, the undead side of Stratholme, Zul'Farrak and every raid plan (`molten_core`, `blackwing_lair`, `onyxias_lair`, `naxxramas`, `ruins_of_ahnqiraj`, `temple_of_ahnqiraj`, `zul_gurub`). `.tb plan list` shows what the server loaded.
+
+A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
 ### Cost
 

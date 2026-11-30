@@ -89,6 +89,14 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 - `.tb pool stop` drains every pool bot at five logouts per second. A bot held in a running battleground is released when the match ends or after `TortoiseBots.Bg.MaxMinutes`.
 - No login is planned while the core's shutdown countdown runs. In the countdown's last seconds — as many as the bots in the world need at five logouts per second, plus a small margin — the pool drains at that rate, so a long restart warning keeps the population playing until then and the final teardown normally has only the bots a player holds or a battleground match keeps. A countdown too short (or none at all, as with a signal) hands whatever remains to the teardown.
 
+### Pool health
+
+Two sweeps and one small store keep a large pool useful.
+
+- **Stall watchdog.** A free pool bot below level 60 that neither levels nor earns experience for `AiPlayerbot.RandomBotStallRelogMinutes` (default 45) is logged out through the ordinary logout path and comes back through the ordinary requeue. A battleground, a bot bound to a master, a player's guild bot and a bot on an unfinished guild order are busy, not stalled: their clock clears. `0` turns the watchdog off. Each logout shares the five-per-second allowance with a drain.
+- **Unseeded-gear backstop.** On a rolled window between `AiPlayerbot.MinRandomBotRandomizeTime` and `.MaxRandomBotRandomizeTime` (default 6 to 24 hours), an online free pool bot is checked once: a level-5+ bot with zero played time, no `seeded` mark and no guild claim gets the same one-time kit as the login spawn, then the mark. A bot with played time has earned its gear and is never touched, and a bot seeded at login or by an earlier check is never seeded again. `0` / `0` turns the sweep off. The first check is armed on the bot's first online pass.
+- **Per-bot value store.** The gear mark, the quest-giver stall back-off and quest-stall anchors, the auto hand-in episode counters, the always-online flag, the per-bot buy/sell price multipliers and the repeat-trade discount are small values keyed by character guid, each with an optional expiry. The store is in memory: values reset with the world process unless a table is chosen later. The gear gate survives a restart through the character's own played time.
+
 ### Day rhythm
 
 `AiPlayerbot.WorldDayRhythm = 1` makes the online target follow the server's local time, and has a bot leave on foot instead of blinking out. Off (the default), every pass plans exactly what it planned before.

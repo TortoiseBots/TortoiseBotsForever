@@ -112,6 +112,10 @@ public:
     // TortoiseBots.World.AltGuildAccept on). Any thread; no game action is taken on the sending thread.
     void SetGuildOfferSink(bool on) { _guildOfferSink.store(on, std::memory_order_relaxed); }
     bool GuildOfferSink() const { return _guildOfferSink.load(std::memory_order_relaxed); }
+    // Petition offers for a bot that is not an owned alt (pool bots, free bots, hired companions): its charter answer
+    // runs on the world tick. Any thread; no game action is taken on the sending thread.
+    void SetCharterOfferSink(bool on) { _charterOfferSink.store(on, std::memory_order_relaxed); }
+    bool CharterOfferSink() const { return _charterOfferSink.load(std::memory_order_relaxed); }
     void PushCastResult(CastResult const& result);                  // any thread
     std::size_t DrainCastResults(std::vector<CastResult>& out);     // appends the queued results in arrival order; counts them delivered
     std::size_t PeekCastResults(std::vector<CastResult>& out) const;  // appends a COPY of the queued results; the queue and the counts are untouched (`.tb castlog`)
@@ -181,6 +185,9 @@ private:
     // The guild-offer sink: while on, SendPacket copies a guild invite / petition offer into the host's slot for this
     // bot. Any thread reads it; it is set on the world thread when the bot logs in or the config loads.
     std::atomic<bool> _guildOfferSink{ false };
+    // The charter-offer sink: while on, SendPacket copies a petition offer into the host's slot for a bot that is not
+    // an owned alt.
+    std::atomic<bool> _charterOfferSink{ false };
 
     mutable std::mutex _readyCheckLock;                 // guards _readyCheckStarts; _hasReadyCheckStart mirrors it
     readycheck::PendingStarts<ReadyCheckStart> _readyCheckStarts;
