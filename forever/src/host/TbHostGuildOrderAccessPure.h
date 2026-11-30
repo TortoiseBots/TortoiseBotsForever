@@ -104,6 +104,45 @@ inline std::string FormatTabList(std::vector<uint32_t> const& tabs)
     return out;
 }
 
+// The daily slot budget the startup pass writes when the row has none. The
+// core's own unlimited constant only covers the guild master: a normal rank
+// gets `slots != 0` from `remaining = slots - withdrawn`, so -1 reads as no
+// withdrawals. The largest positive int is the effective unlimited a rank
+// can hold.
+inline constexpr int32_t kBotRankTabSlots = 0x7FFFFFFF;
+
+// What the startup pass must write to guild_bank_right row (guild, tab 1, bot
+// rank): nothing when the tab is not bought, the rank rule does not apply
+// there, or the row already carries view and deposit rights with a positive
+// daily slot budget. A short row is raised, never lowered: extra rights stay
+// and a positive daily slot budget stays what the master set. An absent row
+// (0 rights, 0 slots) gets the full deposit mask and kBotRankTabSlots.
+struct BankTabGrant
+{
+    bool write = false;
+    // guild_bank_right.gbright is a signed tinyint: -1 is the core's full
+    // mask, so the value must go back to MySQL signed.
+    int8_t rights = 0;
+    int32_t slots = 0;
+};
+
+inline BankTabGrant PlanBotRankTabGrant(bool tabPurchased, bool appliesInGuild,
+    uint8_t currentRights, int32_t currentSlots)
+{
+    if (!tabPurchased || !appliesInGuild)
+        return {};
+    bool const rightsShort = (currentRights & kBankRightDepositItem) != kBankRightDepositItem;
+    bool const slotsShort = currentSlots <= 0;
+    if (!rightsShort && !slotsShort)
+        return {};
+    BankTabGrant grant;
+    grant.write = true;
+    uint8_t const wanted = uint8_t(currentRights | kBankRightDepositItem);
+    grant.rights = wanted > 127 ? int8_t(-1) : int8_t(wanted);
+    grant.slots = slotsShort ? kBotRankTabSlots : currentSlots;
+    return grant;
+}
+
 // The rank id at a 0-based rank order, from the guild's ranks ordered by
 // RankOrder. False when the guild has no rank there.
 inline bool RankIdAtOrder(std::vector<uint32_t> const& rankIdsByOrder, uint32_t order, uint32_t& outRankId)

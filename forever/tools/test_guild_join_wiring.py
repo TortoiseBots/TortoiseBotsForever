@@ -114,12 +114,16 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
         raise AssertionError("the founding legs must require a petitioner NPC in range")
     if "IsFreePoolBot(" not in code_host_join:
         raise AssertionError("only free pool bots may sign a charter")
-    # The owner rule: nothing withdraws ITEMS from the guild bank and nothing
+    # The owner rule: guild participation never touches the bank's items or
     # grants the charter price. Guild gold may move, only through the guild
-    # order money leg (guild::WithdrawMoney) and the core's own handler.
-    for forbidden in ("WithdrawItem", "HandleStoreGuildBankItem", "ModifyMoney(", "GiveMoney"):
+    # order money leg (guild::WithdrawMoney) and the core's own handler. Item
+    # withdrawal belongs to the order bank leg, which calls the helper; the
+    # join and founding legs never do.
+    for forbidden in ("HandleStoreGuildBankItem", "ModifyMoney(", "GiveMoney"):
         if forbidden in code_host_join or forbidden in code_host_guild:
             raise AssertionError("guild participation must not move money itself (%s)" % forbidden)
+    if "WithdrawItem" in code_host_join or "guild::WithdrawItem(" in code_host_guild:
+        raise AssertionError("guild participation must not move items itself (WithdrawItem)")
     if "TC_LOG_INFO(\"tortoisebots\", \"[W9]" not in host_join:
         raise AssertionError("the driver must log its decisions under the W9 tag")
 

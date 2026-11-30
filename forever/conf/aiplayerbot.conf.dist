@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 575 keys, 566 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 142 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 576 keys, 567 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 141 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -1513,6 +1513,9 @@ AiPlayerbot.LimitCombatActivity = 0
 
 # AiPlayerbot.GuildOrderAlwaysActive  (bool, PlayerbotAIConfig.cpp:1428)
 AiPlayerbot.GuildOrderAlwaysActive = 1
+
+# AiPlayerbot.GuildOrderBankWithdraw  (bool, PlayerbotAIConfig.cpp:1429)
+AiPlayerbot.GuildOrderBankWithdraw = 1
 
 # AiPlayerbot.CraftToolsAlways  (bool, PlayerbotAIConfig.cpp:1430)
 AiPlayerbot.CraftToolsAlways = 1

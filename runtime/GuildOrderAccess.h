@@ -38,11 +38,6 @@ void ApplyBotRankToGuild(uint32_t guildId);
 // row whose database delete is still queued. World thread only.
 void RefreshBotRankManagement(uint32_t guildId, uint32_t excludeGuidLow);
 void LoadBotRankManagementAtStartup();
-// Open bank tab 1 to the bot rank in the database, for every guild where the
-// bot rank applies. The core keeps tab ranks in memory from its load at
-// startup, so this takes effect at the next server start. World thread only;
-// called at startup and shutdown.
-void OpenBotBankTabForNextStart();
 
 // The warmed mixed-guild management verdict this TB-shaped interface describes
 // is owned by the ForeverCore host: `tbhost::guild_order_access::BotRankBlocksManagement`
@@ -67,14 +62,6 @@ std::string FormatAccessLine(uint32_t guildId, uint32_t askerGuidLow);
 // bank state from. Sync database read: travel requests and arrival checks
 // only, never per-tick logic.
 uint32_t GuildBankTabCount(uint32_t guildId);
-
-// True when the guild has bought a bank. Cached for half a minute per guild,
-// so the supply planner can ask on every tick without a database read.
-bool GuildHasBank(uint32_t guildId);
-
-// How many of the item the guild bank holds, all tabs. Cached for half a
-// minute per guild like GuildHasBank, so the supply planner may ask per tick.
-uint32_t GuildBankItemCount(uint32_t guildId, uint32_t itemId);
 
 } // namespace GuildOrders
 } // namespace TortoiseBots

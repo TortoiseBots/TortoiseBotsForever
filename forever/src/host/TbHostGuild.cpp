@@ -1,8 +1,10 @@
 #include "host/TbHostGuild.h"
+#include "host/TbCharStore.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildPure.h"
 #include "host/TbHostGuildRequestPure.h"
 #include "host/pool/TbPoolRegistry.h"
+#include "runtime/GuildOrderBankPolicy.h"
 
 #include "AccountMgr.h"
 #include "CellImpl.h"
@@ -35,6 +37,7 @@
 #include <chrono>
 #include <cstdint>
 #include <list>
+#include <unordered_map>
 
 namespace tbhost
 {
@@ -579,6 +582,171 @@ bool DepositItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, Item*
     TC_LOG_INFO("tortoisebots", "[W9] bank-deposit-item bot={} guild={} tab={} item={} count={}",
         bot->GetName(), bot->GetGuildId(), uint32_t(tabId), itemId, beforeCount - afterCount);
     return true;
+}
+
+namespace
+{
+struct BankStockCacheEntry
+{
+    std::unordered_map<uint32_t, uint32_t> counts;
+    uint32_t readMs = 0;
+};
+
+std::unordered_map<uint64_t, BankStockCacheEntry>& BankStockCache()
+{
+    static std::unordered_map<uint64_t, BankStockCacheEntry> cache;
+    return cache;
+}
+
+bool BankSchemaAvailable()
+{
+    struct Schema
+    {
+        bool checked = false;
+        bool available = false;
+    };
+    static Schema schema;
+    if (!schema.checked)
+    {
+        schema.checked = true;
+        schema.available =
+            TbCharStore::HasColumns("guild_bank_item", { "guildid", "TabId", "SlotId", "item_guid" }) &&
+            TbCharStore::HasColumns("item_instance", { "guid", "itemEntry", "count" });
+        if (!schema.available)
+            TC_LOG_WARN("tortoisebots", "[W9] guild bank item reads are off: guild_bank_item or item_instance lacks the columns the core uses");
+    }
+    return schema.available;
+}
+
+std::unordered_map<uint32_t, uint32_t> ReadBankStock(uint64_t guildId)
+{
+    std::unordered_map<uint32_t, uint32_t> stock;
+    std::string const sql = "SELECT ii.`itemEntry`, SUM(ii.`count`) FROM `guild_bank_item` gbi "
+        "INNER JOIN `item_instance` ii ON ii.`guid` = gbi.`item_guid` "
+        "WHERE gbi.`guildid` = " + std::to_string(guildId) + " GROUP BY ii.`itemEntry`";
+    QueryResult result = TbCharStore::Query(sql);
+    if (!result)
+        return stock;
+    do
+    {
+        Field* fields = result->Fetch();
+        uint64_t const total = fields[1].GetUInt64();
+        stock[fields[0].GetUInt32()] = uint32_t(std::min<uint64_t>(total, UINT32_MAX));
+    } while (result->NextRow());
+    return stock;
+}
+} // namespace
+
+std::vector<BankItemStack> BankItemStacks(uint64_t guildId, uint32_t itemId)
+{
+    std::vector<BankItemStack> out;
+    if (!guildId || !itemId || !BankSchemaAvailable())
+        return out;
+    std::string const sql = "SELECT gbi.`TabId`, gbi.`SlotId`, ii.`count` FROM `guild_bank_item` gbi "
+        "INNER JOIN `item_instance` ii ON ii.`guid` = gbi.`item_guid` "
+        "WHERE gbi.`guildid` = " + std::to_string(guildId) + " AND ii.`itemEntry` = " + std::to_string(itemId) +
+        " ORDER BY gbi.`TabId`, gbi.`SlotId`";
+    QueryResult result = TbCharStore::Query(sql);
+    if (!result)
+        return out;
+    uint32_t total = 0;
+    do
+    {
+        Field* fields = result->Fetch();
+        BankItemStack stack;
+        stack.tabId = fields[0].GetUInt8();
+        stack.slotId = fields[1].GetUInt8();
+        stack.count = fields[2].GetUInt32();
+        if (stack.count)
+        {
+            total = (stack.count > UINT32_MAX - total) ? UINT32_MAX : total + stack.count;
+            out.push_back(stack);
+        }
+    } while (result->NextRow());
+    // The stack read is the fresher truth: correct the cached total so an
+    // emptied bank is not re-probed for the rest of the cache window.
+    auto const cached = BankStockCache().find(guildId);
+    if (cached != BankStockCache().end() && cached->second.readMs != 0)
+        cached->second.counts[itemId] = total;
+    return out;
+}
+
+uint32_t BankItemCount(uint64_t guildId, uint32_t itemId)
+{
+    if (!guildId || !itemId || !BankSchemaAvailable())
+        return 0;
+    uint32_t const nowMs = uint32_t(NowMs());
+    BankStockCacheEntry& entry = BankStockCache()[guildId];
+    if (!TortoiseBots::GuildOrders::BankCountFresh(nowMs, entry.readMs))
+    {
+        entry.counts = ReadBankStock(guildId);
+        entry.readMs = nowMs;
+    }
+    auto const found = entry.counts.find(itemId);
+    return found == entry.counts.end() ? 0 : found->second;
+}
+
+uint32_t WithdrawItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, uint8_t slotId,
+    uint32_t itemId, uint32_t count, std::string* failReason)
+{
+    if (!bot || !bot->GetSession() || !bot->IsInWorld())
+    {
+        SetFail(failReason, "not-in-world");
+        return 0;
+    }
+    if (bot->GetGuildId() == 0)
+    {
+        SetFail(failReason, "not-in-guild");
+        return 0;
+    }
+    if (!itemId || !count)
+    {
+        SetFail(failReason, "zero-amount");
+        return 0;
+    }
+    if (!bot->GetGameObjectIfCanInteractWith(bankerGuid, GAMEOBJECT_TYPE_GUILD_BANK))
+    {
+        SetFail(failReason, "cannot-interact-bank");
+        return 0;
+    }
+
+    ItemPosCountVec destination;
+    if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, itemId, count) != EQUIP_ERR_OK)
+    {
+        SetFail(failReason, "bags-full");
+        return 0;
+    }
+
+    // The core's own withdraw-to-inventory handler: the bank movement, the
+    // rank's tab right and the daily slot budget all stay its decisions.
+    uint32_t const before = bot->GetItemCount(itemId, false);
+    WorldPackets::Guild::SplitGuildBankItemToInventory packet{ WorldPacket(CMSG_SPLIT_GUILD_BANK_ITEM_TO_INVENTORY) };
+    packet.Banker = bankerGuid;
+    packet.BankTab = tabId;
+    packet.BankSlot = slotId;
+    packet.ContainerSlot = INVENTORY_SLOT_BAG_0;
+    packet.ContainerItemSlot = NULL_SLOT;
+    packet.StackCount = count;
+    bot->GetSession()->HandleSplitGuildBankItemToInventory(packet);
+
+    uint32_t const after = bot->GetItemCount(itemId, false);
+    if (after <= before)
+    {
+        SetFail(failReason, "bank-refused");
+        return 0;
+    }
+    uint32_t const moved = std::min<uint32_t>(after - before, count);
+
+    auto const cached = BankStockCache().find(bot->GetGuildId());
+    if (cached != BankStockCache().end())
+    {
+        auto const item = cached->second.counts.find(itemId);
+        if (item != cached->second.counts.end())
+            item->second = item->second > moved ? item->second - moved : 0;
+    }
+    TC_LOG_INFO("tortoisebots", "[W9] bank-withdraw-item bot={} guild={} tab={} slot={} item={} count={}",
+        bot->GetName(), bot->GetGuildId(), uint32_t(tabId), uint32_t(slotId), itemId, moved);
+    return moved;
 }
 
 bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& targetName,

@@ -498,6 +498,7 @@ public:
                 tbhost::guild_orders::LoadOrders();  // W9: guarded characters-DB load of tortoise_bots_guild_order
                 tbhost::guild_order_access::LoadBotRankAtStartup();  // the stored guild bot ranks
                 tbhost::guild_order_access::LoadBotRankManagementAtStartup();  // the mixed-guild management gate
+                tbhost::guild_order_access::OpenBotBankTabForNextStart();  // tab 1 for the bot rank, from the next start
                 tbhost::guild_orders::LoadDisenchantQueue(); // W9: the disenchant service queue
                 TortoiseBots::h3::RebuildQuestEligibility();
             }

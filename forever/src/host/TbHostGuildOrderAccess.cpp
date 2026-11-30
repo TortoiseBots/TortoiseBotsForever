@@ -23,6 +23,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace tbhost
@@ -658,6 +659,84 @@ std::string RankName(uint32_t guildId, uint32_t rankId)
         if (rank.rid == rankId)
             return rank.name;
     return std::string();
+}
+
+void OpenBotBankTabForNextStart()
+{
+    if (!BotRankEnabled())
+        return;
+    std::string const tabSql =
+        "SELECT `guildid`, `TabId` FROM `guild_bank_tab` WHERE `TabId` = 0 ORDER BY `guildid`";
+    QueryResult tabs = QueryGuarded(tabSql, "guild_bank_tab");
+    if (!tabs)
+    {
+        TC_LOG_INFO("tortoisebots", "[W9] bank-tab-1: no guild_bank_tab rows; nothing to open");
+        return;
+    }
+    // The write names a core table: on a database without it the statement
+    // would abort the world, so the pass stops before its first REPLACE.
+    if (!TbCharStore::HasColumns("guild_bank_right",
+            { "guildid", "TabId", "rid", "gbright", "SlotPerDay" }))
+    {
+        TC_LOG_WARN("tortoisebots", "[W9] bank-tab-1: guild_bank_right is missing; the bot rank's tab stays as it is");
+        return;
+    }
+
+    // One pass over the pool rows instead of IsOrderBot per member: the
+    // startup pass asks every guild's roster, and a linear scan of the pool
+    // per member is quadratic on a full server.
+    std::unordered_set<uint32_t> poolCharacters;
+    for (TortoiseBots::pool::Character const& character : TortoiseBots::pool::Characters())
+        poolCharacters.insert(character.guid);
+    auto hasRealPlayerMember = [&poolCharacters](Guild const& guild)
+    {
+        for (auto const& [guid, member] : guild.GetMembers())
+        {
+            (void)member;
+            if (!poolCharacters.count(guid.GetCounter()))
+                return true;
+        }
+        return false;
+    };
+
+    uint32_t opened = 0;
+    do
+    {
+        Field* fields = tabs->Fetch();
+        uint32_t const guildId = fields[0].GetUInt32();
+        Guild* guild = guildId ? sGuildMgr->GetGuildById(guildId) : nullptr;
+        if (!guild)
+            continue;
+        std::vector<RankRow> const ranks = ReadRanks(guildId);
+        uint32_t const botRank = WantedBotRank(guildId, static_cast<uint32_t>(ranks.size()));
+        if (!BotRankAppliesInGuild(hasRealPlayerMember(*guild), botRank))
+            continue;
+        uint32_t rankId = 0;
+        if (!RankIdOfOrder(ranks, botRank, rankId))
+            continue;
+
+        uint8_t currentRights = 0;
+        int32_t currentSlots = 0;
+        std::string const rightSql = "SELECT `gbright`, `SlotPerDay` FROM `guild_bank_right` WHERE `guildid` = "
+            + std::to_string(guildId) + " AND `TabId` = 0 AND `rid` = " + std::to_string(rankId);
+        if (QueryResult result = QueryGuarded(rightSql, "guild_bank_right"))
+        {
+            Field* rightFields = result->Fetch();
+            currentRights = static_cast<uint8_t>(rightFields[0].GetInt8());
+            currentSlots = rightFields[1].GetInt32();
+        }
+
+        BankTabGrant const grant = PlanBotRankTabGrant(true, true, currentRights, currentSlots);
+        if (!grant.write)
+            continue;
+        TbCharStore::Execute("REPLACE INTO `guild_bank_right` (`guildid`, `TabId`, `rid`, `gbright`, `SlotPerDay`) VALUES ("
+            + std::to_string(guildId) + ", 0, " + std::to_string(rankId) + ", "
+            + std::to_string(int32_t(grant.rights)) + ", " + std::to_string(grant.slots) + ")");
+        ++opened;
+        TC_LOG_INFO("tortoisebots", "[W9] bank-tab-1 guild={} rank={} rights={} slots={} (next start)",
+            guildId, botRank, int32_t(grant.rights), grant.slots);
+    } while (tabs->NextRow());
+    TC_LOG_INFO("tortoisebots", "[W9] bank-tab-1 opened {} guild tab(s) for the bot rank (next start)", opened);
 }
 
 } // namespace guild_order_access

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring test for W9 (guilds, rank rights, deposit-only bank, mail send, guarded order store, .tb guildorder).
+"""Wiring test for W9 (guilds, rank rights, bank items both ways, mail send, guarded order store, .tb guildorder).
 Run:
   python3 -m unittest forever/tools/test_w9_guild_wiring.py
   python3 forever/tools/test_w9_guild_wiring.py --mutate   # must FAIL (exit non-zero)
@@ -38,7 +38,7 @@ class TestW9GuildWiring(unittest.TestCase):
             self.assertTrue(f"`{col}`" in sql or f"`{col}`" in migrations,
                             f"missing column `{col}` in the guild order schema")
 
-    def test_host_guild_uses_core_handlers_items_deposit_only_no_mail_draft(self):
+    def test_host_guild_uses_core_handlers_items_both_ways_no_mail_draft(self):
         guild_cpp = read("forever/src/host/TbHostGuild.cpp")
         for sym in (
             "HandlePetitionBuy",
@@ -50,14 +50,16 @@ class TestW9GuildWiring(unittest.TestCase):
             "HandleGuildAssignRank",
             "HandleGuildBankDepositMoney",
             "HandleAutoGuildBankItem",
+            "HandleSplitGuildBankItemToInventory",
             "HandleGuildBankWithdrawMoney",
             "HandleSendMail",
             "MailSendConfirmed",
         ):
             self.assertIn(sym, guild_cpp, f"missing {sym} in TbHostGuild.cpp")
         self.assertNotIn("MailDraft", guild_cpp)
-        # Items stay deposit-only (bank contents are private in ForeverCore);
-        # gold moves both ways through the core's handlers.
+        # Items move both ways (deposit through the auto-store handler,
+        # withdraw through the split-to-inventory one); gold too. The
+        # explicit store handler is still not the seam used here.
         self.assertNotIn("HandleStoreGuildBankItem", guild_cpp)
 
     def test_order_store_guarded_and_rank_checked(self):

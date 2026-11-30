@@ -19,6 +19,7 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | :--- | :---: | :--- |
 | [`TortoiseBots.World.GuildOrderBotRank`](#tortoisebotsworldguildorderbotrank) | `1` | Gives every bot in a guild with a real player one shared rank. |
 | [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `1` | Keeps the tools crafting recipes need in the bot's bags. |
+| [`AiPlayerbot.GuildOrderBankWithdraw`](#aiplayerbotguildorderbankwithdraw) | `1` | Lets a craft order take a missing reagent out of the guild bank. |
 | [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `1` | Lets a capped order spend guild gold on auction purchases before its own gold. On by default. |
 
 ## Settings
@@ -35,7 +36,16 @@ Keeps the tools a crafting recipe needs in the bot's bags.
 
 When on, a bot never treats a profession tool as spare loot: the tools a crafting spell needs stay in its bags, so it never sells or auctions one. Off, a tool is treated like any other item the bot does not need. [`TortoiseBots.AutoTools`](../configuration.md#forevercore-module-keys-tortoisebotsconf) grants tools a bot is missing; this key keeps the ones it has.
 
-See [bot rank and bank access](../../play/guild-orders.md#guild-bank-access).
+### `AiPlayerbot.GuildOrderBankWithdraw`
+Whether a craft order may take a missing reagent out of the guild bank.
+
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** no
+
+On, a craft order checks the guild bank for a missing reagent before it crafts, buys or gathers it. The bot must stand near a guild banker (within 300 yards) and walks to one it can see; the withdrawal uses the bot rank's tab rights and its daily withdrawal allowance, so a tab it cannot open or an allowance already spent refuses the withdraw. A refusal keeps the bank off that order for ten minutes and the order works the other sources in the meantime. The bank count is read from the characters database at most once per guild every 30 seconds, never per bot tick.
+
+Off, the guild bank is not read for reagents: a craft order crafts, buys and gathers only. Bank delivery of finished items is not affected, and neither is `AiPlayerbot.GuildOrderBankGold`, which funds auction purchases.
+
+See [guild orders](../../play/guild-orders.md#where-the-bot-gets-items) and [guild bank access](../../play/guild-orders.md#guild-bank-access).
 
 ## Features not in the Forever build
 
@@ -54,10 +64,6 @@ On, an auction purchase spends guild gold first, up to the order's `gold=<copper
 Auction purchases also refuse a listing priced far above the item's reference: three times the auction houses' own unit value for the item, else four times its vendor buy price, else ten times its vendor sell price, else 10 silver. An order without `gold=<copper>` therefore has no spending cap and never draws guild gold, but it still never pays an absurd listing with the bot's own gold.
 
 Without `gold=<copper>` an order has no spending cap; `gold=0` lets an order spend nothing at all. See [guild orders](../../play/guild-orders.md#where-the-bot-gets-items).
-
-### `AiPlayerbot.GuildOrderBankWithdraw`
-
-**Not on ForeverCore yet.** Orders deposit items into the guild bank but never take them out: the bank's contents are private in ForeverCore, so this key does nothing.
 
 ### Sub-orders
 

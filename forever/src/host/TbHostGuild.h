@@ -59,13 +59,39 @@ bool SetLeader(Player* actor, std::string const& targetName, std::string* failRe
 uint32_t CharterCost();
 bool SayToGuild(Player* bot, std::string const& text, std::string* failReason = nullptr);
 
-// Guild bank: items DEPOSIT only (the contents are private in ForeverCore),
-// money both ways through the core's own handlers.
+// Guild bank: items and money both ways through the core's own handlers.
 bool DepositMoney(Player* bot, ObjectGuid const& bankerGuid, uint64_t copper, std::string* failReason = nullptr);
 // Returns the copper that actually moved; the core owns the rank right and the
 // daily withdrawal limit, so a refusal answers 0 with `failReason` set.
 uint32_t WithdrawMoney(Player* bot, ObjectGuid const& bankerGuid, uint64_t copper, std::string* failReason = nullptr);
 bool DepositItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, Item* item, std::string* failReason = nullptr);
+
+// One item stack in the guild bank: which tab and slot hold it and how many.
+struct BankItemStack
+{
+    uint8_t tabId = 0;
+    uint8_t slotId = 0;
+    uint32_t count = 0;
+};
+
+// The stacks of `itemId` across the guild's purchased tabs, in tab/slot order.
+// Reads guild_bank_item joined to item_instance; the rank right and daily slot
+// limit are not applied here, they are the core's call at withdrawal. World
+// thread only: one database read per call, so the planner asks the cached
+// count instead.
+std::vector<BankItemStack> BankItemStacks(uint64_t guildId, uint32_t itemId);
+
+// How many of `itemId` the guild bank holds, all tabs. Cached per guild for
+// kBankCountCacheMs, so the order tick may ask every pass; a withdrawal
+// updates the cached total. World thread only.
+uint32_t BankItemCount(uint64_t guildId, uint32_t itemId);
+
+// Take up to `count` of `itemId` from the bank stack through the core's own
+// withdrawal handler (`HandleSplitGuildBankItemToInventory`), so the rank's
+// tab right and its daily slot budget decide. Returns how many reached the
+// bot's bags; a refusal answers 0 with `failReason` set. World thread only.
+uint32_t WithdrawItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, uint8_t slotId,
+    uint32_t itemId, uint32_t count, std::string* failReason = nullptr);
 
 // The nearest spawned guild bank in the bot's zone within reach.
 GameObject* FindGuildBanker(Player* bot, float maxDistYd);

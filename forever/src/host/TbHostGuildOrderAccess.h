@@ -100,6 +100,13 @@ void ForgetBotRankManagement(uint32_t guildId);
 // The GuildScript roster hooks that keep the verdict warm (add, remove, disband).
 void AddScripts();
 
+// Grants the bots' rank tab 1 in guild_bank_right for every guild where the
+// rank rule applies and the tab is bought, raising a row short of the deposit
+// mask or a daily slot budget (never lowering an existing one). The core loads
+// bank tab rights once at startup, so the write shows from the next server
+// start. One pass at startup; world thread only.
+void OpenBotBankTabForNextStart();
+
 // The name of a guild rank by its id (guild_rank.rid); empty when unknown. Reads the characters database.
 std::string RankName(uint32_t guildId, uint32_t rankId);
 

@@ -57,8 +57,8 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         self.assertNotIn("WithdrawMoney", service)
         self.assertNotIn("WithdrawItem", service)
         guild = read("forever/src/host/TbHostGuild.h")
-        # Items stay deposit-only through the bank seam; gold moves both ways.
-        self.assertNotIn("WithdrawItem", guild)
+        # Gold moves both ways; the refund pass itself never withdraws items
+        # (checked on the service above).
         self.assertIn("WithdrawMoney", guild)
 
     def test_only_a_row_that_still_holds_gold_is_paid(self):
