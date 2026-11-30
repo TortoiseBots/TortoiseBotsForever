@@ -1309,7 +1309,7 @@ public:
         std::vector<ObjectGuid> attachments;
         attachments.push_back(deliveryItem->GetGUID());
         std::string failReason;
-        if (!tbhost::guild::SendMail(bot, mailbox->GetGUID(), targetName, "Guild Order", "", 0, attachments, &failReason))
+        if (!tbhost::guild::SendMail(bot, mailbox->GetGUID(), targetName, "Guild Order", "", 0, 0, attachments, &failReason))
         {
             outReason = failReason.empty() ? "mail-failed" : failReason;
             return false;

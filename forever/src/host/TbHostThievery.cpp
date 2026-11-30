@@ -1093,7 +1093,7 @@ void SendLockboxMail(Player* bot, BotState& st, GameObject* mailbox)
     std::vector<ObjectGuid> attachments{ box->GetGUID() };
     std::string fail;
     if (!tbhost::guild::SendMail(bot, mailbox->GetGUID(), st.mailRecipient, kLockboxServiceSubject,
-            "Please open this lockbox and mail the contents back.", 0, attachments, &fail))
+            "Please open this lockbox and mail the contents back.", 0, 0, attachments, &fail))
     {
         TC_LOG_INFO("tortoisebots", "[W7] lockbox-send-fail bot={} to={} item={} reason={}",
             bot->GetName(), st.mailRecipient, box->GetEntry(), fail);
@@ -1158,7 +1158,7 @@ void SendReturnMail(Player* bot, BotState& st, GameObject* mailbox)
     std::string const subject = "Lockbox opened: " + st.mailBoxName;
     std::string fail;
     if (!tbhost::guild::SendMail(bot, mailbox->GetGUID(), st.mailRecipient, subject,
-            "Here are the contents of your lockbox.", coins, attachments, &fail))
+            "Here are the contents of your lockbox.", coins, 0, attachments, &fail))
     {
         TC_LOG_INFO("tortoisebots", "[W7] lockbox-mail-fail bot={} to={} reason={}",
             bot->GetName(), st.mailRecipient, fail);

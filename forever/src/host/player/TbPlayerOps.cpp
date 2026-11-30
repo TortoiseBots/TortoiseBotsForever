@@ -15,6 +15,7 @@
 #include "Player.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -410,8 +411,29 @@ bool HandleUse(Player* player, std::string_view tail)
 
 bool HandleTrade(Player* player, std::string_view tail)
 {
+    std::string const text = Trim(tail);
+    std::string name, moneyText;
+    std::size_t const space = text.find_first_of(" \t");
+    if (space == std::string::npos)
+        name = text;
+    else
+    {
+        name = text.substr(0, space);
+        moneyText = Trim(std::string_view(text).substr(space + 1));
+    }
+
+    std::uint32_t copper = 0;
+    if (!moneyText.empty())
+    {
+        copper = ai::ChatHelper::parseMoney(moneyText);
+        if (!copper)
+        {
+            player::Refuse(player, "trade", "invalid", "Name the money as 10g, 4g20s or 75c.");
+            return true;
+        }
+    }
+
     Player* bot = nullptr;
-    std::string const name = Trim(tail);
     if (!name.empty())
     {
         std::string why;
@@ -422,12 +444,13 @@ bool HandleTrade(Player* player, std::string_view tail)
         }
     }
     std::string code, detail, openedWith;
-    if (!trade::Request(player, bot, code, detail, openedWith))
+    if (!trade::Request(player, bot, code, detail, openedWith, copper))
     {
         player::Refuse(player, "trade", code.empty() ? "failed" : code.c_str(), detail);
         return true;
     }
-    player::Say(player, "TortoiseBots: trade " + openedWith + ": ok open");
+    player::Say(player, "TortoiseBots: trade " + openedWith + ": ok open" +
+        (copper ? ", " + ai::ChatHelper::formatMoney(copper) : std::string()));
     return true;
 }
 

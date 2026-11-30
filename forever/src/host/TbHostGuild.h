@@ -70,9 +70,10 @@ bool DepositItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, Item*
 // The nearest spawned guild bank in the bot's zone within reach.
 GameObject* FindGuildBanker(Player* bot, float maxDistYd);
 
-// Mail SEND (through HandleSendMail; postage and delivery delay are the core's).
+// Mail SEND (through HandleSendMail; postage and delivery delay are the core's). `cod` is what the receiver pays for
+// the attachments; 0 mails them free.
 bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& targetName,
-    std::string const& subject, std::string const& body, uint64_t copper,
+    std::string const& subject, std::string const& body, uint64_t copper, uint64_t cod,
     std::vector<ObjectGuid> const& attachmentGuids, std::string* failReason = nullptr);
 
 } // namespace guild

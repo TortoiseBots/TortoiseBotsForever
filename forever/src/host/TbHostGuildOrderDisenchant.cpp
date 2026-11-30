@@ -197,7 +197,7 @@ bool MailItem(Player* bot, ObjectGuid const& mailbox, uint32_t senderLow, Item* 
     std::vector<ObjectGuid> attachments;
     attachments.push_back(item->GetGUID());
     std::string failReason;
-    if (!tbhost::guild::SendMail(bot, mailbox, recipient, subject, body, 0, attachments, &failReason))
+    if (!tbhost::guild::SendMail(bot, mailbox, recipient, subject, body, 0, 0, attachments, &failReason))
     {
         TC_LOG_DEBUG("tortoisebots", "[W9] disenchant-mail bot={} to={} failed={}", bot->GetName(), recipient, failReason);
         return false;
