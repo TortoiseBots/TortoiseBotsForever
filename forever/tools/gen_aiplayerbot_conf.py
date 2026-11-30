@@ -8,10 +8,16 @@ Every `config.Get{Bool,Int,Float,String}Default("Key", default)` call in ai/play
 advertised key: the key, the default the code has and its type. A key is shipped only when the Forever build consumes
 it: its exact name is read by a translation unit the build compiles (or a header one of those units includes) and the
 PlayerbotAIConfig member that receives the value is named there too, or the value is used at the read itself (a cast, a
-clamp, a setter); the same rule and
-attribution code as tools/verify_config_usage.py decides that, not a second scan. A key the loader reads but no compiled
-file consumes would be a knob that does nothing, so it is left out of the config file and named, with the reason, in
-docs/server/config-keys.md.
+clamp, a setter), or the key is read straight from the module config by compiled code. The read's member is attributed
+by tools/verify_config_usage.py, not a second scan. A key the loader reads but no compiled file consumes would be a knob
+that does nothing, so it is left out of the config file and named, with the reason, in docs/server/config-keys.md.
+
+Naming a member is not the same as consuming it, so consumer_index() keeps three kinds of mention out of the verdict:
+the loader's own read statements and assignments (a clamp normalises the value inside the object, the `.bot config`
+reflection getter prints it), the dashboard snapshot functions in TbEngineBrain.cpp that only TbDashboard.cpp calls
+(a function there that an engine reader calls is a consumer, as `ApplyBotXpRate` calling `BotXpRate`), and every string
+literal (log lines, JSON field names and the unported-feature list all contain words that read like member names). The
+loader keeps everything else it does with a value: a branch on it, or a call it is handed to.
 
 The build definition, read on every run (CMakeLists.txt):
 - :31-33 globs forever/src (GLOB_RECURSE);
@@ -47,6 +53,23 @@ DOCS_OUT = os.path.join(ROOT, "docs", "server", "config-keys.md")
 KNOBS = os.path.join(ROOT, "forever", "data", "run-knobs-139.tsv")
 
 CALL = re.compile(r"\bconfig\.Get(Bool|Int|Float|String)Default\s*\(")
+
+CONFIG_CPP = "ai/playerbot/PlayerbotAIConfig.cpp"
+CONFIG_HEADER = "ai/playerbot/PlayerbotAIConfig.h"
+
+# The dashboard snapshot: these functions in TbEngineBrain.cpp serialise config members into SERVER_INFO for
+# forever/src/TbDashboard.cpp. A function here is display-only while nothing else calls it; one a real engine reader
+# calls (ApplyBotXpRate calls BotXpRate) is a consumer like any other.
+DASHBOARD_SNAPSHOT = {
+    "forever/src/host/TbEngineBrain.cpp": ("BotXpRate", "ServerBotsJson", "ServerDiagnosticsJson"),
+}
+DASHBOARD_CALLER = "forever/src/TbDashboard.cpp"
+
+# A compiled file that reads the key straight from the module config consumes it without touching a config member.
+DIRECT_READ = re.compile(
+    r'->\s*Get(?:Int|Bool|Float|String)Default\s*\(\s*"(AiPlayerbot\.[A-Za-z0-9_.]+)"')
+STRING_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"')
+REFLECTION_KEY_TEST = re.compile(r'\bname\s*==\s*"')
 
 # Keys whose Forever default is a core-guarded constant in PlayerbotAIConfig.cpp, so the census cannot read the value
 # from the call. The value here is what the Forever build's own default is; the shared template keeps the Turtle value.
@@ -284,14 +307,147 @@ def load_usage_checker():
     return module
 
 
-def classify(entries, read_keys, keys_by_member, findings, engine_index, kept):
-    """({key: bool wired}, {key: [reader files]}) from the shared read/consumption results.
+def _closing_brace(text, open_index):
+    """The index just past the `}` that closes the `{` at `open_index` (comments and strings already removed)."""
+    depth, i = 1, open_index + 1
+    while i < len(text) and depth:
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+        i += 1
+    return i
 
-    The key's exact name must be read by a compiled file. A key with no attributed member is then
-    consumed at the read (a cast, a clamp, a setter); a key with members is wired when at least one
-    member is not among the findings' dead members, or is allowlisted on purpose.
+
+def drop_reflection(text):
+    """The loader's `.bot config` getter prints a member after comparing its string argument with a key name.
+
+    That reports the setting, it does not consume it, so the whole dispatcher goes before the loader is scanned.
     """
-    dead = {f.split(": ", 1)[0] for f in findings}
+    for m in reversed(list(re.finditer(r"PlayerbotAIConfig::\w+\s*\([^;{}]*\)\s*\{", text))):
+        end = _closing_brace(text, m.end() - 1)
+        if REFLECTION_KEY_TEST.search(text, m.end(), end):
+            text = text[:m.start()] + text[end:]
+    return text
+
+
+def _blank_reads(usage, text):
+    """`text` with every config read's whole statement blanked, from the previous `;` or brace to its closing `;`."""
+    for m in reversed(list(usage.GET.finditer(text))):
+        start = max(text.rfind(";", 0, m.start()), text.rfind("{", 0, m.start()),
+                    text.rfind("}", 0, m.start())) + 1
+        end = text.find(";", m.end())
+        end = end + 1 if end != -1 else len(text)
+        text = text[:start] + " " * (end - start) + text[end:]
+    return text
+
+
+def loader_tokens(usage, text):
+    """The identifiers of the config loader's own code that can consume a member.
+
+    The read statement is the advertisement and is blanked. A statement that only assigns the member (a clamp, a
+    normalised copy of the read) changes nothing outside the object, so the assigned name is dropped; everything else
+    the loader does with the value counts, including branching on it and handing it to a call (a value copied into an
+    engine global).
+    """
+    blanked = STRING_LITERAL.sub('""', drop_reflection(_blank_reads(usage, text)))
+    tokens = set()
+    for statement in blanked.split(";"):
+        found = set(re.findall(r"[A-Za-z_]\w*", statement))
+        for name in list(found):
+            if re.search(r"\b" + re.escape(name) + r"\s*=(?!=)", statement):
+                found.discard(name)
+        tokens |= found
+    return tokens
+
+
+def _definitions(text, name):
+    """Every definition span of `name` in `text` (comments and strings already removed)."""
+    spans, pos = [], 0
+    while True:
+        m = re.search(r"\b" + re.escape(name) + r"\s*\([^;{}]*\)\s*\{", text[pos:])
+        if not m:
+            return spans
+        start = pos + m.start()
+        end = _closing_brace(text, pos + m.end() - 1)
+        spans.append((start, end))
+        pos = end
+
+
+def dashboard_tokens(text, names, other_files):
+    """The tokens of a snapshot file with only its display-only functions left out.
+
+    A snapshot function is display-only while nothing outside the dashboard caller names it: a call from another
+    compiled file, or from a non-snapshot function of this file, makes it an engine reader (ApplyBotXpRate calls
+    BotXpRate), and then its callees are reads too.
+    """
+    spans = {name: _definitions(text, name) for name in names}
+    rest = text
+    for start, end in sorted((s for v in spans.values() for s in v), reverse=True):
+        rest = rest[:start] + " " * (end - start) + rest[end:]
+    bodies = {name: "".join(text[a:b] for a, b in spans[name]) for name in names if spans[name]}
+    reachable = set()
+    for name in bodies:
+        if re.search(r"\b" + re.escape(name) + r"\s*\(", rest):
+            reachable.add(name)
+        elif any(rel != DASHBOARD_CALLER and rel.endswith(".cpp") and name in tokens
+                 for rel, tokens in other_files.items()):
+            reachable.add(name)
+    changed = True
+    while changed:
+        changed = False
+        for caller in list(reachable):
+            for name in bodies:
+                if name not in reachable and re.search(r"\b" + re.escape(name) + r"\s*\(", bodies[caller]):
+                    reachable.add(name)
+                    changed = True
+    kept = text
+    for name, name_spans in spans.items():
+        if name in reachable:
+            continue
+        for start, end in sorted(name_spans, reverse=True):
+            kept = kept[:start] + " " * (end - start) + kept[end:]
+    return set(re.findall(r"\w+", kept))
+
+
+def consumer_index(usage, engine_index, files):
+    """rel -> the identifiers that could consume a config member in that compiled file.
+
+    A mention outside the loader is a real read unless it sits in a string literal or in a display-only dashboard
+    function. The config header keeps the called inline accessors tools/verify_config_usage.py finds, not its
+    declarations.
+    """
+    index, snapshots = {}, {}
+    for rel in files:
+        if rel == CONFIG_CPP:
+            index[rel] = loader_tokens(usage, usage.strip_comments(_read(os.path.join(ROOT, rel))))
+        elif rel == CONFIG_HEADER or rel in usage.DISPLAY_FILES:
+            index[rel] = engine_index.get(rel, set())
+        else:
+            text = STRING_LITERAL.sub('""', usage.strip_comments(_read(os.path.join(ROOT, rel))))
+            if rel in DASHBOARD_SNAPSHOT:
+                snapshots[rel] = text
+                index[rel] = set()
+            else:
+                index[rel] = set(re.findall(r"\w+", text))
+    for rel, text in snapshots.items():
+        index[rel] = dashboard_tokens(text, DASHBOARD_SNAPSHOT[rel], index)
+    return index
+
+
+def classify(entries, read_keys, keys_by_member, consumers, direct_read):
+    """({key: bool wired}, {key: [reader files]}) from the compiled files that consume a key.
+
+    The key's exact name must be read by a compiled file. A key read straight from the module config is wired by that
+    read, and one whose value is used at the read itself (a cast, a clamp, a setter) by the read; a key that fills a
+    config member is wired only when a consumer file names that member.
+    """
+    live = set()
+    for tokens in consumers.values():
+        live |= tokens
+    direct = {}
+    for key, rel in direct_read:
+        direct.setdefault(key, []).append(rel)
     members_of = {}
     for member, keys in keys_by_member.items():
         for key in keys:
@@ -300,15 +456,13 @@ def classify(entries, read_keys, keys_by_member, findings, engine_index, kept):
     wired, readers = {}, {}
     for key in entries:
         members = members_of.get(key)
-        wired[key] = key in read_keys and (
-            not members or any(m not in dead or m in kept for m in members))
-        hits = []
-        for rel, tokens in engine_index.items():
-            if "#" in rel or rel == "ai/playerbot/PlayerbotAIConfig.h":
-                continue  # a synthetic accessor or the declaration header, not a consumer file
-            if members and any(m in tokens for m in members):
-                hits.append(rel)
-        readers[key] = sorted(hits)
+        wired[key] = key in direct or (key in read_keys and (
+            not members or any(m in live for m in members)))
+        hits = list(direct.get(key, []))
+        if members:
+            hits += [rel for rel, tokens in consumers.items()
+                     if rel != CONFIG_HEADER and any(m in tokens for m in members)]
+        readers[key] = sorted(set(hits))
     return wired, readers
 
 
@@ -318,14 +472,14 @@ def census(entries):
     files = include_closure(sources, include_dirs)
     usage = load_usage_checker()
     keys_by_member, _ = usage.scan_reads(ROOT, files)
-    findings = usage.check(ROOT, files)
     engine_index, _ = usage.consumption_index(ROOT, files)
-    kept = set(usage.ALLOWLIST) | set(usage.DISPLAY_ONLY_ALLOWLIST)
-    read_keys = set()
+    consumers = consumer_index(usage, engine_index, files)
+    read_keys, direct = set(), []
     for rel in files:
         clean = usage.strip_comments(_read(os.path.join(ROOT, rel)))
         read_keys.update(m.group(1) for m in usage.GET.finditer(clean))
-    return classify(entries, read_keys, keys_by_member, findings, engine_index, kept)
+        direct.extend((m.group(1), rel) for m in DIRECT_READ.finditer(clean))
+    return classify(entries, read_keys, keys_by_member, consumers, direct)
 
 
 def advertised_unread(conf_text, wired):
@@ -449,9 +603,13 @@ def render_docs(entries, order, wired, readers):
     out.append("**How this is measured.** The compiled file list comes from `CMakeLists.txt` with "
                "`TORTOISEBOTS_SLICE1=ON` (the build that ships this config): the `forever/src` glob, the "
                "`forever/SLICE-W4.txt` legacy files, the slice and host additions, and the headers those units include. "
-               "A key is *wired* when its exact name is read by one of those files and the `PlayerbotAIConfig` member "
-               "it fills is named there too, or when the loader consumes the value at the read itself (a cast, a "
-               "clamp, a setter). The attribution and consumption rules are `tools/verify_config_usage.py`.")
+               "A key is *wired* when a compiled file reads its exact name and one of those files names the "
+               "`PlayerbotAIConfig` member the value fills, or when the loader consumes the value at the read itself "
+               "(a cast, a clamp, a setter), or when a compiled file reads the key straight from the module config. "
+               "Naming a member is not enough on its own: the loader's read statements, clamps and `.bot config` "
+               "reflection getter, the dashboard snapshot functions only the dashboard calls, and every string literal "
+               "are excluded, so a log line, a JSON field name or the unported-feature list cannot make a dead knob "
+               "look wired.")
     out.append("")
     noted = [key for key in order if key in DOC_NOTES and wired[key]]
     if noted:

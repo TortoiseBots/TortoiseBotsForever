@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 583 keys, 574 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 135 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 563 keys, 555 with a literal default, 8 computed; 18 reads with a non-literal key are not listed.
+# 155 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -32,9 +32,6 @@ AiPlayerbot.InterruptAllowStun = 0
 # AiPlayerbot.SpellFacingPrecheck  (bool, PlayerbotAIConfig.cpp:142)
 AiPlayerbot.SpellFacingPrecheck = 0
 
-# AiPlayerbot.PatchwerkOpeningDelay  (int, PlayerbotAIConfig.cpp:145)
-AiPlayerbot.PatchwerkOpeningDelay = 4
-
 # AiPlayerbot.DungeonRunLinkedDeath  (bool, PlayerbotAIConfig.cpp:148)
 AiPlayerbot.DungeonRunLinkedDeath = 0
 
@@ -48,10 +45,6 @@ AiPlayerbot.DungeonRunAuraGatedTargets = 0
 #   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
 AiPlayerbot.DungeonRunTotemFocus = 0
 
-# AiPlayerbot.DungeonRunPackFocusSparesTacticUnits  (bool, PlayerbotAIConfig.cpp:155)
-#   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
-AiPlayerbot.DungeonRunPackFocusSparesTacticUnits = 0
-
 # AiPlayerbot.DungeonRunUseObject  (bool, PlayerbotAIConfig.cpp:156)
 AiPlayerbot.DungeonRunUseObject = 0
 
@@ -60,10 +53,6 @@ AiPlayerbot.DungeonRunTankSwap = 0
 
 # AiPlayerbot.DungeonRunTankPost  (bool, PlayerbotAIConfig.cpp:158)
 AiPlayerbot.DungeonRunTankPost = 0
-
-# AiPlayerbot.DungeonRunGuardLeavesAssignedTank  (bool, PlayerbotAIConfig.cpp:161)
-#   TBF: hard-coded to 0, the value below is ignored (forever/docs/RUN-KNOBS-139-NOTES.md)
-AiPlayerbot.DungeonRunGuardLeavesAssignedTank = 0
 
 # AiPlayerbot.DungeonRunTankPostOwnsSubject  (bool, PlayerbotAIConfig.cpp:166)
 AiPlayerbot.DungeonRunTankPostOwnsSubject = 0
@@ -161,10 +150,6 @@ AiPlayerbot.DungeonRunTauntGate = 0
 # AiPlayerbot.DungeonRunMaxMinutes  (int, PlayerbotAIConfig.cpp:229)
 AiPlayerbot.DungeonRunMaxMinutes = 180
 
-# AiPlayerbot.DungeonRunAggroRingYd  (float, PlayerbotAIConfig.cpp:234)
-#   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
-AiPlayerbot.DungeonRunAggroRingYd = 20.0
-
 # AiPlayerbot.DungeonRunPackClearMarginYd  (float, PlayerbotAIConfig.cpp:237)
 AiPlayerbot.DungeonRunPackClearMarginYd = 10.0
 
@@ -182,10 +167,6 @@ AiPlayerbot.DungeonRunNearWipeStopParty = 0
 
 # AiPlayerbot.DungeonRunAutoCc  (bool, PlayerbotAIConfig.cpp:251)
 AiPlayerbot.DungeonRunAutoCc = 0
-
-# AiPlayerbot.DungeonRunAutoCcAbove  (int, PlayerbotAIConfig.cpp:253)
-#   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
-AiPlayerbot.DungeonRunAutoCcAbove = 6
 
 # AiPlayerbot.DungeonRunWalkBackAfterWonFight  (bool, PlayerbotAIConfig.cpp:255)
 AiPlayerbot.DungeonRunWalkBackAfterWonFight = 0
@@ -754,9 +735,6 @@ AiPlayerbot.HealDistanceBg = 25.0
 # AiPlayerbot.ReactDistance  (float, PlayerbotAIConfig.cpp:729)
 AiPlayerbot.ReactDistance = 150.0
 
-# AiPlayerbot.GrindDistance  (float, PlayerbotAIConfig.cpp:730)
-AiPlayerbot.GrindDistance = 75.0
-
 # AiPlayerbot.AggroDistance  (float, PlayerbotAIConfig.cpp:731)
 AiPlayerbot.AggroDistance = 22.0
 
@@ -964,9 +942,6 @@ AiPlayerbot.WorldPvpSeekRerollMinutes = 30
 # AiPlayerbot.ImmuneSpellIds  (string, PlayerbotAIConfig.cpp:846)
 AiPlayerbot.ImmuneSpellIds = 19428
 
-# AiPlayerbot.RandomBotTimedLogout  (bool, PlayerbotAIConfig.cpp:852)
-AiPlayerbot.RandomBotTimedLogout = 1
-
 # AiPlayerbot.LevelLadder  (bool, PlayerbotAIConfig.cpp:853)
 AiPlayerbot.LevelLadder = 1
 
@@ -1027,9 +1002,6 @@ AiPlayerbot.AhSellBlacklist = 18256
 # AiPlayerbot.BotsSaveEpics  (bool, PlayerbotAIConfig.cpp:905)
 AiPlayerbot.BotsSaveEpics = 1
 
-# AiPlayerbot.AuctionPriceRefreshInterval  (int, PlayerbotAIConfig.cpp:906)
-AiPlayerbot.AuctionPriceRefreshInterval = 60
-
 # AiPlayerbot.AhMarketEnabled  (bool, PlayerbotAIConfig.cpp:910)
 AiPlayerbot.AhMarketEnabled = 1
 
@@ -1051,14 +1023,8 @@ AiPlayerbot.AhMarketMaxOperations = 32
 # AiPlayerbot.AhMarketChanceBuy  (int, PlayerbotAIConfig.cpp:924)
 AiPlayerbot.AhMarketChanceBuy = 10
 
-# AiPlayerbot.AhMarketBuyValue  (int, PlayerbotAIConfig.cpp:926)
-AiPlayerbot.AhMarketBuyValue = 80
-
 # AiPlayerbot.AhMarketMaxSpendPerBot  (int, PlayerbotAIConfig.cpp:928)
 AiPlayerbot.AhMarketMaxSpendPerBot = 0
-
-# AiPlayerbot.AhMarketVariance  (int, PlayerbotAIConfig.cpp:929)
-AiPlayerbot.AhMarketVariance = 10
 
 # AiPlayerbot.AhBot.AccountName  (string, PlayerbotAIConfig.cpp:935)
 AiPlayerbot.AhBot.AccountName = TBAHBOT
@@ -1132,9 +1098,6 @@ AiPlayerbot.AbandonedInstanceGraceSec = 90
 # AiPlayerbot.RepopAtGraveyard  (bool, PlayerbotAIConfig.cpp:995)
 AiPlayerbot.RepopAtGraveyard = 1
 
-# AiPlayerbot.TurtleMountAtLevel  (int, PlayerbotAIConfig.cpp:996)
-AiPlayerbot.TurtleMountAtLevel = 18
-
 # AiPlayerbot.LevelUpMounts  (bool, PlayerbotAIConfig.cpp:997)
 AiPlayerbot.LevelUpMounts = 1
 
@@ -1185,12 +1148,6 @@ AiPlayerbot.LowLevelVendorMaxDistance = 600.0
 
 # AiPlayerbot.TravelPickBudgetUs  (int, PlayerbotAIConfig.cpp:1014)
 AiPlayerbot.TravelPickBudgetUs = 4000
-
-# AiPlayerbot.BotLootRateUncommon  (float, PlayerbotAIConfig.cpp:1015)
-AiPlayerbot.BotLootRateUncommon = 1.0
-
-# AiPlayerbot.BotLootRateRare  (float, PlayerbotAIConfig.cpp:1016)
-AiPlayerbot.BotLootRateRare = 1.0
 
 # AiPlayerbot.RandomBotLftEnabled  (bool, PlayerbotAIConfig.cpp:1017)
 AiPlayerbot.RandomBotLftEnabled = 1
@@ -1300,9 +1257,6 @@ AiPlayerbot.HireGearUnlockAccountWide = 0
 # AiPlayerbot.HireGearAllQuestsAvailable  (bool, PlayerbotAIConfig.cpp:1112)
 AiPlayerbot.HireGearAllQuestsAvailable = 0
 
-# AiPlayerbot.HireGearOptionalMaps  (string, PlayerbotAIConfig.cpp:1115)
-AiPlayerbot.HireGearOptionalMaps =
-
 # AiPlayerbot.HireGearTierCostMultipliers  (string, PlayerbotAIConfig.cpp:1117)
 AiPlayerbot.HireGearTierCostMultipliers = 1,1.5,2,3,4,5,6,6
 
@@ -1344,10 +1298,6 @@ AiPlayerbot.WorldBuffsUnlockFeeRaidCopper = 2000000
 
 # AiPlayerbot.WorldBuffsUnlockFeeCopper  (int, PlayerbotAIConfig.cpp:1155)
 AiPlayerbot.WorldBuffsUnlockFeeCopper = 1000000
-
-# AiPlayerbot.AmmoStacksNonHunter  (int, PlayerbotAIConfig.cpp:1159)
-#   default is computed in the code: static_cast<int>(ai::kAmmoStacksNonHunterDefault)
-# AiPlayerbot.AmmoStacksNonHunter =
 
 # AiPlayerbot.OwnedBotMaintenanceEnabled  (bool, PlayerbotAIConfig.cpp:1161)
 AiPlayerbot.OwnedBotMaintenanceEnabled = 0
@@ -1473,9 +1423,6 @@ AiPlayerbot.PerfMonEnabled = 0
 # AiPlayerbot.ExplicitDbStoreSave  (bool, PlayerbotAIConfig.cpp:1245)
 AiPlayerbot.ExplicitDbStoreSave = 0
 
-# AiPlayerbot.RandomBotBgEnabled  (bool, PlayerbotAIConfig.cpp:1255)
-AiPlayerbot.RandomBotBgEnabled = 1
-
 # AiPlayerbot.ClassRace.UseFixedClassRaceCounts  (bool, PlayerbotAIConfig.cpp:1266)
 AiPlayerbot.ClassRace.UseFixedClassRaceCounts = 0
 
@@ -1575,17 +1522,11 @@ AiPlayerbot.GearScoreCheck = 0
 # AiPlayerbot.LevelCheck  (int, PlayerbotAIConfig.cpp:1448)
 AiPlayerbot.LevelCheck = 30
 
-# AiPlayerbot.RandomBotInvitePlayer  (bool, PlayerbotAIConfig.cpp:1453)
-AiPlayerbot.RandomBotInvitePlayer = 0
-
 # AiPlayerbot.RandomBotGroupNearby  (bool, PlayerbotAIConfig.cpp:1454)
 AiPlayerbot.RandomBotGroupNearby = 0
 
 # AiPlayerbot.RandomBotRaidNearby  (bool, PlayerbotAIConfig.cpp:1455)
 AiPlayerbot.RandomBotRaidNearby = 1
-
-# AiPlayerbot.Observability  (bool, PlayerbotAIConfig.cpp:1457)
-AiPlayerbot.Observability = 1
 
 # AiPlayerbot.EnableActionLog  (bool, PlayerbotAIConfig.cpp:1462)
 AiPlayerbot.EnableActionLog = 1
@@ -1721,12 +1662,6 @@ AiPlayerbot.AutoTrainSpells = yes
 
 # AiPlayerbot.AutoLearnTrainerSpells  (bool, PlayerbotAIConfig.cpp:1529)
 AiPlayerbot.AutoLearnTrainerSpells = 1
-
-# AiPlayerbot.AutoLearnQuestSpells  (bool, PlayerbotAIConfig.cpp:1530)
-AiPlayerbot.AutoLearnQuestSpells = 1
-
-# AiPlayerbot.AutoLearnQuestSpellsAlts  (bool, PlayerbotAIConfig.cpp:1531)
-AiPlayerbot.AutoLearnQuestSpellsAlts = 0
 
 # AiPlayerbot.AutoLearnDroppedSpells  (bool, PlayerbotAIConfig.cpp:1532)
 AiPlayerbot.AutoLearnDroppedSpells = 0

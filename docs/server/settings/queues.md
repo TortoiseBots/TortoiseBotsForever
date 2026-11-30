@@ -144,4 +144,3 @@ These keys appear in the Turtle version's config, and the Forever template does 
 | `AiPlayerbot.RandomBotBgQueueInterval` | Cadence of the old autonomous seeder. |
 | `AiPlayerbot.RandomBotBgMaxQueuePerInterval` | Budget of the old autonomous seeder. |
 | `AiPlayerbot.WsgFlagRoles` | The old split of a Warsong Gulch team into attackers, defenders and midfielders. No battleground objective rows exist here. |
-| `AiPlayerbot.HireAllowPvP` | The old switch for hired companions in battlegrounds. No bot is hired on this build, so it changes nothing. |

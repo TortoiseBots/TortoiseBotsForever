@@ -285,7 +285,7 @@ Multiplier on the buyer's fair value.
 
 ### Unused economy keys
 
-`AiPlayerbot.AhMarketBuyValue` and `AiPlayerbot.AhMarketVariance` are read into the settings object and appear in the shipped template, but no code the Forever build compiles uses them: the organic buyer prices with the fixed three-times-unit-value ceiling above. Setting either changes nothing.
+`AiPlayerbot.AhMarketBuyValue` and `AiPlayerbot.AhMarketVariance` are read into the settings object, but no code the Forever build compiles uses them, so the template does not ship them: the organic buyer prices with the fixed three-times-unit-value ceiling above. Setting either changes nothing.
 
 `AiPlayerbot.AhBot.Buyer.BidAgainstPlayers` is not read by the Forever build while the buyer only buys out, and `AiPlayerbot.AhBot.Buyer.AlwaysBidMaxCalculatedPrice` only affects a bid, so neither changes anything yet.
 
