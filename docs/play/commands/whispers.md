@@ -19,7 +19,7 @@ You can command one bot directly by whispering it (`/w <BotName> <words>`). In t
 For the command words below, a bot reads only a whisper, a party line or a party-leader line. The multi-user object words ([below](#multi-user-objects-and-summons)) are also read from a raid line, addressed to the bot by name or with `all`:
 
 - The sender must be a **real player** in the world. A bot, a creature or the console cannot order a bot.
-- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
+- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A GameMaster may whisper any bot. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
 - The bot must be a **host bot running the AI engine**. Bots without an engine do nothing with these chat commands.
 - Lines longer than **255 bytes** are dropped, and addon-channel messages never command a bot.
 - The bot's `chat` strategy must be on. Every class kit gets it, so an ordinary bot always has it.
@@ -101,6 +101,25 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `ah` | `[vendor\|itemlink money]` | Owner or GM | Auctions items at a nearby auction house. |
 | `ah bid` | `[itemlink money]` | Owner or GM | Bids on an auction within the budget. |
 | `ah cancel` | `[itemlink\|all]` | Owner or GM | Cancels the bot's own auctions. |
+
+### Crafting and trade chatter
+
+| Word | Parameters | Tier | What it does |
+| :--- | :--- | :--- | :--- |
+| `craft` | `<item link or id>` | Owner or GM | Plans one trade-skill craft and answers with every reagent it takes and the copper fee. |
+| `craft ?` | none | Owner or GM | Lists the trade-skill items the bot knows how to make. |
+| `craft reset` | none | Owner or GM | Clears the current craft plan. |
+| `wts` | `<item link>` | Owner or GM | A pool bot occasionally answers with a buy offer at its own price. A player's owned alt never answers. |
+
+`craft` only offers a recipe from a trade skill (blacksmithing, leatherworking, alchemy, tailoring, engineering, enchanting, first aid or cooking), and only when the bot knows it, has its tool and station, has bag room, and is not holding the reagents for a guild order. The bot then waits for the trade:
+
+1. Open a trade with the bot and hand over **every** reagent, at the counts the reply named. Whole stacks are fine. The bot does not use its own reagents or a guild order's stock; without the full hand-over it asks for what is still missing.
+2. The bot casts the recipe and whispers that the item is ready.
+3. Open a trade again, put the fee in copper in the window, and the bot puts the finished item on its side. Both sides accept and the item and fee change hands.
+
+The bot stands still while a craft trade or the cast runs. The finished item stays in its bags until you open the second trade and pay the fee, or until you whisper `craft reset`. A trade window that sits open for two minutes is closed and you are asked to start again.
+
+`wts` is for pool bots (free characters the pool runs), not for a player's owned or hired alt. The answer is occasional, about one ask in five, and only when the item has a use for that bot and a non-zero buy price. The price is the bot's own buy price, the same value its loot and vendor rules use.
 
 ### Quests
 
@@ -307,7 +326,7 @@ A success answers `soulstone on <Name>`.
 
 ## Not on ForeverCore yet
 
-These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `outfit`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
+These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `outfit`, `keep`, `t`, `nt`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
 
 ## See also
 

@@ -2840,7 +2840,7 @@ PlayerbotAI::BotCommandAuthTier PlayerbotAI::AuthTierForCommand(std::string cons
         word == "repair" || word == "destroy" || word == "drop" ||
         word == "e" || word == "equip" || word == "ue" || word == "unequip" || word == "keep" ||
         word == "u" || word == "use" ||
-        word == "craft" ||
+        word == "craft" || word == "wts" ||
         word == "guild" || word == "gi" || word == "gk" || word == "gl" || word == "gp" ||
         word == "ginvite" || word == "gremove" || word == "gleave" || word == "gleader" ||
         word == "gpromote" || word == "gdemote" ||
