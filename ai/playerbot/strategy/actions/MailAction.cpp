@@ -26,12 +26,15 @@ Player* GetMailOwner(Player* bot)
     return bot;
 }
 
-// The core's auction notification subject is "<item>:<random>:<state>"
-// (Mail.h AuctionMailState). Anything else is not an auction notification.
+// The core's auction notification subject is
+// "<item>:<discriminator>:<state>:<auction>:<count>:..." (Mail.h
+// AuctionMailState; AuctionHouseMgr::BuildAuctionMailSubject). The item id and
+// the state are the first and third fields whatever else the core prints, so
+// the parser only requires those two to be numbers.
 bool ParseAuctionSubject(std::string const& subject, uint32_t& itemId, uint32_t& state)
 {
     std::vector<std::string> parts = split(subject, ':');
-    if (parts.size() != 3 || parts[0].empty() || parts[2].empty())
+    if (parts.size() < 3 || parts[0].empty() || parts[2].empty())
         return false;
     char* end = nullptr;
     unsigned long const item = std::strtoul(parts[0].c_str(), &end, 10);
@@ -45,13 +48,14 @@ bool ParseAuctionSubject(std::string const& subject, uint32_t& itemId, uint32_t&
     return true;
 }
 
-// A sale notification body is "<bidder>:<bid>:<buyout>:<deposit>:<cut>"
-// (AuctionHouseMgr::SendAuctionSuccessfulMail); these are the listing terms
-// the ledger row was posted with, so they identify the auction that settled.
+// A sold commodity's body is
+// "<bidder>:<total paid>:<units sold>:<deposit share>:<cut>:0"
+// (AuctionHouseMgr::BuildAuctionSoldMailBody); those three numbers are what
+// identifies the posting the sale settled.
 void ParseAuctionSaleBody(std::string const& text, TortoiseBots::GuildOrders::RelistMail& view)
 {
     std::vector<std::string> parts = split(text, ':');
-    if (parts.size() != 5)
+    if (parts.size() < 5)
         return;
     uint32_t values[3] = {};
     for (size_t i = 0; i < 3; ++i)

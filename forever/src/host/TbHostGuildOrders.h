@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/GuildOrderContract.h"
+#include "runtime/GuildOrderRelistPolicy.h"
 #include "ObjectGuid.h"
 
 #include <cstdint>
@@ -89,6 +90,33 @@ bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t mov
 // up front.
 bool IsUnlimitedShopItem(uint32_t itemId);
 
+// Relist ledger, next to the order rows: one row per surplus stack the order
+// posted on the auction house. A sale or an expired listing comes back by
+// mail, often after the order is gone, and its value belongs to the guild
+// until the bank trip pays it back. The table is read once at world start;
+// the mail read and the bank drain only touch memory.
+// A relist was posted: the statement is issued before the row is kept in
+// memory, so a restart re-reads what was posted. False when the table is
+// missing or lacks a column (the posting itself stands, untracked).
+bool NoteRelistPosted(uint32_t botGuidLow, uint32_t guildId, uint32_t itemId, uint32_t count,
+    uint32_t unitPrice, uint32_t bid, uint32_t buyout, uint32_t deposit, uint32_t durationSec);
+// The bot's ledger rows, oldest first. Any thread (the mail read and the
+// maintenance pass ask every bot).
+std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> RelistEntries(uint32_t botGuidLow);
+// A matched mail is about to be taken: the row names the mail and the value
+// it promises. False when the row is gone or the ledger table is unavailable,
+// so the mail is not taken.
+bool NoteRelistClaimed(uint32_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold,
+    uint32_t items);
+// A claimed mail was collected: the value is in the bot's hands. False when
+// the row is gone or the ledger table is unavailable; it then stays claimed.
+bool NoteRelistReceived(uint32_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items);
+// The rows a bank trip has to pay out, oldest first.
+std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> RelistDeposits(uint32_t botGuidLow);
+// One ledger row written/dropped as the bank drain reserves or pays it.
+bool SaveRelistRow(TortoiseBots::GuildOrders::RelistLedgerEntry const& row);
+bool DeleteRelistRow(uint32_t botGuidLow, uint32_t seq);
+
 // Fulfilment seams (Step 5): default implementations answer "cannot" (false)
 // until W7 (gather/craft), W8 (auction buy), and W4 (travel/delivery) are wired.
 class IGatherCraftProvider
@@ -111,6 +139,17 @@ public:
     virtual ~IAuctionBuyProvider() = default;
     virtual bool CanBuyOnAuction(uint32_t botGuidLow, uint32_t itemId, uint32_t maxCopper) const = 0;
     virtual bool StepBuyOnAuction(uint32_t botGuidLow, uint32_t itemId, uint32_t wantCount, uint32_t maxCopper, std::string& outReason) = 0;
+    // The surplus an oversized purchase left and that is now in the bags, if
+    // any. The order posts it before its next source step.
+    virtual bool RelistReady(uint32_t /*botGuidLow*/, uint32_t& /*itemId*/, uint32_t& /*count*/) const { return false; }
+    // Walk to the counter and post that surplus. False with "walking" while
+    // travelling; a refusal drops it to the delivery leftover path.
+    virtual bool StepRelistOnAuction(uint32_t /*botGuidLow*/, std::string& /*outReason*/) { return false; }
+    // Called once per order tick before the step choice: an auction leg the
+    // tick did not use is over, so its next entry is a fresh visit.
+    virtual void NoteAuctionLegLeft(uint32_t /*botGuidLow*/) {}
+    // A bot left the world: drop its per-round leg memory.
+    virtual void ForgetBot(uint32_t /*botGuidLow*/) {}
 };
 
 class IDeliveryProvider
@@ -134,6 +173,10 @@ void SetDeliveryProvider(IDeliveryProvider* provider);
 void SetOrderWorking(uint32_t botGuidLow, bool working);
 bool IsOrderWorking(uint32_t botGuidLow);
 void TickBotOrder(Player* bot);
+// The relist ledger's idle pass, ticked from the bot manager beside the order
+// pass: settle an auction sale or expiry mail into the bot's hands, then pay
+// the guild back at a banker once the bot has no working order.
+void TickRelistLedger(Player* bot);
 void OnBotLogout(uint32_t botGuidLow);
 
 // W8 trade-good reserve helper: true if any open order in `guildId` needs `itemId` (directly or as a craft reagent).

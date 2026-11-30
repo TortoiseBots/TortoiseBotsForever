@@ -21,6 +21,7 @@
 #include "runtime/RunReleaseHold.h"
 #include "host/TbH3.h"
 #include "host/TbHostGuildOrderDisenchant.h"
+#include "host/TbHostGuildOrders.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRun.h"                 // #313 (c): a live run's member or leader holds the Dungeon lease
@@ -175,28 +176,26 @@ void NoteDeath(uint32_t /*botGuidLow*/)
     tbcompat::Unported(tbcompat::Feature::PoolServices);
 }
 
-// The mail read: no relist ledger, so no mail is matched to one and none is claimed.
+// The mail read: the relist ledger is the host's (host/TbHostGuildOrders.cpp),
+// so a settlement mail matches the row the order posted.
 void NoteTakenMailSender(uint32_t /*senderLow*/, uint32_t /*itemId*/, uint32_t /*count*/)
 {
     tbcompat::Unported(tbcompat::Feature::PoolServices);
 }
 
-std::vector<RelistLedgerEntry> RelistEntries(uint32_t /*botGuidLow*/)
+std::vector<RelistLedgerEntry> RelistEntries(uint32_t botGuidLow)
 {
-    tbcompat::Unported(tbcompat::Feature::PoolServices);
-    return {};
+    return tbhost::guild_orders::RelistEntries(botGuidLow);
 }
 
-bool NoteRelistClaimed(uint32_t /*botGuidLow*/, uint32_t /*seq*/, uint32_t /*mailId*/, uint32_t /*gold*/, uint32_t /*items*/)
+bool NoteRelistClaimed(uint32_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold, uint32_t items)
 {
-    tbcompat::Unported(tbcompat::Feature::PoolServices);
-    return false;
+    return tbhost::guild_orders::NoteRelistClaimed(botGuidLow, seq, mailId, gold, items);
 }
 
-bool NoteRelistReceived(uint32_t /*botGuidLow*/, uint32_t /*seq*/, uint32_t /*gold*/, uint32_t /*items*/)
+bool NoteRelistReceived(uint32_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items)
 {
-    tbcompat::Unported(tbcompat::Feature::PoolServices);
-    return false;
+    return tbhost::guild_orders::NoteRelistReceived(botGuidLow, seq, gold, items);
 }
 
 void NoteDisenchantDropOff(uint32_t /*botGuidLow*/, uint32_t /*memberGuidLow*/, uint32_t /*nowMs*/)
