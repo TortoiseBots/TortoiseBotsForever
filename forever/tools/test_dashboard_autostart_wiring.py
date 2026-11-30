@@ -275,11 +275,25 @@ class DashboardAutostartWiring(unittest.TestCase):
         # The CMake glob takes every forever/src file; only files named TbHost* (and the listed slice-only ones) are filtered.
         cmake = text(CMAKE)
         self.assertIn("${CMAKE_CURRENT_SOURCE_DIR}/forever/src/*.cpp", cmake)
-        self.assertEqual(cmake.count("TortoiseBots: downloading the dashboard"), 0,
-                         "the program is not fetched by this build")
         for line in cmake.splitlines():
             if "FILTER PRIVATE_SOURCES EXCLUDE" in line:
                 self.assertNotIn("TbDashboardLauncher", line)
+
+    def test_the_build_fetches_and_installs_the_program(self):
+        # The build option, its release URL, the install of the program and the zone art, and the compile-time path a
+        # server started from the build folder uses (TbDashboardLauncher.cpp). The configure behaviour is exercised by
+        # forever/tools/test_dashboard_install.py.
+        cmake = text(CMAKE)
+        self.assertIn("option(TORTOISEBOTS_DASHBOARD_DOWNLOAD", cmake)
+        self.assertIn("TortoiseBots/TortoiseBotsForever/releases/latest/download", cmake)
+        self.assertIn("tortoise-observability-sha256.txt", cmake)
+        self.assertIn('install(PROGRAMS "${TB_DASH_PATH}" DESTINATION "${TB_DASH_INSTALL_DIR}")', cmake)
+        self.assertIn("TORTOISEBOTS_DASHBOARD_ART_DIR", cmake)
+        self.assertIn('DESTINATION "${TB_DASH_INSTALL_DIR}/forever-art"', cmake)
+        self.assertIn("TORTOISEBOTS_DASHBOARD_BUILD_PATH", cmake)
+        self.assertIn("TORTOISEBOTS_DASHBOARD_BUILD_PATH", text(LAUNCHER_CPP))
+        self.assertIn("kDownloadedDashboard", text(LAUNCHER_CPP))
+        self.assertIn("dashboard_autostart::ResolveArtDir", text(LAUNCHER_CPP))
 
 
 if __name__ == "__main__":
