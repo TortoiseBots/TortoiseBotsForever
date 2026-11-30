@@ -61,6 +61,26 @@ std::int64_t UnixNow()
     return std::int64_t(std::time(nullptr));
 }
 
+// AiPlayerbot.RandomBotLoginWithPlayer: the engine config owns the key, and a disabled module never loads that config, so
+// the switch reads off until the module is on.
+bool LoginWhenPlayers()
+{
+    return BotMgr::Instance().Enabled() && sPlayerbotAIConfig.randomBotLoginWithPlayer;
+}
+
+// The sessions with a client: a bot session has no socket, and a session still at character selection has no Player yet.
+std::uint32_t HumanSessions()
+{
+    std::uint32_t count = 0;
+    for (auto const& entry : sWorld->GetAllSessions())
+    {
+        WorldSession* const session = entry.second;
+        if (session && !session->IsBot() && session->GetPlayer())
+            ++count;
+    }
+    return count;
+}
+
 ObjectGuid PlayerGuidOf(std::uint64_t guid)
 {
     return ObjectGuid::Create<HighGuid::Player>(std::uint32_t(guid));
@@ -87,6 +107,7 @@ struct State
     bool shutdownWasRunning = false; // ... and this is the schedule a cancelled shutdown puts back
     bool warnedOff = false;
     bool warnedReset = false;
+    bool waitingForPlayers = false;   // AiPlayerbot.RandomBotLoginWithPlayer and no real session: the pool is draining
     std::uint32_t accMs = 0;
     bool ladderConfigTried = false;
     world::PoolScheduleSettings settings;
@@ -531,6 +552,24 @@ bool Pass(State& s)
     // A running shutdown countdown: once only the seconds the drain needs remain, the pass below becomes the stopping pass.
     MaybeStartShutdownDrain(s);
 
+    // AiPlayerbot.RandomBotLoginWithPlayer: with no real session the pass plans no login and drains what is in the world,
+    // so an empty (or test) realm stays quiet without depending on who was online when the server started.
+    bool const loginWhenPlayers = LoginWhenPlayers();
+    std::uint32_t const humanSessions = loginWhenPlayers ? HumanSessions() : 0;
+    bool const waitingForPlayers = loginWhenPlayers && !humanSessions;
+    if (loginWhenPlayers && waitingForPlayers != s.waitingForPlayers)
+    {
+        s.waitingForPlayers = waitingForPlayers;
+        if (waitingForPlayers)
+            Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO,
+                "TortoiseBots: no real player is online: the pool plans no logins and logs out its {} bot(s) (AiPlayerbot.RandomBotLoginWithPlayer = 1)",
+                Draining(s));
+        else
+            Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: a real player is online again: the pool resumes its logins");
+    }
+    else if (!loginWhenPlayers)
+        s.waitingForPlayers = false;
+
     // The day rhythm: this pass's watchers, the walkers, then the effective target the plan reads. A stop or a disabled pool
     // ends every walk at once and the drain logs those bots out at its own rate. A shutdown ends the walks where they stand
     // and keeps each walk's reason, so a target cut still leaves inside the same five per second.
@@ -564,6 +603,8 @@ bool Pass(State& s)
     in.nowMs = now;
     in.stopping = s.stopping;
     in.shuttingDown = sWorld->IsShuttingDown();   // a pending shutdown plans no logins; the logouts still run
+    in.loginWhenPlayers = loginWhenPlayers;
+    in.humanSessions = humanSessions;
     in.nextFaction = s.nextFaction;
     in.recentLoginsMs = &s.logins;
     in.recentLogoutsMs = &s.logouts;
@@ -624,8 +665,8 @@ bool Pass(State& s)
         Tracked& track = itr->second;
         world::PoolBotState& bot = track.state;
         bool const sessionEnded = bot.sessionEndsMs && now >= bot.sessionEndsMs;
-        char const* const reason = s.shutdownDrain ? "server shutdown" : (s.stopping ? "pool stop" : (sessionEnded ? "pool session" : "pool target"));
-        char const* const word = s.shutdownDrain ? "shutdown" : (s.stopping ? "stop" : (sessionEnded ? "session" : "target"));
+        char const* const reason = s.shutdownDrain ? "server shutdown" : (s.stopping ? "pool stop" : (waitingForPlayers ? "no players" : (sessionEnded ? "pool session" : "pool target")));
+        char const* const word = s.shutdownDrain ? "shutdown" : (s.stopping ? "stop" : (waitingForPlayers ? "no players" : (sessionEnded ? "session" : "target")));
         Player* const player = BotMgr::Instance().FindBot(PlayerGuidOf(guid));
         if (rhythm && !s.stopping && !sWorld->IsShuttingDown() && player)
         {
