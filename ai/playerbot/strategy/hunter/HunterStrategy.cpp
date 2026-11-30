@@ -563,6 +563,12 @@ void HunterAspectStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // Opt-in (AiPlayerbot.HunterViperOnLowMana): Viper on low mana, above the
     // Hawk row; the Hawk trigger holds back until mana recovers. Row only
     // exists with the toggle on, so off is today's behaviour exactly.
+    if (sPlayerbotAIConfig.hunterViperOnLowMana)
+    {
+        triggers.push_back(new TriggerNode(
+            "aspect of the viper low mana",
+            NextAction::array(0, new NextAction("aspect of the viper", ACTION_HIGH + 6), NULL)));
+    }
 
     triggers.push_back(new TriggerNode(
         "aspect of the hawk",

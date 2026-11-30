@@ -25,7 +25,7 @@ These settings configure class-specific artificial intelligence behaviors, abili
 | [`AiPlayerbot.EnableOffSpecStrategies`](#aiplayerbotenableoffspecstrategies) | `1` | Adds the hybrid off-spec kit by default: healers attack when the group is stable, damage specs spot-heal a low ally. |
 | [`AiPlayerbot.HolyPaladinMeleeWeave`](#aiplayerbotholypaladinmeleeweave) | `1` | Grouped Holy paladins walk into melee of non-raid targets to weave Holy Strike and Seal of Wisdom when no urgent heal is needed. |
 | [`AiPlayerbot.HunterCarveInReachOnly`](#aiplayerbothuntercarveinreachonly) | `0` | Survival hunters cast Carve only on a target already in melee reach, never walking in for it. |
-| [`AiPlayerbot.HunterViperOnLowMana`](#aiplayerbothunterviperonlowmana) | `1` | Switches hunters to Aspect of the Viper when low on mana. |
+| [`AiPlayerbot.HunterViperOnLowMana`](#aiplayerbothunterviperonlowmana) | `1` | Switches hunters to Aspect of the Viper when low on mana; on ForeverCore only a hunter granted spell 415423 can switch. |
 | [`AiPlayerbot.PaladinJudgementUpkeep`](#aiplayerbotpaladinjudgementupkeep) | `1` | Assigns paladins to maintain Judgements of Wisdom and Light on bosses. |
 | [`AiPlayerbot.ProtPaladinDungeonWisdom`](#aiplayerbotprotpaladindungeonwisdom) | `1` | Keeps Seal of Wisdom on Protection paladin tanks for 5-man trash and backfills Judgement of Wisdom. |
 | [`AiPlayerbot.RogueDungeonThreatDrops`](#aiplayerbotroguedungeonthreatdrops) | `1` | Causes dungeon rogues to cast Feint and Vanish when pulling high threat. |
@@ -70,7 +70,7 @@ With `1`, Carve is cast only when the target is within 5 yards edge to edge. A m
 </details>
 
 ### `AiPlayerbot.HunterViperOnLowMana`
-Allows hunters to switch into Aspect of the Viper during combat when their mana is low. Leave this enabled to keep hunter bots firing steadily in long encounters.
+Allows hunters to switch into Aspect of the Viper during combat when their mana is low. Leave this enabled to keep hunter bots firing steadily in long encounters. On ForeverCore no trainer row, preset or class-line pass grants Aspect of the Viper (415423), so a pooled hunter stays on Aspect of the Hawk; a GameMaster can teach the spell with `.tb learn <bot> 415423`, after which the switch works as described.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>

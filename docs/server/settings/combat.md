@@ -2,8 +2,8 @@
 id: server-settings-combat
 title: Combat & Reaction Thresholds
 category: server
-summary: Configuration thresholds for health, mana, engagement distances, casting pacing, pull rules, and open-world PvP for bot AI.
-tags: [config, combat, thresholds, health, mana, distance, pvp]
+summary: Configuration thresholds for health, mana, engagement distances, casting pacing, when pool melee bots break off a fight, pull rules, and open-world PvP for bot AI.
+tags: [config, combat, thresholds, health, mana, distance, flee, pvp]
 relates_to:
   - classes-overview
   - play-commands-party-actions
@@ -11,7 +11,7 @@ relates_to:
 
 # Combat & Reaction Thresholds
 
-These settings configure health and mana trigger percentages, engagement ranges, casting delays, tank pull mechanics, and the open-world PvP behaviour of the bot pool. Settings go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
+These settings configure health and mana trigger percentages, engagement ranges, casting delays, when a pool melee bot breaks off a fight, tank pull mechanics, and the open-world PvP behaviour of the bot pool. Settings go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
 
 The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A change to any setting on this page needs a server restart.
 
@@ -27,6 +27,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.MediumHealth`](#aiplayerbotmediumhealth) | `70` | Health percentage that triggers upkeep heals. |
 | [`AiPlayerbot.LowMana`](#aiplayerbotlowmana) | `15` | Mana percentage where casters recover mana instead of spending it. |
 | [`AiPlayerbot.MediumMana`](#aiplayerbotmediummana) | `40` | Mana percentage where bots get careful with expensive abilities. |
+| [`AiPlayerbot.PoolMeleeHoldGround`](#aiplayerbotpoolmeleeholdground) | `0` | Pool warriors and rogues break off a losing fight; `1` makes them hold. |
 | [`AiPlayerbot.FollowDistance`](#aiplayerbotfollowdistance) | `1.5` | Following distance in yards, on foot, in the open world. |
 | [`AiPlayerbot.RaidFollowDistance`](#aiplayerbotraidfollowdistance) | `4.0` | Following distance in yards inside dungeons and raids. |
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
@@ -42,7 +43,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.RangedPull`](#aiplayerbotrangedpull) | `1` | Lets a tank open a commanded pull from range. |
 | [`AiPlayerbot.RangedPullMeleeApproach`](#aiplayerbotrangedpullmeleeapproach) | `20.0` | Distance in yards beyond which a commanded pull opens from range. |
 | [`AiPlayerbot.PullBackDpsJoinDelay`](#aiplayerbotpullbackdpsjoindelay) | `5` | Seconds party DPS wait during a pullback. |
-| [`AiPlayerbot.PullBackMaxReturnTime`](#aiplayerbotpullbackmaxreturntime) | `15` | Seconds a tank has to get back to the group during a pullback. |
+| [`AiPlayerbot.PullBackMaxReturnTime`](#aiplayerbotpullbackmaxreturntime) | `15` | Seconds a tank has to get back to the group during a pullback or an automatic pull. |
 | [`AiPlayerbot.BotAcceptDuelMinimumLevel`](#aiplayerbotbotacceptduelminimumlevel) | `10` | Lowest bot level that accepts a duel. |
 | [`AiPlayerbot.RandomBotForcePvp`](#aiplayerbotrandombotforcepvp) | `1` | Pool bots turn on the PvP flag at login. |
 | [`AiPlayerbot.RandomBotForcePvpPercent`](#aiplayerbotrandombotforcepvppercent) | `50` | Share of pool bots that carry that flag. |
@@ -118,6 +119,21 @@ Mana percentage where bots start pacing their expensive abilities.
 <summary>How it works in detail</summary>
 
 Below this line the "medium mana" trigger fires. A mana potion (or a warlock's *Dark Rune*) may be used here rather than at low mana, and a healer whose own mana is under this line stops using its inefficient heals and saves the mana for the ones that matter. A mana-restore trinket arms below this line too.
+
+</details>
+
+## Breaking off a fight
+
+### `AiPlayerbot.PoolMeleeHoldGround`
+Pool warriors and rogues fight to the end instead of breaking off.
+**Default:** `0` · **Values:** `0` they break off, `1` they hold · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+At `0` an ungrouped pool warrior or rogue — or one with no real player master, such as a bot grouped only with other bots — takes the shared *flee* strategy and breaks off a losing fight, as the caster and healer kits already do. At `1` those two classes keep swinging through the panic line with their defensive cooldowns.
+
+The hold is offered because the flee's panic node has no mana gate for rage and energy users and none of its nodes can outrun a mob, so a melee bot can stop attacking without gaining ground. A warrior or rogue grouped under a real player stands with that player instead, and the caster and healer flee is unchanged. The flee's own triggers still decide whether a fight is actually lost.
 
 </details>
 
@@ -297,13 +313,13 @@ During `.tb order ... pullback`, damage dealers hold their fire while the tank w
 </details>
 
 ### `AiPlayerbot.PullBackMaxReturnTime`
-Seconds a tank has to get back to the group during a pullback.
+Seconds a tank has to get back to the group during a pullback or an automatic tank pull.
 **Default:** `15` · **Values:** seconds · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-The safety timeout of a commanded pullback: the hold covers this return leg plus the join delay. If the tank cannot get back within it, the maneuver ends and normal combat resumes.
+The safety timeout of a pull's return leg: a commander's pullback, or the automatic dungeon pull of a protection warrior, protection paladin or bear druid. The hold covers a commanded pullback's return leg plus the join delay. If the tank cannot get back within this time, the maneuver ends and normal combat resumes.
 
 </details>
 
