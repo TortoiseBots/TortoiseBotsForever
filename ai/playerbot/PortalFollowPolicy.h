@@ -24,6 +24,16 @@ constexpr uint32_t kPortalFollowMageDelayMs = 5000;
 // the episode itself only re-reads its stored portal.
 constexpr uint32_t kPortalFollowScanIntervalMs = 2000;
 
+// One use attempt per this many milliseconds until the episode ends. A
+// portal is not spammed while the core's teleport of the previous use
+// resolves.
+constexpr uint32_t kPortalFollowReuseMs = 2000;
+
+// How often the walk to the portal is re-issued while the bot is already on
+// its way. A checked land walk per second is enough: re-issuing every tick
+// would rebuild the path.
+constexpr uint32_t kPortalFollowMoveIntervalMs = 1000;
+
 // Same-map portal trips (Ironforge and Stormwind share map 0, Kalimdor
 // cities map 1) leave master and bot on one map but a continent apart. Past
 // this the master is treated as gone through a portal, mirroring the
@@ -74,5 +84,11 @@ inline bool PortalFollowWindowExpired(uint32_t elapsedMs)
 inline bool PortalFollowReached(float distanceYd)
 {
     return distanceYd <= kPortalFollowReachYd;
+}
+
+// A portal is used at most once per kPortalFollowReuseMs (0 = never used).
+inline bool PortalFollowMayUse(uint32_t nowMs, uint32_t lastUsedMs)
+{
+    return !lastUsedMs || nowMs - lastUsedMs >= kPortalFollowReuseMs;
 }
 }

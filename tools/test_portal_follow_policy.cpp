@@ -67,6 +67,13 @@ int main()
     CHECK(ai::PortalFollowReached(ai::kPortalFollowReachYd));
     CHECK(!ai::PortalFollowReached(ai::kPortalFollowReachYd + 0.1f));
 
+    // One use attempt per reuse interval; 0 means the portal was never used.
+    CHECK(ai::PortalFollowMayUse(5000, 0));
+    CHECK(!ai::PortalFollowMayUse(5000, 3001));
+    CHECK(!ai::PortalFollowMayUse(5000, 5000));
+    CHECK(ai::PortalFollowMayUse(7001, 5000));
+    CHECK(ai::PortalFollowMayUse(7000, 5000));
+
     if (failures == 0)
         std::cout << "portal follow policy tests passed\n";
     return failures == 0 ? 0 : 1;

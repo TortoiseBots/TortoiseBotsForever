@@ -1157,13 +1157,17 @@ protected:
 	bool m_petAbandoned = false;
 	time_t m_dungeonCatchUpAt = 0;
 	// Mage-portal follow: the party portal the master just stepped through
-	// (map it stands on), the tick the episode started, and the last tick a
-	// portal use packet went out. Empty guid: no episode.
+	// (map it stands on), the tick the episode started, the last tick a
+	// portal use packet went out or the walk to it was re-issued, and the
+	// tick the other followers last stopped being in the way (the caster's
+	// delay starts there). Empty guid: no episode.
 	ObjectGuid m_portalFollowGuid;
 	uint32 m_portalFollowMap = 0;
 	uint32 m_portalFollowStartMs = 0;
 	uint32 m_portalFollowUsedMs = 0;
 	uint32 m_portalFollowScanMs = 0;
+	uint32 m_portalFollowMoveMs = 0;
+	uint32 m_portalFollowMageClearMs = 0;
 	uint32 m_partyFlightStartMs = 0;
 	uint32 m_partyFlightMoveMs = 0;
 	// GUID-shadow of `master` so we can verify the pointer is still

@@ -37,8 +37,8 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 | wire form of a GuidPosition | writing a GuidPosition into a packet buffer (1.12 layout) |
 | battleground queue | battleground template id from a queue type id (BattleGroundMgr::BGTemplateId); ForeverCore's queue type id is a struct and the mapping is not ported |
 | quest link: waits for D3 | extracting a quest id from a chat link (1.12 ChatHandler helper ExtractKeyFromLink); its link branch waits for D3, the spell and item halves are real since S1-R1 |
-| game object use | using a game object by the use packet (lightwell, party portal, ritual objects); ForeverCore uses typed packets and a different interact check |
-| item and totem casts | the item cheat's hand-built Spell (a poison on a weapon, a potion the bot does not carry) and the lock check that reads Spell internals; an owned item's on-use spell casts through the core's Player::CastItemUseSpell, and a mimicked consumable the bot does not carry through PlayerbotAI::CastSpell |
+| game object use | the engine's own game object use by the use packet (lightwell, ritual objects); the host's object use and the party-portal follow use the core's typed packets |
+| item and totem casts | casting an item spell with no owned Item, the item cheat's hand-built Spell (a poison on a weapon, a potion the bot does not carry) and the lock check that reads Spell internals; an owned item's on-use spell casts through the core's `Player::CastItemUseSpell`, and a mimicked consumable the bot does not carry through `PlayerbotAI::CastSpell` |
 | skills | skill lines ForeverCore does not name (thrown) and skill writes (SetSkill with the 1.12 argument list) |
 | taxi | flight masters and taxi paths (Player::GetTaxi, TaxiPathEntry/TaxiNodesEntry fields, ActivateTaxiPathTo, CleanupFlagsOnTaxiPathFinished); ForeverCore's taxi model is different |
 | navmesh and path internals | the navmesh-island unstick probe over MMapFactory / PathInfo::FindWalkPoly, and the 1.12 path type and nav flag bits (PATHFIND_*, NAV_*); ForeverCore's MMapManager and path flags differ |
