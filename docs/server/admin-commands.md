@@ -167,4 +167,4 @@ The shipped spots live in `forever/sql/world/2026_11_30_00_tortoisebots_camp_spo
 
 ## Commands from the Turtle build that do not exist here
 
-`.bot pool ...`, `.bot ah ...`, `.ahbot ...`, `.bot command ...`, `.bot hire ...` and `.bot trace ...` are not registered on ForeverCore. Use the `.tb` commands above; player commands are `.bot` and are listed by `.bot help`.
+`.bot pool ...`, `.bot command ...`, `.bot trace ...` and the bare `.ahbot ...` are not registered on ForeverCore. Use the `.tb` commands above; player commands are `.bot` and are listed by `.bot help`, including `.bot ah ...`, `.bot hire ...` and `.bot camp ...`.

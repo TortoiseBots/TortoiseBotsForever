@@ -24,7 +24,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`); [`hire raid`](#hiring-a-raid) fills a whole raid in one quote. |
 | [`.bot summon`](#summon) | owner, hirer or GM | Brings a bot to your side. |
-| [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Puts an online bot into your party. |
+| [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Your own bot, or a guild bot you control, joins your party. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, potions, food and drink, bandages, ammo and thrown weapons, repairs and saves. |
@@ -313,4 +313,4 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Not on ForeverCore Yet
 
-Recruiter menus, capital world-buff services, mercenary contracts, `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+Recruiter menus, capital world-buff services, mercenary contracts, `.bot uninvite`, `.bot gear` tier and preset names, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
