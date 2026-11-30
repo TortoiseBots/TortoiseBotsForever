@@ -76,6 +76,34 @@ Every setting is documented in a settings page:
 | [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf` + `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
 | [Diagnostic logging](settings/logging.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Module log levels, telemetry streams, CSV logs, and per-bot action log rotation. |
 
+## World buffs for bots
+
+`aiplayerbot.conf` can give bots the aura an event or a city would give a player, without travel or gold. A line lists one or more spell ids; a bot that passes the line's gates and lacks the aura casts it on itself out of combat, wherever it stands. This is separate from the paid [recruiter purchase](settings/hiring.md); the two coexist. The engine reads the lines once, so a change needs a server restart.
+
+```ini
+# all bots: Rallying Cry of the Dragonslayer
+AiPlayerbot.WorldBuff = 22888
+# all level 40 bots: Spirit of Zandalar
+AiPlayerbot.WorldBuff.0.0.0.40 = 24425
+# Alliance rogues at level 60: Plainsrunning, Sprint and Speed
+AiPlayerbot.WorldBuff.1.4.0.60 = 12566,11305,2379
+# only while the Darkmoon Faire (event 4) runs: Sayge's Dark Fortune of Damage
+AiPlayerbot.WorldBuff.0.0.0.0.0.4 = 23768
+```
+
+The key is `AiPlayerbot.WorldBuff` followed by up to six dot-separated fields, in this order; a field that is absent or `0` does not gate.
+
+| Field | Values |
+| :--- | :--- |
+| Faction | `1` Alliance-side (friendly to the human faction template), `2` Horde-side, `0` either |
+| Class | the game's class id (`1` warrior, `2` paladin, `3` hunter, `4` rogue, `5` priest, `7` shaman, `8` mage, `9` warlock, `11` druid), `0` any |
+| Spec | the talent tab, `1`-`3`, `0` any |
+| Minimum level | no buff below this level, `0` no floor |
+| Maximum level | no buff above this level, `0` no ceiling |
+| Event id | the buff needs this game event running, `0` any time |
+
+A malformed line (a non-numeric field, more than six fields, or an empty or non-numeric spell list) is logged once at startup and ignored; the other lines still load. A spell id repeated inside one line is applied once; listed in several lines, the bot skips it as soon as it carries the aura. Removing a line stops its buffs at the next config load; a bot that already carries an aura keeps it until it expires or the `wbuff` strategy is removed.
+
 ## Decision capture
 
 Off by default and meant for test servers: it writes every tick of a running run leader, roughly 12-40 KB a second. What it records, how the files rotate and how a live failure becomes a replay fixture: [Decision capture](decision-capture.md).
@@ -107,9 +135,10 @@ Raid diagnostics stay opt-in through
 | `TortoiseBots.AutoLearnOnLevel` | `1` | Bots learn class trainer and skill-line spells for free on login and level-up. |
 | `TortoiseBots.AutoTalentsOnLevel` | `1` | Bots spend free talent points on login and level-up along a spec build (`.tb spec` wins); spent points are never reset. `.tb talents <bot>` shows and applies. The builds (`forever/data/waterys/talent-builds.csv`, 51 points per spec) follow the class trait trees the server validates and the level-60 picks of Forever players; `python3 forever/tools/talent_builds.py --check` checks them. |
 | `TortoiseBots.AutoProfessions` | `1` | Pool bots reaching level 5 learn two primary professions that fit together, plus First Aid and Cooking, for free. |
+| `AiPlayerbot.BotProfessionSpecializations` | `2` | Pool bots whose profession skill reaches the specialization gate learn the branch spells for free and the recipes those branches gate: Engineering Goblin/Gnomish at 200, Blacksmithing Armorsmith/Weaponsmith and the weapon masters at 200, Leatherworking Dragonscale/Elemental/Tribal at 225. `0` off, `1` one branch per bot (even/odd guid, never flips), `2` every branch. The key keeps its `AiPlayerbot.` name although it lives in `tortoisebots.conf` with the other host-run keys. |
 | `TortoiseBots.AutoTools` | `1` | Pool and free bots get the missing tool of a profession they know (pick, knife, hammer, rod, spanner, fishing pole) into their bags. |
 | `TortoiseBots.AutoHunterPet` | `1` | Hunter bots at level 10 without a pet get their race's starter pet and the pet-control spells; an existing pet is never replaced. |
-| `TortoiseBots.AutoFood` | `1` | Pool and free bots carry level-fitting food (and water for mana users), topped up when they run low. |
+| `TortoiseBots.AutoFood` | `1` | Pool bots, free bots and hired companions carry level-fitting food (and water for mana users), topped up when they run low. |
 | `TortoiseBots.World.Professions` | `1` | Every bot's automatic gathering: a herb or ore node it passes (for a bot under a player, one near that player) goes onto its loot list and is harvested with its own gathering skill and tool. A node beyond the gathering distance is left alone, as is one with a hostile pack on it, and a bot without the skill or the tool never picks it up. Off, no bot gathers on its own; an ordered gather still works. |
 | `TortoiseBots.World.Auction` | `0` | Lets bots use the Auction House: posting, buying and the bot-run market. Off, the market sweep and the buyer do nothing. |
 | `TortoiseBots.World.PoolShareMobs` | `0` | Pool bots leave real players' camps and quest mobs alone while the player is actually working them (the mob tagged, fighting there for a few seconds, or holding the quest): no new fight within `NearYd` of such a player, no quest mob he needs within `FarYd`, no grind spot he works, and a cap on bots at one quest spot. Never for owned bots, hires or a bot grouped with a player, and never in a dungeon, raid, battleground or arena. A mob already fighting the bot is still answered. See [World population](settings/world-population.md#pool-bots-and-the-real-players-camps). |

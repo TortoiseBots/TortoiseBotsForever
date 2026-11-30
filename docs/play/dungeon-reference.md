@@ -17,7 +17,8 @@ Companion bots follow you through a dungeon; they do not explore or clear it on 
 - Every route is a plan in the world database; the table below lists the plans the Forever install ships.
 - Creature entries are Forever world-database entries, not Turtle WoW entries.
 - Boss order is the order of the plan's boss steps. An optional or event boss the plan does not mark as a step is not listed.
-- The plan rows' own `comment` column records their state: `shadowfang_keep` is marked `live-checked`, `ragefire_chasm` and `wailing_caverns` are `mapped (not live-checked)`, and the rest are `draft (not mapped, not live-checked)`. Treat a draft plan as likely to get stuck.
+- The plan rows' own `comment` column records their state: `shadowfang_keep` is marked `live-checked`, `ragefire_chasm` and `wailing_caverns` are `mapped (not live-checked)`, and the rest are `draft`. Treat a draft plan as likely to get stuck.
+- At load the module refuses a plan this world cannot run — a map, creature, object or item the world database does not have, or a unit row standing away from its creature's spawn — with one server-log line (`ai_dungeon_plan: plan '<name>' refused: ...`). The rest of the plans load normally.
 
 For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon & Raid Tactics Guide](dungeons-and-raids.md).
 
@@ -45,15 +46,31 @@ For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon 
 | The Stockade | 34 | `stormwind_stockade` | Targorr the Dread (1696), Dextren Ward (1663), Kam Deepfury (1666), Hamhock (1717), Bazil Thredd (1716) | Draft (not mapped, not live-checked) |
 | Stratholme (live side) | 329 | `stratholme_live` | Archivist Galford (10811), Balnazzar (10813), Cannon Master Willey (10997) | Draft (not mapped, not live-checked) |
 | Shadowfang Keep | 33 | `shadowfang_keep` | Rethilgore (3914), Razorclaw the Butcher (3886), Baron Silverlaine (3887), Commander Springvale (4278), Odo the Blindwatcher (4279), Fenrus the Devourer (4274), Wolf Master Nandos (3927), Archmage Arugal (4275) | Live-checked |
+| Uldaman | 70 | `uldaman` | Baelog (6906), Revelosh (6910), Ironaya (7228), Obsidian Sentinel (7023), Ancient Stone Keeper (7206), Galgann Firehammer (7291), Grimlok (4854), Archaedas (2748, event hold) | Draft (not live-checked) |
+| Sunken Temple | 109 | `sunken_temple` | Jammal'an the Prophet (5710), Weaver (5720), Dreamscythe (5721), Morphaz (5719), Shade of Eranikus (5709); Atal'alarion (8580) is a statue event hold | Draft (not live-checked) |
+| Dire Maul (West) | 429 | `dire_maul_west` | Tendris Warpwood (11489), Illyanna Ravenoak (11488), Magister Kalendris (11487), Immol'thar (11496), Prince Tortheldrin (11486) | Draft (not live-checked) |
+| Stratholme (undead side) | 329 | `stratholme_undead` | Magistrate Barthilas (10435), Nerub'enkan (10437), Maleki the Pallid (10438), Baroness Anastari (10436), Baron Rivendare (10440) | Draft (not live-checked) |
+| Scarlet Monastery (Cathedral) | 189 | `scarlet_cathedral` | High Inquisitor Fairbanks (4542); Mograine and Whitemane are the plan's event hold | Draft (not live-checked) |
+| Zul'Farrak | 209 | `zulfarrak` | Antu'sul (8127), Theka the Martyr (7272), Hydromancer Velratha (7795), Gahz'rilla (7273), Witch Doctor Zum'rah (7271), Sandfury Executioner (7274), Shadowpriest Sezz'ziz (7275), Chief Ukorz Sandscalp (7267) | Draft (not live-checked) |
 
 A plan also carries its own walk points, pull groups, doors, loot, object use and waits. The [dungeon run leader](dungeon-run-leader.md) explains which steps the run can perform.
 
+## Raid plans
+
+The same tables carry raid routes; a raid group runs one only with `AiPlayerbot.DungeonRunRaid = 1` (see the [run leader](dungeon-run-leader.md#raids)). Every raid plan is a draft and none is live-checked: the route loads and its steps are stored, while the boss fights are the bots' own combat AI.
+
+| Raid | Map | Plan | Bosses in plan order | Run status |
+| :--- | :---: | :--- | :--- | :--- |
+| Molten Core | 409 | `molten_core` | Lucifron (12118), Magmadar (11982), Gehennas (12259), Garr (12057), Shazzrah (12264), Baron Geddon (12056), Sulfuron Harbinger (12098), Golemagg the Incinerator (11988), Majordomo Executus (12018), Ragnaros (11502) | Draft (not live-checked) |
+| Blackwing Lair | 469 | `blackwing_lair` | Razorgore the Untamed (12435), Vaelastrasz the Corrupt (13020, event hold), Broodlord Lashlayer (12017), Firemaw (11983), Ebonroc (14601), Flamegor (11981), Chromaggus (14020), Nefarian (11583, event hold) | Draft (not live-checked) |
+| Onyxia's Lair | 249 | `onyxias_lair` | Onyxia (10184) | Draft (not live-checked) |
+| Naxxramas | 533 | `naxxramas` | Anub'Rekhan (15956), Grand Widow Faerlina (15953), Maexxna (15952), Noth the Plaguebringer (15954), Heigan the Unclean (15936), Loatheb (16011), Instructor Razuvious (16061), Gothik the Harvester (16060), the Four Horsemen (16064 with 16062, 16063, 16065 first), Patchwerk (16028), Grobbulus (15931), Gluth (15932), Thaddius (15928), Sapphiron (15989), Kel'Thuzad (15990) | Draft (not live-checked) |
+| Ruins of Ahn'Qiraj | 509 | `ruins_of_ahnqiraj` | Kurinnaxx (15348), General Rajaxx (15341, event hold), Moam (15340), Buru the Gorger (15370), Ayamiss the Hunter (15369), Ossirian the Unscarred (15339) | Draft (not live-checked) |
+| Temple of Ahn'Qiraj | 531 | `temple_of_ahnqiraj` | The Prophet Skeram (15263), Vem (15544 with Lord Kri 15511 and Princess Yauj 15543 first), Battleguard Sartura (15516), Fankriss the Unyielding (15510), Viscidus (15299), Princess Huhuran (15509), Emperor Vek'lor (15276 with Vek'nilash 15275 first), C'Thun (15727); Ouro (15517) is a hold | Draft (not live-checked) |
+| Zul'Gurub | 309 | `zul_gurub` | High Priestess Jeklik (14517), High Priest Venoxis (14507), High Priestess Mar'li (14510), High Priest Thekal (14509), High Priestess Arlokk (14515), Bloodlord Mandokir (11382), Jin'do the Hexxer (11380), Hakkar (14834) | Draft (not live-checked) |
+
 ## Dungeons with no plan yet
 
-The Forever install ships no plan for these dungeons:
-
-- Uldaman, Zul'Farrak and Sunken Temple: the route format has no row for their item, ritual or wait steps.
-- Dire Maul (West), Scarlet Monastery (Cathedral) and Stratholme (undead side): their plans need hold steps the route format does not have.
 - Upper Blackrock Spire: its rows are a raid plan, not a dungeon plan.
 
 A dungeon with no plan can still be cleared by a human leader with companion bots; only the self-driving run leader needs one.
