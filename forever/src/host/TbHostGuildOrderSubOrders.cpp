@@ -14,8 +14,6 @@
 #include "GameTime.h"
 #include "Guild.h"
 #include "GuildMgr.h"
-#include "Item.h"
-#include "ItemDefines.h"
 #include "Log.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -26,6 +24,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -288,19 +287,13 @@ DeliveryPull CollectDeliveredSubOrderItems(Player* parent, uint32_t parentBotGui
             return DeliveryPull::Collected;
         }
         uint32_t const need = delivery.count - have;
+        // The stacks come from guild_bank_item through the schema guard: the
+        // rank's tab right and daily slot budget stay the core's call at each
+        // withdrawal, as they do for a player.
+        std::vector<guild::BankItemStack> const stacks = guild::BankItemStacks(guild->GetId(), delivery.itemId);
         uint32_t available = 0;
-        for (uint8_t tab = 0; tab < GUILD_BANK_MAX_TABS; ++tab)
-        {
-            auto* bankTab = guild->GetBankTab(tab);
-            if (!bankTab)
-                continue;
-            for (uint8_t slot = 0; slot < GUILD_BANK_MAX_SLOTS; ++slot)
-            {
-                Item* item = bankTab->GetItem(slot);
-                if (item && item->GetEntry() == delivery.itemId)
-                    available += item->GetCount();
-            }
-        }
+        for (guild::BankItemStack const& stack : stacks)
+            available = (stack.count > UINT32_MAX - available) ? UINT32_MAX : available + stack.count;
         if (available < need)
         {
             // The child says it delivered, but the bank does not offer that
@@ -312,30 +305,27 @@ DeliveryPull CollectDeliveredSubOrderItems(Player* parent, uint32_t parentBotGui
         }
 
         uint32_t remaining = need;
-        for (uint8_t tab = 0; tab < GUILD_BANK_MAX_TABS && remaining; ++tab)
+        for (guild::BankItemStack const& stack : stacks)
         {
-            auto* bankTab = guild->GetBankTab(tab);
-            if (!bankTab)
-                continue;
-            for (uint8_t slot = 0; slot < GUILD_BANK_MAX_SLOTS && remaining; ++slot)
+            if (!remaining)
+                break;
+            uint32_t const take = std::min<uint32_t>(stack.count, remaining);
+            if (!guild::WithdrawItem(parent, banker->GetGUID(), stack.tabId, stack.slotId, delivery.itemId, take))
             {
-                Item* item = bankTab->GetItem(slot);
-                if (!item || item->GetEntry() != delivery.itemId)
-                    continue;
-                uint32_t const take = std::min<uint32_t>(item->GetCount(), remaining);
-                guild->SwapItemsWithInventory(parent, true, tab, slot, INVENTORY_SLOT_BAG_0, NULL_SLOT, take);
-                uint32_t const after = guild_orders::BotBagItemCount(parent, delivery.itemId);
-                uint32_t const moved = after > have ? after - have : 0;
-                if (!moved)
-                {
-                    NoteSubOrderFailed(parentBotGuidLow, delivery.itemId, remaining);
-                    result = DeliveryPull::Blocked;
-                    remaining = 0;
-                    break;
-                }
-                have = after;
-                remaining = moved >= remaining ? 0 : remaining - moved;
+                NoteSubOrderFailed(parentBotGuidLow, delivery.itemId, remaining);
+                result = DeliveryPull::Blocked;
+                break;
             }
+            uint32_t const after = guild_orders::BotBagItemCount(parent, delivery.itemId);
+            uint32_t const moved = after > have ? after - have : 0;
+            if (!moved)
+            {
+                NoteSubOrderFailed(parentBotGuidLow, delivery.itemId, remaining);
+                result = DeliveryPull::Blocked;
+                break;
+            }
+            have = after;
+            remaining = moved >= remaining ? 0 : remaining - moved;
         }
         if (guild_orders::BotBagItemCount(parent, delivery.itemId) >= delivery.count)
         {

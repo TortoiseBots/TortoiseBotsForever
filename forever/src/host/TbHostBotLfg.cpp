@@ -103,7 +103,7 @@ struct RealPlayer
     std::uint32_t level = 0;
 };
 
-struct State
+struct Settings
 {
     bool configured = false;
     bool enabled = false;
@@ -128,9 +128,9 @@ struct State
     bool loggedOn = false;
 };
 
-State& S()
+Settings& S()
 {
-    static State state;
+    static Settings state;
     return state;
 }
 
@@ -184,7 +184,7 @@ void LoadConfig()
 {
     if (!ConfigReady())
         return;
-    State& s = S();
+    Settings& s = S();
     s.configured = true;
     s.chat = sPlayerbotAIConfig.botLfgChat;
     s.onlyWithPlayers = sPlayerbotAIConfig.botLfgOnlyWithPlayersOnline;
@@ -213,7 +213,7 @@ void LoadConfig()
 
 bool EnsureConfigured()
 {
-    State& s = S();
+    Settings& s = S();
     if (s.configured)
         return true;
     if (!engine::Built() || !ConfigReady())
@@ -227,7 +227,7 @@ bool EnsureConfigured()
 // must log one line, not abort on a missing table.
 void LoadPlans()
 {
-    State& s = S();
+    Settings& s = S();
     if (s.plansLoaded)
         return;
     if (!ai::GetDungeonPlans().Sealed())
@@ -593,7 +593,7 @@ void RollbackFormation(std::vector<Player*> const& bots)
 
 bool TryForm()
 {
-    State& s = S();
+    Settings& s = S();
     if (s.plans.empty() || s.maxGroups == 0 || s.crews.size() >= s.maxGroups)
         return false;
     std::vector<Scanned> const scanned = ScanCandidates();
@@ -739,7 +739,7 @@ bool TryForm()
 
 void PostInChannel(Crew& crew, Player* leader)
 {
-    State& s = S();
+    Settings& s = S();
     std::string const text = PostText(crew.posts, DungeonName(crew.plan), crew.openRole, crew.minLevel, crew.maxLevel);
     ChannelMgr* manager = ChannelMgr::ForTeam(leader->GetTeam());
     if (!manager)
@@ -763,7 +763,7 @@ void PostInChannel(Crew& crew, Player* leader)
 
 void Advertise(Crew& crew, std::vector<RealPlayer> const& players)
 {
-    State& s = S();
+    Settings& s = S();
     if (crew.state != State::Waiting || !s.chat)
         return;
     bool teamOnline = false;
@@ -782,7 +782,7 @@ void Advertise(Crew& crew, std::vector<RealPlayer> const& players)
 
 void TickCrew(Crew& crew)
 {
-    State& s = S();
+    Settings& s = S();
     if (crew.state == State::Ended)
         return;
     if (!crew.invitee.IsEmpty() && !InviteStillPending(crew))
@@ -937,7 +937,7 @@ void Update(uint32 diff)
 {
     if (!EnsureConfigured())
         return;
-    State& s = S();
+    Settings& s = S();
     if (!s.enabled)
     {
         for (Crew& crew : s.crews)
@@ -1041,7 +1041,7 @@ bool HandleWhisper(Player* leader, Player* sender, std::string const& text)
         RemovePendingInvite(*crew);
 
     WhisperFacts facts;
-    State& s = S();
+    Settings& s = S();
     facts.sameTeam = TeamOf(sender) == crew->team;
     std::uint64_t const key = sender->GetGUID().GetCounter();
     auto const replied = crew->repliedAtMs.find(key);

@@ -26,7 +26,8 @@ namespace
             if ((unit = ai->GetUnit(guid)) || (go = ai->GetGameObject(guid)))
                 return;
 
-        if (ObjectGuid const selection = bot->GetTarget())
+        ObjectGuid const selection = bot->GetTarget();
+        if (!selection.IsEmpty())
             if ((unit = ai->GetUnit(selection)) || (go = ai->GetGameObject(selection)))
                 return;
 
@@ -206,8 +207,9 @@ bool CraftRandomItemAction::Execute(Event& /*event*/)
     if (spellIds.empty())
         return false;
 
+    ObjectGuid const selection = bot->GetTarget();
     GameObject* focus = nullptr;
-    if (ObjectGuid const selection = bot->GetTarget())
+    if (!selection.IsEmpty())
         focus = ai->GetGameObject(selection);
 
     uint32 const first = urand(0, uint32(spellIds.size() - 1));

@@ -138,10 +138,11 @@ bool BroodlordBackOffDue(PlayerbotAI* ai, Player* bot, Unit** bossOut)
     return true;
 }
 
-// One step directly away from the boss, to `distance` + 2 yd, with the bot's
-// current height kept. The move goes through MovementAction::MoveTo, so pathing
-// and the engine's usual stuck handling apply.
-bool StepAwayFrom(PlayerbotAI* ai, Player* bot, MovementAction& mover, Unit* boss, float distance, const char* site)
+}
+
+namespace ai
+{
+bool BwlBackOffAction::StepAwayFromBoss(Unit* boss, float distance, char const* site)
 {
     if (!ai || !bot || !boss)
         return false;
@@ -156,13 +157,10 @@ bool StepAwayFrom(PlayerbotAI* ai, Player* bot, MovementAction& mover, Unit* bos
         length = 1.0f;
     }
     float const reach = distance + 2.0f;
-    return mover.MoveTo(bot->GetMapId(), boss->GetPositionX() + dx / length * reach,
-        boss->GetPositionY() + dy / length * reach, bot->GetPositionZ(), false, mover.IsReaction(), false, true, site);
-}
+    return MoveTo(bot->GetMapId(), boss->GetPositionX() + dx / length * reach,
+        boss->GetPositionY() + dy / length * reach, bot->GetPositionZ(), false, IsReaction(), false, true, site);
 }
 
-namespace ai
-{
 bool MoveToSuppressionDeviceAction::isPossible()
 {
     return MovementAction::isPossible() && ai->CanMove() && SappersAvailable(ai, bot);
@@ -210,7 +208,7 @@ bool RazorgoreBackOffAction::Execute(Event&)
     Unit* boss = nullptr;
     if (!RazorgoreBackOffDue(ai, bot, &boss))
         return false;
-    return StepAwayFrom(ai, bot, *this, boss, kRazorgoreRangedDistanceYd, "bwl_step_out");
+    return StepAwayFromBoss(boss, kRazorgoreRangedDistanceYd, "bwl_step_out");
 }
 
 bool BroodlordMoveAwayAction::isPossible()
@@ -223,7 +221,7 @@ bool BroodlordMoveAwayAction::Execute(Event&)
     Unit* boss = nullptr;
     if (!BroodlordBackOffDue(ai, bot, &boss))
         return false;
-    return StepAwayFrom(ai, bot, *this, boss, kBroodlordRangedDistanceYd, "bwl_step_out");
+    return StepAwayFromBoss(boss, kBroodlordRangedDistanceYd, "bwl_step_out");
 }
 
 bool SuppressionDeviceNeedStealthTrigger::IsActive()

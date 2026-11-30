@@ -49,7 +49,7 @@ bool SetHomeAction::Execute(Event& event)
         }
     }
 
-    if (selection)
+    if (!selection.IsEmpty())
     {
         Creature* creature = bot->GetNPCIfCanInteractWith(selection, UNIT_NPC_FLAG_INNKEEPER, UNIT_NPC_FLAG_2_NONE);
         if (creature)

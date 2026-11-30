@@ -349,13 +349,13 @@ bool RpgCampAction::Execute(Event& /*event*/)
                     bool const hasPet = pet && pet->IsAlive();
                     TortoiseBots::CampFlavourSpec const spec = TortoiseBots::PickCampFlavourAction(
                         bot->GetClass(),
-                        static_cast<uint32_t>(bot->GetHealthPercent()),
+                        static_cast<uint32_t>(bot->GetHealthPct()),
                         hasPet,
                         urand(0, 99));
                     if (spec.spellId != 0 && sSpellMgr->GetSpellInfo(spec.spellId, DIFFICULTY_NONE))
                         bot->CastSpell(bot, spec.spellId, true);
                     if (spec.emoteId != 0)
-                        bot->HandleEmoteCommand(spec.emoteId);
+                        bot->HandleEmoteCommand(static_cast<Emote>(spec.emoteId));
                     if (spec.petRest && hasPet)
                         pet->SetStandState(UNIT_STAND_STATE_SLEEP);
                     break;

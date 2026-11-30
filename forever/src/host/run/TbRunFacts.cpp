@@ -176,7 +176,7 @@ void ReadRescueFacts(Player* lead, std::vector<Player*> const& bots, float x, fl
     for (Player* bot : bots)
         if (bot && bot->IsAlive() && bot->FindMap() == map && bot->GetLevel() < lowest)
             lowest = bot->GetLevel();
-    float const rate = sWorld->getFloatConfig(CONFIG_FLOAT_RATE_CREATURE_AGGRO);
+    float const rate = sWorld->getRate(RATE_CREATURE_AGGRO);
     std::list<Creature*> found;
     RescueHostileNear check{lead, x, y, z, DungeonRun::kRescueScanYd};
     Trinity::CreatureListSearcher<RescueHostileNear> searcher(lead, found, check);

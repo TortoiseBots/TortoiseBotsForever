@@ -512,7 +512,7 @@ void ShowInfo(Player* player, std::string const& verb)
         {
             if (plan != plans.front())
                 line += "; ";
-            line += plan->name + " (map " + std::to_string(plan->map) + ", " + std::to_string(LegsOf(*plan).size()) + " legs, " +
+            line += plan->name + " (map " + std::to_string(plan->map) + ", " + std::to_string(run::LegsOf(*plan).size()) + " legs, " +
                 std::to_string(plan->steps.size()) + " steps)";
         }
         outcome.lines.push_back(line);

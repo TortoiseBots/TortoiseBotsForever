@@ -40,21 +40,33 @@ namespace ai
         }
     };
 
+    // MovementAction's route API is protected, so the shared ranged step lives
+    // on the action itself: both back-off rows move through the same pathing and
+    // stuck handling as every other move.
+    class BwlBackOffAction : public MovementAction
+    {
+    protected:
+        BwlBackOffAction(PlayerbotAI* ai, char const* name) : MovementAction(ai, name) {}
+        // One step directly away from `boss`, to `distance` + 2 yd, keeping the
+        // bot's current height.
+        bool StepAwayFromBoss(Unit* boss, float distance, char const* site);
+    };
+
     // Razorgore's War Stomp (24375) is a 15 yd self blast, so a ranged bot
     // outside the cone but inside 15 yd backs off.
-    class RazorgoreBackOffAction : public MovementAction
+    class RazorgoreBackOffAction : public BwlBackOffAction
     {
     public:
-        RazorgoreBackOffAction(PlayerbotAI* ai) : MovementAction(ai, "back off razorgore") {}
+        RazorgoreBackOffAction(PlayerbotAI* ai) : BwlBackOffAction(ai, "back off razorgore") {}
         bool Execute(Event& event) override;
         bool isPossible() override;
     };
 
     // Broodlord's Blast Wave (23331) is a 20 yd self blast held at 18 yd.
-    class BroodlordMoveAwayAction : public MovementAction
+    class BroodlordMoveAwayAction : public BwlBackOffAction
     {
     public:
-        BroodlordMoveAwayAction(PlayerbotAI* ai) : MovementAction(ai, "move away from broodlord") {}
+        BroodlordMoveAwayAction(PlayerbotAI* ai) : BwlBackOffAction(ai, "move away from broodlord") {}
         bool Execute(Event& event) override;
         bool isPossible() override;
     };
