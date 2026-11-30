@@ -153,6 +153,11 @@ python3 -m unittest forever/tools/test_mount_grant_wiring.py
 echo "✓ Mount grant wiring verified."
 
 echo ""
+echo "=== 8g. Verifying the Pool Money Top-Up ==="
+python3 -m unittest forever/tools/test_pool_money_topup_wiring.py
+echo "✓ Pool money top-up wiring verified."
+
+echo ""
 echo "=========================================="
 echo "🎉 ALL TORTOISEBOTS CHECKS PASSED CLEANLY!"
 echo "=========================================="

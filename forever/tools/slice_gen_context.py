@@ -188,6 +188,8 @@ SLICE9_KEYS = {
 # W6a (package E6): auto-equip upgrades for every bot (`equipment audit` 300 s + `item push result` bag-generation poll); commanded bots self-equip iff ClaimedBotSelfEquip.
 # Pool gear top-up rides the same `equipment audit` row (PoolGearTopUpAction.cpp, AiPlayerbot.PoolGearTopUpOnLevel): its gear pass is
 # the host's W6b gear index, so only a masterless pool bot with the knob on does anything.
+# Pool money top-up rides it too (PoolMoneyTopUpAction.cpp, AiPlayerbot.PoolMoneyTopUp): the host's class-row scan prices the next
+# trainer visit, the action keeps its level marker in memory, and only a masterless pool bot with the knob on does anything.
 # `use random recipe` and `use random quest item` are R3A_KEYS; `open random item` and `auto complete quest` stay out (see
 # R3A_KEYS and the note above W2_KEYS).
 # `disenchant random item` / `enchant random item` stay out on purpose: TbHostProfessionUpkeep already does both for the bots the
@@ -197,7 +199,7 @@ SLICE9_KEYS = {
 # `has reagents for` (CraftValues.cpp, not on the list) before it could score a spell at all.
 W6_KEYS = {
     "strategy": "maintenance",
-    "action": "equip upgrades, pool gear top up",
+    "action": "equip upgrades, pool gear top up, pool money top up",
     "trigger": "equipment audit, item push result",
     "value": "",
 }

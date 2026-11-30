@@ -36,6 +36,10 @@ std::vector<int32_t> AvailableClassTrainers(Player const* bot, uint32_t spendabl
 // The own-class spells those trainers teach this bot now, counted once per spell id (the chooser's search range reads it).
 uint32_t LearnableClassSpells(Player const* bot);
 
+// What the bot's next class-trainer visit buys: the sum of the own-class ranks it can learn now (class, race, level and
+// prerequisites), counted once per rank and counted whatever the purse (runtime/PoolMoneyTopUpPolicy.h's visit need).
+uint32_t NextClassTrainerCost(Player const* bot);
+
 // The named travel need ("should travel named::<qualifier>"). "trainer class": a free pool bot (sRandomBotFacade.IsFreeBot)
 // with no real player master, not parked by its last trainer visit (the "no travel purpose until::trainer class" stamp
 // TrainerAction sets), with a class trainer above that teaches it a spell the money its visit may spend pays for, and one

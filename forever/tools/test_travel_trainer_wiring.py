@@ -26,8 +26,22 @@ CHOOSER = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").
 
 
 def function(text, signature):
-    fn = text[text.index(signature):]
-    return fn[:fn.index("\n    }\n") if "\n    }\n" in fn else fn.index("\n}\n")]
+    """The whole function that starts at `signature`, to its matching closing brace.
+
+    The old four-space closing-brace cut was a text guess: adding a later function with such a brace made it
+    swallow the rest of the file and the assertions below read the wrong code.
+    """
+    start = text.index(signature)
+    brace = text.index("{", start)
+    depth = 0
+    for i in range(brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    raise ValueError("unbalanced braces after " + signature)
 
 
 class TravelTrainerWiring(unittest.TestCase):

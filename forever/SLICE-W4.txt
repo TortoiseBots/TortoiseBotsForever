@@ -455,6 +455,10 @@ ai/playerbot/strategy/generic/BattlegroundStrategy.cpp
 # W6a follow-up: the pool gear top-up action, appended so the W1 prefix stays verbatim (test_wl4_wiring pins it).
 ai/playerbot/strategy/actions/PoolGearTopUpAction.cpp
 
+# W6a follow-up (TBF #636): the pool money top-up action on the same `equipment audit` row, appended so the W1 prefix stays
+# verbatim. Its trainer price is the host's class-row scan (host/TbHostTravelPurposes.cpp).
+ai/playerbot/strategy/actions/PoolMoneyTopUpAction.cpp
+
 # TBF #209 round 3 (emote): the emote, talk and mount-animation actions of the emote strategy, appended so the W1 prefix
 # stays verbatim. The slice registers `emote` and `mount anim` (EMOTE_KEYS); `talk` and the two receive rows stay out
 # because their triggers never fire here (no legacy packet handler table, no emote poll).
