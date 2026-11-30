@@ -18,5 +18,9 @@ void TickDuelResponse(Player* bot);
 bool HasActiveErrand(Player const* bot);
 void ClearBotCapitalErrands(ObjectGuid const& botGuid);
 
+// Items the bot could post on a faction auction house: uncommon or better, unsoulbound, and not a quest item, profession
+// tool, food or drink. The auction-house travel need reads it.
+uint32_t AhSellableItemCount(Player* bot);
+
 } // namespace errands
 } // namespace tbhost

@@ -72,6 +72,9 @@ struct CapitalErrandInput
     bool isMoving = false;
     bool isCasting = false;
     bool inDuel = false;
+    // The travel chooser owns the capital services while it walks to one: the host errand must not start a second
+    // trip to the same mailbox, banker, auctioneer, trainer or mount vendor (issue #583).
+    bool travelTargetActive = false;
     bool inCapital = false;
     bool auctionEnabled = false;
     uint32_t unreadMailCount = 0;
@@ -92,7 +95,7 @@ struct CapitalErrandInput
 inline CapitalErrandKind PickCapitalErrand(CapitalErrandInput const& in)
 {
     if (!in.isFreeBot || in.hasActiveOrder || !in.isAlive || in.inCombat ||
-        in.isMoving || in.isCasting || in.inDuel)
+        in.isMoving || in.isCasting || in.inDuel || in.travelTargetActive)
         return CapitalErrandKind::None;
 
     if (in.nowMs < in.nextGlobalTryMs)

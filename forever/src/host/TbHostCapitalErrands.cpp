@@ -200,23 +200,6 @@ uint32_t CountBankableItems(Player* bot)
     return count;
 }
 
-uint32_t CountAhSellableItems(Player* bot)
-{
-    uint32_t count = 0;
-    ForEachBagItem(bot, [&](Item* item)
-    {
-        ItemTemplate const* proto = item->GetTemplate();
-        if (!proto)
-            return;
-        if (item->IsSoulBound() || proto->GetClass() == ITEM_CLASS_QUEST || proto->GetQuality() < ITEM_QUALITY_UNCOMMON)
-            return;
-        if (ai::IsAhProfessionTool(proto->GetId(), false) || IsFoodOrWaterOrAmmo(proto))
-            return;
-        ++count;
-    });
-    return count;
-}
-
 Creature* FindNearestBanker(Player* bot, float maxDistYd)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap())
@@ -517,6 +500,25 @@ void ScanForBotDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
 
 } // namespace
 
+uint32_t AhSellableItemCount(Player* bot)
+{
+    if (!bot)
+        return 0;
+    uint32_t count = 0;
+    ForEachBagItem(bot, [&](Item* item)
+    {
+        ItemTemplate const* proto = item->GetTemplate();
+        if (!proto)
+            return;
+        if (item->IsSoulBound() || proto->GetClass() == ITEM_CLASS_QUEST || proto->GetQuality() < ITEM_QUALITY_UNCOMMON)
+            return;
+        if (ai::IsAhProfessionTool(proto->GetId(), false) || IsFoodOrWaterOrAmmo(proto))
+            return;
+        ++count;
+    });
+    return count;
+}
+
 void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported())
@@ -639,6 +641,9 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
     in.isMoving = false;
     in.isCasting = false;
     in.inDuel = false;
+    // The travel chooser owns the capital services while it walks to one (issue #583): the host must not start a second
+    // trip to the same mailbox, banker, auctioneer, trainer or mount vendor.
+    in.travelTargetActive = TortoiseBots::engine::HasActiveTravelTarget(bot);
     in.inCapital = inCapital;
     in.auctionEnabled = inCapital && tbhost::ah::IsWorldAuctionEnabled();
     in.unreadMailCount = inCapital ? tbhost::town::GetUnreadMailCount(bot) : 0;
@@ -646,7 +651,7 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
     in.needsMountPurchase = needsMount;
     in.freeBagSlots = inCapital ? CountFreeBagSlots(bot) : 0;
     in.bankableItemCount = (inCapital && in.freeBagSlots <= kBankFreeSlotsThreshold) ? CountBankableItems(bot) : 0;
-    in.ahSellableItemCount = in.auctionEnabled ? CountAhSellableItems(bot) : 0;
+    in.ahSellableItemCount = in.auctionEnabled ? AhSellableItemCount(bot) : 0;
     in.nowMs = nowMs;
     in.nextGlobalTryMs = st.nextGlobalTryMs;
     in.mailboxCooldownUntilMs = st.mailboxCooldownUntilMs;

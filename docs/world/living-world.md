@@ -56,10 +56,11 @@ With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bo
 | **Grind-spot ladder** | A grind destination's creatures sit between two levels below and one level above the bot (two above from level 10), so a bot moves on as it outgrows an area. |
 | **Questing** | Bots accept level-appropriate quests, do the objectives and turn them in. See the rules below. |
 | **Leisure mixer** | A free bot picks its next journey from a weighted roll: questing 60, grinding 15, a stay at an inn hub 10 (level 5 and up), exploration 5. It re-rolls at once when the winner stops being possible. |
+| **Travel errands** | A free bot also walks to the auction house (stock worth listing, or the hourly shopping trip), an unread mailbox, a boss or a herb/ore node it can harvest, the class/mount/trade/pet trainer it can learn from and pay, its own mount vendor, and a guild meeting announced in the guild message of the day (`Meeting: <location> <start> <end>`). The walk is ordinary travel; the errand itself is done on arrival. |
 | **Town services** | Within 50 yards a bot uses the quest giver, trainer or vendor next to it; from 85% bag fill it sells at the next vendor whatever the batching says. |
 | **Gathering** | On by default (`TortoiseBots.World.Professions`): a free bot, and a commanded bot walking with its player, harvests the herb and ore nodes it passes with its own gathering skill and tool. Only nodes within reach, and never through a hostile pack. Off, no bot picks a node up on its own (an ordered gather still works). |
 | **Fishing** | On by default (`TortoiseBots.World.Fishing`): a free bot with a pole now and then fishes a hole or open water near where it already stands — one session an hour, at most five casts in five minutes, never in a dungeon or raid and never in combat. |
-| **Capital errands** | On by default (`TortoiseBots.World.CapitalErrands`): in a capital a bot runs mailbox, trainer and bank errands, duels other bots at the gates, and (with the mount grant off) buys riding and its mount from its own gold at 40 and 60. Auction-house errands need `TortoiseBots.World.Auction`. |
+| **Capital errands** | On by default (`TortoiseBots.World.CapitalErrands`): in a capital a bot runs mailbox, trainer and bank errands, duels other bots at the gates, and (with the mount grant off) buys riding and its mount from its own gold at 40 and 60. Auction-house errands need `TortoiseBots.World.Auction`. While the bot has an active travel target, the capital errands stand down: the travel chooser owns that trip, so the same service is never started twice. |
 | **Quest parties** | Free bots with the same group quest form a party nearby; see [Grouping](social.md#grouping). |
 | **Pickpocket & lockboxes** | Rogues pick pockets and open lockboxes they carry; a lockbox the bot cannot open is mailed to a rogue in its own guild. On by default (`TortoiseBots.World.Pickpocket`, `TortoiseBots.World.Lockboxes`, `TortoiseBots.World.LockboxMail`). |
 | **Profession upkeep** | Enchanters disenchant junk and enchant their own gear; both on by default (`TortoiseBots.World.Disenchant`, `TortoiseBots.World.EnchantGear`). At level 60 a bot's gear enchant follows the common Forever choice for its spec and slot, and slots players leave empty stay empty. |
@@ -75,6 +76,10 @@ Bots choose a destination, then walk it. Three rescues cover the cases walking c
 - A bot trapped off the walking graph (an island or a floor pocket) is moved to the nearest route node instead, under the same "nobody watching" rule.
 
 Teleports are never routine movement. There is no taxi travel yet: the flight-path planner needs the taxi-node zone table, which this build does not fill, so bots walk.
+
+What a destination is for is read from the world database at boot: a trainer with trainer data, an auctioneer, a mailbox, a boss-classified creature (a plain elite only where it spawns once), an ore or herb node from its lock's skill line, a spell focus, a vendor with stock, and the quest givers and enders of classic quests. Of the travel reasons, one owner is enough: while a trip is active the capital errand scheduler does not start its own walk to the same service.
+
+A guild meeting needs the guild's message of the day to carry `Meeting: <location> <start> <end>`, with the clocks in `20:00` or `8:15PM` form. The trip opens half an hour before the start and ends at the end; an end before the start runs past midnight.
 
 </details>
 

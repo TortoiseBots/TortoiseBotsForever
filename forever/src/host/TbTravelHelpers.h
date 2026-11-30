@@ -7,8 +7,10 @@
 //  * field names the two cores spell differently (area id/level/team, creature level/rank/npc flags/gold/xp, quest level and
 //    type, skill maxima, map entry id) - the golden rule: an unknown answer makes the bot do LESS, never more;
 //  * the three travel data sets TravelMgr reads through the shared value context on Turtle (`entry guidps`, `entry travel
-//    purpose`, `entry quest relation`): on ForeverCore they are built here from the core's own stores and the module's own
-//    SQL, through WorldQueryCompat (TbCompat_S5.h), so a missing table answers "no rows" instead of aborting the server;
+//    purpose`, `entry quest relation`): on ForeverCore the spawn index and the quest relations are built here from the
+//    core's own stores and the module's own SQL through WorldQueryCompat (TbCompat_S5.h), so a missing table answers "no
+//    rows" instead of aborting the server, and the purpose map forwards to the one the world data builds
+//    (host/travel/TbTravelCore.cpp);
 //  * the travel graph load, the run-log opening, the taxi zone cache and the fish locations, which are separate rounds
 //    (W4-A1, W4-B, W5, W7) and answer "not there" here so travel runs without them (it then picks no target - LESS);
 //  * the out-of-slice services the legacy destination rules read (guild orders, alt/hire lifecycle, trainer and vendor

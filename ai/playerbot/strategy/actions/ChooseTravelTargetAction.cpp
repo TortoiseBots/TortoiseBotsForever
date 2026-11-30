@@ -3103,12 +3103,15 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         if (travelName == "trainer pet")
             type = TRAINER_TYPE_PETS;
 
-        // #302: a class trainer list from this world's trainer data (tbhost::travel), only trainers with a rank the visit can
-        // pay for (TrainerSpendableMoney, as TrainerAction::Learn); this build has no `available trainers` or `trainable spells`
-        // value, and the named need only answers "trainer class".
-        if (type != TRAINER_TYPE_CLASS)
-            return false;
-        std::vector<int32> trainerEntries = tbhost::travel::AvailableClassTrainers(bot, TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS));
+        // #302/#583: a trainer list from this world's trainer data (tbhost::travel), only trainers with a rank the visit
+        // can pay for (TrainerSpendableMoney, as TrainerAction::Learn); this build has no `available trainers` or
+        // `trainable spells` value. Class keeps its own class-line table; mount, trade and pet trainers share the
+        // catalog of every trainer's own rows.
+        std::vector<int32> trainerEntries;
+        if (type == TRAINER_TYPE_CLASS)
+            trainerEntries = tbhost::travel::AvailableClassTrainers(bot, TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS));
+        else
+            trainerEntries = tbhost::travel::AvailableTrainerEntries(bot, type, TrainerSpendableMoney(ai, type));
 
         if (trainerEntries.empty())
         {
@@ -3128,19 +3131,21 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             ClassTrainerRequestMaxDistance(masterless, bot->GetLevel(),
                 tbhost::travel::LearnableClassSpells(bot), 10000.0f) :
             CampRequestMaxDistance(masterless, bot->GetLevel(), 10000.0f);
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = trainerEntries, travelInfo = PlayerTravelInfo(bot), center, trainerMaxDistance]()
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = trainerEntries, travelInfo = PlayerTravelInfo(bot), center, trainerMaxDistance, type]()
             {
                 // The same search the trainer need's reach probe runs (#302 review of 52f8f6b34): one area rule for both.
-                return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);
+                if (type == TRAINER_TYPE_CLASS)
+                    return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);
+                return sTravelMgr.GetPartitions(center, travelPartitions, travelInfo,
+                    (uint32)TravelDestinationPurpose::Trainer, entries, false, trainerMaxDistance);
             });
     }
     else if (travelName == "mount")
     {
-        // #260: the slice does not register `available mount vendors` (its creator needs `full mount list` and `item
-        // vendor list`, neither of which the slice has), so its missing-value stand-in answers an empty list. Read
-        // through a named pointer: an unregistered name must never be a null cast, in the slice or the full build.
-        Value<std::vector<int32>>* mountVendorValue = context->GetValue<std::vector<int32>>("available mount vendors");
-        std::vector<int32> mountVendorEntries = mountVendorValue ? mountVendorValue->Get() : std::vector<int32>();
+        // #583: the vendors that sell this bot's own race's mount of its tier, read from the world database (the
+        // `available mount vendors` value needs the full mount list and item vendor list, which this build does not
+        // build, and its stand-in answers empty).
+        std::vector<int32> mountVendorEntries = tbhost::travel::MountVendorEntries(bot);
 
         if (mountVendorEntries.empty())
         {
