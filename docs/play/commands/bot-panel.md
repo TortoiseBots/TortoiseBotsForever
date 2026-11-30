@@ -19,7 +19,7 @@ On ForeverCore, the bot panel is split between chat commands (`.bot ...`) and ad
 | Surface | What it covers |
 | :--- | :--- |
 | `.bot who` / `.bot stats` | Who you can order, and one line of state per bot. |
-| `.bot armory` | Gear readiness of the bots you may order: spec and role, hit and defense goals, stats and equipped slots. |
+| `.bot armory` | Gear readiness of your armory (claimed guild bots, your alts and the bots you may order, online or offline): spec and role, hit and defense goals, stats and equipped slots for the online bots. |
 | `.bot version` / `.bot features` / `.bot offers` / `.bot help` | Module metadata, the server's switches, the quest-group offer opt-out, and the command list. |
 | Addon `inv`, `professions`, `item`, `trade` | Bags, equipped gear, recipes, equip/unequip and trading. |
 | `.bot behavior`, `.bot totem`, `.bot blessing`, `.bot choice`, `.bot service` | Per-bot settings and the mage/lock service query. |
@@ -68,16 +68,17 @@ The activity lease each online bot holds, from the host's own table: `Idle`, `Du
 .bot armory <botName>
 ```
 
-The gear readiness of the bots you may order (the set `.bot who` lists; this build has no claimed guild-bot store, so every row is an online bot), and the same snapshot the addon's Armory tab requests. With a name it answers for that bot only; a name outside the set is refused `no-bot`. The answer is `TBM:` protocol lines plus one closing chat line (`TortoiseBots: armory: ok 3 bot(s)`):
+The gear readiness of your armory, the same snapshot the addon's Armory tab requests: the claimed guild bots and your own alts you control (the Guild tab's roster) plus the online bots you may order (the set `.bot who` lists), one row per bot and deduplicated. An offline bot still gets a row with its name, class and level, marked offline, and no equipment strip; only a bot in the world carries live stats, gear and the equipment strip. With a name it answers for that bot only, an offline bot by its cached name too; a name outside the set is refused `no-bot`. The answer is `TBM:` protocol lines plus one closing chat line (`TortoiseBots: armory: ok 3 bot(s)`):
 
 - `TBM:ARMORY_BEGIN|<n>` and `TBM:ARMORY_END|<n>` delimit one snapshot; both carry the row count.
-- `TBM:ARMORY|<name>|<classId>|<level>|<online>|<inGroup>|<role>|<spec>|<avgIlvl>|<meleeHit>|<rangedHit>|<spellHit>|<defense>|<fire>+<nature>+<frost>+<shadow>+<arcane>|<hitCap>|<defCap>|<stats>` describes one bot:
+- `TBM:ARMORY|<name>|<classId>|<level>|<online>|<inGroup>|<role>|<spec>|<avgIlvl>|<meleeHit>|<rangedHit>|<spellHit>|<defense>|<fire>+<nature>+<frost>+<shadow>+<arcane>|<hitCap>|<defCap>|<stats>` describes one bot; `<online>` is `1` for a bot in the world and `0` for an offline claimed bot:
   - `<role>` is `tank`, `healer`, `melee`, `ranged` or `caster`, read from the same spec read the gear code uses (spent talents, with a forced `.bot role` winning where it names a single tree). `<spec>` is the talent tree name (`Protection`, `Holy`, `Fury`, ...), or `-`.
   - The three hit values are the bonuses the core adds in its own miss roll (gear, talents and auras), in percent. `<defense>` is the defense skill value including bonuses. The five resists are total resistance per school.
   - `<hitCap>` is the hit bonus this bot's role needs against an opponent three levels above it (a level-63 boss at 60), from ForeverCore's own miss rules. Melee, tank and ranged use the core's melee roll: 5% base, plus 0.1% per weapon-skill point below the opponent's defense (0.2% when more than 10 below, the boss case), plus the 1% of hit the core throws away against a boss - so 300 weapon skill needs 9.0%. Casters use the core's spell roll: 94% hit against a creature 3 levels up, 11% less per further level, floored at 22%. The core never lets more than 99% hit land, so the last 1% of miss cannot be removed and the level-60 goal is 16.0%. Healers have no goal and read 0.
   - `<defCap>` is the defense a tank needs so an opponent three levels up cannot crit it: 440 at level 60 (`315` for the boss plus `5 / 0.04`), else 0.
   - `<stats>` is `ap=<n>,crit=<pct>,armor=<n>,sta=<n>,sp=<n>,heal=<n>,scrit=<pct>,mp5=<n>,int=<n>`; the addon picks the block by role.
-- `TBM:ARMORY_EQ|<name>|<part>/<parts>|<slot>:<itemId>:<enchantId>:<miss>:<quality>,...` follows every bot with slots `0`-`18` except shirt (`3`) and tabard (`18`), in slot order:
+  - An offline row carries no live numbers: `<role>`, `<spec>` and `<stats>` read `-`, and the average item level, hit values, hit cap, defense, resists and defense cap read 0.
+- `TBM:ARMORY_EQ|<name>|<part>/<parts>|<slot>:<itemId>:<enchantId>:<miss>:<quality>,...` follows every online bot with slots `0`-`18` except shirt (`3`) and tabard (`18`), in slot order; an offline row has no strip:
   - A strip longer than one addon message is split into numbered parts (part 1-based); the addon joins them and knows the strip is complete at `part == parts`.
   - `<miss>` is `0` (fine), `1` (item present but no permanent enchant on a slot that takes one) or `2` (empty slot that should hold something). Neck, ring and trinket slots never report `1`; the ranged slot reports `1` for hunters only (scopes), and a two-hander in the main hand reports the off hand as `0:0:0:0`.
   - `<quality>` is the item quality (0 poor to 5 legendary, 0 for an empty slot), so the addon can colour items the client has not cached yet.
