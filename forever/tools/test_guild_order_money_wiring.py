@@ -108,6 +108,15 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertIn("bool GiverStillMayDraw(OrderRecord const& row)", orders)
         self.assertIn("GiverMayDrawGuildGold(row.guildId, row.giverGuidLow)", orders)
 
+    def test_withdrawal_goes_through_the_core_handler(self):
+        guild = read("forever/src/host/TbHostGuild.cpp")
+        withdraw = body(guild, "uint32_t WithdrawMoney(")
+        # The core's handler owns the rank right and the giver's daily limit;
+        # the module must not move purse or bank money around them.
+        self.assertIn("HandleGuildBankWithdrawMoney(packet)", withdraw)
+        self.assertNotIn("ModifyMoney", withdraw)
+        self.assertNotIn("_ModifyBankMoney", withdraw)
+
     def test_auction_buy_carries_a_price_ceiling(self):
         orders = read(ORDERS)
         self.assertIn("static uint64_t PriceCeiling(uint32_t itemId)", orders)
@@ -176,36 +185,36 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertRegex(settings, r"giver|gave the order")
         self.assertIn("withdraw-gold", supply)
 
-    def test_bank_gold_defaults_to_off(self):
+    def test_bank_gold_defaults_to_on(self):
         cfg_cpp = read("ai/playerbot/PlayerbotAIConfig.cpp")
         if MUTATE:
             cfg_cpp = cfg_cpp.replace(
-                'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)',
                 'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true)',
+                'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)',
             )
         self.assertTrue(
-            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)' in cfg_cpp,
-            "PlayerbotAIConfig.cpp must default AiPlayerbot.GuildOrderBankGold to false",
+            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true)' in cfg_cpp,
+            "PlayerbotAIConfig.cpp must default AiPlayerbot.GuildOrderBankGold to true",
         )
         self.assertFalse(
-            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true)' in cfg_cpp,
-            "PlayerbotAIConfig.cpp must not default AiPlayerbot.GuildOrderBankGold to true",
+            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)' in cfg_cpp,
+            "PlayerbotAIConfig.cpp must not default AiPlayerbot.GuildOrderBankGold to false",
         )
 
         conf = read("forever/conf/aiplayerbot.conf.dist")
-        self.assertRegex(conf, r"(?m)^AiPlayerbot\.GuildOrderBankGold = 0$")
+        self.assertRegex(conf, r"(?m)^AiPlayerbot\.GuildOrderBankGold = 1$")
 
         keys_doc = read("docs/server/config-keys.md")
-        self.assertIn("| `AiPlayerbot.GuildOrderBankGold` | `0` |", keys_doc)
+        self.assertIn("| `AiPlayerbot.GuildOrderBankGold` | `1` |", keys_doc)
 
         settings = read("docs/server/settings/guild-orders.md")
         self.assertRegex(
             settings,
-            r"(?m)^\| \[`AiPlayerbot\.GuildOrderBankGold`\]\(#aiplayerbotguildorderbankgold\) \| `0` \|.*Off by default; turn it on after your own live check\.",
+            r"(?m)^\| \[`AiPlayerbot\.GuildOrderBankGold`\]\(#aiplayerbotguildorderbankgold\) \| `1` \|.*On by default\.",
         )
         section = settings[settings.index("### `AiPlayerbot.GuildOrderBankGold`"):]
-        self.assertIn("**Default:** `0`", section)
-        self.assertIn("Off by default; turn it on after your own live check.", section)
+        self.assertIn("**Default:** `1`", section)
+        self.assertIn("On by default.", section)
 
 
 if __name__ == "__main__":
