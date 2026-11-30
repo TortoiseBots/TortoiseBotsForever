@@ -26,8 +26,10 @@
 #include "playerbot/policy/guild/EnchantGatherPolicy.h"
 #include "playerbot/policy/guild/EnchantTradePolicy.h"
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
+#include "runtime/GuildOrderBringPolicy.h"
 #include "runtime/GuildOrderEnchantLifecyclePolicy.h"
 #include "runtime/GuildOrderEnchantPolicy.h"
+#include "runtime/GuildOrderGiveUpPolicy.h"
 #include "runtime/GuildOrderMeetPolicy.h"
 #include "runtime/policy/guild/EnchantCapitalPolicy.h"
 
@@ -880,9 +882,7 @@ bool HandleEnchantCreate(ChatHandler* handler, TortoiseBots::h3::Words const& wo
     using TortoiseBots::h3::Fail;
     if (words.w.size() < 4)
         return Fail(handler, words, "guildorder", "usage",
-            "create <bot> enchant <spell link or id>");
-    if (words.w.size() > 4)
-        return Fail(handler, words, "guildorder", "unexpected-argument", words.w[4]);
+            "create <bot> enchant <spell link or id> [hours|inf] [gold=<copper>] [bring=<item>,<item>]");
 
     Player* bot = TortoiseBots::h3::FindOnline(words.w[1]);
     if (!bot || !TortoiseBots::h3::IsHostBot(bot))
@@ -902,6 +902,59 @@ bool HandleEnchantCreate(ChatHandler* handler, TortoiseBots::h3::Words const& wo
     uint32_t spellId = 0;
     if (!ParseEnchantSpellToken(words.w[3], spellId))
         return Fail(handler, words, "guildorder", "bad-spell", words.w[3]);
+
+    // The give options the player command and the addon may carry. The
+    // enchant remains one cast: no amount and no keep.
+    uint32_t hours = kDefaultOrderHours;
+    bool hasHours = false;
+    uint32_t goldCap = 0;
+    bool hasGoldCap = false;
+    bool hasBring = false;
+    std::vector<uint32_t> bring;
+    for (size_t i = 4; i < words.w.size(); ++i)
+    {
+        std::string const lower = TortoiseBots::h3::Lower(words.w[i]);
+        if (lower == "inf" || IsEnchantHoursToken(lower))
+        {
+            if (hasHours)
+                return Fail(handler, words, "guildorder", "unexpected-argument", words.w[i]);
+            if (!ParseEnchantHours(words.w[i], hours))
+                return Fail(handler, words, "guildorder", "bad-hours", "hours must be 1-24 or inf");
+            hasHours = true;
+        }
+        else if (lower.rfind("gold=", 0) == 0)
+        {
+            if (hasGoldCap)
+                return Fail(handler, words, "guildorder", "unexpected-argument", words.w[i]);
+            if (!ParseEnchantGoldCap(words.w[i].substr(5), goldCap))
+                return Fail(handler, words, "guildorder", "bad-gold",
+                    "Guild gold cap must be copper from 0 to 4294967295.");
+            hasGoldCap = true;
+        }
+        else if (lower.rfind("bring=", 0) == 0)
+        {
+            if (hasBring)
+                return Fail(handler, words, "guildorder", "unexpected-argument", words.w[i]);
+            if (!ParseBringList(words.w[i].substr(6), bring))
+                return Fail(handler, words, "guildorder", "bad-bring",
+                    "Bring list must be item ids joined by commas.");
+            hasBring = true;
+        }
+        else if (lower == "keep")
+            return Fail(handler, words, "guildorder", "enchant", EnchantGiveRefusal(OrderReason::Enchant));
+        else
+            return Fail(handler, words, "guildorder", "unexpected-argument", words.w[i]);
+    }
+    // Only the cast's own reagents may be named as the giver's to bring.
+    if (!bring.empty())
+    {
+        std::vector<uint32_t> baseIds;
+        if (SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+            for (uint8_t i = 0; i < MAX_SPELL_REAGENTS; ++i)
+                if (spell->Reagent[i] > 0 && spell->ReagentCount[i] > 0)
+                    baseIds.push_back(uint32_t(spell->Reagent[i]));
+        bring = FilterBringToBaseReagents(bring, baseIds.data(), baseIds.size());
+    }
 
     std::vector<EnchantEntry> const catalogue = ai::GuildOrderEnchants();
     auto const entry = std::find_if(catalogue.begin(), catalogue.end(),
@@ -941,10 +994,14 @@ bool HandleEnchantCreate(ChatHandler* handler, TortoiseBots::h3::Words const& wo
     record.guildId = uint32_t(guildId);
     record.giverGuidLow = sender->GetGUID().GetCounter();
     record.rootGiverGuidLow = record.giverGuidLow;
+    record.giverCanWithdrawGold = tbhost::guild_orders::GiverMayDrawGuildGold(record.guildId, record.giverGuidLow);
     record.type = OrderType::Enchant;
     record.itemId = spellId;
     record.amount = 1;
-    record.hours = 0;
+    record.hours = hours;
+    record.goldCap = goldCap;
+    record.hasGoldCap = hasGoldCap;
+    record.bringItems = bring;
     record.state = OrderState::Working;
     record.reason = OrderReason::None;
     if (!GiveOrder(record))

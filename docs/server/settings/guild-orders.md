@@ -19,6 +19,7 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | :--- | :---: | :--- |
 | [`TortoiseBots.World.GuildOrderBotRank`](#tortoisebotsworldguildorderbotrank) | `1` | Gives every bot in a guild with a real player one shared rank. |
 | [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `0` | Keeps the tools crafting recipes need in the bot's bags. |
+| [`AiPlayerbot.GuildOrderPlayerBuy`](#aiplayerbotguildorderplayerbuy) | `0` | Lets players give Buy orders from the addon. |
 | [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `0` | Lets a capped order spend guild gold on auction purchases before its own gold. Off by default; turn it on after your own live check. |
 
 ## Settings
@@ -37,10 +38,13 @@ When on, a bot never treats a profession tool as spare loot: the tools a craftin
 
 See [bot rank and bank access](../../play/guild-orders.md#guild-bank-access).
 
-## Features not in the Forever build
-
 ### `AiPlayerbot.GuildOrderPlayerBuy`
-**Not on ForeverCore yet.** Players cannot give Buy orders from the addon: it refuses one with `buy-disabled`, whatever this key says. Only the GM command `.tb guildorder create <bot> <item> <amount> buy` accepts a Buy order. Farm and craft orders still buy missing materials on the auction house themselves.
+Whether players may give Buy orders from the addon. The GM/debug `.tb guildorder create ... buy` command is not gated by it.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+Off by default. On, the addon shows Buy and a player's Buy order goes through the same preview and store as Farm and Craft; off, the addon hides Buy and the server refuses one with `buy-disabled`. The addon reads the switch from the `guild-order-nobuy` capability, which the server advertises only while the switch is off. Farm and craft orders still buy missing materials on the auction house themselves either way. See [order types](../../play/guild-orders.md#order-types).
+
+## Features not in the Forever build
 
 ### `AiPlayerbot.GuildOrderBankGold`
 Whether an order may draw guild gold from the guild bank to pay for auction purchases.

@@ -573,10 +573,11 @@ bool HandleSearch(ChatHandler* handler, Words const& words, Player* sender)
 
     if (type == OrderType::Enchant)
     {
+        // The addon lists a bot's enchants with an empty query; any text is
+        // a filter, so the farm/craft three-character gate does not apply.
         std::string const query = JoinWords(words, 3);
-        if (query.size() < kSearchMinChars)
-            return Fail(handler, words, "guildorder", "usage", "search text needs at least 3 characters");
-        std::vector<std::string> const queryWords = SplitQueryWords(LowerCopy(query));
+        std::vector<std::string> const queryWords =
+            query.empty() ? std::vector<std::string>() : SplitQueryWords(LowerCopy(query));
         uint32_t const skill = EnchantSkill(bot);
 
         struct EnchantHit

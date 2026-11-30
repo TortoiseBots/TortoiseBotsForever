@@ -37,6 +37,7 @@ class Wiring(unittest.TestCase):
         self.hdr = read(HDR)
         self.scripts = read(SRC / "TbScripts.cpp")
         self.unit = read(UNIT)
+        self.roster = read(HOST / "TbAddonRoster.cpp")
         self.access_h = read(HOST / "TbHostGuildOrderAccess.h")
         self.access_cpp = read(HOST / "TbHostGuildOrderAccess.cpp")
 
@@ -51,9 +52,13 @@ class Wiring(unittest.TestCase):
     def test_capability_tokens_are_the_addon_gate(self):
         cpp = strip_comments(self.cpp)
         self.assertIn('addon::AdvertiseCap("guild-orders");', cpp)
-        self.assertIn('addon::AdvertiseCap(GuildOrders::PlayerBuyCapToken());', cpp)
         self.assertIn('addon::AdvertiseCap("guild-order-steps");', cpp)
-        # The owner rule: no player Buy option.
+        # The player-Buy token means "refused", and the switch is only known
+        # after the lazily loaded engine config: it rides the handshake.
+        self.assertNotIn('addon::AdvertiseCap(GuildOrders::PlayerBuyCapToken());', cpp)
+        roster = strip_comments(self.roster)
+        self.assertIn("addonorders::PlayerBuyOrdersEnabled()", roster)
+        self.assertIn("GuildOrders::PlayerBuyCapToken()", roster)
         self.assertIn("PlayerBuyOrderRefused", strip_comments(read(
             ROOT / "runtime" / "GuildOrderPlayerBuyPolicy.h")))
 
@@ -92,9 +97,10 @@ class Wiring(unittest.TestCase):
         self.assertIn("void SendSysMessage(std::string_view text, bool", cpp)
         for sub in ('"search"', '"who"', '"preview"', '"steps"'):
             self.assertIn(sub, cpp)
-        # Commands that exist in the old store are never answered by a fork of
-        # their logic: only the read half is replayed.
-        self.assertNotIn("HandleGuildOrder(", cpp)
+        # The read half is replayed; the write half (the enchant give and
+        # Meet) calls the `.tb guildorder` handler itself, never a fork.
+        self.assertIn("h3::HandleGuildOrder(&handler, args);", cpp)
+        self.assertEqual(cpp.count("h3::HandleGuildOrder("), 1)
 
     def test_no_unlinked_legacy_formatters(self):
         cpp = strip_comments(self.cpp)
