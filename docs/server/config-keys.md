@@ -325,7 +325,7 @@ relates_to:
 | `AiPlayerbot.ReturnDelay` | `7000` | int | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/generic/FleeStrategy.cpp`, `ai/playerbot/strategy/triggers/GenericTriggers.h` |
 | `AiPlayerbot.LootDelayDelay` | `1000` | int | yes | `ai/playerbot/strategy/actions/LootAction.cpp` |
 | `AiPlayerbot.FarDistance` | `20.0` | float | yes | `ai/playerbot/strategy/actions/CheckMountStateAction.cpp`, `ai/playerbot/strategy/actions/EmoteAction.cpp`, `ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp` +2 more |
-| `AiPlayerbot.SightDistance` | `60.0` | float | yes | `ai/playerbot/DungeonFollowStallPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIChat.cpp` +58 more |
+| `AiPlayerbot.SightDistance` | `60.0` | float | yes | `ai/playerbot/DungeonFollowStallPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIChat.cpp` +59 more |
 | `AiPlayerbot.SpellDistance` | `26.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +10 more |
 | `AiPlayerbot.ShootDistance` | `26.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.HealDistance` | `30.0` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/PlayerbotAI.cpp` |
@@ -610,7 +610,7 @@ relates_to:
 | `AiPlayerbot.ReactStrategies` | *(empty)* | string | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.DeadStrategies` | *(empty)* | string | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.CommandPrefix` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAI.cpp` |
-| `AiPlayerbot.CommandSeparator` | `"\\\\"` | string | yes | `ai/playerbot/PlayerbotAI.cpp` |
+| `AiPlayerbot.CommandSeparator` | `"\\\\"` | string | yes | `ai/playerbot/PlayerbotAI.cpp`, `forever/src/host/TbHostBank.cpp` |
 | `AiPlayerbot.PerfMonEnabled` | `0` | bool | yes | `ai/playerbot/PerformanceMonitor.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.ExplicitDbStoreSave` | `0` | bool | yes | `ai/playerbot/strategy/actions/ChangeStrategyAction.cpp`, `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/TbCc.cpp` +1 more |
 | `AiPlayerbot.RandomBotLoginWithPlayer` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
