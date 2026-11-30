@@ -497,3 +497,25 @@ ai/playerbot/strategy/generic/WanderStrategy.cpp
 # compiled, and SliceAiFactory gives `wbuff` to every non-combat engine. Registered keys: WORLDBUFF_KEYS in
 # forever/tools/slice_gen_context.py.
 ai/playerbot/strategy/actions/WorldBuffAction.cpp
+
+# TBF #551 (whisper vocabulary): the small actions the restored words fire. `ll` and `ss` are TB's loot and
+# spell-skip lists; `q` is the quest and item-usage query; `t`/`nt` the trade window; `talk` the gossip greeting;
+# `doquest` is FocusTravelTargetAction (already in ChooseTravelTargetAction.cpp); `skill`, `home`, `taxi`, `go`/`where`,
+# `faction`, `chat`, `move style`, `give leader` and `invite`/`join` are their own small actions, and `buff`,
+# `emote`, `guard`, `stance`, `wait for attack time`, `pull back`, `grind`, `runaway`, `warning`, `ra`, `self res`,
+# `focus heal`, `buff/boost/revive target` and `pullback`/`pull rti` reuse actions already on this list. Registered
+# keys: WHISPER_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/ChangeChatAction.cpp
+ai/playerbot/strategy/actions/FactionAction.cpp
+ai/playerbot/strategy/actions/GoAction.cpp
+ai/playerbot/strategy/actions/GossipHelloAction.cpp
+ai/playerbot/strategy/actions/InviteToGroupAction.cpp
+ai/playerbot/strategy/actions/LootStrategyAction.cpp
+ai/playerbot/strategy/actions/MoveStyleAction.cpp
+ai/playerbot/strategy/actions/QueryItemUsageAction.cpp
+ai/playerbot/strategy/actions/QueryQuestAction.cpp
+ai/playerbot/strategy/actions/SetHomeAction.cpp
+ai/playerbot/strategy/actions/SkillAction.cpp
+ai/playerbot/strategy/actions/SkipSpellsListAction.cpp
+ai/playerbot/strategy/actions/TaxiAction.cpp
+ai/playerbot/strategy/actions/TradeAction.cpp

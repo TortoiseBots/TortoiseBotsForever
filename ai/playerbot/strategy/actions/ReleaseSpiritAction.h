@@ -423,8 +423,14 @@ namespace ai
                 WorldPackets::Spells::SelfRes packet{ WorldPacket(CMSG_SELF_RES) };
                 packet.SpellID = spellId;
                 session->HandleSelfResOpcode(packet);
-                return bot->IsAlive() || bot->m_activePlayerData->SelfResSpells.FindIndex(spellId) < 0;
+                bool const used = bot->IsAlive() || bot->m_activePlayerData->SelfResSpells.FindIndex(spellId) < 0;
+                // A whispered word answers; the dead-engine row runs with no owner and stays quiet.
+                if (event.GetOwner())
+                    ai->TellPlayer(event.GetOwner(), used ? "Resurrected myself" : "I cannot resurrect myself");
+                return used;
             }
+            if (event.GetOwner())
+                ai->TellPlayer(event.GetOwner(), "I have no way to resurrect myself");
             return false;
         }
 
