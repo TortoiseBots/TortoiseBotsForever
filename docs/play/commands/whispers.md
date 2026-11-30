@@ -31,7 +31,7 @@ Commands fall into three tiers, checked before the bot acts:
 | Tier | Who may use it | Examples |
 | :--- | :--- | :--- |
 | **Group member** | The bot's master, its commander, or a member of its group | `follow`, `stay`, `attack`, `flee`, `pull`, `rti`, `position`, `who`, `stats`, `spells`, `c`, `help` |
-| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `mail`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
+| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `mail`, `bank`, `gbank`, `gb`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
 | **GM only** | A GameMaster | `debug`, `cdebug`, `cs`, `log`, `set value`, `reset ai`, `reset strats`, `reset values` |
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
@@ -101,6 +101,22 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `ah` | `[vendor\|itemlink money]` | Owner or GM | Auctions items at a nearby auction house. |
 | `ah bid` | `[itemlink money]` | Owner or GM | Bids on an auction within the budget. |
 | `ah cancel` | `[itemlink\|all]` | Owner or GM | Cancels the bot's own auctions. |
+
+<a id="banking"></a>
+### Banking
+
+The module answers these words itself, before the bot's AI command list, and only the bot's owner or a GameMaster may use them. The bot must already stand beside the right banker; the word never walks it there.
+
+| Word | Parameters | What it does |
+| :--- | :--- | :--- |
+| `bank` / `bank ?` / `bank list` | none | Lists the personal bank. |
+| `bank <item link or name>` | `<item>` | Deposits every matching stack from the bags. |
+| `bank -<item link or name>` | `<item>` | Withdraws every matching stack from the bank into the bags. |
+| `gbank` / `gb` | none | Runs the order bot's pending guild-bank work at a guild banker: repays held guild gold, finishes a planned guild-gold withdrawal, and delivers the carried order items. |
+
+A bot with no banker in reach answers `no banker nearby` and stays where it is. `gbank` also answers `no guild` when the bot is guildless and `no pending bank work` when its order has nothing to bank. The core enforces the bot rank's tab and withdrawal rights: a tab the rank may not use answers `guild bank denied`, and the delivery then goes by mail with `bank denied, mailed ...` in the same line. The bank list opens with `=== Bank ===` and one clickable item link per item, with its total count; a deposit answers `put <item link> to bank` and a withdrawal `got <item link> from bank`. `bank: no '<item>' in my bags` and `bank: no '<item>' in my bank` say the item was not found, and `bank: no room` / `bank: bags full` say the bank or the bags are full.
+
+In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`, `all gbank`); a bare party `bank` or `gbank` is read by every bot in the party. Give a bank word as the whole line: a line chained with the command separator goes to the bot's own command list instead, so its other commands still run. The personal bank is the character bank: the account bank and guild bank item withdrawals are not available on ForeverCore.
 
 ### Quests
 
@@ -307,7 +323,7 @@ A success answers `soulstone on <Name>`.
 
 ## Not on ForeverCore yet
 
-These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `outfit`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
+These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `craft`, `outfit`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
 
 ## See also
 

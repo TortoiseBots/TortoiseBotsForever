@@ -11,6 +11,7 @@
 #include "host/TbH3.h"          // h3::Rec, for the `.tb state` block
 #include "host/TbHostGuildJoin.h"   // TBF #30: a player's whisper asking a bot-run guild for an invite
 #include "host/TbHostObjectUse.h"   // #14: `use`, `ritual`, `soulstone` claimed before the inbox
+#include "host/TbHostBank.h"        // #617: `bank`, `gbank`/`gb` claimed before the inbox
 #endif
 
 #include "Group.h"
@@ -187,6 +188,11 @@ void Resolve(Arrival const& line)
             && RealPlayer(sender) && !BotMgr::Instance().IsBot(sender->GetGUID())
             && tbhost::objuse::HandleChat(receiver, sender, false, line.text))
             return;
+        // #617: `bank`, `gbank` and `gb` answer here too; the same claim runs in `.tb hear`.
+        if (line.kind == KindWhisper && line.lang != LangAddon && line.lang != LangAddonLogged
+            && RealPlayer(sender) && !BotMgr::Instance().IsBot(sender->GetGUID())
+            && tbhost::bank::HandleChat(receiver, sender, false, line.text))
+            return;
 #endif
         Consider(receiver, sender, line.kind, line.lang, line.text, false);
         return;
@@ -209,6 +215,11 @@ void Resolve(Arrival const& line)
         if (line.lang != LangAddon && line.lang != LangAddonLogged && RealPlayer(sender)
             && !BotMgr::Instance().IsBot(sender->GetGUID())
             && tbhost::objuse::HandleChat(member, sender, true, line.text))
+            continue;
+        // #617: `<BotName> bank ...` / `all bank ...`, and `gbank`/`gb`, claimed for this bot before its push.
+        if (line.lang != LangAddon && line.lang != LangAddonLogged && RealPlayer(sender)
+            && !BotMgr::Instance().IsBot(sender->GetGUID())
+            && tbhost::bank::HandleChat(member, sender, true, line.text))
             continue;
 #endif
         Consider(member, sender, line.kind, line.lang, line.text, false, sameSubGroup);
@@ -290,6 +301,14 @@ Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text
     // #14: `.tb hear` runs the object-word claim a real line gets, so the manual test exercises it; a claimed line is answered,
     // not queued.
     if (tbhost::objuse::HandleChat(bot, sender, kind != KindWhisper, text))
+    {
+        Verdict claimed;
+        claimed.code = Code::Claimed;
+        claimed.kind = kind;
+        return claimed;
+    }
+    // #617: the bank words run their claim in `.tb hear` too.
+    if (tbhost::bank::HandleChat(bot, sender, kind != KindWhisper, text))
     {
         Verdict claimed;
         claimed.code = Code::Claimed;

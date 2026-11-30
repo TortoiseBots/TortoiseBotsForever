@@ -610,7 +610,7 @@ relates_to:
 | `AiPlayerbot.ReactStrategies` | *(empty)* | string | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DeadStrategies` | *(empty)* | string | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.CommandPrefix` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAI.cpp` |
-| `AiPlayerbot.CommandSeparator` | `"\\\\"` | string | yes | `ai/playerbot/PlayerbotAI.cpp` |
+| `AiPlayerbot.CommandSeparator` | `"\\\\"` | string | yes | `ai/playerbot/PlayerbotAI.cpp`, `forever/src/host/TbHostBank.cpp` |
 | `AiPlayerbot.PerfMonEnabled` | `0` | bool | yes | `ai/playerbot/PerformanceMonitor.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.ExplicitDbStoreSave` | `0` | bool | yes | `ai/playerbot/strategy/actions/ChangeStrategyAction.cpp`, `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/TbCc.cpp` +1 more |
 | `AiPlayerbot.RandomBotLoginWithPlayer` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
