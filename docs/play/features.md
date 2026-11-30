@@ -63,6 +63,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Hire a temporary companion at a `<Mercenary Hire>` recruiter | Yes | `AiPlayerbot.HireEnabled = 1` | [Hiring](commands/roster-and-hiring.md#hiring-a-companion) |
 | `.bot hire <class> ...` anywhere, not only at a recruiter | No | `AiPlayerbot.HireAnywhere = 0` | [Hiring](commands/roster-and-hiring.md#hiring-a-companion) |
 | Up to four live companions | Yes | `AiPlayerbot.HireMaxBotsPerPlayer = 4` | [Hiring settings](../server/settings/hiring.md) |
+| `.bot hire raid <preset\|composition>` fills a whole raid in one order, quoted up front | Yes | `AiPlayerbot.HireEnabled = 1`; a raid roster needs `TortoiseBots.Raid.Enable = 1` | [Hiring a raid](commands/roster-and-hiring.md#hiring-a-raid) |
 | A fee scaled by level and party size, waived for staff | Yes | `AiPlayerbot.HireBaseCostCopper`, `HireFreeMinSecurity` | [Hiring settings](../server/settings/hiring.md) |
 | Companions stay out of battlegrounds | Yes | `AiPlayerbot.HireAllowPvP = 0` | [Hiring settings](../server/settings/hiring.md) |
 | Dismissing a companion deletes its character | Always | — | [Roster](commands/roster-and-hiring.md#hiring-a-companion) |
@@ -208,7 +209,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 
 These are part of the Turtle WoW build that this page used to describe, or of old TortoiseBots releases. None of them is built into the Forever module; none has a setting here.
 
-- **Raid and contract hiring.** Raid hiring (`.bot hire raid`, whole compositions), the recruiter gear-tier contracts and the capital recruiters' world buffs are not built; ordinary companion hiring is.
+- **Recruiter contracts and capital world buffs.** The recruiter gear-tier contracts, their unlock quests and the capital recruiters' world-buff purchases are not built; ordinary single and raid companion hiring is.
 - **Boss and raid tactics.** No per-boss interrupt, positioning or add rules, and the boss-tactic tables are not loaded. The universal reactions (bomb runout, dragon flank, raid spread, Four Horsemen rotation, hazard step-out) work behind `AiPlayerbot.RaidReactions`, which is off by default.
 - **Turtle custom raids and dungeons.**
 - **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs, a class trainer and leaving an outgrown zone; an auction house, mailbox, boss or gathering node is not a travel destination.

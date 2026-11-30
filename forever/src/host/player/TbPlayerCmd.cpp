@@ -59,6 +59,7 @@
 #include "host/hire/TbHire.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
+#include "host/hire/TbHireRaidPure.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/HireLifecycle.h"
 
@@ -298,6 +299,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot choice <bot|party> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto> | status - the ordered buff, poison or demon, until logout");
     Say(player, "TortoiseBots: help: .bot service <bot> [portal <spellId> | conjure <food|water|healthstone>] - what a bot can conjure or portal");
     Say(player, "TortoiseBots: help: .bot hire <class> [race] [male/female] [tank/healer/dps|spec] [tier] [level=<n>] - hire a companion (recruiter unless HireAnywhere)");
+    Say(player, "TortoiseBots: help: .bot hire raid <preset|composition> [tier] [level=<n>] - hire a whole raid of companions in one order");
     Say(player, "TortoiseBots: help: .bot lfg join <dungeon id> <tank|healer|dps> | status | leave - the dungeon fill for your own character");
     if (cmdr::SurfaceOn())
     {
@@ -334,6 +336,24 @@ char const* HireStatusWord(hire::Status status)
 
 bool HandleHire(Player* player, std::string_view tail)
 {
+    if (Lower(FirstWord(tail)) == "raid")
+    {
+        hire::HireRaidParse const parse = hire::ParseHireRaidCommand(AfterFirstWord(tail), sPlayerbotAIConfig.hireRaidPresets);
+        if (!parse.ok)
+        {
+            Refuse(player, "hire", parse.errorCode.c_str(), parse.message);
+            return true;
+        }
+        hire::RaidOutcome const raid = hire::HireRaid(player, parse.request);
+        if (!raid.started)
+        {
+            Refuse(player, "hire", raid.code.empty() ? HireStatusWord(raid.status) : raid.code.c_str(), raid.message);
+            return true;
+        }
+        Say(player, "TortoiseBots: hire: ok " + raid.message);
+        return true;
+    }
+
     hire::HireCommandParse const parse = hire::ParseHireCommand(tail, player->GetLevel(), hire::ShamanTankEnabled());
     if (!parse.ok)
     {
@@ -351,17 +371,11 @@ bool HandleHire(Player* player, std::string_view tail)
     if (!selection.race)
     {
         // The hirer's faction's races that can be the class, as the core's own player info says.
-        std::vector<uint8> pool;
-        for (uint32 race = 1; race <= 11; ++race)
-            if (Player::TeamForRace(static_cast<uint8>(race)) == player->GetTeam() &&
-                sObjectMgr->GetPlayerInfo(race, selection.classId))
-                pool.push_back(static_cast<uint8>(race));
-        if (pool.empty())
+        if (!hire::PickHireRace(player, selection.classId, selection.race))
         {
             Refuse(player, "hire", "bad-choice", "No race of your faction can be that class.");
             return true;
         }
-        selection.race = pool[urand(0, static_cast<uint32>(pool.size() - 1))];
     }
     if (!parse.genderGiven)
         selection.gender = static_cast<uint8>(urand(0, 1));

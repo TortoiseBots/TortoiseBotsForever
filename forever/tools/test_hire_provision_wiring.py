@@ -53,6 +53,30 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("hire::ParseHireCommand(", self.cmd)
         self.assertIn("HireLifecycle::Instance().DismissNow(", self.cmd)
 
+    def test_raid_hire_is_wired(self):
+        raid = read(HOST / "hire" / "TbHireRaidPure.h")
+        self.assertIn("ParseHireRaidCommand", raid)
+        self.assertIn("DecideRaidSeats", raid)
+        self.assertIn("QuoteRaidHire", raid)
+        self.assertIn("DecideRaidConversion", raid)
+        self.assertIn("DecideRaidJobStep", raid)
+        # The command reaches the parser and the plan, and the plan reaches the batch and the world tick.
+        self.assertIn('Lower(FirstWord(tail)) == "raid"', self.cmd)
+        self.assertIn("hire::ParseHireRaidCommand(AfterFirstWord(tail)", self.cmd)
+        self.assertIn("hire::HireRaid(player, parse.request)", self.cmd)
+        self.assertIn("PickHireRace(player, selection.classId, selection.race)", self.cmd)
+        self.assertIn("RaidOutcome HireRaid(Player* hirer, HireRaidRequest const& request)", self.provision)
+        self.assertIn("void StepRaidJobs()", self.provision)
+        self.assertIn("StepRaidJobs();", self.provision)
+        self.assertIn("pending.allowRaid", self.provision)
+        self.assertIn('TBM:HIRE_RAID|', self.provision)
+        self.assertIn("bool PickHireRace(Player* hirer", self.provision)
+        # The pure grammar and roster are the shared policy, not a second copy.
+        self.assertIn('#include "runtime/HireRaidPolicy.h"', raid)
+        self.assertIn("BuildHireRaidRoster", self.provision)
+        # The standalone decision test exists where verify_all.sh discovers it.
+        self.assertTrue((ROOT / "tools" / "test_hire_raid_hire.cpp").is_file())
+
     def test_addon_verb_and_caps(self):
         self.assertIn('addon::RegisterVerb("hire", &HandleHire);', self.addon_verbs)
         self.assertIn('RunVerb("hire", requester, args)', self.addon_verbs)

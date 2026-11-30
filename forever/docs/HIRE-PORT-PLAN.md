@@ -1,7 +1,8 @@
 # Hire port plan (issue #298)
 
 Goal: a player hires a bot at a `<Mercenary Hire>` recruiter, the bot joins the party at the chosen gear tier, and dismissing
-it deletes the character. Same model as TortoiseBots (TB), on ForeverCore's APIs. Raid hire (`.bot hire raid`) is a later issue.
+it deletes the character. Same model as TortoiseBots (TB), on ForeverCore's APIs. `.bot hire raid` (presets and
+compositions) rides on the same single hire (TbHireRaidPure.h plans and quotes it).
 
 Owner decisions (2026-11-25):
 - Hiring is at recruiter NPCs only by default. Hiring anywhere (`.bot hire`, add-on Hire tab) only behind

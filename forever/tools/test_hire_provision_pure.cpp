@@ -72,6 +72,13 @@ int main()
         HireGateFacts raid = AllowedFacts();
         raid.groupIsRaid = true;
         CHECK(DecideHireGates(raid).verdict == HireVerdict::GroupFull);
+        // A raid plan owns the group checks, so its slots are not refused by the single-hire ones.
+        raid.raidHire = true;
+        CHECK(DecideHireGates(raid).verdict == HireVerdict::Ok);
+        HireGateFacts raidFull = AllowedFacts();
+        raidFull.groupMembers = 40;
+        raidFull.raidHire = true;
+        CHECK(DecideHireGates(raidFull).verdict == HireVerdict::Ok);
 
         HireGateFacts locked = AllowedFacts();
         locked.hireLevel = 60;

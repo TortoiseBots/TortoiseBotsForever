@@ -36,11 +36,12 @@ Every key is `AiPlayerbot.*` in `aiplayerbot.conf`. The shipped file lists all o
 | `HireGearTiersEnabled` | `1` | Offers the contract gear tiers at level 60. |
 | `HireGearStartTier` | `0` | Tier every player starts with, before the unlock contracts (`0`..`7`). |
 | `HireGearTierCostMultipliers` | `1,1.5,2,3,4,5,6,6` | Fee multiplier per gear tier 0..7. |
-| `HireRaidFlatCostCopper` | `10000` | Flat fee per companion from the 5th onward; raid hiring itself is not available yet. |
+| `HireRaidFlatCostCopper` | `10000` | Flat fee per companion from the 5th onward, for single and raid hiring alike. |
+| `HireRaidSpread` | `tank=warrior,druid,paladin;healer=priest,priest,paladin,shaman,druid;dps=mage,warlock,rogue,hunter,warrior,mage,warlock,rogue,hunter,shaman` | Classes handed out round-robin per role for a raid composition's role-only slots; repeat a class to weight it. |
+| `HireRaidPresets` | `zg=2t 4h 13d t2;aq20=2t 4h 13d t5;onyxia=3t 10h 26d t3;mc=3t 10h 26d t3;bwl=3t 10h 26d t4;aq40=3t 10h 26d t5;naxx=3t 10h 26d t6` | Named `.bot hire raid` presets, `name=<composition>;...` in the command's own grammar. |
 
 The fee is charged only after the character exists. A hire that fails later (the login, the party join) is undone and the fee returned, by mail if the hirer has already logged out.
 
 ## Not on ForeverCore Yet
 
-- Raid hiring (`.bot hire raid`, whole-composition hires) is a later issue.
 - The recruiter gear-tier contracts and their unlock quests, and the capital recruiters' world-buff purchases, are separate pieces of the hire work.
