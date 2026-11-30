@@ -277,6 +277,12 @@ Highest item quality `.bot autogear` may put on an owned bot.
 Item-level ceiling for `.bot autogear` on an owned bot.
 **Default:** `0` · **Values:** item level, `0` = no cap beyond the quality cap · **Restart:** needed
 
+### `AiPlayerbot.RandomBotShowHelmet` / `AiPlayerbot.RandomBotShowCloak`
+Whether other players see a pool bot's helmet and cloak on its model.
+**Default:** `1` · **Values:** `0` hidden, `1` shown · **Restart:** needed
+
+The item stays equipped; only its display is hidden. The setting is applied when a pool bot logs in, so existing characters follow a change on their next login. Hired companions and claimed guild bots are not changed by it.
+
 ### `AiPlayerbot.RandomGearMaxLevel`
 Item-level ceiling for generated gear.
 **Default:** `100` · **Values:** item level · **Restart:** needed
@@ -438,7 +444,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.GuildOrderBotRank` | The guild-order bot rank is `TortoiseBots.World.GuildOrderBotRank`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
 | `AiPlayerbot.BotProfessionSpecializations` | Does nothing. |
-| `AiPlayerbot.RandomBotShowHelmet` / `RandomBotShowCloak` | Helmet and cloak visibility is not changed. |
 | `AiPlayerbot.PoolBotTradeMode` | A stranger can never trade with a pool bot; there is no mode key. |
 | `AiPlayerbot.TradeActionExcludedPrefixes` | Chat addon prefixes cannot open a trade window because no trade window is driven from chat. |
 | `AiPlayerbot.TurtleMountAtLevel` | Nothing acts on it; the Turtle mount does not exist on Forever. Pool bots get their racial mounts from the 40/60 grant. |

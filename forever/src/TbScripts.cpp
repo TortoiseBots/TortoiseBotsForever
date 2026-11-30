@@ -55,6 +55,7 @@
 #include "host/hire/TbHireProvision.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
+#include "host/TbHostCosmetic.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostAbandoned.h"
 #include "host/TbHostBehaviourFeed.h"
@@ -808,6 +809,10 @@ public:
 #endif
             // A free pool bot already at 40/60 enters on the riding and mount grant.
             tbhost::mountshop::SyncMounts(player, "login");
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // After the spawn kit: a kit helm or cloak is equipped and drawn.
+            tbhost::cosmetic::ApplyOnLogin(player);
+#endif
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
         // A GM can open the dashboard that this server runs; the port is the one it actually picked (the next free one
