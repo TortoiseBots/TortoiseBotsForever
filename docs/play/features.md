@@ -168,7 +168,8 @@ These are the party orders both the `.tb order` console command and the addon's 
 
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
-| Send a bot in your guild to farm, buy or craft an item for the guild bank | Yes | `.tb guildorder create <bot> <item> <amount> [farm\|craft\|buy]` | [Guild orders](guild-orders.md) |
+| Send a bot in your guild to farm, buy or craft an item for the guild bank | Yes | `.tb guildorder create <bot> <item> <amount> [farm\|craft\|buy]`; player Buy orders need `AiPlayerbot.GuildOrderPlayerBuy = 1` | [Guild orders](guild-orders.md) |
+| Have a guild enchanter put a permanent enchant on your item after a Meet in its capital | Yes | The addon's Guild tab or `.tb guildorder create <bot> enchant <spell>` | [Guild orders](guild-orders.md#enchant-orders) |
 | A dedicated crafting order with a status board | Yes | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
 | Mail an item to a guild enchanter with the subject `disenchant` and get the materials back | Yes | `TortoiseBots.World.GuildMail = 1` | [Guild orders](guild-orders.md) |
 | Give the guild's bots one shared rank so they can open a bank tab | Yes | `TortoiseBots.World.GuildOrderBotRank = 1` | [Guild orders](guild-orders.md) |

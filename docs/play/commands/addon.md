@@ -65,7 +65,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `behavior`, `totem`, `blessing`, `choice`, `service` | The class and behaviour orders behind those `.bot` verbs. |
 | `professions` | A bot's profession skills, known recipes and the recipes it could learn. |
 | `lootlog` | Paged loot and roll history. |
-| `order` | Guild orders: list, search, preview, steps and the guild-bot rank report. |
+| `order` | Guild orders: list, search, preview, the give (farm, craft, buy while the server allows it, or enchant), Meet, steps and the guild-bot rank report. |
 | `ai` | Saved strategy presets. |
 | `features` | The server's player-facing switches; `features all <text>` searches the module's settings. |
 | `run` | Run status, the nearest plan (`run here`) and the plan list; `run start [<plan>] ...`, `run pause`, `run resume`, `run stop [reason]` and `run events [since=<seq>]` drive the player commander's run (`.bot run`) and answer its lines plus the one `TBM:ACTION_ACK`/`TBM:ACTION_ERR`. |
