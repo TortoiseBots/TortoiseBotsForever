@@ -16,7 +16,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 
 ## The two switches first
 
-- **The module can be on with no bots.** `TortoiseBots.Enable = 0` is the shipped default: the module loads, its commands refuse, and nothing ticks. A server admin sets it to `1`.
+- **The module can be on with no bots.** `TortoiseBots.Enable = 0` is the shipped default: the module loads, its commands refuse, and nothing ticks. A server admin sets it to `1`; the pool and the battleground fill also ship off. [First start](../server/configuration.md#first-start) lists all three switches.
 - **The bot engine is a build option.** With `TORTOISEBOTS_SLICE1=OFF` the module has the session, the pool and the `.tb` commands, but no bot brain: `.bot` is unknown to the core and every engine command answers that the engine is not built in.
 - **Players can lose `.bot`.** `TortoiseBots.Player.Commands = 0` leaves `.bot` to GameMasters only.
 

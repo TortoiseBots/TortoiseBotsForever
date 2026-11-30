@@ -38,9 +38,19 @@ Most settings load once at startup and need a full server restart. `.reload conf
 
 `.reload config` never starts a pool reset; `TortoiseBots.Pool.Reset` is read at startup only.
 
-## Starting preset
+## First start
 
-The Forever build is off until `TortoiseBots.Enable` is on.
+A fresh install is quiet: the module ships with its bot population off, so no bot logs in and no queue fills until an admin turns the services on. This is the shipped choice, not a broken install; a GameMaster who logs in while the module is off is told the master switch in game.
+
+| Switch | File | Default | What it turns on |
+| :--- | :--- | :---: | :--- |
+| `TortoiseBots.Enable` | `tortoisebots.conf` | `0` | The module itself. With it off nothing below runs and `.tb` commands refuse. |
+| `TortoiseBots.Pool.Enable` | `tortoisebots.conf` | `0` | The bot pool: it creates its own characters and logs them in and out. |
+| `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `0` | How many pool bots stay online; `0` keeps the schedule idle even with the pool on. |
+| `TortoiseBots.Bg.Enable` | `tortoisebots.conf` | `0` | Battleground fill and bot matches. |
+| `AiPlayerbot.RandomBotLftEnabled` | `aiplayerbot.conf` | `1` | Dungeon-finder fill. It is on, but it fills with free bots; with the pool off there are none. |
+
+The shortest path to a populated world:
 
 ```ini
 # worldserver.conf.d/tortoisebots.conf
@@ -56,7 +66,7 @@ AiPlayerbot.AhMarketEnabled = 1
 AiPlayerbot.AhMarketBuyer = 1
 ```
 
-A small pool is the lightest way to a living world: create the characters once with `.tb pool create 50`, then `.tb pool start` keeps the online target. Bots level from play.
+Create the characters once with `.tb pool create 50`, then `.tb pool start` keeps the online target; bots level from play. Dungeon fill uses those free bots as soon as they are online; battleground fill also needs `TortoiseBots.Bg.Enable = 1`. The `aiplayerbot.conf` keys are read once, so changing one needs a restart (see [Restart versus reload](#restart-versus-reload)); the module keys follow `.reload config`.
 
 ## Settings index
 

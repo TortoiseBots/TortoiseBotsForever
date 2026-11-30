@@ -79,11 +79,13 @@ Other actions of the Turtle build — `cc <mark>`, `aoe`, `auto cc`, `sap`, `loo
 
 ## Free bots and the pool
 
-A fresh install has no bots in the world. The server admin enables the pool and starts it:
+A fresh install has no bots in the world: the module, the pool and the battleground fill all ship off ([First start](../server/configuration.md#first-start)). The server admin turns the module and the pool on and starts it:
 
-1. `TortoiseBots.Pool.Enable = 1` in `tortoisebots.conf` (`worldserver.conf.d/tortoisebots.conf`).
+1. `TortoiseBots.Enable = 1` and `TortoiseBots.Pool.Enable = 1` in `tortoisebots.conf` (`worldserver.conf.d/tortoisebots.conf`).
 2. `.tb pool create <n>` makes pool characters (up to `TortoiseBots.Pool.MaxCharacters`, 50 by default).
 3. `.tb pool start` keeps `TortoiseBots.Pool.TargetOnline` bots online (0 by default; `.tb pool population low|high` uses the 10/50 presets).
+
+Dungeon fill (`AiPlayerbot.RandomBotLftEnabled = 1`) and battleground fill (`TortoiseBots.Bg.Enable = 1`) then use those free bots.
 
 Free bots quest, grind, loot, vendor, repair, train, run capital errands, fish, disenchant and may take a guild invite. The full list is in [What bots can do](features.md) and [Bot pool](../server/bot-pool.md).
 

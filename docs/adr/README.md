@@ -20,3 +20,4 @@ Consequences, kept short. Never rewrite an old record: write a new one that supe
 - [0004 TB is the behaviour reference, ForeverCore is the data source](0004-tb-behaviour-forevercore-data.md)
 - [0005 No shaman tanks on Forever](0005-no-shaman-tanks.md)
 - [0006 Pool logins at TB's pace, with no database waits on the world thread](0006-pool-login-pace.md)
+- [0007 A fresh install ships with its bot services off](0007-bot-services-off-on-a-fresh-install.md)

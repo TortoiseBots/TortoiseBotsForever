@@ -71,7 +71,8 @@ The install writes the module's templates and never overwrites a live file:
 
 - Set `TortoiseBots.Enable = 1` in `worldserver.conf.d/tortoisebots.conf`. The shipped default is `0`: the module loads, its commands refuse and nothing ticks.
 - The engine's `aiplayerbot.conf` is read through the engine's own config reader, not the core's. If it is missing, the server logs `TortoiseBots: engine configuration not loaded (...)` and the next engine start tries again.
-- `TortoiseBots.Pool.Enable = 0`, `TortoiseBots.Bg.Enable = 0` and `AiPlayerbot.RunTrace.Enabled = 0` are off by default because they are big features; see [Bot pool](bot-pool.md), [Queues](../world/queues.md) and [Run trace](run-trace.md).
+- `TortoiseBots.Enable = 0`, `TortoiseBots.Pool.Enable = 0` and `TortoiseBots.Bg.Enable = 0` ship off because they are big features; a fresh install has no bots until an admin turns them on. [First start](configuration.md#first-start) lists the switches and the shortest path to a populated world.
+- `AiPlayerbot.RunTrace.Enabled = 0` is off for the same reason; see [Run trace](run-trace.md).
 
 ## Database
 
