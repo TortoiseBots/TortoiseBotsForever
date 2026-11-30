@@ -2,7 +2,7 @@
 id: world-social
 title: Social interaction & guilds
 category: world
-summary: How pool bots greet players and answer their emotes, whisper why a purchase or equip failed, buff them, group for shared quests, join and run guilds, answer a whisper asking a bot-run guild for an invite, and trade with their owner.
+summary: How pool bots greet players and answer their emotes, whisper why a purchase or equip failed, buff them, group for shared quests, join and run guilds, answer a whisper asking a bot-run guild for an invite, and trade with their owner or, for a masterless pool bot, under the configured pool mode.
 tags: [world, social, guilds, trading, greetings, emotes, buffs]
 relates_to:
   - world-living-world
@@ -12,7 +12,7 @@ relates_to:
 
 # Social interaction & guilds
 
-This page describes how free pool bots greet players, buff them on the road, group up and take part in guilds, and how you trade with a bot you own. Social settings live in `aiplayerbot.conf` and `tortoisebots.conf`; see [World population & immersion settings](../server/settings/world-population.md).
+This page describes how free pool bots greet players, buff them on the road, group up and take part in guilds, and how trading with a bot works. Social settings live in `aiplayerbot.conf` and `tortoisebots.conf`; see [World population & immersion settings](../server/settings/world-population.md).
 
 ## Greetings & emotes
 
@@ -104,12 +104,14 @@ Bots take part in guild life when `TortoiseBots.World.Guilds` is on (it is on by
 - **Pool resets keep player guilds:** a pool reset stops when a guild led by a pool bot has even one member outside the pool, for example a player who joined it by asking. See [Pool reset safety](../server/bot-pool.md#safety-guarantees--multi-phase-execution).
 
 <a id="trading-with-pool-bots"></a>
-## Trading with a bot you own
+## Trading with bots
 
-A bot never answers a trade request on its own. The bot's owner drives the window through the TortoiseBotsForeverManager addon's trade action: select the bot (or name it) and the bot opens the window and accepts when you accept.
+You drive a trade with a bot you own through the TortoiseBotsForeverManager addon's trade action: select the bot (or name it) and the bot opens the window and accepts when you accept. A masterless pool bot can also answer a stranger's own trade request from the client game, under the mode below.
 
-- **Who may trade:** the bot's owner (any GameMaster too). A stranger's trade request to a pool bot gets no answer and never completes; there is no setting that opens pool bots to strangers.
+- **Who may trade:** the bot's owner (any GameMaster too) always. A stranger may trade a masterless pool bot only when [`AiPlayerbot.PoolBotTradeMode`](../server/settings/world-population.md#aiplayerbotpoolbottrademode) admits them: `0` off (the default, a stranger's window is cancelled at once), `1` trusted (its master, party members or hire master only; a stranger is refused), `2` buy-only (the bot takes items or gold and never gives), `3` sell-only (the bot gives and never takes), `4` on (both directions).
+- **Open and complete:** the mode gates the window and the settlement. A direction it forbids cancels the window, and the bot whispers `I can't complete that trade.` A window with nothing on either side completes under an open mode.
+- **No text opens a window:** add-on language chat is dropped before it reaches a bot, and the addon's trade action (like `.bot trade`) stays owner tier, so an add-on message cannot open a trade window. Only a player's own trade request from the client reaches the pool mode, and no other chat line opens a window.
 - **Conjured goods:** when you open the window, a mage bot puts its best conjured food for your level in its side, and water when you use mana; a warlock bot puts its best healthstone there (Improved Healthstone decides which). Only with a real player, only while its side is empty, once per window, never over an item you or it already placed, and a player who already carries a healthstone gets no second one. Off with `AiPlayerbot.AutoShareConjuredOnTrade = 0`; on by default.
-- **Your own party bots:** the same rule. Alts trade with their owner, and with nobody else.
+- **Your own party bots:** alts, hires and claimed bots keep the owner rule. Alts trade with their owner, and with nobody else.
 - **Locked boxes:** put a locked box in your own Do Not Trade slot while the window is open and a rogue bot that can open it records the pick on the window at once (no cast bar of its own); accept after placing it, and when the window completes the box (never traded) stays with you, unlocked. If you accept in the same instant the box arrives, the window steps back once and you accept again. A bot that is not a rogue, or is short of Lockpicking for that box, leaves it alone, and an already open box is simply yours to take. `TortoiseBots.World.Lockboxes` (on by default) turns this off with the rest of the rogue lockbox work.
 - **During a dungeon run** the bot belongs to the run and the addon's trade action is refused for every caller, GameMasters included.

@@ -161,6 +161,20 @@ Assigns a race-flavoured surname (`Name Surname`) to pool bots and lineage alts 
 
 Surnames are drawn from per-race lore-flavoured pools (whole surnames and race compounds; orcs and trolls may occasionally have no surname, and undead mix grim surnames with former human ones). Real Blizzard named-character surnames are excluded. Only registered pool characters are ever touched; with `Classic.CharacterSurnames = 0` or this key at `0`, the module writes nothing.
 
+## Trading with pool bots
+
+### `AiPlayerbot.PoolBotTradeMode`
+How a masterless pool bot answers a stranger's trade window.
+**Default:** `0` · **Values:** `0` off, `1` trusted, `2` buy-only, `3` sell-only, `4` on · **Restart:** needed
+
+- `0` off: a stranger's window is cancelled at once; its master, party members or hire master still pass.
+- `1` trusted: its master, its party members or its hire master only; a stranger is refused.
+- `2` buy-only: a stranger may buy from the bot (the bot never gives items or gold).
+- `3` sell-only: a stranger may sell to the bot (the bot never takes items or gold).
+- `4` on: both directions.
+
+The mode decides both whether the window stays open and whether the bot completes it. A direction it forbids cancels the window, and the bot says `I can't complete that trade.` A window with nothing on either side (an enchant-style hand-off) completes under an open mode. Owned and hired bots keep their own owner rule, and `.bot trade` stays owner/GameMaster tier: the mode covers a stranger's own trade request from the client. Out-of-range values fail closed to `0`.
+
 ## Follow mode
 
 ### `AiPlayerbot.UseWanderAsDefaultFollowStrategy`
@@ -504,8 +518,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.GuildOrderBotRank` | The guild-order bot rank is `TortoiseBots.World.GuildOrderBotRank`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
 | `AiPlayerbot.RandomBotShowHelmet` / `RandomBotShowCloak` | Helmet and cloak visibility is not changed. |
-| `AiPlayerbot.PoolBotTradeMode` | A stranger can never trade with a pool bot; there is no mode key. |
-| `AiPlayerbot.TradeActionExcludedPrefixes` | Chat addon prefixes cannot open a trade window because no trade window is driven from chat. |
+| `AiPlayerbot.TradeActionExcludedPrefixes` | No chat line opens a trade window on this build: add-on language chat is dropped before it reaches a bot, and the only word-driven trade window stays owner tier. The list has nothing to filter, so `AiPlayerbot.PoolBotTradeMode` above is the switch that matters. |
 | `AiPlayerbot.TurtleMountAtLevel` | Nothing acts on it; the Turtle mount does not exist on Forever. Pool bots get their racial mounts from the 40/60 grant. |
 | `AiPlayerbot.BotInstantFlight` | The instant-arrival shortcut it switched on is not implemented; a bot flies the real route. |
 | `AiPlayerbot.AutoLearnQuestSpells` | Class-quest spells are `TortoiseBots.ClassQuestSpells`. |

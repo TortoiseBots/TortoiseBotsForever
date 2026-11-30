@@ -107,7 +107,9 @@ int main()
         ok(d3.action == TradeTickAction::AcceptTrade);
     }
 
-    // 7. A lockbox pick not yet recorded on the trade holds the accept
+    // 7. A lockbox pick not yet recorded on the trade holds the accept; a
+    // mode that forbids the direction cancels an accepted trade instead of
+    // completing it, and the same window completes when allowed.
     {
         TradeTickInput in;
         in.hasTrade = true;
@@ -125,6 +127,12 @@ int main()
         ok(!held.nextState.hasAcceptAttempt);
 
         in.awaitingTradePick = false;
+        in.settleAllowed = false;
+        TradeTickDecision const rejected = DecideTradeTick(in, TradeBotState{});
+        ok(rejected.action == TradeTickAction::Cancel);
+        ok(rejected.nextState.lastAcceptSerial == 0);
+
+        in.settleAllowed = true;
         TradeTickDecision const d = DecideTradeTick(in, held.nextState);
         ok(d.action == TradeTickAction::AcceptTrade);
     }

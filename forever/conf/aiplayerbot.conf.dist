@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 598 keys, 589 with a literal default, 9 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
-# 119 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 599 keys, 590 with a literal default, 9 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
+# 118 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -1612,6 +1612,9 @@ AiPlayerbot.GearScoreCheck = 0
 
 # AiPlayerbot.LevelCheck  (int, PlayerbotAIConfig.cpp:1450)
 AiPlayerbot.LevelCheck = 30
+
+# AiPlayerbot.PoolBotTradeMode  (int, PlayerbotAIConfig.cpp:1453)
+AiPlayerbot.PoolBotTradeMode = 0
 
 # AiPlayerbot.RandomBotInvitePlayer  (bool, PlayerbotAIConfig.cpp:1455)
 AiPlayerbot.RandomBotInvitePlayer = 0

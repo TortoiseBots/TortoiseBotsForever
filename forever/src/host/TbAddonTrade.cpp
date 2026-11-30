@@ -1,10 +1,12 @@
 // The `trade` addon verb and headless trade-window driver (TBF #134 piece P134-C).
 #include "runtime/ClaimLifecycle.h"
+#include "runtime/PoolBotTradePolicy.h"
 #include "host/TbAddonTrade.h"
 #include "host/TbAddonTradePure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "runtime/HireLifecycle.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbEngineBrain.h"
@@ -257,6 +259,50 @@ void AutoShareConjured(Player* bot, Player* trader, TradeData const* trade,
         PlaceConjuredItem(bot, plan.healthstoneItem, 1);
 }
 
+// A pool bot still playing free: the one the pool trade mode governs. An
+// owned alt, a hire, a claimed guild bot and a bot with a master keep their
+// ordinary trades.
+bool IsMasterlessPoolBot(Player* bot)
+{
+    if (!bot)
+        return false;
+    ObjectGuid const guid = bot->GetGUID();
+    return BotMgr::Instance().IsFreePoolBot(guid) &&
+        !HireLifecycle::Instance().IsHired(guid) &&
+        !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(guid.GetCounter()));
+}
+
+bool TraderInBotGroup(Player* requester, Player* bot)
+{
+    if (!requester || !bot)
+        return false;
+    Group* group = bot->GetGroup();
+    return group && group->IsMember(requester->GetGUID());
+}
+
+struct TradeValue
+{
+    bool botGives = false;
+    bool playerGives = false;
+};
+
+TradeValue ValueInTrade(TradeData const* botTrade, TradeData const* playerTrade)
+{
+    TradeValue value;
+    if (!botTrade || !playerTrade)
+        return value;
+    value.botGives = botTrade->GetMoney() != 0;
+    value.playerGives = playerTrade->GetMoney() != 0;
+    for (std::uint32_t slot = 0; slot < TRADE_SLOT_TRADED_COUNT; ++slot)
+    {
+        if (!value.botGives && botTrade->GetItem(static_cast<TradeSlots>(slot)))
+            value.botGives = true;
+        if (!value.playerGives && playerTrade->GetItem(static_cast<TradeSlots>(slot)))
+            value.playerGives = true;
+    }
+    return value;
+}
+
 bool OpenTradeWith(Player* bot, Player* requester)
 {
     if (!bot || !requester || !bot->GetSession())
@@ -312,6 +358,7 @@ public:
             return;
         }
 
+        PoolBotTradeMode const tradeMode = ParsePoolBotTradeMode(sPlayerbotAIConfig.poolBotTradeMode);
         std::vector<std::uint64_t> activeBotCounters;
         for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
         {
@@ -339,13 +386,24 @@ public:
                 continue;
 
             TradeData* hisTrade = trader ? trader->GetTradeData() : nullptr;
+            player::Verdict const ownerVerdict = trader ? CheckOwnerVerdict(trader, bot) : player::Verdict::NotYours;
+            bool const traderTrusted = ownerVerdict == player::Verdict::Allowed;
+            // Only a real player's window is a stranger's to open: bot-to-bot
+            // trade life stays on the engine's own path. A running dungeon
+            // keeps its refusal too: the mode never reopens a window the run
+            // closed for every caller.
+            bool const traderIsRealPlayer = trader && trader->GetSession() && !trader->GetSession()->IsBot();
+            bool const poolModeApplies = traderIsRealPlayer && IsMasterlessPoolBot(bot) &&
+                ownerVerdict == player::Verdict::NotYours;
+            bool const traderInGroup = TraderInBotGroup(trader, bot);
 
             TradeTickInput in;
             in.hasTrade = true;
             in.hasPartnerTrade = hisTrade && hisTrade->GetTrader() == bot;
             in.serial = myTrade->GetSerial();
             in.awaitingProposerBusy = myTrade->IsAwaitingProposerBusy();
-            in.traderAllowed = trader && CheckOwnerVerdict(trader, bot) == player::Verdict::Allowed;
+            in.traderAllowed = trader &&
+                PoolBotTradeWindowAllowed(tradeMode, poolModeApplies, traderTrusted, traderInGroup);
 
             // A locked box the player parks in the Do Not Trade slot is
             // recorded on this side's trade data first (TbHostThievery.cpp):
@@ -358,6 +416,9 @@ public:
 
             if (in.hasPartnerTrade)
             {
+                TradeValue const value = ValueInTrade(myTrade, hisTrade);
+                in.settleAllowed = PoolBotTradeCompletionAllowed(tradeMode, poolModeApplies, traderTrusted,
+                    traderInGroup, value.botGives, value.playerGives);
                 in.hisAccepted = hisTrade->IsAccepted();
                 in.myAccepted = myTrade->IsAccepted();
                 in.hisServerStateIndex = hisTrade->GetServerStateIndex();
@@ -370,10 +431,17 @@ public:
             TradeTickDecision const decision = DecideTradeTick(in, prevState);
             g_tradeStates[key] = decision.nextState;
 
+            // The mode forbade the direction of an already-accepted trade:
+            // say so once instead of leaving the trader guessing.
+            bool const refusedCompletion = decision.action == TradeTickAction::Cancel &&
+                in.traderAllowed && in.hasPartnerTrade && in.hisAccepted && !in.myAccepted && !in.settleAllowed;
+
             switch (decision.action)
             {
                 case TradeTickAction::Cancel:
                 {
+                    if (refusedCompletion && trader)
+                        bot->Whisper("I can't complete that trade.", LANG_UNIVERSAL, trader);
                     WorldPackets::Trade::CancelTrade cancel{ WorldPacket(CMSG_CANCEL_TRADE) };
                     bot->GetSession()->HandleCancelTradeOpcode(cancel);
                     break;
