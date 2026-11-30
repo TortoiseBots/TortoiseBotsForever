@@ -2,7 +2,7 @@
 id: play-boss-tactics
 title: Boss Tactics
 category: play
-summary: Per-boss rules for the classic five-mans and the raid rows of Molten Core, Blackwing Lair, Naxxramas and Onyxia's Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out), the stand seats that move a party to ground the boss cannot sweep, and Onyxia's air phase.
+summary: Per-boss rules for the classic five-mans and the raid rows of Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj Temple and Onyxia's Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out), the stand seats that move a party to ground the boss cannot sweep, and Onyxia's air phase.
 tags: [guide, dungeon, boss, tactics]
 relates_to:
   - play-dungeons-and-raids
@@ -13,11 +13,11 @@ relates_to:
 # Boss Tactics
 
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
-combat. They run on the classic five-mans, Molten Core, Blackwing Lair and Naxxramas, with Onyxia's Lair air phase
-below. The raid rule engine arms a bot's raid strategy on entering Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj,
-Zul'Gurub or Onyxia's Lair, and the shared boss-fight strategy starts and stops with each encounter that carries rows.
-Molten Core's, Blackwing Lair's, Naxxramas' and Onyxia's Lair's rows ship now; the other raids' rows arrive with their
-own tickets, so a raid without rows still runs no rule.
+combat. They run on the classic five-mans, Molten Core, Blackwing Lair, Naxxramas and Ahn'Qiraj Temple, with Onyxia's
+Lair air phase below. The raid rule engine arms a bot's raid strategy on entering Molten Core, Blackwing Lair,
+Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair, and the shared boss-fight strategy starts and stops with each
+encounter that carries rows. Molten Core's, Blackwing Lair's, Naxxramas', Ahn'Qiraj Temple's and Onyxia's Lair's rows
+ship now; the other raids' rows arrive with their own tickets, so a raid without rows still runs no rule.
 
 ## What a party sees
 
@@ -56,21 +56,26 @@ own tickets, so a raid without rows still runs no rule.
 | Blackwing Lair | 469 | 8 | — |
 | Onyxia's Lair | 249 | 2 | — |
 | Naxxramas | 533 | 24 | 61 |
+| Ahn'Qiraj Temple | 531 | 7 | 28 |
 
 A map without a row plays exactly as before. The five-mans' rows are
 `forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations.
 The raids' rows are `forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_molten_core.sql`,
 `forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql`,
-`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_onyxia.sql` and
-`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_naxxramas.sql`.
+`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_onyxia.sql`,
+`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_naxxramas.sql` and
+`forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_ahnqiraj.sql`.
 Every row's boss entry and spell id is ForeverCore's own world data (verified against the client DB2 and the world
 `smart_scripts`/classic scripts); a spell ForeverCore does not carry is not listed. Four Naxx spell ids are cast by the
 core scripts without a client-DB2 row in `forever/data/waterys/tactic-spells.csv` (Loatheb 29232/29234, Heigan 29350,
-Sapphiron 28524); they are in the rows because the script casts them.
+Sapphiron 28524); they are in the rows because the script casts them. Viscidus' self-cast Poison Shock 25993 is cast by
+the script but absent from the client DB2, so no row names it; Toxin 25989 is a ground cloud, not a boss cast, and the
+`react` rows answer it.
 
 ## Which raids have rows
 
-Molten Core, Blackwing Lair, Naxxramas and Onyxia's Lair are the first raids with rows. Per-boss detail:
+Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj Temple and Onyxia's Lair are the first raids with rows. Per-boss
+detail:
 
 ### Molten Core
 
@@ -146,6 +151,20 @@ understudy, and Patchwerk's legacy soaker stances stay out until their own movem
 hazard dodge are what run today. The rules use the same opt-in keys as the rest of the table; the universal `react`
 rows still cover the room hazards, bomb carriers, spread and the Four Horsemen mark rotation when
 `AiPlayerbot.RaidReactions` is on.
+
+### Ahn'Qiraj Temple
+
+- **Fankriss the Unyielding 15510**: the Spawn of Fankriss 15630 is the kill-first focus and Vekniss Hatchlings 15962
+  come next; an off-tank post waits at the pull centre for a Spawn; the tanks swap at five Mortal Wound 25646 stacks;
+  the rear stand keeps the tank on the boss with melee, ranged and healers stacked behind it.
+- **Viscidus 15299**: damage dealers switch to the Glob of Viscidus 15667 when it shatters, ranged keep 10 yd apart,
+  and the seat ring holds melee at the boss with ranged and healers at distance.
+
+The toxin cloud the Viscidus trigger places is a ground hazard: `AiPlayerbot.RaidReactions` on makes the `react` rows
+walk a bot out of it. The Fankriss control crew that chains crowd control on the focus Spawn, the no-area-damage rule
+while Fankriss is engaged, and Viscidus' frost-hit counter with the rank-one Frostbolt, the melee ring that follows the
+shrinking boss and the retreat that reads its live melee reach stay out until their own movement rules land. The static
+seat ring and the hazard dodge are what run today. The tank post needs a second tank in the raid.
 
 ## The tables
 
@@ -244,9 +263,10 @@ forget it.
 
 ## Not on ForeverCore yet
 
-The other raids' boss rows (Ahn'Qiraj ruins and temple and Zul'Gurub) arrive per raid, along with
+The other raids' boss rows (Ahn'Qiraj ruins and Zul'Gurub) arrive per raid, along with
 `add_crew`, pull gates, the seek walk-out and meet ladder, spread ring slots, and the
 `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
+
 
 ## Checks
 
@@ -264,5 +284,7 @@ The other raids' boss rows (Ahn'Qiraj ruins and temple and Zul'Gurub) arrive per
   the egg step-out and the boss duty, and holds the lair's world rows.
 - `forever/tools/test_boss_tactics_naxxramas.py` does the same for the Naxxramas rows, covers every listed encounter,
   and replays the loader's row checks.
+- `forever/tools/test_boss_tactics_ahnqiraj.py` does the same for the Fankriss and Viscidus rows, refuses the absent
+  Poison Shock spell id, and keeps the melee, ranged and healer seats at their distances.
 - `tools/test_boss_stand_reader.cpp` seats a multi-bot set, slides a window into its hold and releases it, and
   `tools/test_boss_stand_policy.cpp` covers the seat planner.
