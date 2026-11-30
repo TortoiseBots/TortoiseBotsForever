@@ -103,6 +103,7 @@
 #include "playerbot/strategy/actions/TravelAction.h"
 #include "playerbot/strategy/actions/UnequipAction.h"
 #include "playerbot/strategy/actions/UnstuckAction.h"
+#include "playerbot/strategy/actions/UpdateGearAction.h"
 #include "playerbot/strategy/actions/UseConsumableAction.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
 #include "playerbot/strategy/actions/UseTrinketAction.h"
@@ -434,7 +435,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (187 of its keys)
+    // the registry of ActionContext (188 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -627,6 +628,7 @@ namespace slice
             creators["guild manage nearby"] = [](PlayerbotAI* ai) { return new GuildManageNearbyAction(ai); };
             creators["buy tabard"] = [](PlayerbotAI* ai) { return new BuyTabardAction(ai); };
             creators["leave far away"] = [](PlayerbotAI* ai) { return new LeaveFarAwayAction(ai); };
+            creators["update gear"] = [](PlayerbotAI* ai) { return new UpdateGearAction(ai); };
         }
     };
 
@@ -1371,7 +1373,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 107, kActions = 285, kTriggers = 305, kValues = 283;
+    constexpr unsigned kStrategies = 107, kActions = 286, kTriggers = 305, kValues = 283;
 }
 }
 

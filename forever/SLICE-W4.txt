@@ -281,6 +281,8 @@ ai/playerbot/strategy/actions/EquipAction.cpp
 # TBF #619 (the `keep` whisper word): the pin command on the force item usage value the equip, sell and roll paths read.
 ai/playerbot/strategy/actions/KeepItemAction.cpp
 ai/playerbot/strategy/generic/MaintenanceStrategy.cpp
+# The milestone gear table pass, fired by the maintenance equipment audit.
+ai/playerbot/strategy/actions/UpdateGearAction.cpp
 ai/playerbot/strategy/actions/SellAction.cpp
 ai/playerbot/strategy/actions/ServiceNpcsInReach.cpp
 ai/playerbot/strategy/actions/BuyAction.cpp

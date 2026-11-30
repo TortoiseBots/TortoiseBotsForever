@@ -203,6 +203,16 @@ W6_KEYS = {
     "trigger": "equipment audit, item push result",
     "value": "",
 }
+# The milestone gear table (`AiPlayerbot.GearProgressionSystem.Enable`, off by default) rides the same
+# `equipment audit` row. The action is one of the two the maintenance strategy fires against it; its gate
+# (level 60 pool bot, real-player master, grouped, not a hire or a claimed bot) is in
+# runtime/policy/gear/GearProgressionPolicy.h, so the other bots pay one cheap check per audit.
+GEAR_PROGRESSION_KEYS = {
+    "strategy": "",
+    "action": "update gear",
+    "trigger": "",
+    "value": "",
+}
 # Two more keys the compiled strategies fire stay out for a proved reason, not by oversight.
 # `auto complete quest` (AutoCompleteQuestAction.cpp): its completing list holds only the placeholder quest 0, so it can act only
 # through the `quest` cheat, and no bot can hold that cheat here (CheatAction::GetCheatMask is the slice stub that answers 0; the
@@ -827,7 +837,7 @@ TALENTS_KEYS = {
     "trigger": "talents",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, REAGENT_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS, FREE_SOCIAL_KEYS, KEEP_KEYS, TALENTS_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, REAGENT_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS, FREE_SOCIAL_KEYS, KEEP_KEYS, TALENTS_KEYS, GEAR_PROGRESSION_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
