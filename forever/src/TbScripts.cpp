@@ -28,6 +28,7 @@
 #include "host/hire/TbHireRecruiter.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbTestKitItems.h"
+#include "host/run/TbRunGiveItems.h"
 #ifdef TORTOISEBOTS_SLICE1      // the engine's unported-feature counters exist only in the build that has the engine (R9)
 #include "host/TbPetFactory.h"
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
@@ -47,7 +48,6 @@
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
 #include "host/run/TbPlanUnits.h"
-#include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/gear/TbGearGen.h"
