@@ -65,6 +65,28 @@ int main()
     CHECK(pruned.size() == 2 && pruned[0].itemId == 2319 && pruned[0].count == 4 &&
         pruned[1].itemId == 2320 && pruned[1].count == 5);
 
+    // One craft tick updates the list as a set: add a blocked material, merge
+    // a larger count, keep order, park only with no other leg, clear on arrival.
+    {
+        NeedListUpdate add = UpdateNeedList({}, { { 2319, 4 } }, false);
+        CHECK(add.changed && add.park);
+        CHECK(add.items.size() == 1 && add.items[0].itemId == 2319 && add.items[0].count == 4);
+        NeedListUpdate same = UpdateNeedList(add.items, { { 2319, 4 } }, false);
+        CHECK(!same.changed && same.park);
+        NeedListUpdate grown = UpdateNeedList(add.items, { { 2319, 6 } }, false);
+        CHECK(grown.changed && grown.park && grown.items[0].count == 6);
+        NeedListUpdate working = UpdateNeedList(grown.items, { { 2319, 6 }, { 2320, 2 } }, true);
+        CHECK(working.changed && !working.park);
+        CHECK(working.items.size() == 2 && working.items[1].itemId == 2320);
+        NeedListUpdate delivered = UpdateNeedList(working.items, { { 2320, 2 } }, true);
+        CHECK(delivered.changed && !delivered.park);
+        CHECK(delivered.items.size() == 1 && delivered.items[0].itemId == 2320);
+        NeedListUpdate cleared = UpdateNeedList(delivered.items, {}, true);
+        CHECK(cleared.changed && !cleared.park && cleared.items.empty());
+        NeedListUpdate resumed = UpdateNeedList(cleared.items, {}, false);
+        CHECK(!resumed.changed && !resumed.park && resumed.items.empty());
+    }
+
     // Supply wins while anything is still supplyable; a running sub-order is work, not a park.
     CHECK(PartialNeedVerdictFor(true, true, true) == PartialNeedVerdict::Supply);
     CHECK(PartialNeedVerdictFor(true, false, true) == PartialNeedVerdict::Supply);
@@ -151,6 +173,35 @@ int main()
     CHECK(NeedListNeedsWhisper(whispered, std::vector<NeedItem>{ { 2320, 3 } }));
     whispered = NeedWhisperTokenUnion(whispered, std::vector<NeedItem>{ { 2320, 3 } });
     CHECK(whispered == "2319:4;2320:3");
+
+    // The plan is recomputed from the whispered token, never from the row's
+    // stored flag: a row that was written while the list was empty (flag set,
+    // token empty) must still tell a list another leg put on it.
+    {
+        NeedWhisperStep plan = PlanNeedWhisper("", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Working, OrderReason::None);
+        CHECK(!plan.told && plan.whisper);
+        plan = PlanNeedWhisper("", std::vector<NeedItem>{}, OrderState::Working, OrderReason::None);
+        CHECK(plan.told && !plan.whisper);
+        plan = PlanNeedWhisper("2319:4", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Working, OrderReason::None);
+        CHECK(plan.told && !plan.whisper);
+        plan = PlanNeedWhisper("2319:2", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Working, OrderReason::None);
+        CHECK(!plan.told && plan.whisper);
+        plan = PlanNeedWhisper("", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Waiting, OrderReason::NeedItems);
+        CHECK(!plan.told && plan.whisper);
+        plan = PlanNeedWhisper("", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Delivering, OrderReason::None);
+        CHECK(!plan.told && !plan.whisper);
+        plan = PlanNeedWhisper("2319:4;2320:2", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Working, OrderReason::None);
+        CHECK(plan.told && !plan.whisper);
+        CHECK(NeedListTold("", std::vector<NeedItem>{}));
+        CHECK(!NeedListTold("", std::vector<NeedItem>{ { 2319, 4 } }));
+        CHECK(NeedListTold("2319:4", std::vector<NeedItem>{ { 2319, 4 } }));
+    }
 
     // A dead-end verdict does not survive the leg that produced it.
     CHECK(ResetDeadEndReasonOnWorking(OrderReason::NoSource) == OrderReason::None);

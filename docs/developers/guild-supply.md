@@ -27,7 +27,7 @@ The Forever build runs guild orders in the host, not in the legacy order actions
 1. Count `delivered + in bags` against the ordered amount.
 2. When the amount is reached, deliver to the guild bank, else by mail.
 3. Otherwise acquire: a craft order tries craft, then the auction house, then gather (its own farm is the last resort); a buy order only uses the auction house.
-4. With nothing to try, the order ends `cant` with reason `no source` (or a fishing-specific verdict).
+4. With nothing to try for the order item itself, the order ends `cant` with reason `no source` (or a fishing-specific verdict). A craft recipe material with no leg goes on the need list instead (below).
 
 The auction leg on a craft order runs with `GuildOrderBankGold=0` too: the bot then pays from its own purse, inside the order's `gold=` cap.
 
@@ -36,6 +36,16 @@ A farm order never reaches step 3's craft or auction legs: `IGatherCraftProvider
 Mail with cash on delivery is never an order's supply (`MailOffersOrderItem`): taking a COD attachment charges the bot the sender's price, so the order neither walks to that mail nor takes it. A farm order also ignores mail still in transit: `FarmDefersToMail` needs the attachment to have arrived before the bot walks to a mailbox, so a player package on its one-hour trip does not park the order — it gathers instead.
 
 A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbot/strategy/actions/LootRollAction.cpp`): it destroys grey items first, cheapest stack first, and never touches green or better, quest items, tools, ammo, reagents, keys, the hearthstone or bags. With nothing to destroy the order ends `cant` with reason `bagsfull`.
+
+## Need list
+
+`StepGatherOrCraft` reports each craft tick's recipe view in a `CraftSupplyReport`: the materials no leg could source (`blocked`, with the count still missing for the whole order) and whether another missing material still has a leg (`sourceableLeft`). `DecideCraftReagentStep` skips a blocked material and works the next one, so one dead end no longer stops the other reagents.
+
+`TickBotOrder` folds the report through `UpdateNeedList` (`runtime/GuildOrderNeedPolicy.h`): an entry the report no longer names leaves the list (the player delivered it, or the bot sourced it another way), a new one merges, and the row parks in `waiting`/`needitems` only when no other leg is left. A working row keeps the list and returns to `working` as soon as something is sourceable again. The list lives in `need_items`; `need_whispered` and `last_need_whisper` are the whisper cadence.
+
+The whisper (`tb_order_need_items`) goes to the giver once per new or larger item/count while the giver is online; an offline giver is retried on a later tick. A shrink is silent. `TickBotOrder` recomputes the decision from `last_need_whisper` on every tick a craft row has a list, before the parked-row early return, and never trusts the stored `need_whispered` bit on its own: a list another leg wrote (a failed child order puts its material on the list) is told on the next tick, and a row carried over from an older build whose bit was set while the list was empty still speaks. The same sync runs at the end of `ApplyCraftSupplyReport`. The addon row's `need` field carries the current list and the step history records the `needitems` transition.
+
+Materials arrive from the bot's bags or its mailbox (the provider already collects order mail). ForeverCore exposes no public read of the guild bank's items, so a stack in the bank cannot resume an order and the bot never withdraws one.
 
 ## Providers
 
@@ -77,4 +87,4 @@ A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbo
 
 ## Not in this build
 
-Sub-orders, the need list, keep/restock rounds, the order time limit, guild bank item withdrawals, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths.
+Sub-orders, keep/restock rounds, the order time limit, guild bank item withdrawals, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths.

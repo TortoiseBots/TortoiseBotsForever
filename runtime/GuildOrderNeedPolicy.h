@@ -156,6 +156,16 @@ inline bool NeedListNeedsWhisper(std::string const& lastToken, std::vector<NeedI
     return false;
 }
 
+// Whether the current list has nothing left to tell. This is derived from the
+// whispered token, never from the row's stored flag: a row can be written by
+// another leg (a failed child order puts its material on the list) or loaded
+// from an older build whose flag was set while the list was empty, so the flag
+// alone would keep the list from ever reaching the giver.
+inline bool NeedListTold(std::string const& lastToken, std::vector<NeedItem> const& now)
+{
+    return !NeedListNeedsWhisper(lastToken, now);
+}
+
 // What the player has been told so far: the last token's entries kept, every
 // entry of `now` merged in at the larger count. A list rebuilt one item at a
 // time grows this the same way the sends did, so the next rebuild never
@@ -212,6 +222,33 @@ inline void PruneNeedItems(std::vector<NeedItem>& need, std::vector<NeedItem> co
     need.resize(kept);
 }
 
+// What one craft tick does to the row's need list. `blockedNow` holds the
+// recipe materials no leg could source this tick, with the count still missing
+// for the whole order; `sourceableLeft` says another missing material still
+// has a leg (an intermediate to craft, a listing to buy, a node in reach), so
+// the row keeps working instead of parking. An entry the walk no longer names
+// leaves the list (the player brought it, or the bot sourced it another way),
+// so a parked row resumes as soon as the material arrives.
+struct NeedListUpdate
+{
+    std::vector<NeedItem> items;
+    bool changed = false;
+    bool park = false;
+};
+
+inline NeedListUpdate UpdateNeedList(std::vector<NeedItem> const& current,
+    std::vector<NeedItem> const& blockedNow, bool sourceableLeft)
+{
+    NeedListUpdate out;
+    out.items = current;
+    PruneNeedItems(out.items, blockedNow);
+    for (NeedItem const& item : blockedNow)
+        MergeNeedItem(out.items, item.itemId, item.count);
+    out.changed = !NeedItemsEqual(current, out.items);
+    out.park = !sourceableLeft && !out.items.empty();
+    return out;
+}
+
 // What a craft order does with what is left: supplyable work first, then a
 // running sub-order (work, not the player's items), then a park, and a plan
 // with nothing left to wait for goes back to the ladder.
@@ -248,6 +285,22 @@ inline bool NeedWhisperDue(OrderState state, OrderReason reason, bool needListed
     if (!needListed || whispered)
         return false;
     return state == OrderState::Working || (state == OrderState::Waiting && reason == OrderReason::NeedItems);
+}
+
+// One tick's whisper decision: the flag to store and whether to send now.
+struct NeedWhisperStep
+{
+    bool told = true;
+    bool whisper = false;
+};
+
+inline NeedWhisperStep PlanNeedWhisper(std::string const& lastToken, std::vector<NeedItem> const& now,
+    OrderState state, OrderReason reason)
+{
+    NeedWhisperStep out;
+    out.told = NeedListTold(lastToken, now);
+    out.whisper = !out.told && NeedWhisperDue(state, reason, !now.empty(), out.told);
+    return out;
 }
 
 // The bank and ladder lanes serve parked need rows and working rows that carry
