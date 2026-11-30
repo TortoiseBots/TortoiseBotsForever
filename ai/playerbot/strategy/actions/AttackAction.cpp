@@ -15,6 +15,7 @@
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/policy/class/CatStealthOpenerPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "GenericActions.h"
@@ -338,6 +339,22 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
         const bool isWaitingForAttack = WaitForAttackStrategy::ShouldWait(ai);
 
+        // A feral cat opens from stealth: do not arm the swing while its prowl
+        // is still to come, or the first swing breaks the stealth before the
+        // Pounce/Ravage rows get a tick. The idle "melee" action re-arms the
+        // swing once the opener has spent the aura.
+        StealthOpenerFacts openerFacts;
+        openerFacts.hasStealthKit = ai->HasStrategy("stealth dps feral pve", BotState::BOT_STATE_COMBAT);
+        if (openerFacts.hasStealthKit)
+        {
+            openerFacts.hasProwlSpell = ai->HasSpell("prowl");
+            openerFacts.spellReady = sServerFacade.IsSpellReady(bot, 5215);
+            openerFacts.hasAura = ai->HasAura("prowl", bot);
+            openerFacts.inCombat = sServerFacade.IsInCombat(bot);
+            openerFacts.hasFightTarget = target != nullptr;
+        }
+        const bool stealthOpenerPending = HoldsSwingForStealth(openerFacts);
+
         if (ai->CanMove(true) && !sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
         {
             sServerFacade.SetFacingTo(bot, target);
@@ -345,8 +362,9 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
         bool result = true;
 
-        // Don't attack target if it is waiting for attack or in stealth
-        if (!ai->HasStrategy("stealthed", BotState::BOT_STATE_COMBAT) && !isWaitingForAttack)
+        // Don't attack target if it is waiting for attack, in stealth, or
+        // still has its stealth opener to land.
+        if (!ai->HasStrategy("stealthed", BotState::BOT_STATE_COMBAT) && !isWaitingForAttack && !stealthOpenerPending)
         {
             ai->PlayAttackEmote(1);
             // The second argument arms the auto-attack state (UNIT_STAT_MELEE_ATTACKING),
@@ -385,10 +403,11 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         }
         else
         {
-            SC_LOG("attack-cmd skip bot->Attack bot=%s — stealthed=%d isWaitingForAttack=%d",
+            SC_LOG("attack-cmd skip bot->Attack bot=%s — stealthed=%d isWaitingForAttack=%d openerPending=%d",
                    (bot ? bot->GetName() : "(null)").c_str(),
                    (int)ai->HasStrategy("stealthed", BotState::BOT_STATE_COMBAT),
-                   (int)isWaitingForAttack);
+                   (int)isWaitingForAttack,
+                   (int)stealthOpenerPending);
         }
 
         if (result)

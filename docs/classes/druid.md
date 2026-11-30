@@ -37,7 +37,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 
 ### Feral (Cat Melee DPS)
 - Enters Cat Form and opens from stealth using *Pounce* or *Ravage*.
-- Prowls out of combat once a fight target is inside Prowl's range, so the pull starts from stealth instead of after the mob has already hit the bot; while it is travelling it keeps full speed and prowls at the destination.
+- Prowls out of combat as soon as a fight target is inside Prowl's range (30 yd; 20 yd when the mob already has a victim, 10 yd when it is also moving), shifting into Cat Form first when needed. An attack order holds the first auto-attack until the prowl lands, so the opener is not broken by a swing on the way in; the prowl drops again when the cat only travels or follows with no fight target in range.
 - Builds combo points using *Claw*, *Rake*, and *Shred*, spending points on *Rip* and *Ferocious Bite*; fires *Tiger's Fury* as a damage buff.
 - On Forever, a Feral cat with the talent casts *Shifting Power* when its energy drops below 30 and it still has mana: the conversion refills the energy bar, ranked below *Innervate* for a thirsty healer and above the *Faerie Fire* refresh. The row exists only in the Forever build. No trainer on this core teaches the spell and the automated `.tb train` pass did not apply it, so a pooled bot needs `.tb learn` before the row can fire.
 - Drops threat with *Cower* at medium threat (60% or more) in party and raid encounters.
