@@ -54,6 +54,9 @@ namespace ai
 	public:
 		PlayerTravelInfo() {};
 		PlayerTravelInfo(Player* player);
+		// The login scatter runs before the bot's brain exists, so the position, level and team are all it can snapshot:
+		// the destination search passes onlyPossible=false and reads no other member.
+		PlayerTravelInfo(const WorldPosition& pos, uint32 botLevel, Team faction);
 
 		const WorldPosition& getPosition() const { return position; }
 		const WorldPosition& GetHomebind() const { return homebind; }
