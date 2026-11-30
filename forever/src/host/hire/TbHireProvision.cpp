@@ -630,7 +630,7 @@ void StepRaidJobs()
             selection.specIndex = RaidSlotSpecIndex(slot.classId, slot.role);
             if (!PickHireRace(master, slot.classId, selection.race))
             {
-                job.stopMessage = "no race of your faction can be a " + ClassName(slot.classId) + ".";
+                job.stopMessage = "no race of your faction can be a " + ai::ChatHelper::formatClass(slot.classId) + ".";
                 finished = true;
                 break;
             }
