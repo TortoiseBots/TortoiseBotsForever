@@ -21,7 +21,15 @@ pinned TDB) and writes the same plan with every unit row on a spawn of this worl
 Every kept row is written at its spawn's exact position, so the live check reads it as `matched`. Per-plan fixes (doors,
 moved boss points) are applied after that from PLAN_FIXES below; each one says why. The report goes to stderr.
 
+`--from-steps` writes a plan from a Turtle-route export, which carries no unit rows (TBF #546): every pull's pack
+members are made from this world's spawns (nearest pairs first across the plan; a patroller through its own waypoint
+path), a pull whose pack stands farther than the route's point is re-centred on it, a pull a script summons (no spawn at
+all) keeps no unit rows, and a Turtle-only boss, entry or whole leg goes (EVENT_BOSSES, TURTLE_ONLY, DROP_LEGS name
+each). The object steps are moved to this world's object spawn; a script-made object stays where the route put it.
+
 usage: python3 forever/tools/plan_rows_forever.py --sql <exported plan_<plan>.sql> --out <file.sql> [--report <file.md>]
+       python3 forever/tools/plan_rows_forever.py --from-steps --plan <name> --sql <data/sql/world/migration.sql> \
+           --source <the plan row's source> --out <file.sql> [--boss-names <tsv>]
 """
 import argparse
 import math
@@ -327,12 +335,277 @@ NEVER_KILLABLE = {
 # Bosses with no creature row that this world's scripts bring in: their boss steps stay.
 EVENT_BOSSES = {
     10813: "Balnazzar: Grand Crusader Dathrohan (10812) turns into him in the fight (Stratholme)",
+    # Turtle-route plans (--from-steps): each entry is summoned by the instance script named.
+    7273: "Gahz'rilla: the gong (object 141832, Mallet 9240) summons him (classic_instance_zulfarrak)",
+    7275: "Shadowpriest Sezz'ziz: the pyramid event summons him at 1889.23 1207.72 (classic_instance_zulfarrak)",
+    14515: "High Priestess Arlokk: the arena gong summons her",
+    12018: "Majordomo Executus: the seventh rune summons him (boss_majordomo_executus)",
+    11502: "Ragnaros: Majordomo's dialogue summons him (boss_majordomo_executus)",
+    15989: "Sapphiron: the Naxxramas wing event brings him in (classic_boss_sapphiron)",
 }
 
 PLAN_FIXES = {
     'deadmines': fix_deadmines,
     'shadowfang_keep': fix_shadowfang_keep,
 }
+
+# Turtle custom content this world does not have. A no-spawn entry alone is not proof (a script may summon it), so this
+# list names only entries known to be Turtle-only; they leave every entry list, and a pull left with none is dropped.
+TURTLE_ONLY = {
+    49016: "Russell Brower, a Turtle NPC in Onyxia's Lair",
+    49017: "Donnelly Dunwald, a Turtle NPC in Onyxia's Lair",
+    52150: "Shadowforge Guardian, Turtle Molten Core trash (map 409 has no spawn)",
+    52151: "Shadowforge Hierophant, Turtle Molten Core trash (map 409 has no spawn)",
+    52152: "Turtle Molten Core trash (no creature template in this world)",
+    62500: "a Turtle Farraki arena mob (map 209 has no spawn)",
+}
+
+# The same creature under another id in this world (the Turtle route names the Turtle id).
+ENTRY_REMAP = {
+    'zul_gurub': {14599: 14509},   # High Priest Thekal
+}
+
+# Legs of the Turtle route that are all Turtle custom content: their waypoints lead through rooms this world's spawns
+# do not fill, so the leg goes whole rather than leaving a walk nobody needs.
+DROP_LEGS = {
+    'zulfarrak': {'farraki_arena', 'zeljeb'},
+}
+
+# Columns of the ForeverCore-only unit table (the exporter's schema), for a source export that carries no unit rows.
+STEP_UNIT_COLS = ('plan', 'leg', 'seq', 'idx', 'entry', 'x', 'y', 'z', 'role', 'comment')
+
+
+def read_objects(mp):
+    """{entry: [(x, y, z)]} of the map's gameobject spawns, from the same TSV as read_spawns (kind 'object')."""
+    objects = defaultdict(list)
+    with open(os.path.join(DATA, f'spawns-map{mp}.tsv')) as f:
+        for line in f:
+            if line.startswith('#') or not line.strip():
+                continue
+            g, e, x, y, z, _mt, kind, _path = line.rstrip('\n').split('\t')
+            if kind == 'object':
+                objects[int(e)].append((float(x), float(y), float(z)))
+    return objects
+
+
+def apply_remap(plan, steps, units, log):
+    """The plan's Turtle ids to this world's: ENTRY_REMAP entries, and Turtle-only entries dropped from every list."""
+    remap = ENTRY_REMAP.get(plan['plan'], {})
+    for s in steps:
+        if s['entry'] in remap:
+            log.append(f"  entry {s['entry']} -> {remap[s['entry']]} leg {s['leg']} seq {s['seq']} ({s['kind']})")
+            s['entry'] = remap[s['entry']]
+        if s['entries']:
+            es = [int(e) for e in str(s['entries']).split(',') if e.strip()]
+            known = [e for e in es if e not in TURTLE_ONLY]
+            if known != es:
+                for e in es:
+                    if e in TURTLE_ONLY:
+                        log.append(f"  dropped entry {e} from leg {s['leg']} seq {s['seq']} ({s['kind']}): {TURTLE_ONLY[e]}")
+                s['entries'] = ','.join(str(e) for e in known)
+    for u in units:
+        u['entry'] = remap.get(u['entry'], u['entry'])
+    for key in ('cc_priority', 'cc_always', 'kill_first'):
+        if plan.get(key):
+            es = [int(e) for e in str(plan[key]).split(',') if e.strip()]
+            plan[key] = ','.join(str(e) for e in (remap.get(e, e) for e in es) if e not in TURTLE_ONLY)
+
+
+def entries_of(step):
+    """The step's `entries` column as the integers it lists (the SQL parser keeps it as text)."""
+    return [int(e) for e in str(step.get('entries', '')).split(',') if e.strip()]
+
+
+def step_distance(step, spawn, paths):
+    """The 3D distance from a step's point to a spawn, or to the nearest node of the patroller's own path."""
+    d = math.dist((step['x'], step['y'], step['z']), (spawn['x'], spawn['y'], spawn['z']))
+    for node in paths.get(spawn['path'], []):
+        d = min(d, math.dist((step['x'], step['y'], step['z']), node))
+    return d
+
+
+def synth_units(plan, steps, spawns, paths, log):
+    """The unit rows of a source export that carries none (a Turtle-route export): one row per pack member at its spawn.
+
+    A pull takes the free spawns of its entries nearest its point (a patroller through its own waypoint path as well),
+    nearest pairs first across the plan, so one spawn serves one step; its radius grows to cover what it took. A boss
+    takes its boss entry (role boss) and each of its `first` entries (role first). A pull whose entries have no spawn
+    anywhere (a script summons the pack, e.g. Zul'Farrak's Shallow Graves) stays with no unit row; a pull whose entries
+    do have spawns but none this close is dropped with the reason.
+    """
+    by_entry = defaultdict(list)
+    for s in spawns:
+        by_entry[s['entry']].append(s)
+    used = set()
+    units = []
+
+    def unit(step, spawn, entry, role):
+        return dict(plan=plan['plan'], leg=step['leg'], seq=step['seq'], idx=0, entry=entry, x=spawn['x'],
+                    y=spawn['y'], z=spawn['z'], role=role, comment='')
+
+    ordered = sorted(steps, key=lambda s: (s['leg'], s['seq']))
+    for st in ordered:
+        if st['kind'] != 'boss':
+            continue
+        free = [s for s in by_entry.get(st['entry'], []) if s['guid'] not in used]
+        if free:
+            spawn = min(free, key=lambda s: d3(st, s))
+            if d3(st, spawn) <= 60:
+                used.add(spawn['guid'])
+                units.append(unit(st, spawn, st['entry'], 'boss'))
+                if d3(st, spawn) > 3:
+                    log.append(f"  boss {st['entry']} leg {st['leg']} seq {st['seq']}: point {d3(st, spawn):.1f} yd to its spawn")
+                st['x'], st['y'], st['z'] = spawn['x'], spawn['y'], spawn['z']
+        for entry in entries_of(st):
+            free = [s for s in by_entry.get(entry, []) if s['guid'] not in used]
+            if not free:
+                continue
+            spawn = min(free, key=lambda s: d3(st, s))
+            if d3(st, spawn) <= max(float(st['radius']), 30):
+                used.add(spawn['guid'])
+                units.append(unit(st, spawn, entry, 'first'))
+
+    pulls = [st for st in ordered if st['kind'] == 'pull']
+
+    def match(i, limit):
+        st = pulls[i]
+        out = []
+        for entry in entries_of(st):
+            for spawn in by_entry.get(entry, []):
+                if spawn['guid'] in used:
+                    continue
+                d = step_distance(st, spawn, paths)
+                if d <= limit:
+                    out.append((round(d, 4), spawn['guid'], entry, spawn))
+        out.sort(key=lambda p: (p[0], p[1]))
+        return out
+
+    pairs = [(d, i, guid, entry, spawn)
+             for i in range(len(pulls))
+             for d, guid, entry, spawn in match(i, min(max(float(pulls[i]['radius']), 8) + 6, 30))]
+    pairs.sort(key=lambda p: (p[0], p[1], p[2]))
+    got = defaultdict(list)
+    for d, i, guid, entry, spawn in pairs:
+        if guid in used:
+            continue
+        used.add(guid)
+        got[i].append((d, entry, spawn))
+    # a pull whose pack stands farther than that (the Turtle route's point and this world's spawns differ) is re-centred
+    # on the nearest free spawn of its entries, within 40 yd, rather than widening the radius over the next pack
+    for i, st in enumerate(pulls):
+        if i in got:
+            continue
+        free = [s for e in entries_of(st) for s in by_entry.get(e, []) if s['guid'] not in used]
+        if not free:
+            continue
+        anchor = min(free, key=lambda s: step_distance(st, s, paths))
+        apart = step_distance(st, anchor, paths)
+        if apart > 40:
+            continue
+        log.append(f"  pull leg {st['leg']} seq {st['seq']}: re-centred {apart:.1f} yd on the spawn of {anchor['entry']}")
+        st['x'], st['y'], st['z'] = anchor['x'], anchor['y'], anchor['z']
+        for _d, guid, entry, spawn in match(i, 12):
+            if guid in used:
+                continue
+            used.add(guid)
+            got[i].append((step_distance(st, spawn, paths), entry, spawn))
+    for i, st in enumerate(pulls):
+        if i not in got:
+            continue
+        farthest = max(d for d, _e, _s in got[i])
+        st['radius'] = max(float(st['radius']), min(30.0, math.ceil((farthest + 0.5) * 10) / 10))
+        for d, entry, spawn in got[i]:
+            role = 'patrol' if spawn['move'] == 2 or spawn['path'] else 'pack'
+            units.append(unit(st, spawn, entry, role))
+    for i, st in enumerate(pulls):
+        if i in got:
+            continue
+        entries = entries_of(st)
+        missing = [e for e in entries if not by_entry.get(e)]
+        if missing and len(missing) == len(entries):
+            log.append(f"  pull leg {st['leg']} seq {st['seq']}: entries {','.join(str(e) for e in entries)} "
+                       f"have no spawn on this map (a script summons them): no unit rows")
+            continue
+        log.append(f"  dropped pull leg {st['leg']} seq {st['seq']} at {st['x']:.1f} {st['y']:.1f} {st['z']:.1f} "
+                   f"({st['entries']}): no free spawn of {','.join(str(e) for e in entries)} within reach")
+        steps.remove(st)
+    return units, used
+
+
+def snap_object_points(steps, objects, spawns, log):
+    """The object steps take this world's object position: the nearest spawn of their entry (a corpse entry through the
+    map's creature spawns). A script-made object with no spawn stays where the route put it."""
+    by_entry = defaultdict(list)
+    for s in spawns:
+        by_entry[s['entry']].append((s['x'], s['y'], s['z']))
+    for st in steps:
+        if st['kind'] not in ('open', 'open_proof', 'use_on', 'wait_object', 'ritual', 'loot') or not st['entry']:
+            continue
+        candidates = objects.get(st['entry']) or by_entry.get(st['entry']) or []
+        if not candidates:
+            log.append(f"  object {st['entry']} leg {st['leg']} seq {st['seq']} ({st['kind']}): no spawn on this map "
+                       f"(made by a script); the point stays")
+            continue
+        best = min(candidates, key=lambda p: math.dist((st['x'], st['y'], st['z']), p))
+        d = math.dist((st['x'], st['y'], st['z']), best)
+        if d > 1.5:
+            if d > 60:
+                log.append(f"  object {st['entry']} leg {st['leg']} seq {st['seq']} ({st['kind']}): nearest spawn "
+                           f"{d:.1f} yd away, the point stays")
+                continue
+            log.append(f"  object {st['entry']} leg {st['leg']} seq {st['seq']} ({st['kind']}): point moved {d:.1f} yd "
+                       f"to its spawn")
+            st['x'], st['y'], st['z'] = best
+
+
+def drop_orphan_approaches(steps, log):
+    """A pull's `--approach-hops` moves go with the pull: a move to "pull group N approach" whose pull group is not in
+    its leg any more (the pack was Turtle-only) would walk the party to an empty spot."""
+    groups = defaultdict(set)
+    for s in steps:
+        if s['kind'] == 'pull':
+            m = re.match(r'pull group (\d+)', str(s['comment']))
+            if m:
+                groups[s['leg']].add(m.group(1))
+    for s in list(steps):
+        m = re.match(r'pull group (\d+) approach$', str(s['comment'])) if s['kind'] == 'move' else None
+        if m and m.group(1) not in groups[s['leg']]:
+            log.append(f"  dropped approach move leg {s['leg']} seq {s['seq']}: its pull group {m.group(1)} is gone")
+            steps.remove(s)
+
+
+def prune_legs(steps, units, legs, original_nonmove, log):
+    """A leg that had pulls, bosses or events and has none left was all Turtle custom content: it goes whole, and the
+    later legs close up. A leg that was only moves stays (a corridor)."""
+    have = {s['leg'] for s in steps}
+    nonmove = {s['leg'] for s in steps if s['kind'] not in ('move', 'move_direct', 'move_hop_exact')}
+    names = {l['leg']: l['name'] for l in legs}
+    for leg in sorted(set(original_nonmove) - nonmove):
+        log.append(f"  dropped leg {leg} ({names.get(leg, '?')}): every pull, boss and event row in it was Turtle-only")
+    remap = {leg: n for n, leg in enumerate(sorted(have))}
+    for s in steps:
+        s['leg'] = remap[s['leg']]
+    for u in units:
+        u['leg'] = remap[u['leg']]
+    kept = [dict(l, leg=remap[l['leg']]) for l in legs if l['leg'] in remap]
+    return kept, steps, units
+
+
+def renumber(steps, units):
+    for leg in sorted({s['leg'] for s in steps}):
+        ls = sorted([s for s in steps if s['leg'] == leg], key=lambda s: s['seq'])
+        seq = {s['seq']: n for n, s in enumerate(ls)}
+        for s in ls:
+            s['seq'] = seq[s['seq']]
+        for u in units:
+            if u['leg'] == leg:
+                u['seq'] = seq[u['seq']]
+    units.sort(key=lambda u: (u['leg'], u['seq'], u['idx']))
+    n = defaultdict(int)
+    for u in units:
+        u['idx'] = n[(u['leg'], u['seq'])]
+        n[(u['leg'], u['seq'])] += 1
+    steps.sort(key=lambda s: (s['leg'], s['seq']))
 
 # ------------------------------------------------------------------------------------------------------------- writing
 
@@ -342,6 +615,18 @@ def sql_val(v):
     if isinstance(v, float):
         return f'{v:.3f}'
     return str(v)
+
+
+# The plan tables' text columns (forever/sql/world/2026_11_20_00_tortoisebots_plans.sql): a longer text makes the
+# live updater refuse the file (MySQL error 1406), so the writer clamps it.
+WIDTHS = {
+    ('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('ai_dungeon_plan', 'comment'): 255,
+    ('ai_dungeon_leg', 'name'): 32, ('ai_dungeon_leg', 'comment'): 255,
+    ('ai_dungeon_step', 'kind'): 16, ('ai_dungeon_step', 'entries'): 255, ('ai_dungeon_step', 'comment'): 255,
+    ('ai_dungeon_step_unit', 'role'): 8, ('ai_dungeon_step_unit', 'comment'): 255,
+    ('ai_dungeon_leg_need', 'name'): 64, ('ai_dungeon_leg_need', 'how'): 255, ('ai_dungeon_leg_need', 'comment'): 255,
+    ('ai_dungeon_boss', 'name'): 64,
+}
 
 
 def write(path, header, plan, P, steps, units):
@@ -360,10 +645,20 @@ def write(path, header, plan, P, steps, units):
         if not rows:
             continue
         cols = P[t][0]
+        for r in rows:
+            for c in cols:
+                w = WIDTHS.get((t, c))
+                if w is not None and isinstance(r[c], str) and len(r[c]) > w:
+                    r[c] = r[c][:w]
         L.append(f"INSERT INTO `{t}` (" + ', '.join(f'`{c}`' for c in cols) + ') VALUES')
         L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) for c in cols) + ')' for r in rows) + ';')
     if 'ai_dungeon_boss' in P:
         cols, rows = P['ai_dungeon_boss']
+        for r in rows:
+            for c in cols:
+                w = WIDTHS.get(('ai_dungeon_boss', c))
+                if w is not None and isinstance(r[c], str) and len(r[c]) > w:
+                    r[c] = r[c][:w]
         L.append(f"INSERT INTO `ai_dungeon_boss` (" + ', '.join(f'`{c}`' for c in cols) + ') VALUES')
         L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) for c in cols) + ')' for r in rows))
         L.append("ON DUPLICATE KEY UPDATE `name` = IF(VALUES(`name`) <> '', VALUES(`name`), `name`);")
@@ -376,22 +671,90 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--sql', required=True)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--plan', default='', help='the plan of a migration that carries several (default: the file holds one)')
     ap.add_argument('--source', default='', help='the plan row source text (at most 64 characters)')
+    ap.add_argument('--from-steps', action='store_true',
+                    help='the export has no ai_dungeon_step_unit rows (a Turtle route): make them from this map\'s '
+                         'spawns, take out the Turtle-only entries and legs, and put the object steps on their spawns')
+    ap.add_argument('--boss-names', default='', help='a TSV of map, entry, name for the ai_dungeon_boss rows')
     a = ap.parse_args()
     text = open(a.sql).read()
+    P = parse_sql(text)
+    if a.plan:
+        for t in ('ai_dungeon_plan', 'ai_dungeon_leg', 'ai_dungeon_step', 'ai_dungeon_step_unit', 'ai_dungeon_leg_need'):
+            if t in P:
+                P[t] = (P[t][0], [r for r in P[t][1] if r.get('plan') == a.plan])
+        if not P['ai_dungeon_plan'][1]:
+            raise SystemExit(f"{a.plan}: no ai_dungeon_plan row in {a.sql}")
+    plan = dict(P['ai_dungeon_plan'][1][0])
+    if a.source:
+        plan['source'] = a.source[:64]
+    steps = [dict(s) for s in P['ai_dungeon_step'][1]]
+    units = [dict(u) for u in P['ai_dungeon_step_unit'][1]] if 'ai_dungeon_step_unit' in P else []
+    spawns, paths = read_spawns(plan['map'])
+    log = [f"{plan['plan']} (map {plan['map']}): {len(steps)} steps, {len(units)} unit rows in; {len(spawns)} creature spawns on the map"]
+
+    if a.from_steps:
+        objects = read_objects(plan['map'])
+        legs = [dict(l) for l in P['ai_dungeon_leg'][1]]
+        log.append(f"  from-steps: {len(objects)} object entries, {len(legs)} legs")
+        apply_remap(plan, steps, units, log)
+        original_nonmove = {s['leg'] for s in steps if s['kind'] not in ('move', 'move_direct', 'move_hop_exact')}
+        drop = DROP_LEGS.get(plan['plan'], set())
+        for l in legs:
+            if l['name'] in drop:
+                log.append(f"  dropped leg {l['leg']} ({l['name']}): a Turtle custom leg")
+                steps = [s for s in steps if s['leg'] != l['leg']]
+        original_nonmove = {leg for leg in original_nonmove if leg not in {l['leg'] for l in legs if l['name'] in drop}}
+        spawned = {s['entry'] for s in spawns}
+        for s in list(steps):
+            if s['kind'] == 'boss' and s['entry'] not in spawned:
+                if s['entry'] in EVENT_BOSSES:
+                    log.append(f"  kept boss step leg {s['leg']} seq {s['seq']}: {s['entry']} has no spawn row: {EVENT_BOSSES[s['entry']]}")
+                else:
+                    log.append(f"  dropped boss step leg {s['leg']} seq {s['seq']}: boss {s['entry']} has no spawn on this map (a Turtle-only boss)")
+                    steps.remove(s)
+        units, _used = synth_units(plan, steps, spawns, paths, log)
+        drop_orphan_approaches(steps, log)
+        snap_object_points(steps, objects, spawns, log)
+        legs, steps, units = prune_legs(steps, units, legs, original_nonmove, log)
+        renumber(steps, units)
+        names = {}
+        if a.boss_names:
+            with open(a.boss_names) as f:
+                for line in f:
+                    if line.startswith('#') or not line.strip():
+                        continue
+                    m, e, name = line.rstrip('\n').split('\t', 2)
+                    names[(int(m), int(e))] = name
+        boss_rows = []
+        seen = set()
+        for s in steps:
+            if s['kind'] == 'boss' and s['entry'] and s['entry'] not in seen:
+                seen.add(s['entry'])
+                boss_rows.append(dict(map=plan['map'], entry=s['entry'], name=names.get((plan['map'], s['entry']), '')))
+        P['ai_dungeon_leg'] = (P['ai_dungeon_leg'][0], legs)
+        P['ai_dungeon_step_unit'] = (list(STEP_UNIT_COLS), units)
+        P['ai_dungeon_boss'] = (['map', 'entry', 'name'], boss_rows)
+        plan['comment'] = 'plan v1, draft (re-derived for ForeverCore from the Turtle route)'
+        header = [f"-- {plan['plan']} (map {plan['map']}): the Turtle-route export {os.path.basename(a.sql)} re-derived for",
+                  "-- ForeverCore by forever/tools/plan_rows_forever.py --from-steps: every unit row stands on a spawn of",
+                  f"-- this world (forever/data/plans/spawns-map{plan['map']}.tsv), the boss steps are the bosses this world has, and",
+                  "-- the Turtle-only entries and legs are out. Not live-checked: treat it as a draft.",
+                  "-- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.",
+                  "-- Idempotent: one transaction per plan deletes the plan's own rows child first, then inserts them;",
+                  "-- the boss table is shared by every plan on the map, so the export never deletes from it.",
+                  ""]
+        write(a.out, header, plan, P, steps, units)
+        log.append(f"  out: {len(legs)} legs, {len(steps)} steps, {len(units)} unit rows, {len(boss_rows)} boss rows -> {a.out}")
+        print('\n'.join(log), file=sys.stderr)
+        return
+
     header = [l for l in text.split('\n') if l.startswith('--') and not re.match(r'-- \w+: map ', l)]
     header = header[:header.index('-- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.') + 1] \
         if '-- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.' in header else header
     header = ['-- TBF #159: re-anchored to this world by forever/tools/plan_rows_forever.py from the export below: every unit row',
               '-- stands on a spawn of the pinned world DB (forever/data/plans/spawns-map<N>.tsv); see the script for the rules.'] + header + ['']
-    P = parse_sql(text)
-    plan = dict(P['ai_dungeon_plan'][1][0])
-    if a.source:
-        plan['source'] = a.source[:64]
-    steps = [dict(s) for s in P['ai_dungeon_step'][1]]
-    units = [dict(u) for u in P['ai_dungeon_step_unit'][1]]
-    spawns, paths = read_spawns(plan['map'])
-    log = [f"{plan['plan']} (map {plan['map']}): {len(steps)} steps, {len(units)} unit rows in; {len(spawns)} creature spawns on the map"]
     units, absent, used = reanchor(plan, steps, units, spawns, paths, log)
     for e, why in NEVER_KILLABLE.items():
         if any(u['entry'] == e for u in units):

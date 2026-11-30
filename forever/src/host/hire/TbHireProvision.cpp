@@ -14,6 +14,7 @@
 
 
 #include "host/hire/TbHireAccounts.h"   // P1: a hire account with room for one more character
+#include "host/TbFieldKit.h"
 #include "host/gear/TbGearGen.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbTalents.h"
@@ -254,6 +255,9 @@ void Provision(Player* bot, Pending const& pending)
         LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: no tier {} set for {} ({}); the levelled kit stays",
             pending.gearTier, bot->GetName(), specArg.empty() ? "auto" : specArg);
     gear::RememberGearMode(uint32(bot->GetGUID().GetCounter()), GearMode{ pending.gearTier, 0 });
+    // Field kit after the kit and the tier set: a bag slot the gear pass filled is not taken by a stack, and the
+    // reagent/potion/food/bandage/thrown grants are the ones the hourly sweep re-runs.
+    fieldkit::Stock(bot);
     bot->SaveToDB();
 }
 
