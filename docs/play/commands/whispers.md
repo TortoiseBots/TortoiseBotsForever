@@ -19,7 +19,7 @@ You can command one bot directly by whispering it (`/w <BotName> <words>`). In t
 For the command words below, a bot reads only a whisper, a party line or a party-leader line. The multi-user object words ([below](#multi-user-objects-and-summons)) are also read from a raid line, addressed to the bot by name or with `all`:
 
 - The sender must be a **real player** in the world. A bot, a creature or the console cannot order a bot.
-- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
+- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers and the words of the owner tier below, which a claimed guild bot also takes from the player who claimed it, or from a guild officer whose rank may edit officer notes. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
 - The bot must be a **host bot running the AI engine**. Bots without an engine do nothing with these chat commands.
 - Lines longer than **255 bytes** are dropped, and addon-channel messages never command a bot.
 - The bot's `chat` strategy must be on. Every class kit gets it, so an ordinary bot always has it.
@@ -31,7 +31,7 @@ Commands fall into three tiers, checked before the bot acts:
 | Tier | Who may use it | Examples |
 | :--- | :--- | :--- |
 | **Group member** | The bot's master, its commander, or a member of its group | `follow`, `stay`, `attack`, `flee`, `pull`, `rti`, `position`, `who`, `stats`, `spells`, `c`, `help` |
-| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `destroy`, `outfit`, `mail`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
+| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), a claimed guild bot's claimer or a guild officer whose rank may edit officer notes, or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `destroy`, `outfit`, `keep`, `mail`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
 | **GM only** | A GameMaster | `debug`, `cdebug`, `cs`, `log`, `set value`, `reset ai`, `reset strats`, `reset values` |
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
@@ -95,7 +95,25 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `outfit` | `<name> replace` | Owner or GM | Takes every worn piece off into the bags, then wears the named set. |
 | `outfit` | `<name> update` | Owner or GM | Replaces the set with the items the bot is wearing now. |
 | `outfit` | `<name> reset` | Owner or GM | Forgets the named set. |
+| `keep` | `[none\|keep\|equip\|bag\|greed\|need\|?] <item link or name>` | Owner or GM | Pins what the bot must do with the item (see [below](#pinning-an-item)); `keep ?` lists the pins. |
 | `loot` / `add all loot` | none | Owner or GM | Loots nearby corpses, nodes and chests. |
+
+<a id="pinning-an-item"></a>
+#### Pinning an item
+
+`keep` pins one item so the bot keeps the rule for it everywhere it decides what to do with that item:
+
+```text
+/w Tanky keep [Cured Leather Vest]        keep it: never sell or destroy it
+/w Tanky keep equip [Cured Leather Vest]  always wear it over another piece
+/w Tanky keep bag [Cured Leather Vest]    leave it in the bags, never equip it
+/w Tanky keep greed [Cured Leather Vest]  fetch more of it and always roll greed
+/w Tanky keep need [Cured Leather Vest]   fetch more of it and always roll need
+/w Tanky keep none [Cured Leather Vest]   clear the pin
+/w Tanky keep ?                           list every pinned item with its rule
+```
+
+The item is a link, a name from the bags or bank, or a bag/bank search; a bare `keep` prints the usage. The pin is saved with the bot's other AI values, so it survives a relog and a server restart. A kept item is not sold by `s`; an `equip` item is worn over another piece and not replaced by auto-equip; a `bag` item is never equipped; `greed`/`need` decide the bot's roll on that item; `keep ?` answers one line per pin.
 
 ### Vendors, repairs and money
 
@@ -319,6 +337,7 @@ A success answers `soulstone on <Name>`.
 ## Not on ForeverCore yet
 
 These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
+These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `outfit`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
 
 ## See also
 

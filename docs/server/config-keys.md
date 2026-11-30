@@ -612,7 +612,7 @@ relates_to:
 | `AiPlayerbot.CommandPrefix` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.CommandSeparator` | `"\\\\"` | string | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.PerfMonEnabled` | `0` | bool | yes | `ai/playerbot/PerformanceMonitor.cpp`, `ai/playerbot/PlayerbotAI.cpp` |
-| `AiPlayerbot.ExplicitDbStoreSave` | `0` | bool | yes | `ai/playerbot/strategy/actions/ChangeStrategyAction.cpp`, `ai/playerbot/strategy/actions/EquipAction.cpp`, `ai/playerbot/strategy/actions/OutfitAction.cpp` +2 more |
+| `AiPlayerbot.ExplicitDbStoreSave` | `0` | bool | yes | `ai/playerbot/strategy/actions/ChangeStrategyAction.cpp`, `ai/playerbot/strategy/actions/EquipAction.cpp`, `ai/playerbot/strategy/actions/KeepItemAction.cpp` +3 more |
 | `AiPlayerbot.RandomBotLoginWithPlayer` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RandomBotBgEnabled` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RandomBotBgQueueInterval` | `30000` | int | no | **not wired** — nothing in the Forever build reads it |

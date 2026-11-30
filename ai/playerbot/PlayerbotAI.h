@@ -616,7 +616,7 @@ public:
     // default to owner-or-GM so new debug/economy surface fails closed.
     enum class BotCommandAuthTier : uint8 { Tactical = 0, OwnerOrGm = 1, GmOnly = 2 };
     BotCommandAuthTier AuthTierForCommand(std::string const& command) const;
-    bool IsBotOwnerOrGm(Player const& fromPlayer) const;
+    bool IsBotOwnerOrGm(Player& fromPlayer) const;
     bool CheckBotCommandAuth(Player& fromPlayer, std::string const& command, bool silentDeny);
     float GetRange(std::string type);
 

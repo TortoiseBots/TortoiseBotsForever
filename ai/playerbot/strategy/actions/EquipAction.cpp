@@ -2,6 +2,7 @@
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/playerbot.h"
 #include "EquipAction.h"
+#include "ForceItemUsageStore.h"
 
 #include <set>
 
@@ -41,24 +42,6 @@ bool IsItemCurrentlyEquipped(Player* bot, Item* item)
         return item->GetBagSlot() == INVENTORY_SLOT_BAG_0 &&
             item->GetSlot() >= INVENTORY_SLOT_BAG_START && item->GetSlot() < INVENTORY_SLOT_BAG_END;
     return item->GetBagSlot() == INVENTORY_SLOT_BAG_0 && item->GetSlot() < INVENTORY_SLOT_ITEM_START;
-}
-
-bool SetForceItemUsageIfChanged(PlayerbotAI* ai, Item* item, ForceItemUsage usage, bool onlyIfNone)
-{
-    if (!ai || !item || !item->GetTemplate())
-        return false;
-    AiObjectContext* context = ai->GetAiObjectContext();
-    if (!context)
-        return false;
-    uint32 const itemId = item->GetEntry();
-    ForceItemUsage const current = AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", itemId, ForceItemUsage::FORCE_USAGE_NONE);
-    if (onlyIfNone && current != ForceItemUsage::FORCE_USAGE_NONE)
-        return false;
-    if (current == usage)
-        return false;
-    SET_AI_VALUE2(ForceItemUsage, "force item usage", itemId, usage);
-    RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
-    return true;
 }
 }
 

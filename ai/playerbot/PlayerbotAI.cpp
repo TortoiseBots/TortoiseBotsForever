@@ -36,6 +36,7 @@
 #include "../../runtime/WhyTrace.h"
 #include "../../runtime/BotActivityLease.h"
 #include "../../runtime/HireLifecycle.h"
+#include "../../runtime/ClaimLifecycle.h"
 #include "../../runtime/GuildOrderStore.h"
 #include "../../runtime/GuildOrderFishingPolicy.h"
 #include "playerbot/GuildOrderSources.h"
@@ -2877,12 +2878,16 @@ PlayerbotAI::BotCommandAuthTier PlayerbotAI::AuthTierForCommand(std::string cons
     // fails closed.
     return BotCommandAuthTier::OwnerOrGm;
 }
-bool PlayerbotAI::IsBotOwnerOrGm(Player const& fromPlayer) const
+bool PlayerbotAI::IsBotOwnerOrGm(Player& fromPlayer) const
 {
     WorldSession const* session = fromPlayer.GetSession();
     if (!session)
         return false;
     if (session->GetSecurity() > SEC_PLAYER)
+        return true;
+    // A guild bot the sender claimed, or one of the sender's guild whose rank may edit officer notes: `.bot` and
+    // PlayerbotSecurity::LevelFor already grant that player the same control, so the whisper tier reads it too.
+    if (bot && TortoiseBots::ClaimLifecycle::Instance().MayControl(uint32(bot->GetGUID().GetCounter()), &fromPlayer))
         return true;
     uint32 senderAccount = session->GetAccountId();
     if (!senderAccount)
