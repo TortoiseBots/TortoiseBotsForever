@@ -228,7 +228,6 @@ class LiveRepository(unittest.TestCase):
         "AiPlayerbot.HireGearOptionalMaps",
         "AiPlayerbot.PatchwerkOpeningDelay",
         "AiPlayerbot.RandomBotBgEnabled",
-        "AiPlayerbot.RandomBotInvitePlayer",
     )
 
     def test_a_dead_key_cannot_return_to_wired_without_a_consumer(self):

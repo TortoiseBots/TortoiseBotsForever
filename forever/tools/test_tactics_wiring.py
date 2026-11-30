@@ -260,8 +260,8 @@ def check_interrupt_probe_in_range(src):
 
 def check_pullback_default_hold(src):
     body = function_body(strip_comments(src), "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
-    if "option.hasSeconds ? option.seconds : kPullJoinDelaySeconds;" not in body or "PausePartyPullHold(bot, holdDelay," not in body:
-        raise AssertionError("a default pullback no longer keeps the 3 s party hold")
+    if "uint32 const delay = PullJoinDelay(true, option);" not in body or "PausePartyPullHold(bot, delay," not in body:
+        raise AssertionError("a default pullback no longer keeps the configured party hold")
 
 
 def check_cmd_interrupt(src):
