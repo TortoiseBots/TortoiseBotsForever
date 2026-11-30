@@ -80,10 +80,11 @@ class TestGuildOrderBankerLegWiring(unittest.TestCase):
         self.assertIn("HasBankerLeg(botGuidLow)", buy)
         self.assertIn("ResumeBankerLeg(", buy)
         # The leg comes first: an out-of-reach auctioneer must not turn the bot
-        # back before the banker is reached.
-        self.assertLess(buy.index("HasBankerLeg(botGuidLow)"),
-                        buy.index("FindNearestFactionAuctioneer"))
-        self.assertLess(buy.index("ResumeBankerLeg("), buy.index("FindNearestFactionAuctioneer"))
+        # back before the banker is reached. The counter search is ReachCounter.
+        self.assertLess(buy.index("HasBankerLeg(botGuidLow)"), buy.index("ReachCounter("))
+        self.assertLess(buy.index("ResumeBankerLeg("), buy.index("ReachCounter("))
+        self.assertIn("FindNearestFactionAuctioneer",
+                      body(orders, "static CounterResult ReachCounter("))
         # The top-up starts the leg instead of walking to the banker itself.
         top_up = body(orders, "bool StepGuildGoldTopUp(")
         self.assertIn("StartBankerLeg(", top_up)

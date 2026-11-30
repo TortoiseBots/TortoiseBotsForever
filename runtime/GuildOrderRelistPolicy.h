@@ -40,10 +40,13 @@ inline RelistState RelistStateFromDb(uint32_t value)
 
 // One posted relist: what the auction house holds for the guild. `seq` is the
 // per-bot row key of the store (the second part of the table's primary key).
-// The listing terms are the identity the core gives back: the sale mail body
-// carries the bid, buyout and deposit of the auction that settled, and an
-// expired mail returns the posted stack. `expires_at` is the posting plus its
-// duration, so an expired notification can only settle a listing that is over.
+// Every surplus is stackable, so ForeverCore requires it to be posted as a
+// commodity: the listing has no start bid and sells per unit, and the sale
+// mail carries the units sold and the total they paid. `unit_price`, `count`
+// and `deposit` are what identifies the posting; `bid`/`buyout` keep the terms
+// the row was posted with for the query views. An expired mail returns the
+// posted stack. `expires_at` is the posting plus its duration, so an expired
+// notification can only settle a listing that is over.
 struct RelistLedgerEntry
 {
     uint32_t seq = 0;
@@ -52,8 +55,8 @@ struct RelistLedgerEntry
     uint32_t itemId = 0;
     uint32_t count = 0;
     uint32_t unitPrice = 0;
-    uint32_t bid = 0;        // the start bid the stack was posted with
-    uint32_t buyout = 0;     // the listing's buyout for the whole stack
+    uint32_t bid = 0;        // 0 for a commodity posting (there is no start bid)
+    uint32_t buyout = 0;     // the whole stack's buyout: unit price x count
     uint32_t deposit = 0;    // the deposit the auction house charged
     uint64_t postedAtSec = 0;
     uint64_t expiresAtSec = 0;
@@ -63,12 +66,14 @@ struct RelistLedgerEntry
     uint32_t heldCount = 0;  // returned items waiting for the bank trip
 };
 
-// The auction mail fields the matching rules read. The core writes
-// "<item>:<random>:<state>" as the subject of an auction notification
-// (Mail.h AuctionMailState: 2 successful, 3 expired) and, for a sale, the
-// listing terms into the body: "<bidder>:<bid>:<buyout>:<deposit>:<cut>"
-// (AuctionHouseMgr::SendAuctionSuccessfulMail). The item id in the subject is
-// the same template entry the ledger row was posted with.
+// The auction mail fields the matching rules read. ForeverCore writes
+// "<item>:<discriminator>:<state>:<auction>:<count>:..." as the subject of an
+// auction notification (Mail.h AuctionMailState: 2 sold, 3 expired). A sold
+// commodity's body is "<bidder>:<total paid>:<units sold>:<deposit share>:<cut>:0"
+// (AuctionHouseObject::SendAuctionSold from the commodity purchase): the
+// second number is the total, not a per-unit price, and there is no start bid.
+// The item id in the subject is the template entry the ledger row was posted
+// with.
 struct RelistMail
 {
     bool auction = false;       // stationery is the auction house
@@ -79,9 +84,9 @@ struct RelistMail
     uint32_t itemId = 0;        // first returned item's entry (expired mail)
     uint32_t count = 0;         // its count
     bool bodyParsed = false;    // a sale notification body was read
-    uint32_t bodyBid = 0;       // what the buyer paid
-    uint32_t bodyBuyout = 0;    // the listing's buyout
-    uint32_t bodyDeposit = 0;   // the listing's deposit
+    uint32_t bodyBid = 0;       // total the buyer paid (units sold x unit price)
+    uint32_t bodyBuyout = 0;    // units sold
+    uint32_t bodyDeposit = 0;   // the share of the deposit the sale returned
 };
 
 inline constexpr uint32_t kRelistMailSuccessful = 2;
@@ -101,19 +106,25 @@ inline bool RelistListingPassed(RelistLedgerEntry const& entry, uint64_t nowSec)
     return entry.expiresAtSec && nowSec >= entry.expiresAtSec;
 }
 
-// What one mail settles for the entry. A sale must carry the listing's own
-// buyout and deposit, and a bid between the posted start bid and the buyout: a
-// different auction of the same item (or the bot's own sale) never matches.
-// An expired notification must return the posted count after the listing ran
-// out; a won-auction mail (state 1) never counts as a return.
+// What one mail settles for the entry. A commodity sale must pay exactly the
+// row's unit price for the units it reports, sell no more than the row still
+// holds, and return no more deposit than the posting paid: another listing of
+// the same item has a different price, and the bot's own sale is its own row.
+// A sale may be partial (a buyer takes part of the stack); the row then
+// settles the gold and the rest of that listing is not tracked, because a
+// second settlement could not tell the two sales apart. An expired
+// notification must return the whole posted count after the listing ran out;
+// a won-auction mail (state 1) never counts as a return.
 inline RelistMailKind RelistMailMatch(RelistLedgerEntry const& entry, RelistMail const& mail,
     uint64_t nowSec)
 {
-    if (!entry.itemId || !entry.count || !mail.auction || mail.subjectItemId != entry.itemId)
+    if (!entry.itemId || !entry.count || !entry.unitPrice || !mail.auction ||
+        mail.subjectItemId != entry.itemId)
         return RelistMailKind::None;
     if (mail.subjectState == kRelistMailSuccessful && mail.money && !mail.hasItems &&
-        mail.bodyParsed && mail.bodyBuyout == entry.buyout && mail.bodyDeposit == entry.deposit &&
-        mail.bodyBid >= entry.bid && mail.bodyBid <= entry.buyout)
+        mail.bodyParsed && mail.bodyBuyout && mail.bodyBuyout <= entry.count &&
+        uint64_t(mail.bodyBid) == uint64_t(entry.unitPrice) * uint64_t(mail.bodyBuyout) &&
+        mail.bodyDeposit <= entry.deposit)
         return RelistMailKind::Sold;
     if (mail.subjectState == kRelistMailExpired && !mail.money && mail.hasItems &&
         mail.itemId == entry.itemId && mail.count == entry.count &&

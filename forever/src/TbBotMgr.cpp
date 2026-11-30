@@ -2264,6 +2264,8 @@ void BotMgr::Update(uint32 diff)
             tbhost::guild_orders::TickBotOrder(me);
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickGuildOrderQueues(me);
+        if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            tbhost::guild_orders::TickRelistLedger(me);
         tbhost::guild_orders::TickEnchantOrder(me);
         if (freePool && _capitalErrandsEnabled)
             tbhost::errands::TickCapitalErrands(me, diff);

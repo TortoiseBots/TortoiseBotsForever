@@ -51,10 +51,12 @@
 #include "Player.h"
 #include "SharedDefines.h"
 #include "StringFormat.h"
+#include "World.h"
 
 #include "playerbot/policy/ah/AhBuyPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/GuildOrderAuctionPolicy.h"
 #include "runtime/GuildOrderBankPolicy.h"
 #include "runtime/GuildOrderBringPolicy.h"
 #include "runtime/GuildOrderContract.h"
@@ -62,6 +64,7 @@
 #include "runtime/GuildOrderGiveUpPolicy.h"
 #include "runtime/GuildOrderKeepPolicy.h"
 #include "runtime/GuildOrderNeedPolicy.h"
+#include "runtime/GuildOrderRelistPolicy.h"
 #include "runtime/GuildOrderStoreColumns.h"
 #include "runtime/GuildOrderWorkPolicy.h"
 
@@ -83,6 +86,9 @@ namespace tbtext = TortoiseBots::tbtext;
 namespace ai
 {
 bool MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
+// The relist mail read (ai/playerbot/strategy/actions/MailAction.cpp): claims
+// and takes a matching sale or expiry mail, then records the value in hand.
+uint32_t TakeRelistMail(PlayerbotAI* ai);
 }
 
 namespace tbhost
@@ -96,6 +102,7 @@ using namespace TortoiseBots::GuildOrders;
 
 constexpr char const* kOrderTable = "tortoise_bots_guild_order";
 constexpr char const* kRefundTable = "tortoise_bots_guild_order_refund";
+constexpr char const* kRelistTable = "tortoise_bots_guild_relist";
 
 constexpr char const* kRefundCreate =
     "CREATE TABLE IF NOT EXISTS `tortoise_bots_guild_order_refund` ("
@@ -104,6 +111,30 @@ constexpr char const* kRefundCreate =
     "`gold_owed` int unsigned NOT NULL DEFAULT '0',"
     "`updated_at` bigint unsigned NOT NULL DEFAULT '0',"
     "PRIMARY KEY (`bot_guid`, `guild_id`),"
+    "KEY `idx_guild` (`guild_id`)"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+// The relist ledger (forever/sql/characters/2026_11_30_01_tb_guild_relist.sql).
+// A server whose updater did not apply the file gets the table from here, so a
+// posting is never left untracked for a missing migration.
+constexpr char const* kRelistCreate =
+    "CREATE TABLE IF NOT EXISTS `tortoise_bots_guild_relist` ("
+    "`bot_guid` int unsigned NOT NULL,"
+    "`seq` int unsigned NOT NULL,"
+    "`guild_id` int unsigned NOT NULL,"
+    "`item_id` int unsigned NOT NULL,"
+    "`count` int unsigned NOT NULL,"
+    "`unit_price` int unsigned NOT NULL,"
+    "`bid` int unsigned NOT NULL DEFAULT '0',"
+    "`buyout` int unsigned NOT NULL DEFAULT '0',"
+    "`deposit` int unsigned NOT NULL DEFAULT '0',"
+    "`posted_at` int unsigned NOT NULL,"
+    "`expires_at` int unsigned NOT NULL DEFAULT '0',"
+    "`state` tinyint unsigned NOT NULL DEFAULT '0',"
+    "`claim_mail` int unsigned NOT NULL DEFAULT '0',"
+    "`held_gold` int unsigned NOT NULL DEFAULT '0',"
+    "`held_count` int unsigned NOT NULL DEFAULT '0',"
+    "PRIMARY KEY (`bot_guid`, `seq`),"
     "KEY `idx_guild` (`guild_id`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
@@ -141,6 +172,9 @@ struct StoreState
     bool refundCreateTried = false;
     bool refundAvailable = false;
     bool refundWarned = false;
+    bool relistCreateTried = false;
+    bool relistAvailable = false;
+    bool relistWarned = false;
     // The worked-time clock between synchronous row writes: whole seconds
     // land on the row, the remainder and the last persisted second stay here.
     struct WorkClock
@@ -151,6 +185,7 @@ struct StoreState
     };
     std::unordered_map<uint32_t, OrderRecord> orders;
     std::unordered_map<uint64_t, RefundEntry> refunds;
+    std::unordered_map<uint32_t, std::vector<RelistLedgerEntry>> relists;
     std::unordered_set<uint32_t> workingBots;
     std::unordered_set<uint32_t> pendingAuctionGold;
     std::unordered_map<uint32_t, WorkClock> workClocks;
@@ -240,7 +275,39 @@ bool EnsureRefundSchema(StoreState& s)
     return true;
 }
 
+std::set<std::string> const& RequiredRelistColumns()
+{
+    static std::set<std::string> const cols = {
+        "bot_guid", "seq", "guild_id", "item_id", "count", "unit_price", "bid", "buyout",
+        "deposit", "posted_at", "expires_at", "state", "claim_mail", "held_gold", "held_count"
+    };
+    return cols;
+}
+
+bool EnsureRelistSchema(StoreState& s)
+{
+    if (s.relistAvailable)
+        return true;
+    if (!s.relistCreateTried)
+    {
+        s.relistCreateTried = true;
+        TbCharStore::Execute(kRelistCreate);
+    }
+    if (!TbCharStore::HasColumns(kRelistTable, RequiredRelistColumns()))
+    {
+        if (!s.relistWarned)
+        {
+            s.relistWarned = true;
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing or lacks columns; a guild order's auction surplus is posted but its value is not tracked. Apply forever/sql/characters/2026_11_30_01_tb_guild_relist.sql.", kRelistTable);
+        }
+        return false;
+    }
+    s.relistAvailable = true;
+    return true;
+}
+
 QueryResult GuildRefundQueryCompat(std::string const& sql);
+QueryResult GuildRelistQueryCompat(std::string const& sql);
 
 // Replace the in-memory ledger with the table's rows. An unreadable table
 // leaves it empty: paying no debt is safe until the next load, paying a debt
@@ -271,6 +338,52 @@ void ReloadRefundsLocked(StoreState& s)
     } while (result->NextRow());
 }
 
+// Replace the in-memory ledger with the table's rows, oldest first per bot.
+// An unreadable table leaves it empty: a posting whose row cannot be read is
+// left to normal mail handling instead of settling against a guessed row.
+void ReloadRelistsLocked(StoreState& s)
+{
+    s.relists.clear();
+    if (!EnsureRelistSchema(s))
+        return;
+    std::string const sql =
+        "SELECT `bot_guid`, `seq`, `guild_id`, `item_id`, `count`, `unit_price`, `bid`, `buyout`, "
+        "`deposit`, `posted_at`, `expires_at`, `state`, `claim_mail`, `held_gold`, `held_count` "
+        "FROM `tortoise_bots_guild_relist` ORDER BY `bot_guid`, `seq`";
+    QueryResult result = GuildRelistQueryCompat(sql);
+    if (!result)
+    {
+        TC_LOG_WARN("tortoisebots", "TortoiseBots: the guild relist ledger could not be re-read");
+        return;
+    }
+    do
+    {
+        Field* fields = result->Fetch();
+        RelistLedgerEntry entry;
+        entry.botGuidLow = fields[0].GetUInt32();
+        entry.seq = fields[1].GetUInt32();
+        entry.guildId = fields[2].GetUInt32();
+        entry.itemId = fields[3].GetUInt32();
+        entry.count = fields[4].GetUInt32();
+        entry.unitPrice = fields[5].GetUInt32();
+        entry.bid = fields[6].GetUInt32();
+        entry.buyout = fields[7].GetUInt32();
+        entry.deposit = fields[8].GetUInt32();
+        entry.postedAtSec = fields[9].GetUInt64();
+        entry.expiresAtSec = fields[10].GetUInt64();
+        entry.state = RelistStateFromDb(fields[11].GetUInt32());
+        entry.claimMailId = fields[12].GetUInt32();
+        entry.heldGold = fields[13].GetUInt32();
+        entry.heldCount = fields[14].GetUInt32();
+        if (entry.botGuidLow && entry.seq && entry.guildId && entry.itemId && entry.count)
+            s.relists[entry.botGuidLow].push_back(entry);
+    } while (result->NextRow());
+    uint32_t total = 0;
+    for (auto const& rows : s.relists)
+        total += uint32_t(rows.second.size());
+    TC_LOG_INFO("tortoisebots", "[W9] loaded {} guild relist row(s)", total);
+}
+
 QueryResult GuildOrderQueryCompat(std::string const& sql)
 {
     std::string table;
@@ -292,6 +405,20 @@ QueryResult GuildRefundQueryCompat(std::string const& sql)
     if (!TbSqlNames::SelectNames(sql, table, columns) || table != kRefundTable)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: guild order refund query refused: {}", sql);
+        return QueryResult();
+    }
+    if (!TbCharStore::HasColumns(table, columns))
+        return QueryResult();
+    return TbCharStore::Query(sql);
+}
+
+QueryResult GuildRelistQueryCompat(std::string const& sql)
+{
+    std::string table;
+    std::set<std::string> columns;
+    if (!TbSqlNames::SelectNames(sql, table, columns) || table != kRelistTable)
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: guild relist query refused: {}", sql);
         return QueryResult();
     }
     if (!TbCharStore::HasColumns(table, columns))
@@ -1247,6 +1374,183 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
         uint64_t atMs = 0;
     };
 
+    // One auction leg in progress. `legStartedMs` is the travel cap, started
+    // when the leg opens; `reachStartedMs` is the 120 s reach clock, started
+    // only once an auctioneer is in sight. Both clear when the bot reaches a
+    // counter. `usedSinceCheck` lets the order tick close a leg the previous
+    // tick did not use, which is what makes a new entry a new visit.
+    struct LegVisit
+    {
+        uint32_t itemId = 0;
+        uint32_t legStartedMs = 0;
+        uint32_t reachStartedMs = 0;
+        bool open = false;
+        bool usedSinceCheck = false;
+    };
+
+    // Per bot, memory only: a restart starts a fresh round. The ledger rows
+    // and the surplus the auction house is holding are the durable half.
+    struct AuctionMemory
+    {
+        uint64_t roundCreatedAt = 0;
+        std::unordered_map<uint32_t, AuctionLegCycle> cycles; // per reagent
+        LegVisit visit;
+        uint32_t relistItemId = 0;
+        uint32_t relistCount = 0;
+        uint32_t relistUnitPrice = 0;
+    };
+
+    enum class CounterResult : uint8_t
+    {
+        Reached,
+        Walking,
+        Unreachable,
+    };
+
+    // The reach clock starts once a counter is this close, not the moment the
+    // 300 yd visit search finds the city's house.
+    static constexpr float kAuctionCityYd = 100.0f;
+
+    AuctionMemory& MemoryFor(uint32_t botGuidLow)
+    {
+        std::optional<OrderRecord> const row = FindOrder(botGuidLow);
+        uint64_t const round = row ? row->createdAt : 0;
+        AuctionMemory& mem = _memory[botGuidLow];
+        if (mem.roundCreatedAt != round)
+        {
+            mem = AuctionMemory{};
+            mem.roundCreatedAt = round;
+        }
+        return mem;
+    }
+
+    AuctionMemory const* FindMemory(uint32_t botGuidLow) const
+    {
+        auto const it = _memory.find(botGuidLow);
+        return it != _memory.end() ? &it->second : nullptr;
+    }
+
+    static bool LegOpenFor(AuctionMemory const& mem, uint32_t itemId)
+    {
+        return mem.visit.open && mem.visit.itemId == itemId;
+    }
+
+    static AuctionLegCycle& CycleFor(AuctionMemory& mem, uint32_t itemId)
+    {
+        return mem.cycles[itemId];
+    }
+
+    // The leg is over: the ladder may try the reagent's counter once more,
+    // and nothing is timed any further.
+    static void CloseVisit(AuctionMemory& mem)
+    {
+        if (mem.visit.open)
+            NoteAuctionLadderEnd(CycleFor(mem, mem.visit.itemId), mem.visit.itemId);
+        mem.visit = LegVisit{};
+    }
+
+    // The hand-off cause goes on the order row under the auction leg, so
+    // `.tb guildorder steps` names whether the counter was unreachable or had
+    // nothing that fit.
+    static void NoteAuctionHandoff(uint32_t botGuidLow, uint32_t itemId, OrderReason reason)
+    {
+        std::optional<OrderRecord> row = FindOrder(botGuidLow);
+        if (!row || row->cancelled || row->state != OrderState::Working || row->reason == reason)
+            return;
+        row->reason = reason;
+        row->supplyStep = SupplyStep::AuctionHouse;
+        row->supplyItemId = itemId;
+        GiveOrder(*row);
+    }
+
+    // The two clocks of the auction leg. A counter in interact range clears
+    // them; a house in sight starts the reach clock; the travel cap bounds the
+    // walk from the leg's entry.
+    static CounterResult ReachCounter(Player* bot, AuctionMemory& mem, uint32_t nowMs,
+        Creature*& auctioneer, std::string& outReason)
+    {
+        auctioneer = tbhost::ah::FindNearestFactionAuctioneer(bot, kW2MaxVisitDistYd);
+        if (!auctioneer)
+        {
+            if (AuctionLegTravelCapped(mem.visit.legStartedMs, nowMs))
+            {
+                outReason = "noauctioneer";
+                return CounterResult::Unreachable;
+            }
+            outReason = "cannot: travel";
+            return CounterResult::Walking;
+        }
+        if (!tbhost::ah::NpcIfCanInteract(bot, auctioneer->GetGUID()))
+        {
+            if (bot->GetDistance(auctioneer) <= kAuctionCityYd && !mem.visit.reachStartedMs)
+                mem.visit.reachStartedMs = nowMs;
+            if (AuctionUnreachableElapsed(mem.visit.reachStartedMs, nowMs) ||
+                AuctionLegTravelCapped(mem.visit.legStartedMs, nowMs))
+            {
+                outReason = "noauctioneer";
+                return CounterResult::Unreachable;
+            }
+            bot->GetMotionMaster()->MovePoint(0, auctioneer->GetPositionX(), auctioneer->GetPositionY(),
+                auctioneer->GetPositionZ());
+            outReason = "walking";
+            return CounterResult::Walking;
+        }
+        mem.visit.legStartedMs = 0;
+        mem.visit.reachStartedMs = 0;
+        mem.visit.usedSinceCheck = true;
+        return CounterResult::Reached;
+    }
+
+    // Listings as the pick policy sees them. A commodity can be bought for
+    // exactly the miss, so a listing that covers it is priced for the miss; a
+    // plain item auction is bought whole and may leave a surplus.
+    std::vector<AuctionListing> CandidatesFrom(Player* bot, uint32_t botGuidLow,
+        std::vector<tbhost::ah::AhListingView> const& listings, uint32_t missing, uint32_t maxCopper,
+        uint64_t drawable) const
+    {
+        std::vector<AuctionListing> out;
+        for (tbhost::ah::AhListingView const& l : listings)
+        {
+            if (l.isOwn || l.unitPrice == 0 || !l.count)
+                continue;
+            uint64_t unit = l.unitPrice;
+            uint32_t count = l.count;
+            uint64_t buyout = l.buyoutPrice;
+            if (l.isCommodity)
+            {
+                count = std::min<uint32_t>(l.count, missing);
+                if (!count)
+                    continue;
+                buyout = l.unitPrice * uint64_t(count);
+            }
+            else
+                unit = l.buyoutPrice / l.count;
+            uint64_t const budget = SpendableFor(botGuidLow, bot, maxCopper, l.auctionId, drawable);
+            if (buyout > budget)
+                continue;
+            uint64_t const ceiling = PriceCeiling(l.itemId);
+            if (ceiling && unit > ceiling)
+                continue;
+            out.push_back(AuctionListing{ l.auctionId, l.itemId,
+                uint32_t(std::min<uint64_t>(buyout, UINT32_MAX)), count });
+        }
+        return out;
+    }
+
+    static uint32_t LowestListingUnitPrice(Player* bot, Creature* auctioneer, uint32_t itemId)
+    {
+        uint32_t lowest = 0;
+        for (tbhost::ah::AhListingView const& l : tbhost::ah::QueryMarketByItemId(bot, auctioneer, itemId))
+        {
+            if (!l.unitPrice || l.isOwn)
+                continue;
+            uint32_t const unit = uint32_t(std::min<uint64_t>(l.unitPrice, UINT32_MAX));
+            if (!lowest || unit < lowest)
+                lowest = unit;
+        }
+        return lowest;
+    }
+
     // The listing a banker leg last failed for, and whether its cooldown still
     // runs: the rank right, the daily limit and the bank's balance do not
     // change tick to tick, so neither leg is worth repeating.
@@ -1317,38 +1621,36 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
             return false;
+        // A surplus ready to relist needs the counter, not a listing: the trip
+        // posts the stack the order already owns.
+        AuctionMemory const* mem = FindMemory(botGuidLow);
+        bool const relistPending = mem && mem->relistItemId == itemId && mem->relistCount;
+        if (relistPending)
+            return BagItemCount(bot, itemId) >= mem->relistCount;
         // A banker leg under way owns the tick: the auctioneer is out of reach
         // for the whole walk, so a precheck that asks the counter here would
         // turn the bot back before it ever resumed the leg. The leg ends on its
         // own trip budget (StepBuyOnAuction drops an ineligible one).
         if (HasBankerLeg(botGuidLow))
             return true;
+        // A leg that is open keeps its visit; a closed one may only be tried
+        // again while the reagent's cycle allows it.
+        if (mem && !LegOpenFor(*mem, itemId))
+        {
+            auto const cycle = mem->cycles.find(itemId);
+            if (cycle != mem->cycles.end() && !AuctionReentryAllowed(cycle->second, itemId))
+                return false;
+        }
         Creature* auctioneer = tbhost::ah::FindNearestFactionAuctioneer(bot, kW2MaxVisitDistYd);
         if (!auctioneer)
             return false;
         auto const listings = tbhost::ah::QueryMarketByItemId(bot, auctioneer, itemId);
+        if (listings.empty())
+            return false;
+        // The probe asks whether one unit is affordable; the step itself buys
+        // what the miss and the purse allow.
         uint64_t const drawable = GuildGoldDrawable(botGuidLow, bot);
-        for (auto const& l : listings)
-        {
-            if (l.isOwn || l.unitPrice == 0)
-                continue;
-            uint64_t const budget = SpendableFor(botGuidLow, bot, maxCopper, l.auctionId, drawable);
-            if (budget == 0)
-                continue;
-            ai::AhBuyInput in;
-            in.auctionId = l.auctionId;
-            in.itemId = l.itemId;
-            in.isCommodity = l.isCommodity;
-            in.isOwnAuction = l.isOwn;
-            in.buyoutOrUnitPrice = l.isCommodity ? l.unitPrice : l.buyoutPrice;
-            in.isNeededMatOrExplicit = true;
-            in.budgetCopper = budget;
-            in.maxUnitPrice = PriceCeiling(l.itemId);
-            in.count = l.isCommodity ? ai::AhClampCommodityBuyQty(1, l.count, l.unitPrice, budget) : (l.count ? l.count : 1);
-            if (ai::DecideAhBuy(in).shouldBuy)
-                return true;
-        }
-        return false;
+        return !CandidatesFrom(bot, botGuidLow, listings, 1, maxCopper, drawable).empty();
     }
 
     bool StepBuyOnAuction(uint32_t botGuidLow, uint32_t itemId, uint32_t wantCount, uint32_t maxCopper, std::string& outReason) override
@@ -1356,11 +1658,22 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
         {
-            ForgetBankerLeg(botGuidLow);
+            ForgetBot(botGuidLow);
             ReleaseAuctionGold(botGuidLow);
             outReason = "not-in-world";
             return false;
         }
+        AuctionMemory& mem = MemoryFor(botGuidLow);
+
+        // The surplus of an oversized purchase is not supply: buy nothing more
+        // of the item until the relist trip has posted what the order owns.
+        if (mem.relistItemId == itemId && mem.relistCount)
+        {
+            ReleaseAuctionGold(botGuidLow);
+            outReason = "walking";
+            return false;
+        }
+
         // A banker leg already under way keeps the tick: the auctioneer is out
         // of reach for the whole walk to the bank, so the check below would
         // turn the bot back before it ever withdrew. Its trip budget ends a
@@ -1403,107 +1716,270 @@ public:
                 // the counter before it buys.
             }
         }
-        Creature* auctioneer = tbhost::ah::FindNearestFactionAuctioneer(bot, kW2MaxVisitDistYd);
-        if (!auctioneer)
+
+        if (!wantCount)
         {
+            CloseVisit(mem);
             ReleaseAuctionGold(botGuidLow);
-            outReason = "cannot: travel";
+            outReason = "done";
             return false;
         }
-        if (!tbhost::ah::NpcIfCanInteract(bot, auctioneer->GetGUID()))
+
+        // One visit per entry: a leg the previous tick did not use is over,
+        // and the reagent's cycle only has two entries a round.
+        if (!LegOpenFor(mem, itemId))
+        {
+            if (!AuctionReentryAllowed(CycleFor(mem, itemId), itemId))
+            {
+                outReason = "no-listing";
+                return false;
+            }
+            NoteAuctionLegEntered(CycleFor(mem, itemId), itemId);
+            mem.visit = LegVisit{};
+            mem.visit.itemId = itemId;
+            mem.visit.open = true;
+            mem.visit.legStartedMs = uint32_t(GameTime::GetGameTimeMS());
+        }
+        // The leg is used by this tick whether it reached the counter or only
+        // walked: the next tick must not mistake the walk for a finished leg.
+        mem.visit.usedSinceCheck = true;
+
+        Creature* auctioneer = nullptr;
+        CounterResult const reach =
+            ReachCounter(bot, mem, uint32_t(GameTime::GetGameTimeMS()), auctioneer, outReason);
+        if (reach == CounterResult::Unreachable)
+        {
+            CloseVisit(mem);
+            ReleaseAuctionGold(botGuidLow);
+            NoteAuctionHandoff(botGuidLow, itemId, OrderReason::NoAuctioneer);
+            return false;
+        }
+        if (reach == CounterResult::Walking)
         {
             if (auto const row = FindOrder(botGuidLow); row && row->guildGoldHeld > 0)
                 ReserveAuctionGold(botGuidLow);
-            bot->GetMotionMaster()->MovePoint(0, auctioneer->GetPositionX(), auctioneer->GetPositionY(), auctioneer->GetPositionZ());
-            outReason = "walking";
             return false;
         }
 
-        auto listings = tbhost::ah::QueryMarketByItemId(bot, auctioneer, itemId);
+        std::vector<tbhost::ah::AhListingView> listings =
+            tbhost::ah::QueryMarketByItemId(bot, auctioneer, itemId);
         if (listings.empty())
         {
+            CloseVisit(mem);
             ReleaseAuctionGold(botGuidLow);
+            NoteAuctionHandoff(botGuidLow, itemId, OrderReason::NoListing);
             outReason = "no-listing";
             return false;
         }
-        std::sort(listings.begin(), listings.end(), [](tbhost::ah::AhListingView const& a, tbhost::ah::AhListingView const& b)
+
+        // Guild gold funds the whole visit once: one banker trip, however many
+        // listings the miss takes.
         {
-            return a.unitPrice < b.unitPrice;
-        });
-
-        // Guild gold pays first: the banker leg funds the visit before the
-        // purse is judged, so a bot short of its own copper still buys with
-        // the guild's money, within the order's cap.
-        for (auto const& l : listings)
-        {
-            if (l.isOwn || l.unitPrice == 0)
-                continue;
-            uint64_t const planned = PlannedListingCost(l, wantCount);
-            if (planned == 0)
-                continue;
-            if (StepGuildGoldTopUp(botGuidLow, bot, l.auctionId,
-                    uint32_t(std::min<uint64_t>(planned, UINT32_MAX)), outReason))
-                return false;
-            break; // only the first listing the bot would take funds the visit
-        }
-
-        uint64_t const drawable = GuildGoldDrawable(botGuidLow, bot);
-        for (auto const& l : listings)
-        {
-            if (l.isOwn || l.unitPrice == 0)
-                continue;
-            uint64_t const budget = SpendableFor(botGuidLow, bot, maxCopper, l.auctionId, drawable);
-            ai::AhBuyInput in;
-            in.auctionId = l.auctionId;
-            in.itemId = l.itemId;
-            in.isCommodity = l.isCommodity;
-            in.isOwnAuction = l.isOwn;
-            in.buyoutOrUnitPrice = l.isCommodity ? l.unitPrice : l.buyoutPrice;
-            in.isNeededMatOrExplicit = true;
-            in.budgetCopper = budget;
-            in.maxUnitPrice = PriceCeiling(l.itemId);
-            in.count = l.isCommodity
-                ? ai::AhClampCommodityBuyQty(std::max<uint32_t>(1, wantCount), l.count, l.unitPrice, budget)
-                : (l.count ? l.count : 1);
-
-            ai::AhBuyDecision const decision = ai::DecideAhBuy(in);
-            if (!decision.shouldBuy)
-                continue;
-
-            uint64_t const moneyBefore = bot->GetMoney();
-            std::string failReason;
-            bool const ok = decision.isCommodity
-                ? tbhost::ah::BuyCommodity(bot, auctioneer, l.itemId, decision.buyQuantity, &failReason)
-                : tbhost::ah::BuyItem(bot, auctioneer, l.auctionId, decision.totalPrice, &failReason);
-            if (ok)
+            uint64_t const drawable = GuildGoldDrawable(botGuidLow, bot);
+            std::vector<AuctionListing> const planned =
+                CandidatesFrom(bot, botGuidLow, listings, wantCount, maxCopper, drawable);
+            std::size_t const pick = PickAuctionListing(planned, wantCount);
+            if (pick != kNoAuctionListing)
             {
-                // The order paid: guild gold in hand first, the rest own gold.
-                uint64_t const after = bot->GetMoney();
-                if (moneyBefore > after)
-                    RecordOrderPurchase(botGuidLow,
-                        uint32_t(std::min<uint64_t>(moneyBefore - after, UINT32_MAX)));
-                _goldTopUpFailed.erase(botGuidLow);
-                outReason = "bought";
-                return true;
+                uint64_t const visitCost = PlannedAuctionVisitCost(planned, wantCount);
+                if (visitCost && StepGuildGoldTopUp(botGuidLow, bot, planned[pick].auctionId,
+                        uint32_t(std::min<uint64_t>(visitCost, UINT32_MAX)), outReason))
+                    return false;
             }
         }
 
+        bool boughtAny = false;
+        uint32_t missing = wantCount;
+        while (missing)
+        {
+            uint64_t const drawable = GuildGoldDrawable(botGuidLow, bot);
+            std::vector<AuctionListing> const candidates =
+                CandidatesFrom(bot, botGuidLow, listings, missing, maxCopper, drawable);
+            std::size_t const pick = PickAuctionListing(candidates, missing);
+            if (pick == kNoAuctionListing)
+                break;
+            AuctionListing const& best = candidates[pick];
+            auto const viewIt = std::find_if(listings.begin(), listings.end(),
+                [&best](tbhost::ah::AhListingView const& l) { return l.auctionId == best.auctionId; });
+            if (viewIt == listings.end())
+                break;
+            tbhost::ah::AhListingView const view = *viewIt;
+
+            uint32_t const units = view.isCommodity ? std::min<uint32_t>(best.count, missing) : best.count;
+            uint64_t const moneyBefore = bot->GetMoney();
+            std::string failReason;
+            bool const ok = view.isCommodity
+                ? tbhost::ah::BuyCommodity(bot, auctioneer, view.itemId, units, &failReason)
+                : tbhost::ah::BuyItem(bot, auctioneer, view.auctionId, view.buyoutPrice, &failReason);
+            if (!ok)
+                break;
+
+            // The order paid: guild gold in hand first, the rest own gold.
+            uint64_t const after = bot->GetMoney();
+            if (moneyBefore > after)
+                RecordOrderPurchase(botGuidLow,
+                    uint32_t(std::min<uint64_t>(moneyBefore - after, UINT32_MAX)));
+            _goldTopUpFailed.erase(botGuidLow);
+            boughtAny = true;
+
+            uint32_t const surplus = BuySurplus(units, missing);
+            if (surplus)
+            {
+                // A stack larger than the miss: the surplus goes back to the
+                // counter once the bought stack is in the bags.
+                mem.relistItemId = itemId;
+                mem.relistCount = surplus;
+                mem.relistUnitPrice = AuctionUnitPrice(
+                    uint32_t(std::min<uint64_t>(view.buyoutPrice, UINT32_MAX)),
+                    view.count ? view.count : 1);
+            }
+            missing = units >= missing ? 0 : missing - units;
+            // One search per visit: the picks come off the same snapshot, so
+            // a counter that had nothing cannot be camped with re-scans.
+            listings.erase(viewIt);
+            if (surplus)
+                break;
+        }
+
+        // Any purchase is progress the caller collects by mail; a visit that
+        // bought nothing is the counter's dead end, and the next entry needs
+        // the cycle's leave.
+        CloseVisit(mem);
+        if (boughtAny)
+        {
+            outReason = "bought";
+            return true;
+        }
         ReleaseAuctionGold(botGuidLow);
+        NoteAuctionHandoff(botGuidLow, itemId, OrderReason::NoListing);
         outReason = "no-affordable-listing";
         return false;
     }
 
-private:
-    // What the listing costs when the bot takes it: one stack's buyout, or a
-    // commodity quantity clamped to what the order still needs.
-    static uint64_t PlannedListingCost(tbhost::ah::AhListingView const& l, uint32_t wantCount)
+    bool RelistReady(uint32_t botGuidLow, uint32_t& itemId, uint32_t& count) const override
     {
-        if (!l.isCommodity)
-            return l.buyoutPrice;
-        uint32_t const units = std::min<uint32_t>(l.count ? l.count : 1, wantCount ? wantCount : 1);
-        return uint64_t(l.unitPrice) * units;
+        Player* bot = FindOnlineBot(botGuidLow);
+        if (!bot)
+            return false;
+        AuctionMemory const* mem = FindMemory(botGuidLow);
+        if (!mem || !mem->relistItemId || !mem->relistCount ||
+            BagItemCount(bot, mem->relistItemId) < mem->relistCount)
+            return false;
+        itemId = mem->relistItemId;
+        count = mem->relistCount;
+        return true;
     }
 
+    bool StepRelistOnAuction(uint32_t botGuidLow, std::string& outReason) override
+    {
+        Player* bot = FindOnlineBot(botGuidLow);
+        if (!bot)
+        {
+            ForgetBot(botGuidLow);
+            outReason = "not-in-world";
+            return false;
+        }
+        AuctionMemory& mem = MemoryFor(botGuidLow);
+        if (!mem.relistItemId || !mem.relistCount)
+        {
+            outReason = "no-relist";
+            return false;
+        }
+        uint32_t const itemId = mem.relistItemId;
+
+        // A relist trip is the same purchase's bookkeeping, not a search of
+        // the counter: it uses the leg's clocks but never counts a visit.
+        if (!LegOpenFor(mem, itemId))
+        {
+            mem.visit = LegVisit{};
+            mem.visit.itemId = itemId;
+            mem.visit.open = true;
+            mem.visit.legStartedMs = uint32_t(GameTime::GetGameTimeMS());
+        }
+        mem.visit.usedSinceCheck = true;
+
+        Creature* auctioneer = nullptr;
+        CounterResult const reach =
+            ReachCounter(bot, mem, uint32_t(GameTime::GetGameTimeMS()), auctioneer, outReason);
+        if (reach == CounterResult::Walking)
+            return false;
+        if (reach == CounterResult::Unreachable)
+        {
+            // The counter is out of reach: the surplus stays in the bags for
+            // the order's delivery leftover path.
+            CloseVisit(mem);
+            mem.relistItemId = 0;
+            mem.relistCount = 0;
+            mem.relistUnitPrice = 0;
+            NoteAuctionHandoff(botGuidLow, itemId, OrderReason::NoAuctioneer);
+            return false;
+        }
+
+        auto dropRelist = [&mem, &outReason](char const* reason)
+        {
+            mem.relistItemId = 0;
+            mem.relistCount = 0;
+            mem.relistUnitPrice = 0;
+            outReason = reason;
+            return false;
+        };
+        Item* stack = FindBagItemByEntry(bot, itemId);
+        if (!stack)
+            return dropRelist("no-items");
+        uint32_t const postCount = std::min<uint32_t>(mem.relistCount, stack->GetCount());
+        if (!postCount)
+            return dropRelist("no-items");
+
+        uint32_t const unitPrice =
+            RelistUnitPriceFromUnit(mem.relistUnitPrice, LowestListingUnitPrice(bot, auctioneer, itemId));
+        uint32_t const buyout = RelistTotal(unitPrice, postCount);
+        if (!buyout)
+            return dropRelist("relist-price");
+        uint32_t const deposit = uint32_t(std::min<uint64_t>(
+            tbhost::ah::GetDeposit(bot, auctioneer, stack, postCount, kRelistDurationMinutes, true),
+            UINT32_MAX));
+        // The core scales the listing's run time by Rate.Auction.Time, so the
+        // row's expiry has to follow the same clock for the expiry mail to
+        // match. The deposit itself is charged on the unscaled run time.
+        double const rate = sWorld ? double(sWorld->getRate(RATE_AUCTION_TIME)) : 1.0;
+        uint32_t const durationSec = uint32_t(std::min<double>(
+            double(kRelistDurationMinutes) * 60.0 * rate, double(UINT32_MAX)));
+
+        std::string failReason;
+        if (!tbhost::ah::PostCommodity(bot, auctioneer, stack, postCount, unitPrice,
+                kRelistDurationMinutes, &failReason))
+            return dropRelist(failReason.empty() ? "relist-failed" : failReason.c_str());
+
+        NoteRelistPosted(botGuidLow, bot->GetGuildId(), itemId, postCount, unitPrice, 0, buyout,
+            deposit, durationSec);
+        mem.relistCount = postCount >= mem.relistCount ? 0 : mem.relistCount - postCount;
+        if (!mem.relistCount) {
+            mem.relistItemId = 0;
+            mem.relistUnitPrice = 0;
+        }
+        CloseVisit(mem);
+        outReason = "relisted";
+        return true;
+    }
+
+    void NoteAuctionLegLeft(uint32_t botGuidLow) override
+    {
+        // Also starts a fresh cycle when the bot's order row was replaced: the
+        // tick calls this before any probe, so a new order never inherits the
+        // old round's spent visits.
+        AuctionMemory& mem = MemoryFor(botGuidLow);
+        if (mem.visit.open && !mem.visit.usedSinceCheck)
+            CloseVisit(mem);
+        mem.visit.usedSinceCheck = false;
+    }
+
+    void ForgetBot(uint32_t botGuidLow) override
+    {
+        _memory.erase(botGuidLow);
+        _goldTopUpFailed.erase(botGuidLow);
+    }
+
+private:
     // One banker trip funds the visit from the guild bank: the guild pays
     // first, within the order's cap. True while the buy waits for the leg.
     bool StepGuildGoldTopUp(uint32_t botGuidLow, Player* bot, uint32_t auctionId, uint32_t plannedCost,
@@ -1578,6 +2054,7 @@ private:
     }
 
     std::unordered_map<uint32_t, GoldTopUpFailure> _goldTopUpFailed;
+    std::unordered_map<uint32_t, AuctionMemory> _memory;
 };
 
 class HostDeliveryProvider final : public IDeliveryProvider
@@ -1913,6 +2390,8 @@ void LoadOrders()
         ReloadRefundsLocked(s);
         TC_LOG_INFO("tortoisebots", "[W9] loaded {} guild order refund(s)", uint32_t(s.refunds.size()));
     }
+
+    ReloadRelistsLocked(s);
 
     if (!EnsureSchema(s))
         return;
@@ -2587,6 +3066,306 @@ bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t mov
     return true;
 }
 
+bool NoteRelistPosted(uint32_t botGuidLow, uint32_t guildId, uint32_t itemId, uint32_t count,
+    uint32_t unitPrice, uint32_t bid, uint32_t buyout, uint32_t deposit, uint32_t durationSec)
+{
+    if (!botGuidLow || !guildId || !itemId || !count)
+        return false;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!EnsureRelistSchema(s))
+        return false;
+
+    RelistLedgerEntry entry;
+    entry.botGuidLow = botGuidLow;
+    entry.guildId = guildId;
+    entry.itemId = itemId;
+    entry.count = count;
+    entry.unitPrice = unitPrice;
+    entry.bid = bid;
+    entry.buyout = buyout;
+    entry.deposit = deposit;
+    entry.postedAtSec = uint64_t(std::time(nullptr));
+    entry.expiresAtSec = entry.postedAtSec + durationSec;
+    std::vector<RelistLedgerEntry>& rows = s.relists[botGuidLow];
+    entry.seq = 1;
+    for (RelistLedgerEntry const& row : rows)
+        if (row.seq >= entry.seq)
+            entry.seq = row.seq + 1;
+
+    TbCharStore::Execute(Trinity::StringFormat(
+        "REPLACE INTO `tortoise_bots_guild_relist` (`bot_guid`, `seq`, `guild_id`, `item_id`, "
+        "`count`, `unit_price`, `bid`, `buyout`, `deposit`, `posted_at`, `expires_at`, `state`, "
+        "`claim_mail`, `held_gold`, `held_count`) "
+        "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, 0, 0, 0, 0)",
+        entry.botGuidLow, entry.seq, entry.guildId, entry.itemId, entry.count, entry.unitPrice,
+        entry.bid, entry.buyout, entry.deposit, uint32_t(entry.postedAtSec),
+        uint32_t(entry.expiresAtSec)));
+    rows.push_back(entry);
+    TC_LOG_INFO("tortoisebots", "[W9] relist posted bot={} guild={} item={} count={} unit={} buyout={} deposit={}",
+        botGuidLow, guildId, itemId, count, unitPrice, buyout, deposit);
+    return true;
+}
+
+std::vector<RelistLedgerEntry> RelistEntries(uint32_t botGuidLow)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.relists.find(botGuidLow);
+    return it != s.relists.end() ? it->second : std::vector<RelistLedgerEntry>();
+}
+
+// One state change of a ledger row: the statement is issued before memory
+// changes, so the table and the store never disagree about a claimed mail.
+bool WriteRelistState(uint32_t botGuidLow, uint32_t seq, RelistState state, uint32_t mailId,
+    uint32_t gold, uint32_t items)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!EnsureRelistSchema(s))
+        return false;
+    auto const mapIt = s.relists.find(botGuidLow);
+    if (mapIt == s.relists.end())
+        return false;
+    auto const rowIt = std::find_if(mapIt->second.begin(), mapIt->second.end(),
+        [seq](RelistLedgerEntry const& row) { return row.seq == seq; });
+    if (rowIt == mapIt->second.end())
+        return false;
+    TbCharStore::Execute(Trinity::StringFormat(
+        "UPDATE `tortoise_bots_guild_relist` SET `state` = {}, `claim_mail` = {}, `held_gold` = {}, "
+        "`held_count` = {} WHERE `bot_guid` = {} AND `seq` = {}",
+        uint32_t(state), mailId, gold, items, botGuidLow, seq));
+    rowIt->state = state;
+    rowIt->claimMailId = mailId;
+    rowIt->heldGold = gold;
+    rowIt->heldCount = items;
+    return true;
+}
+
+bool NoteRelistClaimed(uint32_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold,
+    uint32_t items)
+{
+    if (!mailId)
+        return false;
+    return WriteRelistState(botGuidLow, seq, RelistState::Claimed, mailId, gold, items);
+}
+
+bool NoteRelistReceived(uint32_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items)
+{
+    return WriteRelistState(botGuidLow, seq, RelistState::Received, 0, gold, items);
+}
+
+bool SaveRelistRow(RelistLedgerEntry const& row)
+{
+    if (!row.botGuidLow || !row.seq)
+        return false;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!EnsureRelistSchema(s))
+        return false;
+    TbCharStore::Execute(Trinity::StringFormat(
+        "REPLACE INTO `tortoise_bots_guild_relist` (`bot_guid`, `seq`, `guild_id`, `item_id`, "
+        "`count`, `unit_price`, `bid`, `buyout`, `deposit`, `posted_at`, `expires_at`, `state`, "
+        "`claim_mail`, `held_gold`, `held_count`) "
+        "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+        row.botGuidLow, row.seq, row.guildId, row.itemId, row.count, row.unitPrice, row.bid,
+        row.buyout, row.deposit, uint32_t(row.postedAtSec), uint32_t(row.expiresAtSec),
+        uint32_t(row.state), row.claimMailId, row.heldGold, row.heldCount));
+    std::vector<RelistLedgerEntry>& rows = s.relists[row.botGuidLow];
+    auto const it = std::find_if(rows.begin(), rows.end(),
+        [&row](RelistLedgerEntry const& existing) { return existing.seq == row.seq; });
+    if (it == rows.end())
+        rows.push_back(row);
+    else
+        *it = row;
+    return true;
+}
+
+bool DeleteRelistRow(uint32_t botGuidLow, uint32_t seq)
+{
+    if (!botGuidLow || !seq)
+        return false;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!EnsureRelistSchema(s))
+        return false;
+    TbCharStore::Execute(Trinity::StringFormat(
+        "DELETE FROM `tortoise_bots_guild_relist` WHERE `bot_guid` = {} AND `seq` = {}",
+        botGuidLow, seq));
+    auto const mapIt = s.relists.find(botGuidLow);
+    if (mapIt == s.relists.end())
+        return true;
+    std::vector<RelistLedgerEntry>& rows = mapIt->second;
+    rows.erase(std::remove_if(rows.begin(), rows.end(),
+        [seq](RelistLedgerEntry const& row) { return row.seq == seq; }), rows.end());
+    if (rows.empty())
+        s.relists.erase(mapIt);
+    return true;
+}
+
+std::vector<RelistLedgerEntry> RelistDeposits(uint32_t botGuidLow)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    std::vector<RelistLedgerEntry> due;
+    auto const it = s.relists.find(botGuidLow);
+    if (it == s.relists.end())
+        return due;
+    for (RelistLedgerEntry const& row : it->second)
+        if (RelistNeedsDeposit(row))
+            due.push_back(row);
+    return due;
+}
+
+namespace
+{
+// The relist ledger's mail and banker scan cadence: the mail waits in the box
+// for a while and a row for days, so five seconds is plenty.
+constexpr uint64_t kRelistScanIntervalSec = 5;
+
+std::unordered_map<uint32_t, uint64_t>& RelistScanTimes()
+{
+    static std::unordered_map<uint32_t, uint64_t> next;
+    return next;
+}
+
+// The stack a returned relist put back in the bags. An expired listing returns
+// the posted stack whole, so the largest stack of that item is the one the bank
+// takes; a short one is left to the bot's own leftover handling.
+Item* FindRelistBagStack(Player* bot, uint32_t itemId)
+{
+    Item* best = nullptr;
+    auto consider = [&](Item* item)
+    {
+        if (!item || item->GetEntry() != itemId)
+            return;
+        if (!best || item->GetCount() > best->GetCount())
+            best = item;
+    };
+    for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+        consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8_t bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        if (Bag* pBag = bot->GetBagByPos(bag))
+            for (uint32_t slot = 0; slot < pBag->GetBagSize(); ++slot)
+                consider(pBag->GetItemByPos(uint8_t(slot)));
+    return best;
+}
+
+// One received ledger row paid at the banker: the reserve is written before
+// the bank is asked, so a crash between the two loses the value rather than
+// paying it twice. Whatever the bank refused goes back on the row.
+void PayRelistRow(Player* bot, RelistLedgerEntry const& row, ObjectGuid const& bankerGuid)
+{
+    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    if (row.guildId != bot->GetGuildId())
+    {
+        // The bot left the row's guild: the value is not that guild's any more.
+        DeleteRelistRow(botGuidLow, row.seq);
+        return;
+    }
+    uint32_t gold = row.heldGold;
+    if (uint64_t(gold) > bot->GetMoney())
+        gold = uint32_t(bot->GetMoney());
+    Item* stack = row.heldCount ? FindRelistBagStack(bot, row.itemId) : nullptr;
+    // Only a whole returned stack is banked here; a short one is the bot's own
+    // leftover to hand in with the order.
+    uint32_t const items = (stack && stack->GetCount() <= row.heldCount) ? stack->GetCount() : 0;
+    if (!gold && !items)
+        return;
+
+    RelistLedgerEntry reserved = row;
+    reserved.heldGold -= gold;
+    reserved.heldCount -= items;
+    bool const reservedOk = RelistNeedsDeposit(reserved)
+        ? SaveRelistRow(reserved) : DeleteRelistRow(botGuidLow, row.seq);
+    if (!reservedOk)
+        return;
+
+    uint32_t paidGold = 0;
+    if (gold)
+    {
+        uint64_t const before = bot->GetMoney();
+        std::string failReason;
+        if (tbhost::guild::DepositMoney(bot, bankerGuid, gold, &failReason))
+        {
+            uint64_t const after = bot->GetMoney();
+            if (before > after)
+                paidGold = uint32_t(std::min<uint64_t>(before - after, UINT32_MAX));
+        }
+    }
+    uint32_t paidItems = 0;
+    if (items && stack)
+    {
+        for (uint8_t tab = 0; tab < kDeliveryTabCount; ++tab)
+        {
+            std::string failReason;
+            if (tbhost::guild::DepositItem(bot, bankerGuid, tab, stack, &failReason))
+            {
+                paidItems = items;
+                break;
+            }
+        }
+    }
+    if (paidGold != gold || paidItems != items)
+    {
+        RelistLedgerEntry owed = row;
+        owed.heldGold -= paidGold;
+        owed.heldCount -= paidItems;
+        if (RelistNeedsDeposit(owed))
+            SaveRelistRow(owed);
+        else
+            DeleteRelistRow(botGuidLow, row.seq);
+    }
+    TC_LOG_INFO("tortoisebots", "[W9] relist bank bot={} guild={} item={} gold={} items={}",
+        botGuidLow, row.guildId, row.itemId, paidGold, paidItems);
+}
+} // namespace
+
+void TickRelistLedger(Player* bot)
+{
+    if (!bot || !bot->IsInWorld() || !bot->FindMap() || !bot->GetGuildId())
+        return;
+    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    std::vector<RelistLedgerEntry> const rows = RelistEntries(botGuidLow);
+    if (rows.empty())
+        return;
+    if (bot->isDead() || bot->IsInCombat())
+        return;
+    uint64_t const nowSec = uint64_t(std::time(nullptr));
+    uint64_t& nextScan = RelistScanTimes()[botGuidLow];
+    if (nowSec < nextScan)
+        return;
+    nextScan = nowSec + kRelistScanIntervalSec;
+
+    // A sale or an expiry notification is guild-funded value: settle it into
+    // the bot's hands where it stands (the read never walks the bot). A row
+    // whose mail was taken but not recorded also settles here, without mail.
+    if (RelistClaimPending(rows) || !bot->GetMails().empty())
+    {
+        if (PlayerbotAI* botAI = PlayerbotAIStorage::Instance().GetAI(bot))
+            ai::TakeRelistMail(botAI);
+    }
+
+    // Paying the guild back is the idle pass's errand: a working order owns the
+    // bot's movement, and its own mailbox and banker steps come first.
+    if (IsOrderWorking(botGuidLow))
+        return;
+    std::vector<RelistLedgerEntry> const due = RelistDeposits(botGuidLow);
+    if (due.empty())
+        return;
+    GameObject* banker = tbhost::guild::FindGuildBanker(bot, kW2MaxVisitDistYd);
+    if (!banker)
+        return;
+    if (!bot->GetGameObjectIfCanInteractWith(banker->GetGUID(), GAMEOBJECT_TYPE_GUILD_BANK))
+    {
+        bot->GetMotionMaster()->MovePoint(0, banker->GetPositionX(), banker->GetPositionY(),
+            banker->GetPositionZ());
+        return;
+    }
+    for (RelistLedgerEntry const& row : due)
+        PayRelistRow(bot, row, banker->GetGUID());
+}
+
 IGatherCraftProvider& GatherCraft() { return *g_gatherCraft; }
 IAuctionBuyProvider& AuctionBuy() { return *g_auctionBuy; }
 IDeliveryProvider& Delivery() { return *g_delivery; }
@@ -2621,6 +3400,7 @@ void OnBotLogout(uint32_t botGuidLow)
     ForgetGuildOrderQueueSession(botGuidLow);
     ForgetEnchantOrder(botGuidLow);
     ForgetBankerLeg(botGuidLow);
+    g_hostAuctionBuy.ForgetBot(botGuidLow);
     g_hostGatherCraft.ClearPending(botGuidLow);
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
@@ -2688,6 +3468,10 @@ void TickBotOrder(Player* bot)
     }
 
     OrderRecord rec = *ordOpt;
+    // A leg the previous tick did not use is over: this tick's entry, if any,
+    // is a fresh visit. Runs before the source choice so a craft or farm tick
+    // ends the auction leg.
+    AuctionBuy().NoteAuctionLegLeft(botGuidLow);
     if (rec.type == OrderType::Enchant)
         return; // TickEnchantOrder owns this row: its itemId is a spell
     auto recordTick = [&](bool succeeded, bool inProgress, std::string const& failReason) -> bool
@@ -2829,6 +3613,25 @@ void TickBotOrder(Player* bot)
 
     OrderStepDecision const dec = DecideOrderStep(in);
     std::string reason;
+
+    // The surplus an oversized purchase left is bought stock, not supply: the
+    // relist trip goes to the counter before the next source step, whatever
+    // that step would have been.
+    uint32_t relistItemId = 0, relistCount = 0;
+    if (AuctionBuy().RelistReady(botGuidLow, relistItemId, relistCount))
+    {
+        bool const ok = AuctionBuy().StepRelistOnAuction(botGuidLow, reason);
+        std::string const res = ok ? reason : (reason.empty() ? "fail" : reason);
+        bool const inProgress = !ok && (res == "walking");
+        bool const logInfo = ok || recordTick(false, inProgress, res);
+        if (ok)
+            recordTick(true, false, "");
+        if (logInfo)
+            TC_LOG_INFO("tortoisebots", "[W9] relist bot={} item={} count={} order={} have={} want={} result={}",
+                bot->GetName(), relistItemId, relistCount, rec.itemId,
+                rec.delivered + BagItemCount(bot, rec.itemId), rec.amount, res);
+        return;
+    }
 
     switch (dec.action)
     {

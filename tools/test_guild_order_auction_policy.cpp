@@ -89,6 +89,21 @@ int main()
     CHECK(PickAuctionListing(none, 7) == kNoAuctionListing);
     CHECK(PickAuctionListing(listings, 0) == kNoAuctionListing);
 
+    // The banker funds one visit, not one listing: the whole planned spend is
+    // what the guild-gold top-up withdraws, however many stacks it takes.
+    CHECK(PlannedAuctionVisitCost(listings, 7) == 100);
+    CHECK(PlannedAuctionVisitCost(listings, 25) == 300);
+    CHECK(PlannedAuctionVisitCost(listings, 30) == 300);
+    CHECK(PlannedAuctionVisitCost(listings, 0) == 0);
+    CHECK(PlannedAuctionVisitCost(none, 7) == 0);
+    {
+        // A lone partial stack plans only what it can cover, never a phantom
+        // second purchase.
+        std::vector<AuctionListing> onePartial{ { 31, 301, 100, 10 } };
+        CHECK(PlannedAuctionVisitCost(onePartial, 25) == 100);
+        CHECK(PlannedAuctionVisitCost(onePartial, 10) == 100);
+    }
+
     // The leg is not re-entered for the same reagent until the rest of the
     // ladder was tried: the first visit blocks a second one, the need stage
     // earns one retry, and the retry is the last.

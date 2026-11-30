@@ -119,11 +119,18 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
 
     def test_auction_buy_carries_a_price_ceiling(self):
         orders = read(ORDERS)
+        if MUTATE:
+            orders = orders.replace("PriceCeiling(l.itemId)", "0")
         self.assertIn("static uint64_t PriceCeiling(uint32_t itemId)", orders)
         self.assertIn("ai::AhComputeMaxUnitPrice(tbhost::ah::UnitValue(proto)", orders)
-        if MUTATE:
-            orders = orders.replace("in.maxUnitPrice = PriceCeiling(l.itemId);", "")
-        self.assertEqual(orders.count("in.maxUnitPrice = PriceCeiling(l.itemId);"), 2)
+        # One filtered candidate list feeds both the probe and the buy, so the
+        # ceiling cannot be enforced on one path and forgotten on the other.
+        candidates = body(orders, "std::vector<AuctionListing> CandidatesFrom(")
+        self.assertIn("PriceCeiling(l.itemId)", candidates)
+        self.assertIn("CandidatesFrom(bot, botGuidLow, listings, 1, maxCopper, drawable)",
+                      body(orders, "bool CanBuyOnAuction("))
+        self.assertIn("CandidatesFrom(bot, botGuidLow, listings",
+                      body(orders, "bool StepBuyOnAuction("))
 
     def test_cod_mail_is_never_an_orders_supply(self):
         town_h = read("forever/src/host/TbHostTown.h")
