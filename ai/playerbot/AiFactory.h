@@ -73,4 +73,9 @@ public:
     // Rolls the seek role for an eligible bot (grant or remove by percent) and
     // logs a grant. Called on strategy builds and on the reroll timer.
     static void RollWorldPvpSeek(Player* player, PlayerbotAI* const facade);
+    // The timed rotation's one change: applies the pool lists (the RandomBot*
+    // strings) to a free pool bot's live engines. The caller has already
+    // checked runtime/StrategyReapplyPolicy.h; a strategy the bot holds by a
+    // player's order (threat) or by its tank role (tank assist) survives.
+    static void ReapplyPoolStrategies(Player* player, PlayerbotAI* const facade);
 };

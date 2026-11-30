@@ -192,6 +192,17 @@ namespace ai
         return !(meleeHoldGround && isRageOrEnergyClass);
     }
 
+    // Pool melee flee grant: a warrior or rogue gets the generic "flee"
+    // combat strategy when it is ungrouped or has no real player master - it
+    // then answers to itself or its own bot party. A bot grouped under a real
+    // player stands with that player instead, and the flee's own triggers
+    // still decide whether a fight is lost. Casters and healers get the flee
+    // from their kits and do not go through this rule.
+    inline bool ShouldGrantPoolMeleeFlee(bool ungrouped, bool hasRealPlayerMaster, bool meleeHoldGround)
+    {
+        return (ungrouped || !hasRealPlayerMaster) && ShouldGrantPoolFlee(meleeHoldGround, true);
+    }
+
     // Revenge (self-defence) answers before every other gate in
     // AttackAnythingAction::isUseful: a mob that already holds the bot as
     // its victim is fought while travelling, while wounded, and by healers
