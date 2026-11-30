@@ -506,7 +506,7 @@ relates_to:
 | `AiPlayerbot.StuckTravelTeleport` | `1` | bool | yes | `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` |
 | `AiPlayerbot.GuildOrderAuctionVisits` | `3` | int | yes | `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` |
 | `AiPlayerbot.BotQuestLogUpkeep` | `1` | bool | yes | `ai/playerbot/strategy/actions/AcceptQuestAction.cpp`, `ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp`, `ai/playerbot/strategy/actions/DropQuestAction.cpp` +3 more |
-| `AiPlayerbot.LeaveOutgrownZones` | `1` | bool | yes | `ai/playerbot/TravelMgr.cpp`, `forever/src/host/TbTravelHelpers.cpp` |
+| `AiPlayerbot.LeaveOutgrownZones` | `1` | bool | yes | `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/SetHomeAction.cpp`, `forever/src/host/TbTravelHelpers.cpp` |
 | `AiPlayerbot.VendorBatchMinCount` | `8` | int | yes | `ai/playerbot/strategy/values/MaintenanceValues.cpp` |
 | `AiPlayerbot.VendorBatchMinBagSpace` | `60` | int | yes | `ai/playerbot/strategy/values/MaintenanceValues.cpp` |
 | `AiPlayerbot.LowLevelVendorBatchMinCount` | `3` | int | yes | `ai/playerbot/strategy/values/MaintenanceValues.cpp` |

@@ -333,7 +333,11 @@ bool PullbackMyTargetAction::Execute(Event& event)
     // "pullback my target" resolves to no action there). A plain
     // "pull my target" here would walk the whole party at the mob.
     if (!ai->IsTank(bot, true))
+    {
+        if (Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster())
+            ai->TellPlayerNoFacing(requester, "Only a tank can pull");
         return false;
+    }
 
     int seconds = ParsePullbackJoinDelay(event.GetParam());
     uint32 joinDelay = seconds >= 0 ? static_cast<uint32>(seconds)

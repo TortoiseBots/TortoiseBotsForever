@@ -38,7 +38,6 @@
 #include "playerbot/strategy/actions/PatchwerkSafety.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/strategy/actions/PositionAction.h"
-#include "playerbot/strategy/actions/QueryItemUsageAction.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/strategy/values/BudgetValues.h"
@@ -242,8 +241,6 @@ bool ai::GuildOrderMailWaiting(Player*) { NotePool(); return false; }
 bool ai::GuildOrderEntryUsableFor(uint32_t, int32_t, uint32_t, uint32_t, uint32_t, uint32_t, bool) { NotePool(); return false; }
 // RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): no teleport cache is built, so the overlay export writes nothing.
 void RandomBotFacade::PrintTeleportCache() { NotePool(); }
-// QueryItemUsageAction.cpp: the `query item usage` chat reply (a debug answer) is not built; the class is the base of the roll actions, which override Execute.
-bool ai::QueryItemUsageAction::Execute(Event&) { NoteMisc(); return false; }
 
 // =====================================================================================================================
 // Managers with tables (owner files: ai/playerbot/RandomItemMgr.cpp, PlayerbotTextMgr.cpp, Talentspec.cpp,

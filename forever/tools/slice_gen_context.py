@@ -844,7 +844,28 @@ TALENTS_KEYS = {
     "trigger": "talents",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, REAGENT_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS, FREE_SOCIAL_KEYS, KEEP_KEYS, TALENTS_KEYS, GEAR_PROGRESSION_KEYS)
+# TBF #551: the Turtle whisper vocabulary the chat round left out (PC_R4/PC_CHAT_B notes) plus the words whose action
+# this round ports. Every word is a pass-through trigger of the chat strategy; the action each fires is the strategy's
+# own mapping (the same names as TB: `ll`, `trade`, `query quest`, `gossip hello`, ...). New action files are on
+# forever/SLICE-W4.txt. `r`/`reward` is not here: it is #623's word (QuestRewardAction), and `bank`/`gb`, `sendmail`,
+# `craft`/`wts`, `keep`, `outfit`/`destroy`, `unlock traded item`, `castnc`/`portal`, `talents`, `summon`, `hire`,
+# `lfg`, `bg free`/`flag`, `wander`, `cheat`, `ready`/`rebuff`, `save/load/list ai` and `teleport` are their own
+# tickets' words. The GM preset words `save ai` / `load ai` / `list ai` have no other ticket and are here.
+# `talk target` is the book the compiled TalkAction writes.
+WHISPER_KEYS = {
+    "strategy": "",
+    "action": "buff, emote, guard, stance, wait for attack time, grind chat shortcut, runaway chat shortcut, "
+              "pull my target, move style, chat, ll, ss, trade, query quest, query item usage, gossip hello, "
+              "doquest, skill, home, taxi, go, where, faction, ra, give leader, focus heal targets, "
+              "buff targets, boost targets, revive targets, pullback my target, pull rti target, join, invite, "
+              "save ai, load ai, list ai",
+    "trigger": "buff, chat, emote, grind, guard, move style, pull back, runaway, stance, wait for attack time, "
+               "ll, ss, t, nt, q, talk, doquest, skill, home, taxi, go, where, warning, faction, ra, self res, "
+               "give leader, focus heal, buff target, boost target, revive target, pullback, pull rti, join, invite, "
+               "save ai, load ai, list ai",
+    "value": "chat",
+}
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, REAGENT_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS, FREE_SOCIAL_KEYS, KEEP_KEYS, TALENTS_KEYS, GEAR_PROGRESSION_KEYS, WHISPER_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
