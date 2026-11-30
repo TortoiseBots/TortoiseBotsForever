@@ -195,6 +195,33 @@ be taken back, the drain rule), and `test_bg1_wiring.py` test 30 plus `test_fill
 
 There was no live run in this round.
 
+## R4: autonomous bot-only matches (issue #597, round 4)
+
+`TortoiseBots.Bg.Autonomous` now seeds as well as permits. With it on and no real player waiting in a queue, the host runs a
+seeder after the human fill (`SeedAutonomousQueues`, one bracket per map in `Bg.Maps`):
+
+- **Bracket:** the bucket the module already holds bots in is kept fed first (a running match is topped up); otherwise the bracket
+  with the most free, ungrouped bots wins, provided both sides can reach the module's per-side floor (`BgSideMin`). A bracket that
+  cannot form that pair is left to the pool.
+- **Target and pace:** free, ungrouped pool bots are queued through `WorldSession::JoinBattlegroundQueue` on both teams up to the
+  same per-side target the human fill uses (`HumanBgSideTarget`, module minimum plus one), five a side per 5 s pass, under
+  `Bg.MaxInstancesWithBots` and `Bg.MaxBots`. The held count is queued + invited + inside, so a running match is not over-queued.
+- **Predicate:** every candidate goes through `BgQueueRefusalOf`, so a commanded, grouped, already queued, inside, run-bound, in-LFG,
+  deserter, out-of-bracket or capped bot is never picked. `BgQueueCaps.ownBucketRunning` lets a top-up of the bucket's own running
+  match pass the instance cap: the core's free-slot fill takes the bot, so no new instance is created.
+- **No-human accept and no orphan:** a track the seeder queued carries `autonomous`; `BgHumanEntryInviteAnswer`'s `botOnlySeeded`
+  argument lets it accept on its rolled delay without a human, and `TickBots` passes that flag as the bucket's demand so the orphan
+  grace does not drop it. A bot that got a master meanwhile does not get the exception (`track.autonomous && free`).
+- **Default stays off:** `TortoiseBots.Bg.Autonomous = 0`; the switch costs pool bots (a WSG match is twelve at the default minimum,
+  AB another twelve, AV twenty-two) and is documented as such on the queue settings page. `FillHumanQueues` is independent: with
+  the seeder on and a human waiting, the human fill still owns queueing.
+
+Tests: `tools/test_autonomous_bg_seed_policy.cpp` (switch, empty bracket, floor, top-up, caps, commanded refusal, no-human accept),
+the `botOnlySeeded` cases in `test_bg_join_leave_policy.cpp`, and `forever/tools/test_bg_seeder_wiring.py` (gate, both teams,
+candidate refusals, track flag and resets, default). `test_bg1_wiring.py` pins the new cap condition and the invite argument.
+
+There was no live run in this round.
+
 ## Open item: D4.2 short pool
 
 D4.2 says offline in-bracket pool characters are logged in for a short pool. This round uses only bots the pool already has online:

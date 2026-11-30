@@ -61,6 +61,12 @@ int main()
     CHECK(bg::BgHumanEntryInviteAnswer(false, false, true, false) == bg::BgInviteReply::Decline);
     CHECK(bg::BgHumanEntryInviteAnswer(false, true, false, false) == bg::BgInviteReply::Wait);
     CHECK(bg::BgHumanEntryInviteAnswer(false, true, true, false) == bg::BgInviteReply::Decline);
+    // A bot the autonomous seeder queued is the demand for its own bot-only match: it accepts on its rolled delay with no human,
+    // and an unusable one still declines.
+    CHECK(bg::BgHumanEntryInviteAnswer(true, false, true, false, true) == bg::BgInviteReply::Accept);
+    CHECK(bg::BgHumanEntryInviteAnswer(true, false, false, false, true) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgHumanEntryInviteAnswer(true, false, true, true, true) == bg::BgInviteReply::Accept);
+    CHECK(bg::BgHumanEntryInviteAnswer(false, false, true, false, true) == bg::BgInviteReply::Decline);
 
     // The core's invite window is 90 s (INVITE_ACCEPT_WAIT_TIME), and the module answers one margin before the core's own removal.
     CHECK(bg::kInviteWindowMs == 90000);

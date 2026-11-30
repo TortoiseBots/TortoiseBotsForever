@@ -5,8 +5,12 @@
 //  - fills a human's queue: every 5 s while a non-bot session waits in a queue of a map it plays (WSG/AB, or AV when Bg.Maps
 //    lists it), free pool bots of that bracket and faction are queued with WorldSession::JoinBattlegroundQueue up to the
 //    module's minimum per team plus one (HumanBgDemandPolicy.h), never below the core's own match minimum (BgSideMin);
+//  - seeds a bot-only match when Bg.Autonomous is on and no human waits: one bracket per played map (the one the module already
+//    holds bots in, otherwise the most populated one that can field the module minimum on both sides), free ungrouped pool bots
+//    queued on both teams up to the same per-side target, five a side per pass, and topped up while the match runs;
 //  - accepts a free bot's invitation after 2-8 s through HandleBattleFieldPortOpcode (declines it when the bot became ineligible),
-//    once a human is inside or still invited to the instance (a short bound covers the accept-to-world-port-ack second);
+//    once a human is inside or still invited to the instance (a short bound covers the accept-to-world-port-ack second); a bot the
+//    seeder queued accepts its own bot-only match without a human;
 //  - a bound bot accepts only after its human has entered the instance, and follows its human out of the queue when the human
 //    cancels, logs out or unbinds it (the core leaves bound bots only on the human's leave inside a match);
 //  - takes a module-queued bot out of the queue when it got a master or a run took it (RemovePlayer + RemoveBattlegroundQueueId,
@@ -15,8 +19,9 @@
 //    target, and refuses a bot-only one unless Bg.Autonomous; every pass re-schedules the core's queue update, because an accept
 //    does not;
 //  - a module-queued bot whose bucket lost its human leaves after a short grace, and no queue entry waits forever (BgQueuedDrop);
+//    a bot the seeder queued is not an orphan: its bot-only bracket is its demand;
 //  - D9's caps count every bot the module holds (queued, invited, inside), each match once, and never hold a human's own bucket
-//    against him;
+//    against him; a running bot-only match may take a top-up under the instance cap, because the top-up creates no instance;
 //  - a free bot leaves a finished match (STATUS_WAIT_LEAVE) after 10-30 s, and an unfinished one only at Bg.MaxMinutes, without the
 //    Deserter debuff; a bound bot leaves with its human (the core), or after kBoundMasterGraceMs when that human never entered;
 //  - a dead bot in a battleground releases at once, queues at the nearest area spirit healer and waits for the wave.
@@ -48,7 +53,8 @@ bool AvTactics();
 void LogObjectiveEvent(Player* player, char const* kind, char const* why, std::int32_t node);
 
 // One world tick (TbScripts.cpp, after BotMgr::Update and PoolScheduler::Update): a 1 s pass over the tracked bots and a 5 s fill
-// pass while a human waits. True when the tick did anything (the tick cost goes into `.tb perf` with the rest).
+// pass (the human fill and, with Bg.Autonomous, the bot-only seeder). True when the tick did anything (the tick cost goes into
+// `.tb perf` with the rest).
 bool Update(std::uint32_t diff);
 
 // The PlayerScript hooks (TbScripts.cpp AddSC): OnBattlegroundQueueJoin / OnBattlegroundInvite / OnBattlegroundPortFailed, and

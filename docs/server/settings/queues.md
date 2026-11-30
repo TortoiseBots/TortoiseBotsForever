@@ -39,7 +39,7 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots) | `tortoisebots.conf` | `2` | Instances that may hold bots at once. |
 | [`TortoiseBots.Bg.MaxBots`](#tortoisebotsbgmaxbots) | `tortoisebots.conf` | `50` | Bots held for battlegrounds server-wide. |
 | [`TortoiseBots.Bg.MaxMinutes`](#tortoisebotsbgmaxminutes) | `tortoisebots.conf` | `45` | Longest stay of one bot in one instance. |
-| [`TortoiseBots.Bg.Autonomous`](#tortoisebotsbgautonomous) | `tortoisebots.conf` | `0` | Whether bot-only matches may start. Keep it `0`. |
+| [`TortoiseBots.Bg.Autonomous`](#tortoisebotsbgautonomous) | `tortoisebots.conf` | `0` | Seeds bot-only matches when nobody is waiting. |
 
 ## Dungeon fill
 
@@ -166,10 +166,16 @@ Longest stay of one bot in one instance.
 At the limit the bot leaves without the Deserter debuff. A bot that entered with its own player leaves with that player instead.
 
 ### `TortoiseBots.Bg.Autonomous`
-Whether bot-only matches may start.
+Whether the module seeds bot-only matches when nobody is waiting.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
 
-Keep it `0`: this round has no seeder that would keep a bot-only queue fed, so the value only decides whether the core may start an instance nobody but bots waits for.
+At `1`, once no real player waits in a battleground queue, the module seeds bot-only matches on its own. For each map in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) it picks one level bracket (the one already holding the module's bots, otherwise the most populated one that can field the map's per-side minimum on **both** teams) and queues free, ungrouped pool bots on both teams up to the same per-side target the human fill uses (the module minimum plus one; five a side per five-second check).
+
+A match that is running is topped up when a bot leaves, and the seeder stops at [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots) and [`TortoiseBots.Bg.MaxBots`](#tortoisebotsbgmaxbots). A bot this seeder queued accepts its invitation without a human in the instance; it is not dropped as an orphan.
+
+At `0`, only a real player's waiting queue is filled, and a bracket holding nothing but the module's bots never starts an instance.
+
+This costs pool bots that would otherwise be out in the world: one WSG match at the default minimum is twelve bots, one AB match another twelve, and AV is twenty-two. Leave it `0` unless you want the server to have a match running with nobody online.
 
 ## Keys that do nothing on the Forever build
 
@@ -181,8 +187,8 @@ These keys appear in the Turtle version's config, and the Forever template does 
 | Key | What it was for |
 | :--- | :--- |
 | `AiPlayerbot.RandomBotBgEnabled` | The old battleground service switch. Use `TortoiseBots.Bg.Enable`. |
-| `AiPlayerbot.RandomBotBgAutonomous` | Bot-only match seeding. No seeder exists here. |
-| `AiPlayerbot.RandomBotBgAutonomousMaxInstances` | Cap of the old autonomous seeder. |
-| `AiPlayerbot.RandomBotBgQueueInterval` | Cadence of the old autonomous seeder. |
-| `AiPlayerbot.RandomBotBgMaxQueuePerInterval` | Budget of the old autonomous seeder. |
+| `AiPlayerbot.RandomBotBgAutonomous` | The old bot-only seeding switch. Use `TortoiseBots.Bg.Autonomous`. |
+| `AiPlayerbot.RandomBotBgAutonomousMaxInstances` | The old seeder's instance cap. Use `TortoiseBots.Bg.MaxInstancesWithBots`. |
+| `AiPlayerbot.RandomBotBgQueueInterval` | The old seeder's cadence. The seeder here runs on the human fill's five-second pass. |
+| `AiPlayerbot.RandomBotBgMaxQueuePerInterval` | The old seeder's per-pass budget. The seeder here queues five bots a side per pass. |
 | `AiPlayerbot.WsgFlagRoles` | The old split of a Warsong Gulch team into attackers, defenders and midfielders. No battleground objective rows exist here. |

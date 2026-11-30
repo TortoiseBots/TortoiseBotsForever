@@ -102,6 +102,9 @@ struct Track
     std::uint32_t bracket = 0;          // the core's bracket id the bot queued in
     bool weQueued = false;              // the module queued it (only those are cleaned out of a queue)
     bool ours = false;                  // a bot the module holds for a battleground (D9 caps): a free bot it queued or accepted
+    // The autonomous seeder queued it for a bot-only match: its invitation does not wait for a human (there is none) and its
+    // queue entry is not an orphan waiting for a human's bucket.
+    bool autonomous = false;
     ObjectGuid follower;                // a bound bot's human: its master, or the group leader that queued its group
     ObjectGuid masterAtQueue;           // the master when the group queued it: a later unbind ends the bot's queue entry
     std::vector<ObjectGuid> serves;     // the humans whose queue the module queued this bot for (D9: its reservation)
@@ -935,7 +938,8 @@ void TickQueued(Player* player, Track& track, std::uint32_t now, bool humanWaiti
         bool const deadlinePassed = BgInviteDeadlinePassed(now, track.inviteDeadlineMs);
         bool const humanInside = free ? HumanInInstance(track.listId, track.instance)
                                       : MasterEnteredInstance(botGuid, track);
-        BgInviteReply const answer = BgHumanEntryInviteAnswer(usable, humanInside, acceptDue, deadlinePassed);
+        BgInviteReply const answer =
+            BgHumanEntryInviteAnswer(usable, humanInside, acceptDue, deadlinePassed, track.autonomous && free);
         if (answer == BgInviteReply::Wait)
             return;
         bool const accept = answer == BgInviteReply::Accept;
@@ -1067,6 +1071,7 @@ void TrackQueuedBots()
             track.bracket = std::uint32_t(own->GetBracketId());
             track.weQueued = false;
             track.ours = false;
+            track.autonomous = false;
             track.instance = 0;
             track.follower = master;
             track.masterAtQueue = master;
@@ -1121,7 +1126,10 @@ void TickBots(std::uint32_t now)
                 humanBuckets = HumanBuckets();
                 haveBuckets = true;
             }
-            TickQueued(player, track, now, humanBuckets.count(BucketKey{ track.listId, track.bracket }) != 0);
+            // A bot the autonomous seeder queued waits for a bot-only match, not for a human's bucket: its seeded bracket is its
+            // demand, so the orphan rule must not take it out after the humanless grace.
+            TickQueued(player, track, now,
+                humanBuckets.count(BucketKey{ track.listId, track.bracket }) != 0 || track.autonomous);
             ++itr;
             continue;
         }
@@ -1249,15 +1257,18 @@ void ScheduleQueues(std::vector<Demand> const& demands)
             BattlegroundBracketId(bucket.bracket));
 }
 
-// Bots a side can still be filled from in this bracket, under the pass's caps (a dry run of the candidate checks).
+// Bots a side can still be filled from in this bracket, under the pass's caps (a dry run of the candidate checks). `ungroupedOnly`
+// is the autonomous seeder's rule: a group leader would pull its members into a bot-only match they never queued for.
 std::uint32_t AvailableBots(std::vector<ObjectGuid> const& guids, BgMapInfo const* map, PVPDifficultyEntry const* demandBracket,
-                            BgQueueCaps const& caps, std::uint32_t side)
+                            BgQueueCaps const& caps, std::uint32_t side, bool ungroupedOnly = false)
 {
     std::uint32_t available = 0;
     for (ObjectGuid const guid : guids)
     {
         Player* player = BotMgr::Instance().FindBot(guid);
         if (!player || TeamIndex(player->GetTeam()) != side)
+            continue;
+        if (ungroupedOnly && player->GetGroup())
             continue;
         BgQueueFacts facts;
         FillFacts(player, map, demandBracket, caps, facts);
@@ -1448,6 +1459,7 @@ void FillHumanQueues(std::uint32_t now)
                     track.bracket = demand.bracket;
                     track.weQueued = true;
                     track.ours = true;
+                    track.autonomous = false;
                     track.follower = ObjectGuid::Empty;
                     track.masterAtQueue = ObjectGuid::Empty;
                     track.serves = demand.humans;
@@ -1500,6 +1512,206 @@ void FillHumanQueues(std::uint32_t now)
     }
 
     ScheduleQueues(demands);
+}
+
+// The caps of one bucket the autonomous seeder reads: the world's tracks, with the bucket's running match allowed to take a
+// top-up through the core's free-slot fill (it creates no instance).
+BgQueueCaps SeedCaps(std::vector<BgTrackFact> const& tracks, std::uint32_t listId, std::uint32_t bracket, bool running)
+{
+    BgQueueCaps caps = BgCapsOfTracks(tracks, S().maxInstances, S().maxBots, listId, bracket);
+    caps.ownBucketRunning = running;
+    return caps;
+}
+
+// One (list, bracket) the seeder can keep fed: the module's bots it holds per side, and whether a match of the bracket exists
+// (inside or invited: a track with an instance has one; a queued reservation does not).
+struct SeedBucket
+{
+    std::uint32_t held[2] = { 0, 0 };
+    bool running = false;
+};
+
+// Autonomous (bot-only) seeding: see BgPlanAutonomousSeed. With Bg.Autonomous on and no human waiting, one bracket per played map is
+// kept at the fill target: the bracket the module already holds bots in first (so a running match is topped up), otherwise the
+// bracket with the most free, ungrouped bots on both sides. Five bots a side per pass, the same pace as the human fill, and every
+// candidate goes through the same BgQueueRefusalOf (free, ungrouped, not queued/in a match/in a run/in LFG, no Deserter, in bracket,
+// not in combat, under the instance and bot caps).
+void SeedAutonomousQueues(std::uint32_t now)
+{
+    State& s = S();
+    if (!s.autonomous || !s.maxInstances || !s.maxBots)
+        return;
+    if (!HumanBuckets().empty())
+        return;                                     // a human waits: the human fill owns queueing then
+
+    std::vector<ObjectGuid> guids = BotMgr::Instance().BotGuids();
+    std::sort(guids.begin(), guids.end(), [](ObjectGuid const& a, ObjectGuid const& b)
+    {
+        return a.GetCounter() < b.GetCounter();
+    });
+    std::vector<BgTrackFact> tracks = TrackFacts();
+    std::vector<Demand> seeded;
+
+    for (std::uint32_t listId : { kWsgListId, kAbListId, kAvListId })
+    {
+        BgMapInfo const* map = PlayedMap(listId);
+        BattlegroundTemplate const* templ = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(listId));
+        if (!map || !templ || templ->MapIDs.empty())
+            continue;
+        std::uint32_t const maxPerTeam = templ->GetMaxPlayersPerTeam();
+        std::uint32_t const moduleMin = map->kind == BgMapKind::Av ? s.avMinPerTeam : s.minPerTeam;
+        std::uint32_t const minimum = BgSideMin(moduleMin, templ->GetMinPlayersPerTeam(), maxPerTeam);
+        std::uint32_t const target = HumanBgSideTarget(minimum, maxPerTeam);
+
+        // The module's bots already in this map, by bracket and side. A bucket holding bots is the one the seeder keeps fed, so a
+        // running match is topped up instead of a second bracket being seeded.
+        std::map<std::uint32_t, SeedBucket> buckets;
+        for (auto const& [guid, track] : s.bots)
+        {
+            if (!track.ours || track.listId != listId)
+                continue;
+            Player* player = BotMgr::Instance().FindBot(PlayerGuidOf(guid));
+            if (!player)
+                continue;
+            SeedBucket& held = buckets[track.bracket];
+            ++held.held[TeamIndex(player->GetTeam())];
+            held.running = held.running || track.instance != 0;
+        }
+
+        bool chosen = false;
+        std::uint32_t bracket = 0;
+        SeedBucket bucket;
+        if (!buckets.empty())
+        {
+            std::uint32_t best = 0;
+            for (auto const& [id, held] : buckets)
+            {
+                std::uint32_t const total = held.held[0] + held.held[1];
+                if (total > best)
+                {
+                    best = total;
+                    bracket = id;
+                    bucket = held;
+                    chosen = true;
+                }
+            }
+        }
+        else
+        {
+            // No bucket holds a bot: the bracket that can field the module's minimum pair with the most free bots wins. Ties go to
+            // the lower bracket id (the map iterates in order).
+            std::uint32_t best = 0;
+            for (std::uint32_t id = 0; id < MAX_BATTLEGROUND_BRACKETS; ++id)
+            {
+                PVPDifficultyEntry const* entry = DB2Manager::GetBattlegroundBracketById(map->mapId, BattlegroundBracketId(id));
+                if (!entry)
+                    continue;
+                BgAutonomousSeedFacts facts;
+                facts.autonomous = true;
+                facts.mapPlayed = true;
+                facts.minimum = minimum;
+                facts.target = target;
+                BgQueueCaps const caps = SeedCaps(tracks, listId, id, false);
+                for (std::uint32_t side = 0; side < 2; ++side)
+                    facts.available[side] = AvailableBots(guids, map, entry, caps, side, true);
+                if (!BgPlanAutonomousSeed(facts).seed)
+                    continue;
+                std::uint32_t const total = facts.available[0] + facts.available[1];
+                if (total > best)
+                {
+                    best = total;
+                    bracket = id;
+                    bucket = SeedBucket{};
+                    chosen = true;
+                }
+            }
+        }
+        if (!chosen)
+            continue;
+
+        PVPDifficultyEntry const* entry = DB2Manager::GetBattlegroundBracketById(map->mapId, BattlegroundBracketId(bracket));
+        if (!entry)
+            continue;
+        BgQueueCaps const caps = SeedCaps(tracks, listId, bracket, bucket.running);
+        BgAutonomousSeedFacts facts;
+        facts.autonomous = true;
+        facts.mapPlayed = true;
+        facts.minimum = minimum;
+        facts.target = target;
+        facts.held[0] = bucket.held[0];
+        facts.held[1] = bucket.held[1];
+        for (std::uint32_t side = 0; side < 2; ++side)
+            facts.available[side] = AvailableBots(guids, map, entry, caps, side, true);
+        BgAutonomousSeedPlan const plan = BgPlanAutonomousSeed(facts);
+        if (!plan.seed)
+            continue;
+
+        BattlegroundQueueTypeId const queueId = QueueIdOf(listId);
+        bool queuedAny = false;
+        for (std::uint32_t side = 0; side < 2; ++side)
+        {
+            std::uint32_t queued = 0;
+            std::uint32_t const want = plan.side[side];
+            for (ObjectGuid const guid : guids)
+            {
+                if (queued >= want || !HumanBgSideWantsBot(want - queued, queued))
+                    break;
+                Player* player = BotMgr::Instance().FindBot(guid);
+                if (!player || TeamIndex(player->GetTeam()) != side || player->GetGroup())
+                    continue;
+                BgQueueFacts qfacts;
+                FillFacts(player, map, entry, SeedCaps(tracks, listId, bracket, bucket.running), qfacts);
+                if (BgQueueRefusalOf(qfacts) != BgRefusal::None)
+                    continue;
+                WorldSession* session = player->GetSession();
+                if (!session)
+                    continue;
+                std::string const name = player->GetName();
+                session->JoinBattlegroundQueue(queueId);
+                if (!player->InBattlegroundQueueForBattlegroundQueueType(queueId))
+                {
+                    TC_LOG_INFO("tortoisebots", "TortoiseBots bg: pool bot {} was refused the {} bot-only queue: {}", name,
+                        BgMapName(listId), BgRefusalName(BgQueueRefusalOf(qfacts)));
+                    continue;
+                }
+                Track& track = s.bots[guid.GetCounter()];
+                track.name = name;
+                track.listId = listId;
+                track.bracket = bracket;
+                track.weQueued = true;
+                track.ours = true;
+                track.autonomous = true;
+                track.follower = ObjectGuid::Empty;
+                track.masterAtQueue = ObjectGuid::Empty;
+                track.serves.clear();
+                track.queuedAtMs = now;
+                track.invited = false;
+                track.inviteDeadlineMs = 0;
+                track.invitedAtMs = 0;
+                track.instance = 0;
+                track.inside = false;
+                track.leaving = false;
+                track.orphanSinceMs = 0;
+                LogEventImpl("queue", track, "autonomous", TeamWord(player->GetTeam()));
+                ++queued;
+                BgTrackFact fact;
+                fact.listId = listId;
+                fact.bracket = bracket;
+                fact.state = BgTrackState::Queued;
+                tracks.push_back(fact);
+                queuedAny = true;
+            }
+        }
+        if (queuedAny)
+        {
+            Demand demand;
+            demand.listId = listId;
+            demand.bracket = bracket;
+            seeded.push_back(std::move(demand));
+        }
+    }
+    if (!seeded.empty())
+        ScheduleQueues(seeded);
 }
 
 // `.tb bg status` helpers.
@@ -1633,6 +1845,7 @@ bool Update(std::uint32_t diff)
     {
         s.fillAccMs = 0;
         FillHumanQueues(now);
+        SeedAutonomousQueues(now);
     }
     return true;
 }
@@ -1679,6 +1892,7 @@ public:
             track.bracket = bracketId;
             track.weQueued = false;
             track.ours = false;
+            track.autonomous = false;
             track.instance = 0;
             track.follower = player->GetGUID();
             track.masterAtQueue = BotMgr::Instance().MasterOf(member->GetGUID());

@@ -21,8 +21,8 @@ The core calls cannot run without a server, so these pin them in the source; eac
  16 a candidate is checked against the demand bracket, never its own level bracket
  17 the caps count every bot the module holds (queued, invited, inside) once per match: a running match by its instance, a
     queued reservation by its bucket, a leftover entry whose humans are already inside reserves nothing, and only the fill's own
-    bucket is exempt (BgCapsOfTracks, ownBucketCounted); an invitation re-checks Bg.MaxBots only, never the instance cap
-    (BgAcceptCapsOver)
+    bucket (or a running bot-only bucket the seeder tops up, ownBucketRunning) is exempt (BgCapsOfTracks, ownBucketCounted); an
+    invitation re-checks Bg.MaxBots only, never the instance cap (BgAcceptCapsOver)
  18 a bound bot enters only after its human has entered the instance, leaves after the master grace (BgMasterLeave), and follows
     the human out of the queue when the human cancels, logs out, unbinds it or went into another battleground (BgBoundQueueHeld,
     BgHumanInTrackMatch)
@@ -32,8 +32,9 @@ The core calls cannot run without a server, so these pin them in the source; eac
     and the host completes a wave the core did not deliver only after the core's own 30 s interval; a ghost no usable
     guide serves gets the same spirit heal at its graveyard after that interval (BgHealerPolicy)
  21 a bot mid-teleport keeps its track (only a real logout erases it)
- 22 an invitation is answered on human presence only: a free bot needs a human inside its instance and a bound bot its own
-    human, declined at the core's window (BgHumanEntryInviteAnswer) — an invited human is not presence
+ 22 an invitation is answered on human presence: a free bot needs a human inside its instance and a bound bot its own
+    human, declined at the core's window (BgHumanEntryInviteAnswer) — an invited human is not presence. A bot the autonomous
+    seeder queued is its own demand and accepts its bot-only match without a human
  23 a queue entry never keeps a bound bot online after its master's grace (TbBotMgr holds only a running match)
  24 a bound bot queued before the module looked is picked up and follows its human (TrackQueuedBots)
  25 a human's join only touches maps the round manages (Bg.Enable stays inert for AV and random queues)
@@ -612,9 +613,10 @@ def check_caps_hold_queued(src):
     assert "tracks.push_back(fact);" in fill, "the pass must count each bot it queues"
     assert "track.serves = demand.humans;" in fill, "a queued bot names the humans whose queue it reserves"
     policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
-    assert "bool ownBucketCounted = false;" in policy and \
-        "!facts.caps.ownBucketCounted && facts.caps.instancesWithBots >= facts.caps.maxInstances" in policy, \
-        "the instance cap must not hold a human's own bucket against him"
+    assert "bool ownBucketCounted = false;" in policy and "bool ownBucketRunning = false;" in policy and \
+        "!facts.caps.ownBucketCounted && !facts.caps.ownBucketRunning &&" in policy and \
+        "facts.caps.instancesWithBots >= facts.caps.maxInstances" in policy, \
+        "the instance cap must not hold a human's own bucket against him, nor a bot-only top-up"
     assert "caps.instancesWithBots = std::uint32_t(instances.size() + queued.size());" in policy, \
         "a running match and a queued reservation are counted apart"
     assert "instances.emplace(track.listId, track.instance);" in policy, \
@@ -684,8 +686,8 @@ def check_accept_recheck(src):
         "an invited human is not presence: his invite can lapse and leave the bots alone"
     assert "bool const deadlinePassed = BgInviteDeadlinePassed(now, track.inviteDeadlineMs);" in queued, \
         "a human who never enters gets the invitation declined at the core's window"
-    assert "BgHumanEntryInviteAnswer(usable, humanInside, acceptDue, deadlinePassed)" in queued, \
-        "one presence rule answers both a free and a bound bot's invitation"
+    assert "BgHumanEntryInviteAnswer(usable, humanInside, acceptDue, deadlinePassed, track.autonomous && free)" in queued, \
+        "one presence rule answers a free and a bound bot's invitation, and the seeder's bot-only match needs no human"
     human = text[text.index("bool HumanInInstance("):]
     human = human[:human.index("\n}")]
     assert "player->InBattleground()" in human and "GetInstanceID() == instance" in human, \

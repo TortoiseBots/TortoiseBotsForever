@@ -74,6 +74,10 @@ struct BgQueueCaps
     // The candidate's own (list, bracket) holds a queued reservation: the fill in progress paid for this bucket, and the
     // instance cap must not stop it half-filled. A match already running in the bracket is not that reservation.
     bool ownBucketCounted = false;
+    // The candidate's own (list, bracket) already holds a running match, which the core's free-slot fill will take it into: it
+    // creates no instance, so the instance cap must not refuse a top-up. The autonomous seeder sets this for the bucket it keeps
+    // filled; the human fill leaves it false (a new human queue in the bracket needs its own reservation).
+    bool ownBucketRunning = false;
 };
 
 // One bot the module holds in a queue or a match, as the caps see it. A queued bot has no instance yet (0): it reserves its
@@ -164,8 +168,10 @@ inline BgRefusal BgQueueRefusalOf(BgQueueFacts const& facts)
         return BgRefusal::OutOfBracket;
     if (facts.inCombat)
         return BgRefusal::InCombat;
-    // A candidate joining a bucket the module already counts (its human's own match) adds no instance: only Bg.MaxBots decides.
-    if (!facts.caps.ownBucketCounted && facts.caps.instancesWithBots >= facts.caps.maxInstances)
+    // A candidate joining a bucket the module already counts (its human's own match, or a running match the autonomous seeder
+    // tops up) adds no instance: only Bg.MaxBots decides.
+    if (!facts.caps.ownBucketCounted && !facts.caps.ownBucketRunning &&
+        facts.caps.instancesWithBots >= facts.caps.maxInstances)
         return BgRefusal::MaxInstances;
     if (facts.caps.botsInBattlegrounds >= facts.caps.maxBots)
         return BgRefusal::MaxBots;
@@ -350,6 +356,50 @@ inline bool BgVetoCreate(BgBucketFacts const& facts)
     if (facts.deficitDone)
         return false;
     return BgSideNeed(facts, 0) != 0 || BgSideNeed(facts, 1) != 0;
+}
+
+// ---- autonomous (bot-only) seeding ----
+//
+// TortoiseBots runs one bot-only match per bracket on its own when no human waits. This port keeps the same shape on every map Bg.Maps
+// plays: the bracket the module already holds bots in is kept fed first, otherwise the most populated bracket that can form the
+// module's minimum pair is seeded, on both teams, up to the fill target (BgSideMin plus its one-bot margin). The module's own
+// instance and bot caps are folded into `available` (BgQueueRefusalOf), so the plan only answers how many bots each side wants.
+//
+// `minimum` is the module's per-side match floor (BgSideMin, before the margin): a bracket that cannot reach it on both sides is
+// not seeded at all, because the bots would wait for a match the pool cannot form. `target` is what the seeder fills to; a side
+// already there wants no more.
+struct BgAutonomousSeedFacts
+{
+    bool autonomous = false;        // Bg.Autonomous
+    bool humanWaiting = false;      // a non-bot session waits in any queue: the human fill owns queueing then
+    bool mapPlayed = false;         // Bg.Maps lists the map and its data and template are loaded
+    std::uint32_t minimum = 0;      // module per-side match floor (BgSideMin)
+    std::uint32_t target = 0;       // HumanBgSideTarget for the map
+    std::uint32_t held[2] = {};     // module bots the bracket holds: queued, invited and inside (0 = alliance, 1 = horde)
+    std::uint32_t available[2] = {}; // further free, ungrouped, eligible pool bots of the bracket
+};
+
+struct BgAutonomousSeedPlan
+{
+    bool seed = false;
+    std::uint32_t side[2] = {};     // bots to queue now per side (0 = alliance, 1 = horde)
+};
+
+inline BgAutonomousSeedPlan BgPlanAutonomousSeed(BgAutonomousSeedFacts const& facts)
+{
+    BgAutonomousSeedPlan plan;
+    if (!facts.autonomous || facts.humanWaiting || !facts.mapPlayed || !facts.minimum)
+        return plan;
+    for (std::uint32_t side = 0; side < 2; ++side)
+        if (facts.held[side] + facts.available[side] < facts.minimum)
+            return plan;
+    for (std::uint32_t side = 0; side < 2; ++side)
+    {
+        std::uint32_t const need = facts.held[side] >= facts.target ? 0 : facts.target - facts.held[side];
+        plan.side[side] = std::min(need, facts.available[side]);
+    }
+    plan.seed = plan.side[0] != 0 || plan.side[1] != 0;
+    return plan;
 }
 
 // Refusals that still matter when an invitation comes due. A dead accepter is revived by the core and combat does not block

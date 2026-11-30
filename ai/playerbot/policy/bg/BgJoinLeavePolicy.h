@@ -88,17 +88,20 @@ enum class BgInviteReply : std::uint8_t
 // created it may be a second from his world-port ack; the bot waits for that entry instead of giving the slot back, and gives it
 // back at the end of the core's invite window if no human arrives. `usable` is the eligibility (and the caps) at this moment.
 //
-// A bound bot enters only the match its human has ENTERED (not merely been invited to), so its accept waits for that; if the
-// human has not entered by the end of the core's invite window the invitation is declined instead of taking a place alone.
+// A bot the autonomous seeder queued (`botOnlySeeded`) is the demand that created a bot-only instance: it accepts on its rolled
+// delay without a human, or the seeder's own match would never fill. A bound bot enters only the match its human has ENTERED
+// (not merely been invited to), so its accept waits for that; if the human has not entered by the end of the core's invite window
+// the invitation is declined instead of taking a place alone.
 //
 // Both rules are one decision: an invitation is not presence. A human merely invited can let his invite lapse, leaving the bot
 // alone in an instance, so `humanInside` is the caller's answer to "has the human this bot needs entered the instance" (any
 // human for a free bot, its master for a bound one) and there is no "invited" input to accept on.
-inline BgInviteReply BgHumanEntryInviteAnswer(bool usable, bool humanInside, bool acceptDue, bool deadlinePassed)
+inline BgInviteReply BgHumanEntryInviteAnswer(bool usable, bool humanInside, bool acceptDue, bool deadlinePassed,
+    bool botOnlySeeded = false)
 {
     if (!usable)
         return acceptDue ? BgInviteReply::Decline : BgInviteReply::Wait;
-    if (humanInside)
+    if (humanInside || botOnlySeeded)
         return acceptDue ? BgInviteReply::Accept : BgInviteReply::Wait;
     return deadlinePassed ? BgInviteReply::Decline : BgInviteReply::Wait;
 }

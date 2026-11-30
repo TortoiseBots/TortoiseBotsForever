@@ -1107,9 +1107,14 @@ TortoiseBots.Bg.FillHumanQueues = 1
 
 #
 #    TortoiseBots.Bg.Autonomous
-#        Description: Bot-only battleground seeding (BG6): bots queue and play with no human in the match. In this round the
-#                     creation veto reads it: with 0 a bracket holding only the module's bots never starts an instance; the seeder
-#                     that keeps such a queue fed is BG6. Keep it 0.
+#        Description: Bot-only battleground seeding: bots queue and play with no human in the match. With 1 and no real player
+#                     waiting in a battleground queue, the module seeds one bracket per map in Bg.Maps on its own: free, ungrouped
+#                     pool bots of the bracket queue on both teams up to the per-side target (the map's minimum plus one; five a
+#                     side per 5 s check), and the bracket is topped up while its match runs, under Bg.MaxInstancesWithBots and
+#                     Bg.MaxBots. Only a bracket that can field the map's per-side minimum on both teams is seeded. A bot this
+#                     switch queued accepts its invitation without a human and is not dropped as an orphan. With 0 only a human's
+#                     waiting queue is filled and a bracket holding only bots never starts an instance. Off by default: a
+#                     bot-only match costs pool bots that could be in the world.
 #        Default:     0
 #
 
