@@ -11,10 +11,12 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfo.h"
+#include "host/TbAddonOrders.h"
 #include "host/TbAddonRosterPure.h"
 #include "host/TbUpdateCheck.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "runtime/ClaimLifecycle.h"
+#include "runtime/GuildOrderPlayerBuyPolicy.h"
 #include "runtime/HireLifecycle.h"
 #include "TbBotMgr.h"
 #include "host/TbHostAltBots.h"
@@ -243,7 +245,13 @@ void SendTrailer(Player* requester)
     for (std::string const& chunk : VerbsChunks(verbs))
         addon::Send(requester, chunk);
     addon::Send(requester, std::string(kVerbsEnd));
-    addon::Send(requester, CapsLine(CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester))));
+    // The player-Buy token means "refused", so it is part of this answer
+    // rather than the startup cap set: the switch is only known once the
+    // engine config has loaded.
+    std::vector<std::string> caps = addon::AdvertisedCaps();
+    if (!addonorders::PlayerBuyOrdersEnabled())
+        caps.push_back(GuildOrders::PlayerBuyCapToken());
+    addon::Send(requester, CapsLine(CapsFor(caps, HasTbPermission(requester))));
     addon::Send(requester, TransportLine(TransportFor(requester)));
 }
 

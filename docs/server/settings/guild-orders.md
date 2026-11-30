@@ -19,6 +19,7 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | :--- | :---: | :--- |
 | [`TortoiseBots.World.GuildOrderBotRank`](#tortoisebotsworldguildorderbotrank) | `1` | Gives every bot in a guild with a real player one shared rank. |
 | [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `1` | Keeps the tools crafting recipes need in the bot's bags. |
+| [`AiPlayerbot.GuildOrderPlayerBuy`](#aiplayerbotguildorderplayerbuy) | `0` | Lets players give Buy orders from the addon. |
 | [`AiPlayerbot.GuildOrderBankWithdraw`](#aiplayerbotguildorderbankwithdraw) | `1` | Lets a craft order take a missing reagent out of the guild bank. |
 | [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `1` | Lets a capped order spend guild gold on auction purchases before its own gold. On by default. |
 | [`AiPlayerbot.GuildOrderSubOrders`](#aiplayerbotguildordersuborders) | `1` | Lets a craft order ask another guild bot for a material it cannot source. |
@@ -49,10 +50,11 @@ Off, the guild bank is not read for reagents: a craft order crafts, buys and gat
 
 See [guild orders](../../play/guild-orders.md#where-the-bot-gets-items) and [guild bank access](../../play/guild-orders.md#guild-bank-access).
 
-## Features not in the Forever build
-
 ### `AiPlayerbot.GuildOrderPlayerBuy`
-**Not on ForeverCore yet.** Players cannot give Buy orders from the addon: it refuses one with `buy-disabled`, whatever this key says. Only the GM command `.tb guildorder create <bot> <item> <amount> buy` accepts a Buy order. Farm and craft orders still buy missing materials on the auction house themselves.
+Whether players may give Buy orders from the addon. The GM/debug `.tb guildorder create ... buy` command is not gated by it.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+Off by default. On, the addon shows Buy and a player's Buy order goes through the same preview and store as Farm and Craft; off, the addon hides Buy and the server refuses one with `buy-disabled`. The addon reads the switch from the `guild-order-nobuy` capability, which the server advertises only while the switch is off. Farm and craft orders still buy missing materials on the auction house themselves either way. See [order types](../../play/guild-orders.md#order-types).
 
 ### `AiPlayerbot.GuildOrderBankGold`
 Whether an order may draw guild gold from the guild bank to pay for auction purchases.
@@ -78,6 +80,8 @@ How deep a sub-order branch may go, counting the player's order as level 1.
 **Default:** `3` · **Values:** `1`-`16` (anything outside falls back to `3`) · **Restart:** no
 
 A request that would sit below the limit is not placed; its item goes on the parent's need list and the parent keeps working. The same holds for an item that already appears somewhere up the branch.
+
+## Features not in the Forever build
 
 ### `AiPlayerbot.GuildOrderAuctionVisits`
 **Not on ForeverCore yet.** The Forever auction step is one search at the nearest faction auctioneer within 300 yards, so there is no counted-visit exit.

@@ -302,7 +302,7 @@ The GameMaster commands do the same from `.tb`: `.tb role` sets the forced role 
 
 ## Guild Orders
 
-Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder create|list|cancel|status|work|meet|search|who|preview|steps|access|rank|reassign ...`, or the addon's Guild tab, which sends `order ...` over the addon channel (no hours given (or `inf`) means no time limit). The full guide is [Guild Orders](../guild-orders.md).
+Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder create|list|cancel|status|work|meet|search|who|preview|steps|access|rank|reassign ...`, or the addon's Guild tab, which sends `order ...` over the addon channel (no hours given (or `inf`) means no time limit). A player's Buy order needs [`AiPlayerbot.GuildOrderPlayerBuy`](../../server/settings/guild-orders.md#aiplayerbotguildorderplayerbuy) = `1`; an enchant order is given from the addon by picking the enchant, then Meet brings the bot to you in its capital for the trade. The full guide is [Guild Orders](../guild-orders.md).
 
 ## Other Character Actions
 

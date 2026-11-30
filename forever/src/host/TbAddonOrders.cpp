@@ -16,6 +16,7 @@
 #include "ObjectMgr.h"
 #include "World.h"
 #include "host/TbAddonChannel.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbH3.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildOrderAccess.h"
@@ -38,6 +39,7 @@
 #include "SpellMgr.h"
 #include "Util.h"
 
+#include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/GuildOrderBringPolicy.h"
 #include "runtime/GuildOrderContract.h"
 #include "runtime/GuildOrderCraftPolicy.h"
@@ -69,7 +71,9 @@ constexpr char const* kIntent = "order";
 class CaptureHandler final : public ChatHandler
 {
 public:
-    CaptureHandler() : ChatHandler(nullptr) { }
+    // A null session is the read replay; the create/meet writes pass the
+    // requester's session so the host handler resolves the giver itself.
+    explicit CaptureHandler(WorldSession* session = nullptr) : ChatHandler(session) { }
 
     void SendSysMessage(std::string_view text, bool /*escapeCharacters*/) override
     {
@@ -294,6 +298,18 @@ std::vector<addonorders::Record> RunRead(Player* requester, std::string const& t
     return ParseReply(handler.lines);
 }
 
+// One `.tb guildorder` write, replayed through a capturing handler that still
+// names the requester's session: the host handler resolves the giver itself,
+// so permissions, busy rules and the create/meet lifecycle cannot drift.
+std::vector<addonorders::Record> RunGuildOrder(Player* requester, std::string const& tail)
+{
+    CaptureHandler handler(requester ? requester->GetSession() : nullptr);
+    Trinity::ChatCommands::Tail args;
+    args = std::string_view(tail);
+    h3::HandleGuildOrder(&handler, args);
+    return ParseReply(handler.lines);
+}
+
 std::string JoinFrom(std::vector<std::string> const& words, std::size_t from)
 {
     std::string out;
@@ -443,27 +459,51 @@ void HandleCancel(Player* requester, std::vector<std::string> const& words)
     addon::Ack(requester, kIntent, "bot:" + bot->GetName(), 1, "cancel");
 }
 
+// `order <bot> enchant <spellId> [hours|inf] [gold=<copper>] [bring=<id>,<id>]`:
+// the same store and lifecycle as `.tb guildorder create <bot> enchant`, with
+// the giver's session attached so the host resolves them.
+void HandleEnchantCreate(Player* requester, std::string_view tail)
+{
+    std::vector<std::string> const words = SplitWords(tail);
+    if (words.size() < 2)
+    {
+        addon::Err(requester, kIntent, "invalid",
+            "Usage: order <bot> enchant <spell link or id> [hours|inf] [gold=<copper>] [bring=<item>,<item>].");
+        return;
+    }
+    std::vector<Record> const reply = RunGuildOrder(requester, "create " + std::string(tail));
+    if (RelayReplyError(requester, reply))
+        return;
+    addon::Ack(requester, kIntent, "bot:" + words[0], 1, "enchant");
+    if (Player* bot = FindOnlineHostBot(words[0]))
+        if (std::uint32_t const guildId = GuildOf(bot))
+            SendOrderList(requester, guildId);
+}
+
 void HandleCreate(Player* requester, std::string_view tail)
 {
+    std::vector<std::string> const head = SplitWords(tail);
+    if (head.size() >= 2 && addon::pure::Lower(head[1]) == "enchant")
+    {
+        HandleEnchantCreate(requester, tail);
+        return;
+    }
     GiveArgs args;
     if (!ParseGiveArgs(tail, args))
     {
         addon::Err(requester, kIntent, "invalid", args.error);
         return;
     }
-    if (args.kind == "buy")
-    {
-        addon::Err(requester, kIntent, GuildOrders::PlayerBuyRefusalCode(), GuildOrders::PlayerBuyRefusal());
-        return;
-    }
-    if (args.kind == "enchant")
-    {
-        addon::Err(requester, kIntent, "invalid", "Enchant orders are not available on this server yet.");
-        return;
-    }
-    if (args.kind != "farm" && args.kind != "craft")
+    if (args.kind != "farm" && args.kind != "craft" && args.kind != "buy")
     {
         addon::Err(requester, kIntent, "bad-type", args.kind);
+        return;
+    }
+    OrderType type = args.kind == "craft" ? OrderType::Craft
+        : (args.kind == "buy" ? OrderType::Buy : OrderType::Farm);
+    if (GuildOrders::PlayerBuyOrderRefused(type, PlayerBuyOrdersEnabled()))
+    {
+        addon::Err(requester, kIntent, GuildOrders::PlayerBuyRefusalCode(), GuildOrders::PlayerBuyRefusal());
         return;
     }
     Player* bot = FindOnlineHostBot(args.bot);
@@ -516,7 +556,8 @@ void HandleCreate(Player* requester, std::string_view tail)
             ? GuildOrders::CraftOrderRefusal(reason)
             : (args.kind == "farm" && tbhost::guild_orders::IsUnlimitedShopItem(args.itemId)
                 ? "Every shop sells that item: a farm order only farms."
-                : "The bot cannot get that item.");
+                : (args.kind == "buy" ? "The bot cannot buy that item on the auction house."
+                                      : "The bot cannot get that item."));
         addon::Err(requester, kIntent, verdict, detail);
         return;
     }
@@ -529,7 +570,7 @@ void HandleCreate(Player* requester, std::string_view tail)
     record.giverGuidLow = requester ? requester->GetGUID().GetCounter() : record.botGuidLow;
     record.rootGiverGuidLow = record.giverGuidLow;
     record.giverCanWithdrawGold = tbhost::guild_orders::GiverMayDrawGuildGold(record.guildId, record.giverGuidLow);
-    record.type = args.kind == "craft" ? OrderType::Craft : OrderType::Farm;
+    record.type = type;
     record.itemId = args.itemId;
     record.amount = args.amount;
     record.hours = args.hasHours ? args.hours : GuildOrders::kDefaultOrderHours;
@@ -562,14 +603,15 @@ void HandlePreview(Player* requester, std::string_view tail)
         addon::Err(requester, kIntent, "invalid", args.error);
         return;
     }
-    if (args.kind == "buy")
-    {
-        addon::Err(requester, kIntent, GuildOrders::PlayerBuyRefusalCode(), GuildOrders::PlayerBuyRefusal());
-        return;
-    }
-    if (args.kind != "farm" && args.kind != "craft")
+    if (args.kind != "farm" && args.kind != "craft" && args.kind != "buy")
     {
         addon::Err(requester, kIntent, "bad-type", args.kind);
+        return;
+    }
+    if (GuildOrders::PlayerBuyOrderRefused(
+            args.kind == "buy" ? OrderType::Buy : OrderType::Farm, PlayerBuyOrdersEnabled()))
+    {
+        addon::Err(requester, kIntent, GuildOrders::PlayerBuyRefusalCode(), GuildOrders::PlayerBuyRefusal());
         return;
     }
     std::vector<Record> const reply = RunRead(requester,
@@ -615,6 +657,25 @@ void HandleSteps(Player* requester, std::vector<std::string> const& words)
     SendLines(requester, lines);
 }
 
+// `order <bot> meet`: the enchant Meet handshake the `.tb` command runs, with
+// the refusal code and line reshaped into the addon's ACTION_ACK/ACTION_ERR.
+void HandleMeet(Player* requester, std::vector<std::string> const& words)
+{
+    if (words.size() < 2)
+    {
+        addon::Err(requester, kIntent, "invalid", "Usage: order <bot> meet.");
+        return;
+    }
+    std::vector<Record> const reply = RunGuildOrder(requester, "meet " + words[1]);
+    MeetReplyView const result = MeetReply(reply);
+    if (!result.ok)
+    {
+        addon::Err(requester, kIntent, result.code, result.message);
+        return;
+    }
+    addon::Ack(requester, kIntent, "bot:" + words[1], 1, "meet " + result.detail);
+}
+
 void HandleSearch(Player* requester, std::string const& tailAfterSearch)
 {
     std::vector<std::string> const words = SplitWords(tailAfterSearch);
@@ -626,12 +687,8 @@ void HandleSearch(Player* requester, std::string const& tailAfterSearch)
     std::string const first = addon::pure::Lower(words[0]);
     if (first == "craft" || first == "enchant")
     {
-        // Guild-wide pick-a-bot search (no bot named).
-        if (first == "enchant")
-        {
-            SendLines(requester, { WhoBegin("enchant", 0), WhoEnd() });
-            return;
-        }
+        // Guild-wide pick-a-bot search (no bot named). An empty pair is a
+        // real answer; the read handler owns the no-bot refusal.
         std::vector<Record> const reply = RunRead(requester, "who " + tailAfterSearch, "who");
         if (RelayReplyError(requester, reply))
             return;
@@ -641,42 +698,26 @@ void HandleSearch(Player* requester, std::string const& tailAfterSearch)
 
     if (words.size() < 2)
     {
-        addon::Err(requester, kIntent, "invalid", "Usage: order search <bot> <farm|craft> <text>.");
+        addon::Err(requester, kIntent, "invalid",
+            "Usage: order search <bot> <farm|craft|buy|enchant> <text>.");
         return;
     }
     std::string const kind = addon::pure::Lower(words[1]);
-    if (kind == "buy")
-    {
-        addon::Err(requester, kIntent, GuildOrders::PlayerBuyRefusalCode(), GuildOrders::PlayerBuyRefusal());
-        return;
-    }
-    if (kind == "enchant")
-    {
-        // No enchant orders exist yet; an empty pair is a real answer.
-        Player* bot = FindOnlineHostBot(words[0]);
-        if (!bot)
-        {
-            addon::Err(requester, kIntent, "no-bot", "No such bot.");
-            return;
-        }
-        std::uint32_t const guildId = GuildOf(bot);
-        if (!guildId || GuildOf(requester) != guildId)
-        {
-            addon::Err(requester, kIntent, "wrong-guild", "The bot is not in your guild.");
-            return;
-        }
-        SendLines(requester, { EnchantsBegin(0), EnchantsEnd() });
-        return;
-    }
-    if (kind != "farm" && kind != "craft")
+    if (kind != "farm" && kind != "craft" && kind != "buy" && kind != "enchant")
     {
         addon::Err(requester, kIntent, "bad-type", kind);
+        return;
+    }
+    if (GuildOrders::PlayerBuyOrderRefused(
+            kind == "buy" ? OrderType::Buy : OrderType::Farm, PlayerBuyOrdersEnabled()))
+    {
+        addon::Err(requester, kIntent, GuildOrders::PlayerBuyRefusalCode(), GuildOrders::PlayerBuyRefusal());
         return;
     }
     std::vector<Record> const reply = RunRead(requester, "search " + tailAfterSearch, "search");
     if (RelayReplyError(requester, reply))
         return;
-    SendLines(requester, ItemLines(reply));
+    SendLines(requester, kind == "enchant" ? EnchantLines(reply) : ItemLines(reply));
 }
 
 void HandleOrderVerb(Player* requester, std::string_view args)
@@ -685,7 +726,7 @@ void HandleOrderVerb(Player* requester, std::string_view args)
     if (words.empty())
     {
         addon::Err(requester, kIntent, "invalid",
-            "Usage: order list|access|rank|reassign|search <args>|<bot> <farm|craft|preview|cancel|steps>.");
+            "Usage: order list|access|rank|reassign|search <args>|<bot> <farm|craft|buy|enchant|preview|cancel|steps|meet>.");
         return;
     }
     std::string const first = addon::pure::Lower(words[0]);
@@ -716,7 +757,8 @@ void HandleOrderVerb(Player* requester, std::string_view args)
     }
     if (words.size() < 2)
     {
-        addon::Err(requester, kIntent, "invalid", "Usage: order <bot> <farm|craft|preview|cancel|steps>.");
+        addon::Err(requester, kIntent, "invalid",
+            "Usage: order <bot> <farm|craft|buy|enchant|preview|cancel|steps|meet>.");
         return;
     }
     std::string const verb = addon::pure::Lower(words[1]);
@@ -732,7 +774,7 @@ void HandleOrderVerb(Player* requester, std::string_view args)
     }
     if (verb == "meet")
     {
-        addon::Err(requester, kIntent, "noorder", "Enchant orders are not available on this server yet.");
+        HandleMeet(requester, words);
         return;
     }
     if (verb == "preview")
@@ -740,12 +782,7 @@ void HandleOrderVerb(Player* requester, std::string_view args)
         HandlePreview(requester, TailAfterWord(args));
         return;
     }
-    if (verb == "enchant")
-    {
-        addon::Err(requester, kIntent, "invalid", "Enchant orders are not available on this server yet.");
-        return;
-    }
-    if (verb == "farm" || verb == "craft" || verb == "buy")
+    if (verb == "farm" || verb == "craft" || verb == "buy" || verb == "enchant")
     {
         HandleCreate(requester, TailAfterWord(args));
         return;
@@ -759,8 +796,17 @@ void RegisterAddonVerbsOrders()
 {
     addon::RegisterVerb("order", &HandleOrderVerb);
     addon::AdvertiseCap("guild-orders");
-    addon::AdvertiseCap(GuildOrders::PlayerBuyCapToken());
     addon::AdvertiseCap("guild-order-steps");
+}
+
+bool PlayerBuyOrdersEnabled()
+{
+    // The config is read lazily on the first bot brain, which can be after
+    // the addon handshake; read it before the first answer instead of
+    // advertising a stale switch. A failed load leaves the safe default.
+    if (!engine::ConfigReady())
+        engine::EnsureConfig();
+    return sPlayerbotAIConfig.guildOrderPlayerBuy;
 }
 
 } // namespace addonorders
@@ -773,6 +819,7 @@ namespace TortoiseBots
 namespace addonorders
 {
 void RegisterAddonVerbsOrders() { }
+bool PlayerBuyOrdersEnabled() { return false; }
 } // namespace addonorders
 } // namespace TortoiseBots
 

@@ -95,6 +95,15 @@ A craft order that runs out of sources for a reagent asks another guild bot to m
 - An unresolved reassign (the rows may have landed but cannot be confirmed) drops every row it touched from memory and re-reads the refund ledger; nothing pays held guild gold from a row the table may no longer hold. The pool reset refuses to delete a character that still holds guild gold or owes a refund, because the deletion takes the purse and the module rows that record the debt.
 - The cap is `goldCap - (own gold spent + guild gold spent)` (`guild_order_supply::OrderCapRemaining`): guild gold still held is not spent yet. An order without `gold=` is uncapped for its own gold and never draws guild gold, and `gold=0` lets it spend nothing.
 
+## Enchant orders
+
+`host/TbHostGuildOrderEnchant.cpp` owns the enchant lifecycle; the row is one cast (`amount = 1`, `itemId` = the enchant spell) and `TickEnchantOrder` runs it from the bot manager pass. `TickBotOrder` returns before the item-order ladder for these rows.
+
+- The reagent gate reads the bot's bags only. The build has no enchant farm or auction leg: a cast the bot cannot complete sits `waiting`/`needitems` until the giver trades the missing reagents or mails them. While the row runs, `IsItemNeededByGuildOrder` reserves the cast's reagents.
+- `.tb guildorder create <bot> enchant <spell> [hours|inf] [gold=<copper>] [bring=<item>,<item>]` and the addon's enchant give both call `HandleEnchantCreate`; it checks catalogue membership, the bot's spell and Enchanting skill, and the `busy` rule, then stores the row with `state = Working`.
+- `HandleEnchantMeet` checks the giver, the capital, the bot's availability and the Meet cooldown; a request the bot cannot take yet is remembered in memory. `TickEnchantOrder` then teleports the bot to the capital inn, walks it to the giver and runs the materials trade followed by the enchant trade through `ai::CheckMaterialsTrade` / `ai::CheckEnchantTrade`. The spell is recorded on the window with `TradeData::SetSpell`; after the accept and the close the giver's item is checked for the enchant id before the row ends `done`.
+- Meet requests and trade sessions are memory only, so a restart drops them and the row waits again. `hours`, `gold=` and `bring=` are stored on the enchant row for transport parity, but an enchant order never buys or farms, so they do not change its path in this build.
+
 ## Permissions and the bot rank
 
 - `host/TbHostGuildOrderAccess.cpp` implements the permission check (`MayGiveOrders`) and the access report. A real player in the bot's guild whose rank may edit officer notes may give orders.
@@ -106,11 +115,13 @@ A craft order that runs out of sources for a reagent asks another guild bot to m
 
 ## Addon transport
 
-`host/TbAddonOrders.cpp` registers the `order` verb on the TBM addon channel. It reshapes the read handlers (`host/TbHostGuildOrderRead.cpp`) into TBM lines so the two transports cannot drift, and mutates through the same store and permission gates as `.tb guildorder`. It advertises `guild-orders`, `guild-order-steps` and `guild-order-nobuy`.
+`host/TbAddonOrders.cpp` registers the `order` verb on the TBM addon channel. It reshapes the read handlers (`host/TbHostGuildOrderRead.cpp`) into TBM lines so the two transports cannot drift, and mutates through the same store and permission gates as `.tb guildorder`. It advertises `guild-orders` and `guild-order-steps`, plus `guild-order-nobuy` only while `AiPlayerbot.GuildOrderPlayerBuy` is off.
 
-- Farm and craft orders are accepted. A Buy order is refused with `buy-disabled`; an enchant order is refused as not available on this server.
+- Farm and craft orders are accepted. A player Buy order is accepted while the switch is on and refused with `buy-disabled` while it is off; the same gate covers the give, the preview and the search, so the three cannot disagree.
+- An enchant give and Meet are replayed through the `.tb guildorder` handlers over a capturing `ChatHandler` that names the requester's session, so permissions, the `busy` rule, the reagent gate and the trade handshake are one implementation. The addon answers are `TBM:ACTION_ACK|order|bot:<Bot>|1|enchant` and `...|meet coming|later|gathering`, or the host refusal code as `TBM:ACTION_ERR`.
+- Per-bot enchant search maps the read handler's `orderitem` spell rows to `TBM:ORDER_ENCHANT`; a guild-wide enchant search maps `orderwho` rows. `host/TbAddonOrdersPure.h` owns those shapes.
 - Search, preview, list, access and steps are read-only. Search returns at most 30 rows, usable rows first, then by name match, then name.
-- `.tb guildorder` remains the GM/debug path for the same store.
+- `.tb guildorder` remains the GM/debug path for the same store and takes the same enchant options (`hours`, `gold=`, `bring=`), which are stored on the row.
 
 ## Step history
 

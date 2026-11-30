@@ -105,7 +105,7 @@ The player-side form is `.bot lfg join|status|leave`; it follows the same rules.
 | Command | What it does |
 | :--- | :--- |
 | `.tb guildorder create <bot> <item id> <amount> [farm\|craft\|buy]` | Give a bot in a guild an order. The sender must be able to give orders in that guild. |
-| `.tb guildorder create <bot> enchant ...` | Order an enchant (the giver's item is enchanted by the bot). |
+| `.tb guildorder create <bot> enchant <spell link\|id> [hours\|inf] [gold=<copper>] [bring=<item>,<item>]` | Order an enchant (the giver's item is enchanted by the bot); the options are recorded on the row. |
 | `.tb guildorder list\|status <bot>\|work <bot> [id]\|cancel <bot>` | Read and drive orders. |
 | `.tb guildorder search <bot> <farm\|craft\|buy\|enchant> [cat=<kind>] <text>` | Search the order catalogue. |
 | `.tb guildorder who [<bot\|guild id>] <craft\|farm\|enchant> <text>` | Find a bot that can make or gather the item. |

@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-#include "host/TbAddonPure.h"
+#include "TbAddonPure.h"
 
 namespace TortoiseBots
 {
@@ -245,6 +245,25 @@ inline std::string ItemsEnd() { return "TBM:ORDER_ITEMS_END"; }
 inline std::string EnchantsBegin(std::uint32_t count) { return "TBM:ORDER_ENCHANTS_BEGIN|" + std::to_string(count); }
 inline std::string EnchantsEnd() { return "TBM:ORDER_ENCHANTS_END"; }
 
+// TBM:ORDER_ENCHANT|spellId|name|slot|reqSkill|verdict|reagents.
+struct EnchantView
+{
+    std::uint32_t spellId = 0;
+    std::string name;
+    std::string slot = "-";
+    std::uint32_t reqSkill = 0;
+    std::string verdict = "ok";
+    std::string reagents = "-";
+};
+
+inline std::string EnchantLine(EnchantView const& v)
+{
+    auto const& safe = addon::pure::Safe;
+    return "TBM:ORDER_ENCHANT|" + std::to_string(v.spellId) + "|" + safe(v.name) + "|" +
+        safe(v.slot) + "|" + std::to_string(v.reqSkill) + "|" + safe(v.verdict) + "|" +
+        safe(v.reagents);
+}
+
 // TBM:ORDER_WHO|kind|id|name|quality|slot|reqSkill|bots.
 struct WhoBotView
 {
@@ -409,9 +428,12 @@ inline std::vector<std::string> WhoLines(std::vector<Record> const& reply)
         row.kind = Field(rec, "type");
         if (row.kind != "craft" && row.kind != "enchant")
             row.kind = "craft";
-        row.itemId = ParseUintOr(Field(rec, "item"));
+        // An enchant row names the spell, not an item.
+        row.itemId = ParseUintOr(Field(rec, row.kind == "enchant" ? "spell" : "item"));
         row.item = Field(rec, "name");
         row.quality = Field(rec, "quality");
+        row.slot = Field(rec, "slot");
+        row.reqSkill = ParseUintOr(Field(rec, "reqskill"));
         if (row.itemId == 0 || row.item.empty())
             continue;
         std::string const bots = Field(rec, "bots");
@@ -453,6 +475,99 @@ inline std::vector<std::string> WhoLines(std::vector<Record> const& reply)
     for (WhoView const& row : rows)
         out.push_back(WhoLine(row));
     out.push_back(WhoEnd());
+    return out;
+}
+
+// The captured `orderitem` rows of a `.tb guildorder search <bot> enchant`
+// answer: each names the spell, its slot, the skill it needs and the
+// "itemId:need:have;..." reagent token.
+inline std::vector<std::string> EnchantLines(std::vector<Record> const& reply)
+{
+    std::vector<EnchantView> rows;
+    for (Record const& rec : reply)
+    {
+        if (rec.kind != "orderitem")
+            continue;
+        EnchantView row;
+        row.spellId = ParseUintOr(Field(rec, "spell"));
+        row.name = Field(rec, "name");
+        row.slot = Field(rec, "slot");
+        row.reqSkill = ParseUintOr(Field(rec, "reqskill"));
+        row.verdict = Field(rec, "verdict");
+        row.reagents = Field(rec, "reagents");
+        if (row.spellId == 0 || row.name.empty() || row.verdict.empty())
+            continue;
+        if (row.slot.empty())
+            row.slot = "-";
+        if (row.reagents.empty())
+            row.reagents = "-";
+        rows.push_back(std::move(row));
+    }
+    std::vector<std::string> out;
+    out.push_back(EnchantsBegin(static_cast<std::uint32_t>(rows.size())));
+    for (EnchantView const& row : rows)
+        out.push_back(EnchantLine(row));
+    out.push_back(EnchantsEnd());
+    return out;
+}
+
+// The answer to the addon's `order <bot> meet`: an ACK when the bot takes the
+// request, else the refusal code and the line the addon shows.
+struct MeetReplyView
+{
+    bool ok = false;
+    std::string detail;   // coming, later or gathering
+    std::string code;     // refusal code
+    std::string message;  // refusal line
+};
+
+inline MeetReplyView MeetReply(std::vector<Record> const& reply)
+{
+    MeetReplyView out;
+    for (Record const& rec : reply)
+    {
+        if (rec.kind == "error")
+        {
+            out.code = Field(rec, "code");
+            out.message = Field(rec, "msg");
+            if (out.code.empty())
+                out.code = "rejected";
+            if (out.message.empty())
+                out.message = out.code;
+            return out;
+        }
+        if (rec.kind != "guildorder" || Field(rec, "op") != "meet")
+            continue;
+        std::string const status = Field(rec, "status");
+        if (status == "coming" || status == "later" || status == "gathering")
+        {
+            out.ok = true;
+            out.detail = status;
+            return out;
+        }
+        if (status == "refused")
+        {
+            out.code = Field(rec, "code");
+            if (out.code.empty())
+                out.code = "rejected";
+            out.message = Field(rec, "msg");
+            if (out.message.empty())
+            {
+                if (out.code == "cooldown")
+                {
+                    std::uint32_t minutes = ParseUintOr(Field(rec, "wait"));
+                    if (!minutes)
+                        minutes = 1;
+                    out.message = "I just came for nothing. Try again in " + std::to_string(minutes) + " min.";
+                }
+                else
+                    out.message = out.code;
+            }
+            return out;
+        }
+    }
+    out.code = "rejected";
+    out.message = "Meet could not be asked.";
     return out;
 }
 
