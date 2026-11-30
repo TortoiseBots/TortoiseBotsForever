@@ -135,11 +135,13 @@ The follow style of a bot whose master is not a real player: `1` gives it the `w
 
 A wandering bot follows its master back beyond `AiPlayerbot.WanderMaxDistance`, drifts inside that band and stops within `AiPlayerbot.WanderMinDistance`, so a group spreads instead of standing on one spot. A real player's own bot and a hire always follow tightly, whatever this says, and a battleground installs neither style.
 
+A player who wants their own bot to drift puts it on the style with `.bot strategy +wander` and brings it back with `.bot strategy +follow`. The follow, stay, guard and free styles are one movement mode, so adding one drops the other.
+
 ### `AiPlayerbot.WanderMinDistance` / `AiPlayerbot.WanderMaxDistance`
 The inner and outer radius of a wandering bot's band around its master, in yards.
 **Default:** `5` / `50` · **Values:** yards · **Restart:** needed
 
-Inside the minimum the bot stands still; past the maximum it runs back to its master.
+Inside the minimum the bot stands still and stops following; between the radii it drifts after its master, mounting up when it has to keep up; past the maximum it runs back to its master.
 
 ## Travel, death & getting unstuck
 

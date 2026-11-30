@@ -3,6 +3,7 @@
 #include "playerbot/strategy/Trigger.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/HealReachPolicy.h"
+#include "playerbot/WanderBandPolicy.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
@@ -561,27 +562,42 @@ namespace ai
         }
     };
 
-    class WanderFarTrigger : public Trigger
+    // The three wander rows split the band the same way: the two `can free
+    // move` answers at AiPlayerbot.WanderMinDistance and WanderMaxDistance.
+    class WanderBandTrigger : public Trigger
     {
     public:
-        WanderFarTrigger(PlayerbotAI * ai, std::string name = "wander far", int checkInterval = 2)
-            : Trigger(ai, name, checkInterval) {
-        }
+        WanderBandTrigger(PlayerbotAI* ai, std::string name, int checkInterval = 2) : Trigger(ai, name, checkInterval) {}
 
-        bool IsActive() override
+    protected:
+        WanderBand Band()
         {
-            return !AI_VALUE2(bool, "can free move", "wandermax");
+            return WanderBandFromFreeMove(AI_VALUE2(bool, "can free move", "wandermin"),
+                                          AI_VALUE2(bool, "can free move", "wandermax"));
         }
     };
 
-    class WanderMediumTrigger : public Trigger
+    class WanderFarTrigger : public WanderBandTrigger
     {
     public:
-        WanderMediumTrigger(PlayerbotAI* ai, std::string name = "wander medium", int checkInterval = 2) : Trigger(ai, name, checkInterval) {}
+        WanderFarTrigger(PlayerbotAI * ai, std::string name = "wander far", int checkInterval = 2)
+            : WanderBandTrigger(ai, name, checkInterval) {
+        }
 
         bool IsActive() override
         {
-            return !AI_VALUE2(bool, "can free move", "wandermin") && AI_VALUE2(bool, "can free move", "wandermax");
+            return Band() == WanderBand::Far;
+        }
+    };
+
+    class WanderMediumTrigger : public WanderBandTrigger
+    {
+    public:
+        WanderMediumTrigger(PlayerbotAI* ai, std::string name = "wander medium", int checkInterval = 2) : WanderBandTrigger(ai, name, checkInterval) {}
+
+        bool IsActive() override
+        {
+            return Band() == WanderBand::Medium;
         }
     };
 
@@ -595,7 +611,8 @@ namespace ai
             if (StopFollowTrigger::IsActive())
                 return true;
 
-            return AI_VALUE2(bool, "can free move", "wandermin");
+            return WanderBandFromFreeMove(AI_VALUE2(bool, "can free move", "wandermin"),
+                                          AI_VALUE2(bool, "can free move", "wandermax")) == WanderBand::Near;
         }
     };
 
