@@ -74,15 +74,51 @@ int main()
         ++passed;
     }
 
-    // 5. Missing reagent with no local source -> MissingReagents.
+    // 5. Missing reagent with no local source -> Delegate: another guild bot
+    //    makes or farms it instead of the order giving up.
     {
         std::vector<ReagentRequirement> reqs = {
             { 2320, 2, 1, false, false, false },
         };
         CraftReagentDecision const d = DecideCraftReagentStep(reqs);
-        assert(d.action == CraftReagentAction::MissingReagents);
+        assert(d.action == CraftReagentAction::Delegate);
         assert(d.reagentItemId == 2320);
         assert(d.missingCount == 1);
+        ++passed;
+    }
+
+    // 5b. A component another child already makes is skipped: the parent
+    //     works the next missing one instead of asking twice.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2320, 2, 0, false, false, false, true, false }, // covered by a child
+            { 2770, 2, 0, false, true, false },               // gatherable
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs);
+        assert(d.action == CraftReagentAction::Gather);
+        assert(d.reagentItemId == 2770);
+        ++passed;
+    }
+
+    // 5c. Every missing component delegated or owed by the player -> wait.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2320, 2, 0, false, false, false, true, false },
+            { 2770, 2, 0, false, false, false, false, true },
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs);
+        assert(d.action == CraftReagentAction::WaitForSub);
+        ++passed;
+    }
+
+    // 5d. Present reagents never block the craft even when an old need entry
+    //     still names them.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2320, 2, 2, false, false, false, false, true },
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs);
+        assert(d.action == CraftReagentAction::CraftTarget);
         ++passed;
     }
 

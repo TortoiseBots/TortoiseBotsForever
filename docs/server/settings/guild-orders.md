@@ -20,6 +20,8 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | [`TortoiseBots.World.GuildOrderBotRank`](#tortoisebotsworldguildorderbotrank) | `1` | Gives every bot in a guild with a real player one shared rank. |
 | [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `0` | Keeps the tools crafting recipes need in the bot's bags. |
 | [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `0` | Lets a capped order spend guild gold on auction purchases before its own gold. Off by default; turn it on after your own live check. |
+| [`AiPlayerbot.GuildOrderSubOrders`](#aiplayerbotguildordersuborders) | `1` | Lets a craft order ask another guild bot for a material it cannot source. |
+| [`AiPlayerbot.GuildOrderSubOrderDepth`](#aiplayerguildordersuborderdepth) | `3` | How many order levels a sub-order branch may span. |
 
 ## Settings
 
@@ -36,6 +38,18 @@ Keeps the tools a crafting recipe needs in the bot's bags.
 When on, a bot never treats a profession tool as spare loot: the tools a crafting spell needs stay in its bags, so it never sells or auctions one. Off, a tool is treated like any other item the bot does not need. [`TortoiseBots.AutoTools`](../configuration.md#forevercore-module-keys-tortoisebotsconf) grants tools a bot is missing; this key keeps the ones it has.
 
 See [bot rank and bank access](../../play/guild-orders.md#guild-bank-access).
+
+### `AiPlayerbot.GuildOrderSubOrders`
+Whether a craft order may ask another guild bot for a material it cannot source.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** no
+
+On, a craft order that runs out of sources for a reagent delegates it to a guild bot with no running or stocked order of its own: one that can farm the item right there first, then one that knows the recipe. The child works and delivers like a normal order, up to [`GuildOrderSubOrderDepth`](#aiplayerguildordersuborderdepth) levels. Off, a missing reagent goes on the parent's need list instead. See [sub-orders](../../play/guild-orders.md#sub-orders-between-guild-bots).
+
+### `AiPlayerbot.GuildOrderSubOrderDepth`
+How deep a sub-order branch may go, counting the player's order as level 1.
+**Default:** `3` · **Values:** `1`-`16` (anything outside falls back to `3`) · **Restart:** no
+
+A request that would sit below the limit is not placed; its item goes on the parent's need list and the parent keeps working. The same holds for an item that already appears somewhere up the branch.
 
 ## Features not in the Forever build
 
@@ -57,11 +71,7 @@ Without `gold=<copper>` an order has no spending cap; `gold=0` lets an order spe
 
 ### `AiPlayerbot.GuildOrderBankWithdraw`
 
-**Not on ForeverCore yet.** Orders deposit items into the guild bank but never take them out: the bank's contents are private in ForeverCore, so this key does nothing.
-
-### Sub-orders
-
-**Not on ForeverCore yet.** A craft order does not ask another guild bot for a missing material; an item it cannot make or farm ends the order. `AiPlayerbot.GuildOrderSubOrders` and `AiPlayerbot.GuildOrderSubOrderDepth` do nothing.
+**Not on ForeverCore yet.** Orders deposit items into the guild bank. The only withdrawal is a parent collecting a sub-order's delivery, which takes exactly that child's amount through the core's bank handler; the switch is not read.
 
 ### `AiPlayerbot.GuildOrderAuctionVisits`
 **Not on ForeverCore yet.** The Forever auction step is one search at the nearest faction auctioneer within 300 yards, so there is no counted-visit exit.
