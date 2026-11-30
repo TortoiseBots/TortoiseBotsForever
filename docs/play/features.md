@@ -157,7 +157,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free bots travel to their own race's mount vendor when they want a mount | Yes | — | [Living world](../world/living-world.md) |
 | Travel to the auction house, mail, bosses or gathering nodes as a destination | Yes | Purpose flags come from the world data; `TortoiseBots.World.Auction` gates auction-house trips | [Living world](../world/living-world.md) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
-| Camp spots and Traveler's Tents | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| Camp spots and campfires | Yes | `AiPlayerbot.CampEnabled = 1` | [Living world](../world/living-world.md#camping) |
 
 ## Levelling, Spells and Gear
 
@@ -230,7 +230,6 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Boss and raid tactics.** No per-boss interrupt, positioning or add rules, and the boss-tactic tables are not loaded. The universal reactions (bomb runout, dragon flank, raid spread, Four Horsemen rotation, hazard step-out) work behind `AiPlayerbot.RaidReactions`, which is off by default.
 - **Turtle custom raids and dungeons.**
 - **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs, a class trainer and leaving an outgrown zone; an auction house, mailbox, boss or gathering node is not a travel destination.
-- **Camp spots.**
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
 - **Battleground leader following.** WSG, AB and (opt-in) AV bots now play their flags, nodes, towers and graveyards, but a bot does not follow a player-designated battleground leader.
 - **Channel posts and model-driven chat.** Bots do not post suggestions in trade, general or city channels and do not hold language-model conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Local `/say` versions of the suggestion and role-play rows are opt-in (`TortoiseBots.Chat.Suggest`, `TortoiseBots.Chat.Rpg`), as are their short battle calls (`TortoiseBots.Chat.Say`).

@@ -5,7 +5,7 @@ Packages A (rpg brain), B (quest values) and C (town verbs) compiled the sources
 fire when the slice registers the keys they read, a free bot receives the `rpg` strategy and the config the new files
 read is shipped. This package owns the generated files, so the pins:
 
-  * the eleven life sources stay on the slice list the Forever build reads;
+  * the life sources stay on the slice list the Forever build reads;
   * every rpg, quest and town key stays in slice_gen_context.py and the generated SliceAiObjectContext.cpp registers it
     with the full build's own creator; slice_registry_check.py (a) is empty and no life key is left in (b);
   * the free kit array is unchanged and the factory adds `rpg` only under AiPlayerbot.AutoDoQuests (the full build's gate);
@@ -35,6 +35,7 @@ CONF = "forever/conf/aiplayerbot.conf.dist"
 
 SOURCES = (
     "ai/playerbot/strategy/actions/RpgAction.cpp",
+    "ai/playerbot/strategy/actions/RpgCampAction.cpp",
     "ai/playerbot/strategy/actions/RpgSubActions.cpp",
     "ai/playerbot/strategy/actions/ChooseRpgTargetAction.cpp",
     "ai/playerbot/strategy/actions/MoveToRpgTargetAction.cpp",
@@ -69,6 +70,7 @@ KEYS = [
     ("action", "rpg buy"),
     ("action", "rpg repair"),
     ("action", "rpg train"),
+    ("action", "rpg camp"),
     ("trigger", "no rpg target"),
     ("trigger", "far from rpg target"),
     ("trigger", "rpg"),
@@ -81,6 +83,7 @@ KEYS = [
     ("trigger", "rpg train"),
     ("trigger", "rpg use"),
     ("trigger", "rpg quest use"),
+    ("trigger", "rpg camp"),
     ("value", "possible rpg targets"),
     ("value", "next rpg action"),
     ("value", "can fight equal"),
@@ -117,7 +120,6 @@ KEYS = [
 UNREGISTERED = [
     ("strategy", "rpg guild"),
     ("trigger", "rpg heal"),
-    ("trigger", "rpg camp"),
     ("trigger", "rpg gossip talk"),
     ("trigger", "rpg repeat quest"),
     ("trigger", "rpg taxi"),
@@ -155,7 +157,7 @@ def read(relative):
 
 
 class SliceMembership(unittest.TestCase):
-    def test_the_eleven_sources_are_on_the_slice_list(self):
+    def test_the_life_sources_are_on_the_slice_list(self):
         paths = {line.strip() for line in read(LIST).splitlines() if line.strip() and not line.startswith("#")}
         for path in SOURCES:
             self.assertIn(path, paths)

@@ -17,6 +17,10 @@ ai/playerbot/PlayerbotAIActivity.cpp
 ai/playerbot/PlayerbotAIBase.cpp
 ai/playerbot/PlayerbotAIChat.cpp
 ai/playerbot/PlayerbotAIConfig.cpp
+# Camp spots: the world table loader and the campfire/sitting camp step. The campfire is the generic spell 818; no
+# Turtle item is required. The loader reads ai_playerbot_camp_spot through the guarded world query, so a database
+# without the migration logs one line and leaves every bot uncamped instead of aborting the world.
+ai/playerbot/CampMgr.cpp
 ai/playerbot/PlayerbotAIItems.cpp
 ai/playerbot/PlayerbotAIPackets.cpp
 ai/playerbot/PlayerbotAIQuests.cpp
@@ -399,9 +403,10 @@ ai/playerbot/strategy/actions/UnstuckAction.cpp
 # (free-bot rpg, package A): the rpg brain - pick an NPC/object, walk to it, and run the rpg verbs (accept,
 # turn in, sell, buy, repair, train through the host town seam). The Turtle-only parts (trainer tables, taxi packet
 # fields, duel/social members, gossip menu probes) go through the new TbCompat_Life pair; unported services answer
-# "not there" through forever/src/slice/SliceLinkStubs.cpp (fishing order, downtime window, petitions) and the host
-# camp stub (no camp spots).
+# "not there" through forever/src/slice/SliceLinkStubs.cpp (fishing order, downtime window, petitions); the camp rows
+# are real (CampMgr.cpp and RpgCampAction.cpp).
 ai/playerbot/strategy/actions/RpgAction.cpp
+ai/playerbot/strategy/actions/RpgCampAction.cpp
 ai/playerbot/strategy/actions/RpgSubActions.cpp
 ai/playerbot/strategy/actions/ChooseRpgTargetAction.cpp
 ai/playerbot/strategy/actions/MoveToRpgTargetAction.cpp

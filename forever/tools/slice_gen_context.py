@@ -491,8 +491,9 @@ STUCK_KEYS = {
 # Free-bot life (TBF #147, packages A/B/C + this wiring package): the rpg brain that picks an NPC and runs its verbs,
 # the quest values the travel quest rows and the rpg quest verbs read, and the town verbs (smart destroy, the 50-yard
 # nearby service, the vendor/repair/mail values). `rpg` is not in the free kit array: the factory adds it on top when
-# AiPlayerbot.AutoDoQuests is on, as the full build does. Left unregistered on purpose (each row then does less; a
-# missing trigger reads as null in RpgAction's next-action search): `rpg camp`, `rpg heal`, `rpg gossip talk`,
+# AiPlayerbot.AutoDoQuests is on, as the full build does. `rpg camp` is registered with the rpg rows: the campfire and
+# sitting camp are real, and its trigger reads the loaded camp spots. Left unregistered on purpose (each row then does
+# less; a missing trigger reads as null in RpgAction's next-action search): `rpg heal`, `rpg gossip talk`,
 # `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`, `rpg trade useful`,
 # `rpg enchant`, `rpg duel`, `rpg spell`, `rpg craft`, `rpg item`, `rpg guild`, `castnc`, `random jump`, `destroy all gray`
 # (no build has a creator for it) and the shared-context values (`vendor map`, `item vendor list`, `entry quest relation`,
@@ -500,9 +501,9 @@ STUCK_KEYS = {
 LIFE_RPG_KEYS = {
     "strategy": "rpg, rpg quest, rpg vendor, rpg explore, rpg maintenance",
     "action": "rpg, choose rpg target, move to rpg target, service nearby npc, rpg stay, rpg work, rpg emote, "
-              "rpg cancel, rpg use, rpg start quest, rpg end quest, rpg sell, rpg buy, rpg repair, rpg train",
+              "rpg cancel, rpg use, rpg start quest, rpg end quest, rpg sell, rpg buy, rpg repair, rpg train, rpg camp",
     "trigger": "no rpg target, far from rpg target, rpg, rpg wander, rpg start quest, rpg end quest, rpg sell, "
-               "rpg buy, rpg repair, rpg train, rpg use, rpg quest use",
+               "rpg buy, rpg repair, rpg train, rpg use, rpg quest use, rpg camp",
     "value": "possible rpg targets, next rpg action, can fight equal",
 }
 # The stock quest values (package B): dialog status for a giver/taker, the log slots, the objective rows and the two

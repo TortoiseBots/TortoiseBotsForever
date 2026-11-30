@@ -14,7 +14,7 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 `TortoiseBots.BotTexts.Enable`, and the module's own whispers go through `tbtext::Whisper` and
 `forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1`.
 
-## Still answered "not ported yet" (44)
+## Still answered "not ported yet" (42)
 
 | Feature | What it is |
 |---|---|
@@ -42,7 +42,6 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 | skills | skill lines ForeverCore does not name (thrown) and skill writes (SetSkill with the 1.12 argument list) |
 | taxi | flight masters and taxi paths (Player::GetTaxi, TaxiPathEntry/TaxiNodesEntry fields, ActivateTaxiPathTo, CleanupFlagsOnTaxiPathFinished); ForeverCore's taxi model is different |
 | cinematic and camera | cinematic state (watching_cinematic_entry, CinematicEnd); ForeverCore keeps a cinematic manager object |
-| camp, rest bonus, water breathing | the camp kit skill (SKILL_SURVIVAL2), rest bonus (SetRestBonus), the water breathing interval |
 | movement heartbeat | Player::SendHeartBeat, the client heartbeat a real-player-controlled bot sends; a headless host bot never needs it. The movement generator interrupt is real: the near-teleport ack calls the core's MotionMaster::InterruptOnTeleport |
 | chat channels, addon bridge, chat tags | addon messages (SendAddonMessage, BuildChatPacket with a chat tag) and chat channels (ChannelMgr by team); ForeverCore chat is typed packets |
 | guild | guild rank rights and member slots (Guild::GetRanksSize, GetMemberSlot, HasRankRight); ForeverCore has Guild::Member and rank ids |
@@ -55,7 +54,6 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 | talent spec tables | TalentSpec and ClassSpecs, the premade talent specs and their checks; no spec is read (R6B) |
 | pool and hire services | the legacy random-bot caches (RandomBotFacade prices and value rows, RandomBotAccountRegistry, AhBotSellerAccount) and the guild order store methods that are not ported; answers: no cache, no order (R6B). The pool identity itself is the host's BotMgr::IsPoolBot, the pinned gear cap is the remembered gear mode (host/gear/TbGearMode.cpp), and the hire, claim, autonomous-alt and activity-lease services are host code |
 | bot factory (ammo, pets) | PlayerbotFactory ammo and hunter pet set-up and pet training; nothing is created (R6B) |
-| camp spots table | CampMgr, the table of camp spots (ai_playerbot_camp) and the active camp list; empty (R6B) |
 | other legacy services | small out-of-slice helpers the slice links against: mount spell test, cheat mask parsing, emote variants, grind instance filter, meeting stone spot search, fishing session end, area trigger run, db store load, cast cancel log (R6B) |
 | loot: bot-only drop boost | the extra roll of green and blue drops for random (pool) bots (ApplyBotLootBonus); a host bot is never a random bot. Item loot itself (the window, the take through the autostore handler, quest and free-for-all copies) and the group-loot roll are real since slice 9 |
 | loot tables: shared drop maps | the drop maps built from the loot templates through the shared value context (entry loot list, item drop list, loot chance); the shared context is not built on ForeverCore. The templates themselves (creature, game object, reference, item) are copied from the world database since slice 9 and read by the chest check |

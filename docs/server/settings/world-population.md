@@ -492,6 +492,25 @@ The work is bounded per server tick: at most 512 online players have their row r
 
 This is never self-defence: a mob already fighting the bot or its group is answered as before. Dungeons, raids, battlegrounds and arenas are never affected, and neither are quest givers, turn-ins, gathering nodes or a bot walking through a camp (it still fights what attacks it).
 
+## Camping
+
+A free bot near a scenic camp spot may stop and make camp: light the generic campfire (spell 818), sit beside it and greet a real player who comes by. The spots are the rows of `ai_playerbot_camp_spot` (shipped in `forever/sql/world/2026_11_30_00_tortoisebots_camp_spots.sql`); the engine reads them at startup and a bot checks the ground and its route before it camps. GameMasters curate the list with `.bot camp add [name]`, `.bot camp show [all]` and `.bot camp remove` (see [Admin commands](../admin-commands.md#camp-spots)). No item is involved: a tent or the old camp kit is not needed.
+
+| Key | Default | What it does |
+| :--- | :--- | :--- |
+| `AiPlayerbot.CampEnabled` | `1` | Free bots may make camp. `0` turns the camp step off entirely. |
+| `AiPlayerbot.CampChancePct` | `15` | Per scan, the daytime chance to start a camp at a spot in range. |
+| `AiPlayerbot.CampNightChancePct` | `30` | The same chance between 21:00 and 06:00 server time. |
+| `AiPlayerbot.CampMinLevel` | `10` | Bots below this level do not camp. |
+| `AiPlayerbot.CampSitDurationSec` | `1200` | How long the bot that started the camp sits (20 minutes). |
+| `AiPlayerbot.CampKeepRestedXp` | `0` | `0` restores the rest bonus the bot had before the camp, so the camp's rested experience is discarded; `1` keeps it. |
+| `AiPlayerbot.CampJoinChancePct` | `10` | The chance that a free bot passing another bot's camp joins it. |
+| `AiPlayerbot.CampJoinMinSec` / `.MaxSec` | `60` / `180` | The range a joining bot sits. |
+| `AiPlayerbot.CampGreetChancePct` | `15` | The chance the camper says a line instead of only emoting at a real player. |
+| `AiPlayerbot.CampGreetCooldownSec` | `120` | How often the same player can be greeted by a camp. |
+
+The engine reads these keys when the engine configuration loads; a restart applies a change.
+
 ## Keys the Forever build does not act on
 
 The generated [key census](../config-keys.md) lists every advertised key and whether a compiled part of the build reads it. The keys below are shipped in the Forever template or were carried over from the Turtle version, but nothing acts on them here, so setting one changes nothing. The table names what to use instead.
@@ -531,15 +550,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomGearLoweringChance` | Replaced: the spawn kit's quality follows the level band and is never lowered by a roll. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
 | `AiPlayerbot.RndBotCheats` | The cheat mask is compiled as a stub that always answers "no cheats", so no bot receives a repair, breath or item cheat. |
-| `AiPlayerbot.CampEnabled` | Nothing acts on it: the camp action is not part of the build. The "stay at an inn hub" leisure trip still exists. |
-| `AiPlayerbot.CampChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampNightChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampMinLevel` | See `CampEnabled`. |
-| `AiPlayerbot.CampSitDurationSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampKeepRestedXp` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinMinSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinMaxSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampGreetChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampGreetCooldownSec` | See `CampEnabled`. |
+| `AiPlayerbot.RandomBotNonCombatStrategies` | A free bot's kit is built by the engine, not from a config string. |
+| `AiPlayerbot.RandomBotCombatStrategies` | See `RandomBotNonCombatStrategies`. |
+| `AiPlayerbot.CombatStrategies` | The dashboard reports the value; no engine reads it. |
 | `AiPlayerbot.AllowIsolatedCustomStartingZones` | Keeps bots out of three isolated custom starting zones from the Turtle data. No Forever zone carries those ids, so it changes nothing here. |

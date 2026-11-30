@@ -81,6 +81,7 @@
 #include "playerbot/strategy/actions/ResistGearActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
 #include "playerbot/strategy/actions/RpgAction.h"
+#include "playerbot/strategy/actions/RpgCampAction.h"
 #include "playerbot/strategy/actions/RpgSubActions.h"
 #include "playerbot/strategy/actions/RtiAction.h"
 #include "playerbot/strategy/actions/SaveManaAction.h"
@@ -439,7 +440,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (197 of its keys)
+    // the registry of ActionContext (198 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -573,6 +574,7 @@ namespace slice
             creators["rpg buy"] = [](PlayerbotAI* ai) { return new RpgBuyAction(ai); };
             creators["rpg repair"] = [](PlayerbotAI* ai) { return new RpgRepairAction(ai); };
             creators["rpg train"] = [](PlayerbotAI* ai) { return new RpgTrainAction(ai); };
+            creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampAction(ai); };
             creators["smart destroy item"] = [](PlayerbotAI* ai) { return new SmartDestroyItemAction(ai); };
             creators["greet"] = [](PlayerbotAI* ai) { return new GreetAction(ai); };
             creators["use random recipe"] = [](PlayerbotAI* ai) { return new UseRandomRecipeAction(ai); };
@@ -761,7 +763,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (220 of its keys)
+    // the registry of TriggerContext (221 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -927,6 +929,7 @@ namespace slice
             creators["rpg train"] = [](PlayerbotAI* ai) { return new RpgTrainTrigger(ai); };
             creators["rpg use"] = [](PlayerbotAI* ai) { return new RpgUseTrigger(ai); };
             creators["rpg quest use"] = [](PlayerbotAI* ai) { return new RpgQuestUseTrigger(ai); };
+            creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampTrigger(ai); };
             creators["quest log nearly full"] = [](PlayerbotAI* ai) { return new QuestLogNearlyFullTrigger(ai); };
             creators["new player nearby"] = [](PlayerbotAI* ai) { return new NewPlayerNearbyTrigger(ai); };
             creators["rpg ai chat"] = [](PlayerbotAI* ai) { return new RpgAIChatTrigger(ai); };
@@ -1398,7 +1401,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 107, kActions = 295, kTriggers = 316, kValues = 284;
+    constexpr unsigned kStrategies = 107, kActions = 296, kTriggers = 317, kValues = 284;
 }
 }
 
