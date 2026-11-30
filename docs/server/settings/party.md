@@ -396,4 +396,3 @@ These settings from the Turtle WoW version have no effect in the ForeverCore bui
 
 - **Automatic summon on group invite** (`OwnedBotSummonWhenGroup`, `OwnedBotSummonAllowInCombat`, `OwnedBotSummonAllowMasterDead`, `OwnedBotSummonAllowBotDead`, `OwnedBotSummonRevive`, `OwnedBotSummonRepair`): use `.bot summon <bot>` instead.
 - **Innkeeper summoning** (`SummonAtInnkeepersEnabled`) and the free non-GM instant summon (`NonGmFreeSummon`): `.bot summon` has its own ownership checks.
-- **Cheat flags** (`BotCheats`, `RndBotCheats`): bots play by normal game rules here; none of the cheat keywords is applied.

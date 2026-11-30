@@ -191,6 +191,15 @@ inline bool WantsThrown(std::uint8_t classId)
     return classId == kClassRogue || classId == kClassWarrior;
 }
 
+// The item cheat's thrown top-up: only a random-pool rogue or warrior is
+// handed the level's weapon. An owned alt or a companion may carry a
+// player-gifted thrown weapon that must not be replaced, so it gets none from
+// the cheat.
+inline bool ItemCheatSeedsThrown(std::uint8_t classId, bool randomPoolBot, bool hasItemCheat)
+{
+    return randomPoolBot && hasItemCheat && WantsThrown(classId);
+}
+
 // Weapon imbues and poisons: TB's AddConsumables lines, by class and (for a priest) by spec. Oils are one item per
 // stack (two kept), stones and poisons are counted in items like TB's TopUpConsumableFamily. The gates are TB's own
 // brackets and match the ids' required levels in ItemSparse.db2.

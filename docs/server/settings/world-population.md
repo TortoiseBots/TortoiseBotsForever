@@ -127,6 +127,26 @@ Assigns a race-flavoured surname (`Name Surname`) to pool bots and lineage alts 
 
 Surnames are drawn from per-race lore-flavoured pools (whole surnames and race compounds; orcs and trolls may occasionally have no surname, and undead mix grim surnames with former human ones). Real Blizzard named-character surnames are excluded. Only registered pool characters are ever touched; with `Classic.CharacterSurnames = 0` or this key at `0`, the module writes nothing.
 
+## Cheats (`aiplayerbot.conf`)
+
+Two settings list small quality-of-life cheats, one word per comma. `AiPlayerbot.RndBotCheats` (default `repair,breath,item`) answers for a random-pool bot; `AiPlayerbot.BotCheats` (default `repair,breath`) answers for every other bot (an owned companion, a hire, an alt, a free bot the pool did not start). Give a key an empty value to turn its cheats off. A word this build does not know enables nothing and is logged at startup. Both keys are read at startup: restart the world after changing them.
+
+| Word | What it does here |
+| :--- | :--- |
+| `repair` | Repairs all worn equipment for free whenever a piece is below full durability. |
+| `breath` | Accepted but inert: ForeverCore has no per-bot water-breathing interval. |
+| `item` | Refills the equipped ammo stack on every update, keeps a pool bot's food and drink full, keeps the tools its fights need stocked, and hands a pool rogue or warrior with an empty ranged slot the level's thrown weapon (a bow, gun or crossbow is left alone). |
+| `health` | Sets health to maximum on every update. |
+| `mana` / `power` | Sets mana (or the bot's non-mana power) to maximum on every update. |
+| `cooldown` | Clears all spell cooldowns on every update. |
+| `movespeed` | Walk, run and swim speed are ten times normal. |
+| `attackspeed` | Test switch: a successful bot cast sets its action delay to one second. It applies no haste aura here. |
+| `taxi` | Lets the bot use flight paths it has not learned. |
+| `gold` | Vendor buys, trainer training and repairs are made without spending the bot's money (the purse is put back after the call). |
+| `quest` | Accepted but inert: the quest auto-complete action is not part of this build. |
+
+`item` also answers for an owner's autonomous alt (a character the module plays with no master), so its ammo, reagents and free casts work without a key; that path does not hand out thrown weapons or pool rations. Hired companions receive their own field kit, including a rogue's or warrior's thrown weapon, so they do not need the cheat.
+
 ## Follow mode
 
 ### `AiPlayerbot.UseWanderAsDefaultFollowStrategy`
@@ -451,7 +471,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomGearProgression` | Nothing acts on it. |
 | `AiPlayerbot.RandomGearSeedEpicChance` | The spawn kit never includes epics. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
-| `AiPlayerbot.RndBotCheats` | The cheat mask is compiled as a stub that always answers "no cheats", so no bot receives a repair, breath or item cheat. |
 | `AiPlayerbot.CampEnabled` | Nothing acts on it: the camp action is not part of the build. The "stay at an inn hub" leisure trip still exists. |
 | `AiPlayerbot.CampChancePct` | See `CampEnabled`. |
 | `AiPlayerbot.CampNightChancePct` | See `CampEnabled`. |
