@@ -1,0 +1,133 @@
+#pragma once
+
+#include <cstdint>
+
+#include "runtime/AutoToolsKitPolicy.h"
+
+// Pure decision rules for Blackwing Lair (map 469): the ranged spacing and cone
+// escape the shared row engine cannot express, the suppression-room sapper gate,
+// Chromaggus' hourglass sand and Nefarian's wild-magic answer and class-call
+// order. No core includes, so the rules are testable in
+// tools/test_blackwing_lair_policy.cpp.
+//
+// Ids: ForeverCore's own data. Creature entries are the world DB
+// creature_template rows the classic scripts spawn; spell ids are the
+// classic scripts' constants with a client DB2 row (Spell.db2 1.60.1 build
+// 70399); the suppression device is gameobject_template 179784 (type 6, trap)
+// and the sand is item 19183 ("Hourglass Sand", ItemSparse.db2).
+
+namespace ai
+{
+    constexpr std::uint32_t kBwlMapId = TortoiseBots::BWL_MAP_ID;
+
+    constexpr std::uint32_t kRazorgoreEntry = 12435;
+    constexpr std::uint32_t kVaelastraszEntry = 13020;
+    constexpr std::uint32_t kBroodlordEntry = 12017;
+    constexpr std::uint32_t kChromaggusEntry = 14020;
+    constexpr std::uint32_t kNefarianEntry = 11583;
+
+    // Razorgore: the orb's Possess marks the controlled phase, when the raid holds.
+    constexpr std::uint32_t kRazorgorePossessSpellId = 19832;
+    // Vaelastrasz: the aura the shared flee_on_aura row sends the carrier out with.
+    constexpr std::uint32_t kBurningAdrenalineSpellId = 23620;
+    // Chromaggus: Brood Affliction: Bronze, answered with Hourglass Sand item 19183.
+    constexpr std::uint32_t kBronzeAfflictionSpellId = TortoiseBots::BRONZE_AFFLICTION_SPELL_ID;
+    constexpr std::uint32_t kHourglassSandItemId = TortoiseBots::HOURGLASS_SAND_ITEM_ID;
+    // Nefarian: Wild Magic on a mage is answered with Ice Block.
+    constexpr std::uint32_t kWildMagicSpellId = 23410;
+    // Rogue: Disarm Trap on the suppression device.
+    constexpr std::uint32_t kDisarmTrapSpellId = 1842;
+    constexpr std::uint32_t kSuppressionDeviceEntry = 179784;
+
+    // Razorgore: the 15 yd frontal half-circle (War Stomp) and the ranged
+    // distance behind the boss; Broodlord: the 18 yd Blast Wave distance.
+    constexpr float kRazorgoreConeRadiusYd = 15.0f;
+    constexpr float kRazorgoreRangedDistanceYd = 15.0f;
+    constexpr float kBroodlordRangedDistanceYd = 18.0f;
+
+    // Nefarian's shaman and warlock class calls. The corrupted Fire Nova Totem
+    // (14662) is left out: the core despawns it on its first update. The plain
+    // Corrupted Totem marker (14667) is not a kill target either.
+    constexpr std::uint32_t kNefarianClassCallTotems[] = {14663, 14664, 14666};
+    constexpr std::uint32_t kNefarianCorruptedInfernal = 14668;
+
+    // Kill order: the totems buff and heal Nefarian and his drakonids, so they
+    // die before the infernals. 0 = not a class-call add.
+    inline int NefarianClassCallRank(std::uint32_t entry)
+    {
+        for (std::uint32_t totem : kNefarianClassCallTotems)
+            if (entry == totem)
+                return 2;
+        if (entry == kNefarianCorruptedInfernal)
+            return 1;
+        return 0;
+    }
+
+    // Damage dealers only switch, and never over an explicit player order.
+    inline bool ShouldNefarianKillClassCallAdd(bool isTank, bool isHealer, bool hasExplicitTarget)
+    {
+        return !isTank && !isHealer && !hasExplicitTarget;
+    }
+
+    // Switch only to a higher-ranked add than the current target, so a bot
+    // already on a totem is not bounced between totems.
+    inline bool ShouldSwitchToClassCallAdd(int bestAddRank, int currentTargetRank)
+    {
+        return bestAddRank > 0 && bestAddRank > currentTargetRank;
+    }
+
+    // A ranged non-victim inside `radius` steps out; the boss's victim holds,
+    // because moving rotates the boss into the raid.
+    inline bool ShouldStepOutFromBoss(bool isRanged, bool isVictim, float distanceYd, float radiusYd)
+    {
+        return isRanged && !isVictim && distanceYd < radiusYd;
+    }
+
+    // Razorgore: the orb controller drives; the raid holds. A ranged bot inside
+    // the cone is handled by the behind row, so this answer is for a ranged bot
+    // outside the cone and inside 15 yd (War Stomp).
+    inline bool ShouldBackOffRazorgore(bool isRanged, bool isVictim, bool bossControlled, bool insideCone,
+        float distanceYd)
+    {
+        return !bossControlled && !insideCone &&
+            ShouldStepOutFromBoss(isRanged, isVictim, distanceYd, kRazorgoreRangedDistanceYd);
+    }
+
+    // Cone escape: the victim holds; everyone else inside the frontal half-circle
+    // steps behind the boss (the row engine's `behind` row).
+    inline bool ShouldEscapeRazorgoreCone(bool isVictim, bool insideCone)
+    {
+        return !isVictim && insideCone;
+    }
+
+    // Broodlord: ranged non-victims inside 18 yd step out (Blast Wave).
+    inline bool ShouldBackOffBroodlord(bool isRanged, bool isVictim, float distanceYd)
+    {
+        return ShouldStepOutFromBoss(isRanged, isVictim, distanceYd, kBroodlordRangedDistanceYd);
+    }
+
+    // The suppression room: only a rogue that knows Stealth and Disarm Trap works
+    // the devices. A party without one simply runs no suppression row.
+    inline bool IsSuppressionSapper(bool isRogue, bool knowsStealth, bool knowsDisarmTrap)
+    {
+        return isRogue && knowsStealth && knowsDisarmTrap;
+    }
+
+    // A device is worked only while it is ready and the rogue can reach it.
+    inline bool SuppressionDeviceWorkable(bool ready, float distanceYd)
+    {
+        return ready && distanceYd <= 5.0f;
+    }
+
+    // Chromaggus: a bronze carrier uses the sand it holds.
+    inline bool ShouldUseHourglassSand(bool hasBronzeAffliction, bool hasSand)
+    {
+        return hasBronzeAffliction && hasSand;
+    }
+
+    // Nefarian: only a mage carries Wild Magic, and the answer is Ice Block.
+    inline bool ShouldIceBlockWildMagic(bool isMage, bool hasWildMagic)
+    {
+        return isMage && hasWildMagic;
+    }
+}

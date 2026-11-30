@@ -12,7 +12,7 @@ namespace ai
         RaidDungeonStrategy(PlayerbotAI* ai, const char* name) : Strategy(ai), name(name) {}
         std::string getName() override { return name; }
 
-    private:
+    protected:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
 
         std::string name;
@@ -34,6 +34,11 @@ namespace ai
     {
     public:
         BlackwingLairDungeonStrategy(PlayerbotAI* ai) : RaidDungeonStrategy(ai, "blackwing lair") {}
+
+    private:
+        void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void InitReactionTriggers(std::list<TriggerNode*>& triggers) override;
     };
 
     class NaxxramasDungeonStrategy : public RaidDungeonStrategy

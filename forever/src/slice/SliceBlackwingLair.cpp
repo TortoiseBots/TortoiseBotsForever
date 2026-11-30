@@ -1,0 +1,292 @@
+// Blackwing Lair's boss rules that the shared row engine cannot express: the
+// suppression-room sapper sequence, Razorgore's and Broodlord's ranged spacing,
+// Chromaggus' hourglass sand and Nefarian's Wild Magic answer. The fight rules
+// themselves (Razorgore cone, Vael's adrenaline flee, Nefarian's class-call add
+// order) are rows in forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql.
+//
+// Every trigger is behind the boss-tactics gate (AiPlayerbot.DungeonTactics or a
+// commanded group, and the shipped rows loaded for map 469), so a server that
+// turns boss tactics off sees exactly the old behaviour.
+
+#include "playerbot/playerbot.h"
+#include "playerbot/BossTacticsFiveManPolicy.h"
+#include "playerbot/BossTacticsMgr.h"
+#include "playerbot/strategy/actions/BlackwingLairDungeonActions.h"
+#include "playerbot/strategy/generic/RaidDungeonStrategies.h"
+#include "playerbot/strategy/triggers/BlackwingLairDungeonTriggers.h"
+#include "runtime/CommandedGroupQuery.h"
+#include "Creature.h"
+#include "GameObject.h"
+#include "Map.h"
+
+#include <cmath>
+#include <list>
+#include <string>
+
+using namespace ai;
+
+namespace
+{
+bool BwlWanted(Player* bot)
+{
+    return bot && bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMapId() == kBwlMapId &&
+        BossTacticsWanted(sPlayerbotAIConfig.dungeonTactics,
+            TortoiseBots::BotCommands::IsInCommandedGroup(bot), GetBossTactics().HasMap(kBwlMapId));
+}
+
+bool SappersAvailable(PlayerbotAI* ai, Player* bot)
+{
+    return ai && BwlWanted(bot) && bot->GetClass() == CLASS_ROGUE &&
+        IsSuppressionSapper(true, ai->HasSpell("stealth"), ai->HasSpell(kDisarmTrapSpellId));
+}
+
+// A suppression device the rogue can see, or a ready one it can reach. The
+// nearest game objects value is queried by entry so the scan stays one grid
+// visit; the readiness and distance are checked here.
+GameObject* FindSuppressionDevice(PlayerbotAI* ai, Player* bot, bool closeOnly)
+{
+    if (!ai || !bot)
+        return nullptr;
+    GameObject* best = nullptr;
+    float bestDistance = 0.0f;
+    std::list<ObjectGuid> const devices = ai->GetAiObjectContext()
+        ->GetValue<std::list<ObjectGuid>>("nearest game objects no los", std::to_string(kSuppressionDeviceEntry))->Get();
+    for (ObjectGuid guid : devices)
+    {
+        GameObject* object = ai->GetGameObject(guid);
+        if (!object || !object->IsInWorld() || object->GetMapId() != bot->GetMapId())
+            continue;
+        if (object->getLootState() != GO_READY)
+            continue;
+        float const distance = bot->GetDistance2d(object);
+        if (closeOnly)
+        {
+            if (!SuppressionDeviceWorkable(true, distance) || !bot->IsWithinLOSInMap(object))
+                continue;
+        }
+        else if (!bot->IsWithinLOSInMap(object))
+            continue;
+        if (!best || distance < bestDistance)
+        {
+            best = object;
+            bestDistance = distance;
+        }
+    }
+    return best;
+}
+
+GameObject* FindDisarmableSuppressionDevice(PlayerbotAI* ai, Player* bot)
+{
+    return FindSuppressionDevice(ai, bot, true);
+}
+
+GameObject* FindApproachSuppressionDevice(PlayerbotAI* ai, Player* bot)
+{
+    GameObject* const object = FindSuppressionDevice(ai, bot, false);
+    if (!object)
+        return nullptr;
+    return SuppressionDeviceWorkable(true, bot->GetDistance2d(object)) ? nullptr : object;
+}
+
+Unit* EngagedBoss(PlayerbotAI* ai, Player* bot, std::uint32_t entry)
+{
+    if (!ai || !bot)
+        return nullptr;
+    std::list<ObjectGuid> const attackers =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
+    for (ObjectGuid guid : attackers)
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (!unit || unit->GetEntry() != entry || !unit->IsAlive() || unit->GetMap() != bot->GetMap())
+            continue;
+        Creature* creature = unit->ToCreature();
+        if (!creature || creature->IsInEvadeMode())
+            continue;
+        return unit;
+    }
+    return nullptr;
+}
+
+bool RazorgoreBackOffDue(PlayerbotAI* ai, Player* bot, Unit** bossOut)
+{
+    if (!ai || !bot || !BwlWanted(bot) || !ai->IsRanged(bot))
+        return false;
+    Unit* boss = EngagedBoss(ai, bot, kRazorgoreEntry);
+    if (!boss)
+        return false;
+    float const distance = bot->GetDistance2d(boss);
+    bool const insideCone = boss->HasInArc(float(M_PI), bot) && distance <= kRazorgoreConeRadiusYd;
+    if (!ShouldBackOffRazorgore(true, boss->GetVictim() == bot, boss->HasAura(kRazorgorePossessSpellId), insideCone,
+            distance))
+        return false;
+    if (bossOut)
+        *bossOut = boss;
+    return true;
+}
+
+bool BroodlordBackOffDue(PlayerbotAI* ai, Player* bot, Unit** bossOut)
+{
+    if (!ai || !bot || !BwlWanted(bot) || !ai->IsRanged(bot))
+        return false;
+    Unit* boss = EngagedBoss(ai, bot, kBroodlordEntry);
+    if (!boss)
+        return false;
+    if (!ShouldBackOffBroodlord(true, boss->GetVictim() == bot, bot->GetDistance2d(boss)))
+        return false;
+    if (bossOut)
+        *bossOut = boss;
+    return true;
+}
+
+// One step directly away from the boss, to `distance` + 2 yd, with the bot's
+// current height kept. The move goes through MovementAction::MoveTo, so pathing
+// and the engine's usual stuck handling apply.
+bool StepAwayFrom(PlayerbotAI* ai, Player* bot, MovementAction& mover, Unit* boss, float distance, const char* site)
+{
+    if (!ai || !bot || !boss)
+        return false;
+    float dx = bot->GetPositionX() - boss->GetPositionX();
+    float dy = bot->GetPositionY() - boss->GetPositionY();
+    float length = std::sqrt(dx * dx + dy * dy);
+    if (length < 0.5f)
+    {
+        float const angle = boss->GetOrientation() + float(M_PI);
+        dx = std::cos(angle);
+        dy = std::sin(angle);
+        length = 1.0f;
+    }
+    float const reach = distance + 2.0f;
+    return mover.MoveTo(bot->GetMapId(), boss->GetPositionX() + dx / length * reach,
+        boss->GetPositionY() + dy / length * reach, bot->GetPositionZ(), false, mover.IsReaction(), false, true, site);
+}
+}
+
+namespace ai
+{
+bool MoveToSuppressionDeviceAction::isPossible()
+{
+    return MovementAction::isPossible() && ai->CanMove() && SappersAvailable(ai, bot);
+}
+
+bool MoveToSuppressionDeviceAction::isUseful()
+{
+    return SappersAvailable(ai, bot) && ai->HasAura("stealth", bot) && FindApproachSuppressionDevice(ai, bot);
+}
+
+bool MoveToSuppressionDeviceAction::Execute(Event&)
+{
+    GameObject* const object = FindApproachSuppressionDevice(ai, bot);
+    if (!object)
+        return false;
+    return MoveTo(object->GetMapId(), object->GetPositionX(), object->GetPositionY(), object->GetPositionZ(), false,
+        IsReaction(), false, false, "bwl_device");
+}
+
+bool DisarmSuppressionDeviceAction::isPossible()
+{
+    return SappersAvailable(ai, bot);
+}
+
+bool DisarmSuppressionDeviceAction::isUseful()
+{
+    return SappersAvailable(ai, bot) && FindDisarmableSuppressionDevice(ai, bot);
+}
+
+bool DisarmSuppressionDeviceAction::Execute(Event&)
+{
+    GameObject* const object = FindDisarmableSuppressionDevice(ai, bot);
+    if (!object)
+        return false;
+    return ai->CastSpell(kDisarmTrapSpellId, object);
+}
+
+bool RazorgoreBackOffAction::isPossible()
+{
+    return MovementAction::isPossible() && ai->CanMove();
+}
+
+bool RazorgoreBackOffAction::Execute(Event&)
+{
+    Unit* boss = nullptr;
+    if (!RazorgoreBackOffDue(ai, bot, &boss))
+        return false;
+    return StepAwayFrom(ai, bot, *this, boss, kRazorgoreRangedDistanceYd, "bwl_step_out");
+}
+
+bool BroodlordMoveAwayAction::isPossible()
+{
+    return MovementAction::isPossible() && ai->CanMove();
+}
+
+bool BroodlordMoveAwayAction::Execute(Event&)
+{
+    Unit* boss = nullptr;
+    if (!BroodlordBackOffDue(ai, bot, &boss))
+        return false;
+    return StepAwayFrom(ai, bot, *this, boss, kBroodlordRangedDistanceYd, "bwl_step_out");
+}
+
+bool SuppressionDeviceNeedStealthTrigger::IsActive()
+{
+    return SappersAvailable(ai, bot) && !ai->HasAura("stealth", bot) && FindApproachSuppressionDevice(ai, bot);
+}
+
+bool SuppressionDeviceInSightTrigger::IsActive()
+{
+    return SappersAvailable(ai, bot) && ai->HasAura("stealth", bot) && FindApproachSuppressionDevice(ai, bot);
+}
+
+bool SuppressionDeviceCloseTrigger::IsActive()
+{
+    return SappersAvailable(ai, bot) && FindDisarmableSuppressionDevice(ai, bot);
+}
+
+bool RazorgoreRangedTrigger::IsActive()
+{
+    return RazorgoreBackOffDue(ai, bot, nullptr);
+}
+
+bool BroodlordRangedTrigger::IsActive()
+{
+    return BroodlordBackOffDue(ai, bot, nullptr);
+}
+
+bool ChromaggusBronzeAfflictionTrigger::IsActive()
+{
+    return BwlWanted(bot) && ai->HasAura(kBronzeAfflictionSpellId, bot);
+}
+
+bool NefarianWildMagicTrigger::IsActive()
+{
+    return BwlWanted(bot) && bot->GetClass() == CLASS_MAGE && ai->HasAura(kWildMagicSpellId, bot);
+}
+
+void BlackwingLairDungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    RaidDungeonStrategy::InitCombatTriggers(triggers);
+    triggers.push_back(new TriggerNode("suppression device close",
+        NextAction::array(0, new NextAction("disarm suppression device", ACTION_HIGH + 4), nullptr)));
+    triggers.push_back(new TriggerNode("chromaggus bronze affliction",
+        NextAction::array(0, new NextAction("use hourglass sand", ACTION_EMERGENCY + 5), nullptr)));
+    triggers.push_back(new TriggerNode("nefarian wild magic",
+        NextAction::array(0, new NextAction("ice block", ACTION_EMERGENCY + 5), nullptr)));
+    triggers.push_back(new TriggerNode("broodlord ranged",
+        NextAction::array(0, new NextAction("move away from broodlord", ACTION_EMERGENCY + 5), nullptr)));
+}
+
+void BlackwingLairDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode("suppression device need stealth",
+        NextAction::array(0, new NextAction("stealth", ACTION_HIGH + 3), nullptr)));
+    triggers.push_back(new TriggerNode("suppression device in sight",
+        NextAction::array(0, new NextAction("move to suppression device", ACTION_HIGH + 2), nullptr)));
+    triggers.push_back(new TriggerNode("suppression device close",
+        NextAction::array(0, new NextAction("disarm suppression device", ACTION_MOVE + 2), nullptr)));
+}
+
+void BlackwingLairDungeonStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode("razorgore ranged",
+        NextAction::array(0, new NextAction("back off razorgore", ACTION_EMERGENCY + 4), nullptr)));
+}
+}
