@@ -602,7 +602,7 @@ relates_to:
 | `AiPlayerbot.OpenGoSpell` | `6477` | int | yes | `ai/playerbot/strategy/actions/LootAction.cpp` |
 | `AiPlayerbot.RandomChangeMultiplier` | `1.0` | float | yes | `ai/playerbot/strategy/triggers/GenericTriggers.cpp` |
 | `AiPlayerbot.RandomBotCombatStrategies` | `+dps assist,-threat` | string | yes | `forever/src/slice/SliceAiFactory.cpp` |
-| `AiPlayerbot.RandomBotNonCombatStrategies` | `+grind,+loot,+custom::say,+tfish,+wander,+rpg craft` | string | yes | `forever/src/slice/SliceAiFactory.cpp` |
+| `AiPlayerbot.RandomBotNonCombatStrategies` | `+grind,+loot,+custom::say,+wander` | string | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.RandomBotReactStrategies` | *(empty)* | string | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.RandomBotDeadStrategies` | *(empty)* | string | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.CombatStrategies` | *(empty)* | string | yes | `forever/src/TbDashboard.cpp`, `forever/src/host/TbEngineBrain.cpp`, `forever/src/host/TbEngineBrain.h` +1 more |
@@ -626,7 +626,7 @@ relates_to:
 | `AiPlayerbot.CombatMonitor` | `0` | bool | yes | `forever/src/host/cmd/TbCmdCombat.cpp` |
 | `AiPlayerbot.CombatTimeline` | `0` | bool | yes | `runtime/CombatMonitorService.cpp` |
 | `AiPlayerbot.RaidBossDiagnostics` | `0` | bool | yes | `ai/playerbot/CastCancelLog.cpp`, `forever/src/slice/SliceVictimEscape.cpp` |
-| `AiPlayerbot.AllowedLogFiles` | `bot_events.csv,deaths.csv` | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1379`) |
+| `AiPlayerbot.AllowedLogFiles` | `bot_events.csv,deaths.csv` | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1381`) |
 | `AiPlayerbot.LogRetentionDays` | `3` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.UpdateCheck` | `1` | bool | yes | `forever/src/host/TbUpdateCheck.cpp` |
 | `AiPlayerbot.DebugFilter` | `add gathering loot,check values,emote,check mount state,jump` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
@@ -648,7 +648,7 @@ relates_to:
 | `AiPlayerbot.GuildOrderBankGold` | `1` | bool | yes | `forever/src/host/TbHostGuildOrders.cpp` |
 | `AiPlayerbot.GuildOrderPlayerBuy` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.GuildOrderSubOrders` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1434`) |
+| `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1436`) |
 | `AiPlayerbot.GuildOrderBotRank` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.botActiveAlone` | `10` | int | yes | `ai/playerbot/PlayerbotAIActivity.cpp` |
 | `AiPlayerbot.RandombotsWalkingRPG` | `0` | bool | yes | `ai/playerbot/strategy/actions/MoveToRpgTargetAction.cpp` |
@@ -679,7 +679,7 @@ relates_to:
 | `AiPlayerbot.ActionCountsLog` | `0` | bool | yes | `ai/playerbot/BotDiagnostics.cpp` |
 | `AiPlayerbot.HealerDiagnostics` | `0` | bool | yes | `ai/playerbot/HealerDiagnostics.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h` |
 | `AiPlayerbot.BotLogFile` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1478`) |
+| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1480`) |
 | `AiPlayerbot.EnableOffSpecStrategies` | `1` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.UseWanderAsDefaultFollowStrategy` | `1` | bool | yes | `ai/playerbot/MovementModePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.DefaultFormation` | `chaos` | string | yes | `ai/playerbot/strategy/values/Formations.cpp` |

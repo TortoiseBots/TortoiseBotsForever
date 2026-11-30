@@ -59,13 +59,14 @@ The class, spec and role kit is built at login and on every rebuild (`.tb role`,
 | `AiPlayerbot.ReactStrategies` | *(empty)* | Generic reaction list for a non-pool bot. |
 | `AiPlayerbot.DeadStrategies` | *(empty)* | Generic dead list for a non-pool bot. |
 | `AiPlayerbot.RandomBotCombatStrategies` | `+dps assist,-threat` | A free pool bot's combat list. |
-| `AiPlayerbot.RandomBotNonCombatStrategies` | `+grind,+loot,+custom::say,+tfish,+wander,+rpg craft` | A free pool bot's non-combat list. |
+| `AiPlayerbot.RandomBotNonCombatStrategies` | `+grind,+loot,+custom::say,+wander` | A free pool bot's non-combat list. |
 | `AiPlayerbot.RandomBotReactStrategies` | *(empty)* | A free pool bot's reaction list. |
 | `AiPlayerbot.RandomBotDeadStrategies` | *(empty)* | A free pool bot's dead list. |
 | `AiPlayerbot.MinRandomBotChangeStrategyTime` | `1800` | Shortest time, in seconds, a free pool bot keeps a set before the pool lists are re-applied. `0` switches the rotation off. |
 | `AiPlayerbot.MaxRandomBotChangeStrategyTime` | `7200` | Longest time, in seconds; each bot rolls an interval in this range. |
 
 The rotation runs on the pool scheduler once a second: every `Min..MaxRandomBotChangeStrategyTime` seconds (30 minutes to 2 hours by default) the `RandomBot*` lists are re-applied to a free pool bot that is not held by a dungeon crew, not in a real player's party and carries no forced role. A bot that leaves the world starts a whole new interval when it comes back. Player orders survive: the rotation puts back only a `threat` back-off the bot already holds (so `.bot behavior <bot> threat off` stays off), and a tank's `tank assist` is never swapped for `dps assist`.
+
 ## Pool health
 
 Two sweeps keep a large pool useful, and one small store remembers what the bot actions must not forget between searches.
@@ -78,6 +79,8 @@ Two sweeps keep a large pool useful, and one small store remembers what the bot 
 | `AiPlayerbot.MaxRandomBotsPriceChangeInterval` | `172800` | How long a bot keeps its rolled buy/sell price multipliers (seconds). |
 
 The per-bot values behind the gear `seeded` mark, the quest-giver stall back-off, the auto hand-in retry counts, the always-online flag, the buy/sell price multipliers and the repeat-trade discount live in memory and reset with the world process. Only the gear gate has a persisted partner (`characters.totaltime`), so a restart never re-seeds a bot that has played.
+
+TB's pool list also carries `tfish` and `rpg craft`. The slice build compiles neither the fishing rows nor the `craft spells` value, so the engine drops both names; the shipped list leaves them out until that port lands, and a list that names them today gets neither activity.
 
 ## Day rhythm
 
