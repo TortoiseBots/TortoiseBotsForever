@@ -170,7 +170,7 @@ A GameMaster with a standing binding gives the party-wide versions through `.tb 
 | Order | Notes |
 | :--- | :--- |
 | `.tb cmd attack <guid> [bot]` | Healers keep healing and a tank stays on a mob it holds unless named. |
-| `.tb cmd pull <guid> [seconds] [ranged\|body]` | Optional join delay 0–60; `ranged` needs a working shot, `body` always walks in. |
+| `.tb cmd pull <guid> [seconds] [ranged\|body]` | Join delay 0–60, default `AiPlayerbot.PullDpsJoinDelay` (10 s); `ranged` needs a working shot, `body` always walks in. |
 | `.tb cmd pullback <guid> [seconds] [ranged\|body]` | Join delay defaults to `AiPlayerbot.PullBackDpsJoinDelay` (5 s); the return is capped by `AiPlayerbot.PullBackMaxReturnTime` (15 s). |
 | `.tb cmd focus <guid>` | Skull plus focused damage. |
 | `.tb cmd interrupt <guid> [bot]` | One bot with a ready interrupt. |
