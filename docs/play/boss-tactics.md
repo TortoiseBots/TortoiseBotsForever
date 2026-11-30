@@ -2,7 +2,7 @@
 id: play-boss-tactics
 title: Boss Tactics
 category: play
-summary: Per-boss rules for the classic five-mans, Molten Core, Blackwing Lair and Onyxia's Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out), the stand seats that move a party to ground the boss cannot sweep, and Onyxia's air phase.
+summary: Per-boss rules for the classic five-mans and the raid rows of Molten Core, Blackwing Lair, Naxxramas and Onyxia's Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out), the stand seats that move a party to ground the boss cannot sweep, and Onyxia's air phase.
 tags: [guide, dungeon, boss, tactics]
 relates_to:
   - play-dungeons-and-raids
@@ -13,11 +13,11 @@ relates_to:
 # Boss Tactics
 
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
-combat. They run on the classic five-mans, Molten Core and Blackwing Lair, with Onyxia's Lair air phase below. The raid
-rule engine arms a bot's raid strategy on entering Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or
-Onyxia's Lair, and the shared boss-fight strategy starts and stops with each encounter that carries rows. Molten
-Core's, Blackwing Lair's and Onyxia's Lair's rows ship now; the other raids' rows arrive with their own tickets, so a
-raid without rows still runs no rule.
+combat. They run on the classic five-mans, Molten Core, Blackwing Lair and Naxxramas, with Onyxia's Lair air phase
+below. The raid rule engine arms a bot's raid strategy on entering Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj,
+Zul'Gurub or Onyxia's Lair, and the shared boss-fight strategy starts and stops with each encounter that carries rows.
+Molten Core's, Blackwing Lair's, Naxxramas' and Onyxia's Lair's rows ship now; the other raids' rows arrive with their
+own tickets, so a raid without rows still runs no rule.
 
 ## What a party sees
 
@@ -55,18 +55,22 @@ raid without rows still runs no rule.
 | Molten Core | 409 | 8 | 11 |
 | Blackwing Lair | 469 | 8 | — |
 | Onyxia's Lair | 249 | 2 | — |
+| Naxxramas | 533 | 24 | 61 |
 
 A map without a row plays exactly as before. The five-mans' rows are
 `forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations.
 The raids' rows are `forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_molten_core.sql`,
-`forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql` and
-`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_onyxia.sql`.
+`forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql`,
+`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_onyxia.sql` and
+`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_naxxramas.sql`.
 Every row's boss entry and spell id is ForeverCore's own world data (verified against the client DB2 and the world
-`smart_scripts`/classic scripts); a spell ForeverCore does not carry is not listed.
+`smart_scripts`/classic scripts); a spell ForeverCore does not carry is not listed. Four Naxx spell ids are cast by the
+core scripts without a client-DB2 row in `forever/data/waterys/tactic-spells.csv` (Loatheb 29232/29234, Heigan 29350,
+Sapphiron 28524); they are in the rows because the script casts them.
 
 ## Which raids have rows
 
-Molten Core, Blackwing Lair and Onyxia's Lair are the first raids with rows. Per-boss detail:
+Molten Core, Blackwing Lair, Naxxramas and Onyxia's Lair are the first raids with rows. Per-boss detail:
 
 ### Molten Core
 
@@ -115,6 +119,33 @@ Known gaps in this raid, deliberately not faked:
   no row kind yet.
 - A ranged bot holds its distance only from Razorgore and Broodlord; the other bosses' distance rules are the
   generic AI's.
+
+### Naxxramas
+
+- **Anub'Rekhan**: the Crypt Guard 16573 is killed before the Corpse Scarabs 16698, and centre seats open on Locust
+  Swarm 28785.
+- **Heigan**: healer and ranged platform seats while the dance window is open (stopped with no target, Plague Cloud
+  29350).
+- **Loatheb**: kill the Spore 16286 and `seek_aura` gathers on Fungal Creep 29232; tank, ranged, healer and melee seats.
+- **Razuvious**: tank, melee, ranged and healer seats (no rule row; the boss is dungeon-boss flagged).
+- **Patchwerk**: `threat_successor` caps damage dealers at the highest off-tank threat, with one `tank_post` soak lane
+  and main-tank, soak and ranged seats.
+- **Gluth**: Zombie Chow 16360 kill-first, and `swap_on_aura` at five Mortal Wound 25646 stacks.
+- **Thaddius**: Stalagg 15929 and Feugen 15930 die together (`linked_death`, 5%); seats on both polarity sides and the
+  centre.
+- **Grobbulus**: non-tanks leave the Slime Spray 28157 front, and a Mutating Injection 28169 carrier runs 15 yd out.
+- **Sapphiron**: interrupt Life Drain 28542, spread 10 yd, and air-phase hide seats keyed on the Life Drain cast window.
+- **Kel'Thuzad**: kill order 16427 → 16429 → 16428 → 16441, Frost Blast 27808 runout, spread and the tank, ranged and
+  healer seats.
+- **Four Horsemen**: one `dispel_priority` `never` row per mark (28832–28835) so the fight switch sees each horseman,
+  and a corner seat set per horseman.
+
+The rows do not move a bot along a scripted path or pick a side from a charge. Heigan's section walk, Thaddius'
+polarity side by charge and balcony descent, Sapphiron hiding behind an ice block, Razuvious' mind control of an
+understudy, and Patchwerk's legacy soaker stances stay out until their own movement rules land; the seats and the
+hazard dodge are what run today. The rules use the same opt-in keys as the rest of the table; the universal `react`
+rows still cover the room hazards, bomb carriers, spread and the Four Horsemen mark rotation when
+`AiPlayerbot.RaidReactions` is on.
 
 ## The tables
 
@@ -213,7 +244,7 @@ forget it.
 
 ## Not on ForeverCore yet
 
-The other raids' boss rows (Naxxramas, Ahn'Qiraj ruins and temple and Zul'Gurub) arrive per raid, along with
+The other raids' boss rows (Ahn'Qiraj ruins and temple and Zul'Gurub) arrive per raid, along with
 `add_crew`, pull gates, the seek walk-out and meet ladder, spread ring slots, and the
 `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
 
@@ -231,5 +262,7 @@ The other raids' boss rows (Naxxramas, Ahn'Qiraj ruins and temple and Zul'Gurub)
 - `tools/test_blackwing_lair_policy.cpp` feeds the BWL rows through the table and checks the raid's decisions.
 - `tools/test_onyxia_air_policy.cpp` covers the phase switch, the Deep Breath lane and safe pocket, the whelp crew,
   the egg step-out and the boss duty, and holds the lair's world rows.
+- `forever/tools/test_boss_tactics_naxxramas.py` does the same for the Naxxramas rows, covers every listed encounter,
+  and replays the loader's row checks.
 - `tools/test_boss_stand_reader.cpp` seats a multi-bot set, slides a window into its hold and releases it, and
   `tools/test_boss_stand_policy.cpp` covers the seat planner.
