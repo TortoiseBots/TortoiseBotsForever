@@ -156,6 +156,16 @@ inline bool NeedListNeedsWhisper(std::string const& lastToken, std::vector<NeedI
     return false;
 }
 
+// Whether the current list has nothing left to tell. This is derived from the
+// whispered token, never from the row's stored flag: a row can be written by
+// another leg (a failed child order puts its material on the list) or loaded
+// from an older build whose flag was set while the list was empty, so the flag
+// alone would keep the list from ever reaching the giver.
+inline bool NeedListTold(std::string const& lastToken, std::vector<NeedItem> const& now)
+{
+    return !NeedListNeedsWhisper(lastToken, now);
+}
+
 // What the player has been told so far: the last token's entries kept, every
 // entry of `now` merged in at the larger count. A list rebuilt one item at a
 // time grows this the same way the sends did, so the next rebuild never
@@ -275,6 +285,22 @@ inline bool NeedWhisperDue(OrderState state, OrderReason reason, bool needListed
     if (!needListed || whispered)
         return false;
     return state == OrderState::Working || (state == OrderState::Waiting && reason == OrderReason::NeedItems);
+}
+
+// One tick's whisper decision: the flag to store and whether to send now.
+struct NeedWhisperStep
+{
+    bool told = true;
+    bool whisper = false;
+};
+
+inline NeedWhisperStep PlanNeedWhisper(std::string const& lastToken, std::vector<NeedItem> const& now,
+    OrderState state, OrderReason reason)
+{
+    NeedWhisperStep out;
+    out.told = NeedListTold(lastToken, now);
+    out.whisper = !out.told && NeedWhisperDue(state, reason, !now.empty(), out.told);
+    return out;
 }
 
 // The bank and ladder lanes serve parked need rows and working rows that carry

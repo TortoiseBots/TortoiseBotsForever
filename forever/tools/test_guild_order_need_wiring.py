@@ -94,14 +94,32 @@ class NeedWiring(unittest.TestCase):
             self.assertIn(pin, self.impl_clean, pin)
 
     def test_whisper_once_per_change(self):
+        self.assertIn("struct NeedWhisperStep", self.policy)
+        self.assertIn("out.told = NeedListTold(lastToken, now);", self.policy)
         for pin in (
-            "NeedListNeedsWhisper(record.lastNeedWhisper, record.needItems)",
-            "NeedWhisperDue(record.state, record.reason, !record.needItems.empty(), record.needWhispered)",
+            "NeedWhisperStep const plan = PlanNeedWhisper(record.lastNeedWhisper, record.needItems,",
+            "record.needWhispered = plan.told;",
             "NeedWhisperTokenUnion(record.lastNeedWhisper, record.needItems)",
             'tbtext::Whisper(bot, giver, "tb_order_need_items"',
-            "record.needWhispered = told;",
         ):
             self.assertIn(pin, self.impl_clean, pin)
+        # The stored flag is not the decision: a row written while the list was
+        # empty must still tell a list another leg added.
+        self.assertNotIn("NeedWhisperDue(record.state, record.reason, !record.needItems.empty(), record.needWhispered)",
+            self.impl_clean)
+
+    def test_row_level_sync_tells_a_foreign_need_list(self):
+        # A failed child order writes the parent's need list; the tick has to
+        # tell it even when no craft report is evaluated this round.
+        self.assertIn(
+            "if (rec.type == OrderType::Craft && !rec.needItems.empty() && SyncNeedWhisper(rec, bot))",
+            self.impl_clean)
+        tick = self.impl_clean[self.impl_clean.index("void TickBotOrder(Player* bot)"):]
+        self.assertIn("GiveOrder(rec);", tick)
+        self.assertIn("dirty |= SyncNeedWhisper(record, bot);", self.impl_clean)
+        # The row-level sync runs before the parked-row early return.
+        parked = tick.index("bool const parkedNeed")
+        self.assertLess(tick.index("SyncNeedWhisper(rec, bot)"), parked)
 
     def test_whisper_text_exists(self):
         self.assertIn('{ "tb_order_need_items",', self.catalog)

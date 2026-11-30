@@ -174,6 +174,35 @@ int main()
     whispered = NeedWhisperTokenUnion(whispered, std::vector<NeedItem>{ { 2320, 3 } });
     CHECK(whispered == "2319:4;2320:3");
 
+    // The plan is recomputed from the whispered token, never from the row's
+    // stored flag: a row that was written while the list was empty (flag set,
+    // token empty) must still tell a list another leg put on it.
+    {
+        NeedWhisperStep plan = PlanNeedWhisper("", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Working, OrderReason::None);
+        CHECK(!plan.told && plan.whisper);
+        plan = PlanNeedWhisper("", std::vector<NeedItem>{}, OrderState::Working, OrderReason::None);
+        CHECK(plan.told && !plan.whisper);
+        plan = PlanNeedWhisper("2319:4", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Working, OrderReason::None);
+        CHECK(plan.told && !plan.whisper);
+        plan = PlanNeedWhisper("2319:2", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Working, OrderReason::None);
+        CHECK(!plan.told && plan.whisper);
+        plan = PlanNeedWhisper("", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Waiting, OrderReason::NeedItems);
+        CHECK(!plan.told && plan.whisper);
+        plan = PlanNeedWhisper("", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Delivering, OrderReason::None);
+        CHECK(!plan.told && !plan.whisper);
+        plan = PlanNeedWhisper("2319:4;2320:2", std::vector<NeedItem>{ { 2319, 4 } },
+            OrderState::Working, OrderReason::None);
+        CHECK(plan.told && !plan.whisper);
+        CHECK(NeedListTold("", std::vector<NeedItem>{}));
+        CHECK(!NeedListTold("", std::vector<NeedItem>{ { 2319, 4 } }));
+        CHECK(NeedListTold("2319:4", std::vector<NeedItem>{ { 2319, 4 } }));
+    }
+
     // A dead-end verdict does not survive the leg that produced it.
     CHECK(ResetDeadEndReasonOnWorking(OrderReason::NoSource) == OrderReason::None);
     CHECK(ResetDeadEndReasonOnWorking(OrderReason::BankDenied) == OrderReason::None);

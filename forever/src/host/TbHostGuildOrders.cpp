@@ -349,6 +349,36 @@ void ClearNeedList(OrderRecord& record)
     record.lastNeedWhisper.clear();
 }
 
+// Tell the giver about the row's list once per fact, wherever the list came
+// from: this craft leg, another leg (a failed child order adds its material),
+// or a row loaded while the giver was offline. Returns whether the row has to
+// be written.
+bool SyncNeedWhisper(OrderRecord& record, Player* bot)
+{
+    if (!bot)
+        return false;
+    NeedWhisperStep const plan = PlanNeedWhisper(record.lastNeedWhisper, record.needItems,
+        record.state, record.reason);
+    bool dirty = false;
+    if (record.needWhispered != plan.told)
+    {
+        record.needWhispered = plan.told;
+        dirty = true;
+    }
+    if (!plan.whisper)
+        return dirty;
+    Player* giver = record.giverGuidLow
+        ? ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(record.giverGuidLow))
+        : nullptr;
+    if (!giver || giver == bot || !giver->IsInWorld())
+        return dirty;
+    tbtext::Whisper(bot, giver, "tb_order_need_items",
+        { ItemLabel(record.itemId), NeedItemsLabel(record.needItems) });
+    record.needWhispered = true;
+    record.lastNeedWhisper = NeedWhisperTokenUnion(record.lastNeedWhisper, record.needItems);
+    return true;
+}
+
 // Apply one craft tick's recipe view to the row: prune what arrived, merge
 // what is newly blocked, park only when no other leg is left, and tell the
 // giver once about items/counts he has not heard. Returns whether the row has
@@ -395,27 +425,7 @@ bool ApplyCraftSupplyReport(OrderRecord& record, CraftSupplyReport const& supply
         dirty = true;
     }
 
-    bool const fresh = NeedListNeedsWhisper(record.lastNeedWhisper, record.needItems);
-    bool const told = !fresh;
-    if (record.needWhispered != told)
-    {
-        record.needWhispered = told;
-        dirty = true;
-    }
-    if (fresh && NeedWhisperDue(record.state, record.reason, !record.needItems.empty(), record.needWhispered))
-    {
-        Player* giver = record.giverGuidLow
-            ? ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(record.giverGuidLow))
-            : nullptr;
-        if (giver && giver != bot && giver->IsInWorld())
-        {
-            tbtext::Whisper(bot, giver, "tb_order_need_items",
-                { ItemLabel(record.itemId), NeedItemsLabel(record.needItems) });
-            record.needWhispered = true;
-            record.lastNeedWhisper = NeedWhisperTokenUnion(record.lastNeedWhisper, record.needItems);
-            dirty = true;
-        }
-    }
+    dirty |= SyncNeedWhisper(record, bot);
     return dirty;
 }
 
@@ -2433,6 +2443,12 @@ void TickBotOrder(Player* bot)
     OrderRecord rec = *ordOpt;
     if (rec.type == OrderType::Enchant)
         return; // TickEnchantOrder owns this row: its itemId is a spell
+    // The craft leg is not the only writer of the need list: a failed child
+    // order puts its material on it, and the giver may have been offline when
+    // it changed. Tell the row's list on every tick, parked rows included, so
+    // the whisper never depends on the recipe walk running again.
+    if (rec.type == OrderType::Craft && !rec.needItems.empty() && SyncNeedWhisper(rec, bot))
+        GiveOrder(rec);
     // A parked need row only wakes for a delivery or the policy's slow ladder
     // backstop. The full recipe walk scans nodes and reads the auction house,
     // so it must not run on every idle tick.

@@ -68,7 +68,7 @@ When its bags are full and it has none of the ordered item, a farm order throws 
 
 ## Need list
 
-When a craft order's recipe needs a material the bot cannot get from its bags, mailbox, a craft, the auction house or a node in reach, that material goes on the need list right away. The bot whispers you the items and counts once for each change while it keeps working the other materials.
+When a craft order's recipe needs a material the bot cannot get from its bags, mailbox, a craft, the auction house or a node in reach, that material goes on the need list right away. The bot whispers you the items and counts once for each change while it keeps working the other materials. The whisper goes out on the bot's next check, so a list that filled while you were offline is told when you come back.
 
 - Only when nothing but the listed items is missing does the order wait with reason `needitems`. The row and the addon show the counts to bring.
 - Mail the items to the bot or hand them over in a trade it takes; anything already in its bags counts too. The list shrinks as they arrive and the order resumes on its next check. A lower count does not repeat the whisper.
