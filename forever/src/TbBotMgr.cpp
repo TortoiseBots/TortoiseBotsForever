@@ -13,6 +13,7 @@
 #include "host/TbHostGuildMail.h"
 #include "host/TbHostGuildJoin.h"
 #include "host/TbHostAltGuild.h"
+#include "host/TbHostCharterSign.h"
 #include "host/TbHostTransport.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -297,7 +298,10 @@ void BotMgr::LoadConfig()
     tbhost::altguild::LoadConfig();
     for (auto& entry : _bots)
         if (entry.second.session)
+        {
             entry.second.session->SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled());
+            entry.second.session->SetCharterOfferSink(!entry.second.owned && _guildsEnabled);
+        }
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
     tbhost::downtime::LoadConfig(); // TortoiseBots.World.Downtime.* (off by default)
 #endif
@@ -464,9 +468,12 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     bot.owned = owned;
     bot.ownerBnet = ownerBnet;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // Only an owned alt's guild offers are captured, and only while the switch is on.
+    // An owned alt's guild offers are captured behind its switch; every other bot answers a charter offer through
+    // the host's pool/free service while guilds are on.
     if (owned)
         bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());
+    else
+        bot.session->SetCharterOfferSink(_guildsEnabled);
 #endif
     // TBF-B1 (review finding 5): the API's `owner` is the Battle.net account that owns the bot's CHARACTER: the session already
     // carries it (BotSession hands WorldSession Battlenet::AccountMgr::GetIdByGameAccount(accountId) once, at login), so every path
@@ -1213,6 +1220,15 @@ bool BotMgr::SetMaster(ObjectGuid characterGuid, ObjectGuid master)
         return false;
     BindMaster(itr->second, master);
     return true;
+}
+
+void BotMgr::AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master)
+{
+    auto itr = _bots.find(characterGuid);
+    if (itr == _bots.end() || itr->second.master != master)
+        return;
+    itr->second.instanceExit = true;
+    itr->second.instanceExitMaster = master;
 }
 
 // #42: the player accepted the offer. The host has already made him the leader of the two-member group; the bot takes him
@@ -2195,9 +2211,12 @@ void BotMgr::Update(uint32 diff)
         // and PvP behaviour stays off it (TB's B9-B16 + footprint rules), while the leisure kit keeps running.
         bool const freePool = bot.free && !bot.owned;
         // A player's own alt answers the owner's guild invite / charter here, before the engine turn: a brainless
-        // owned bot (or one on a spike) still gets its offer. Pool bots keep the guildjoin path below.
+        // owned bot (or one on a spike) still gets its offer. Pool bots keep the guildjoin path below, and every
+        // other bot (a pool/free bot or a hired companion) answers a charter offer through the security-check path.
         if (bot.owned)
             tbhost::altguild::Tick(me);
+        else if (_guildsEnabled)
+            tbhost::charter::Tick(me);
         tbhost::prof::TickErrands(me, diff);
         tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);
         if (bot.free)
@@ -2522,6 +2541,9 @@ void BotMgr::TickQuestGroups(uint32 diff)
 
 void BotMgr::Think(Bot& bot, Player* me)
 {
+    // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
+    // master and no pool record, so the free-bot path below never reached it.
+    autofood::TickTopUp(me);
     // W1: a free bot has no master and no host steering: its engine plays the world (grind, food, loot, roll, buff) and the
     // dead kit (release, corpse run, spirit healer). Think only builds the brain once and otherwise stays out of the way.
     if (bot.free)
@@ -2591,6 +2613,13 @@ void BotMgr::Think(Bot& bot, Player* me)
     {
         bool const inInstance = me->GetMap()->Instanceable();
         bool const masterInInstance = master->GetMap()->Instanceable();
+        // The master's map change out of an instance lifts the instance brake for this bot only, until it lands.
+        bool const instanceExitHere = bot.instanceExit && bot.instanceExitMaster == master->GetGUID() && inInstance && !masterInInstance;
+        if (bot.instanceExit && !instanceExitHere)
+        {
+            bot.instanceExit = false;
+            bot.instanceExitMaster.Clear();
+        }
         std::string reason;
         bool wanted = true;
         if (bot.questBuddy)
@@ -2627,7 +2656,7 @@ void BotMgr::Think(Bot& bot, Player* me)
             reason = "commander in another instance";
         else if (masterInInstance)
             reason = "commander in an instance (a bot enters one by its own entry or a console command)";
-        else if (inInstance)
+        else if (inInstance && !instanceExitHere)
             reason = "bot in an instance";
         else if (sameMap && !bot.placed && !far)
             wanted = false;
@@ -2660,6 +2689,8 @@ void BotMgr::Think(Bot& bot, Player* me)
                 if (me->TeleportTo(master->GetWorldLocation()))
                 {
                     bot.followBlocked = false;
+                    bot.instanceExit = false;
+                    bot.instanceExitMaster.Clear();
                     ++bot.catchups;
                     return;
                 }
@@ -2809,7 +2840,6 @@ void BotMgr::FreeThink(Bot& bot, Player* me)
 {
     if (bot.entry.active)
         return;
-    autofood::TickTopUp(me);
     if (bot.useEngine && !bot.engineFailed && !bot.brain)
     {
         std::string error;

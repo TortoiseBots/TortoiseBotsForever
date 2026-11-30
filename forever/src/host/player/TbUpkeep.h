@@ -27,9 +27,9 @@ struct Summary
 // AiPlayerbot.OwnedBotMaintenanceEnabled (default 0). False without the engine.
 bool IsEnabled();
 
-// Reagents, bandages, hunter ammo, a free repair and a save. False when
-// there is no live bot to work on. Potions, food, consumes and thrown have
-// no Forever equivalent (TbUpkeepPure.h) and are skipped.
+// Reagents, potions, food and drink, bandages, hunter ammo, a thrown weapon for rogues and warriors, a free repair
+// and a save. False when there is no live bot to work on. Weapon oils/stones and poisons have no Forever body
+// (TbUpkeepPure.h) and are skipped.
 bool Run(Player* bot, Summary& summary);
 std::string Describe(Summary const& summary);
 } // namespace upkeep

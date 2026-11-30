@@ -17,10 +17,13 @@ namespace spelltarget
 // script effect on an enemy target and no effect the core reads as harmful
 // (SpellEffect.db2: effect 77, implicit target 6), so SpellInfo::IsPositive()
 // answers positive and the gate refused it on a mob - the Protection row was
-// never a candidate in a live window. A listed spell is harmful for targeting:
-// it is meant for an enemy regardless of the core's answer. The list changes
-// only which target the gate accepts, never what the spell does, and a spell
-// that is not listed keeps the core's answer.
+// never a candidate in a live window. Aspect of the Viper (415423) is the other
+// way round: a self mana-regen aspect the core reads as harmful, so the gate
+// refused every self cast with SPELL_FAILED_TARGET_FRIENDLY (136) and the
+// low-mana row could never fire. A listed spell is harmful (or friendly) for
+// targeting regardless of the core's answer. The list changes only which
+// target the gate accepts, never what the spell does, and a spell that is not
+// listed keeps the core's answer.
 inline bool TargetsEnemy(std::uint32_t spellId, bool positiveByCore)
 {
     switch (spellId)
@@ -29,6 +32,8 @@ inline bool TargetsEnemy(std::uint32_t spellId, bool positiveByCore)
             return true;
         case 1310994: // Swift Judgement (Paladin): a script effect on an enemy, no harmful effect the core sees
             return true;
+        case 415423: // Aspect of the Viper (Hunter): a self buff the core reads as harmful
+            return false;
         default:
             return !positiveByCore;
     }
