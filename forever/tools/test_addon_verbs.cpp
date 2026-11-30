@@ -112,7 +112,7 @@ int main()
         CHECK(out.scope == "roster");
         CHECK(out.count == 2);
         CHECK(out.detail == "-");
-        v::Outcome const refused = v::Summarize("armory", {"TortoiseBots: armory: refused no-bot: 'Baz' is not in your armory (the bots you can order)."});
+        v::Outcome const refused = v::Summarize("armory", {"TortoiseBots: armory: refused no-bot: 'Baz' is not in your armory (claimed guild bots and party bots only)."});
         CHECK(refused.answered && !refused.ok && refused.code == "no-bot");
     }
 
