@@ -45,6 +45,22 @@ Prints the count and one line per online bot you may order: name, level, class, 
 
 Without a name: one fleet line with the online bots you can see, how many you own, and how many run an engine. With a name: the bot's level, class, health and mana percent, money, zone, alive/dead and movement.
 
+### `.bot status`
+
+```text
+.bot status <bot>
+```
+
+One line about one bot: its lifecycle stage (`in world`, `teleporting` or `not in world`), whether an AI is attached (`ai 1` or `ai 0`), its movement word, the raid mark it focuses (`focus skull`, `focus moon`, or `none`) and its master (`you`, `another player` or `none`). The order tier applies: a bot's master, its commander and the leader of its party may read it too. The focus value is the one `.bot focus` writes, so this is the way to check what a bot attacks first.
+
+### `.bot lease`
+
+```text
+.bot lease [status]
+```
+
+The activity lease each online bot holds, from the host's own table: `Idle`, `Dungeon` (a commanded bot in an instance, or a live run's member) or `PlayerMaster` (a commanded bot with no instance entrance to release into). The first line counts them for the world (`Idle 12, Dungeon 4, PlayerMaster 1 (online 17)`), then one line per non-idle bot you may see (`TortoiseBots: lease Tank: Dungeon`). Any player may ask; the counts are world population, and the rows name only bots you may order.
+
 ### `.bot armory`
 
 ```text
@@ -234,4 +250,4 @@ The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Schema, files and the 
 
 ## Not on ForeverCore Yet
 
-`.bot status`, `.bot lease`, `.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and no persistence for behaviour, totem, blessing or choice values across a logout.
+`.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and no persistence for behaviour, totem, blessing or choice values across a logout.

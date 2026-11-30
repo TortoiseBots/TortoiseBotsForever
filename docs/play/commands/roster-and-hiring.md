@@ -48,6 +48,8 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 
 Prints the count, then one line per online bot you may order: name, level, class, map id, movement (`follow`, `stay` or `free`) and brain (`engine` or `spike`). A GameMaster's `.bot who all` lists every bot in the world.
 
+`.bot status <bot>` reads one bot in more detail (lifecycle, AI, movement, focus mark and master), and `.bot lease [status]` shows the activity lease each online bot holds; both are on the [Bot Panel](bot-panel.md#bot-status) page.
+
 The addon's Roster window asks `roster` over the addon channel and gets the same visible bots as structured rows: location, class, grouped flag, the free bots, the crowd-control assignments, and each grouped bot's movement state. It also gets an empty claimed-guild list, because the Forever build has no claimed-bot store.
 
 The addon's `alts` request answers one away-summary line per alt of yours that is playing on its own, plus the `ALTBOTS` name list the Roster window reads.
@@ -306,11 +308,11 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Other Character Actions
 
-- Release a dead bot: `.tb order <bot> release` (refused `no-entrance` inside an instance without an entrance point), or `.tb cmd revive party` to raise bound bots.
-- Corpse run: `.tb cmd corpserun [bot]`.
-- Train at a trainer: `.tb order <bot> train`.
-- Trade: the addon's trade verb (`trade [<bot>]`).
+- Release a dead bot: `.bot release [bot]` acts on the named bot or the current scope (`.tb order <bot> release` still answers `no-entrance` inside an instance without an entrance point), and `.tb cmd revive party` raises bound bots.
+- Corpse run: `.bot corpse run [bot]` (or `.bot corpserun [bot]`), `.tb cmd corpserun [bot]`.
+- Train at a trainer: `.bot learn [bot]`, or `.tb order <bot> train`.
+- Trade: `.bot trade [bot]` or the addon's `trade` verb.
 
 ## Not on ForeverCore Yet
 
-Recruiter menus, capital world-buff services, mercenary contracts, `.bot uninvite`, `.bot gear` tier and preset names, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+Recruiter menus, capital world-buff services, mercenary contracts, `.bot uninvite`, `.bot gear` tier and preset names are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.

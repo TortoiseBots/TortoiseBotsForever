@@ -161,7 +161,28 @@ The other codes (`no-bots`, `not-allowed`, `in-run`, `requester`, `disabled`, `c
 - The `family` word pins the spell family (`polymorph`, `seduce`, `fear` and so on); without it the bot keeps its usual choice.
 - `allow`/`deny`/`list` store per-class permissions for the bot.
 
-A player assigns a party mark with the addon's `action cc <mark> [bot]` (or `.tb cmd cc <mark> <guid> [bot] [family]` from the commander surface): the bot must be in your party, because the mark is the party's raid icon. Without a named or selected bot the best-suited party bot is picked from the run's crowd-control table, and its family is pinned. A bot with no party refuses `no-party`; there is no mark without a unit.
+A player assigns a party mark with the addon's `action cc <mark> [bot]`, `.bot cc <mark> [bot]` or `.tb cmd cc <mark> <guid> [bot] [family]` from the commander surface: the bot must be in your party, because the mark is the party's raid icon. Without a named or selected bot the best-suited party bot is picked from the run's crowd-control table, and its family is pinned. A bot with no party refuses `no-party`; there is no mark without a unit.
+
+## Direct Bot Verbs
+
+These are the player words that name one bot where TortoiseBots does, and otherwise act on the current scope (your selected bot, else the party bots you may order, else the bots you master). Each runs the same `action` intent as the party-wide form, so the two surfaces answer the same and share its codes.
+
+```text
+.bot cc <mark> [bot] | .bot cc clear [bot]
+.bot ready <bot>
+.bot loot [on|off]
+.bot focus <bot|party> <mark|clear|status>
+.bot release [bot]
+.bot corpse run [bot]         (also .bot corpserun [bot])
+.bot learn [bot]
+```
+
+- `cc` puts a crowd-control mark on your target, or on the unit that raid icon already holds; `clear` removes the bot's mark. Without a named or selected bot the best-suited party bot takes it, as in the action table.
+- `ready` makes that one bot run its readiness check, whisper its stock report and answer the check in its party list; only the named bot answers.
+- `loot` sets (`on`/`off`) or flips the corpse-looting toggle on each scoped bot.
+- `focus` sets the raid mark a damage dealer or tank attacks first (`clear` restores Skull, `status` reads it back; `.bot status <bot>` shows it too). Healers have no focus mark, and a mark a party bot holds as its crowd-control mark is refused `cc-mark`.
+- `release` releases the spirits of dead scoped bots; `corpse run` sends a dead bot's ghost back to its body; `learn` trains at a nearby trainer. With a bot name only that bot is asked.
+- The named-bot forms need the order tier on that bot (owner, master, commander or party leader); the scope forms refuse `not-allowed` when a candidate exists but you may not order it, and `no-bots` when none does.
 
 ## Combat and Movement Orders for a Commander
 
@@ -225,4 +246,4 @@ Changes the bot's combat (`co`) or non-combat (`nc`) strategy set; `reset` resto
 
 ## Not on ForeverCore Yet
 
-Remaining Turtle actions absent here: per-bot focus marks; the `raid custom status/on/off` strategies (Emerald Sanctum, Lower Karazhan and Karazhan Crypt do not exist on ForeverCore, so they are refused `unsupported`, while `raid status`, `raid tankface` and `raid douse` are player orders here). The automatic per-boss strategies and the automatic rune walk and douse triggers are still absent: the two raid orders are player calls, not automation. Object use also works through `.tb cmd open`; the player's `.bot use` and the addon's `action use` run the same task engine on the nearest object.
+Remaining Turtle actions absent here: the `raid custom status/on/off` strategies (Emerald Sanctum, Lower Karazhan and Karazhan Crypt do not exist on ForeverCore, so they are refused `unsupported`, while `raid status`, `raid tankface` and `raid douse` are player orders here). The automatic per-boss strategies and the automatic rune walk and douse triggers are still absent: the two raid orders are player calls, not automation. Object use also works through `.tb cmd open`; the player's `.bot use` and the addon's `action use` run the same task engine on the nearest object.
