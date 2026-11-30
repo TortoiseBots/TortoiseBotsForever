@@ -88,7 +88,7 @@ The module ships SQL in two folders, both idempotent and both delivered by the c
 
 | Folder | Contents |
 | :--- | :--- |
-| `forever/sql/world/` | Dungeon plan tables and plan rows, boss rows, spec weight scales, travel-node tables, the zone-level cache, the bot text table, the help-topic table and the camp-spot table. |
+| `forever/sql/world/` | Dungeon plan tables and plan rows, boss rows, spec weight scales, travel-node tables, the zone-level cache, the named-location table with its fishing spots and Alterac Valley points, the bot text table, the help-topic table and the camp-spot table. |
 | `forever/sql/characters/` | Module tables: pool registry and reset state, commander bindings, guild orders and guild bot rank, disenchant queue, AI value store, custom strategies, per-character flags (the add-on hint's "told once" row), resist-gear holds. |
 
 ### Delivering it through the core updater
@@ -101,6 +101,8 @@ The module ships SQL in two folders, both idempotent and both delivered by the c
    ```
    The first row goes into the world database, the second into the characters database.
 3. Restart the worldserver. The updater applies every file it has not seen (or whose hash changed) in file-name order.
+
+`forever/sql/world/2026_11_30_00_tortoisebots_named_locations.sql` must be applied: it creates `ai_playerbot_named_location` and loads the 52,766 fishing spots and the 17 Alterac Valley points. A bot decides where to fish from those rows. Without the file the travel manager finds no fish rows, logs `No persisted fish locations` and names this migration, and pool bots only fish the water around them.
 
 ### Applying a file by hand
 
@@ -121,6 +123,7 @@ Most SQL files do not name their database in their statements, so always pipe ea
 | :--- | :--- |
 | Server startup log | `TortoiseBots (ForeverCore port, spike): enabled` (or `disabled` when `TortoiseBots.Enable = 0`). |
 | Server log | `TortoiseBots: engine configuration loaded in <n> ms` in a `TORTOISEBOTS_SLICE1` build; a warning naming the reason when it is missing. |
+| Server log | `>> Loaded <n> fish locations (<m> with a fishable zone)` after `Loading Fish locations.`; `<m>` must be non-zero. `0` or the `No persisted fish locations` line means the named-location migration above is missing; a `none of the ... fish rows maps to a fishing zone` error means the area data does not match the rows. |
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |
 | `.tb status` | `TortoiseBots: enabled, <n> bot session(s).` |
 | `.bot version` | `TortoiseBots: version: forever-port (core <core version>)`, the addon line `TBM:VERSION|forever-port`, and the author line. |
