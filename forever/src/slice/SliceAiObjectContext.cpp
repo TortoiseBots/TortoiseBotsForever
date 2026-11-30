@@ -100,6 +100,7 @@
 #include "playerbot/strategy/actions/ValueActions.h"
 #include "playerbot/strategy/actions/WaitForAttackAction.h"
 #include "playerbot/strategy/actions/WhoAction.h"
+#include "playerbot/strategy/actions/WorldBuffAction.h"
 #include "playerbot/strategy/generic/AoeFearStrategy.h"
 #include "playerbot/strategy/generic/AttackEnemyPlayersStrategy.h"
 #include "playerbot/strategy/generic/AutoCcStrategy.h"
@@ -155,6 +156,7 @@
 #include "playerbot/strategy/triggers/BossTacticsTriggers.h"
 #include "playerbot/strategy/triggers/BotStateTriggers.h"
 #include "playerbot/strategy/triggers/ChatCommandTrigger.h"
+#include "playerbot/strategy/triggers/CureTriggers.h"
 #include "playerbot/strategy/triggers/DungeonTriggers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/triggers/HealthTriggers.h"
@@ -272,7 +274,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (88 of its keys)
+    // the registry of StrategyContext (89 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -366,6 +368,7 @@ namespace slice
             creators["ahn'qiraj temple"] = [](PlayerbotAI* ai) { return new AhnqirajTempleDungeonStrategy(ai); };
             creators["raid consumables"] = [](PlayerbotAI* ai) { return new RaidConsumablesStrategy(ai); };
             creators["gather"] = [](PlayerbotAI* ai) { return new GatherStrategy(ai); };
+            creators["wbuff"] = [](PlayerbotAI* ai) { return new WorldBuffStrategy(ai); };
         }
     };
 
@@ -409,7 +412,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (174 of its keys)
+    // the registry of ActionContext (175 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -589,6 +592,7 @@ namespace slice
             creators["onyxia attack boss"] = [](PlayerbotAI* ai) { return new OnyxiaAttackBossAction(ai); };
             creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
             creators["add gathering loot"] = [](PlayerbotAI* ai) { return new AddGatheringLootAction(ai); };
+            creators["world buff"] = [](PlayerbotAI* ai) { return new WorldBuffAction(ai); };
         }
     };
 
@@ -696,7 +700,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (201 of its keys)
+    // the registry of TriggerContext (202 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -903,6 +907,7 @@ namespace slice
             creators["onyxia eggs near"] = [](PlayerbotAI* ai) { return new OnyxiaEggsNearTrigger(ai); };
             creators["onyxia airborne"] = [](PlayerbotAI* ai) { return new OnyxiaAirborneTrigger(ai); };
             creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
+            creators["need world buff"] = [](PlayerbotAI* ai) { return new NeedWorldBuffTrigger(ai); };
         }
     };
 
@@ -1294,7 +1299,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 101, kActions = 260, kTriggers = 284, kValues = 277;
+    constexpr unsigned kStrategies = 102, kActions = 261, kTriggers = 285, kValues = 277;
 }
 }
 

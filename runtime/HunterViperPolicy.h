@@ -10,14 +10,15 @@
 //
 // Thresholds: the Viper comes on below 20 % mana, a fixed owner decision
 // (2026-10-13). mod-playerbots (79bd428) used LowMana / 2 here, about 7 % with
-// the default LowMana of 15. HunterAspectOfTheDragonhawkTrigger keeps the combat
-// aspect off while the Viper is up until mana reaches 60 %; that exit follows
+// the default LowMana of 15. AspectOfTheHawkTrigger keeps the combat aspect off
+// while the Viper is up until mana reaches 60 %; that exit follows
 // mod-playerbots. Between the two the hunter simply stays in the aspect it has,
 // so it cannot flip every tick.
 //
-// Turtle 1.18.1: Aspect of the Viper is spell 45651 (taught by learn spell
-// 47338 at trainer level 56). Below that level HasSpell is false and neither
-// rule is reached.
+// ForeverCore: Aspect of the Viper is spell 415423, on the Beast Mastery line
+// but with no trainer row, preset node or class-line grant, so a pooled hunter
+// reports HasSpell false and neither rule is reached until a GM teaches it
+// (`.tb learn <bot> 415423`).
 
 namespace TortoiseBots
 {

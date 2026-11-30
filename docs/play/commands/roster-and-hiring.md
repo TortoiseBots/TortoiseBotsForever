@@ -27,7 +27,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Puts an online bot into your party. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
-| [`.bot maintenance`](#maintenance) | owner | Tops up reagents, bandages and ammo, repairs and saves. |
+| [`.bot maintenance`](#maintenance) | owner | Tops up reagents, potions, food and drink, bandages, ammo and thrown weapons, repairs and saves. |
 | [`.bot autogear`](#gearing) | owner | Equips better gear up to a quality or item-level cap. |
 | [`.bot regear`](#gearing) | owner or GM | Re-rolls a companion's gear within the same strength. |
 | [`.autogear`](#gearing-a-player) | GM, or self | Gears a real player for a spec. |
@@ -193,7 +193,7 @@ raid needs the bot to be in your group and the instance's own entry rule to pass
 
 Set `AiPlayerbot.OwnedBotMaintenanceEnabled = 1` first; it is off by default and answers `disabled` otherwise. An owner or GameMaster may run it on a live owned bot; pool bots are refused.
 
-It tops up the class reagent table, First Aid bandages and hunter ammo, repairs all durability for free, and saves the character. Potions, food, thrown weapons and paid consumables are not topped up.
+It tops up the class reagent table, a healing potion (a mana potion and dark rune for mana users), the class consumable — wizard oil for mages, warlocks and shadow priests, mana oil for the other priests, sharpening stones and weightstones for warriors and paladins, and the best poison of each of the four rogue lines — level-fitting food and drink (no drink for warriors and rogues), First Aid bandages, hunter ammo and a thrown weapon for rogues and warriors, repairs all durability for free, and saves the character. A potion already at half a stack or more is left alone, and a thrown weapon is only added to an empty ranged slot, so one the bot was given or won is never replaced. The pass grants items rather than buying them, and removes nothing from the bot's bags.
 
 ## Gearing
 
