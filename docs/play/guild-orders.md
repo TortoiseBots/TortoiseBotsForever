@@ -39,7 +39,17 @@ Example: 20 Copper Ore from a bot:
 
 The addon preview checks the order before it is created: an item the bot cannot source, or a craft it cannot make, is refused there.
 
-**Not on ForeverCore yet:** Buy orders (the server refuses them), enchant orders (refused), sub-orders to other guild bots, guild bank item withdrawals, the order time limit, keep/restock orders and the materials-you-bring option. The last three are stored but do not change what the bot does.
+**Not on ForeverCore yet:** Buy orders (the server refuses them), enchant orders (refused), sub-orders to other guild bots and guild bank item withdrawals.
+
+## Order options
+
+Every order takes three optional settings after the amount and its type:
+
+| Option | What it does |
+| :--- | :--- |
+| `1` to `24`, or `inf` | The working-time limit. The default is `inf`, no limit. When the time is used up the bot stops working, hands in what it holds to the guild bank or by mail, and the row ends `cant` with reason `timeout`. Only time the bot can actually work counts. |
+| `keep` | Keeps the guild bank stocked with the ordered amount. After a round reaches the bank the row turns `stocked`; the bot looks at the bank at most every ten minutes and starts a new round for whatever is missing when the count drops. It keeps watching until you cancel it. A round the bank cannot take is mailed and ends the watch, and a round that ends `cant` or `noskill` ends it too. While `stocked`, the `want` figure is your stock target. |
+| `bring=<itemId>,<itemId>` | Craft orders only. The materials you will supply yourself. The bot never buys, crafts, gathers or delegates them; a craft that needs one waits as `waiting` with reason `needitems`, and the shortfall of every ticked material is on the row's need list. It counts the bags and the mailbox, and resumes as soon as they cover the ticked materials. |
 
 ## States
 
@@ -51,15 +61,19 @@ The order row shows a state and, for a refusal, a reason.
 | State | Meaning |
 | :--- | :--- |
 | `working` | The bot is crafting, gathering, fishing or buying. |
-| `delivering` | Amount reached (or bags full): on the way to a guild banker or a mailbox. |
+| `waiting` | The bot waits for materials you said you would bring (`needitems`). |
+| `delivering` | Amount reached (or bags full, or the time limit ran out): on the way to a guild banker or a mailbox. |
 | `done` | Deposited in the guild bank. |
 | `mailed` | The bank refused or could not be reached; items mailed to the giver. |
+| `stocked` | A keep order watching the guild bank; it starts a new round when the stock drops below the target. |
 | `noskill` | The item needs a profession the bot lacks, or its skill is too low. |
-| `cant` | No source the bot can use, no reachable banker or mailbox, or no room in the bags (`bagsfull`). |
+| `cant` | No source the bot can use, no reachable banker or mailbox, no room in the bags (`bagsfull`), or the working time ran out (`timeout`). |
 
 ## Where the bot gets items
 
 For the ordered item, the bot checks its own bags and mailbox first. A farm order then gathers a node in sight or fishes, and nothing else. A craft order crafts what it can, buys a missing item or reagent on the auction house, and only gathers a node when buying is not possible. When nothing is left to try, the order ends `cant`.
+
+A material you ticked on `bring=` is never sourced on any of those legs, and never delegated: the craft waits for you to bring it, and the missing count sits on the row's need list.
 
 Auction purchases spend guild gold first, up to the order's `gold=` cap, then the bot's own gold (also within that cap). The bot draws the guild gold at a guild banker near the auction house, in one visit per purchase; whatever it does not spend is paid back into the bank on its next banker visit. Bank gold is used only for an order that carries a `gold=` cap, that you gave while your guild rank could withdraw gold, and whose giver still holds that right: the officer-notes right that lets you give orders is not the same permission, and a demotion or leaving the guild stops the draw at the next banker visit. With [`AiPlayerbot.GuildOrderBankGold`](../server/settings/guild-orders.md#aiplayerbotguildorderbankgold) off, without a `gold=` cap, without that right, or when the bot rank may not withdraw guild gold, it uses its own gold only. Purchases also walk away from listings far above the item's usual price, so an order without a `gold=` cap cannot overpay.
 

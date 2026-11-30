@@ -56,6 +56,7 @@
 #include "runtime/GuildOrderContract.h"
 #include "runtime/GuildOrderDeliveryPolicy.h"
 #include "runtime/GuildOrderGiveUpPolicy.h"
+#include "runtime/GuildOrderKeepPolicy.h"
 #include "runtime/GuildOrderNeedPolicy.h"
 #include "runtime/GuildOrderStoreColumns.h"
 #include "runtime/GuildOrderWorkPolicy.h"
@@ -122,10 +123,22 @@ struct StoreState
     bool refundCreateTried = false;
     bool refundAvailable = false;
     bool refundWarned = false;
+    // The worked-time clock between synchronous row writes: whole seconds
+    // land on the row, the remainder and the last persisted second stay here.
+    struct WorkClock
+    {
+        uint64_t createdAt = 0;
+        uint32_t carryMs = 0;
+        uint32_t writtenSec = 0;
+    };
     std::unordered_map<uint32_t, OrderRecord> orders;
     std::unordered_map<uint64_t, RefundEntry> refunds;
     std::unordered_set<uint32_t> workingBots;
     std::unordered_set<uint32_t> pendingAuctionGold;
+    std::unordered_map<uint32_t, WorkClock> workClocks;
+    // Parked-on-bring rows re-read the bags this often; the tick's bag and
+    // mailbox walks are not per-pass work.
+    std::unordered_map<uint32_t, uint32_t> needCheckMs;
     std::unordered_map<uint32_t, tbhost::guild::OrderTickThrottleState> tickThrottle;
 };
 
@@ -407,6 +420,106 @@ bool HasBagRoomForItem(Player* bot, uint32_t itemId)
     return false;
 }
 
+// The order item in the mailbox: the second lane a giver's materials may
+// arrive through. Returned/expired mail and cash-on-delivery mail are not
+// stock (taking COD mail charges the bot, so the order never does).
+uint32_t MailItemCount(Player* bot, uint32_t itemId)
+{
+    if (!bot || !itemId)
+        return 0;
+    uint32_t total = 0;
+    for (tbhost::town::MailView const& mail : tbhost::town::GetMails(bot))
+    {
+        if (mail.state == 2 || mail.cod != 0)
+            continue;
+        for (auto const& [itemGuid, templateId] : mail.items)
+            if (templateId == itemId)
+            {
+                Item* item = tbhost::town::GetMailItem(bot, itemGuid);
+                total += item ? item->GetCount() : 1;
+            }
+    }
+    return total;
+}
+
+// Guild bank stock of one item. The core keeps the tabs private, so the
+// count comes from the two tables the core saves every change to; the schema
+// is probed once, because the core aborts the world on a missing table.
+uint32_t GuildBankItemCount(uint32_t guildId, uint32_t itemId)
+{
+    if (!guildId || !itemId || !sGuildMgr->GetGuildById(guildId))
+        return 0;
+    static bool const readable = TbCharStore::HasColumns("guild_bank_item", { "guildid", "item_guid" }) &&
+        TbCharStore::HasColumns("item_instance", { "guid", "itemEntry", "count" });
+    if (!readable)
+        return 0;
+    QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+        "SELECT SUM(`ii`.`count`) FROM `guild_bank_item` `gbi` "
+        "INNER JOIN `item_instance` `ii` ON `ii`.`guid` = `gbi`.`item_guid` "
+        "WHERE `gbi`.`guildid` = {} AND `ii`.`itemEntry` = {}",
+        guildId, itemId));
+    if (!result)
+        return 0;
+    Field* fields = result->Fetch();
+    return fields ? fields[0].GetUInt32() : 0;
+}
+
+// The craft recipe's ticked reagents still short in the bot's bags and
+// mailbox. Ticked materials are never sourced; this is the giver's share.
+std::vector<NeedItem> TickedReagentShortfall(Player* bot, OrderRecord const& rec)
+{
+    std::vector<NeedItem> out;
+    if (!bot || rec.type != OrderType::Craft || rec.bringItems.empty())
+        return out;
+    uint32_t const spellId = tbhost::prof::FindCraftSpellForItem(bot, rec.itemId);
+    if (!spellId)
+        return out;
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!spell)
+        return out;
+    for (uint32_t i = 0; i < MAX_SPELL_REAGENTS; ++i)
+    {
+        if (spell->Reagent[i] <= 0 || spell->ReagentCount[i] <= 0)
+            continue;
+        uint32_t const reagentId = uint32_t(spell->Reagent[i]);
+        if (!BringListHas(rec.bringItems, reagentId))
+            continue;
+        uint32_t const need = uint32_t(spell->ReagentCount[i]);
+        uint32_t const have = BagItemCount(bot, reagentId) + MailItemCount(bot, reagentId);
+        if (have < need)
+            out.push_back(NeedItem{ reagentId, need - have });
+    }
+    return out;
+}
+
+// A round that ends cant/noskill ends the keep with it: there is no stock
+// target left to watch.
+void DropKeep(OrderRecord& rec)
+{
+    if (!rec.keep)
+        return;
+    rec.keep = false;
+    rec.stockTarget = 0;
+}
+
+// A keep round landed in the guild bank: watch the stock instead of ending.
+// The next round is armed by TickGuildOrderWatches when the bank drops.
+void StartKeepWatch(OrderRecord& rec, uint32_t nowMs)
+{
+    rec.state = OrderState::Stocked;
+    rec.reason = OrderReason::None;
+    rec.amount = rec.stockTarget;
+    rec.delivered = 0;
+    rec.reportedHave = rec.stockTarget;
+    rec.reportedCarry = 0;
+    rec.lastBankCheckMs = nowMs;
+    rec.supplyStep = SupplyStep::None;
+    rec.supplyReturnStep = SupplyStep::None;
+    rec.supplyItemId = 0;
+    rec.supplyCount = 0;
+    rec.supplyGoldCount = 0;
+}
+
 class HostGatherCraftProvider final : public IGatherCraftProvider
 {
     struct PendingStep
@@ -574,7 +687,8 @@ public:
     }
 
     bool StepGatherOrCraft(uint32_t botGuidLow, uint32_t itemId, uint32_t /*wantCount*/, std::string& outReason,
-        bool hasGoldCap = false, uint32_t remainingCopper = 0) override
+        bool hasGoldCap = false, uint32_t remainingCopper = 0,
+        std::vector<uint32_t> const& bring = {}) override
     {
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
@@ -645,7 +759,8 @@ public:
                     r.itemId = rId;
                     r.needPerCraft = need;
                     r.inBags = have;
-                    if (have < need)
+                    r.ticked = BringListHas(bring, rId);
+                    if (have < need && !r.ticked)
                     {
                         uint32_t const subSpell = tbhost::prof::FindCraftSpellForItem(bot, rId);
                         r.canCraftSub = (subSpell != 0 && hasAllReagents(subSpell));
@@ -691,6 +806,12 @@ public:
                         _pendingAhMail[botGuidLow] = rdec.reagentItemId;
                         outReason = "walking";
                     }
+                    return false;
+                }
+                if (rdec.action == tbhost::craft_order::CraftReagentAction::NeedTicked)
+                {
+                    ReleaseAuctionGold(botGuidLow);
+                    outReason = "need-ticked";
                     return false;
                 }
                 if (rdec.action == tbhost::craft_order::CraftReagentAction::MissingReagents)
@@ -1462,6 +1583,8 @@ void LoadOrders()
     s.orders.clear();
     s.refunds.clear();
     s.pendingAuctionGold.clear();
+    s.workClocks.clear();
+    s.needCheckMs.clear();
     TortoiseBots::h3::guild_read::ForgetAllOrderHistory();
     s.loaded = true;
     s.available = false;
@@ -1749,6 +1872,8 @@ bool DeleteOrderRow(uint32_t botGuidLow)
 
     s.orders.erase(botGuidLow);
     s.pendingAuctionGold.erase(botGuidLow);
+    s.workClocks.erase(botGuidLow);
+    s.needCheckMs.erase(botGuidLow);
     TortoiseBots::h3::guild_read::ForgetOrderHistory(botGuidLow);
     return true;
 }
@@ -2181,6 +2306,8 @@ void OnBotLogout(uint32_t botGuidLow)
     std::lock_guard<std::mutex> lock(s.mutex);
     s.workingBots.erase(botGuidLow);
     s.pendingAuctionGold.erase(botGuidLow);
+    s.workClocks.erase(botGuidLow);
+    s.needCheckMs.erase(botGuidLow);
     s.tickThrottle.erase(botGuidLow);
 }
 
@@ -2233,7 +2360,7 @@ void TickBotOrder(Player* bot)
     }
 
     auto ordOpt = FindOrder(botGuidLow);
-    if (!ordOpt || ordOpt->cancelled || ordOpt->state == OrderState::Done || ordOpt->state == OrderState::Mailed)
+    if (!ordOpt || ordOpt->cancelled || IsFinished(ordOpt->state))
     {
         SetOrderWorking(botGuidLow, false);
         return;
@@ -2242,6 +2369,103 @@ void TickBotOrder(Player* bot)
     OrderRecord rec = *ordOpt;
     if (rec.type == OrderType::Enchant)
         return; // TickEnchantOrder owns this row: its itemId is a spell
+    auto recordTick = [&](bool succeeded, bool inProgress, std::string const& failReason) -> bool
+    {
+        StoreState& s = State();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        return s.tickThrottle[botGuidLow].RecordResult(nowMs, succeeded, inProgress, failReason);
+    };
+    if (rec.state == OrderState::Waiting && rec.reason == OrderReason::NeedItems)
+        return; // the giver's bring= materials are short: TickGuildOrderWatches resumes the row
+    // The farm time ran out with stock in the bags: hand it in before the
+    // row ends cant/timeout. Normal stepping would start sourcing again
+    // because the amount is not reached yet.
+    if (rec.state == OrderState::Delivering && rec.reason == OrderReason::Timeout)
+    {
+        uint32_t const inBags = BagItemCount(bot, rec.itemId);
+        uint32_t const missing = (rec.amount > rec.delivered) ? (rec.amount - rec.delivered) : 0u;
+        if (missing == 0)
+        {
+            if (KeepWatchesBank(rec.keep, rec.stockTarget))
+                StartKeepWatch(rec, uint32_t(nowMs));
+            else
+            {
+                rec.state = OrderState::Done;
+                rec.reason = OrderReason::None;
+            }
+            GiveOrder(rec);
+            SetOrderWorking(botGuidLow, false);
+            return;
+        }
+        if (inBags == 0 && rec.delivered == 0)
+        {
+            rec.state = OrderState::Cant;
+            rec.reason = OrderReason::Timeout;
+            DropKeep(rec);
+            GiveOrder(rec);
+            SetOrderWorking(botGuidLow, false);
+            TC_LOG_INFO("tortoisebots", "[W9] timeout id={} bot={} item={} have={} want={} held=0",
+                rec.itemId, bot->GetName(), rec.itemId, rec.delivered, rec.amount);
+            return;
+        }
+        std::string reason;
+        bool const ok = Delivery().Deliver(botGuidLow, rec.guildId, rec.giverGuidLow, rec.itemId, missing, reason);
+        if (ok)
+        {
+            uint32_t const inBagsAfter = BagItemCount(bot, rec.itemId);
+            uint32_t const moved = (inBags > inBagsAfter) ? (inBags - inBagsAfter) : 0;
+            rec.delivered += moved;
+            rec.reportedHave = rec.delivered + inBagsAfter;
+            if (rec.delivered >= rec.amount)
+            {
+                if (reason == "mailed")
+                {
+                    rec.state = OrderState::Mailed;
+                    rec.reason = OrderReason::None;
+                    DropKeep(rec);
+                }
+                else if (KeepWatchesBank(rec.keep, rec.stockTarget))
+                {
+                    StartKeepWatch(rec, uint32_t(nowMs));
+                }
+                else
+                {
+                    rec.state = OrderState::Done;
+                    rec.reason = OrderReason::None;
+                }
+                SetOrderWorking(botGuidLow, false);
+            }
+            else if (inBagsAfter == 0)
+            {
+                rec.state = OrderState::Cant;
+                rec.reason = OrderReason::Timeout;
+                DropKeep(rec);
+                SetOrderWorking(botGuidLow, false);
+            }
+            GiveOrder(rec);
+            TC_LOG_INFO("tortoisebots", "[W9] timeout-deliver id={} bot={} item={} have={} want={} mode={}",
+                rec.itemId, bot->GetName(), rec.itemId, rec.delivered, rec.amount, reason);
+            return;
+        }
+        if (reason == "walking")
+        {
+            recordTick(false, true, reason);
+            return;
+        }
+        recordTick(false, false, reason);
+        if (reason == "cannot: travel" || reason == "real-player-mail-refused" ||
+            reason == "no-items" || reason == "done")
+        {
+            rec.state = OrderState::Cant;
+            rec.reason = OrderReason::Timeout;
+            DropKeep(rec);
+            GiveOrder(rec);
+            SetOrderWorking(botGuidLow, false);
+            TC_LOG_INFO("tortoisebots", "[W9] timeout id={} bot={} item={} have={} want={} reason={}",
+                rec.itemId, bot->GetName(), rec.itemId, rec.delivered, rec.amount, reason);
+        }
+        return;
+    }
     if (rec.type == OrderType::Farm)
         tbhost::fishing::EnsureOrderFishing(bot, rec.itemId);
     uint32_t const inBagsBefore = BagItemCount(bot, rec.itemId);
@@ -2271,23 +2495,24 @@ void TickBotOrder(Player* bot)
 
     OrderStepDecision const dec = DecideOrderStep(in);
     std::string reason;
-    auto recordTick = [&](bool succeeded, bool inProgress, std::string const& failReason) -> bool
-    {
-        StoreState& s = State();
-        std::lock_guard<std::mutex> lock(s.mutex);
-        return s.tickThrottle[botGuidLow].RecordResult(nowMs, succeeded, inProgress, failReason);
-    };
 
     switch (dec.action)
     {
         case OrderStepAction::Complete:
             ReleaseAuctionGold(botGuidLow);
-            rec.state = OrderState::Done;
-            rec.reason = OrderReason::None;
+            if (KeepWatchesBank(rec.keep, rec.stockTarget))
+            {
+                StartKeepWatch(rec, uint32_t(nowMs));
+            }
+            else
+            {
+                rec.state = OrderState::Done;
+                rec.reason = OrderReason::None;
+            }
             GiveOrder(rec);
             SetOrderWorking(botGuidLow, false);
-            TC_LOG_INFO("tortoisebots", "[W9] order id={} bot={} item={} have={} want={} state=done",
-                rec.itemId, bot->GetName(), rec.itemId, rec.delivered, rec.amount);
+            TC_LOG_INFO("tortoisebots", "[W9] order id={} bot={} item={} have={} want={} state={}",
+                rec.itemId, bot->GetName(), rec.itemId, rec.delivered, rec.amount, StateToken(rec.state));
             return;
 
         case OrderStepAction::DeliverBank:
@@ -2305,6 +2530,7 @@ void TickBotOrder(Player* bot)
                 {
                     rec.state = OrderState::Cant;
                     rec.reason = (reason == "real-player-mail-refused") ? OrderReason::BankDenied : OrderReason::NoBanker;
+                    DropKeep(rec);
                     GiveOrder(rec);
                     SetOrderWorking(botGuidLow, false);
                     TC_LOG_INFO("tortoisebots", "[W9] refuse id={} bot={} item={} have={} want={} reason={}",
@@ -2335,8 +2561,24 @@ void TickBotOrder(Player* bot)
                 rec.reportedHave = rec.delivered + inBagsAfter;
                 if (rec.delivered >= rec.amount)
                 {
-                    rec.state = (reason == "mailed") ? OrderState::Mailed : OrderState::Done;
-                    rec.reason = OrderReason::None;
+                    if (reason == "mailed")
+                    {
+                        // Mailed means no usable bank: the keep goes with it.
+                        rec.state = OrderState::Mailed;
+                        rec.reason = OrderReason::None;
+                        DropKeep(rec);
+                    }
+                    else if (KeepWatchesBank(rec.keep, rec.stockTarget))
+                    {
+                        // The round landed in the bank: watch the stock and
+                        // arm the next round when it drops.
+                        StartKeepWatch(rec, uint32_t(nowMs));
+                    }
+                    else
+                    {
+                        rec.state = OrderState::Done;
+                        rec.reason = OrderReason::None;
+                    }
                     SetOrderWorking(botGuidLow, false);
                 }
                 else if (DeliveryLostItsStock(rec.state, rec.reason, rec.delivered, rec.amount, inBagsAfter))
@@ -2368,6 +2610,7 @@ void TickBotOrder(Player* bot)
                 {
                     rec.state = OrderState::Cant;
                     rec.reason = OrderReason::BagsFull;
+                    DropKeep(rec);
                     GiveOrder(rec);
                     SetOrderWorking(botGuidLow, false);
                     TC_LOG_INFO("tortoisebots", "[W9] refuse id={} bot={} item={} have={} want={} reason=bags-full",
@@ -2381,12 +2624,37 @@ void TickBotOrder(Player* bot)
             bool const ok = farmOrder
                 ? GatherCraft().StepFarm(botGuidLow, rec.itemId, reason)
                 : GatherCraft().StepGatherOrCraft(botGuidLow, rec.itemId, dec.remaining, reason,
-                    budget.capped, budget.remainingCopper);
+                    budget.capped, budget.remainingCopper, rec.bringItems);
             // An auction buy inside the leg records its own spend (guild gold
             // first) in the store; take the row back so this tick's write does
             // not undo it.
             if (auto const fresh = FindOrder(botGuidLow))
                 rec = *fresh;
+            if (!ok && reason == "need-ticked")
+            {
+                // Only the giver's ticked materials are short: the row waits
+                // with the shortfall on the need list and never sources them.
+                std::vector<NeedItem> const need = TickedReagentShortfall(bot, rec);
+                if (!need.empty())
+                {
+                    rec.state = OrderState::Waiting;
+                    rec.reason = OrderReason::NeedItems;
+                    rec.needItems = need;
+                    rec.supplyStep = SupplyStep::Need;
+                    rec.supplyItemId = need.front().itemId;
+                    rec.supplyCount = need.front().count;
+                    rec.supplyGoldCount = 0;
+                    GiveOrder(rec);
+                    SetOrderWorking(botGuidLow, false);
+                    TC_LOG_INFO("tortoisebots", "[W9] need id={} bot={} item={} have={} want={} need={}",
+                        rec.itemId, bot->GetName(), rec.itemId, inBagsBefore, rec.amount,
+                        NeedItemsToken(need));
+                    return;
+                }
+                // The mailbox holds what the bags lack: collect it first.
+                recordTick(false, false, reason);
+                return;
+            }
             uint32_t const inBagsAfter = BagItemCount(bot, rec.itemId);
             uint32_t const haveAfter = rec.delivered + inBagsAfter;
             if (ok)
@@ -2485,6 +2753,8 @@ void TickBotOrder(Player* bot)
                 {
                     rec.state = StateForReason(*fishReason);
                     rec.reason = *fishReason;
+                    if (IsFinished(rec.state))
+                        DropKeep(rec);
                     GiveOrder(rec);
                     SetOrderWorking(botGuidLow, false);
                     TC_LOG_INFO("tortoisebots", "[W9] refuse id={} bot={} item={} have={} want={} reason={} fishing=1",
@@ -2494,6 +2764,7 @@ void TickBotOrder(Player* bot)
             }
             rec.state = OrderState::Cant;
             rec.reason = OrderReason::NoSource;
+            DropKeep(rec);
             GiveOrder(rec);
             SetOrderWorking(botGuidLow, false);
             TC_LOG_INFO("tortoisebots", "[W9] refuse id={} bot={} item={} have={} want={} reason=cannot:%20travel",
@@ -2501,6 +2772,156 @@ void TickBotOrder(Player* bot)
             return;
         }
     }
+}
+
+void TickGuildOrderWatches(uint32_t diffMs)
+{
+    if (!diffMs)
+        return;
+    StoreState& s = State();
+    std::vector<OrderRecord> writes;
+    {
+        std::lock_guard<std::mutex> lock(s.mutex);
+        if (!s.loaded || !s.available)
+            return;
+        uint32_t const nowMs = uint32_t(GameTime::GetGameTimeMS());
+        for (auto& [botGuidLow, rec] : s.orders)
+        {
+            if (rec.cancelled || rec.type == OrderType::Enchant)
+            {
+                s.workClocks.erase(botGuidLow);
+                continue;
+            }
+            Player* bot = FindOnlineBot(botGuidLow);
+            // The working set is memory only: a restart or a relog re-arms
+            // every open row so the per-bot tick picks it up again.
+            if (bot && rec.state != OrderState::Stocked && !IsFinished(rec.state) &&
+                s.workingBots.count(botGuidLow) == 0)
+            {
+                s.workingBots.insert(botGuidLow);
+                s.tickThrottle.erase(botGuidLow);
+            }
+
+            if (rec.state == OrderState::Working)
+            {
+                // Only time the bot is actually online and alive counts; a
+                // row that waits (parked, delivering, stocked) does not.
+                if (!bot || !bot->IsAlive())
+                {
+                    s.workClocks.erase(botGuidLow);
+                    continue;
+                }
+                StoreState::WorkClock& clock = s.workClocks[botGuidLow];
+                // A new order or a reassigned row starts its clock again.
+                if (clock.createdAt != rec.createdAt || clock.writtenSec > rec.workedTotalSec)
+                    clock = StoreState::WorkClock{ rec.createdAt, 0, rec.workedTotalSec };
+                rec.workedTotalSec = AddWorkedSeconds(rec.workedTotalSec, clock.carryMs, diffMs);
+                if (IsOrderTimeout(rec.workedTotalSec, rec.hours))
+                {
+                    // The farm time ran out: what the bot holds still goes to
+                    // the guild, and the row ends cant/timeout once nothing is
+                    // left to hand in. With nothing held it ends at once.
+                    if (TimeoutHoldsDelivery(rec.delivered, BagItemCount(bot, rec.itemId)))
+                    {
+                        rec.state = OrderState::Delivering;
+                        rec.reason = OrderReason::Timeout;
+                        rec.supplyStep = SupplyStep::Deliver;
+                        rec.supplyItemId = rec.itemId;
+                        rec.supplyCount = 0;
+                        rec.supplyGoldCount = 0;
+                    }
+                    else
+                    {
+                        rec.state = OrderState::Cant;
+                        rec.reason = OrderReason::Timeout;
+                        DropKeep(rec);
+                        s.workingBots.erase(botGuidLow);
+                        s.pendingAuctionGold.erase(botGuidLow);
+                    }
+                    writes.push_back(rec);
+                    TC_LOG_INFO("tortoisebots", "[W9] timeout id={} bot={} item={} have={} want={} hours={} held={}",
+                        rec.itemId, bot->GetName(), rec.itemId, rec.delivered, rec.amount, rec.hours,
+                        rec.state == OrderState::Delivering ? 1 : 0);
+                }
+                else if (rec.workedTotalSec - clock.writtenSec >= 60)
+                {
+                    // One write a minute keeps the clock across a restart
+                    // without turning the pass into a row write per tick.
+                    clock.writtenSec = rec.workedTotalSec;
+                    writes.push_back(rec);
+                }
+                continue;
+            }
+            s.workClocks.erase(botGuidLow);
+
+            if (rec.state == OrderState::Stocked)
+            {
+                if (!KeepCheckDue(nowMs, rec.lastBankCheckMs))
+                    continue;
+                uint32_t const bank = GuildBankItemCount(rec.guildId, rec.itemId);
+                rec.lastBankCheckMs = nowMs;
+                if (KeepRearms(rec.keep, rec.stockTarget, bank))
+                {
+                    // The bank dropped below the target: one round for the
+                    // missing amount, sourced by the normal legs.
+                    rec.state = OrderState::Working;
+                    rec.reason = OrderReason::None;
+                    rec.amount = KeepMissing(rec.stockTarget, bank);
+                    rec.delivered = 0;
+                    rec.reportedHave = 0;
+                    rec.reportedCarry = 0;
+                    rec.supplyStep = SupplyStep::None;
+                    rec.supplyReturnStep = SupplyStep::None;
+                    rec.supplyItemId = 0;
+                    rec.supplyCount = 0;
+                    rec.supplyGoldCount = 0;
+                    s.workClocks[botGuidLow] = StoreState::WorkClock{ rec.createdAt, 0, rec.workedTotalSec };
+                    if (bot)
+                    {
+                        s.workingBots.insert(botGuidLow);
+                        s.tickThrottle.erase(botGuidLow);
+                    }
+                    TC_LOG_INFO("tortoisebots", "[W9] keep-arm id={} bot={} guild={} missing={} bank={}",
+                        rec.itemId, bot ? bot->GetName() : std::to_string(botGuidLow), rec.guildId, rec.amount, bank);
+                }
+                writes.push_back(rec);
+                continue;
+            }
+
+            // A craft row parked on the giver's bring= materials resumes as
+            // soon as the bags and mailbox cover them, and keeps the list
+            // current while they do not. Ten seconds is the bags wake, not a
+            // per-pass walk.
+            if (rec.state == OrderState::Waiting && rec.reason == OrderReason::NeedItems &&
+                rec.type == OrderType::Craft && !rec.bringItems.empty() && bot)
+            {
+                uint32_t& lastCheck = s.needCheckMs[botGuidLow];
+                if (lastCheck && nowMs - lastCheck < 10000)
+                    continue;
+                lastCheck = nowMs;
+                std::vector<NeedItem> const need = TickedReagentShortfall(bot, rec);
+                if (need.empty())
+                {
+                    rec.state = OrderState::Working;
+                    rec.reason = OrderReason::None;
+                    rec.needItems.clear();
+                    s.needCheckMs.erase(botGuidLow);
+                    s.workingBots.insert(botGuidLow);
+                    s.tickThrottle.erase(botGuidLow);
+                    writes.push_back(rec);
+                }
+                else if (!NeedItemsEqual(rec.needItems, need))
+                {
+                    rec.needItems = need;
+                    writes.push_back(rec);
+                }
+            }
+            else
+                s.needCheckMs.erase(botGuidLow);
+        }
+    }
+    for (OrderRecord const& rec : writes)
+        GiveOrder(rec);
 }
 
 } // namespace guild_orders
@@ -2682,7 +3103,12 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
             r.N("item", ord->itemId).N("have", ord->delivered).N("want", ord->amount)
                 .S("type", GuildOrders::TypeToken(ord->type))
                 .S("state", GuildOrders::StateToken(ord->state))
-                .S("reason", GuildOrders::ReasonToken(ord->reason));
+                .S("reason", GuildOrders::ReasonToken(ord->reason))
+                .S("hours", GuildOrders::HoursToken(ord->hours))
+                .S("keep", GuildOrders::KeepToken(ord->keep))
+                .N("stock", ord->stockTarget)
+                .S("bring", GuildOrders::BringItemsToken(ord->bringItems))
+                .N("worked", ord->workedTotalSec);
         }
         else
             r.S("state", "none");

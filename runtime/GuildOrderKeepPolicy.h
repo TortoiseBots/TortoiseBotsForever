@@ -37,5 +37,12 @@ inline bool KeepWatchesBank(bool keep, uint32_t stockTarget)
     return keep && stockTarget != 0;
 }
 
+// Whether the watched bank starts another round: the stock fell below the
+// target while the keep is on.
+inline bool KeepRearms(bool keep, uint32_t stockTarget, uint32_t bankCount)
+{
+    return keep && KeepMissing(stockTarget, bankCount) != 0;
+}
+
 } // namespace GuildOrders
 } // namespace TortoiseBots

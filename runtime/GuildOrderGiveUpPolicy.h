@@ -128,6 +128,31 @@ inline bool IsOrderTimeout(uint32_t workedTotalSec, uint32_t hours)
     return workedTotalSec >= hours * 3600;
 }
 
+// At the limit the bot still brings what it holds to the guild: anything
+// delivered or in its bags goes through the delivery leg before the row ends
+// cant/timeout. With nothing held there is nothing to hand in.
+inline bool TimeoutHoldsDelivery(uint32_t delivered, uint32_t inBags)
+{
+    return delivered + inBags > 0;
+}
+
+// Worked milliseconds folded into the row's saturating whole-second clock.
+// Only time the bot works is fed in; the carried remainder keeps the clock
+// exact across the per-pass slices.
+inline uint32_t AddWorkedSeconds(uint32_t workedTotalSec, uint32_t& carryMs, uint32_t diffMs)
+{
+    if (workedTotalSec == UINT32_MAX)
+        return workedTotalSec;
+    carryMs += diffMs;
+    if (carryMs < 1000)
+        return workedTotalSec;
+    uint32_t const seconds = carryMs / 1000;
+    carryMs %= 1000;
+    if (workedTotalSec > UINT32_MAX - seconds)
+        return UINT32_MAX;
+    return workedTotalSec + seconds;
+}
+
 // Progress watchdog: worked hours without gaining a single order item (or
 // craft-leg reagent) that end the order, capped or not. Only worked time
 // counts, like the zone-move clock; any new item resets it, a zone move

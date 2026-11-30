@@ -518,6 +518,12 @@ public:
         auto const started = std::chrono::steady_clock::now();
         // This call is the module pass the watchdog times; the bot steps inside publish what they are doing.
         TortoiseBots::perfguard::PassScope perfPass;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The guild order clocks and the keep watch run before the bot pass,
+        // so a row the watch arms is ticked in this same pass.
+        tbhost::guild_orders::TickGuildOrderWatches(diff);
+        TortoiseBots::perfguard::Work("pass", "orders", "");
+#endif
         BotMgr::Instance().Update(diff);
         TortoiseBots::perfguard::Work("pass", "services", "");
 #ifdef TORTOISEBOTS_SLICE1
