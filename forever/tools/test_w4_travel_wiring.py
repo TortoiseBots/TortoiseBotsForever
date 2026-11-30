@@ -8,8 +8,9 @@ to a free bot's kit and ships the config keys the files read. The pins:
   * the five sources stay on the slice list the Forever build reads;
   * every travel key stays in the generator and the generated SliceAiObjectContext.cpp registers it with the full
     build's own creator; slice_registry_check.py (a) is empty and none of the keys is left in (b);
-  * the link stand-ins the travel files need answer "nothing exists" (no order, no bank, no trainer, no pinned
-    bot), and the maintenance stand-ins that MaintenanceValues.cpp supersedes are gone;
+  * the link stand-ins the travel files need answer "nothing exists" (no order, no bank, no trainer), the
+    maintenance stand-ins that MaintenanceValues.cpp supersedes are gone, and the pinned-bot and per-bot value
+    answers come from the host's pool store (host/pool/TbPoolValues.cpp) instead of a stand-in;
   * a free bot's kit carries `travel` (free kit policy and its test) and the eight config keys ship.
 
 Run: python3 -m unittest forever/tools/test_w4_travel_wiring.py
@@ -28,6 +29,7 @@ import slice_gen_context as gen  # noqa: E402
 ROOT = chk.ROOT
 LIST = "forever/SLICE-W4.txt"
 STUBS = "forever/src/slice/SliceLinkStubs.cpp"
+POOL_STORE = "forever/src/host/pool/TbPoolValues.cpp"
 KIT = "ai/playerbot/policy/world/FreeKitPolicy.h"
 KIT_TEST = "forever/tools/test_free_kit_policy.cpp"
 CONF = "forever/conf/aiplayerbot.conf.dist"
@@ -177,6 +179,13 @@ class StandIns(unittest.TestCase):
         self.assertIn("void FarmStoreNoteSearchFailed(", orders)
         self.assertIn("void FarmStoreNoteSearchLanded(", orders)
         self.assertIn("void FarmStoreNoteTargetFailed(", orders)
+
+    def test_the_pinned_bot_and_value_answers_come_from_the_pool_store(self):
+        stubs = read(STUBS)
+        store = read(POOL_STORE)
+        for definition in ("RandomBotFacade::GetData(", "RandomBotFacade::IsPinnedBot("):
+            self.assertNotIn(definition, stubs, "%s is still a link stand-in" % definition)
+            self.assertIn(definition, store, "%s is not in the pool store" % definition)
 
 
 class Pair(unittest.TestCase):
