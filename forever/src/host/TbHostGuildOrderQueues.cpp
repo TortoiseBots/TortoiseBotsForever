@@ -66,23 +66,33 @@ void ApplyHeldGoldRefund(uint32_t botGuidLow, uint32_t moved)
     TC_LOG_INFO("tortoisebots", "[W9] refunded guild gold bot={} copper={} left={}", botGuidLow, moved, left);
 }
 
-void PayHeldGold(Player* bot, uint32_t guildId, uint32_t debtOwed, bool canRefundOrder,
-    uint32_t orderHeld, uint32_t reservedHeld, ObjectGuid const& bankerGuid)
+RefundRun PayHeldGold(Player* bot, uint32_t guildId, uint32_t debtOwed, bool canRefundOrder,
+    uint32_t orderHeld, uint32_t reservedHeld, ObjectGuid const& bankerGuid, uint32_t& outCopper,
+    std::string* outFailReason)
 {
+    outCopper = 0;
     uint64_t const totalOwed = uint64_t(debtOwed) + orderHeld;
     uint32_t const cashAvailable = guild_order_supply::AvailableRefundCash(bot->GetMoney(), reservedHeld);
     uint32_t const repay = GuildGoldRefundAmount(
         uint32_t(std::min<uint64_t>(totalOwed, std::numeric_limits<uint32_t>::max())),
         cashAvailable);
     if (!repay)
-        return;
+        return RefundRun::Nothing;
     uint64_t const before = bot->GetMoney();
     std::string failReason;
     if (!tbhost::guild::DepositMoney(bot, bankerGuid, repay, &failReason))
-        return;
+    {
+        if (outFailReason)
+            *outFailReason = failReason.empty() ? "deposit-failed" : failReason;
+        return RefundRun::Failed;
+    }
     uint64_t const after = bot->GetMoney();
     if (before <= after)
-        return;
+    {
+        if (outFailReason)
+            *outFailReason = "core-refused";
+        return RefundRun::Failed;
+    }
     uint32_t const moved = uint32_t(std::min<uint64_t>(before - after, std::numeric_limits<uint32_t>::max()));
     uint32_t const botGuidLow = bot->GetGUID().GetCounter();
     uint32_t const debtPaid = debtOwed < moved ? debtOwed : moved;
@@ -95,9 +105,37 @@ void PayHeldGold(Player* bot, uint32_t guildId, uint32_t debtOwed, bool canRefun
     uint32_t const orderPaid = moved - debtPaid;
     if (orderPaid > 0 && canRefundOrder)
         ApplyHeldGoldRefund(botGuidLow, orderPaid);
+    outCopper = moved;
+    return RefundRun::Paid;
 }
 
 } // namespace
+
+RefundRun RunGuildBankRefundAt(Player* bot, GameObject* banker, uint32_t& outCopper,
+    std::string* failReason)
+{
+    outCopper = 0;
+    if (!bot || !banker || !bot->IsInWorld() || !bot->FindMap())
+        return RefundRun::Nothing;
+    if (!bot->GetGameObjectIfCanInteractWith(banker->GetGUID(), GAMEOBJECT_TYPE_GUILD_BANK))
+        return RefundRun::Nothing;
+
+    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    uint32_t const guildId = bot->GetGuildId();
+    if (!guildId)
+        return RefundRun::Nothing;
+
+    std::optional<OrderRecord> order = FindOrder(botGuidLow);
+    bool const noOrderGold = !order || order->guildGoldHeld == 0 || order->guildId != bot->GetGuildId();
+    bool const canRefundOrder = !noOrderGold && CanRefundOrderHeldGold(botGuidLow);
+    uint32_t const debtOwed = PendingGuildGoldRefund(botGuidLow, guildId);
+    if (debtOwed == 0 && !canRefundOrder)
+        return RefundRun::Nothing;
+    uint32_t const reservedHeld = (!noOrderGold && !canRefundOrder) ? order->guildGoldHeld : 0;
+    uint32_t const orderHeld = canRefundOrder ? order->guildGoldHeld : 0;
+    return PayHeldGold(bot, guildId, debtOwed, canRefundOrder, orderHeld, reservedHeld,
+        banker->GetGUID(), outCopper, failReason);
+}
 
 void TickGuildOrderQueues(Player* bot)
 {
@@ -131,7 +169,9 @@ void TickGuildOrderQueues(Player* bot)
     }
     uint32_t const reservedHeld = (!noOrderGold && !canRefundOrder) ? order->guildGoldHeld : 0;
     uint32_t const orderHeld = canRefundOrder ? order->guildGoldHeld : 0;
-    PayHeldGold(bot, guildId, debtOwed, canRefundOrder, orderHeld, reservedHeld, banker->GetGUID());
+    uint32_t refunded = 0;
+    PayHeldGold(bot, guildId, debtOwed, canRefundOrder, orderHeld, reservedHeld, banker->GetGUID(),
+        refunded, nullptr);
 }
 
 void ForgetGuildOrderQueueSession(uint32_t botGuidLow)

@@ -25,7 +25,7 @@ This page is the index of the command surfaces the Forever build actually has. E
 | Channel | How you use it | What it carries |
 | :--- | :--- | :--- |
 | **`.bot` chat** | Typed in chat or bound to a macro | Ownership, movement, the party toggles and the panel verbs listed below. Handled by the module's player entry. |
-| **Whisper or party chat** | `/w <BotName> <words>`, or the same words in the bot's party | The bot's own command list (loot, vendors, quests, strategies, training), the automatic fill of an object you use, and, on a server that enables them, the multi-user object words (`use <object>`, `ritual <name>`, `soulstone [name]`) and a guildless player's request to join a bot-run guild. See [Whisper Commands](whispers.md). |
+| **Whisper or party chat** | `/w <BotName> <words>`, or the same words in the bot's party | The bot's own command list (loot, vendors, quests, strategies, training), the automatic fill of an object you use, the bank words (`bank`, `gbank`/`gb`), and, on a server that enables them, the multi-user object words (`use <object>`, `ritual <name>`, `soulstone [name]`) and a guildless player's request to join a bot-run guild. See [Whisper Commands](whispers.md). |
 | **Addon (TBM channel)** | The TortoiseBotsForeverManager addon | Party-wide orders (`action`), roster, inventory, behaviour, blessing, choice, totem, service, loot history, guild orders and run status. See [Addon](addon.md). |
 | **`.tb` console** | A GameMaster in chat, or the server console | Host commands: bot login and group, pool, plans and runs, orders, gear, talents, traces and test helpers. |
 
@@ -122,7 +122,7 @@ Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a wo
 
 ## Addon channel (TBM)
 
-The addon talks to the server as addon messages prefixed `TBM`, and the server answers on the TBM lines listed in the [Addon](addon.md) page. The verbs the server registers are `action`, `add`, `ai`, `alts`, `armory`, `autogear`, `behavior`, `blessing`, `choice`, `downtime`, `features`, `formation`, `free`, `inv`, `inventory`, `item`, `list`, `logout`, `lootlog`, `maintenance`, `order`, `professions`, `remove`, `roster`, `run`, `service`, `stats`, `strategy`, `summon`, `totem`, `trade` and `who`. Anything else answers `TBM:ACTION_ERR|<verb>|unsupported|not available on this server yet`.
+The addon talks to the server as addon messages prefixed `TBM`, and the server answers on the TBM lines listed in the [Addon](addon.md) page. The verbs the server registers are `action`, `add`, `ai`, `alts`, `armory`, `autogear`, `behavior`, `blessing`, `choice`, `command`, `downtime`, `features`, `formation`, `free`, `inv`, `inventory`, `item`, `list`, `logout`, `lootlog`, `maintenance`, `order`, `professions`, `remove`, `roster`, `run`, `service`, `stats`, `strategy`, `summon`, `totem`, `trade` and `who`. Anything else answers `TBM:ACTION_ERR|<verb>|unsupported|not available on this server yet`.
 
 ## Whispers
 

@@ -4055,6 +4055,123 @@ void TickGuildOrderWatches(uint32_t diffMs)
         GiveOrder(rec);
 }
 
+GuildBankVisit RunGuildBankVisit(Player* bot)
+{
+    GuildBankVisit out;
+    if (!bot || !bot->IsInWorld() || !bot->FindMap())
+    {
+        out.reason = "not-in-world";
+        return out;
+    }
+    uint64_t const guildId = bot->GetGuildId();
+    if (!guildId)
+    {
+        out.reason = "no-guild";
+        return out;
+    }
+    GameObject* banker = tbhost::guild::FindGuildBanker(bot, kW2MaxVisitDistYd);
+    if (!banker || !bot->GetGameObjectIfCanInteractWith(banker->GetGUID(), GAMEOBJECT_TYPE_GUILD_BANK))
+    {
+        out.reason = "no-banker";
+        return out;
+    }
+
+    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    std::string failReason;
+    switch (RunGuildBankRefundAt(bot, banker, out.refundCopper, &failReason))
+    {
+        case RefundRun::Paid:
+            out.refunded = true;
+            TC_LOG_INFO("tortoisebots", "[W9] gbank refund bot={} copper={}", botGuidLow, out.refundCopper);
+            break;
+        case RefundRun::Failed:
+            out.reason = failReason.empty() ? "refund-failed" : failReason;
+            break;
+        case RefundRun::Nothing:
+            break;
+    }
+
+    std::optional<OrderRecord> order = FindOrder(botGuidLow);
+    if (order && order->guildId == guildId && HasBankerLeg(botGuidLow))
+    {
+        uint32_t const capLeft = guild_order_supply::OrderCapRemaining(order->hasGoldCap, order->goldCap,
+            order->ahGoldSpent, order->guildGoldWithdrawn, order->guildGoldHeld);
+        BankerLegTick const leg = ResumeBankerLeg(botGuidLow, bot, order->guildGoldHeld, capLeft,
+            GameTime::GetGameTimeMS());
+        if (leg.result == BankerLegResult::Withdrawn)
+        {
+            if (NoteGuildGoldWithdrawn(botGuidLow, bot, leg.bankerGuid, leg.copper))
+            {
+                out.withdrewGuildGold = true;
+                out.withdrawnCopper = leg.copper;
+                TC_LOG_INFO("tortoisebots", "[W9] gbank withdrew-guild-gold bot={} copper={}",
+                    botGuidLow, leg.copper);
+            }
+            else
+                out.reason = "bank-record-failed";
+        }
+        else if (leg.result == BankerLegResult::GaveUp)
+            out.reason = "bank-denied";
+    }
+
+    order = FindOrder(botGuidLow);
+    if (order && order->guildId == guildId && !order->cancelled && order->type != OrderType::Enchant && order->itemId)
+    {
+        uint32_t const inBags = BagItemCount(bot, order->itemId);
+        bool const bagsFull = !HasBagRoomForItem(bot, order->itemId);
+        bool const openOrder = order->state == OrderState::Working || order->state == OrderState::Delivering;
+        bool const wantDelivery = openOrder && inBags > 0 &&
+            (order->state == OrderState::Delivering || order->delivered + inBags >= order->amount || bagsFull);
+        if (wantDelivery)
+        {
+            ReleaseAuctionGold(botGuidLow);
+            OrderRecord rec = *order;
+            rec.state = OrderState::Delivering;
+            uint32_t const missing = rec.amount > rec.delivered ? rec.amount - rec.delivered : 0u;
+            std::string reason;
+            // The guild banker above is in reach, so the provider's walk branch stays off: it deposits, or mails
+            // when every open tab refuses.
+            bool const ok = Delivery().Deliver(botGuidLow, rec.guildId, rec.giverGuidLow, rec.itemId, missing, reason);
+            if (ok)
+            {
+                uint32_t const inBagsAfter = BagItemCount(bot, rec.itemId);
+                uint32_t const moved = inBags > inBagsAfter ? inBags - inBagsAfter : 0u;
+                if (moved > 0)
+                {
+                    rec.delivered += moved;
+                    rec.reportedHave = rec.delivered + inBagsAfter;
+                    if (rec.delivered >= rec.amount)
+                    {
+                        rec.state = (reason == "mailed") ? OrderState::Mailed : OrderState::Done;
+                        rec.reason = OrderReason::None;
+                        SetOrderWorking(botGuidLow, false);
+                    }
+                    else if (DeliveryLostItsStock(rec.state, rec.reason, rec.delivered, rec.amount, inBagsAfter))
+                    {
+                        rec.state = OrderState::Working;
+                        rec.reason = OrderReason::None;
+                    }
+                    GiveOrder(rec);
+                    out.delivered = true;
+                    out.deliveredCount = moved;
+                    out.itemId = rec.itemId;
+                    out.mailed = (reason == "mailed");
+                    TC_LOG_INFO("tortoisebots", "[W9] gbank delivered bot={} item={} count={} mode={}",
+                        botGuidLow, rec.itemId, moved, reason);
+                }
+                else
+                    out.reason = (reason == "mailed") ? "mailed" : "nothing-moved";
+            }
+            else
+                out.reason = reason.empty() ? "bank-denied" : reason;
+        }
+    }
+
+    if (!out.AnyWork() && out.reason.empty())
+        out.reason = "no-work";
+    return out;
+}
+
 } // namespace guild_orders
 } // namespace tbhost
 

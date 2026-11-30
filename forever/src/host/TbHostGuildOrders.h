@@ -195,6 +195,24 @@ void TickGuildOrderWatches(uint32_t diffMs);
 // pass: settle an auction sale or expiry mail into the bot's hands, then pay
 // the guild back at a banker once the bot has no working order.
 void TickRelistLedger(Player* bot);
+// One on-demand guild-bank pass for a bot already beside a guild banker: repay held guild gold, finish a planned
+// guild-gold withdrawal and deliver the carried order items, never a walk or a source step. `reason` names why none ran
+// ("no-guild", "no-banker", "no-work") or the core's refusal for a delivery/withdrawal that did not land.
+struct GuildBankVisit
+{
+    bool refunded = false;
+    uint32_t refundCopper = 0;
+    bool withdrewGuildGold = false;
+    uint32_t withdrawnCopper = 0;
+    bool delivered = false;
+    uint32_t deliveredCount = 0;
+    uint32_t itemId = 0;
+    bool mailed = false;
+    std::string reason;
+
+    bool AnyWork() const { return refunded || withdrewGuildGold || delivered; }
+};
+GuildBankVisit RunGuildBankVisit(Player* bot);
 void OnBotLogout(uint32_t botGuidLow);
 
 // W8 trade-good reserve helper: true if any open order in `guildId` needs `itemId` (directly or as a craft reagent).
