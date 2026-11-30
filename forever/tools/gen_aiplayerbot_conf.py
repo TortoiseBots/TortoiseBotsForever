@@ -71,6 +71,14 @@ DOC_NOTES = {
                           "rate, and `1` turns it off",
 }
 
+# Wired keys that can still stay idle because the server data does not supply what they act on. Kept in a section under
+# the table so "wired" keeps its code-level meaning: a compiled file reads the key and consumes the value.
+WIRED_DATA_LIMITS = {
+    "AiPlayerbot.HunterViperOnLowMana":
+        "the switch needs the hunter to know Aspect of the Viper (415423); no trainer row, preset or class-line pass "
+        "grants it on ForeverCore, so a pooled bot stays on Hawk until a GameMaster runs `.tb learn <bot> 415423`",
+}
+
 
 def split_args(text, start):
     """Arguments of the call whose '(' is just before `start`: (list of argument texts, index after the ')')."""
@@ -388,7 +396,8 @@ def render(entries, order, nonliteral_keys, wired):
             out.append("#   default is computed in the code: %s" % " ".join(e["expr"].split()))
             out.append("# %s =" % key)
         else:
-            out.append(("%s = %s" % (key, e["lit"])).rstrip() if e["lit"] == "" else "%s = %s" % (key, e["lit"]))
+            # An empty default would leave "key = " with a trailing space; the config line is the same without it.
+            out.append(("%s = %s" % (key, e["lit"])).rstrip())
         out.append("")
     out.append("# World buffs a bot gives itself out of combat when it lacks the aura.")
     out.append("# AiPlayerbot.WorldBuff[.Faction[.Class[.Spec[.MinLevel[.MaxLevel[.EventId]]]]]] = spellId[,spellId...]")
@@ -467,6 +476,16 @@ def render_docs(entries, order, wired, readers):
             status = "no"
         out.append("| `%s` | %s | %s | %s | %s |"
                    % (key, _default_text(entry), entry["kind"].lower(), status, shown))
+    out.append("")
+    limited = [(key, WIRED_DATA_LIMITS[key]) for key in order if wired.get(key) and key in WIRED_DATA_LIMITS]
+    if limited:
+        out.append("## Wired keys with a server-data limit")
+        out.append("")
+        out.append("A wired key is read and consumed by the build. These notes cover the separate case where the game "
+                   "data gives the key nothing to act on, so it can stay idle in normal play.")
+        out.append("")
+        for key, note in limited:
+            out.append("- `%s` — %s" % (key, note))
     out.append("")
     return "\n".join(out)
 
