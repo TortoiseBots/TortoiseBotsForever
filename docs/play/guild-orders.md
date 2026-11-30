@@ -35,7 +35,7 @@ Example: 20 Copper Ore from a bot:
 | Order | What the bot does |
 | :--- | :--- |
 | Farm | Only farms: it takes the item from its bags or mailbox, then gathers a herb or ore node it can see, or fishes. For a skinning item, the mobs it fights while the order runs can fill it. It never crafts, never buys at a shop or the auction house and never asks another bot. Works in the area it is already in; it does not plan a trip to a distant zone. An item every shop sells without a stock limit is refused up front with `nosource`. |
-| Craft | Crafts the item if it knows the recipe. It collects missing reagents from its bags and mailbox, crafts a missing intermediate, buys a missing reagent on the auction house, and only then gathers a reagent node in reach. With no recipe, it buys the item, then gathers or fishes for it. |
+| Craft | Crafts the item if it knows the recipe. It collects missing reagents from its bags and mailbox, crafts a missing intermediate, buys a missing reagent on the auction house, and only then gathers a reagent node in reach. A reagent it cannot get at all goes on your need list while it keeps working the other reagents. With no recipe, it buys the item, then gathers or fishes for it. |
 
 The addon preview checks the order before it is created: an item the bot cannot source, or a craft it cannot make, is refused there.
 
@@ -50,7 +50,8 @@ The order row shows a state and, for a refusal, a reason.
 
 | State | Meaning |
 | :--- | :--- |
-| `working` | The bot is crafting, gathering, fishing or buying. |
+| `working` | The bot is crafting, gathering, fishing or buying. A craft order with a need list still shows `working` while other reagents can progress. |
+| `waiting` | Nothing else is left to source. The reason is `needitems` and the row lists the items and counts to bring; it resumes as they arrive. |
 | `delivering` | Amount reached (or bags full): on the way to a guild banker or a mailbox. |
 | `done` | Deposited in the guild bank. |
 | `mailed` | The bank refused or could not be reached; items mailed to the giver. |
@@ -59,11 +60,19 @@ The order row shows a state and, for a refusal, a reason.
 
 ## Where the bot gets items
 
-For the ordered item, the bot checks its own bags and mailbox first. A farm order then gathers a node in sight or fishes, and nothing else. A craft order crafts what it can, buys a missing item or reagent on the auction house, and only gathers a node when buying is not possible. When nothing is left to try, the order ends `cant`.
+For the ordered item, the bot checks its own bags and mailbox first. A farm order then gathers a node in sight or fishes, and nothing else. A craft order crafts what it can, buys a missing item or reagent on the auction house, and only gathers a node when buying is not possible. When nothing is left to try for the ordered item itself, the order ends `cant`. A recipe material the bot cannot get at all does not end the order: it goes on your need list and the bot keeps working every other material it still can.
 
 Auction purchases spend guild gold first, up to the order's `gold=` cap, then the bot's own gold (also within that cap). The bot draws the guild gold at a guild banker near the auction house, in one visit per purchase; whatever it does not spend is paid back into the bank on its next banker visit. Bank gold is used only for an order that carries a `gold=` cap, that you gave while your guild rank could withdraw gold, and whose giver still holds that right: the officer-notes right that lets you give orders is not the same permission, and a demotion or leaving the guild stops the draw at the next banker visit. With [`AiPlayerbot.GuildOrderBankGold`](../server/settings/guild-orders.md#aiplayerbotguildorderbankgold) off, without a `gold=` cap, without that right, or when the bot rank may not withdraw guild gold, it uses its own gold only. Purchases also walk away from listings far above the item's usual price, so an order without a `gold=` cap cannot overpay.
 
 When its bags are full and it has none of the ordered item, a farm order throws out grey or white junk to make room: grey before white, cheapest stack first, and never green or better items, quest items, tools, ammo, reagents a spell it knows uses, its hearthstone, keys or bags. With nothing it may throw out, the order stops at once as `cant` with reason `bagsfull` instead of idling at nodes it cannot loot. When it already carries some of the ordered item, a blocked node or skinnable corpse sends it to deliver what it has instead of waiting for the amount. With no banker or mailbox in reach it waits as `delivering` with reason `bagsfull` for one, rather than ending `cant`. If that room-making destroys an item on one of your own alts playing on its own, the alt tells you by whisper.
+
+## Need list
+
+When a craft order's recipe needs a material the bot cannot get from its bags, mailbox, a craft, the auction house or a node in reach, that material goes on the need list right away. The bot whispers you the items and counts once for each change while it keeps working the other materials.
+
+- Only when nothing but the listed items is missing does the order wait with reason `needitems`. The row and the addon show the counts to bring.
+- Mail the items to the bot or hand them over in a trade it takes; anything already in its bags counts too. The list shrinks as they arrive and the order resumes on its next check. A lower count does not repeat the whisper.
+- Materials in the guild bank do not count: a ForeverCore bot cannot see the bank's contents, so it never withdraws them.
 
 ## Delivery
 
@@ -94,4 +103,5 @@ You must be a real player in the bot's guild, and your guild rank must be allowe
 - A farm order works only nodes or water the bot can already see; move the bot near the herbs, ore or fishing spot first.
 - A bot standing somewhere with no route to a banker or mailbox gives up that step; move it somewhere it can travel from.
 - A shop or auction trip can still take the bot on a long walk.
+- Need-list materials must reach the bot's bags or mailbox: it cannot read or withdraw from the guild bank, so a stack left only in the bank does not resume the order.
 - If a bot reports `bankdenied` even though the tab looks open, check the bot rank shown in the order header and open the tab to that rank again (or let the bot mail the items instead).

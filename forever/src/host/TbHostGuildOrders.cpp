@@ -26,6 +26,7 @@
 #include "host/TbHostGuildPure.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTown.h"
+#include "host/TbText.h"
 
 #include "Bag.h"
 #include "CellImpl.h"
@@ -42,11 +43,13 @@
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "ItemDefines.h"
+#include "ItemTemplate.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "SharedDefines.h"
 #include "StringFormat.h"
 
 #include "playerbot/policy/ah/AhBuyPolicy.h"
@@ -69,6 +72,8 @@
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
+
+namespace tbtext = TortoiseBots::tbtext;
 
 // The engine's room-making pass (ai/playerbot/strategy/actions/LootRollAction.cpp).
 // Declared here, not included: that header pulls the bot-brain tree and the cmangos
@@ -113,6 +118,18 @@ uint64_t RefundKey(uint32_t botGuidLow, uint32_t guildId)
     return (uint64_t(botGuidLow) << 32) | uint64_t(guildId);
 }
 
+// The parked need row's slow lane, memory only: the last full recipe walk and
+// the bag/mail counts it saw. A row wakes early when one of those counts grew
+// (the player delivered something) and otherwise re-runs the ladder on the
+// policy's ten-minute backstop, so an idle park never scans nodes or the
+// auction house on every tick.
+struct NeedLane
+{
+    uint32_t lastCheckMs = 0;
+    uint32_t targetHave = 0;
+    std::vector<NeedItem> haveAtCheck;
+};
+
 struct StoreState
 {
     std::mutex mutex;
@@ -127,6 +144,7 @@ struct StoreState
     std::unordered_set<uint32_t> workingBots;
     std::unordered_set<uint32_t> pendingAuctionGold;
     std::unordered_map<uint32_t, tbhost::guild::OrderTickThrottleState> tickThrottle;
+    std::unordered_map<uint32_t, NeedLane> needLanes;
 };
 
 StoreState& State()
@@ -303,6 +321,104 @@ Player* FindOnlineBot(uint32_t botGuidLow)
     return bot;
 }
 
+std::string ItemLabel(uint32_t itemId)
+{
+    if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemId))
+        return tpl->GetName(LOCALE_enUS);
+    return std::to_string(itemId);
+}
+
+std::string NeedItemsLabel(std::vector<NeedItem> const& items)
+{
+    std::string out;
+    for (NeedItem const& item : items)
+    {
+        if (!item.itemId || !item.count)
+            continue;
+        if (!out.empty())
+            out += ", ";
+        out += std::to_string(item.count) + " " + ItemLabel(item.itemId);
+    }
+    return out;
+}
+
+void ClearNeedList(OrderRecord& record)
+{
+    record.needItems.clear();
+    record.needWhispered = false;
+    record.lastNeedWhisper.clear();
+}
+
+// Apply one craft tick's recipe view to the row: prune what arrived, merge
+// what is newly blocked, park only when no other leg is left, and tell the
+// giver once about items/counts he has not heard. Returns whether the row has
+// to be written.
+bool ApplyCraftSupplyReport(OrderRecord& record, CraftSupplyReport const& supply, Player* bot)
+{
+    if (!supply.evaluated || !bot)
+        return false;
+
+    NeedListUpdate const update = UpdateNeedList(record.needItems, supply.blocked, supply.sourceableLeft);
+    bool dirty = false;
+    if (update.changed)
+    {
+        record.needItems = update.items;
+        dirty = true;
+    }
+
+    OrderState const wantedState = update.park ? OrderState::Waiting : OrderState::Working;
+    OrderReason const wantedReason = update.park ? OrderReason::NeedItems : OrderReason::None;
+    bool const onNeedRow = record.state == OrderState::Working ||
+        (record.state == OrderState::Waiting && record.reason == OrderReason::NeedItems);
+    if (onNeedRow && (record.state != wantedState || record.reason != wantedReason))
+    {
+        record.state = wantedState;
+        record.reason = wantedReason;
+        dirty = true;
+    }
+    if (update.park)
+    {
+        if (record.supplyStep != SupplyStep::Need || record.supplyReturnStep != SupplyStep::None ||
+            record.supplyItemId || record.supplyCount || record.supplyGoldCount)
+        {
+            record.supplyStep = SupplyStep::Need;
+            record.supplyReturnStep = SupplyStep::None;
+            record.supplyItemId = 0;
+            record.supplyCount = 0;
+            record.supplyGoldCount = 0;
+            dirty = true;
+        }
+    }
+    else if (record.supplyStep == SupplyStep::Need)
+    {
+        record.supplyStep = SupplyStep::None;
+        dirty = true;
+    }
+
+    bool const fresh = NeedListNeedsWhisper(record.lastNeedWhisper, record.needItems);
+    bool const told = !fresh;
+    if (record.needWhispered != told)
+    {
+        record.needWhispered = told;
+        dirty = true;
+    }
+    if (fresh && NeedWhisperDue(record.state, record.reason, !record.needItems.empty(), record.needWhispered))
+    {
+        Player* giver = record.giverGuidLow
+            ? ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(record.giverGuidLow))
+            : nullptr;
+        if (giver && giver != bot && giver->IsInWorld())
+        {
+            tbtext::Whisper(bot, giver, "tb_order_need_items",
+                { ItemLabel(record.itemId), NeedItemsLabel(record.needItems) });
+            record.needWhispered = true;
+            record.lastNeedWhisper = NeedWhisperTokenUnion(record.lastNeedWhisper, record.needItems);
+            dirty = true;
+        }
+    }
+    return dirty;
+}
+
 // The right stored when the order was given no longer suffices on its own: a
 // demotion or a departure between giving and the banker visit must stop the
 // draw. The stored bit still gates rows written before the right was recorded.
@@ -405,6 +521,74 @@ bool HasBagRoomForItem(Player* bot, uint32_t itemId)
                 if (hasRoom(bag->GetItemByPos(slot)))
                     return true;
     return false;
+}
+
+// What the bot can already put toward a needed item: its bags plus one per
+// mail attachment. The count is a wake signal, not the delivery amount (the
+// recipe walk counts the real shortfall).
+uint32_t NeedHaveNow(Player* bot, uint32_t itemId)
+{
+    if (!bot || !itemId)
+        return 0;
+    uint32_t have = BagItemCount(bot, itemId);
+    for (tbhost::town::MailView const& mail : tbhost::town::GetMails(bot))
+        for (auto const& [itemGuid, itemTemplate] : mail.items)
+            if (itemTemplate == itemId)
+                ++have;
+    return have;
+}
+
+uint32_t NeedHaveAtCheck(NeedLane const& lane, uint32_t itemId)
+{
+    for (NeedItem const& item : lane.haveAtCheck)
+        if (item.itemId == itemId)
+            return item.count;
+    return 0;
+}
+
+bool NeedLaneShouldRun(uint32_t botGuidLow, Player* bot, OrderRecord const& record, uint32_t nowMs)
+{
+    NeedLane lane;
+    bool known = false;
+    {
+        StoreState& s = State();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        auto const it = s.needLanes.find(botGuidLow);
+        if (it != s.needLanes.end())
+        {
+            lane = it->second;
+            known = lane.lastCheckMs != 0;
+        }
+    }
+    if (!known || NeedLadderCheckDue(nowMs, lane.lastCheckMs))
+        return true;
+    // The giver may hand over the finished item instead of the listed
+    // material: any growth of the target wakes the row too.
+    if (NeedHaveNow(bot, record.itemId) > lane.targetHave)
+        return true;
+    for (NeedItem const& item : record.needItems)
+        if (NeedHaveNow(bot, item.itemId) > NeedHaveAtCheck(lane, item.itemId))
+            return true;
+    return false;
+}
+
+void NoteNeedLaneCheck(uint32_t botGuidLow, Player* bot, OrderRecord const& record, uint32_t nowMs)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    NeedLane& lane = s.needLanes[botGuidLow];
+    lane.lastCheckMs = nowMs ? nowMs : 1; // 0 is the "never checked" sentinel
+    lane.targetHave = NeedHaveNow(bot, record.itemId);
+    lane.haveAtCheck.clear();
+    for (NeedItem const& item : record.needItems)
+        lane.haveAtCheck.push_back({ item.itemId, NeedHaveNow(bot, item.itemId) });
+}
+
+void ClearNeedLane(uint32_t botGuidLow)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.needLanes.erase(botGuidLow);
 }
 
 class HostGatherCraftProvider final : public IGatherCraftProvider
@@ -573,8 +757,8 @@ public:
         return bot && tbhost::prof::FindCraftSpellForItem(bot, itemId) != 0;
     }
 
-    bool StepGatherOrCraft(uint32_t botGuidLow, uint32_t itemId, uint32_t /*wantCount*/, std::string& outReason,
-        bool hasGoldCap = false, uint32_t remainingCopper = 0) override
+    bool StepGatherOrCraft(uint32_t botGuidLow, uint32_t itemId, uint32_t wantCount, std::string& outReason,
+        bool hasGoldCap, uint32_t remainingCopper, CraftSupplyReport& outSupply) override
     {
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
@@ -656,7 +840,10 @@ public:
                 }
 
                 tbhost::craft_order::CraftReagentDecision const rdec =
-                    tbhost::craft_order::DecideCraftReagentStep(reqs);
+                    tbhost::craft_order::DecideCraftReagentStep(reqs, wantCount);
+                outSupply.evaluated = true;
+                outSupply.blocked = rdec.blocked;
+                outSupply.sourceableLeft = rdec.action != tbhost::craft_order::CraftReagentAction::MissingReagents;
                 if (rdec.action == tbhost::craft_order::CraftReagentAction::CraftSub)
                 {
                     ReleaseAuctionGold(botGuidLow);
@@ -696,7 +883,7 @@ public:
                 if (rdec.action == tbhost::craft_order::CraftReagentAction::MissingReagents)
                 {
                     ReleaseAuctionGold(botGuidLow);
-                    outReason = "missing-reagents";
+                    outReason = "need-items";
                     return false;
                 }
             }
@@ -1462,6 +1649,7 @@ void LoadOrders()
     s.orders.clear();
     s.refunds.clear();
     s.pendingAuctionGold.clear();
+    s.needLanes.clear();
     TortoiseBots::h3::guild_read::ForgetAllOrderHistory();
     s.loaded = true;
     s.available = false;
@@ -1732,6 +1920,7 @@ bool GiveOrderImpl(OrderRecord record)
     }
     TortoiseBots::h3::guild_read::NoteOrderHistory(record, fresh);
 
+    s.needLanes.erase(record.botGuidLow);
     s.orders[record.botGuidLow] = std::move(record);
     return true;
 }
@@ -1749,6 +1938,7 @@ bool DeleteOrderRow(uint32_t botGuidLow)
 
     s.orders.erase(botGuidLow);
     s.pendingAuctionGold.erase(botGuidLow);
+    s.needLanes.erase(botGuidLow);
     TortoiseBots::h3::guild_read::ForgetOrderHistory(botGuidLow);
     return true;
 }
@@ -2182,6 +2372,7 @@ void OnBotLogout(uint32_t botGuidLow)
     s.workingBots.erase(botGuidLow);
     s.pendingAuctionGold.erase(botGuidLow);
     s.tickThrottle.erase(botGuidLow);
+    s.needLanes.erase(botGuidLow);
 }
 
 bool IsOrderWorking(uint32_t botGuidLow)
@@ -2242,6 +2433,18 @@ void TickBotOrder(Player* bot)
     OrderRecord rec = *ordOpt;
     if (rec.type == OrderType::Enchant)
         return; // TickEnchantOrder owns this row: its itemId is a spell
+    // A parked need row only wakes for a delivery or the policy's slow ladder
+    // backstop. The full recipe walk scans nodes and reads the auction house,
+    // so it must not run on every idle tick.
+    bool const parkedNeed = rec.type == OrderType::Craft && rec.state == OrderState::Waiting &&
+        rec.reason == OrderReason::NeedItems && !rec.needItems.empty();
+    if (parkedNeed && !NeedLaneShouldRun(botGuidLow, bot, rec, uint32_t(nowMs)))
+    {
+        StoreState& s = State();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        s.tickThrottle[botGuidLow].RecordResult(nowMs, false, true, "need-items");
+        return;
+    }
     if (rec.type == OrderType::Farm)
         tbhost::fishing::EnsureOrderFishing(bot, rec.itemId);
     uint32_t const inBagsBefore = BagItemCount(bot, rec.itemId);
@@ -2284,6 +2487,7 @@ void TickBotOrder(Player* bot)
             ReleaseAuctionGold(botGuidLow);
             rec.state = OrderState::Done;
             rec.reason = OrderReason::None;
+            ClearNeedList(rec);
             GiveOrder(rec);
             SetOrderWorking(botGuidLow, false);
             TC_LOG_INFO("tortoisebots", "[W9] order id={} bot={} item={} have={} want={} state=done",
@@ -2305,6 +2509,7 @@ void TickBotOrder(Player* bot)
                 {
                     rec.state = OrderState::Cant;
                     rec.reason = (reason == "real-player-mail-refused") ? OrderReason::BankDenied : OrderReason::NoBanker;
+                    ClearNeedList(rec);
                     GiveOrder(rec);
                     SetOrderWorking(botGuidLow, false);
                     TC_LOG_INFO("tortoisebots", "[W9] refuse id={} bot={} item={} have={} want={} reason={}",
@@ -2337,6 +2542,7 @@ void TickBotOrder(Player* bot)
                 {
                     rec.state = (reason == "mailed") ? OrderState::Mailed : OrderState::Done;
                     rec.reason = OrderReason::None;
+                    ClearNeedList(rec);
                     SetOrderWorking(botGuidLow, false);
                 }
                 else if (DeliveryLostItsStock(rec.state, rec.reason, rec.delivered, rec.amount, inBagsAfter))
@@ -2368,6 +2574,7 @@ void TickBotOrder(Player* bot)
                 {
                     rec.state = OrderState::Cant;
                     rec.reason = OrderReason::BagsFull;
+                    ClearNeedList(rec);
                     GiveOrder(rec);
                     SetOrderWorking(botGuidLow, false);
                     TC_LOG_INFO("tortoisebots", "[W9] refuse id={} bot={} item={} have={} want={} reason=bags-full",
@@ -2378,25 +2585,38 @@ void TickBotOrder(Player* bot)
                     rec.itemId, bot->GetName(), rec.itemId, inBagsBefore, rec.amount);
                 return;
             }
+            CraftSupplyReport supplyReport;
             bool const ok = farmOrder
                 ? GatherCraft().StepFarm(botGuidLow, rec.itemId, reason)
                 : GatherCraft().StepGatherOrCraft(botGuidLow, rec.itemId, dec.remaining, reason,
-                    budget.capped, budget.remainingCopper);
+                    budget.capped, budget.remainingCopper, supplyReport);
             // An auction buy inside the leg records its own spend (guild gold
             // first) in the store; take the row back so this tick's write does
             // not undo it.
             if (auto const fresh = FindOrder(botGuidLow))
                 rec = *fresh;
+            bool const needDirty = !farmOrder && ApplyCraftSupplyReport(rec, supplyReport, bot);
             uint32_t const inBagsAfter = BagItemCount(bot, rec.itemId);
             uint32_t const haveAfter = rec.delivered + inBagsAfter;
             if (ok)
-            {
                 rec.reportedHave = haveAfter;
+            if (ok || needDirty)
                 GiveOrder(rec);
+            if (supplyReport.evaluated)
+            {
+                if (rec.state == OrderState::Waiting && rec.reason == OrderReason::NeedItems &&
+                    !rec.needItems.empty())
+                    NoteNeedLaneCheck(botGuidLow, bot, rec, uint32_t(nowMs));
+                else
+                    ClearNeedLane(botGuidLow);
             }
+            if (needDirty)
+                TC_LOG_INFO("tortoisebots", "[W9] need id={} bot={} item={} state={} reason={} list={}",
+                    rec.itemId, bot->GetName(), rec.itemId, StateToken(rec.state), ReasonToken(rec.reason),
+                    NeedItemsToken(rec.needItems));
             std::string const res = ok ? reason : (reason.empty() ? "fail" : reason);
             bool const inProgress = !ok && (res == "casting" || res == "walking" || res == "gathering" ||
-                res == "fishing" || res == "bank-gold");
+                res == "fishing" || res == "bank-gold" || res == "need-items");
             bool const logInfo = ok || recordTick(false, inProgress, res);
             if (ok)
                 recordTick(true, false, "");
@@ -2494,6 +2714,7 @@ void TickBotOrder(Player* bot)
             }
             rec.state = OrderState::Cant;
             rec.reason = OrderReason::NoSource;
+            ClearNeedList(rec);
             GiveOrder(rec);
             SetOrderWorking(botGuidLow, false);
             TC_LOG_INFO("tortoisebots", "[W9] refuse id={} bot={} item={} have={} want={} reason=cannot:%20travel",

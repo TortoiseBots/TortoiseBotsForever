@@ -86,6 +86,47 @@ int main()
         ++passed;
     }
 
+    // 5b. A blocked material does not stop another material's leg: it joins
+    //     the report and the ladder works the sourceable one.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2320, 2, 0, false, false, false }, // Coarse Thread: no leg
+            { 2770, 2, 0, false, true, false },  // Copper Ore: gatherable
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs);
+        assert(d.action == CraftReagentAction::Gather);
+        assert(d.reagentItemId == 2770);
+        assert(d.blocked.size() == 1);
+        assert(d.blocked[0].itemId == 2320 && d.blocked[0].count == 2);
+        ++passed;
+    }
+
+    // 5c. Only blocked materials left -> MissingReagents lists every one.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2320, 2, 0, false, false, false },
+            { 2996, 1, 0, false, false, false },
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs);
+        assert(d.action == CraftReagentAction::MissingReagents);
+        assert(d.blocked.size() == 2);
+        assert(d.blocked[0].itemId == 2320 && d.blocked[1].itemId == 2996);
+        assert(d.reagentItemId == 2320 && d.missingCount == 2);
+        ++passed;
+    }
+
+    // 5d. The need count covers the whole order, not one craft.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2320, 2, 1, false, false, false },
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs, 10);
+        assert(d.action == CraftReagentAction::MissingReagents);
+        assert(d.blocked.size() == 1 && d.blocked[0].count == 19);
+        assert(d.missingCount == 19);
+        ++passed;
+    }
+
     // 6. Craft AH budget respects goldCap.
     {
         CraftAhBudget const uncapped = ResolveCraftAhBudget(false, 0);

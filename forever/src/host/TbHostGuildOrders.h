@@ -89,6 +89,18 @@ bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t mov
 // up front.
 bool IsUnlimitedShopItem(uint32_t itemId);
 
+// One craft tick's recipe view: the materials no leg could source (with the
+// count still missing for the whole order) and whether another material can
+// still be worked. The provider sets `evaluated` only when it actually walked
+// the recipe; an early return (walking, pending cast) leaves the row's need
+// list untouched.
+struct CraftSupplyReport
+{
+    std::vector<TortoiseBots::GuildOrders::NeedItem> blocked;
+    bool sourceableLeft = false;
+    bool evaluated = false;
+};
+
 // Fulfilment seams (Step 5): default implementations answer "cannot" (false)
 // until W7 (gather/craft), W8 (auction buy), and W4 (travel/delivery) are wired.
 class IGatherCraftProvider
@@ -98,7 +110,7 @@ public:
     virtual bool CanGather(uint32_t botGuidLow, uint32_t itemId) const = 0;
     virtual bool CanCraft(uint32_t botGuidLow, uint32_t itemId) const = 0;
     virtual bool StepGatherOrCraft(uint32_t botGuidLow, uint32_t itemId, uint32_t wantCount, std::string& outReason,
-        bool hasGoldCap = false, uint32_t remainingCopper = 0) = 0;
+        bool hasGoldCap, uint32_t remainingCopper, CraftSupplyReport& outSupply) = 0;
     // A farm order's own supply leg: bags, mailbox, fishing spot or a node in
     // sight. Never a craft, a vendor, the auction house or another bot.
     virtual bool CanFarm(uint32_t botGuidLow, uint32_t itemId) const = 0;
