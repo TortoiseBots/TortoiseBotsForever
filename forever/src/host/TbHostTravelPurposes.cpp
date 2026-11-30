@@ -14,7 +14,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/policy/ah/AhBuyerPolicy.h"
+#include "runtime/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/policy/rpg/LocalPickPolicy.h"
 #include "playerbot/policy/travel/MountShopPolicy.h"
 #include "playerbot/policy/travel/TravelErrandPolicy.h"
@@ -504,7 +504,7 @@ TrainerType TrainerTypeOfName(std::string const& name, bool& classTrip)
     return TRAINER_TYPE_CLASS;
 }
 
-float TrainerTripWindow(Player const* bot, PlayerbotAI* ai, TrainerType type)
+float TrainerTripWindow(Player* bot, PlayerbotAI* ai, TrainerType type)
 {
     bool const masterless = sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster();
     if (type == TRAINER_TYPE_CLASS)
@@ -654,7 +654,7 @@ bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifi
     {
         if (!bot->GetGuildId())
             return false;
-        Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
+        Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId());
         if (!guild)
             return false;
 

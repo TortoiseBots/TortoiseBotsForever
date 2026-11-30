@@ -451,10 +451,11 @@ public:
     {
         return zoneOrAreaId == 5536 || zoneOrAreaId == 5225 || zoneOrAreaId == 2040;
     }
-    // Relocate a random bot that keeps dying where its level cannot survive:
-    // after a successful rez, if the validated zone level exceeds bot level + 5
-    // with 2+ deaths and no master/group, teleport once to a validated
-    // level-fitting point and reset the death count. Default on; fail-closed.
+    // Relocate a pool (or otherwise masterless) bot that keeps dying where its level cannot survive: after a
+    // successful rez, if the validated level of the area it stands in exceeds its own by more than 5 (or it is in a
+    // guarded hostile town, a town death loop, or an isolated start zone) with the deaths the rule needs and no
+    // master/real-player group, teleport once to a validated level-fitting point and reset the death count. A sub-10
+    // bot woken outside its band goes home instead. Default on; fail-closed.
     bool relocateHopelessDeaths = true;
     // Random pause in seconds (min..max) before a free bot releases spirit after dying (0 disables).
     uint32 deathReleasePauseMinSec = 3;

@@ -944,8 +944,8 @@ public:
     bool IsDeathSpotAvoided(uint32 mapId, float x, float y, uint32 nowMs) const;
     // Hostile-town death loop (see OnDeath): deaths within 120 yd of the guards
     // of a town hostile to the bot, the last one less than half an hour ago.
-    // The post-rez rescue (BotManager::RelocateHopelessBot) moves the bot away
-    // at kHostileTownLoopDeaths; a relocation clears the count.
+    // The post-rez rescue (the host's relocation) moves the bot away at
+    // kHostileTownLoopDeaths; a relocation clears the count.
     static constexpr uint32 kHostileTownLoopDeaths = 2;
     static constexpr uint32 kHostileTownDeathWindowMs = 30 * 60 * 1000;
     uint32 GetRecentHostileTownDeaths() const

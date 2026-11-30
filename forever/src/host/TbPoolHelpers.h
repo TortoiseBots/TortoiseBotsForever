@@ -297,12 +297,3 @@ inline void HeartBeatCompat(Player* /*bot*/)
 // Told by the engine's two revive paths so `.tb state`/the [W1] line can name how the bot came back: 0 reclaim, 1 healer.
 // Defined in forever/src/TbBotMgr.cpp (the host owns the per-bot record); a no-op for a character the host does not know.
 void NoteReviveKindCompat(Player* bot, int kind);
-
-// W1 cuts the post-revive relocation (spec 1.4: `RelocateHopelessBot` and the lowbie home are never). On F the calls do nothing.
-inline void RelocateHopelessBotCompat(Player* /*bot*/)
-{
-}
-
-inline void SendStrandedLowbieHomeCompat(Player* /*bot*/)
-{
-}
