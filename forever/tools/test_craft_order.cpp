@@ -74,56 +74,79 @@ int main()
         ++passed;
     }
 
-    // 5. Missing reagent with no local source -> MissingReagents.
+    // 5. Missing reagent with no local source -> Delegate: another guild bot
+    //    makes or farms it instead of the order giving up.
     {
         std::vector<ReagentRequirement> reqs = {
             { 2320, 2, 1, false, false, false },
         };
         CraftReagentDecision const d = DecideCraftReagentStep(reqs);
-        assert(d.action == CraftReagentAction::MissingReagents);
+        assert(d.action == CraftReagentAction::Delegate);
         assert(d.reagentItemId == 2320);
         assert(d.missingCount == 1);
         ++passed;
     }
 
-    // 5b. A blocked material does not stop another material's leg: it joins
-    //     the report and the ladder works the sourceable one.
+    // 5b. A component another child already makes is skipped: the parent
+    //     works the next missing one instead of asking twice.
     {
         std::vector<ReagentRequirement> reqs = {
-            { 2320, 2, 0, false, false, false }, // Coarse Thread: no leg
-            { 2770, 2, 0, false, true, false },  // Copper Ore: gatherable
+            { 2320, 2, 0, false, false, false, false, false, true, false }, // covered by a child
+            { 2770, 2, 0, false, true, false },                             // gatherable
         };
         CraftReagentDecision const d = DecideCraftReagentStep(reqs);
         assert(d.action == CraftReagentAction::Gather);
         assert(d.reagentItemId == 2770);
-        assert(d.blocked.size() == 1);
-        assert(d.blocked[0].itemId == 2320 && d.blocked[0].count == 2);
+        assert(d.blocked.empty());
         ++passed;
     }
 
-    // 5c. Only blocked materials left -> MissingReagents lists every one.
+    // 5c. A material no leg can source is delegated to another guild bot,
+    //     and every such material is reported for the fallback need list.
     {
         std::vector<ReagentRequirement> reqs = {
             { 2320, 2, 0, false, false, false },
             { 2996, 1, 0, false, false, false },
         };
         CraftReagentDecision const d = DecideCraftReagentStep(reqs);
-        assert(d.action == CraftReagentAction::MissingReagents);
+        assert(d.action == CraftReagentAction::Delegate);
         assert(d.blocked.size() == 2);
         assert(d.blocked[0].itemId == 2320 && d.blocked[1].itemId == 2996);
         assert(d.reagentItemId == 2320 && d.missingCount == 2);
         ++passed;
     }
 
-    // 5d. The need count covers the whole order, not one craft.
+    // 5d. The delegated count covers the whole order, not one craft.
     {
         std::vector<ReagentRequirement> reqs = {
             { 2320, 2, 1, false, false, false },
         };
         CraftReagentDecision const d = DecideCraftReagentStep(reqs, 10);
-        assert(d.action == CraftReagentAction::MissingReagents);
+        assert(d.action == CraftReagentAction::Delegate);
         assert(d.blocked.size() == 1 && d.blocked[0].count == 19);
         assert(d.missingCount == 19);
+        ++passed;
+    }
+
+    // 5e. Every missing component delegated or owed by the player -> wait.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2320, 2, 0, false, false, false, false, false, true, false },
+            { 2770, 2, 0, false, false, false, false, false, false, true },
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs);
+        assert(d.action == CraftReagentAction::WaitForSub);
+        ++passed;
+    }
+
+    // 5f. Present reagents never block the craft even when an old need entry
+    //     still names them.
+    {
+        std::vector<ReagentRequirement> reqs = {
+            { 2320, 2, 2, false, false, false, false, false, false, true },
+        };
+        CraftReagentDecision const d = DecideCraftReagentStep(reqs);
+        assert(d.action == CraftReagentAction::CraftTarget);
         ++passed;
     }
 

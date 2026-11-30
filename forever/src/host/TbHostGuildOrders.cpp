@@ -9,6 +9,8 @@
 #include "host/TbHostGuildOrderReassign.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderQueues.h"
+#include "host/TbHostGuildOrderSubOrderStore.h"
+#include "host/TbHostGuildOrderSubOrders.h"
 #include "host/TbHostGuildOrderSupplyPure.h"
 #include "host/TbBackpackSlots.h"
 
@@ -66,6 +68,7 @@
 #include "runtime/GuildOrderNeedPolicy.h"
 #include "runtime/GuildOrderRelistPolicy.h"
 #include "runtime/GuildOrderStoreColumns.h"
+#include "runtime/GuildOrderSubOrderPolicy.h"
 #include "runtime/GuildOrderWorkPolicy.h"
 
 #include <algorithm>
@@ -1025,9 +1028,39 @@ public:
                 return collected;
         }
 
+        // A finished child's output sits in the guild bank: take it before
+        // planning reagents, so the parent crafts on the same tick it has all
+        // of them. A banker walk owns the tick.
+        guild_order_sub::DeliveryPull const pull =
+            guild_order_sub::CollectDeliveredSubOrderItems(bot, botGuidLow);
+        if (pull == guild_order_sub::DeliveryPull::Walking)
+        {
+            outReason = "walking";
+            return false;
+        }
+        if (pull == guild_order_sub::DeliveryPull::Collected)
+        {
+            outReason = "sub-collected";
+            return false;
+        }
+
         uint32_t const beforeCount = BagItemCount(bot, itemId);
         if (uint32_t const spellId = tbhost::prof::FindCraftSpellForItem(bot, itemId))
         {
+            std::vector<uint32_t> const covered = guild_order_sub::CoveredSubOrderItems(
+                botGuidLow, GameTime::GetGameTimeMS());
+            auto isCovered = [&covered](uint32_t checkItemId)
+            {
+                return std::find(covered.begin(), covered.end(), checkItemId) != covered.end();
+            };
+            std::optional<OrderRecord> const parentRow = FindOrder(botGuidLow);
+            auto onNeedList = [&parentRow](uint32_t checkItemId)
+            {
+                if (!parentRow)
+                    return false;
+                return std::any_of(parentRow->needItems.begin(), parentRow->needItems.end(),
+                    [checkItemId](NeedItem const& need) { return need.itemId == checkItemId; });
+            };
             auto hasAllReagents = [&](uint32_t checkSpellId) -> bool
             {
                 SpellInfo const* csi = sSpellMgr->GetSpellInfo(checkSpellId, DIFFICULTY_NONE);
@@ -1065,6 +1098,8 @@ public:
                     uint32_t const rId = uint32_t(si->Reagent[i]);
                     uint32_t const need = uint32_t(si->ReagentCount[i]);
                     uint32_t const have = BagItemCount(bot, rId);
+                    if (have >= need)
+                        guild_order_sub::ClearNeedItem(botGuidLow, rId);
                     if (have < need && HasMailWithItem(bot, rId))
                     {
                         _pendingAhMail[botGuidLow] = rId;
@@ -1077,6 +1112,8 @@ public:
                     r.needPerCraft = need;
                     r.inBags = have;
                     r.ticked = BringListHas(bring, rId);
+                    r.coveredBySub = isCovered(rId);
+                    r.onNeedList = onNeedList(rId);
                     if (have < need && !r.ticked)
                     {
                         uint32_t const subSpell = tbhost::prof::FindCraftSpellForItem(bot, rId);
@@ -1111,7 +1148,7 @@ public:
                 }
                 outSupply.evaluated = true;
                 outSupply.blocked = rdec.blocked;
-                outSupply.sourceableLeft = rdec.action != tbhost::craft_order::CraftReagentAction::MissingReagents;
+                outSupply.sourceableLeft = rdec.action != tbhost::craft_order::CraftReagentAction::WaitForSub;
                 // The giver's ticked materials join the same list: they are short for the order and no leg may source them.
                 for (tbhost::craft_order::TickedReagentNeed const& ticked : rdec.tickedNeed)
                     outSupply.blocked.push_back({ ticked.itemId, ticked.count });
@@ -1159,10 +1196,41 @@ public:
                     outReason = "need-items";
                     return false;
                 }
-                if (rdec.action == tbhost::craft_order::CraftReagentAction::MissingReagents)
+                if (rdec.action == tbhost::craft_order::CraftReagentAction::Delegate)
+                {
+                    uint32_t maxDepth = sPlayerbotAIConfig.guildOrderSubOrderDepth;
+                    if (maxDepth < 1 || maxDepth > 16)
+                        maxDepth = TortoiseBots::GuildOrders::kSubOrderDefaultDepth;
+                    guild_order_sub::RequestResult const request = guild_order_sub::RequestSubOrder(
+                        botGuidLow, rdec.reagentItemId, rdec.missingCount,
+                        sPlayerbotAIConfig.guildOrderSubOrders, maxDepth, GameTime::GetGameTimeMS());
+                    ReleaseAuctionGold(botGuidLow);
+                    if (request == guild_order_sub::RequestResult::Covered ||
+                        request == guild_order_sub::RequestResult::Queued)
+                    {
+                        guild_order_sub::SetParentWaitingSub(botGuidLow, rdec.reagentItemId,
+                            rdec.missingCount);
+                        // The child owns these materials now: drop them from the
+                        // report so the parent's need list prunes them.
+                        outSupply.blocked.clear();
+                        for (tbhost::craft_order::TickedReagentNeed const& ticked : rdec.tickedNeed)
+                            outSupply.blocked.push_back({ ticked.itemId, ticked.count });
+                        outSupply.sourceableLeft = true;
+                        outReason = "sub-order";
+                        return false;
+                    }
+                    // Switched off, a branch at its depth limit, a loop, or a
+                    // vanished parent: the material falls back to the need list.
+                    guild_order_sub::NoteSubOrderFailed(botGuidLow, rdec.reagentItemId,
+                        rdec.missingCount);
+                    outSupply.sourceableLeft = false;
+                    outReason = "sub-order-blocked";
+                    return false;
+                }
+                if (rdec.action == tbhost::craft_order::CraftReagentAction::WaitForSub)
                 {
                     ReleaseAuctionGold(botGuidLow);
-                    outReason = "need-items";
+                    outReason = "waiting-sub-order";
                     return false;
                 }
             }
@@ -2460,6 +2528,58 @@ std::vector<OrderRecord> ListOrdersForGuild(uint32_t guildId)
         if (rec.guildId == guildId && !rec.cancelled)
             out.push_back(rec);
     }
+    // Addon rows are indented by their parent field: order the list root
+    // first, each child directly after its own branch, so a reader sees the
+    // tree without sorting it again.
+    std::unordered_map<uint32_t, uint32_t> parentOf;
+    parentOf.reserve(out.size());
+    for (OrderRecord const& row : out)
+        parentOf.emplace(row.botGuidLow, row.parentBotGuidLow);
+    auto rootPath = [&](OrderRecord const& row)
+    {
+        std::vector<uint32_t> path{ row.botGuidLow };
+        uint32_t current = row.parentBotGuidLow;
+        for (size_t guard = 0; guard < 64 && current; ++guard)
+        {
+            path.push_back(current);
+            auto const found = parentOf.find(current);
+            if (found == parentOf.end())
+                break;
+            current = found->second;
+        }
+        std::reverse(path.begin(), path.end());
+        return path;
+    };
+    std::sort(out.begin(), out.end(), [&](OrderRecord const& left, OrderRecord const& right)
+    {
+        std::vector<uint32_t> const leftPath = rootPath(left);
+        std::vector<uint32_t> const rightPath = rootPath(right);
+        if (leftPath != rightPath)
+            return leftPath < rightPath;
+        return left.botGuidLow < right.botGuidLow;
+    });
+    return out;
+}
+
+std::vector<OrderRecord> AllOrders()
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    std::vector<OrderRecord> out;
+    out.reserve(s.orders.size());
+    for (auto const& [_, rec] : s.orders)
+        out.push_back(rec);
+    return out;
+}
+
+std::vector<OrderRecord> ChildOrders()
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    std::vector<OrderRecord> out;
+    for (auto const& [_, rec] : s.orders)
+        if (rec.parentBotGuidLow)
+            out.push_back(rec);
     return out;
 }
 
@@ -2922,6 +3042,10 @@ bool CancelOrder(uint32_t botGuidLow)
     if (!botGuidLow)
         return false;
     ForgetBankerLeg(botGuidLow);
+    // A parent takes its unfinished branch with it. A child that already
+    // carries its share detaches into a plain delivery instead of losing it.
+    guild_order_sub::CancelBranch(botGuidLow);
+    guild_order_sub::ClearQueuedSubOrders(botGuidLow);
 
     std::optional<OrderRecord> heldGoldRow;
     {
@@ -3794,7 +3918,8 @@ void TickBotOrder(Player* bot)
                     NeedItemsToken(rec.needItems));
             std::string const res = ok ? reason : (reason.empty() ? "fail" : reason);
             bool const inProgress = !ok && (res == "casting" || res == "walking" || res == "gathering" ||
-                res == "fishing" || res == "bank-gold" || res == "need-items");
+                res == "fishing" || res == "bank-gold" || res == "need-items" || res == "sub-order" ||
+                res == "waiting-sub-order" || res == "sub-order-blocked" || res == "sub-collected");
             bool const logInfo = ok || recordTick(false, inProgress, res);
             if (ok)
                 recordTick(true, false, "");
@@ -4298,6 +4423,7 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
             Rec r("guildorder");
             r.S("op", "list").N("botguid", o.botGuidLow).N("guild", o.guildId).N("item", o.itemId)
                 .N("have", o.delivered).N("want", o.amount)
+                .N("parent", o.parentBotGuidLow)
                 .S("type", GuildOrders::TypeToken(o.type)).S("state", GuildOrders::StateToken(o.state));
             reply.Line(r);
         }
@@ -4349,6 +4475,7 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
         if (ord)
         {
             r.N("item", ord->itemId).N("have", ord->delivered).N("want", ord->amount)
+                .N("parent", ord->parentBotGuidLow)
                 .S("type", GuildOrders::TypeToken(ord->type))
                 .S("state", GuildOrders::StateToken(ord->state))
                 .S("reason", GuildOrders::ReasonToken(ord->reason))

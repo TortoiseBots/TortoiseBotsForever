@@ -28,6 +28,12 @@ bool HasOpenOrder(uint32_t botGuidLow);
 // what the bot carries instead of waiting for the order to reach its amount.
 void NoteBagsFull(uint32_t botGuidLow);
 std::vector<TortoiseBots::GuildOrders::OrderRecord> ListOrdersForGuild(uint32_t guildId);
+// Every order row (cancelled refund stubs included), for the branch walks the
+// sub-order bookkeeping needs. Any thread; a copy under the store lock.
+std::vector<TortoiseBots::GuildOrders::OrderRecord> AllOrders();
+// The rows that belong to a branch (parent link set), for the per-tick sweep
+// and the parent's own cheap lookups. Any thread; a copy under the store lock.
+std::vector<TortoiseBots::GuildOrders::OrderRecord> ChildOrders();
 bool GiveOrder(TortoiseBots::GuildOrders::OrderRecord record);
 // A reassignment as one write: the destination row (and the refund carry a
 // replaced target row needs), the children that follow it and the source's

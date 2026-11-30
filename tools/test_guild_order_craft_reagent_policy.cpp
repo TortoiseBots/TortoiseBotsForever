@@ -54,7 +54,7 @@ int main()
     }
     {
         std::vector<ReagentRequirement> r{ Req(100, 2, 1) };
-        CHECK(DecideCraftReagentStep(r).action == CraftReagentAction::MissingReagents);
+        CHECK(DecideCraftReagentStep(r).action == CraftReagentAction::Delegate);
     }
 
     // A ticked material is never sourced, even though every leg is open:
@@ -95,12 +95,12 @@ int main()
         CHECK(DecideCraftReagentStep(r).action == CraftReagentAction::CraftTarget);
     }
 
-    // A blocked non-ticked reagent still reports the dead end, not the need
-    // list: the ticked material is not the reason the craft cannot run.
+    // A non-ticked reagent no leg can source is delegated, not need-listed:
+    // the ticked material is not the reason the craft cannot run.
     {
         std::vector<ReagentRequirement> r{ Req(100, 2, 0, false, false, false, true),
             Req(200, 2, 0) };
-        CHECK(DecideCraftReagentStep(r).action == CraftReagentAction::MissingReagents);
+        CHECK(DecideCraftReagentStep(r).action == CraftReagentAction::Delegate);
     }
 
     if (failures == 0)

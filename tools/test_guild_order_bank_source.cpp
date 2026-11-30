@@ -65,7 +65,7 @@ static void TestBankBeforeTheOtherLegs()
             { 2770, 2, 0, false, false, false, true },
         };
         craft::CraftReagentDecision const d = craft::DecideCraftReagentStep(reqs);
-        CHECK(d.action == craft::CraftReagentAction::MissingReagents);
+        CHECK(d.action == craft::CraftReagentAction::Delegate);
         CHECK(d.reagentItemId == 2320);
         CHECK(d.missingCount == 1);
     }

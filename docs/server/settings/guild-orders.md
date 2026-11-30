@@ -21,6 +21,8 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `1` | Keeps the tools crafting recipes need in the bot's bags. |
 | [`AiPlayerbot.GuildOrderBankWithdraw`](#aiplayerbotguildorderbankwithdraw) | `1` | Lets a craft order take a missing reagent out of the guild bank. |
 | [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `1` | Lets a capped order spend guild gold on auction purchases before its own gold. On by default. |
+| [`AiPlayerbot.GuildOrderSubOrders`](#aiplayerbotguildordersuborders) | `1` | Lets a craft order ask another guild bot for a material it cannot source. |
+| [`AiPlayerbot.GuildOrderSubOrderDepth`](#aiplayerguildordersuborderdepth) | `3` | How many order levels a sub-order branch may span. |
 
 ## Settings
 
@@ -65,9 +67,17 @@ Auction purchases also refuse a listing priced far above the item's reference: t
 
 Without `gold=<copper>` an order has no spending cap; `gold=0` lets an order spend nothing at all. See [guild orders](../../play/guild-orders.md#where-the-bot-gets-items).
 
-### Sub-orders
+### `AiPlayerbot.GuildOrderSubOrders`
+Whether a craft order may ask another guild bot for a material it cannot source.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** no
 
-**Not on ForeverCore yet.** A craft order does not ask another guild bot for a missing material; an item it cannot make or farm ends the order. `AiPlayerbot.GuildOrderSubOrders` and `AiPlayerbot.GuildOrderSubOrderDepth` do nothing.
+On, a craft order that runs out of sources for a reagent delegates it to a guild bot with no running or stocked order of its own: one that can farm the item right there first, then one that knows the recipe. The child works and delivers like a normal order, up to [`GuildOrderSubOrderDepth`](#aiplayerguildordersuborderdepth) levels. Off, a missing reagent goes on the parent's need list instead. See [sub-orders](../../play/guild-orders.md#sub-orders-between-guild-bots).
+
+### `AiPlayerbot.GuildOrderSubOrderDepth`
+How deep a sub-order branch may go, counting the player's order as level 1.
+**Default:** `3` · **Values:** `1`-`16` (anything outside falls back to `3`) · **Restart:** no
+
+A request that would sit below the limit is not placed; its item goes on the parent's need list and the parent keeps working. The same holds for an item that already appears somewhere up the branch.
 
 ### `AiPlayerbot.GuildOrderAuctionVisits`
 **Not on ForeverCore yet.** The Forever auction step is one search at the nearest faction auctioneer within 300 yards, so there is no counted-visit exit.

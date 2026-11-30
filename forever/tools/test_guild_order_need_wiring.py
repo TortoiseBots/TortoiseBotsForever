@@ -55,7 +55,7 @@ class NeedWiring(unittest.TestCase):
             "DecideCraftReagentStep(reqs, wantCount);",
             "outSupply.evaluated = true;",
             "outSupply.blocked = rdec.blocked;",
-            "outSupply.sourceableLeft = rdec.action != tbhost::craft_order::CraftReagentAction::MissingReagents;",
+            "outSupply.sourceableLeft = rdec.action != tbhost::craft_order::CraftReagentAction::WaitForSub;",
             'outReason = "need-items";',
         ):
             self.assertIn(pin, self.impl_clean, pin)
