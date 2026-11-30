@@ -152,14 +152,12 @@ class PurposeGate(unittest.TestCase):
         self.assertIn('strategies.count("rpg quest")', COMPAT_F_CPP)
         self.assertIn("Refusal::VendorKeysMissing", PURPOSE_POLICY)
         self.assertIn("Refusal::QuestKeysMissing", PURPOSE_POLICY)
-        # The reduced ForeverCore purpose map builds exactly the four purposes the plan keeps.
+        # The host world data builds the purpose map now (TBF #583); the compat pair forwards to it.
         purpose = func(COMPAT_F_CPP, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
-        for kept in ("TravelDestinationPurpose::Grind", "TravelDestinationPurpose::GenericRpg",
-                     "TravelDestinationPurpose::Vendor", "TravelDestinationPurpose::Repair"):
-            self.assertIn(kept, purpose)
-        for dropped in ("TravelDestinationPurpose::AH", "TravelDestinationPurpose::Mail",
-                        "TravelDestinationPurpose::Trainer", "TravelDestinationPurpose::Boss"):
-            self.assertNotIn(dropped, purpose)
+        self.assertIn("return tbhost::travel::PurposeMap();", purpose)
+        core = (ROOT / "forever/src/host/travel/TbTravelCore.cpp").read_text()
+        for served in ("purpose bit: AH", "purpose bit: Mail", "purpose bit: Boss", "purpose bit: GatherMining"):
+            self.assertIn(served, core)
         # Turtle keeps its gate open: the slice pair never refuses a legacy pick.
 
 
@@ -173,7 +171,8 @@ class TurtleSide(unittest.TestCase):
         self.assertIn("TravelDestinationPurpose::Repair", need)
         self.assertIn("TravelDestinationPurpose::Grind", need)
         self.assertIn("TravelDestinationPurpose::GenericRpg", need)
-        self.assertNotIn("TravelDestinationPurpose::AH", need)
+        # The named purposes the host serves (AH, mail, bosses, nodes, trainers) are answered by the native host since #583.
+        self.assertIn("TravelDestinationPurpose::AH", need)
         leave = func(COMPAT_F_CPP, "bool TravelLeaveOutgrownCompat(")
         self.assertIn("TryGetValidatedAreaLevel", leave)
         self.assertIn("zoneLevel + 5 < int32(bot->GetLevel())", leave)
@@ -426,9 +425,10 @@ class PointIdentity(unittest.TestCase):
         self.assertIn("void ReleaseSpawnIndex();", (ROOT / "forever/src/host/travel/TbTravelCore.h").read_text())
         self.assertIn("TravelReleaseEntryGuidps();", COMPAT_F_CPP)
         # Turtle's index is a shared value other code reads: nothing to release.
-        # Only templates with an indexed spawn enter the purpose map (both loops).
-        purpose = func(COMPAT_F_CPP, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
-        self.assertEqual(purpose.count("spawns.find("), 2)
+        # Only templates with an indexed spawn enter the purpose map (both loops), now in the host builder.
+        core = (ROOT / "forever/src/host/travel/TbTravelCore.cpp").read_text()
+        self.assertIn("spawns.find(int32(entry))", core)
+        self.assertIn("spawns.find(-int32(entry))", core)
 
 
 class PathPoints(unittest.TestCase):

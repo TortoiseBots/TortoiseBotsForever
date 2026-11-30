@@ -13,6 +13,13 @@
 
 namespace TbSqlNames
 {
+// Escape a value for one of this header's statements: keeps the pool's own escaping beside the guarded writes, so a
+// command file never names a database object directly.
+inline void Escape(std::string& text)
+{
+    WorldDatabase.EscapeString(text);
+}
+
 inline bool ExecuteIfSchema(std::string const& table, std::set<std::string> const& columns, std::string const& sql)
 {
     if (!SchemaHas(table, columns))

@@ -27,7 +27,8 @@ CHOOSER = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").
 
 def function(text, signature):
     fn = text[text.index(signature):]
-    return fn[:fn.index("\n    }\n") if "\n    }\n" in fn else fn.index("\n}\n")]
+    ends = [i for i in (fn.find("\n}\n"), fn.find("\n    }\n")) if i >= 0]
+    return fn[:min(ends) + 1] if ends else fn
 
 
 class TravelTrainerWiring(unittest.TestCase):
@@ -37,7 +38,7 @@ class TravelTrainerWiring(unittest.TestCase):
         load = MGR[MGR.index('sLog.outString("Loading all travel locations.");'):]
         self.assertIn("for (auto const& [entry, purpose] : tbhost::travel::PurposeMap())", load[:400])
         body = function(CORE, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
-        self.assertIn("purpose |= tbhost::travel::CreaturePurposes(info);", body)
+        self.assertIn("tbhost::travel::CreaturePurposes(info) != 0", body)
 
     def test_compat_pair_is_untouched(self):
         # No new compat code (NOTICE-361): the trainer answer is native; the compat named answer still does less.
@@ -55,13 +56,13 @@ class TravelTrainerWiring(unittest.TestCase):
         self.assertIn("Trainer::Type::None", HOST)
         self.assertIn("trainer->GetClassMask() & classBit", HOST)
 
-    def test_host_need_answers_trainer_class_only(self):
+    def test_host_need_answers_the_trainer_trips(self):
         need = HOST[HOST.index("bool NamedPurposeNeeded("):]
-        self.assertRegex(need, r'qualifier != "trainer class"')
+        self.assertIn("TrainerTypeOfName(qualifier, classTrip)", need)
         self.assertIn('"no travel purpose until::" + qualifier', need)
         self.assertIn("HasRealPlayerMaster()", need)
         self.assertIn("sRandomBotFacade.IsFreeBot(bot)", need)
-        # The trip pays with the visit's money (TrainerAction::Learn), never the whole purse.
+        # The class trip pays with the visit's money (TrainerAction::Learn), never the whole purse.
         self.assertIn("TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS)", need)
         self.assertNotIn("GetMoney()", HOST)
         self.assertIn("return TrainerTripNeeded(facts);", need)
@@ -119,10 +120,10 @@ class TravelTrainerWiring(unittest.TestCase):
         # inside the window the search uses, behind the value's 30 s probe cache, and only after the cheap checks.
         need = HOST[HOST.index("bool NamedPurposeNeeded("):]
         cheap = need.index("if (!TrainerTripWorthProbing(facts))")
-        probe = need.index("facts.trainerInReach = !entries.empty() && reachProbe.Get(")
+        probe = need.index("facts.trainerInReach = AnyActiveTrainerInReach(bot, entries, window, reachProbe);")
         self.assertLess(cheap, probe)
-        self.assertIn("ai::ClassTrainerRequestMaxDistance(", need)
-        self.assertIn("trainer->IsActive(bot, info)", need)
+        self.assertIn("std::vector<int32_t> const entries = AvailableClassTrainers(bot, facts.spendable);", need)
+        self.assertIn("float const window = TrainerTripWindow(bot, ai, TRAINER_TYPE_CLASS);", need)
         self.assertIn("return TrainerTripNeeded(facts);", need)
         self.assertIn("return TrainerTripWorthProbing(f) && f.trainerInReach;", PLAN)
         body = function(VALUES, "bool ShouldTravelNamedValue::Calculate()")
@@ -130,20 +131,25 @@ class TravelTrainerWiring(unittest.TestCase):
 
     def test_need_and_chooser_run_the_same_trainer_search(self):
         # Review of 52f8f6b34 (high): the probe used GetDestinations(onlyPossible=true) (IsPossible: area <= level + 5)
-        # while the chooser's GetPartitions applies IsLocationLevelValid (area <= level for a trainer). Both must now
-        # call the one ClassTrainerSearch, and it must be the chooser's GetPartitions with onlyPossible=false.
-        need = HOST[HOST.index("bool NamedPurposeNeeded("):]
-        probe = need[need.index("reachProbe.Get("):need.index("return TrainerTripNeeded(facts);")]
-        self.assertIn("ClassTrainerSearch(ai::WorldPosition(bot), info,", probe)
-        self.assertNotIn("GetDestinations(", need)
-        self.assertNotIn("GetPartitions(", need)
+        # while the chooser's GetPartitions applies IsLocationLevelValid (area <= level for a trainer). Both must run
+        # the one class-trainer search rule with onlyPossible=false.
+        reach = function(HOST, "bool AnyActiveTrainerInReach(")
+        self.assertIn("reachProbe.Get(", reach)
+        self.assertIn("sTravelMgr.GetPartitions(ai::WorldPosition(bot),", reach)
+        self.assertIn("ai::travelPartitions, info, (uint32_t)ai::TravelDestinationPurpose::Trainer, entries, false, window)", reach)
+        self.assertIn("trainer->IsActive(bot, info)", reach)
         search = function(HOST, "ai::PartitionedTravelList ClassTrainerSearch(")
         self.assertIn("sTravelMgr.GetPartitions(center, ai::travelPartitions, info, kTrainerPurpose, entries, false, window)",
             search)
+        need = HOST[HOST.index("bool NamedPurposeNeeded("):]
+        self.assertNotIn("GetDestinations(", need)
+        self.assertNotIn("GetPartitions(", need)
+        self.assertIn("ClassTrainerRequestMaxDistance(", HOST)
         branch = CHOOSER[CHOOSER.index('else if (travelName.find("trainer") == 0)'):]
         branch = branch[:branch.index('else if (travelName == "mount")')]
-        self.assertIn("return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);", branch)
-        self.assertNotIn("GetPartitions(", branch)
+        classPart = branch[:branch.index("return sTravelMgr.GetPartitions(")]
+        self.assertIn("return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);", classPart)
+        self.assertNotIn("GetPartitions(", classPart)
         # The chooser's center for a free bot (no event owner, no master) is the bot itself, as in the probe.
         execute = CHOOSER[CHOOSER.index("bool RequestNamedTravelTargetAction::Execute(Event& event)"):]
         self.assertIn("WorldPosition center = event.GetOwner() ? event.GetOwner() : (GetMaster() ? GetMaster() : bot);",

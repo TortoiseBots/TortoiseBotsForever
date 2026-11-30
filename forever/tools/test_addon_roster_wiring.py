@@ -95,7 +95,7 @@ class Wiring(unittest.TestCase):
         # .tb-permitted requester; TRANSPORT is TB's channel verdict.
         self.assertIn("VerbsBegin(verbs.size())", trailer)
         self.assertIn("VerbsChunks(verbs)", trailer)
-        self.assertIn("CapsLine(CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester)))", trailer)
+        self.assertIn("CapsLine(CapsFor(caps, HasTbPermission(requester)))", trailer)
         self.assertIn("TransportLine(TransportFor(requester))", trailer)
         gm = function_body(self.cpp, r"bool HasTbPermission\(Player\* player\)\s*\{")
         self.assertIn("HasPermission(rbac::RBAC_PERM_COMMAND_GM)", gm)

@@ -5,6 +5,7 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "host/TbCharStore.h"
 #include "TbBotMgr.h"
 #include "runtime/RunGivenItemRegistry.h"
 #include "runtime/RunItemNeedFacts.h"
@@ -91,17 +92,33 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
     return out;
 }
 
-// The crash ledger's row. ForeverCore's DirectPExecute answers no result, so the row is written before the item is stored and a
-// failed statement is the pool's own error line (the item then sits without a row and a later restart leaves it unclaimed).
+// The run's crash ledger lives in a module migration; on a server that never applied it the statement would abort the
+// world, so every access asks the schema first.
+bool RunGivenLedgerReady()
+{
+    bool answered = false;
+    bool const has = TbCharStore::HasColumns("ai_run_given_item", { "item_guid", "guid", "item" }, &answered);
+    return answered && has;
+}
+
+// The crash ledger's row. A failed write leaves the item without a row: the run's in-memory take-back still covers a
+// normal end, but the login cleanup can no longer find that instance after a restart.
 void RunGivenRowInsert(uint32 itemGuidLow, uint32 botGuidLow, uint32 item)
 {
-    CharacterDatabase.DirectPExecute("INSERT INTO ai_run_given_item (`item_guid`, `guid`, `item`) VALUES ({}, {}, {})",
-        itemGuidLow, botGuidLow, item);
+    if (!RunGivenLedgerReady())
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots run: ai_run_given_item is not installed; item {} has no crash ledger row", itemGuidLow);
+        return;
+    }
+    TbCharStore::Execute("INSERT INTO ai_run_given_item (`item_guid`, `guid`, `item`) VALUES (" +
+        std::to_string(itemGuidLow) + ", " + std::to_string(botGuidLow) + ", " + std::to_string(item) + ")");
 }
 
 void RunGivenRowDelete(uint32 itemGuidLow)
 {
-    CharacterDatabase.DirectPExecute("DELETE FROM ai_run_given_item WHERE `item_guid` = {}", itemGuidLow);
+    if (!RunGivenLedgerReady())
+        return;
+    TbCharStore::Execute("DELETE FROM ai_run_given_item WHERE `item_guid` = " + std::to_string(itemGuidLow));
 }
 
 Player* PartyBotNamed(Player* lead, std::string const& name)
@@ -304,8 +321,10 @@ void CleanupGivenOnLogin(Player* player)
     for (RunRec* rec : All())
         if (!Ended(*rec) && rec->given.count(guid))
             return;     // a live run still owns this bot's items
+    if (!RunGivenLedgerReady())
+        return;
     std::string const sql = "SELECT `item_guid` FROM `ai_run_given_item` WHERE `guid` = " + std::to_string(guid.GetCounter());
-    QueryResult rows = CharacterDatabase.Query(sql.c_str());
+    QueryResult rows = TbCharStore::Query(sql);
     if (!rows)
         return;
     std::vector<uint32> itemGuids;

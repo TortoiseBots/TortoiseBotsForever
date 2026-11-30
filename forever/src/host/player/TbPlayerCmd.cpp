@@ -70,6 +70,7 @@
 #include "PathGenerator.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbWorldQueryHelpers.h"
+#include "host/TbWorldWrite.h"
 #include "runtime/HireLifecycle.h"
 
 #include <algorithm>
@@ -1868,12 +1869,18 @@ bool HandleCamp(Player* player, Caller const& caller, std::string_view tail)
             name.resize(TortoiseBots::CAMP_SPOT_NAME_MAX_LEN);
 
         std::string safeName = name;
-        WorldDatabase.EscapeString(safeName);
+        TbSqlNames::Escape(safeName);
         std::string const insert = "INSERT INTO `ai_playerbot_camp_spot` (`map`, `x`, `y`, `z`, `orientation`, `zone_id`, `name`, `note`, `source`) "
             "VALUES (" + std::to_string(mapId) + ", " + std::to_string(x) + ", " + std::to_string(y) + ", " +
             std::to_string(check.floorZ) + ", " + std::to_string(orientation) + ", " + std::to_string(check.zoneId) +
             ", '" + safeName + "', 'Added by GM', 1)";
-        WorldDatabase.DirectExecute(insert.c_str());
+        if (!TbSqlNames::ExecuteIfSchema("ai_playerbot_camp_spot",
+                { "map", "x", "y", "z", "orientation", "zone_id", "name", "note", "source" }, insert))
+        {
+            Refuse(player, "camp", "no-table",
+                "the camp spot table is not installed; apply the module's world migration");
+            return true;
+        }
 
         uint32 newId = 0;
         std::string const idQuery = "SELECT `id` FROM `ai_playerbot_camp_spot` WHERE `map` = " + std::to_string(mapId) +
@@ -1945,8 +1952,14 @@ bool HandleCamp(Player* player, Caller const& caller, std::string_view tail)
             Say(player, "TortoiseBots: camp: no camp spot within 10 yd");
             return true;
         }
-        WorldDatabase.DirectExecute(("DELETE FROM `ai_playerbot_camp_spot` WHERE `id` = " +
-            std::to_string(found->first.id)).c_str());
+        std::string const remove = "DELETE FROM `ai_playerbot_camp_spot` WHERE `id` = " +
+            std::to_string(found->first.id);
+        if (!TbSqlNames::ExecuteIfSchema("ai_playerbot_camp_spot", { "id" }, remove))
+        {
+            Refuse(player, "camp", "no-table",
+                "the camp spot table is not installed; apply the module's world migration");
+            return true;
+        }
         sCampMgr.RemoveSpotById(found->first.id);
         Say(player, "TortoiseBots: camp: removed #" + std::to_string(found->first.id) + " '" + found->first.name + "'");
         return true;

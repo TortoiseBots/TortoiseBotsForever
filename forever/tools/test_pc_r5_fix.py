@@ -216,11 +216,10 @@ class R5CrashFix(unittest.TestCase):
         text = read(CHOOSER)
         self.assertEqual(null_dereferred_value_reads(text), [],
                          "ChooseTravelTargetAction.cpp dereferences a raw GetValue result without a null test")
-        # #260: the mount purpose reads `available mount vendors` through a named pointer that is tested; the empty list
-        # then skips the purpose (the branch's logged reason).
-        m = re.search(r'Value\s*<\s*std::vector\s*<\s*int32\s*>\s*>\s*\*\s*(\w+)\s*=\s*[^;]*"available mount vendors"', text)
-        self.assertIsNotNone(m, "the mount vendor read is not held in a null-checked Value<std::vector<int32>>*")
-        self.assertRegex(text, r'\b%s\s*\?' % re.escape(m.group(1)), "the mount vendor pointer is not null-tested")
+        # #583: the mount purpose reads the host's mount-vendor list (the `available mount vendors` value is not built
+        # on ForeverCore); the empty list skips the purpose with the branch's logged reason.
+        self.assertIn("std::vector<int32> mountVendorEntries = tbhost::travel::MountVendorEntries(bot);", text)
+        self.assertIn("if (mountVendorEntries.empty())", text)
 
     def test_the_crash_mutations_are_caught(self):
         # mutation 1: the value gone from the registry
