@@ -180,9 +180,9 @@ bool IsSolniusAdd(Unit*) { NoteBoss(); return false; }
 // false exactly as before. StayWalkDueNow is the shared stay-walk rule and is no longer a stand-in either (R9): PositionAction.cpp is in the slice.
 
 // =====================================================================================================================
-// Startup tables of other managers. Owner file: GuildOrderSources.cpp. Nothing is built.
+// Startup tables of other managers. The farm-zone source index is real now (host/TbHostGuildOrderFarm.cpp); this one
+// reader of the old table stays a stand-in because no engine order path asks it here.
 // (The enchant catalogue is real now: host/TbHostGuildOrderEnchantIndex.cpp.)
-void BuildGuildOrderSourceIndex() { NotePool(); }
 std::vector<GuildOrderEntrySource> GuildOrderSourcesFor(uint32_t) { NotePool(); return {}; }
 
 // =====================================================================================================================
@@ -366,12 +366,8 @@ namespace TortoiseBots
 namespace GuildOrders
 {
 void SetState(uint32_t, OrderState, OrderReason) { NotePool(); }
-void SetFarmZone(uint32_t, uint32_t, uint8_t, uint32_t, uint32_t) { NotePool(); }
 void SetSupply(uint32_t, SupplyStep, uint32_t, uint32_t, SupplyStep, OrderReason, uint32_t) { NotePool(); }
 void CommitAuctionZone(uint32_t, uint32_t) { NotePool(); }
-void NoteSearchFailed(uint32_t, uint32_t) { NotePool(); }
-void NoteSearchLanded(uint32_t) { NotePool(); }
-void NoteFarmZoneTargetFailed(uint32_t, uint32_t, uint32_t, float, float, float) { NotePool(); }
 uint32_t GuildBankTabCount(uint32_t) { NotePool(); return 0; }
 void NoteBankEmpty(uint32_t, uint32_t) { NotePool(); }
 void NoteMailEmpty(uint32_t, uint32_t) { NotePool(); }
@@ -395,13 +391,6 @@ std::vector<GuildOrderZoneSlice> GuildOrderZonesFor(int32_t) { NotePool(); retur
 bool GuildOrderPreyHostileToBot(Player*, int32_t) { NotePool(); return false; }
 // No spot is screened: every fishing destination counts as guarded and is skipped (LESS: none is walked).
 bool IsFishingSpotGuarded(Player*, WorldPosition const&, float) { NoteMisc(); return true; }
-TortoiseBots::GuildOrders::SourcePlan PlanGuildOrderSources(Player*, uint32_t, TortoiseBots::GuildOrders::OrderType, bool)
-{
-    NotePool();
-    TortoiseBots::GuildOrders::SourcePlan plan;
-    plan.verdict = TortoiseBots::GuildOrders::OrderReason::NoSource;
-    return plan;
-}
 void AdvanceGuildOrderAfterAuction(PlayerbotAI*, Player*, TortoiseBots::GuildOrders::OrderRecord const&, TortoiseBots::GuildOrders::OrderReason) { NotePool(); }
 }
 

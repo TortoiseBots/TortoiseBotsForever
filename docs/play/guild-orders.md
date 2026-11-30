@@ -34,12 +34,12 @@ Example: 20 Copper Ore from a bot:
 
 | Order | What the bot does |
 | :--- | :--- |
-| Farm | Only farms: it takes the item from its bags or mailbox, then gathers a herb or ore node it can see, or fishes. For a skinning item, the mobs it fights while the order runs can fill it. It never crafts, never buys at a shop or the auction house and never asks another bot. Works in the area it is already in; it does not plan a trip to a distant zone. An item every shop sells without a stock limit is refused up front with `nosource`. |
+| Farm | Only farms: it takes the item from its bags or mailbox, then gathers a herb or ore node, or fishes. When no node of the item is in reach, it walks to the nearest planned farm zone for it on its own continent and works the spawns there; a zone that runs dry, is outgrown, sees three deaths or gives no new item for an hour moves the order to the next zone of its plan, and a zone across the sea is not chosen while a zone on the bot's continent exists. For a skinning item, the mobs it fights while the order runs can fill it. It never crafts, never buys at a shop or the auction house and never asks another bot. An item every shop sells without a stock limit is refused up front with `nosource`. |
 | Craft | Crafts the item if it knows the recipe. It collects missing reagents from its bags and mailbox, crafts a missing intermediate, buys a missing reagent on the auction house, and only then gathers a reagent node in reach. With no recipe, it buys the item, then gathers or fishes for it. |
 
 The addon preview checks the order before it is created: an item the bot cannot source, or a craft it cannot make, is refused there.
 
-**Not on ForeverCore yet:** Buy orders (the server refuses them), enchant orders (refused), sub-orders to other guild bots, guild bank item withdrawals, the order time limit, keep/restock orders and the materials-you-bring option. The last three are stored but do not change what the bot does.
+**Not on ForeverCore yet:** Buy orders (the server refuses them), enchant orders (refused), sub-orders to other guild bots, guild bank item withdrawals, the order time limit, keep/restock orders and the materials-you-bring option. The last three are stored but do not change what the bot does. Farm-zone travel is for the guild's own pool bots, which run the travel strategy; a companion following a player still farms only what stands beside it.
 
 ## States
 
@@ -59,7 +59,7 @@ The order row shows a state and, for a refusal, a reason.
 
 ## Where the bot gets items
 
-For the ordered item, the bot checks its own bags and mailbox first. A farm order then gathers a node in sight or fishes, and nothing else. A craft order crafts what it can, buys a missing item or reagent on the auction house, and only gathers a node when buying is not possible. When nothing is left to try, the order ends `cant`.
+For the ordered item, the bot checks its own bags and mailbox first. A farm order then gathers a node in reach or fishes; when the item's node does not grow where it stands, it plans the nearest zone for the item on its own continent, travels there through the normal travel layer and works the spawns. It moves on to the next planned zone when the current one runs dry, the bot outlevels it, it dies three times there or an hour passes without a new item. A zone across the sea is not chosen while a zone on the bot's continent exists, and an item whose only farm zones are across the sea ends as no source: the bot does not cross. Owned companions and hired bots keep the local farm: they do not run the engine's travel layer. A craft order crafts what it can, buys a missing item or reagent on the auction house, and only gathers a node when buying is not possible. When nothing is left to try, the order ends `cant`.
 
 Auction purchases spend guild gold first, up to the order's `gold=` cap, then the bot's own gold (also within that cap). The bot draws the guild gold at a guild banker near the auction house, in one visit per purchase; whatever it does not spend is paid back into the bank on its next banker visit. Bank gold is used only for an order that carries a `gold=` cap, that you gave while your guild rank could withdraw gold, and whose giver still holds that right: the officer-notes right that lets you give orders is not the same permission, and a demotion or leaving the guild stops the draw at the next banker visit. With [`AiPlayerbot.GuildOrderBankGold`](../server/settings/guild-orders.md#aiplayerbotguildorderbankgold) off, without a `gold=` cap, without that right, or when the bot rank may not withdraw guild gold, it uses its own gold only. Purchases also walk away from listings far above the item's usual price, so an order without a `gold=` cap cannot overpay.
 
