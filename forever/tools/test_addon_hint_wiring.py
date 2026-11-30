@@ -301,7 +301,7 @@ def check_no_raw_db():
         if hits:
             found[str(path.relative_to(ROOT))] = hits
     allowed = {"forever/src/host/TbWorldQueryHelpers.h", "forever/src/host/TbCharStore.h",
-               "forever/src/host/TbSqlNames.h",
+               "forever/src/host/TbSqlNames.h", "forever/src/host/TbWorldWrite.h",
                "forever/src/host/TbUnported.h", "forever/src/host/TbTravelNodeHelpers.h",
                "forever/src/host/travel/TbTravelNodeCore.h",
                "forever/src/TbBotMgr.cpp"}

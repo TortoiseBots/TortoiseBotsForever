@@ -3,6 +3,7 @@
 #include "runtime/CommandedGroupQuery.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "PullActions.h"
 #include "PatchwerkSoakerActions.h"
@@ -672,9 +673,10 @@ bool PullEndAction::Execute(Event& event)
         bool wasCommand = strategy->IsCommandActive();
         bool wasPullback = strategy->IsCommandPullback();
         bool hadPullBack = strategy->HadPullBack();
-        if (wasCommand && (wasPullback != hadPullBack))
+        PullBackRestore const restore = PullBackAfterPull(wasCommand, wasPullback, hadPullBack);
+        if (restore.change)
         {
-            ai->ChangeStrategy((hadPullBack ? "+" : "-") + std::string("pull back"),
+            ai->ChangeStrategy((restore.enable ? "+" : "-") + std::string("pull back"),
                 BotState::BOT_STATE_ALL);
         }
 

@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 564 keys, 555 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 154 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 584 keys, 574 with a literal default, 10 computed; 18 reads with a non-literal key are not listed.
+# 133 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -284,7 +284,7 @@ AiPlayerbot.AhBot.MaxListingsPerTick = 10
 AiPlayerbot.AhBot.CompleteItemValueOverride.Enabled = 0
 
 # AiPlayerbot.AhBot.CompleteItemValueOverride.Items  (string, PlayerbotAIConfig.cpp:413)
-AiPlayerbot.AhBot.CompleteItemValueOverride.Items = 
+AiPlayerbot.AhBot.CompleteItemValueOverride.Items =
 
 # AiPlayerbot.AhBot.CompleteItemValueOverride.DoApplyBidVariations  (bool, PlayerbotAIConfig.cpp:414)
 AiPlayerbot.AhBot.CompleteItemValueOverride.DoApplyBidVariations = 0
@@ -629,7 +629,7 @@ AiPlayerbot.AhBot.ListedItemLevelRestrict.MinItemLevel = 0
 AiPlayerbot.AhBot.ListedItemLevelRestrict.MaxItemLevel = 999
 
 # AiPlayerbot.AhBot.ListedItemLevelRestrict.ExceptionItemIDs  (string, PlayerbotAIConfig.cpp:570)
-AiPlayerbot.AhBot.ListedItemLevelRestrict.ExceptionItemIDs = 
+AiPlayerbot.AhBot.ListedItemLevelRestrict.ExceptionItemIDs =
 
 # AiPlayerbot.AhBot.ListedItemIDRestrict.Enabled  (bool, PlayerbotAIConfig.cpp:571)
 AiPlayerbot.AhBot.ListedItemIDRestrict.Enabled = 0
@@ -641,7 +641,7 @@ AiPlayerbot.AhBot.ListedItemIDRestrict.MinItemID = 0
 AiPlayerbot.AhBot.ListedItemIDRestrict.MaxItemID = 200000
 
 # AiPlayerbot.AhBot.ListedItemIDRestrict.ExceptionItemIDs  (string, PlayerbotAIConfig.cpp:574)
-AiPlayerbot.AhBot.ListedItemIDRestrict.ExceptionItemIDs = 
+AiPlayerbot.AhBot.ListedItemIDRestrict.ExceptionItemIDs =
 
 # AiPlayerbot.AhBot.EquipItemUseOrEquipLevelRestrict.Enabled  (bool, PlayerbotAIConfig.cpp:575)
 AiPlayerbot.AhBot.EquipItemUseOrEquipLevelRestrict.Enabled = 1
@@ -653,7 +653,7 @@ AiPlayerbot.AhBot.EquipItemUseOrEquipLevelRestrict.MinLevel = 0
 AiPlayerbot.AhBot.EquipItemUseOrEquipLevelRestrict.MaxLevel = 60
 
 # AiPlayerbot.AhBot.EquipItemUseOrEquipLevelRestrict.ExceptionItemIDs  (string, PlayerbotAIConfig.cpp:578)
-AiPlayerbot.AhBot.EquipItemUseOrEquipLevelRestrict.ExceptionItemIDs = 
+AiPlayerbot.AhBot.EquipItemUseOrEquipLevelRestrict.ExceptionItemIDs =
 
 # AiPlayerbot.AhBot.DisabledItemTextFilter  (bool, PlayerbotAIConfig.cpp:579)
 AiPlayerbot.AhBot.DisabledItemTextFilter = 1
@@ -668,7 +668,7 @@ AiPlayerbot.AhBot.DisabledRecipeProducedItemClassSubClasses = 2:*,4:*,15:2,15:5
 AiPlayerbot.AhBot.DisabledInvalidItemIDs = 17,37,88,91,100,119,128,138,143,156,734,813,876,895,896,900,913,931,956,958,960,964,996,997,1014,1020,1021,1024,1025,1027-1029,1041,1057,1113,1114,1133,1134,1162,1166,1167,1192,1193,1222,1255,1259,1298,1324,1352,1356,1402,1450,1487,1623,1672,1902,1911,1914,1923,1977,2016,2081,2128,2133,2136,2184,2273,2275,2288,2305,2306,2320,2321,2324,2325,2377,2410,2413,2415,2441-2444,2477,2481-2487,2496-2503,2550,2556,2588,2599,2604,2605,2638,2664,2665,2668,2678,2688,2692,2693,2705,2715,2755,2810,2880,2891-2893,2918,2920-2922,2927,2929,2931,2932,2946,2947,2995,3003-3005,3031,3046,3052,3062,3063,3068,3107,3111,3122,3131,3135,3137,3144,3148,3168,3222,3245,3260,3316,3320,3368,3371,3372,3466,3513,3516,3536,3584,3648,3675,3686,3707,3713,3744,3772,3774-3777,3857,3861,3884,3895,3934,3952-3959,3977-3984,3988,3991,4008-4015,4143,4191,4193,4196,4200,4273,4289,4291,4340-4342,4399,4400,4470,4471,4524,4688,4703,4749,4761,4763,4773,4774,4868,4912,4959,5004,5005,5008,5010,5013,5024,5043,5044,5049,5056,5091,5106,5108,5150,5184,5220,5229,5235,5255,5259,5283,5330,5333,5349,5350,5353,5362-5364,5367,5370,5371,5377,5379,5389,5400,5417,5418,5435,5455,5495,5509-5512,5515,5517,5518,5531,5549,5550,5555,5560,5562,5563,5577,5600,5625,5632,5639,5641,5645,5646,5654,5657,5660,5663,5670,5681,5748,5823,5828,5845,5859,5874,5875,5878,5968,6130,6131,6150,6174,6182,6183,6216,6222,6225,6227,6232,6260,6261,6273,6276-6280,6297,6301,6308,6343,6345,6364,6374,6376,6435,6455,6490-6492,6495-6498,6500,6501,6516,6544,6589,6623,6648-6651,6698,6707,6708,6711,6715,6717,6718,6724,6728,6734,6736,6834,6891,6927,6949,6950,6988,7093,7134,7135,7170,7187,7188,7190,7192,7206,7208,7268,7271,7333,7426,7427,7466,7467,7497,7547,7548,7550,7678-7681,7733,7737,7769-7771,7867,7923,7977,8072,8075-8079,8147,8164,8343,8383,8388,8425-8427,8546,8547,8583,8585,8589,8590,8627,8628,8630,8633,8756-8765,8768-8816,8818-8826,8828-8830,8832-8835,8837,8840-8844,8847-8907,8909-8922,8925-8931,8933-8945,8947,8954,8955,8958,8960-8969,8971,8972,8974-8978,8980,8981,8983-9029,9031-9035,9037,9039-9044,9046-9059,9062-9087,9089-9105,9123-9143,9145-9148,9150-9152,9156-9162,9164-9171,9174-9178,9180-9185,9188,9190-9195,9198-9205,9207-9209,9211,9212,9214-9219,9221-9223,9225-9231,9239,9254,9280-9282,9284,9311,9316,9319,9325,9330,9365,9421,9438,9440,9441,9443,9593-9597,9700,9701,9888,10290,10303,10304,10313,10319,10322,10324,10457,10464,10579,10580,10595,10647,10648,10662,10691-10694,10918,11111,11131,11149,11170,11222,11230,11264,11270,11282,11283,11413,11470,11507,11511,11602,11609,11613,11616,11903,11947,11949,11954,12241,12258,12263,12347-12349,12468,12567,12615-12617,12648,12649,12723,12731,12787,12816,12817,12826,12831,12832,12847,12866,12885,12904,12943,12947,12991,13155,13159,13316,13370,13477,13480,13500,13612,13673,13879,13880,13887,13891,13904-13906,13908,13910-13912,13915-13917,14062,14083,14339,14341,14389,14390,14392,14481,14488,14550,14586,14645,14891,15326,15327,15448,15756,15769,15843,15845,16026,16041,16042,16047,16072,16073,16082-16085,16165,16171,16180,16339,16664,16792,16967-16970,16973,16999,17024,17027,17195,17242,17262,17302,17305,17308,17323,17325,17362,17363,17696,17758,17882,17887,18002,18151,18153,18154,18235,18256,18341,18342,18492,18540,18566,18567,18599,18636,18642,18643,18651,18964,19004-19013,19642,19725,19775,19880,19882,19924,19960,20018,20020,20021,20337,20364,20404,20416,20418-20420,20432,20433,20435,20436,20447-20450,20454-20456,20591,20596,20708,20834,20952,20953,21043,21113,21135,21140,21141,21150,21168,21171,21228,21369,21442,21536,21560,21577,21578,21591,21816,21818,21819,21822,21823,21831,21975,21979-21981,22020,22042,22045,22058,22140-22145,22154-22172,22178,22262,22263,22283-22300,22373-22376,22386,22387,22584,22596,22709,22733,22822,22895,23055,23227,23360,23567,23578,23579,23683,23684,23725,23727,23728,24071,24283
 
 # AiPlayerbot.AhBot.DisabledCustomItemIDs  (string, PlayerbotAIConfig.cpp:622)
-AiPlayerbot.AhBot.DisabledCustomItemIDs = 
+AiPlayerbot.AhBot.DisabledCustomItemIDs =
 
 # AiPlayerbot.AhBot.ListProportion.ListMultipliedItemIDs  (string, PlayerbotAIConfig.cpp:640)
 AiPlayerbot.AhBot.ListProportion.ListMultipliedItemIDs = 2589:10,2592:10,4306:10,4338:10,14047:10,2318:10,2319:10,4234:10,4304:10,8170:10,2770:10,2771:10,2772:10,2775:10,2776:10,3858:10,7911:10,10620:10,2835:10,2836:10,2838:10,12365:10,7912:10,765:10,785:10,2447:10,2449:10,2450:10,2452:10,2453:10,3355:10,3356:10,3357:10,3358:10,3369:10,3818:10,3819:10,3820:10,3821:10,4625:10,8153:10,8831:10,8836:10,8838:10,8839:10,8845:10,8846:10,13463:10,13464:10,13465:10,13466:10,13467:10,13468:10,10938:10,10939:10,10940:10,10978:10,10998:10,11082:10,11084:10,11128:10,11134:10,11135:10,11138:10,11139:10,11174:10,11175:10,11177:10,11178:10,14343:10,16202:10,16203:10,16204:10,774:10,818:10,1206:10,1210:10,1529:10,1705:10,3864:10,7909:10,7910:10,12361:10,12364:10,12799:10,12800:10,118:5,858:5,929:5,2455:5,2456:5,3827:5,3928:5,6149:5,13443:5,13446:5,18253:5
@@ -851,7 +851,7 @@ AiPlayerbot.RandomGearAllowPvP = 0
 AiPlayerbot.RandomGearBlacklist = 10,163,19972,58260,21524,21525,7
 
 # AiPlayerbot.RandomGearWhitelist  (string, PlayerbotAIConfig.cpp:781)
-AiPlayerbot.RandomGearWhitelist = 
+AiPlayerbot.RandomGearWhitelist =
 
 # AiPlayerbot.RandomGearProgression  (bool, PlayerbotAIConfig.cpp:782)
 AiPlayerbot.RandomGearProgression = 1
@@ -890,7 +890,7 @@ AiPlayerbot.JumpHSpeed = 7.0
 AiPlayerbot.ForceRebuffOnReadyCheck = 0
 
 # AiPlayerbot.BotAreaTriggers  (string, PlayerbotAIConfig.cpp:804)
-AiPlayerbot.BotAreaTriggers = 
+AiPlayerbot.BotAreaTriggers =
 
 # AiPlayerbot.IterationsPerTick  (int, PlayerbotAIConfig.cpp:806)
 AiPlayerbot.IterationsPerTick = 100
@@ -924,6 +924,9 @@ AiPlayerbot.FailedActionCacheMaxEntries = 64
 
 # AiPlayerbot.RandomBotQuestItems  (string, PlayerbotAIConfig.cpp:835)
 AiPlayerbot.RandomBotQuestItems = 6948,5175,5176,5177,5178,16309,12382,13704,11000,22754
+
+# AiPlayerbot.RandomBotSpellIds  (string, PlayerbotAIConfig.cpp:836)
+AiPlayerbot.RandomBotSpellIds =
 
 # AiPlayerbot.PvpProhibitedZoneIds  (string, PlayerbotAIConfig.cpp:837)
 AiPlayerbot.PvpProhibitedZoneIds = 2255,656,2361,2362,2363,976,35,2268,3425,392,541,1446,3828,3712,3738,3565,3539,3623,4152,3988,4658,4284,4418,4436,4275,4323
@@ -979,11 +982,27 @@ AiPlayerbot.LineagePoolCeiling = 10
 # AiPlayerbot.LineageJoinParentGuild  (bool, PlayerbotAIConfig.cpp:866)
 AiPlayerbot.LineageJoinParentGuild = 1
 
+# AiPlayerbot.RandomBotStallRelogMinutes  (int, PlayerbotAIConfig.cpp:868)
+AiPlayerbot.RandomBotStallRelogMinutes = 45
+
+# AiPlayerbot.MinRandomBotRandomizeTime  (int, PlayerbotAIConfig.cpp:869)
+AiPlayerbot.MinRandomBotRandomizeTime = 21600
+
+# AiPlayerbot.MaxRandomBotRandomizeTime  (int, PlayerbotAIConfig.cpp:870)
+#   default is computed in the code: config.GetIntDefault("AiPlayerbot.MaxRandomRandomizeTime", 24 * 3600)
+# AiPlayerbot.MaxRandomBotRandomizeTime =
+
 # AiPlayerbot.MaxRandomRandomizeTime  (int, PlayerbotAIConfig.cpp:871)
 AiPlayerbot.MaxRandomRandomizeTime = 86400
 
+# AiPlayerbot.MinRandomBotChangeStrategyTime  (int, PlayerbotAIConfig.cpp:872)
+AiPlayerbot.MinRandomBotChangeStrategyTime = 1800
+
+# AiPlayerbot.MaxRandomBotChangeStrategyTime  (int, PlayerbotAIConfig.cpp:873)
+AiPlayerbot.MaxRandomBotChangeStrategyTime = 7200
+
 # AiPlayerbot.PinnedBots  (string, PlayerbotAIConfig.cpp:883)
-AiPlayerbot.PinnedBots = 
+AiPlayerbot.PinnedBots =
 
 # AiPlayerbot.EnableMinimalMove  (bool, PlayerbotAIConfig.cpp:894)
 AiPlayerbot.EnableMinimalMove = 1
@@ -991,14 +1010,17 @@ AiPlayerbot.EnableMinimalMove = 1
 # AiPlayerbot.TransportTeleportType  (int, PlayerbotAIConfig.cpp:896)
 AiPlayerbot.TransportTeleportType = 2
 
+# AiPlayerbot.MaxRandomBotsPriceChangeInterval  (int, PlayerbotAIConfig.cpp:898)
+AiPlayerbot.MaxRandomBotsPriceChangeInterval = 172800
+
 # AiPlayerbot.ShouldQueryAHListingsOutsideOfAH  (bool, PlayerbotAIConfig.cpp:900)
 AiPlayerbot.ShouldQueryAHListingsOutsideOfAH = 1
 
 # AiPlayerbot.AhOverVendorItemIds  (string, PlayerbotAIConfig.cpp:901)
-AiPlayerbot.AhOverVendorItemIds = 
+AiPlayerbot.AhOverVendorItemIds =
 
 # AiPlayerbot.VendorOverAHItemIds  (string, PlayerbotAIConfig.cpp:902)
-AiPlayerbot.VendorOverAHItemIds = 
+AiPlayerbot.VendorOverAHItemIds =
 
 # AiPlayerbot.AhSellBlacklist  (string, PlayerbotAIConfig.cpp:903)
 AiPlayerbot.AhSellBlacklist = 18256
@@ -1057,6 +1079,9 @@ AiPlayerbot.LogValuesPerTick = 0
 # AiPlayerbot.FleeingEnabled  (bool, PlayerbotAIConfig.cpp:952)
 AiPlayerbot.FleeingEnabled = 1
 
+# AiPlayerbot.PoolMeleeHoldGround  (bool, PlayerbotAIConfig.cpp:953)
+AiPlayerbot.PoolMeleeHoldGround = 0
+
 # AiPlayerbot.AltBots  (bool, PlayerbotAIConfig.cpp:954)
 AiPlayerbot.AltBots = 0
 
@@ -1072,17 +1097,20 @@ AiPlayerbot.HazardEvasionDistance = 12.0
 # AiPlayerbot.RandomBotMaxLevel  (int, PlayerbotAIConfig.cpp:960)
 AiPlayerbot.RandomBotMaxLevel = 60
 
+# AiPlayerbot.EnableRandomTeleports  (bool, PlayerbotAIConfig.cpp:963)
+AiPlayerbot.EnableRandomTeleports = 1
+
 # AiPlayerbot.RandomBotFactionRatio  (int, PlayerbotAIConfig.cpp:965)
 AiPlayerbot.RandomBotFactionRatio = 50
 
 # AiPlayerbot.RandomBotStartZoneWeights  (string, PlayerbotAIConfig.cpp:969)
-AiPlayerbot.RandomBotStartZoneWeights = 
+AiPlayerbot.RandomBotStartZoneWeights =
 
 # AiPlayerbot.RandomBotNameStyleWeights  (string, PlayerbotAIConfig.cpp:983)
 AiPlayerbot.RandomBotNameStyleWeights = 55,20,25
 
 # AiPlayerbot.RandomBotNamesFile  (string, PlayerbotAIConfig.cpp:987)
-AiPlayerbot.RandomBotNamesFile = 
+AiPlayerbot.RandomBotNamesFile =
 
 # AiPlayerbot.AllowIsolatedCustomStartingZones  (bool, PlayerbotAIConfig.cpp:988)
 AiPlayerbot.AllowIsolatedCustomStartingZones = 0
@@ -1098,6 +1126,9 @@ AiPlayerbot.WalkTargetOffset = 2.5
 
 # AiPlayerbot.HuntRares  (bool, PlayerbotAIConfig.cpp:993)
 AiPlayerbot.HuntRares = 1
+
+# AiPlayerbot.AbandonedInstanceGraceSec  (int, PlayerbotAIConfig.cpp:994)
+AiPlayerbot.AbandonedInstanceGraceSec = 90
 
 # AiPlayerbot.RepopAtGraveyard  (bool, PlayerbotAIConfig.cpp:995)
 AiPlayerbot.RepopAtGraveyard = 1
@@ -1267,8 +1298,11 @@ AiPlayerbot.HireGearStartTier = 0
 # AiPlayerbot.HireGearUnlockAccountWide  (bool, PlayerbotAIConfig.cpp:1111)
 AiPlayerbot.HireGearUnlockAccountWide = 0
 
+# AiPlayerbot.HireGearAllQuestsAvailable  (bool, PlayerbotAIConfig.cpp:1112)
+AiPlayerbot.HireGearAllQuestsAvailable = 0
+
 # AiPlayerbot.HireGearOptionalMaps  (string, PlayerbotAIConfig.cpp:1115)
-AiPlayerbot.HireGearOptionalMaps = 
+AiPlayerbot.HireGearOptionalMaps =
 
 # AiPlayerbot.HireGearTierCostMultipliers  (string, PlayerbotAIConfig.cpp:1117)
 AiPlayerbot.HireGearTierCostMultipliers = 1,1.5,2,3,4,5,6,6
@@ -1395,7 +1429,7 @@ AiPlayerbot.DecisionCapture.KeyframeEvery = 60
 AiPlayerbot.DecisionCapture.LastRunMinutes = 5
 
 # AiPlayerbot.BotGossipNpcs  (string, PlayerbotAIConfig.cpp:1221)
-AiPlayerbot.BotGossipNpcs = 
+AiPlayerbot.BotGossipNpcs =
 
 # AiPlayerbot.OpenGoSpell  (int, PlayerbotAIConfig.cpp:1228)
 AiPlayerbot.OpenGoSpell = 6477
@@ -1403,313 +1437,356 @@ AiPlayerbot.OpenGoSpell = 6477
 # AiPlayerbot.RandomChangeMultiplier  (float, PlayerbotAIConfig.cpp:1230)
 AiPlayerbot.RandomChangeMultiplier = 1.0
 
-# AiPlayerbot.CombatStrategies  (string, PlayerbotAIConfig.cpp:1236)
-AiPlayerbot.CombatStrategies = 
+# AiPlayerbot.RandomBotCombatStrategies  (string, PlayerbotAIConfig.cpp:1232)
+AiPlayerbot.RandomBotCombatStrategies = +dps assist,-threat
 
-# AiPlayerbot.CommandPrefix  (string, PlayerbotAIConfig.cpp:1241)
-AiPlayerbot.CommandPrefix = 
+# AiPlayerbot.RandomBotNonCombatStrategies  (string, PlayerbotAIConfig.cpp:1235)
+AiPlayerbot.RandomBotNonCombatStrategies = +grind,+loot,+custom::say,+wander
 
-# AiPlayerbot.CommandSeparator  (string, PlayerbotAIConfig.cpp:1242)
+# AiPlayerbot.RandomBotReactStrategies  (string, PlayerbotAIConfig.cpp:1236)
+AiPlayerbot.RandomBotReactStrategies =
+
+# AiPlayerbot.RandomBotDeadStrategies  (string, PlayerbotAIConfig.cpp:1237)
+AiPlayerbot.RandomBotDeadStrategies =
+
+# AiPlayerbot.CombatStrategies  (string, PlayerbotAIConfig.cpp:1238)
+AiPlayerbot.CombatStrategies =
+
+# AiPlayerbot.NonCombatStrategies  (string, PlayerbotAIConfig.cpp:1239)
+AiPlayerbot.NonCombatStrategies = +return,+delayed roll,+loot
+
+# AiPlayerbot.ReactStrategies  (string, PlayerbotAIConfig.cpp:1240)
+AiPlayerbot.ReactStrategies =
+
+# AiPlayerbot.DeadStrategies  (string, PlayerbotAIConfig.cpp:1241)
+AiPlayerbot.DeadStrategies =
+
+# AiPlayerbot.CommandPrefix  (string, PlayerbotAIConfig.cpp:1243)
+AiPlayerbot.CommandPrefix =
+
+# AiPlayerbot.CommandSeparator  (string, PlayerbotAIConfig.cpp:1244)
 #   default is computed in the code: "\\\\"
 # AiPlayerbot.CommandSeparator =
 
-# AiPlayerbot.PerfMonEnabled  (bool, PlayerbotAIConfig.cpp:1244)
+# AiPlayerbot.PerfMonEnabled  (bool, PlayerbotAIConfig.cpp:1246)
 AiPlayerbot.PerfMonEnabled = 0
 
-# AiPlayerbot.ExplicitDbStoreSave  (bool, PlayerbotAIConfig.cpp:1245)
+# AiPlayerbot.ExplicitDbStoreSave  (bool, PlayerbotAIConfig.cpp:1247)
 AiPlayerbot.ExplicitDbStoreSave = 0
 
-# AiPlayerbot.RandomBotBgEnabled  (bool, PlayerbotAIConfig.cpp:1255)
+# AiPlayerbot.RandomBotBgEnabled  (bool, PlayerbotAIConfig.cpp:1257)
 AiPlayerbot.RandomBotBgEnabled = 1
 
-# AiPlayerbot.ClassRace.UseFixedClassRaceCounts  (bool, PlayerbotAIConfig.cpp:1266)
+# AiPlayerbot.ClassRace.UseFixedClassRaceCounts  (bool, PlayerbotAIConfig.cpp:1268)
 AiPlayerbot.ClassRace.UseFixedClassRaceCounts = 0
 
-# AiPlayerbot.BotCheats  (string, PlayerbotAIConfig.cpp:1372)
+# AiPlayerbot.BotCheats  (string, PlayerbotAIConfig.cpp:1374)
 AiPlayerbot.BotCheats = repair,breath
 
-# AiPlayerbot.RndBotCheats  (string, PlayerbotAIConfig.cpp:1374)
+# AiPlayerbot.RndBotCheats  (string, PlayerbotAIConfig.cpp:1376)
 AiPlayerbot.RndBotCheats = repair,breath,item
 
-# AiPlayerbot.CombatMonitor  (bool, PlayerbotAIConfig.cpp:1376)
+# AiPlayerbot.CombatMonitor  (bool, PlayerbotAIConfig.cpp:1378)
 AiPlayerbot.CombatMonitor = 0
 
-# AiPlayerbot.CombatTimeline  (bool, PlayerbotAIConfig.cpp:1377)
+# AiPlayerbot.CombatTimeline  (bool, PlayerbotAIConfig.cpp:1379)
 AiPlayerbot.CombatTimeline = 0
 
-# AiPlayerbot.RaidBossDiagnostics  (bool, PlayerbotAIConfig.cpp:1378)
+# AiPlayerbot.RaidBossDiagnostics  (bool, PlayerbotAIConfig.cpp:1380)
 AiPlayerbot.RaidBossDiagnostics = 0
 
-# AiPlayerbot.AllowedLogFiles  (string, PlayerbotAIConfig.cpp:1379)
+# AiPlayerbot.AllowedLogFiles  (string, PlayerbotAIConfig.cpp:1381)
 AiPlayerbot.AllowedLogFiles = bot_events.csv,deaths.csv
 
-# AiPlayerbot.LogRetentionDays  (int, PlayerbotAIConfig.cpp:1380)
+# AiPlayerbot.LogRetentionDays  (int, PlayerbotAIConfig.cpp:1382)
 AiPlayerbot.LogRetentionDays = 3
 
-# AiPlayerbot.DebugFilter  (string, PlayerbotAIConfig.cpp:1382)
+# AiPlayerbot.DebugFilter  (string, PlayerbotAIConfig.cpp:1384)
 AiPlayerbot.DebugFilter = add gathering loot,check values,emote,check mount state,jump
 
-# AiPlayerbot.RandomBotAccountPrefix  (string, PlayerbotAIConfig.cpp:1419)
+# AiPlayerbot.RandomBotAccountPrefix  (string, PlayerbotAIConfig.cpp:1413)
 AiPlayerbot.RandomBotAccountPrefix = RNDBOT
 
-# AiPlayerbot.EnableGreet  (bool, PlayerbotAIConfig.cpp:1428)
+# AiPlayerbot.EnableGreet  (bool, PlayerbotAIConfig.cpp:1422)
 AiPlayerbot.EnableGreet = 1
 
-# AiPlayerbot.GreetCooldown  (int, PlayerbotAIConfig.cpp:1429)
+# AiPlayerbot.GreetCooldown  (int, PlayerbotAIConfig.cpp:1423)
 AiPlayerbot.GreetCooldown = 600
 
-# AiPlayerbot.RandomBotGreet  (bool, PlayerbotAIConfig.cpp:1430)
+# AiPlayerbot.RandomBotGreet  (bool, PlayerbotAIConfig.cpp:1424)
 AiPlayerbot.RandomBotGreet = 0
 
-# AiPlayerbot.PassingBuffs  (bool, PlayerbotAIConfig.cpp:1431)
+# AiPlayerbot.PassingBuffs  (bool, PlayerbotAIConfig.cpp:1425)
 AiPlayerbot.PassingBuffs = 1
 
-# AiPlayerbot.XPRate  (float, PlayerbotAIConfig.cpp:1432)
+# AiPlayerbot.XPRate  (float, PlayerbotAIConfig.cpp:1426)
 AiPlayerbot.XPRate = 3.0
 
-# AiPlayerbot.DisableActivityPriorities  (bool, PlayerbotAIConfig.cpp:1433)
+# AiPlayerbot.DisableActivityPriorities  (bool, PlayerbotAIConfig.cpp:1427)
 AiPlayerbot.DisableActivityPriorities = 1
 
-# AiPlayerbot.ForceActiveWhenNearPlayer  (bool, PlayerbotAIConfig.cpp:1434)
+# AiPlayerbot.ForceActiveWhenNearPlayer  (bool, PlayerbotAIConfig.cpp:1428)
 AiPlayerbot.ForceActiveWhenNearPlayer = 0
 
-# AiPlayerbot.LimitCombatActivity  (bool, PlayerbotAIConfig.cpp:1435)
+# AiPlayerbot.LimitCombatActivity  (bool, PlayerbotAIConfig.cpp:1429)
 AiPlayerbot.LimitCombatActivity = 0
 
-# AiPlayerbot.GuildOrderAlwaysActive  (bool, PlayerbotAIConfig.cpp:1436)
+# AiPlayerbot.GuildOrderAlwaysActive  (bool, PlayerbotAIConfig.cpp:1430)
 AiPlayerbot.GuildOrderAlwaysActive = 1
 
-# AiPlayerbot.CraftToolsAlways  (bool, PlayerbotAIConfig.cpp:1438)
+# AiPlayerbot.CraftToolsAlways  (bool, PlayerbotAIConfig.cpp:1432)
 AiPlayerbot.CraftToolsAlways = 1
 
-# AiPlayerbot.GuildOrderBankGold  (bool, PlayerbotAIConfig.cpp:1439)
+# AiPlayerbot.GuildOrderBankGold  (bool, PlayerbotAIConfig.cpp:1433)
 AiPlayerbot.GuildOrderBankGold = 0
 
-# AiPlayerbot.GuildOrderPlayerBuy  (bool, PlayerbotAIConfig.cpp:1440)
+# AiPlayerbot.GuildOrderPlayerBuy  (bool, PlayerbotAIConfig.cpp:1434)
 AiPlayerbot.GuildOrderPlayerBuy = 0
 
-# AiPlayerbot.GuildOrderSubOrderDepth  (int, PlayerbotAIConfig.cpp:1442)
+# AiPlayerbot.GuildOrderSubOrderDepth  (int, PlayerbotAIConfig.cpp:1436)
 AiPlayerbot.GuildOrderSubOrderDepth = 3
 
-# AiPlayerbot.botActiveAlone  (int, PlayerbotAIConfig.cpp:1445)
+# AiPlayerbot.botActiveAlone  (int, PlayerbotAIConfig.cpp:1439)
 AiPlayerbot.botActiveAlone = 10
 
-# AiPlayerbot.RandombotsWalkingRPG  (bool, PlayerbotAIConfig.cpp:1446)
+# AiPlayerbot.RandombotsWalkingRPG  (bool, PlayerbotAIConfig.cpp:1440)
 AiPlayerbot.RandombotsWalkingRPG = 0
 
-# AiPlayerbot.minEnchantingBotLevel  (int, PlayerbotAIConfig.cpp:1447)
+# AiPlayerbot.minEnchantingBotLevel  (int, PlayerbotAIConfig.cpp:1441)
 AiPlayerbot.minEnchantingBotLevel = 10
 
-# AiPlayerbot.PullBackDpsJoinDelay  (int, PlayerbotAIConfig.cpp:1449)
+# AiPlayerbot.PullBackDpsJoinDelay  (int, PlayerbotAIConfig.cpp:1443)
 AiPlayerbot.PullBackDpsJoinDelay = 5
 
-# AiPlayerbot.PullBackMaxReturnTime  (int, PlayerbotAIConfig.cpp:1450)
+# AiPlayerbot.PullBackMaxReturnTime  (int, PlayerbotAIConfig.cpp:1444)
 AiPlayerbot.PullBackMaxReturnTime = 15
 
-# AiPlayerbot.RangedPull  (bool, PlayerbotAIConfig.cpp:1451)
+# AiPlayerbot.RangedPull  (bool, PlayerbotAIConfig.cpp:1445)
 AiPlayerbot.RangedPull = 1
 
-# AiPlayerbot.RangedPullMeleeApproach  (float, PlayerbotAIConfig.cpp:1452)
+# AiPlayerbot.RangedPullMeleeApproach  (float, PlayerbotAIConfig.cpp:1446)
 AiPlayerbot.RangedPullMeleeApproach = 20.0
 
-# AiPlayerbot.RandomBotStartLevelMin  (int, PlayerbotAIConfig.cpp:1453)
+# AiPlayerbot.RandomBotStartLevelMin  (int, PlayerbotAIConfig.cpp:1447)
 AiPlayerbot.RandomBotStartLevelMin = 5
 
-# AiPlayerbot.RandomBotStartLevelMax  (int, PlayerbotAIConfig.cpp:1454)
+# AiPlayerbot.RandomBotStartLevelMax  (int, PlayerbotAIConfig.cpp:1448)
 AiPlayerbot.RandomBotStartLevelMax = 60
 
-# AiPlayerbot.GearScoreCheck  (bool, PlayerbotAIConfig.cpp:1455)
+# AiPlayerbot.GearScoreCheck  (bool, PlayerbotAIConfig.cpp:1449)
 AiPlayerbot.GearScoreCheck = 0
 
-# AiPlayerbot.LevelCheck  (int, PlayerbotAIConfig.cpp:1456)
+# AiPlayerbot.LevelCheck  (int, PlayerbotAIConfig.cpp:1450)
 AiPlayerbot.LevelCheck = 30
 
-# AiPlayerbot.RandomBotInvitePlayer  (bool, PlayerbotAIConfig.cpp:1461)
+# AiPlayerbot.RandomBotInvitePlayer  (bool, PlayerbotAIConfig.cpp:1455)
 AiPlayerbot.RandomBotInvitePlayer = 0
 
-# AiPlayerbot.RandomBotGroupNearby  (bool, PlayerbotAIConfig.cpp:1462)
+# AiPlayerbot.RandomBotGroupNearby  (bool, PlayerbotAIConfig.cpp:1456)
 AiPlayerbot.RandomBotGroupNearby = 0
 
-# AiPlayerbot.RandomBotRaidNearby  (bool, PlayerbotAIConfig.cpp:1463)
+# AiPlayerbot.RandomBotRaidNearby  (bool, PlayerbotAIConfig.cpp:1457)
 AiPlayerbot.RandomBotRaidNearby = 1
 
-# AiPlayerbot.Observability  (bool, PlayerbotAIConfig.cpp:1465)
+# AiPlayerbot.Observability  (bool, PlayerbotAIConfig.cpp:1459)
 AiPlayerbot.Observability = 1
 
-# AiPlayerbot.EnableActionLog  (bool, PlayerbotAIConfig.cpp:1470)
+# AiPlayerbot.EnableActionLog  (bool, PlayerbotAIConfig.cpp:1464)
 AiPlayerbot.EnableActionLog = 1
 
-# AiPlayerbot.ActionLogScope  (string, PlayerbotAIConfig.cpp:1474)
+# AiPlayerbot.ActionLogScope  (string, PlayerbotAIConfig.cpp:1468)
 AiPlayerbot.ActionLogScope = commanded
 
-# AiPlayerbot.ActionLogMaxFileMB  (int, PlayerbotAIConfig.cpp:1478)
+# AiPlayerbot.ActionLogMaxFileMB  (int, PlayerbotAIConfig.cpp:1472)
 AiPlayerbot.ActionLogMaxFileMB = 100
 
-# AiPlayerbot.ActionLogMaxAgeDays  (int, PlayerbotAIConfig.cpp:1479)
+# AiPlayerbot.ActionLogMaxAgeDays  (int, PlayerbotAIConfig.cpp:1473)
 AiPlayerbot.ActionLogMaxAgeDays = 3
 
-# AiPlayerbot.ActionCountsLog  (bool, PlayerbotAIConfig.cpp:1481)
+# AiPlayerbot.ActionCountsLog  (bool, PlayerbotAIConfig.cpp:1475)
 AiPlayerbot.ActionCountsLog = 0
 
-# AiPlayerbot.HealerDiagnostics  (bool, PlayerbotAIConfig.cpp:1482)
+# AiPlayerbot.HealerDiagnostics  (bool, PlayerbotAIConfig.cpp:1476)
 AiPlayerbot.HealerDiagnostics = 0
 
-# AiPlayerbot.BotLogFile  (string, PlayerbotAIConfig.cpp:1483)
-AiPlayerbot.BotLogFile = 
+# AiPlayerbot.BotLogFile  (string, PlayerbotAIConfig.cpp:1477)
+AiPlayerbot.BotLogFile =
 
-# AiPlayerbot.BotLogDebug  (bool, PlayerbotAIConfig.cpp:1486)
+# AiPlayerbot.BotLogDebug  (bool, PlayerbotAIConfig.cpp:1480)
 AiPlayerbot.BotLogDebug = 0
 
-# AiPlayerbot.EnableOffSpecStrategies  (bool, PlayerbotAIConfig.cpp:1489)
+# AiPlayerbot.EnableOffSpecStrategies  (bool, PlayerbotAIConfig.cpp:1483)
 AiPlayerbot.EnableOffSpecStrategies = 1
 
-# AiPlayerbot.UseWanderAsDefaultFollowStrategy  (bool, PlayerbotAIConfig.cpp:1490)
+# AiPlayerbot.UseWanderAsDefaultFollowStrategy  (bool, PlayerbotAIConfig.cpp:1484)
 AiPlayerbot.UseWanderAsDefaultFollowStrategy = 1
 
-# AiPlayerbot.DefaultFormation  (string, PlayerbotAIConfig.cpp:1491)
+# AiPlayerbot.DefaultFormation  (string, PlayerbotAIConfig.cpp:1485)
 AiPlayerbot.DefaultFormation = chaos
 
-# AiPlayerbot.GuildMaxBotLimit  (int, PlayerbotAIConfig.cpp:1493)
+# AiPlayerbot.GuildMaxBotLimit  (int, PlayerbotAIConfig.cpp:1487)
 AiPlayerbot.GuildMaxBotLimit = 1000
 
-# AiPlayerbot.BotAcceptDuelMinimumLevel  (int, PlayerbotAIConfig.cpp:1495)
+# AiPlayerbot.BotAcceptDuelMinimumLevel  (int, PlayerbotAIConfig.cpp:1489)
 AiPlayerbot.BotAcceptDuelMinimumLevel = 10
 
-# AiPlayerbot.RandomBotFormGuild  (bool, PlayerbotAIConfig.cpp:1497)
+# AiPlayerbot.RandomBotFormGuild  (bool, PlayerbotAIConfig.cpp:1491)
 AiPlayerbot.RandomBotFormGuild = 0
 
-# AiPlayerbot.BoostFollow  (bool, PlayerbotAIConfig.cpp:1499)
+# AiPlayerbot.BoostFollow  (bool, PlayerbotAIConfig.cpp:1493)
 AiPlayerbot.BoostFollow = 1
 
-# AiPlayerbot.RaidFollowWedge  (bool, PlayerbotAIConfig.cpp:1500)
+# AiPlayerbot.RaidFollowWedge  (bool, PlayerbotAIConfig.cpp:1494)
 AiPlayerbot.RaidFollowWedge = 0
 
-# AiPlayerbot.DungeonFollowHoldBeforePacks  (bool, PlayerbotAIConfig.cpp:1501)
+# AiPlayerbot.DungeonFollowHoldBeforePacks  (bool, PlayerbotAIConfig.cpp:1495)
 AiPlayerbot.DungeonFollowHoldBeforePacks = 0
 
-# AiPlayerbot.WarlockPetBySpec  (bool, PlayerbotAIConfig.cpp:1502)
+# AiPlayerbot.WarlockPetBySpec  (bool, PlayerbotAIConfig.cpp:1496)
 AiPlayerbot.WarlockPetBySpec = 1
 
-# AiPlayerbot.WarlockRaidRotation  (bool, PlayerbotAIConfig.cpp:1503)
+# AiPlayerbot.WarlockRaidRotation  (bool, PlayerbotAIConfig.cpp:1497)
 AiPlayerbot.WarlockRaidRotation = 0
 
-# AiPlayerbot.RogueDungeonThreatDrops  (bool, PlayerbotAIConfig.cpp:1504)
+# AiPlayerbot.RogueDungeonThreatDrops  (bool, PlayerbotAIConfig.cpp:1498)
 AiPlayerbot.RogueDungeonThreatDrops = 1
 
-# AiPlayerbot.SapApproachAvoidPack  (bool, PlayerbotAIConfig.cpp:1505)
+# AiPlayerbot.SapApproachAvoidPack  (bool, PlayerbotAIConfig.cpp:1499)
 AiPlayerbot.SapApproachAvoidPack = 0
 
-# AiPlayerbot.WarriorGapCloser  (bool, PlayerbotAIConfig.cpp:1506)
+# AiPlayerbot.WarriorGapCloser  (bool, PlayerbotAIConfig.cpp:1500)
 AiPlayerbot.WarriorGapCloser = 0
 
-# AiPlayerbot.AnnounceSunderStacks  (bool, PlayerbotAIConfig.cpp:1507)
+# AiPlayerbot.AnnounceSunderStacks  (bool, PlayerbotAIConfig.cpp:1501)
 AiPlayerbot.AnnounceSunderStacks = 0
 
-# AiPlayerbot.HunterViperOnLowMana  (bool, PlayerbotAIConfig.cpp:1508)
+# AiPlayerbot.HunterViperOnLowMana  (bool, PlayerbotAIConfig.cpp:1502)
 AiPlayerbot.HunterViperOnLowMana = 1
 
-# AiPlayerbot.HunterCarveInReachOnly  (bool, PlayerbotAIConfig.cpp:1509)
+# AiPlayerbot.HunterCarveInReachOnly  (bool, PlayerbotAIConfig.cpp:1503)
 AiPlayerbot.HunterCarveInReachOnly = 0
 
-# AiPlayerbot.PaladinJudgementUpkeep  (bool, PlayerbotAIConfig.cpp:1510)
+# AiPlayerbot.PaladinJudgementUpkeep  (bool, PlayerbotAIConfig.cpp:1504)
 AiPlayerbot.PaladinJudgementUpkeep = 1
 
-# AiPlayerbot.ProtPaladinDungeonWisdom  (bool, PlayerbotAIConfig.cpp:1511)
+# AiPlayerbot.ProtPaladinDungeonWisdom  (bool, PlayerbotAIConfig.cpp:1505)
 AiPlayerbot.ProtPaladinDungeonWisdom = 1
 
-# AiPlayerbot.HolyPaladinMeleeWeave  (bool, PlayerbotAIConfig.cpp:1512)
+# AiPlayerbot.HolyPaladinMeleeWeave  (bool, PlayerbotAIConfig.cpp:1506)
 AiPlayerbot.HolyPaladinMeleeWeave = 1
 
-# AiPlayerbot.DungeonTactics  (bool, PlayerbotAIConfig.cpp:1514)
+# AiPlayerbot.DungeonTactics  (bool, PlayerbotAIConfig.cpp:1508)
 AiPlayerbot.DungeonTactics = 1
 
-# AiPlayerbot.RaidReactions  (bool, PlayerbotAIConfig.cpp:1517)
+# AiPlayerbot.RaidReactions  (bool, PlayerbotAIConfig.cpp:1511)
 AiPlayerbot.RaidReactions = 0
 
-# AiPlayerbot.AvoidCreatureAuras  (bool, PlayerbotAIConfig.cpp:1519)
+# AiPlayerbot.AvoidCreatureAuras  (bool, PlayerbotAIConfig.cpp:1513)
 AiPlayerbot.AvoidCreatureAuras = 1
 
-# AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1520)
+# AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1514)
 AiPlayerbot.AllowRepairedTaxiPaths = 0
 
-# AiPlayerbot.BotInstantFlight  (bool, PlayerbotAIConfig.cpp:1521)
+# AiPlayerbot.BotInstantFlight  (bool, PlayerbotAIConfig.cpp:1515)
 AiPlayerbot.BotInstantFlight = 0
 
-# AiPlayerbot.TurnInRpg  (bool, PlayerbotAIConfig.cpp:1522)
+# AiPlayerbot.TurnInRpg  (bool, PlayerbotAIConfig.cpp:1516)
 AiPlayerbot.TurnInRpg = 0
 
-# AiPlayerbot.ShareTargets  (bool, PlayerbotAIConfig.cpp:1523)
+# AiPlayerbot.ShareTargets  (bool, PlayerbotAIConfig.cpp:1517)
 AiPlayerbot.ShareTargets = 1
 
-# AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1524)
+# AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1518)
 AiPlayerbot.GlobalSoundEffects = 0
 
-# AiPlayerbot.AutoPickReward  (string, PlayerbotAIConfig.cpp:1528)
+# AiPlayerbot.AutoPickReward  (string, PlayerbotAIConfig.cpp:1522)
 AiPlayerbot.AutoPickReward = yes
 
-# AiPlayerbot.AutoEquipUpgradeLoot  (bool, PlayerbotAIConfig.cpp:1529)
+# AiPlayerbot.AutoEquipUpgradeLoot  (bool, PlayerbotAIConfig.cpp:1523)
 AiPlayerbot.AutoEquipUpgradeLoot = 1
 
-# AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel  (bool, PlayerbotAIConfig.cpp:1530)
+# AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel  (bool, PlayerbotAIConfig.cpp:1524)
 AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel = 1
 
-# AiPlayerbot.ClaimedBotSelfEquip  (bool, PlayerbotAIConfig.cpp:1531)
+# AiPlayerbot.ClaimedBotSelfEquip  (bool, PlayerbotAIConfig.cpp:1525)
 AiPlayerbot.ClaimedBotSelfEquip = 1
 
-# AiPlayerbot.EquipUpgradeThreshold  (float, PlayerbotAIConfig.cpp:1532)
+# AiPlayerbot.EquipUpgradeThreshold  (float, PlayerbotAIConfig.cpp:1526)
 AiPlayerbot.EquipUpgradeThreshold = 1.1
 
-# AiPlayerbot.SyncQuestWithPlayer  (bool, PlayerbotAIConfig.cpp:1533)
+# AiPlayerbot.SyncQuestWithPlayer  (bool, PlayerbotAIConfig.cpp:1527)
 AiPlayerbot.SyncQuestWithPlayer = 0
 
-# AiPlayerbot.SyncQuestForPlayer  (bool, PlayerbotAIConfig.cpp:1534)
+# AiPlayerbot.SyncQuestForPlayer  (bool, PlayerbotAIConfig.cpp:1528)
 AiPlayerbot.SyncQuestForPlayer = 0
 
-# AiPlayerbot.AutoTrainSpells  (string, PlayerbotAIConfig.cpp:1535)
+# AiPlayerbot.AutoTrainSpells  (string, PlayerbotAIConfig.cpp:1529)
 AiPlayerbot.AutoTrainSpells = yes
 
-# AiPlayerbot.AutoLearnTrainerSpells  (bool, PlayerbotAIConfig.cpp:1537)
+# AiPlayerbot.AutoLearnTrainerSpells  (bool, PlayerbotAIConfig.cpp:1531)
 AiPlayerbot.AutoLearnTrainerSpells = 1
 
-# AiPlayerbot.AutoLearnQuestSpells  (bool, PlayerbotAIConfig.cpp:1538)
+# AiPlayerbot.AutoLearnQuestSpells  (bool, PlayerbotAIConfig.cpp:1532)
 AiPlayerbot.AutoLearnQuestSpells = 1
 
-# AiPlayerbot.AutoLearnQuestSpellsAlts  (bool, PlayerbotAIConfig.cpp:1539)
+# AiPlayerbot.AutoLearnQuestSpellsAlts  (bool, PlayerbotAIConfig.cpp:1533)
 AiPlayerbot.AutoLearnQuestSpellsAlts = 0
 
-# AiPlayerbot.PetAutoTrain  (bool, PlayerbotAIConfig.cpp:1541)
+# AiPlayerbot.AutoLearnDroppedSpells  (bool, PlayerbotAIConfig.cpp:1534)
+AiPlayerbot.AutoLearnDroppedSpells = 0
+
+# AiPlayerbot.PetAutoTrain  (bool, PlayerbotAIConfig.cpp:1535)
 AiPlayerbot.PetAutoTrain = 1
 
-# AiPlayerbot.AutoDoQuests  (bool, PlayerbotAIConfig.cpp:1543)
+# AiPlayerbot.AutoDoQuests  (bool, PlayerbotAIConfig.cpp:1537)
 AiPlayerbot.AutoDoQuests = 1
 
-# AiPlayerbot.GenerateTravelNodes  (bool, PlayerbotAIConfig.cpp:1545)
+# AiPlayerbot.AutoShareConjuredOnTrade  (bool, PlayerbotAIConfig.cpp:1538)
+AiPlayerbot.AutoShareConjuredOnTrade = 1
+
+# AiPlayerbot.GenerateTravelNodes  (bool, PlayerbotAIConfig.cpp:1539)
 AiPlayerbot.GenerateTravelNodes = 1
 
-# AiPlayerbot.TravelGraphBuildPause  (int, PlayerbotAIConfig.cpp:1546)
+# AiPlayerbot.TravelGraphBuildPause  (int, PlayerbotAIConfig.cpp:1540)
 AiPlayerbot.TravelGraphBuildPause = 5
 
-# AiPlayerbot.GenerateFishLocations  (bool, PlayerbotAIConfig.cpp:1547)
+# AiPlayerbot.GenerateFishLocations  (bool, PlayerbotAIConfig.cpp:1541)
 AiPlayerbot.GenerateFishLocations = 0
 
-# AiPlayerbot.AsyncTravelPartitions  (bool, PlayerbotAIConfig.cpp:1548)
+# AiPlayerbot.AsyncTravelPartitions  (bool, PlayerbotAIConfig.cpp:1542)
 AiPlayerbot.AsyncTravelPartitions = 0
 
-# AiPlayerbot.SyncAltLevelToMaster  (bool, PlayerbotAIConfig.cpp:1554)
+# AiPlayerbot.SyncAltLevelToMaster  (bool, PlayerbotAIConfig.cpp:1548)
 AiPlayerbot.SyncAltLevelToMaster = 0
 
-# AiPlayerbot.TalentsInPublicNote  (bool, PlayerbotAIConfig.cpp:1555)
+# AiPlayerbot.TalentsInPublicNote  (bool, PlayerbotAIConfig.cpp:1549)
 AiPlayerbot.TalentsInPublicNote = 1
 
-# AiPlayerbot.SelfBotLevel  (int, PlayerbotAIConfig.cpp:1587)
+# AiPlayerbot.SelfBotLevel  (int, PlayerbotAIConfig.cpp:1580)
 #   default is computed in the code: uint32(BotSelfBotLevel::GM_ONLY)
 # AiPlayerbot.SelfBotLevel =
 
-# AiPlayerbot.ToggleAlwaysOnlineAccounts  (string, PlayerbotAIConfig.cpp:1588)
-AiPlayerbot.ToggleAlwaysOnlineAccounts = 
+# AiPlayerbot.ToggleAlwaysOnlineAccounts  (string, PlayerbotAIConfig.cpp:1581)
+AiPlayerbot.ToggleAlwaysOnlineAccounts =
 
-# AiPlayerbot.ToggleAlwaysOnlineChars  (string, PlayerbotAIConfig.cpp:1589)
-AiPlayerbot.ToggleAlwaysOnlineChars = 
+# AiPlayerbot.ToggleAlwaysOnlineChars  (string, PlayerbotAIConfig.cpp:1582)
+AiPlayerbot.ToggleAlwaysOnlineChars =
 
-# AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1608)
+# AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1601)
 AiPlayerbot.TargetPosRecalcDistance = 0.1
+
+# World buffs a bot gives itself out of combat when it lacks the aura.
+# AiPlayerbot.WorldBuff[.Faction[.Class[.Spec[.MinLevel[.MaxLevel[.EventId]]]]]] = spellId[,spellId...]
+# An absent field and 0 both mean "do not gate on this". Faction 1 is Alliance-side and 2 Horde-side;
+# class uses the game's class ids; spec is the talent tab (1-3); the levels are a 1-60 band; event id 0
+# means any time and a nonzero id needs that game event running. A malformed line is logged once and
+# ignored. See docs/server/configuration.md#world-buffs-for-bots.
+#
+# All bots: Rallying Cry of the Dragonslayer.
+# AiPlayerbot.WorldBuff = 22888
+# All level 40 bots: Spirit of Zandalar.
+# AiPlayerbot.WorldBuff.0.0.0.40 = 24425
+# Alliance rogues at level 60: Plainsrunning, Sprint and Speed.
+# AiPlayerbot.WorldBuff.1.4.0.60 = 12566,11305,2379
+# Darkmoon Faire only (event 4): Sayge's Dark Fortune of Damage.
+# AiPlayerbot.WorldBuff.0.0.0.0.0.4 = 23768

@@ -603,6 +603,11 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         ai::ParsePullOrderOption(o.arg, option);
         uint32 const delay = option.hasSeconds ? option.seconds : kPullJoinDelaySeconds;
         bool const command = option.ranged || option.body;
+        ai::PullStrategy* const pullStrategy = ai::PullStrategy::Get(ai);
+        // A plain pull order is not a pullback: the tank attacks at the pack even when its kit carries "pull back" for
+        // automatic pulls. Recorded for this request only; the pull end clears it.
+        if (!command && pullStrategy)
+            pullStrategy->SuppressReturn();
         ai::PullStrategy::CommandState commandBefore;
         bool hasCommandBefore = false;
         if (command)
@@ -620,6 +625,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
         if (!act("pull my target", Event("tb order", o.unit, owner)))
         {
+            if (!command && pullStrategy)
+                pullStrategy->ClearReturnSuppression();
             if (command)
                 if (ai::PullStrategy* strategy = ai::PullStrategy::Get(ai))
                 {
