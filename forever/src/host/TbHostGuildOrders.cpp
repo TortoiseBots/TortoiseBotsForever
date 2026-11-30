@@ -1,5 +1,6 @@
 #include "host/TbHostCraftOrderPure.h"
 #include "host/TbHostGuildOrderEnchant.h"
+#include "host/TbHostGuildOrderFarm.h"
 #include "host/TbHostGuildOrderFish.h"
 #include "host/TbHostGuildOrderSkin.h"
 #include "host/TbHostFishing.h"
@@ -33,6 +34,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Creature.h"
+#include "DB2Stores.h"
 #include "DatabaseEnv.h"
 #include "GameObject.h"
 #include "GameTime.h"
@@ -57,6 +59,8 @@
 #include "runtime/GuildOrderDeliveryPolicy.h"
 #include "runtime/GuildOrderGiveUpPolicy.h"
 #include "runtime/GuildOrderNeedPolicy.h"
+#include "runtime/GuildOrderSourcesPolicy.h"
+#include "runtime/GuildOrderStore.h"
 #include "runtime/GuildOrderStoreColumns.h"
 #include "runtime/GuildOrderWorkPolicy.h"
 
@@ -127,6 +131,9 @@ struct StoreState
     std::unordered_set<uint32_t> workingBots;
     std::unordered_set<uint32_t> pendingAuctionGold;
     std::unordered_map<uint32_t, tbhost::guild::OrderTickThrottleState> tickThrottle;
+    // Farm-leg travel targets the navmesh could not reach, per bot and zone:
+    // key (botGuidLow << 32) | zoneId. Memory only (a restart forgets them).
+    std::unordered_map<uint64_t, std::vector<FarmZoneTargetFailure>> farmZoneFailures;
 };
 
 StoreState& State()
@@ -728,8 +735,12 @@ public:
         if (guild_order_supply::FarmDefersToMail(HasDeliverableMailWithItem(bot, itemId),
                 tbhost::town::FindNearestMailbox(bot) || tbhost::town::FindNearestMailbox(bot, kW2MaxVisitDistYd)))
             return true;
-        return tbhost::prof::HasGatherableNodeInSight(bot, 150.0f, itemId) ||
-            tbhost::fishing::CanFishOrder(bot, itemId);
+        if (tbhost::prof::HasGatherableNodeInSight(bot, 150.0f, itemId) ||
+            tbhost::fishing::CanFishOrder(bot, itemId))
+            return true;
+        // A node that does not grow here: the farm leg walks to the nearest
+        // planned zone on the bot's continent instead of ending no-source.
+        return tbhost::guild_order_farm::HasFarmPlan(bot, itemId);
     }
 
     bool StepFarm(uint32_t botGuidLow, uint32_t itemId, std::string& outReason) override
@@ -761,6 +772,9 @@ private:
         // order for up to an hour, so the farm leg gathers instead.
         if (HasDeliverableMailWithItem(bot, itemId))
         {
+            // The mailbox leg owns the bot while it lasts: a farm trip would
+            // fight it for the same move.
+            tbhost::guild_order_farm::ClearTrip(bot);
             bool collected = false;
             std::string mailReason;
             bool const touched = TryCollectMailItem(bot, botGuidLow, itemId, mailReason, collected, false);
@@ -780,6 +794,7 @@ private:
 
         if (tbhost::fishing::CanFishOrder(bot, itemId))
         {
+            tbhost::guild_order_farm::ClearTrip(bot);
             std::string fishReason;
             if (tbhost::fishing::StartOrderErrand(bot, itemId, fishReason))
             {
@@ -796,12 +811,23 @@ private:
         std::string stateOut, detail;
         if (tbhost::prof::StartGatherNearest(bot, 150.0f, 0, stateOut, detail, itemId))
         {
+            // A landed node serves the planned zone: the failed-search streak
+            // starts over.
+            TortoiseBots::GuildOrders::NoteSearchLanded(botGuidLow);
             _pending[botGuidLow] = { itemId, beforeCount, false };
             outReason = tbhost::prof::ActiveErrandPhase(bot);
             return false;
         }
 
-        outReason = "cannot: travel";
+        // No node in reach: walk to the planned farm zone (or the next spawn
+        // point of the one the order already works).
+        std::string travelReason;
+        if (tbhost::guild_order_farm::StepTravel(bot, botGuidLow, itemId, travelReason))
+        {
+            outReason = "walking";
+            return false;
+        }
+        outReason = travelReason.empty() ? "cannot: travel" : travelReason;
         return false;
     }
 };
@@ -2154,18 +2180,24 @@ void SetOrderWorking(uint32_t botGuidLow, bool working)
 {
     if (!botGuidLow)
         return;
-    StoreState& s = State();
-    std::lock_guard<std::mutex> lock(s.mutex);
-    if (working)
     {
-        s.workingBots.insert(botGuidLow);
-        s.tickThrottle.erase(botGuidLow);
+        StoreState& s = State();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        if (working)
+        {
+            s.workingBots.insert(botGuidLow);
+            s.tickThrottle.erase(botGuidLow);
+        }
+        else
+        {
+            s.workingBots.erase(botGuidLow);
+            s.pendingAuctionGold.erase(botGuidLow);
+        }
     }
-    else
-    {
-        s.workingBots.erase(botGuidLow);
-        s.pendingAuctionGold.erase(botGuidLow);
-    }
+    // An order that starts, stops or is replaced must not keep the previous
+    // farm trip's travel target: the new leg plans its own zone.
+    if (Player* bot = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(botGuidLow)))
+        tbhost::guild_order_farm::ClearTrip(bot);
 }
 
 void OnBotLogout(uint32_t botGuidLow)
@@ -2176,6 +2208,7 @@ void OnBotLogout(uint32_t botGuidLow)
     ForgetGuildOrderQueueSession(botGuidLow);
     ForgetEnchantOrder(botGuidLow);
     ForgetBankerLeg(botGuidLow);
+    tbhost::guild_order_farm::ForgetTrip(botGuidLow);
     g_hostGatherCraft.ClearPending(botGuidLow);
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
@@ -2242,6 +2275,12 @@ void TickBotOrder(Player* bot)
     OrderRecord rec = *ordOpt;
     if (rec.type == OrderType::Enchant)
         return; // TickEnchantOrder owns this row: its itemId is a spell
+    if (rec.type == OrderType::Farm && rec.state != OrderState::Working)
+    {
+        // A row that came back Delivering (or simply is not working) must not
+        // keep a farm trip: its target would fight the banker or mailbox walk.
+        tbhost::guild_order_farm::ClearTrip(bot);
+    }
     if (rec.type == OrderType::Farm)
         tbhost::fishing::EnsureOrderFishing(bot, rec.itemId);
     uint32_t const inBagsBefore = BagItemCount(bot, rec.itemId);
@@ -2282,6 +2321,7 @@ void TickBotOrder(Player* bot)
     {
         case OrderStepAction::Complete:
             ReleaseAuctionGold(botGuidLow);
+            tbhost::guild_order_farm::ClearTrip(bot);
             rec.state = OrderState::Done;
             rec.reason = OrderReason::None;
             GiveOrder(rec);
@@ -2294,6 +2334,8 @@ void TickBotOrder(Player* bot)
         case OrderStepAction::DeliverMail:
         {
             ReleaseAuctionGold(botGuidLow);
+            // The delivery walk owns the bot now.
+            tbhost::guild_order_farm::ClearTrip(bot);
             rec.state = OrderState::Delivering;
             if (std::string(dec.reason) == "bags-full")
                 rec.reason = OrderReason::BagsFull;
@@ -2446,6 +2488,7 @@ void TickBotOrder(Player* bot)
         case OrderStepAction::DeliverBags:
         {
             ReleaseAuctionGold(botGuidLow);
+            tbhost::guild_order_farm::ClearTrip(bot);
             bool const changed = rec.state != OrderState::Delivering ||
                 rec.reason != OrderReason::BagsFull || rec.supplyStep != SupplyStep::Deliver ||
                 rec.supplyItemId != rec.itemId;
@@ -2506,10 +2549,197 @@ void TickBotOrder(Player* bot)
 } // namespace guild_orders
 } // namespace tbhost
 
+namespace tbhost
+{
+namespace guild_orders
+{
+
+namespace
+{
+
+// The farm leg runs on the world thread inside the order tick, so its row
+// updates land with the same synchronous write the tick's own steps use. The
+// caller already holds the store lock.
+void PersistFarmRowLocked(StoreState& s, TortoiseBots::GuildOrders::OrderRecord& record)
+{
+    record.updatedAt = uint64_t(std::time(nullptr));
+    if (s.available || EnsureSchema(s))
+        TbCharStore::Execute(OrderUpsertSql(record));
+}
+
+uint64_t FarmFailureKey(uint32_t botGuidLow, uint32_t zoneId)
+{
+    return (uint64_t(botGuidLow) << 32) | uint64_t(zoneId);
+}
+
+} // namespace
+
+void FarmStoreSetZone(uint32_t botGuidLow, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex,
+    uint32_t farmItemId)
+{
+    if (!botGuidLow)
+        return;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.orders.find(botGuidLow);
+    if (it == s.orders.end())
+        return;
+    OrderRecord& record = it->second;
+    if (record.farmZoneId == zoneId && record.farmChance == chance &&
+        record.zoneIndex == zoneIndex && record.farmItemId == farmItemId &&
+        record.searchFailsInZone == 0 && record.deathsInZone == 0)
+        return;
+    record.farmZoneId = zoneId;
+    record.farmChance = chance;
+    record.zoneIndex = zoneIndex;
+    record.farmItemId = farmItemId;
+    record.searchFailsInZone = 0;
+    // The clocks belong to the zone that just ended: a fresh zone starts
+    // with its own death and no-progress budgets.
+    record.deathsInZone = 0;
+    record.workedSinceNewItemSec = 0;
+    PersistFarmRowLocked(s, record);
+}
+
+void FarmStoreNoteSearchFailed(uint32_t botGuidLow, uint32_t zoneId)
+{
+    if (!botGuidLow || !zoneId)
+        return;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.orders.find(botGuidLow);
+    if (it == s.orders.end())
+        return;
+    OrderRecord& record = it->second;
+    if (record.state != OrderState::Working || record.farmZoneId != zoneId)
+        return;
+    ++record.searchFailsInZone;
+    if (SearchFailsMoveZone(record.searchFailsInZone))
+    {
+        ++record.zoneIndex;
+        ++record.searchZoneMoves;
+        record.farmZoneId = 0;
+        record.farmChance = 0;
+        record.searchFailsInZone = 0;
+    }
+    PersistFarmRowLocked(s, record);
+}
+
+void FarmStoreNoteSearchLanded(uint32_t botGuidLow)
+{
+    if (!botGuidLow)
+        return;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.orders.find(botGuidLow);
+    if (it == s.orders.end())
+        return;
+    OrderRecord& record = it->second;
+    if (record.searchFailsInZone == 0 && record.searchZoneMoves == 0)
+        return;
+    record.searchFailsInZone = 0;
+    record.searchZoneMoves = 0;
+    PersistFarmRowLocked(s, record);
+}
+
+void FarmStoreNoteTargetFailed(uint32_t botGuidLow, uint32_t zoneId, uint32_t mapId, float x, float y, float z)
+{
+    if (!botGuidLow || !zoneId)
+        return;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.orders.find(botGuidLow);
+    if (it == s.orders.end())
+        return;
+    OrderRecord const& record = it->second;
+    if (record.state != OrderState::Working || record.farmZoneId != zoneId)
+        return;
+    RecordFarmZoneTargetFailure(s.farmZoneFailures[FarmFailureKey(botGuidLow, zoneId)],
+        FarmZoneTargetPointAt(mapId, x, y, z), GameTime::GetGameTimeMS());
+}
+
+std::vector<FarmZoneTargetFailure> FarmStoreFailures(uint32_t botGuidLow, uint32_t zoneId)
+{
+    if (!botGuidLow || !zoneId)
+        return {};
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const found = s.farmZoneFailures.find(FarmFailureKey(botGuidLow, zoneId));
+    return found == s.farmZoneFailures.end() ? std::vector<FarmZoneTargetFailure>() : found->second;
+}
+
+void FarmStoreNoteDeath(uint32_t botGuidLow)
+{
+    if (!botGuidLow)
+        return;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.orders.find(botGuidLow);
+    if (it == s.orders.end())
+        return;
+    OrderRecord& record = it->second;
+    if (record.state != OrderState::Working || record.type != OrderType::Farm)
+        return;
+    if (record.deathsInZone < UINT32_MAX)
+        ++record.deathsInZone;
+    // Memory only: the death happens on the bot's map thread, and the next
+    // order tick writes the row.
+}
+
+} // namespace guild_orders
+} // namespace tbhost
+
+namespace TortoiseBots
+{
+namespace GuildOrders
+{
+
+void SetFarmZone(uint32_t botGuidLow, uint32_t zoneId, uint8_t chance, uint32_t zoneIndex, uint32_t farmItemId)
+{
+    tbhost::guild_orders::FarmStoreSetZone(botGuidLow, zoneId, chance, zoneIndex, farmItemId);
+}
+
+void NoteSearchFailed(uint32_t botGuidLow, uint32_t zoneId)
+{
+    tbhost::guild_orders::FarmStoreNoteSearchFailed(botGuidLow, zoneId);
+}
+
+void NoteSearchLanded(uint32_t botGuidLow)
+{
+    tbhost::guild_orders::FarmStoreNoteSearchLanded(botGuidLow);
+}
+
+void NoteFarmZoneTargetFailed(uint32_t botGuidLow, uint32_t zoneId, uint32_t mapId, float x, float y, float z)
+{
+    tbhost::guild_orders::FarmStoreNoteTargetFailed(botGuidLow, zoneId, mapId, x, y, z);
+}
+
+std::vector<FarmZoneTargetFailure> FarmZoneFailures(uint32_t botGuidLow, uint32_t zoneId)
+{
+    return tbhost::guild_orders::FarmStoreFailures(botGuidLow, zoneId);
+}
+
+void NoteDeath(uint32_t botGuidLow)
+{
+    tbhost::guild_orders::FarmStoreNoteDeath(botGuidLow);
+}
+
+} // namespace GuildOrders
+} // namespace TortoiseBots
+
 namespace TortoiseBots
 {
 namespace h3
 {
+
+char const* OrderZoneName(uint32_t zoneId)
+{
+    if (!zoneId)
+        return "-";
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(zoneId);
+    char const* name = area ? area->AreaName[LOCALE_enUS] : nullptr;
+    return name && *name ? name : "-";
+}
 
 bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 {
@@ -2629,7 +2859,8 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
             Rec r("guildorder");
             r.S("op", "list").N("botguid", o.botGuidLow).N("guild", o.guildId).N("item", o.itemId)
                 .N("have", o.delivered).N("want", o.amount)
-                .S("type", GuildOrders::TypeToken(o.type)).S("state", GuildOrders::StateToken(o.state));
+                .S("type", GuildOrders::TypeToken(o.type)).S("state", GuildOrders::StateToken(o.state))
+                .S("zone", OrderZoneName(o.farmZoneId));
             reply.Line(r);
         }
         Rec end("guildorder-end");
@@ -2682,7 +2913,8 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
             r.N("item", ord->itemId).N("have", ord->delivered).N("want", ord->amount)
                 .S("type", GuildOrders::TypeToken(ord->type))
                 .S("state", GuildOrders::StateToken(ord->state))
-                .S("reason", GuildOrders::ReasonToken(ord->reason));
+                .S("reason", GuildOrders::ReasonToken(ord->reason))
+                .S("zone", OrderZoneName(ord->farmZoneId));
         }
         else
             r.S("state", "none");

@@ -248,6 +248,25 @@ inline bool FarmZoneBefore(FarmZone const& a, FarmZone const& b)
     return a.zoneId < b.zoneId;
 }
 
+// A farm plan never picks a zone across the sea while one on the bot's map
+// exists: the order leg walks its own continent, and a cross-sea pick only
+// buys an empty trip. Zones keep their plan order. A plan with no zone on the
+// bot's map is left as it is: the caller then decides whether the leg can
+// reach the other continent at all.
+inline void DropCrossSeaFarmZones(std::vector<FarmZone>& zones)
+{
+    bool anyOnBotMap = false;
+    for (FarmZone const& zone : zones)
+        anyOnBotMap = anyOnBotMap || zone.onBotMap;
+    if (!anyOnBotMap)
+        return;
+    size_t kept = 0;
+    for (FarmZone const& zone : zones)
+        if (zone.onBotMap)
+            zones[kept++] = zone;
+    zones.resize(kept);
+}
+
 // Drop the zones whose last travel attempt failed on the mesh; `unreachable`
 // is index-parallel to `zones`. When every zone is flagged the plan keeps
 // them: an empty plan reads as nosource and would end the order, while the

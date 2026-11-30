@@ -337,7 +337,7 @@ void NoteDeath(uint32_t botGuidLow);
 // planned zone (a mesh hole or a partial path): remember that point per bot
 // and zone, so the plan leaves the zone out once two different points in it
 // failed inside kFarmZoneUnreachableMs. Only the zone the order currently
-// farms and a Farm supply step count. Map thread only (travel move).
+// farms counts. Map thread only (travel move).
 void NoteFarmZoneTargetFailed(uint32_t botGuidLow, uint32_t zoneId, uint32_t mapId,
     float x, float y, float z);
 // The failed farm-leg travel targets remembered for the zone, policy-shaped:

@@ -49,6 +49,17 @@ inline ZoneMoveTrigger ClassifyZoneMove(uint32_t workedSinceNewItemSec, uint32_t
     return ZoneMoveTrigger::None;
 }
 
+// A zone the bot has outgrown: its level sits more than this many levels
+// below the bot. The item still drops there, so the caller only moves when
+// another planned zone is not outgrown; otherwise every request would cycle
+// the plan through the same low zones.
+inline constexpr uint32_t kFarmZoneOutgrownMargin = 5;
+
+inline bool FarmZoneOutgrown(uint32_t zoneLevel, uint32_t botLevel)
+{
+    return zoneLevel > 0 && zoneLevel + kFarmZoneOutgrownMargin < botLevel;
+}
+
 // Next zone of the plan after a move, re-plan or outgrown zone: the zone
 // after the listed one, or the stored index when the current zone is cleared
 // (a farm-rule move bumps the stored index first) or no longer planned.
