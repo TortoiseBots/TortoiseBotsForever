@@ -503,6 +503,13 @@ ai/playerbot/strategy/actions/ReadyCheckAction.cpp
 # PlayerbotAI::CastSpell attempt, the same call the addon's service verb makes); the target choice is
 # ai/playerbot/CastRequestPolicy.h. Registered keys: CAST_KEYS in forever/tools/slice_gen_context.py.
 ai/playerbot/strategy/actions/CastCustomSpellAction.cpp
+# Town role-play steps (TBF #572): the rpg rows' `rpg spell`, `rpg craft` and `rpg gossip talk` were compiled but
+# every key they call was unregistered, so a free bot idled through them. The two cast actions live in the file above;
+# the gossip step opens the NPC menu through the core's own hello handler (the bot has no client packet), and the craft
+# values are TB's (craft spells, can/should craft spell, has reagents for), re-derived on ForeverCore's spell data.
+# Registered keys: RPG_TOWN_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/GossipHelloAction.cpp
+ai/playerbot/strategy/values/CraftValues.cpp
 # TBF #569 (the default follow spread): the `wander` movement strategy, added after
 # the W1 list so that list stays a prefix. Registered keys: WANDER_KEYS in
 # forever/tools/slice_gen_context.py; the factory picks the mode per bot

@@ -493,10 +493,10 @@ STUCK_KEYS = {
 # the quest values the travel quest rows and the rpg quest verbs read, and the town verbs (smart destroy, the 50-yard
 # nearby service, the vendor/repair/mail values). `rpg` is not in the free kit array: the factory adds it on top when
 # AiPlayerbot.AutoDoQuests is on, as the full build does. `rpg camp` is registered with the rpg rows: the campfire and
-# sitting camp are real, and its trigger reads the loaded camp spots. Left unregistered on purpose (each row then does
-# less; a missing trigger reads as null in RpgAction's next-action search): `rpg heal`, `rpg gossip talk`,
-# `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`, `rpg trade useful`,
-# `rpg enchant`, `rpg duel`, `rpg spell`, `rpg craft`, `rpg item`, `rpg guild`, `castnc`, `destroy all gray`
+# sitting camp are real, and its trigger reads the loaded camp spots. The role-play steps are RPG_TOWN_KEYS below.
+# Left unregistered on purpose (each row then does less; a missing trigger reads as null in RpgAction's next-action
+# search): `rpg heal`, `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`,
+# `rpg queue bg`, `rpg trade useful`, `rpg enchant`, `rpg duel`, `rpg item`, `rpg guild`, `castnc`, `destroy all gray`
 # (no build has a creator for it) and the shared-context values (`vendor map`, `item vendor list`, `entry quest relation`,
 # `quest guidp map`, `quest givers`, `trainable spell map`), which have no LOCAL mapping below.
 LIFE_RPG_KEYS = {
@@ -538,6 +538,18 @@ LIFE_TOWN_KEYS = {
     "trigger": "quest log nearly full",
     "value": "can sell, can buy, can repair, should repair, should sell, can get mail, vendor has useful item, "
              "nearby service target, should service nearby npc, nearby service fail parks",
+}
+# Town role-play (TBF #572): the three small steps a free bot takes while it idles at an rpg target - a random buff
+# cast, a craft at the bench it stands at, and the NPC's gossip. The rows are the Turtle RpgCraftStrategy and
+# RpgQuestStrategy rows (RpgSubActions.h); each calls one action of the same name. The cast and craft classes live in
+# CastCustomSpellAction.h/.cpp (the craft values in strategy/values/CraftValues.cpp), the gossip in GossipHelloAction.h;
+# `rpg craft` is added to a free bot's kit by SliceAiFactory next to `rpg` (the full build's default random-bot list
+# carries "+rpg craft"). Left out on purpose: `rpg item` and the `castnc` row (their triggers stay unregistered).
+RPG_TOWN_KEYS = {
+    "strategy": "rpg craft",
+    "action": "rpg spell, rpg craft, rpg gossip talk, cast random spell, craft random item, gossip hello",
+    "trigger": "rpg spell, rpg craft, rpg gossip talk",
+    "value": "craft spells, can craft spell, should craft spell, has reagents for",
 }
 # TBF #156 (guild participation): the owner's `speak` chat word. Its action is the legacy SayAction, whose `/g` branch
 # calls PlayerbotAI::SayToGuild, now backed by the real guild speak right (forever/src/host/TbAiHelpers.h). The trigger
@@ -885,7 +897,7 @@ CRAFT_HIRE_KEYS = {
     "trigger": "craft, wts",
     "value": "craft",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, REAGENT_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS, FREE_SOCIAL_KEYS, KEEP_KEYS, TALENTS_KEYS, GEAR_PROGRESSION_KEYS, WHISPER_KEYS, PAYOUT_KEYS, CRAFT_HIRE_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, RPG_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, REAGENT_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS, FREE_SOCIAL_KEYS, KEEP_KEYS, TALENTS_KEYS, GEAR_PROGRESSION_KEYS, WHISPER_KEYS, PAYOUT_KEYS, CRAFT_HIRE_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")

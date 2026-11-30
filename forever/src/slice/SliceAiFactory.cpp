@@ -751,9 +751,13 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         for (char const* const* kit = TortoiseBots::world::FreeWorldKit(); *kit; ++kit)
             nonCombatEngine->addStrategy(*kit);
         // Questing is the owner's config: with AiPlayerbot.AutoDoQuests off a free bot only grinds and travels, exactly
-        // as the full build gates its rpg strategy.
+        // as the full build gates its rpg strategy. `rpg craft` carries the town role-play rows (a random buff cast and
+        // a craft at a bench); the full build's default random-bot list carries "+rpg craft" too.
         if (sPlayerbotAIConfig.autoDoQuests)
+        {
             nonCombatEngine->addStrategy("rpg");
+            nonCombatEngine->addStrategy("rpg craft");
+        }
         // A free feral cat prowls out of combat like a commanded one. Its non-combat spec strategy is the class's
         // healer placeholder (FreeKitPolicy.h), so nothing here derives "dps feral" + "stealth"; the class update
         // action's non-combat stealth kit keys on "stealth" alone (DruidActions.h) and this is what arms it.

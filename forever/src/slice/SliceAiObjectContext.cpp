@@ -315,7 +315,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (96 of its keys)
+    // the registry of StrategyContext (97 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -392,6 +392,7 @@ namespace slice
             creators["rpg vendor"] = [](PlayerbotAI* ai) { return new RpgVendorStrategy(ai); };
             creators["rpg explore"] = [](PlayerbotAI* ai) { return new RpgExploreStrategy(ai); };
             creators["rpg maintenance"] = [](PlayerbotAI* ai) { return new RpgMaintenanceStrategy(ai); };
+            creators["rpg craft"] = [](PlayerbotAI* ai) { return new RpgCraftStrategy(ai); };
             creators["emote"] = [](PlayerbotAI* ai) { return new EmoteStrategy(ai); };
             creators["say"] = [](PlayerbotAI* ai) { return new SayStrategy(ai); };
             creators["duel"] = [](PlayerbotAI* ai) { return new DuelStrategy(ai); };
@@ -460,7 +461,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (201 of its keys)
+    // the registry of ActionContext (206 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -596,6 +597,11 @@ namespace slice
             creators["rpg train"] = [](PlayerbotAI* ai) { return new RpgTrainAction(ai); };
             creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampAction(ai); };
             creators["smart destroy item"] = [](PlayerbotAI* ai) { return new SmartDestroyItemAction(ai); };
+            creators["rpg spell"] = [](PlayerbotAI* ai) { return new RpgSpellAction(ai); };
+            creators["rpg craft"] = [](PlayerbotAI* ai) { return new RpgCraftAction(ai); };
+            creators["rpg gossip talk"] = [](PlayerbotAI* ai) { return new RpgGossipTalkAction(ai); };
+            creators["cast random spell"] = [](PlayerbotAI* ai) { return new CastRandomSpellAction(ai); };
+            creators["craft random item"] = [](PlayerbotAI* ai) { return new CraftRandomItemAction(ai); };
             creators["greet"] = [](PlayerbotAI* ai) { return new GreetAction(ai); };
             creators["use random recipe"] = [](PlayerbotAI* ai) { return new UseRandomRecipeAction(ai); };
             creators["use random quest item"] = [](PlayerbotAI* ai) { return new UseRandomQuestItemAction(ai); };
@@ -745,6 +751,7 @@ namespace slice
             creators["log"] = [](PlayerbotAI* ai) { return new LogLevelAction(ai); };
             creators["set value"] = [](PlayerbotAI* ai) { return new SetValueAction(ai); };
             creators["repop"] = [](PlayerbotAI* ai) { return new RepopAction(ai); };
+            creators["gossip hello"] = [](PlayerbotAI* ai) { return new GossipHelloAction(ai); };
             creators["speak"] = [](PlayerbotAI* ai) { return new SpeakAction(ai); };
             creators["faction"] = [](PlayerbotAI* ai) { return new FactionAction(ai); };
             creators["destroy"] = [](PlayerbotAI* ai) { return new DestroyItemAction(ai); };
@@ -763,7 +770,6 @@ namespace slice
             creators["trade"] = [](PlayerbotAI* ai) { return new TradeAction(ai); };
             creators["query quest"] = [](PlayerbotAI* ai) { return new QueryQuestAction(ai); };
             creators["query item usage"] = [](PlayerbotAI* ai) { return new QueryItemUsageAction(ai); };
-            creators["gossip hello"] = [](PlayerbotAI* ai) { return new GossipHelloAction(ai); };
             creators["doquest"] = [](PlayerbotAI* ai) { return new FocusTravelTargetAction(ai); };
             creators["skill"] = [](PlayerbotAI* ai) { return new SkillAction(ai); };
             creators["home"] = [](PlayerbotAI* ai) { return new SetHomeAction(ai); };
@@ -816,7 +822,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (222 of its keys)
+    // the registry of TriggerContext (225 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -985,6 +991,9 @@ namespace slice
             creators["rpg quest use"] = [](PlayerbotAI* ai) { return new RpgQuestUseTrigger(ai); };
             creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampTrigger(ai); };
             creators["quest log nearly full"] = [](PlayerbotAI* ai) { return new QuestLogNearlyFullTrigger(ai); };
+            creators["rpg spell"] = [](PlayerbotAI* ai) { return new RpgSpellTrigger(ai); };
+            creators["rpg craft"] = [](PlayerbotAI* ai) { return new RpgCraftTrigger(ai); };
+            creators["rpg gossip talk"] = [](PlayerbotAI* ai) { return new RpgGossipTalkTrigger(ai); };
             creators["new player nearby"] = [](PlayerbotAI* ai) { return new NewPlayerNearbyTrigger(ai); };
             creators["rpg ai chat"] = [](PlayerbotAI* ai) { return new RpgAIChatTrigger(ai); };
             creators["no attackers"] = [](PlayerbotAI* ai) { return new NoAttackersTrigger(ai); };
@@ -1203,7 +1212,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (286 of its keys)
+    // the registry of ValueContext (289 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1480,6 +1489,10 @@ namespace slice
             creators["nearby service target"] = [](PlayerbotAI* ai) { return new NearbyServiceTargetValue(ai); };
             creators["should service nearby npc"] = [](PlayerbotAI* ai) { return new ShouldServiceNearbyNpcValue(ai); };
             creators["nearby service fail parks"] = [](PlayerbotAI* ai) { return new NearbyServiceFailParksValue(ai); };
+            creators["craft spells"] = [](PlayerbotAI* ai) { return new CraftSpellsValue(ai); };
+            creators["can craft spell"] = [](PlayerbotAI* ai) { return new CanCraftSpellValue(ai); };
+            creators["should craft spell"] = [](PlayerbotAI* ai) { return new ShouldCraftSpellValue(ai); };
+            creators["has reagents for"] = [](PlayerbotAI* ai) { return new HasReagentsForValue(ai); };
             creators["already seen players"] = [](PlayerbotAI* ai) { return new AlreadySeenPlayersValue(ai); };
             creators["last emote"] = [](PlayerbotAI* ai) { return new LastEmoteValue(ai); };
             creators["talk target"] = [](PlayerbotAI* ai) { return new TalkTargetValue(ai); };
@@ -1490,7 +1503,6 @@ namespace slice
             creators["enemy flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, false, true); };
             creators["team flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, true, true); };
             creators["outfit list"] = [](PlayerbotAI* ai) { return new OutfitListValue(ai); };
-            creators["has reagents for"] = [](PlayerbotAI* ai) { return new HasReagentsForValue(ai); };
             creators["line target"] = [](PlayerbotAI* ai) { return new LineTargetValue(ai); };
             creators["near leader"] = [](PlayerbotAI* ai) { return new IsNearLeaderValue(ai); };
             creators["chat"] = [](PlayerbotAI* ai) { return new ChatValue(ai); };
@@ -1499,7 +1511,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 109, kActions = 329, kTriggers = 360, kValues = 286;
+    constexpr unsigned kStrategies = 110, kActions = 334, kTriggers = 363, kValues = 289;
 }
 }
 
