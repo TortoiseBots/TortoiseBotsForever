@@ -1166,30 +1166,10 @@ std::string ActiveErrandPhase(Player const* bot)
     return {};
 }
 
-namespace
-{
-TortoiseBots::prof::FreeGatherCooldownTracker& FreeGatherTimers()
-{
-    static TortoiseBots::prof::FreeGatherCooldownTracker tracker;
-    return tracker;
-}
-} // namespace
-
-bool AdvanceFreeGatherTimer(uint64_t botGuidCounter, uint32_t diffMs)
-{
-    return FreeGatherTimers().Advance(botGuidCounter, diffMs, 5000);
-}
-
-void ClearFreeGatherTimer(uint64_t botGuidCounter)
-{
-    FreeGatherTimers().Clear(botGuidCounter);
-}
-
 void ClearBotErrands(ObjectGuid const& botGuid)
 {
     fishing::ClearErrand(botGuid);
     Errands().erase(botGuid);
-    FreeGatherTimers().Clear(botGuid.GetCounter());
     upkeep::ForgetProfessionUpkeep(botGuid.GetCounter());
 }
 
@@ -1211,16 +1191,6 @@ bool OrderErrandAtLogout(ObjectGuid const& botGuid, uint32_t& orderSeq, std::str
         result = e.outcome.result;
     }
     return orderSeq != 0;
-}
-
-void TickFreeGather(Player* bot)
-{
-    if (!bot || !bot->IsAlive() || bot->IsInCombat() || bot->isMoving() || bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-        return;
-    if (HasActiveErrand(bot))
-        return;
-    std::string code, detail;
-    StartGatherNearest(bot, 150.0f, 0, code, detail);
 }
 
 namespace

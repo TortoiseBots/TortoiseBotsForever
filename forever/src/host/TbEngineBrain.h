@@ -134,6 +134,19 @@ std::string ServerDiagnosticsJson();
 // The engine's XP multiplier for bots (rates.bot_xp_mult). 1.0 before the engine config is loaded.
 float BotXpRate();
 
+// A kill the living bot's own blow made: clear the engine's "death count" (the relocation work reads it), so exploration
+// and quest experience cannot make a bot look like a repeated-dying one. No-op without a brain.
+void NoteBotSelfKill(Player* bot);
+
+// A free masterless pool bot's kill earns `AiPlayerbot.XPRate` times `amount`; a hire, an owned alt (also playing on its
+// own), a console login and a bot with a player master keep the server rate, and 1.0 changes nothing. No-op without the
+// engine config.
+void ApplyBotXpRate(Player* bot, uint32& amount);
+
+// The bot gained a level: expire its travel target, because the new spells make trainer travel relevant. The level-tiered
+// kit top-ups run from the player script's syncs and the engine's own level-up packet handler. No-op without a brain.
+void NoteBotLevelChanged(Player* bot);
+
 // AiPlayerbot.BotAcceptDuelMinimumLevel as the engine config holds it, and 10 (the key's default) before that file is read.
 uint32 DuelMinimumLevel();
 

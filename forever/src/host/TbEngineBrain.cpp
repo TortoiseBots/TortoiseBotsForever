@@ -57,6 +57,9 @@
 #include "playerbot/strategy/values/LastSpellCastValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/HireLifecycle.h"
+#include "runtime/PoolBotIdentityPolicy.h"
+#include "TbBotMgr.h"
 
 namespace TortoiseBots
 {
@@ -350,6 +353,44 @@ float BotXpRate()
     return g_configReady ? sPlayerbotAIConfig.playerbotsXPrate : 1.0f;
 }
 
+void NoteBotSelfKill(Player* bot)
+{
+    PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    ai->GetAiObjectContext()->GetValue<uint32>("death count")->Set(0);
+}
+
+void ApplyBotXpRate(Player* bot, uint32& amount)
+{
+    if (!bot)
+        return;
+    BotMgr& manager = BotMgr::Instance();
+    BotIdentityFlags flags;
+    flags.bot = manager.IsBot(bot->GetGUID());
+    flags.pool = manager.IsPoolBot(bot->GetGUID());
+    flags.owned = manager.IsOwnedBot(bot->GetGUID());
+    flags.free = manager.IsFreeBot(bot->GetGUID());
+    flags.master = !manager.MasterOf(bot->GetGUID()).IsEmpty();
+    flags.hired = HireLifecycle::Instance().IsHired(bot->GetGUID());
+    float const rate = BotXpRate();
+    if (PoolXpMultiplierApplies(flags, rate))
+        amount = BoostedKillXp(amount, rate);
+}
+
+void NoteBotLevelChanged(Player* bot)
+{
+    PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    TravelTarget* travelTarget = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+    if (!travelTarget)
+        return;
+    sTravelMgr.SetNullTravelTarget(travelTarget);
+    travelTarget->SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+    travelTarget->SetExpireIn(1000);
+}
+
 uint32 DuelMinimumLevel()
 {
     // The member carries no in-class default; before the config is read the key's own default applies.
@@ -450,9 +491,10 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
             bot->SetTaxiCheater(false);
     };
 
-    // The bot must already count as OWNED here (findings items 1 and 10): `PlayerbotAI::IsOwnedBot` asks
+    // The bot must already be in the host's table here (findings items 1 and 10): `PlayerbotAI::IsOwnedBot` asks
     // BotManager::IsBot / IsRandomBot, which the host answers from BotMgr's entry (host/TbHostBotManager.cpp), and that entry
-    // exists from `BotMgr::Login` on, so the constructor's "auto talents" branch (PlayerbotAI.cpp:257-260) is closed.
+    // exists from `BotMgr::Login` on. A pool bot is the one host bot for which IsRandomBot is true, and therefore not an
+    // owned bot, from its first tick.
     //
     // PlayerbotAIAdapter::Initialize (:36-52). The legacy constructor builds the context with
     // AiFactory::createAiObjectContext and the four engines (PlayerbotAI.cpp:232-239).
@@ -472,13 +514,12 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
         // The engines were built before the master was known, so saved strategies and values are applied now (:41-44).
         pai->ResetStrategies();
         auto const resetMs = lap();
-        // The movement mode. The adapter re-applies the default (:45-49): "follow" for a master with a network session,
-        // "wander" otherwise (GetDefaultMovementStrategy). A host master is whoever the console or the hire flow named; it is
-        // a bot session when no client drives it, and the default would then pick "wander" (a free-roaming mode the slice does
-        // not register). The host bound this master on purpose, so the bot follows it: the same strategy change the chat
-        // order "follow" makes (SetMovementStrategy("follow")).
-        // W1: a free bot is masterless; it owns the ground it stands on. "free" is the engine's own movement marker (not "wander",
-        // which this slice does not register, and not "follow"): it drops passive and leaves the grind kit's movement alone.
+        // The movement mode. The adapter re-applies the default when the engines
+        // leave the bot without one. A host-bound master is set on purpose, so
+        // the bot follows it tightly (the same strategy change the chat order
+        // "follow" makes), even for a bot whose master is only a bot session.
+        // W1: a free bot is masterless; it owns the ground it stands on. "free" is the engine's own movement marker (not "follow"):
+        // it drops passive and leaves the grind kit's movement alone.
         if (!pai->HasActiveMovementStrategy())
             pai->SetMovementStrategy(free && !master ? "free" : "follow");
         // How long the world thread was held (the `.tb perf` worst tick of an engine start): the constructor builds the context and the four engines,
@@ -569,7 +610,7 @@ void Tick(Brain* brain, uint32 diff)
         // engine's follow walked it off the dock and out of the deck in world space. A fight still gets the engine.
         TortoiseBots::perfguard::Work("engine", "ai", "");
         if (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat())
-            brain->ai->UpdateAI(diff);
+            brain->ai->UpdateAI(diff, false);
         NoteCastStart(brain);
     }
     catch (ByteBufferException const&)
@@ -891,6 +932,9 @@ bool ConfigReady() { return false; }
 std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
 float BotXpRate() { return 1.0f; }
+void NoteBotSelfKill(Player*) {}
+void ApplyBotXpRate(Player*, uint32&) {}
+void NoteBotLevelChanged(Player*) {}
 uint32 DuelMinimumLevel() { return 10; }
 bool TryGetValidatedAreaLevel(uint32, int32&) { return false; }
 bool AvoidHostileTowns() { return true; }

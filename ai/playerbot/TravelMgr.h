@@ -54,6 +54,9 @@ namespace ai
 	public:
 		PlayerTravelInfo() {};
 		PlayerTravelInfo(Player* player);
+		// The login scatter runs before the bot's brain exists, so the position, level and team are all it can snapshot:
+		// the destination search passes onlyPossible=false and reads no other member.
+		PlayerTravelInfo(const WorldPosition& pos, uint32 botLevel, Team faction);
 
 		const WorldPosition& getPosition() const { return position; }
 		const WorldPosition& GetHomebind() const { return homebind; }
@@ -159,6 +162,7 @@ namespace ai
 		uint32 GetExpireDelay() { return expireDelay; }
 		uint32 GetCooldownDelay() { return cooldownDelay; }
 
+		using WorldWpSquare::IsIn;
 		virtual bool IsIn(const WorldPosition& pos, float radius = 0) const { return OnMap(pos) && DistanceTo(pos) <= (radius ? radius : radiusMin); }
 		float DistanceTo(const WorldPosition& pos) const { return sqrt(sqDistance(pos)); }
 

@@ -20,7 +20,8 @@ KINDS = {"move", "move_direct", "move_hop_exact", "pull", "boss", "loot", "open"
          "wait_clear", "rest", "ritual", "hold", "gossip", "use_on"}
 # The opt-in Gahz'rilla plan for test runs (never applied automatically: not under data/sql/world).
 OPT_IN = pathlib.Path(ROOT) / "tools/optional-plans/zulfarrak-gahzrilla.sql"
-TABLES = ("ai_dungeon_plan", "ai_dungeon_leg", "ai_dungeon_step", "ai_dungeon_leg_need", "ai_dungeon_boss")
+TABLES = ("ai_dungeon_plan", "ai_dungeon_leg", "ai_dungeon_step", "ai_dungeon_leg_need", "ai_dungeon_boss",
+          "ai_dungeon_step_unit")
 # The plans whose bosses ai_dungeon_boss lists, and their maps.
 BOSS_PLANS = {"ragefire_chasm": 389, "wailing_caverns": 43, "uldaman": 70, "zulfarrak": 209, "deadmines": 36,
               "stormwind_stockade": 34,
@@ -391,9 +392,16 @@ def dist3(row, x, y, z):
     return math.sqrt((float(row["x"]) - x) ** 2 + (float(row["y"]) - y) ** 2 + (float(row["z"]) - z) ** 2)
 
 
+def forever_migrations():
+    """The module's own delivery under forever/sql/world (the ForeverCore-only ai_dungeon_step_unit is created there)."""
+    for path in sorted(glob.glob(os.path.join(ROOT, "forever/sql/world/*.sql"))):
+        with open(path, encoding="utf-8") as handle:
+            yield os.path.basename(path), handle.read()
+
+
 def created_columns():
     columns = {}
-    for _name, text in migrations():
+    for _name, text in list(migrations()) + list(forever_migrations()):
         for table in TABLES:
             match = re.search(r"CREATE TABLE IF NOT EXISTS `%s` \((.*?)\n\) ENGINE" % table, text, re.S)
             if match:

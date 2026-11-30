@@ -26,6 +26,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 
 ### Protection (Tank)
 - **Pull & Engagement:** With [`AiPlayerbot.WarriorGapCloser`](../server/settings/class-behaviour.md#aiplayerbotwarriorgapcloser) on (off by default), out of combat, with a target 8-25 yards away, swaps to Battle Stance and opens with *Charge*, then swaps back to Defensive Stance. A mob already hitting a party member (a pack a rogue or healer pulled) is charged first; a crowd-controlled mob never is. In a dungeon an unengaged pack is only charged on a melee pull or attack order. Ranged pulls using bows, guns, or thrown weapons fire when line of sight or distance requires it ([`AiPlayerbot.WarriorGapCloser`](../server/settings/class-behaviour.md#aiplayerbotwarriorgapcloser)).
+- **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - **Healer Rescue:** In combat, a mob hitting the healer or another non-tank member 8-25 yards away gets *Intercept* (a Berserker Stance swap and back) when the rage left after the swap pays for it; otherwise the tank runs in and taunts.
 - **Threat Generation:**
   - Maintains *Shield Block* on cooldown, which opens up *Revenge*.
@@ -40,6 +41,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Intervenes to intercept attacks aimed at focused group members.
   - Falls back to *Mocking Blow* (from Battle Stance, back to Defensive after) when *Taunt* is on cooldown and the mob left the tank.
   - Saves *Challenging Shout* for real emergencies: 3 or more loose mobs on non-tanks, not for a pack it already holds.
+- **Buffs:** Keeps *Battle Shout* on the party like the other specs, under the same *Blessing of Might* and 10-rage checks, and applies a sharpening or weight stone to its weapons between fights. It adds *Demoralizing Shout* on top.
 
 ### Arms & Fury (Melee DPS)
 - **Opening (both specs):** With `AiPlayerbot.WarriorGapCloser` on (off by default), out of combat and with the target 8-25 yards away, opens with *Charge* (Fury swaps to Battle Stance for it and back to Berserker Stance after); a crowd-controlled mob is never charged, and in a dungeon only a mob already in the fight is.
@@ -74,7 +76,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - *Fury:* Uses *Pummel* (in Berserker Stance).
   - *Arms:* Uses *Pummel* first (stepping into Berserker Stance and back to Battle), falling back to *Shield Bash* without stance dancing.
   - Interrupts only fire on active cast bars or channels; delayed instants never trigger interrupts.
-- **Shouts:** Maintains *Battle Shout* on party members (skipping if an equal or stronger *Blessing of Might* is active, or below 10 rage). Protection maintains *Demoralizing Shout*. *Intimidating Shout* is off in dungeons and raids (the `aoe fear` override is not registered on ForeverCore yet).
+- **Shouts:** Maintains *Battle Shout* on party members (skipping if an equal or stronger *Blessing of Might* is active, or below 10 rage). Protection also maintains *Demoralizing Shout*. *Intimidating Shout* is off in dungeons, raids, and real-player groups unless that bot holds the `aoe fear` strategy ([`.bot strategy`](../play/commands/party-actions.md#strategies) `+aoe fear`; `-aoe fear` restores the default).
 - **Rage gates:** *Disarm* is only cast on a target that carries a weapon and only with the 20 rage it costs; *Bloodrage* is held while its cooldown runs, below medium health (70%), or below 20 rage to spend. *Heroic Strike* keeps its rage until the best builder the level has is also affordable: 25 rage below level 20 (Thunder Clap's 20), 30 from 20 to 39 (Whirlwind's 25 at 36), and 40 from 40 (Bloodthirst, Mortal Strike and Shield Slam cost 30). Unusable rows are skipped, so low-rage ticks go to *Sunder Armor* and *Revenge* instead.
 
 ---

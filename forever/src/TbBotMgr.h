@@ -111,6 +111,10 @@ public:
     // D-3: the Battle.net account that logged the bot in as its alt (0 when it was not an owned login). The alt-bot session's
     // owner: `.bot alts`, the owner's logout and taking it back all key on it.
     uint32 AddingOwnerBnetOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? 0 : itr->second.ownerBnet; }
+    // The game account the bot's session logs in on (0 when the guid is not a bot). The legacy record view
+    // (host/TbHostBotManager.cpp FindBot) reports it as the character's account, which is what a legacy ownership check
+    // compares a whisperer's account against.
+    uint32 AccountOf(ObjectGuid characterGuid) const;
 
     // #24: TortoiseBots.World.PoolShareMobs.*, read and clamped by LoadConfig; the host table (host/TbHostShareMobs.cpp) reads it.
     world::ShareMobsConfig GetShareMobsConfig() const { return _shareMobs; }
@@ -215,6 +219,9 @@ public:
     world::FreeMapCaps GetFreeMapCaps() const { return _freeMapCaps; }
     // TortoiseBots.Raid.Enable: host joins may turn a full party into a raid and fill it up to 40.
     bool RaidsEnabled() const { return _raidsEnabled; }
+    // TortoiseBots.World.Professions: every bot's automatic gather sweep (the non-combat `gather` strategy and
+    // its "add gathering loot" row, ai/playerbot/strategy/actions/AddLootAction.cpp) asks this again on every pass.
+    bool ProfessionsEnabled() const { return _professionsEnabled; }
     // `.tb enter`: the bot walks into the area trigger's box (its engine is down meanwhile) and the core's own area-trigger handler is called for it
     // (WorldSession::HandleAreaTriggerOpcode, MiscHandler.cpp:538), which asks the core's entry rule and teleports it. `leader` (not empty) = the
     // party leader's guid: the bot calls the handler only after the leader stands on the trigger's target map and the instance the core
@@ -250,6 +257,8 @@ public:
     bool RunningBack(ObjectGuid botGuid) const { auto itr = _bots.find(botGuid); return itr != _bots.end() && itr->second.runBack; }
     bool Practice(ObjectGuid botGuid) const { auto itr = _bots.find(botGuid); return itr != _bots.end() && itr->second.practice; }
     void MarkPractice(ObjectGuid botGuid);
+    // The bot's master left the instance it is still in: the next catch-up may cross from the instance to the open world.
+    void AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master);
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
     // `.tb order <bot> release` and the release rule read this: false while the instance the bot is in has NO entrance (no script or no trigger target),
@@ -337,6 +346,10 @@ private:
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
         std::string followBlockedWhy;
+        // The master left the instance this bot is still in: the next catch-up may cross out of it. Cleared when it lands, when the
+        // master is in an instance again, or when the master binding changes.
+        bool instanceExit = false;
+        ObjectGuid instanceExitMaster;
         // Slice 4 (H4)
         Entry entry;
         Landing landing;
@@ -439,7 +452,7 @@ private:
     bool _guildAcceptPlayers = false;
     std::uint32_t _guildAcceptMinLevel = 10;
     bool _groupQuestsEnabled = false;
-    bool _professionsEnabled = false;
+    bool _professionsEnabled = true;
     bool _fishingEnabled = false;
     bool _disenchantUpkeepEnabled = true;
     bool _enchantGearEnabled = true;

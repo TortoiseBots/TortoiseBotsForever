@@ -90,7 +90,7 @@ class FreeHost(unittest.TestCase):
         self.assertIn("TortoiseBots::world::FreeWorldKit()", kit)
         self.assertIn("for (char const* const* kit = TortoiseBots::world::FreeWorldKit(); *kit; ++kit)", kit)
         policy = (ROOT / "ai/playerbot/policy/world/FreeKitPolicy.h").read_text()
-        self.assertIn('{ "grind", "travel", "food", "loot", "roll", "default", "buff", "emote", nullptr }', policy)
+        self.assertIn('{ "grind", "travel", "food", "loot", "gather", "roll", "default", "buff", "emote", nullptr }', policy)
         for absent in ('"follow"', '"wander"', '"rpg"', '"maintenance"', '"guild"'):
             self.assertNotIn(absent, policy, absent)
         self.assertIn("return;", kit)
