@@ -16,6 +16,10 @@
 #include "Player.h"
 #include "SharedDefines.h"
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "runtime/HireLifecycle.h"
+#endif
+
 namespace TortoiseBots
 {
 namespace autofood
@@ -25,6 +29,19 @@ namespace
 
 std::atomic<bool> g_enabled{ true };
 std::unordered_map<uint64_t, uint64_t> g_lastTopUpMs;
+
+// Pool and free bots feed themselves; a hired companion is a live bot with a master and no pool record, so it needs
+// the same rations or it stops at the no-ration line the moment its hire kit runs out.
+bool IsRationBot(ObjectGuid guid)
+{
+    if (BotMgr::Instance().IsPoolBot(guid) || BotMgr::Instance().IsFreeBot(guid))
+        return true;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    return HireLifecycle::Instance().IsHired(guid);
+#else
+    return false;
+#endif
+}
 
 uint64_t NowSteadyMs()
 {
@@ -56,7 +73,7 @@ uint32_t StockItem(Player* bot, uint32_t itemId, std::vector<uint32_t> const& st
     return needed;
 }
 
-void ApplyStock(Player* bot, bool onlyWhenLow, char const* why)
+uint32_t ApplyStock(Player* bot, bool onlyWhenLow, char const* why)
 {
     uint8_t const level = bot->GetLevel();
     uint32_t const foodId = PickFoodItem(level, bot->GetGUID().GetCounter());
@@ -78,9 +95,17 @@ void ApplyStock(Player* bot, bool onlyWhenLow, char const* why)
         TC_LOG_INFO("tortoisebots", "auto-food: {} (level {}) stocked food={}x{} drink={}x{} on {}",
             bot->GetName(), uint32_t(level), foodId, addedFood, drinkId, addedDrink, why ? why : "sync");
     }
+    return addedFood + addedDrink;
 }
 
 } // namespace
+
+uint32_t StockRations(Player* bot, bool onlyWhenLow, char const* why)
+{
+    if (!bot)
+        return 0;
+    return ApplyStock(bot, onlyWhenLow, why);
+}
 
 void LoadConfig()
 {
@@ -97,8 +122,7 @@ void Sync(Player* bot, char const* why)
     if (!Enabled() || !bot)
         return;
 
-    ObjectGuid const guid = bot->GetGUID();
-    if (!BotMgr::Instance().IsPoolBot(guid) && !BotMgr::Instance().IsFreeBot(guid))
+    if (!IsRationBot(bot->GetGUID()))
         return;
 
     ApplyStock(bot, false, why);
@@ -110,7 +134,7 @@ void TickTopUp(Player* bot)
         return;
 
     ObjectGuid const guid = bot->GetGUID();
-    if (!BotMgr::Instance().IsPoolBot(guid) && !BotMgr::Instance().IsFreeBot(guid))
+    if (!IsRationBot(guid))
         return;
 
     uint64_t const nowMs = NowSteadyMs();

@@ -26,6 +26,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 ## What the bot does in combat
 
 ### Feral (Bear Tank)
+- **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - Fights in Dire Bear Form throughout combat, generating threat using *Swipe* and *Demoralizing Roar*.
 - Stacks *Lacerate* to five and refreshes it near expiry (bleed plus high threat), and spends the rage dump on *Primal Bite* (high threat, 6 s cooldown) from 20 rage.
 - Taunts loose mobs using *Growl* and *Challenging Roar*.

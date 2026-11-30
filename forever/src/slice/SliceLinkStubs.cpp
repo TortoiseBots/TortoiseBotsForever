@@ -52,7 +52,6 @@
 #include "playerbot/strategy/triggers/RpgTriggers.h"
 #include "playerbot/strategy/actions/TellLosAction.h"
 #include "playerbot/strategy/actions/UseMeetingStoneAction.h"
-#include "playerbot/strategy/actions/WorldBuffAction.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
 #include "playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
@@ -213,9 +212,8 @@ bool SummonAction::FindSpotBeside(Player*, Player*, float, float, float&, float&
 // Absent = nothing to log. Value: nothing. Effect: one bot_events.csv row not written.
 void LogDispelPick(PlayerbotAI*, Player*, DispelVerdict const&, Unit*, float) {}
 void LogDispelExcluded(PlayerbotAI*, Player*, DispelVerdict const&, Unit*, float) {}
-// WorldBuffAction.cpp (feature "other legacy services"): absent = the unit needs no world buff. Value: empty list. Effect: NeedWorldBuffTrigger (CureTriggers.cpp)
-// is never active; the trigger key itself is not registered in the slice either (LESS: no buff is asked for).
-std::vector<uint32> WorldBuffAction::NeedWorldBuffs(Unit*) { NoteMisc(); return {}; }
+// WorldBuffAction.cpp is in the slice: it answers NeedWorldBuffs from the AiPlayerbot.WorldBuff lines, so the feature
+// no longer counts here.
 
 // TellLosAction.cpp's three stand-ins (ParseLosModifiers, GoGuidListToObjList, FilterGameObjects) are gone: S1-R2 compiles the real file for
 // the `los` chat command, so the "use gos <modifiers>" form of the use command reads the real ones too. The `GameObjectUse` counter itself
@@ -231,12 +229,9 @@ std::vector<uint32> WorldBuffAction::NeedWorldBuffs(Unit*) { NoteMisc(); return 
 // spec may wear anything), so nothing is looted or rolled for equipping, and no mount, auction listing or repair price is known.
 // =====================================================================================================================
 // RandomItemMgr.cpp (feature "random item tables"): weights and spec rules now live in RandomItemWeights.cpp.
-// RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): the pool's price multipliers, trade discounts, auction prices and the unseen-item equip check. Absent =
-// neutral multipliers (1.0), no discount, no listing, the equip is refused.
-double RandomBotFacade::GetBuyMultiplier(Player*) { NotePool(); return 1.0; }
-double RandomBotFacade::GetSellMultiplier(Player*) { NotePool(); return 1.0; }
-void RandomBotFacade::AddTradeDiscount(Player*, Player*, int32) { NotePool(); }
-int32 RandomBotFacade::GetValueValidTime(uint32, std::string) { NotePool(); return 0; }
+// RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): the auction prices and the unseen-item equip check. Absent = no
+// listing, the equip is refused. (The per-bot value store, price multipliers and trade discount live in
+// host/pool/TbPoolValues.cpp.)
 std::vector<AuctionEntry> RandomBotFacade::GetAhPrices(uint32, Player*) const { NotePool(); return {}; }
 // The core checks an item it has not created through a temporary Item (Player::CanEquipNewItem); swap=true as on Turtle:
 // the caller compares old and new itself, and an occupied slot must not reject every upgrade.
@@ -420,15 +415,10 @@ bool DowntimeService::IsDowntimeActive(PlayerbotAI* ai)
 }
 }
 
-// RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): no per-bot value store and no pinned-bot set.
-std::string RandomBotFacade::GetData(uint32, std::string) { NotePool(); return std::string(); }
-bool RandomBotFacade::IsPinnedBot(uint32) { NotePool(); return false; }
-
 // =====================================================================================================================
-// W3 (quests): the random-bot value store is not ported, so the quest actions leave no pool value behind. The alt-bot
-// service is real since #299 (host/TbHostAltBots.cpp): AddTakenQuest/IsTakenQuest record the quests an autonomous alt took.
+// W3 (quests): the alt-bot service is real since #299 (host/TbHostAltBots.cpp): AddTakenQuest/IsTakenQuest record the
+// quests an autonomous alt took. The random-bot value store the quest actions read and write is host/pool/TbPoolValues.cpp.
 // =====================================================================================================================
-void RandomBotFacade::SetValue(Player*, std::string, uint32, std::string, int32) { NotePool(); }
 
 // =====================================================================================================================
 // Free-bot life: the shared value context the rpg/quest/town values reach also builds the trainer table and the

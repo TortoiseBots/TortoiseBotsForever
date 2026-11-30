@@ -12,6 +12,7 @@
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 #include "host/pool/TbPoolScheduler.h"
+#include "host/pool/TbPoolScatter.h"
 #include "host/pool/TbPoolSpawn.h"
 #include "host/cmd/TbCmdOrders.h"
 #include "host/cmd/TbPlace.h"
@@ -56,6 +57,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostAbandoned.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
 #include "host/TbHostAltGuild.h"
@@ -526,6 +528,8 @@ public:
         TortoiseBots::HireLifecycle::Instance().Update(diff);
         // Alt-bots: the queued group leaves and the alone-in-instance sweep (host/TbHostAltBots.cpp).
         tbhost::altbots::Update();
+        // The abandoned-instance and orphaned-party sweeps (host/TbHostAbandoned.cpp), every 15 s.
+        tbhost::abandoned::Update(diff);
 #endif
         TortoiseBots::pool::Reset::Update(diff);   // the startup reset, one step and at most one deletion per tick
 #ifdef TORTOISEBOTS_SLICE1
@@ -803,6 +807,8 @@ public:
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
             // Four bag slots (16-slot baseline), a hunter's matching quiver/pouch and the level's bag tier.
             TortoiseBots::poolbags::Sync(player, "login");
+            // A spawn of level 10+ moves once to a zone that fits its level, after every bit of the spawn kit is on.
+            TortoiseBots::poolspawn::ScatterFreshBot(player);
 #endif
             // A free pool bot already at 40/60 enters on the riding and mount grant.
             tbhost::mountshop::SyncMounts(player, "login");
@@ -1689,8 +1695,8 @@ public:
         tbhost::autotrain::TeachClassSpells(bot, tally);
         handler->PSendSysMessage("TortoiseBots: train: %u retail-era chainless class-line spell(s) not taught, %u retail-era trainer spell(s) taken away again: %s",
             tally.retailSkipped, tally.removedCount, tally.removed.c_str());
-        handler->PSendSysMessage("TortoiseBots: %s learned %u spell(s) from %u class trainer(s) and %u from the class skill lines, in %u pass(es); trainer pass not taught: %u known, %u other class/race, %u level, %u ability, %u skill line, %u other.",
-            name.c_str(), tally.trainerTaught, tally.trainers, tally.lineTaught, tally.passes,
+        handler->PSendSysMessage("TortoiseBots: %s learned %u spell(s) from %u class trainer(s), %u from the class skill lines, %u book spell(s) and %u extra spell(s), in %u pass(es); trainer pass not taught: %u known, %u other class/race, %u level, %u ability, %u skill line, %u other.",
+            name.c_str(), tally.trainerTaught, tally.trainers, tally.lineTaught, tally.bookTaught, tally.extraTaught, tally.passes,
             tally.trainerTally.known, tally.trainerTally.class_race, tally.trainerTally.level, tally.trainerTally.ability, tally.trainerTally.skill_line, tally.trainerTally.other);
         return true;
     }
@@ -2430,6 +2436,7 @@ void AddSC_tortoisebots()
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
+    tbhost::abandoned::AddScripts();                  // PlayerScript::OnMapChanged -> owned bots follow their player out of an instance
 #endif
     TortoiseBots::addon::AddScripts();      // #130: PlayerScript::OnAddonMessageSent -> the TBM addon channel (host/TbAddonChannel.cpp)
     TortoiseBots::addoninfo::RegisterAddonVerbsInfo(); // #130 f-info: the "features" and "run" verbs (host/TbAddonInfo.cpp)

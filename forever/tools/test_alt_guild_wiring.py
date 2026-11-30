@@ -297,7 +297,7 @@ def check(src):
         raise AssertionError("an old offer proof must not sign a later signature list")
     if "facts.offered" not in code_host_cpp:
         raise AssertionError("the charter decision must receive the offer proof")
-    if "ReplacesProof(owner, storedAuthorized)" not in code_host_cpp:
+    if "ReplacesProof(authorized, storedAuthorized)" not in code_host_cpp:
         raise AssertionError("a request that cannot authorise must leave the owner's stored proof alone")
     if len(re.findall(r"slots\.proofs\.erase\(key\);", code_host_cpp)) != 1:
         raise AssertionError("a logout must forget the alt's offer proof too")
@@ -398,8 +398,8 @@ class AltGuildWiring(unittest.TestCase):
         mutations = [
             ("conf", self.src["conf"].replace("TortoiseBots.World.AltGuildAccept = 0", "TortoiseBots.World.AltGuildAccept = 1")),
             ("session_cpp", self.src["session_cpp"].replace("tbhost::altguild::NoteGuildInvite(_characterGuid, *packet);", "")),
-            ("session_cpp", self.src["session_cpp"].replace("if (packet && _guildOfferSink.load(std::memory_order_relaxed))",
-                                                             "if (packet && false)")),
+            ("session_cpp", self.src["session_cpp"].replace("_guildOfferSink.load(std::memory_order_relaxed)",
+                                                             "true")),
             ("botmgr", self.src["botmgr"].replace("if (bot.owned)\n            tbhost::altguild::Tick(me);",
                                                    "if (bot.free)\n            tbhost::altguild::Tick(me);")),
             ("botmgr", self.src["botmgr"].replace("bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());",
@@ -416,7 +416,7 @@ class AltGuildWiring(unittest.TestCase):
             ("host_cpp", self.src["host_cpp"].replace("packet.GetOpcode() != CMSG_OFFER_PETITION", "false")),
             ("host_cpp", self.src["host_cpp"].replace("proof.sender == offer.owner &&", "")),
             ("host_cpp", self.src["host_cpp"].replace("CharterProofFresh(nowMs, proof.atMs)", "true")),
-            ("host_cpp", self.src["host_cpp"].replace("if (ReplacesProof(owner, storedAuthorized))", "if (true)")),
+            ("host_cpp", self.src["host_cpp"].replace("if (ReplacesProof(authorized, storedAuthorized))", "if (true)")),
             ("host_cpp", self.src["host_cpp"].replace("\n    ClearStrandedInvite(bot, haveInvite);", "")),
             ("host_h", self.src["host_h"].replace("in >> item >> target;", "in.rpos(0);\n        in >> item >> target;")),
             ("host_h", self.src["host_h"].replace("in.rpos() == 0 || in.rpos() >= in.size()", "false")),

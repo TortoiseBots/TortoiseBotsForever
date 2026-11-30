@@ -6,6 +6,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/policy/pull/PullReachPolicy.h"
+#include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 
 using namespace ai;
@@ -82,6 +83,7 @@ PullStrategy::PullStrategy(PlayerbotAI* ai, std::string pullAction, std::string 
 , pathReachable(true)
 , hadPullBack(false)
 , pullBackIntent(false)
+, returnSuppressed(false)
 , commandJoinDelay(0)
 , returnStartTime(0)
 , petReactState(REACT_DEFENSIVE)
@@ -457,6 +459,7 @@ void PullStrategy::OnPullEnded()
     pathReachable = true;
     hadPullBack = false;
     pullBackIntent = false;
+    returnSuppressed = false;
     commandJoinDelay = 0;
     returnStartTime = 0;
     SetTarget(nullptr);
@@ -481,6 +484,7 @@ void PullStrategy::BeginCommand(bool pullback, bool hadPullBackStrategy, uint32 
     hadPullBack = hadPullBackStrategy;
     commandJoinDelay = joinDelaySeconds;
     returnStartTime = 0;
+    returnSuppressed = false;
 }
 
 void PullStrategy::RequestPull(Unit* target, bool resetTime)
@@ -494,8 +498,11 @@ void PullStrategy::RequestPull(Unit* target, bool resetTime)
     // decision out of reach of later strategy changes - the pull end restores
     // the tank's default "pull back", and the return trigger must not read that
     // as "this pull was a pullback".
-    pullBackIntent = commandActive ? commandPullback
-        : ai->HasStrategy("pull back", BotState::BOT_STATE_COMBAT);
+    PullReturnFacts returnFacts;
+    returnFacts.commandActive = commandActive;
+    returnFacts.commandPullback = commandPullback;
+    returnFacts.hasPullBack = !returnSuppressed && ai->HasStrategy("pull back", BotState::BOT_STATE_COMBAT);
+    pullBackIntent = PullReturnsToParty(returnFacts);
 
     if(resetTime)
     {
