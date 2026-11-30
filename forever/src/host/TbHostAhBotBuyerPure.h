@@ -1,12 +1,14 @@
 #pragma once
 
-// Pure rules of the offline auction-house buyer (TBF #358), ported from TB runtime/AhBotService.cpp
-// (EnqueueBuyCycle, StepBuyOne): which of a house's listings may be bought, what a whole posting costs, and
-// which verdict this round acts on. No core includes: forever/tools/test_ahbot_buyer_policy.cpp builds this
+// Pure rules of the offline auction-house buyer (TBF #358, bids TBF #622), ported from TB runtime/AhBotService.cpp
+// (EnqueueBuyCycle, StepBuyOne): which of a house's listings may be bought or bid on, what a whole posting costs,
+// and which verdict the buyer acts on. No core includes: forever/tools/test_ahbot_buyer_policy.cpp builds this
 // header on its own.
 //
-// Round 1 is buyout-only. A posting the TB rule answers `Bid` is counted and left alone until the core has a
-// public offline PlaceBid; `ActOn` is the single place that decision lives.
+// The TB rule answers Buyout, Bid or Skip. A buyout takes the listing off the house; a bid leaves it running with
+// the seller as its bidder and the outbid bidder refunded. Bidding is off unless the owner sets
+// `Buyer.BidAgainstPlayers` or `Buyer.AlwaysBidMaxCalculatedPrice` (both ship off): a Bid verdict the
+// configuration refuses is counted and left alone, as every bid was while the buyer was buyout-only.
 
 #include "runtime/policy/ah/AhBotServicePolicy.h"
 
@@ -261,6 +263,8 @@ struct BuyCandidateFacts
     bool expired = false;
     std::int64_t ageSeconds = 0;
     std::uint64_t buyoutOrUnitPrice = 0;
+    bool commodity = false;  // a unit price for a stack; the core has no bid on a commodity, only a buyout
+    bool hasBid = false;     // a bidder or a bid amount is already on the listing
 };
 
 // TB's ownership, age and lifetime rules, shared by a buyable listing and one that only takes a bid: the seller
@@ -289,18 +293,48 @@ inline bool IsMarketListing(BuyCandidateFacts const& facts, bool includeBotListi
     return true;
 }
 
-// Round 1 candidates need a buyout; a listing without one is only counted as skipped-bid (see IsBidOnlyListing).
+// A buy out needs a price; a listing without one can only take a bid (IsBidCandidate).
 inline bool IsBuyCandidate(BuyCandidateFacts const& facts, bool includeBotListings,
     std::uint32_t minListingAgeSeconds)
 {
     return IsMarketListing(facts, includeBotListings, minListingAgeSeconds) && facts.buyoutOrUnitPrice > 0;
 }
 
-// A player's listing the seller would have to bid on: nothing to buy out, so round 1 counts it and leaves it.
+// A player's listing with no buyout: it can only take a bid, so the scan queues it when bidding is enabled.
 inline bool IsBidOnlyListing(BuyCandidateFacts const& facts, bool includeBotListings,
     std::uint32_t minListingAgeSeconds)
 {
     return IsMarketListing(facts, includeBotListings, minListingAgeSeconds) && facts.buyoutOrUnitPrice == 0;
+}
+
+// The bid keys. Both ship off; either one turns bidding on: `BidAgainstPlayers` bids over a listing that already
+// carries a bid, `AlwaysBidMaxCalculatedPrice` lets the rule bid its whole fair value on a fresh one.
+inline bool BiddingEnabled(bool bidAgainstPlayers, bool alwaysBidMaxCalculatedPrice)
+{
+    return bidAgainstPlayers || alwaysBidMaxCalculatedPrice;
+}
+
+// Whether one listing may take a bid. A commodity has no bid on this core (it is priced per unit and bought out
+// whole), and a listing that already carries a bid is only outbid when the owner asked for bids against players
+// (TB's skip rule); otherwise the same listing is skipped exactly as it was in the buyout-only round.
+inline bool MayBidOnListing(BuyCandidateFacts const& facts, bool bidAgainstPlayers,
+    bool alwaysBidMaxCalculatedPrice)
+{
+    if (facts.commodity)
+        return false;
+    if (!BiddingEnabled(bidAgainstPlayers, alwaysBidMaxCalculatedPrice))
+        return false;
+    if (!bidAgainstPlayers && facts.hasBid)
+        return false;
+    return true;
+}
+
+// A listing the scan queues for a bid: a market listing with no buyout that the configuration admits.
+inline bool IsBidCandidate(BuyCandidateFacts const& facts, bool includeBotListings,
+    std::uint32_t minListingAgeSeconds, bool bidAgainstPlayers, bool alwaysBidMaxCalculatedPrice)
+{
+    return IsBidOnlyListing(facts, includeBotListings, minListingAgeSeconds) &&
+        MayBidOnListing(facts, bidAgainstPlayers, alwaysBidMaxCalculatedPrice);
 }
 
 // What the whole posting costs. A commodity stores a unit price (the core's IsCommodity) and every item in it
@@ -340,10 +374,61 @@ inline std::uint32_t VendorStackValue(std::uint32_t perItemSellPrice, std::uint3
     return ClampBuyerCopper(std::uint64_t(perItemSellPrice) * count);
 }
 
-// Round 1 acts on a buyout only; a Bid verdict (and a Skip) changes nothing.
+// The buyout branch: a Bid verdict is taken by PlanBidSettlement, and a Skip changes nothing.
 inline bool ActOn(ai::AhBotBuyEval const& eval)
 {
     return eval.action == ai::AhBotBuyDecision::Buyout;
+}
+
+// What one bid's evidence read says: whether the auction row holds this bid, whether it still holds the state the
+// bid was written over, and whether the outbid bidder's refund mail is there.
+//
+// The bid is one statement of its own, so unlike a buyout it cannot split, but the pinned core retries a lost
+// statement on a new autocommit connection: the earlier bidder's refund is therefore written only after the row
+// proves the bid, and a row that moved on (sold, expired, or bid by someone else) is never rewritten over.
+struct BidSettlementFacts
+{
+    bool auctionListed = false;
+    bool bidLanded = false;     // the row holds this bidder and this amount
+    bool atStartState = false;  // the row still holds what it held before the bid statement was written
+    bool refundDue = false;
+    bool refundMail = false;
+    bool refundPayable = true;
+};
+
+// What one bid pass does: write the bid again while the row is unchanged, pay the outbid bidder once the bid is
+// durable, finish when nothing is owed, or drop the row when the listing moved on before the bid was written.
+struct BidSettlementStep
+{
+    bool placeBid = false;
+    bool sendRefund = false;
+    bool finish = false;   // the bid is on the row and every payout it owes is durable (or can never be paid)
+    bool abandon = false;  // the listing left the house, or moved on, before this bid landed
+};
+
+inline BidSettlementStep PlanBidSettlement(BidSettlementFacts const& facts)
+{
+    BidSettlementStep step;
+    if (!facts.bidLanded)
+    {
+        // Only a row still in the state the bid was written over can take the statement again: a row that moved on
+        // belongs to whoever changed it, and a gone row has nothing to bid on.
+        if (facts.auctionListed && facts.atStartState)
+            step.placeBid = true;
+        else
+            step.abandon = true;
+        return step;
+    }
+    if (facts.refundDue && !facts.refundMail)
+    {
+        if (facts.refundPayable)
+            step.sendRefund = true;
+        else
+            step.finish = true;  // a character that no longer exists can never be paid; the bid stands without it
+        return step;
+    }
+    step.finish = true;
+    return step;
 }
 
 // The `BuyCandidatesPerBuyCycle` "a-b" range as one count, from one roll in [0, max-min].
