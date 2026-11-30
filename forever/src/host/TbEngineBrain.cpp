@@ -360,6 +360,17 @@ float BotXpRate()
     return g_configReady ? sPlayerbotAIConfig.playerbotsXPrate : 1.0f;
 }
 
+LootBoostRates BotLootBoostRates()
+{
+    LootBoostRates rates;
+    if (g_configReady)
+    {
+        rates.uncommon = sPlayerbotAIConfig.botLootRateUncommon;
+        rates.rare = sPlayerbotAIConfig.botLootRateRare;
+    }
+    return rates;
+}
+
 void NoteBotSelfKill(Player* bot)
 {
     PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
@@ -1023,6 +1034,7 @@ bool ConfigReady() { return false; }
 std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
 float BotXpRate() { return 1.0f; }
+LootBoostRates BotLootBoostRates() { return LootBoostRates(); }
 void NoteBotSelfKill(Player*) {}
 void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}

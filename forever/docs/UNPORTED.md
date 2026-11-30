@@ -14,7 +14,7 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 `TortoiseBots.BotTexts.Enable`, and the module's own whispers go through `tbtext::Whisper` and
 `forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1`.
 
-## Still answered "not ported yet" (42)
+## Still answered "not ported yet" (41)
 
 | Feature | What it is |
 |---|---|
@@ -55,7 +55,6 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 | pool and hire services | the legacy random-bot caches (RandomBotFacade prices and value rows, RandomBotAccountRegistry, AhBotSellerAccount) and the guild order store methods that are not ported; answers: no cache, no order (R6B). The pool identity itself is the host's BotMgr::IsPoolBot, the pinned gear cap is the remembered gear mode (host/gear/TbGearMode.cpp), and the hire, claim, autonomous-alt and activity-lease services are host code |
 | bot factory (ammo, pets) | PlayerbotFactory ammo and hunter pet set-up and pet training; nothing is created (R6B) |
 | other legacy services | small out-of-slice helpers the slice links against: mount spell test, cheat mask parsing, emote variants, grind instance filter, meeting stone spot search, fishing session end, area trigger run, db store load, cast cancel log (R6B) |
-| loot: bot-only drop boost | the extra roll of green and blue drops for random (pool) bots (ApplyBotLootBonus); a host bot is never a random bot. Item loot itself (the window, the take through the autostore handler, quest and free-for-all copies) and the group-loot roll are real since slice 9 |
 | loot tables: shared drop maps | the drop maps built from the loot templates through the shared value context (entry loot list, item drop list, loot chance); the shared context is not built on ForeverCore. The templates themselves (creature, game object, reference, item) are copied from the world database since slice 9 and read by the chest check |
 | loot: game objects, pickpocketing and disenchant loot | looting a game object (herb or ore node, goober) through the bot brain's own open path, pickpocketing and disenchant loot, and the loot templates of those types; chests (slice 9), the host herb/ore errand (W7), a fishing bobber (host errand) and skinning a looted corpse are looted |
 | item use on a game object, openable items and a cast with no bot session | using an item on a game object, opening a bag item that holds loot (CMSG_OPEN_ITEM), an item whose only effect the core will not cast on use (a LEGACY item), and a use from a session that is not a bot. An owned item used from the bags (potions, healthstones, mana consumables, bandages, scrolls, elixirs, flasks, food buffs, weapon stones, poison on a weapon) casts through the core's own Player::CastItemUseSpell (slice 2, I2; the item families on ForeverCore) |

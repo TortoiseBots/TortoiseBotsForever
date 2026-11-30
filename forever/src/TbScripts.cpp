@@ -72,6 +72,7 @@
 #include "host/TbLuaBots.h"
 #endif
 #endif
+#include "host/TbLootBoost.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
@@ -875,6 +876,16 @@ public:
             return;
         TortoiseBots::engine::NoteBotSelfKill(player);
         TortoiseBots::engine::ApplyBotXpRate(player, amount);
+        // The bot-only green/blue boost: its own personal loot was rolled at death, moments before this hook.
+        if (Creature* creature = victim->ToCreature())
+        {
+            bool const masterlessPoolBot = BotMgr::Instance().IsFreePoolBot(player->GetGUID());
+            if (masterlessPoolBot)
+            {
+                TortoiseBots::engine::LootBoostRates const rates = TortoiseBots::engine::BotLootBoostRates();
+                tbhost::loot::ApplyBotLootBonus(player, creature, masterlessPoolBot, rates.uncommon, rates.rare);
+            }
+        }
     }
 
     // A level gained any way (XP, `.character level`, `.tb level`) teaches the class-quest spells the new level earns.

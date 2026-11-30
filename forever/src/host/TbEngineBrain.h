@@ -143,6 +143,15 @@ std::string ServerDiagnosticsJson();
 // The engine's XP multiplier for bots (rates.bot_xp_mult). 1.0 before the engine config is loaded.
 float BotXpRate();
 
+// AiPlayerbot.BotLootRateUncommon / BotLootRateRare as the engine config holds them: the host loot path's extra
+// green/blue roll for a masterless pool bot's own kill. 1.0 (off) before that file is read.
+struct LootBoostRates
+{
+    float uncommon = 1.0f;
+    float rare = 1.0f;
+};
+LootBoostRates BotLootBoostRates();
+
 // A kill the living bot's own blow made: clear the engine's "death count" (the relocation work reads it), so exploration
 // and quest experience cannot make a bot look like a repeated-dying one. No-op without a brain.
 void NoteBotSelfKill(Player* bot);
