@@ -206,6 +206,70 @@ class TestThieveryWiring(unittest.TestCase):
         # accept can be the one that completes it.
         self.assertRegex(trade, r"if \(!myTrade\)\s*\n\s*\{\n[^}]*ConfirmTradedLockbox\(bot\);")
 
+    def test_pick_is_armed_only_with_thieves_tools_and_a_bounded_retry(self):
+        """Pick Lock's classic totem is Thieves' Tools (5060): the core's
+        CheckItems refuses the pick without the item, so the window's stored
+        pick is dropped and the trade can never complete. A hire gets no kit,
+        so the service must fetch the tool, and a pick the core keeps
+        dropping must stop holding the player's accept."""
+        host = host_text()
+        host_h = read(HOST_H)
+        tools = read("forever/src/host/TbAutoTools.cpp")
+        tools_h = read("forever/src/host/TbAutoTools.h")
+        policy = read(POLICY)
+        pure_trade = read("forever/src/host/TbAddonTradePure.h")
+
+        self.assertIn("EnsureLockpickingTools", tools_h)
+        self.assertIn("bool EnsureLockpickingTools(Player* bot, char const* why)", tools)
+        ensure = tools.split("bool EnsureLockpickingTools(Player* bot, char const* why)", 1)[1]
+        ensure = ensure.split("\n}\n", 1)[0]
+        # A service prerequisite, not the pool/free kit: an owned rogue must
+        # get the tool too.
+        self.assertNotIn("IsPoolBot", ensure)
+        self.assertNotIn("IsFreeBot", ensure)
+        self.assertIn("kItemThievesTools", ensure)
+        self.assertIn("GrantToolIntoBag(bot, kItemThievesTools)", ensure)
+        self.assertIn('#include "host/TbAutoTools.h"', host)
+
+        body = host.split("void TickTradedLockbox(Player* bot)", 1)[1]
+        body = body.split("\n}\n", 1)[0]
+        self.assertIn('EnsureLockpickingTools(bot, "lockbox-trade")', body)
+        self.assertIn("DecideTradePickArm(hasTools, st.arms)", body)
+        self.assertIn("TradePickArm::Arm", body)
+        # The arm is counted and the skip is logged once, with the reason.
+        self.assertIn("++st.arms", body)
+        self.assertIn("lockbox-traded-skip", body)
+        self.assertIn("TradePickArmToken(arm)", body)
+        arm_at = body.index("DecideTradePickArm(hasTools, st.arms)")
+        set_at = body.index("traded.myTrade->SetSpell(kPickLockSpellId)")
+        self.assertLess(arm_at, set_at, "the tool and the cap are decided before the pick is recorded")
+
+        pending = host.split("bool TradeLockboxPending(Player* bot)", 1)[1]
+        pending = pending.split("\n}\n", 1)[0]
+        self.assertIn("kTradePickMaxArms", pending)
+        self.assertIn("gaveUp", pending)
+
+        # The bag cast needs the same item (CheckItems runs for it as well).
+        box = host.split("void TickBox(Player* bot, BotState& st)", 1)[1]
+        box = box.split("\n}\n", 1)[0]
+        self.assertIn('EnsureLockpickingTools(bot, "lockbox-bag")', box)
+        self.assertLess(box.index('EnsureLockpickingTools(bot, "lockbox-bag")'),
+                        box.index("CastSpellAt(bot, kPickLockSpellId"), "the tool comes before the cast")
+        self.assertIn("AbortBox(bot, st, \"no-tools\")", box)
+
+        # The pure rule carries the tool id and the cap; the item id agrees
+        # with the auto-tools kits (compile-time assert in the host).
+        self.assertIn("kThievesToolsItemId = 5060", policy)
+        self.assertIn("kItemThievesTools = 5060", read("forever/src/host/TbAutoToolsPure.h"))
+        self.assertIn("THIEVES_TOOLS_ITEM_ID = 5060", read("runtime/AutoToolsKitPolicy.h"))
+        self.assertIn("kTradePickMaxArms", policy)
+        self.assertIn("DecideTradePickArm", policy)
+
+        # A refused accept attempt is retried only on a fresh partner accept.
+        reset = pure_trade.index("if (!in.hisAccepted)")
+        self.assertIn("state.hasAcceptAttempt = false;", pure_trade[reset:reset + 120])
+        self.assertLess(reset, pure_trade.index("in.hisAccepted && !in.myAccepted"))
+
     def test_pure_test_exists_and_runs_the_gates(self):
         test = read("forever/tools/test_thievery_policy.cpp")
         for symbol in ("EvaluateLockbox", "EvaluatePickpocketBot", "EvaluatePickpocketTarget",

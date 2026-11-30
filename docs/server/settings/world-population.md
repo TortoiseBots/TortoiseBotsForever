@@ -483,7 +483,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.GuildMail` | `1` | Bot guilds mail surplus gold and unused materials among their members. |
 | `TortoiseBots.World.GuildMail.AllowMixedGuild` | `0` | Allows that mail in a guild that also holds real players. |
 | `TortoiseBots.World.Pickpocket` | `1` | Rogues pick the pockets of nearby humanoids. |
-| `TortoiseBots.World.Lockboxes` | `1` | Rogues open lockboxes they carry, and a locked box in an open trade window's Do Not Trade slot. |
+| `TortoiseBots.World.Lockboxes` | `1` | Rogues open lockboxes they carry (keeping Thieves' Tools for the classic Pick Lock requirement), and a locked box in an open trade window's Do Not Trade slot. |
 | `TortoiseBots.World.LockboxMail` | `1` | A lockbox a bot cannot open is mailed to a rogue in its own guild. |
 | `TortoiseBots.World.Disenchant` | `1` | Enchanters break down disenchantable gear they carry. |
 | `TortoiseBots.World.EnchantGear` | `1` | Enchanters apply their best permanent enchant to their own gear. |

@@ -168,6 +168,14 @@ inline TradeTickDecision DecideTradeTick(TradeTickInput const& in, TradeBotState
     // complete the trade before the core stores the spell, and the box would
     // come back still locked. The partner's own accept is cleared when the
     // spell lands, so this hold only covers the same-tick case.
+    //
+    // One attempt per partner accept: a refused attempt must not be repeated
+    // on every tick, but the attempt guard is dropped once the partner's
+    // accept falls (the core un-accepts both sides when it drops a recorded
+    // pick), so the player's next accept gets a fresh attempt.
+    if (!in.hisAccepted)
+        state.hasAcceptAttempt = false;
+
     if (in.hisAccepted && !in.myAccepted && !in.awaitingTradePick)
     {
         if (!in.settleAllowed)

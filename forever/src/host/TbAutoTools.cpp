@@ -8,6 +8,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SharedDefines.h"
 
 #include <atomic>
 #include <vector>
@@ -73,6 +74,21 @@ uint32_t Sync(Player* bot, char const* why)
         }
     }
     return granted;
+}
+
+bool EnsureLockpickingTools(Player* bot, char const* why)
+{
+    if (!bot || !bot->IsInWorld())
+        return false;
+    if (bot->GetClass() != CLASS_ROGUE || !bot->HasSkill(SKILL_LOCKPICKING))
+        return false;
+    if (bot->HasItemCount(kItemThievesTools, 1, false))
+        return true;
+    if (!GrantToolIntoBag(bot, kItemThievesTools))
+        return false;
+    TC_LOG_INFO("tortoisebots", "[autotools] bot={} why={} granted item={}",
+        bot->GetName(), why ? why : "?", kItemThievesTools);
+    return true;
 }
 
 } // namespace autotools

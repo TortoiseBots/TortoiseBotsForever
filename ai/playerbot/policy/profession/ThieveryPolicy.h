@@ -112,6 +112,45 @@ inline bool TradeLockboxUseful(bool isRogue, bool traderIsPlayer, bool hasBox, L
     return isRogue && traderIsPlayer && hasBox && gate == LockboxGate::Ok;
 }
 
+// Pick Lock's classic material requirement: SpellTotems 1804 names item 5060
+// (Thieves' Tools) as totem 1, and the core refuses a pick without it
+// (Spell::CheckItems returns SPELL_FAILED_TOTEMS before any lock is looked
+// at). The item id is the one the auto-tools kit already carries.
+inline constexpr std::uint32_t kThievesToolsItemId = 5060;
+
+enum class TradePickArm : std::uint8_t
+{
+    Arm,      // the window still gets a pick: the tool is there and the cap is not spent
+    NoTools,  // no Thieves' Tools: the core would refuse the pick, so do not hold the accept
+    Spent,    // the core dropped the recorded pick too often: finish the trade without it
+};
+
+// A recorded pick can be dropped by the core (a slot change, a failed cast
+// check) and the module re-records it. The cap keeps that retry from holding
+// the player's trade window open forever: after it the bot accepts the window
+// as it stands and the box stays locked.
+inline constexpr std::uint32_t kTradePickMaxArms = 3;
+
+inline TradePickArm DecideTradePickArm(bool hasTools, std::uint32_t arms)
+{
+    if (arms >= kTradePickMaxArms)
+        return TradePickArm::Spent;
+    if (!hasTools)
+        return TradePickArm::NoTools;
+    return TradePickArm::Arm;
+}
+
+inline char const* TradePickArmToken(TradePickArm arm)
+{
+    switch (arm)
+    {
+        case TradePickArm::Arm:     return "arm";
+        case TradePickArm::NoTools: return "no-tools";
+        case TradePickArm::Spent:   return "spent";
+    }
+    return "spent";
+}
+
 enum class PickpocketBotGate : std::uint8_t
 {
     Ready,

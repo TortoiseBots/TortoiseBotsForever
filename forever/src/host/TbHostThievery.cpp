@@ -27,6 +27,7 @@
 #include "host/TbBackpackSlots.h"
 
 #include "TbBotMgr.h"
+#include "host/TbAutoTools.h"
 #include "host/TbHostCapitalErrands.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildMail.h"
@@ -90,6 +91,11 @@ namespace thievery
 {
 
 using namespace TortoiseBots::prof;
+
+// One item, one id: the policy names the pick's cast requirement, the
+// auto-tools kits (host and engine) name the item they grant.
+static_assert(TortoiseBots::prof::kThievesToolsItemId == TortoiseBots::THIEVES_TOOLS_ITEM_ID,
+    "the lockbox pick must require the Thieves' Tools item the kits grant");
 
 namespace
 {
@@ -204,6 +210,8 @@ struct TradeBoxState
     uint64_t boxGuidLow = 0;
     uint32_t traderGuidLow = 0;
     bool armed = false;
+    uint32_t arms = 0;      // recorded picks this window (DecideTradePickArm's cap)
+    bool gaveUp = false;    // no more picks: the accept is not held any more
 };
 
 std::unordered_map<uint32_t, TradeBoxState>& TradeBoxStates()
@@ -731,6 +739,11 @@ void TickBox(Player* bot, BotState& st)
             }
             if (bot->IsNonMeleeSpellCast(false))
                 return;
+            if (!TortoiseBots::autotools::EnsureLockpickingTools(bot, "lockbox-bag"))
+            {
+                AbortBox(bot, st, "no-tools");
+                return;
+            }
             if (st.boxCastAttempts >= kMaxBoxCastAttempts)
             {
                 AbortBox(bot, st, "cast-refused");
@@ -1441,9 +1454,10 @@ void TickThievery(Player* bot, uint32_t diffMs)
 }
 
 // The pick the trade window still has to receive: a useful box sits in the
-// partner's Do Not Trade slot, its flag is still set, and this side's trade
-// data does not hold the pick. Only a live bot that can record it holds the
-// accept, so a box nobody can open never blocks the trade.
+// partner's Do Not Trade slot, its flag is still set, this side's trade data
+// does not hold the pick, and the window still has an arm left. Only a live
+// bot that can record it holds the accept, so a box nobody can open (and a
+// window whose pick the core keeps dropping) never blocks the trade.
 bool TradeLockboxPending(Player* bot)
 {
     if (!LockboxesEnabled())
@@ -1456,6 +1470,13 @@ bool TradeLockboxPending(Player* bot)
     LockboxGate const gate = ClassifyBox(bot, traded.box);
     if (!TradeLockboxUseful(bot->GetClass() == CLASS_ROGUE, !IsBotCharacter(traded.trader->GetGUID()),
             true, gate))
+        return false;
+
+    uint32_t const key = static_cast<uint32_t>(bot->GetGUID().GetCounter());
+    auto const found = TradeBoxStates().find(key);
+    if (found != TradeBoxStates().end() &&
+        found->second.tradeSerial == traded.serial && found->second.boxGuidLow == traded.boxGuidLow &&
+        (found->second.gaveUp || found->second.arms >= kTradePickMaxArms))
         return false;
     return traded.myTrade->GetSpell() == 0;
 }
@@ -1507,16 +1528,33 @@ void TickTradedLockbox(Player* bot)
     if (traded.myTrade->GetSpell() != 0 || !bot->IsAlive() || bot->IsInCombat())
         return;
 
+    bool const hasTools = TortoiseBots::autotools::EnsureLockpickingTools(bot, "lockbox-trade");
+    TradePickArm const arm = DecideTradePickArm(hasTools, st.arms);
+    if (arm != TradePickArm::Arm)
+    {
+        // Nothing to record: the core would refuse the pick (no Thieves'
+        // Tools) or it dropped every recorded pick. Stop holding the accept:
+        // the trade completes and the box stays locked in the player's slot.
+        if (!st.gaveUp)
+        {
+            st.gaveUp = true;
+            TC_LOG_INFO("tortoisebots", "[W7] lockbox-traded-skip bot={} item={} guid={} reason={}",
+                bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow, TradePickArmToken(arm));
+        }
+        return;
+    }
+
     // The core casts a trade-window spell only after both accepts, at the
     // partner's Do Not Trade item (TradeHandler.cpp:386-460). Recording it is
     // what TB does with a trade open (PlayerbotAISpells CastSpell) and what
     // the enchant trade does (TbHostGuildOrderEnchant.cpp). A real cast is
-    // not used: Pick Lock takes five seconds, movement cancels it, and a pick
-    // that never lands would hold this side's accept for good.
+    // not used: a client Pick Lock is a five-second bar, and the core's
+    // CheckItems refuses the pick without Thieves' Tools in either shape.
     traded.myTrade->SetSpell(kPickLockSpellId);
     st.armed = true;
-    TC_LOG_INFO("tortoisebots", "[W7] lockbox-traded-pick bot={} item={} guid={}",
-        bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow);
+    ++st.arms;
+    TC_LOG_INFO("tortoisebots", "[W7] lockbox-traded-pick bot={} item={} guid={} arm={}",
+        bot->GetName(), traded.box->GetEntry(), traded.boxGuidLow, st.arms);
 }
 
 // The window is gone: the core applied the recorded pick while finishing it.

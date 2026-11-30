@@ -137,6 +137,38 @@ int main()
         ok(d.action == TradeTickAction::AcceptTrade);
     }
 
+    // 8. A failed attempt is retried after the partner's accept falls (the
+    //    core un-accepts both sides when it drops a recorded pick), and the
+    //    same standing accept is never accepted twice.
+    {
+        TradeTickInput in;
+        in.hasTrade = true;
+        in.hasPartnerTrade = true;
+        in.serial = 99;
+        in.awaitingProposerBusy = true;
+        in.traderAllowed = true;
+        in.hisAccepted = true;
+        in.myAccepted = false;
+        in.hisServerStateIndex = 3001;
+
+        TradeTickDecision const d1 = DecideTradeTick(in, TradeBotState{});
+        ok(d1.action == TradeTickAction::AcceptTrade);
+
+        TradeTickDecision const d2 = DecideTradeTick(in, d1.nextState);
+        ok(d2.action == TradeTickAction::None);
+
+        // The partner's accept falls (the core cleared it): a new decision
+        in.hisAccepted = false;
+        TradeTickDecision const d3 = DecideTradeTick(in, d2.nextState);
+        ok(d3.action == TradeTickAction::None);
+
+        // The player accepts again: a fresh attempt, even on an unchanged
+        // partner state index
+        in.hisAccepted = true;
+        TradeTickDecision const d4 = DecideTradeTick(in, d3.nextState);
+        ok(d4.action == TradeTickAction::AcceptTrade);
+    }
+
     std::cout << "PASS test_addon_trade (" << checks << " checks)\n";
     return 0;
 }
