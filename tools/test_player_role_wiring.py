@@ -105,9 +105,16 @@ class RoleWiring(unittest.TestCase):
         self.assertIn("talents::Apply(bot, reset)", talents)
         self.assertIn('"respec-failed"', talents)
 
-    def test_respec_clears_before_spending_and_keeps_the_old_build_on_zero(self):
-        self.assertIn("if (reset)\n        for (WorldPackets::Traits::TraitEntry& entry : working.Entries)\n            entry.Rank = 0;", self.talents)
-        self.assertIn("if (report.applied > 0 || (reset && report.spent > 0))", self.talents)
+    def test_respec_drops_the_spent_entries_and_keeps_the_spec_tab(self):
+        # The core validates rank-0 entries too (row gates and parent edges), so a respec must erase the spent entries,
+        # not zero them; forever/tools/test_talents.cpp models that rule against the policy. The tab is picked before
+        # the entries go, so the re-spend stays in the spec the bot already played.
+        self.assertIn("RespecKeepsEntry(entry.GrantedRanks)", self.talents)
+        self.assertIn("std::erase_if(working.Entries", self.talents)
+        self.assertLess(self.talents.index("countTabs(working);"), self.talents.index("std::erase_if(working.Entries"))
+        self.assertLess(self.talents.index("PickSpecTabForBot("), self.talents.index("std::erase_if(working.Entries"))
+        self.assertLess(self.talents.index("std::erase_if(working.Entries"), self.talents.index("entry.Rank = 0;"))
+        self.assertIn("if (report.applied > 0)", self.talents)
         self.assertIn("report.respecced = reset;", self.talents)
         self.assertIn("TalentsReport Apply(Player* bot, bool reset)", self.talents)
         self.assertIn("autogear::RefitRecordedGearMode(bot);", self.talents)

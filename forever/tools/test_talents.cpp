@@ -168,6 +168,73 @@ int main()
         }
     }
 
+    // 9. A respec keeps the class-granted ranks only; the spent entries leave the config list.
+    //    The core checks every entry it is handed, rank 0 included: its row's spent-points gate (TraitCond type
+    //    Available with SpentAmountRequired) must be met and its parent edges (TraitEdge) need a filled parent, so a
+    //    rank-0 copy of a spent build is rejected and no point can be re-spent. Player::HandleTraitsCommitConfig
+    //    erases an entry committed at rank 0 for the same reason.
+    {
+        struct Row
+        {
+            int32_t node;
+            int32_t rank;
+            int32_t granted;
+            int32_t maxRank;
+            int32_t gate;
+            int32_t parent;
+        };
+        // TraitMgr::ValidateConfig over this small tree: total spent is the sum of ranks; a gate above it fails the
+        // entry, and an entry with a parent needs that parent filled (rank + granted == maxRank).
+        auto coreAccepts = [](std::vector<Row> const& entries) -> bool
+        {
+            int32_t spent = 0;
+            for (Row const& e : entries)
+                spent += e.rank;
+            for (Row const& e : entries)
+            {
+                if (e.gate > spent)
+                    return false;
+                if (e.parent)
+                {
+                    auto p = std::find_if(entries.begin(), entries.end(), [&](Row const& o) { return o.node == e.parent; });
+                    if (p == entries.end() || p->rank + p->granted < p->maxRank)
+                        return false;
+                }
+            }
+            return true;
+        };
+        auto resetEntries = [](std::vector<Row> const& entries)
+        {
+            std::vector<Row> kept;
+            for (Row const& e : entries)
+                if (RespecKeepsEntry(e.granted))
+                    kept.push_back({ e.node, 0, e.granted, e.maxRank, e.gate, e.parent });
+            return kept;
+        };
+
+        check(!RespecKeepsEntry(0), "a respec drops an entry with no granted ranks");
+        check(RespecKeepsEntry(2), "a respec keeps a class-granted entry");
+
+        // A two-row tree, fully spent: 5 in the ungated root and 5 behind a 5-point row gate.
+        std::vector<Row> const build = { { 101, 5, 0, 5, 0, 0 }, { 102, 5, 0, 5, 5, 101 } };
+        check(coreAccepts(build), "the fully spent build itself passes");
+
+        std::vector<Row> zeroed = build; // what the first cut did: keep every entry and drop its rank
+        for (Row& e : zeroed)
+            e.rank = 0;
+        check(!coreAccepts(zeroed), "rank-0 entries are still checked: the gate and the parent reject the config");
+
+        std::vector<Row> const fresh = resetEntries(build);
+        check(fresh.empty(), "no granted entries, so the respec starts from an empty list");
+        check(coreAccepts(fresh), "the emptied config passes, so the build can be re-spent");
+
+        Row const grantedRoot = { 103, 0, 1, 1, 0, 0 };
+        std::vector<Row> const withGrant = resetEntries({ build[0], build[1], grantedRoot });
+        check(withGrant.size() == 1 && withGrant[0].node == 103 && withGrant[0].rank == 0,
+              "only the granted entry is kept, at rank 0");
+        check(coreAccepts(withGrant), "the granted entry alone passes");
+    }
+
     if (fails == 0)
         std::printf("PASS: test_talents (all checks passed)\n");
     else

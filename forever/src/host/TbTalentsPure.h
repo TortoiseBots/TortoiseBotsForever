@@ -667,6 +667,15 @@ inline std::vector<uint32_t> PlanNextSteps(uint8_t classId, int tab, std::unorde
     return out;
 }
 
+// A respec keeps only the class-granted ranks. A spent entry has to leave the config list, not stay at rank 0:
+// TraitMgr::ValidateConfig checks every entry against its row's spent-points gate and its parent edges whether its rank
+// is 0 or not, so a list of rank-0 entries rejects every candidate build. The core's own commit handler erases an entry
+// committed at rank 0 for the same reason.
+inline bool RespecKeepsEntry(int32_t grantedRanks)
+{
+    return grantedRanks > 0;
+}
+
 struct FallbackNode
 {
     int32_t traitNodeId = 0;
