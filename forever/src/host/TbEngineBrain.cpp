@@ -726,7 +726,7 @@ void AnchorBotAt(Player* bot, uint32 mapId, float x, float y, float z)
             }
         }
     }
-    bot->GetMotionMaster()->Clear(false);
+    bot->GetMotionMaster()->Clear();
     bot->StopMoving();
 }
 

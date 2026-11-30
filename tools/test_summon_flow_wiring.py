@@ -27,7 +27,7 @@ class SummonFlowWiring(unittest.TestCase):
 
     def test_the_bot_session_keeps_a_summon_request_and_a_party_invite(self):
         self.assertIn("SMSG_SUMMON_REQUEST", self.session)
-        self.assertIn("SMSG_GROUP_INVITE", self.session)
+        self.assertIn("SMSG_PARTY_INVITE", self.session)
         self.assertIn("_summonSink.load(", self.session)
         self.assertIn("bool BotSession::TakeSummonRequest(", self.session)
         self.assertIn("bool BotSession::TakeGroupInvite(", self.session)

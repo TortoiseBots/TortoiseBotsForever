@@ -305,7 +305,7 @@ void SummonRoute(Player* player, Player* bot)
         return;
     }
 
-    if (bot->IsTaxiFlying())
+    if (bot->IsInFlight())
         return;
 
     float const sight = sPlayerbotAIConfig.sightDistance;

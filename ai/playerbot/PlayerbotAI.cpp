@@ -3582,7 +3582,7 @@ void PlayerbotAI::UpdatePortalFollow(Player* master, Group* group)
     // The one gate both paths share: the master is away and this bot may follow it of its own accord.
     bool const leading = bot->IsInWorld() && masterAway && group && group == master->GetGroup() &&
         HasActivePlayerMaster() && ai::PortalFollowEligible(IsRealPlayer(master), masterGone, bot->IsAlive(),
-            bot->IsInCombat(), followStrategy, TortoiseBots::BotManager::Instance().IsPoolBot(bot->GetGUID()));
+            bot->IsInCombat(), followStrategy, TortoiseBots::BotManager::Instance().IsRandomBot(bot->GetGUID()));
 
     // A portal belongs to the bot or to a member of its group; any other portal is not a party portal.
     auto ownerInGroup = [this, group](GameObject* go)

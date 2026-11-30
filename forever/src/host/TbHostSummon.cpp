@@ -105,9 +105,9 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
     SummonOutcome outcome;
     if (!requester || !bot)
         return Refuse(outcome, "bad-target", "no such character");
-    if (!requester->IsInWorld() || requester->IsBeingTeleported() || requester->IsTaxiFlying())
+    if (!requester->IsInWorld() || requester->IsBeingTeleported() || requester->IsInFlight())
         return Refuse(outcome, "master-unavailable", "you are being teleported or riding a taxi");
-    if (!bot->IsInWorld() || bot->IsBeingTeleported() || bot->IsTaxiFlying())
+    if (!bot->IsInWorld() || bot->IsBeingTeleported() || bot->IsInFlight())
         return Refuse(outcome, "bot-unavailable", "the bot is being teleported or riding a taxi");
 
     SummonConditionFacts facts;
@@ -167,12 +167,12 @@ PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, P
 
     // The summon point: the master, or the anchor the caller names.
     Player* origin = anchor ? anchor : requester;
-    if (origin == bot || !origin->IsInWorld() || origin->IsBeingTeleported() || origin->IsTaxiFlying())
+    if (origin == bot || !origin->IsInWorld() || origin->IsBeingTeleported() || origin->IsInFlight())
         return Refuse(outcome, "master-unavailable", "the summon point is not available");
     if (!allowDeadDestination && !origin->IsAlive())
         return Refuse(outcome, "master-dead", "the summon point is dead");
     if (!bot->IsInWorld() || !bot->GetSession() || !bot->GetSession()->IsBot() || bot->IsBeingTeleported() ||
-        bot->IsTaxiFlying())
+        bot->IsInFlight())
         return Refuse(outcome, "bot-unavailable", "the bot is not available");
     if (!bot->IsAlive())
         return Refuse(outcome, "bot-dead", "that bot is dead; raise it first");
@@ -280,7 +280,7 @@ void PlayerConvenience::UpdateSummons(uint32 diff)
 
         // A bot between maps (a far teleport in the air) is still this summon's: the arrival branch below waits for it.
         bool const gone = !bot || !bot->GetSession() || !bot->GetSession()->IsBot() ||
-            !origin || !origin->IsInWorld() || origin->IsBeingTeleported() || origin->IsTaxiFlying() ||
+            !origin || !origin->IsInWorld() || origin->IsBeingTeleported() || origin->IsInFlight() ||
             origin->GetMapId() != state.destMap;
         if (gone)
         {
@@ -312,7 +312,7 @@ void PlayerConvenience::UpdateSummons(uint32 diff)
             continue;
         }
 
-        if (!bot->IsAlive() || bot->IsInCombat() || bot->IsTaxiFlying())
+        if (!bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight())
         {
             // The teleport itself happened; only the follow restore is skipped (a combat summon lands in the fight by design).
             sLog.outString("TortoiseBots: Summon finished for bot %s without the follow restore: it became incompatible before the landing",

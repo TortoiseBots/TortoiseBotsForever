@@ -128,7 +128,7 @@ void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
         {
             if (opcode == SMSG_SUMMON_REQUEST)
                 CaptureSummonRequest(*packet);
-            else if (opcode == SMSG_GROUP_INVITE)
+            else if (opcode == SMSG_PARTY_INVITE)
             {
                 std::lock_guard<std::mutex> lock(_summonLock);
                 _hasGroupInvite = true;
@@ -547,7 +547,7 @@ void BotSession::PushFailure(FailureNotice const& notice)
     _hasFailure.store(true, std::memory_order_relaxed);
 }
 
-bool BotSession::TakeFailure(uint16_t opcode, FailureNotice& out)
+bool BotSession::TakeFailure(uint32_t opcode, FailureNotice& out)
 {
     std::lock_guard<std::mutex> lock(_failureLock);
     for (auto it = _failures.begin(); it != _failures.end(); ++it)
@@ -562,7 +562,7 @@ bool BotSession::TakeFailure(uint16_t opcode, FailureNotice& out)
     return false;
 }
 
-bool BotSession::TakeFailure(uint16_t opcode, int32_t result, FailureNotice& out)
+bool BotSession::TakeFailure(uint32_t opcode, int32_t result, FailureNotice& out)
 {
     std::lock_guard<std::mutex> lock(_failureLock);
     for (auto it = _failures.begin(); it != _failures.end(); ++it)
@@ -577,7 +577,7 @@ bool BotSession::TakeFailure(uint16_t opcode, int32_t result, FailureNotice& out
     return false;
 }
 
-void BotSession::NoteFailure(uint16_t opcode, int32_t result)
+void BotSession::NoteFailure(uint32_t opcode, int32_t result)
 {
     if (!FeedbackSink())
         return;
