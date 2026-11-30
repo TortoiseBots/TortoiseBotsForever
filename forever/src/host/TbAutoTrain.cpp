@@ -15,8 +15,10 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 class PlayerbotAI;
 #include "playerbot/PlayerbotAIConfig.h"
+#endif
 
 #include <array>
 #include <atomic>
@@ -61,6 +63,7 @@ std::shared_ptr<Index const> EnsureIndex()
     return index;
 }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 bool IsPoolBot(Player* bot)
 {
     return bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID());
@@ -136,6 +139,7 @@ uint32_t LearnExtraSpells(Player* bot)
     }
     return taught;
 }
+#endif
 
 } // namespace
 
@@ -263,6 +267,7 @@ uint32_t TeachClassSpells(Player* bot, Tally& out, SpellEvent event)
     }
     out.trainerTaught = NetTrainerTaught(out.trainerTaught, out.removedCount);
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // Hires and the player's alts keep their current rules: the book list and the admin list are pool-only.
     if (IsPoolBot(bot))
     {
@@ -271,6 +276,9 @@ uint32_t TeachClassSpells(Player* bot, Tally& out, SpellEvent event)
             out.bookTaught = LearnBookSpells(bot);
         out.extraTaught = LearnExtraSpells(bot);
     }
+#else
+    (void)event;
+#endif
     return out.TotalTaught();
 }
 

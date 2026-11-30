@@ -6,6 +6,7 @@
 // Rules: host/TbHostAbandonedPure.h. World thread only, no database, no per-bot tick work.
 #include "host/TbCoreGlue.h"
 #include "host/TbHostAbandoned.h"
+#include "host/TbHostAbandonedPure.h"
 
 #include "TbBotMgr.h"
 #include "host/TbHostAltBots.h"

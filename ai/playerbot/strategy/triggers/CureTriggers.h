@@ -1,10 +1,8 @@
 #pragma once
-#include "playerbot/strategy/Trigger.h"
+#include "GenericTriggers.h"
 
 namespace ai
 {
-	class SpellTrigger;
-
     class NeedCureTrigger : public SpellTrigger
     {
     public:

@@ -223,7 +223,7 @@ class FreeKit(unittest.TestCase):
 
     def test_the_factory_adds_rpg_to_a_free_bot_under_autodoquests(self):
         factory = read(FACTORY)
-        free = re.search(r"IsFreeBot\(player\)[\s\S]*?return;\s*\}", factory)
+        free = re.search(r"IsFreeBot\(player\) && !facade->HasRealPlayerMaster\(\)\)[\s\S]*?return;\s*\}", factory)
         self.assertIsNotNone(free, "the free-kit branch is gone")
         self.assertRegex(free.group(0),
                          r'if \(sPlayerbotAIConfig\.autoDoQuests\)\s*\n\s*nonCombatEngine->addStrategy\("rpg"\);')
