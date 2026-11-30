@@ -54,6 +54,15 @@ struct ReadyCheckStart
     int64_t durationMs = 0; // how long the core gives the members to answer
 };
 
+// One failed buy or equip the core reported to this bot's session: SMSG_BUY_FAILED or SMSG_INVENTORY_CHANGE_FAILURE,
+// reduced to the opcode and the core's result code. The engine's tell rows read it through their trigger poll
+// (host/TbFeedback.h).
+struct FailureNotice
+{
+    uint16_t opcode = 0;   // SMSG_BUY_FAILED (the core's BuyResult) or SMSG_INVENTORY_CHANGE_FAILURE (its InventoryResult)
+    int32_t result = 0;    // the core's result code
+};
+
 // What `.tb where` prints for a bot.
 struct CastResultCounts
 {
@@ -112,6 +121,22 @@ public:
     // TortoiseBots.World.AltGuildAccept on). Any thread; no game action is taken on the sending thread.
     void SetGuildOfferSink(bool on) { _guildOfferSink.store(on, std::memory_order_relaxed); }
     bool GuildOfferSink() const { return _guildOfferSink.load(std::memory_order_relaxed); }
+
+    // The failure queue: a failed buy or equip the core reported for this bot, kept until the engine's tell trigger
+    // takes it (host/TbFeedback.h). Bounded: FailureCapacity entries, the oldest dropped when full. Thread-safe; filled
+    // in SendPacket on whatever thread the core sent from, taken on the world thread.
+    static constexpr std::size_t FailureCapacity = 8;
+    void SetFeedbackSink(bool on) { _feedbackSink.store(on, std::memory_order_relaxed); }
+    bool FeedbackSink() const { return _feedbackSink.load(std::memory_order_relaxed); }
+    // The cheap tick exit of every tell trigger: true while a failure waits, without taking the lock.
+    bool HasFailure() const { return _hasFailure.load(std::memory_order_relaxed); }
+    // Removes the oldest notice of this opcode (any result); false when none waits.
+    bool TakeFailure(uint16_t opcode, FailureNotice& out);
+    // Removes the oldest notice of this opcode and result; false when none waits.
+    bool TakeFailure(uint16_t opcode, int32_t result, FailureNotice& out);
+    // The engine's own refusal of a purchase it did not hand to the core (its budget gate): queued as the core's packet
+    // would be, so the same tell row whispers it. World thread; inert when the sink is off.
+    void NoteFailure(uint16_t opcode, int32_t result);
     void PushCastResult(CastResult const& result);                  // any thread
     std::size_t DrainCastResults(std::vector<CastResult>& out);     // appends the queued results in arrival order; counts them delivered
     std::size_t PeekCastResults(std::vector<CastResult>& out) const;  // appends a COPY of the queued results; the queue and the counts are untouched (`.tb castlog`)
@@ -168,6 +193,8 @@ private:
     void AcknowledgeTeleports();
     void CaptureCastResult(WorldPacket const& packet);
     void CaptureSpellDelay(WorldPacket const& packet);
+    void CaptureFailure(WorldPacket const& packet);
+    void PushFailure(FailureNotice const& notice);
     void CaptureQuestShareOffer(WorldPacket const& packet);
     void CaptureReadyCheckStart(WorldPacket const& packet);
     void CapturePartyUpdate(WorldPacket const& packet);
@@ -192,6 +219,11 @@ private:
     CastResultCounts _castResultCounts;
     CastResult _inTickRefusal;
     bool _hasInTickRefusal = false;
+
+    std::atomic<bool> _feedbackSink{ false };
+    mutable std::mutex _failureLock;                    // guards _failures; _hasFailure mirrors it
+    std::deque<FailureNotice> _failures;
+    std::atomic<bool> _hasFailure{ false };
 
     mutable std::mutex _questShareOfferLock;            // guards _questShareOffer
     tbhost::quest::share_packet::Captured _questShareOffer;

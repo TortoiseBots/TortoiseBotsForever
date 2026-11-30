@@ -135,6 +135,7 @@
 #include "host/TbThrown.h"
 #include "host/cmd/TbTestTargetPure.h"
 #include "host/TbIgnore.h"
+#include "host/TbEmoteIn.h"      // a player's text emote aimed at a bot reaches the bot's engine
 #include "host/TbLosQuery.h"     // #308: `.tb los <a> <b> [map=<id>]`, the server line-of-sight query
 #include "host/TbChatLinkCmd.h"
 #include "host/TbText.h"
@@ -724,6 +725,13 @@ public:
     void OnLootItem(Player* player, Item* item) override { TortoiseBots::Dashboard::OnLootItem(player, item); }
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override { TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr); }
+
+    // A real player's `/wave`, `/hello`, `/salute` at a bot. The core calls this for every text emote with its actor,
+    // id and target; the host keeps the ones aimed at a bot and raises the bot's `receive text emote` trigger.
+    void OnTextEmote(Player* player, uint32 textEmote, uint32 emoteNum, ObjectGuid guid) override
+    {
+        TortoiseBots::emotein::OnTextEmote(player, textEmote, emoteNum, guid);
+    }
 
     // #15: a commander's whisper to one of its own bots is the same command `.tb cmd place|rally|fallback` takes.
     void OnChatSent(Player* player, uint32 type, uint32 /*lang*/, std::string const& msg, Player* receiver) override

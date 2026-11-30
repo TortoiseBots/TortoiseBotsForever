@@ -41,6 +41,7 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Unit.h"
+#include "WorldPacket.h"
 
 #include "playerbot/BotActionLog.h"
 #include "playerbot/BotDiagnostics.h"
@@ -270,7 +271,10 @@ void Dispose(Brain* brain)
     onyxia::Forget(brain->guid);
     // The session's queue is only filled while the brain lives (no consumer afterwards).
     if (brain->session)
+    {
         brain->session->SetCastResultSink(false);
+        brain->session->SetFeedbackSink(false);
+    }
     // PlayerbotAIAdapter::Shutdown (:149-158): RemoveAI first (hooks resolve the AI through the registry, so none can
     // reach it afterwards), then the action log, then the AI itself.
     // Piece c-store: the saved values go to characters.ai_playerbot_db_store before the AI is gone (by guidLow: the
@@ -521,9 +525,13 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
         return nullptr;
     }
 
-    // From here on the core's cast failures for this bot are queued (TbBotSession.cpp SendPacket) and drained by Tick.
+    // From here on the core's cast failures and buy/equip failures for this bot are queued (TbBotSession.cpp SendPacket)
+    // and drained by Tick or the tell triggers.
     if (brain->session)
+    {
         brain->session->SetCastResultSink(true);
+        brain->session->SetFeedbackSink(true);
+    }
 
     sLog.outString("TortoiseBots engine: PlayerbotAI attached for %s (%s) master %s", bot->GetName().c_str(),
         bot->GetGUID().ToString().c_str(), master ? master->GetName().c_str() : "none (free)");
@@ -795,6 +803,21 @@ bool RunAction(Player* bot, char const* action, char const* param)
     return pai->DoSpecificAction(action, ai::Event("host", param ? std::string(param) : std::string(), bot), true);
 }
 
+bool RaiseTrigger(Player* bot, char const* trigger, WorldPacket const& packet)
+{
+    if (!bot || !trigger)
+        return false;
+    PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot->GetGUID());
+    if (!pai || pai->GetBot() != bot || !pai->GetAiObjectContext())
+        return false;
+    ai::Trigger* target = pai->GetAiObjectContext()->GetTrigger(trigger);
+    if (!target)
+        return false;
+    WorldPacket copy(packet);
+    target->ExternalEvent(copy, nullptr);
+    return true;
+}
+
 bool ReadTelemetry(Player* bot, Telemetry& out, bool withStrategies)
 {
     out = Telemetry{};
@@ -896,6 +919,7 @@ bool TryGetValidatedAreaLevel(uint32, int32&) { return false; }
 bool AvoidHostileTowns() { return true; }
 bool IsGuardedHostileTownFor(Player const*, uint32, float, float, float, float) { return false; }
 bool RunAction(Player*, char const*, char const*) { return false; }
+bool RaiseTrigger(Player*, char const*, WorldPacket const&) { return false; }
 void DumpActionCounts() {}
 }
 }

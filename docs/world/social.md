@@ -2,8 +2,8 @@
 id: world-social
 title: Social interaction & guilds
 category: world
-summary: How pool bots greet players, buff them, group for shared quests, join and run guilds, answer a whisper asking a bot-run guild for an invite, and trade with their owner.
-tags: [world, social, guilds, trading, greetings, buffs]
+summary: How pool bots greet players and answer their emotes, whisper why a purchase or equip failed, buff them, group for shared quests, join and run guilds, answer a whisper asking a bot-run guild for an invite, and trade with their owner.
+tags: [world, social, guilds, trading, greetings, emotes, buffs]
 relates_to:
   - world-living-world
   - play-commands-roster-and-hiring
@@ -16,13 +16,25 @@ This page describes how free pool bots greet players, buff them on the road, gro
 
 ## Greetings & emotes
 
-Bots acknowledge a passing player with the `hello` text emote:
+Bots greet a passing player with the `hello` text emote, and a bot answers an emote aimed at it.
 
+- **Replies:** a player who targets a bot and uses a text emote — `/wave`, `/hello`, `/salute`, `/bow`, `/dance` and the rest — gets a matching emote back, out of combat and in it. The answer is the bot's own text emote (a `/wave` gets a wave or a hello), so it reaches the players around the bot as any player's emote would. Only the bot the emote is aimed at answers, only while the player is within text-emote range, and one reply is at least 5 to 25 seconds after the previous one, so a wave cannot start a loop.
 - **Who greets:** a bot with a real player as its master greets without a setting. A masterless pool bot greets only when [`AiPlayerbot.RandomBotGreet`](../server/settings/world-population.md#aiplayerbotrandombotgreet) is on, because hundreds of pool bots in one starting zone would otherwise answer a visitor with a wall of waves.
-- **Never bot to bot:** a bot never greets another bot. Only real players count as a new face.
+- **Never bot to bot:** a bot never greets or answers another bot. Only real players count as a face to react to.
 - **Once per meeting:** a player already in sight is not greeted again. Leaving and coming back counts as a new meeting, and [`AiPlayerbot.GreetCooldown`](../server/settings/world-population.md#aiplayerbotgreetcooldown) (600 s by default) spaces repeat greetings to the same player.
 - **Switch:** the greet row is enabled by [`AiPlayerbot.EnableGreet`](../server/settings/world-population.md#aiplayerbotenablegreet).
 - Bots also emote on their own now and then while idle, unless a real player is their master.
+
+<a id="failure-whispers"></a>
+## Failure whispers
+
+When a bot's own purchase or equipment change fails, it whispers its master the reason instead of silently going without: `Not enough money`, `Not enough reputation`, `My bags are full` or `My inventory is full`, `My level is too low`, `I don't have necessary skill`, and a line for each of the core's other equipment results. This covers the bot's automatic vendor buys and its auto-equip, including a bag it cannot empty to make room. One failure sends one whisper; repeats of the same line are spaced by [`AiPlayerbot.ErrorRepeatDelay`](../server/config-keys.md) (30 s by default), so a bot retrying every few seconds does not flood the chat. A free pool bot has no master and whispers nobody.
+
+<a id="target-announcements"></a>
+## Target announcements
+
+Off by default. `.bot strategy +tell target` makes each scoped bot whisper `Attacking <mob>` the first time it takes a new combat target; `.bot strategy -tell target` stops it. The bot reports changes of its own combat target only, so it does not talk about a mob it merely sees. See [Party actions](../play/commands/party-actions.md).
+
 
 <a id="battle-calls"></a>
 ## Battle calls
