@@ -35,6 +35,7 @@ Administrative auction house commands are documented in [Admin commands](../admi
 | [`AiPlayerbot.LowLevelVendorMaxDistance`](#aiplayerbotlowlevelvendormaxdistance) | `600` | Maximum yard radius below level 5 bots travel to a vendor. |
 | [`AiPlayerbot.MountBreakEvenFactor`](#aiplayerbotmountbreakevenfactor) | `1.5` | Safety factor on the distance before a bot mounts up. |
 | [`AiPlayerbot.PoolGearTopUpOnLevel`](#aiplayerbotpoolgeartopuponlevel) | `0` | Opt-in: fill a pool bot's empty or outdated gear slots when it levels up. |
+| [`AiPlayerbot.BotLootRateUncommon` / `BotLootRateRare`](#aiplayerbotbotlootrateuncommon--botlootraterare) | `1.0` / `1.0` | Extra green and blue drop rolls on a masterless pool bot's own kills. |
 | [`AiPlayerbot.AhBot.Enabled`](#aiplayerbotahbotenabled) | `1` | The standalone offline auction-house seller stocks the houses on its own. |
 | [`AiPlayerbot.AhBot.Buyer.Enabled`](#aiplayerbotahbotbuyerenabled) | `0` | The seller buys players' listings out at TB's fair price. |
 | [`AiPlayerbot.AhBot.MinutesBetweenBuyCycle`](#aiplayerbotahbotminutesbetweenbuycycle) | `1` | Minutes between buyer scans (TB "a-b" range). |
@@ -209,6 +210,19 @@ A pool bot at level 5 or higher gets its empty slots, and grey or white items si
 
 </details>
 
+### `AiPlayerbot.BotLootRateUncommon` / `BotLootRateRare`
+Multipliers on a masterless pool bot's own green (uncommon) and blue (rare) drop chances.
+**Default:** `1.0` / `1.0` · **Values:** float, `1.0` or below = the server's rates, above `1.0` adds `(value - 1)` times the server's chance · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The extra roll runs on the host loot path when a pool bot's own kill awards experience, after the core has rolled the corpse and before the loot window can be opened. Only a masterless pool bot's personal loot is touched: a real player's kill, a hired companion, an owned alt and a pool bot that has a player master keep the server rates, and a corpse the core rolled for a group is never changed.
+
+For each quality, the bot rolls the creature's own loot table `value - 1` more times and keeps only that quality's items, so with `2.0` a pool bot's expected green or blue drops are about twice the ordinary chance. The roll uses the core's own table, conditions and reference expansion, so it stacks on `Rate.Drop.Item.Uncommon` / `Rate.Drop.Item.Rare`: the setting means the same thing whatever those server rates are. Quest-only drops, quest starters, quest-class items and an item the bot already holds at its unique limit are skipped. Up to ten whole extra rolls per quality are applied; a fractional part is one roll whose items are kept at that probability. The shipped `1.0` / `1.0` leaves every drop at the server rate.
+
+</details>
+
 ### `AiPlayerbot.AhBot.Enabled`
 The offline auction-house seller stocks the neutral, alliance and horde houses on its own.
 **Default:** `1` on ForeverCore (the Turtle build keeps `0`) · **Values:** `0` off, `1` on · **Restart:** no (`.tb ahbot reload`)
@@ -279,9 +293,6 @@ Multiplier on the buyer's fair value.
 
 ### `AiPlayerbot.PoolMoneyTopUp`
 **Not on ForeverCore yet.** The level-up money top-up for pool bots is not built.
-
-### `AiPlayerbot.BotLootRateUncommon` / `AiPlayerbot.BotLootRateRare`
-**Not on ForeverCore yet.** These keys are not in the Forever template. The extra green and blue roll only ever runs for a "random bot", and no bot is one in the Forever build, so both multipliers do nothing.
 
 ### Unused economy keys
 
