@@ -36,6 +36,16 @@ int main()
     CHECK(!KeepWatchesBank(false, 20));
     CHECK(!KeepWatchesBank(true, 0));
 
+    // The watch re-arms only while the keep is on and the bank is short;
+    // stock at or above the target (and no target) leaves it watching.
+    CHECK(KeepRearms(true, 20, 0));
+    CHECK(KeepRearms(true, 20, 7));
+    CHECK(KeepRearms(true, 20, 19));
+    CHECK(!KeepRearms(true, 20, 20));
+    CHECK(!KeepRearms(true, 20, 25));
+    CHECK(!KeepRearms(false, 20, 0));
+    CHECK(!KeepRearms(true, 0, 0));
+
     // The stocked state token survives the row parser round trip.
     OrderState back = OrderState::Working;
     CHECK(std::string(StateToken(OrderState::Stocked)) == "stocked");

@@ -63,7 +63,7 @@ class NeedWiring(unittest.TestCase):
 
     def test_tick_applies_the_report(self):
         self.assertIn("CraftSupplyReport supplyReport;", self.impl_clean)
-        self.assertIn("budget.capped, budget.remainingCopper, supplyReport);", self.impl_clean)
+        self.assertIn("budget.capped, budget.remainingCopper, supplyReport, rec.bringItems);", self.impl_clean)
         self.assertIn("ApplyCraftSupplyReport(rec, supplyReport, bot);", self.impl_clean)
         self.assertIn("if (ok || needDirty)", self.impl_clean)
         self.assertIn('res == "need-items"', self.impl_clean)

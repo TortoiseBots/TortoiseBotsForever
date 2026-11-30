@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace tbhost
@@ -19,6 +20,9 @@ enum class CraftReagentAction : uint8_t
     Gather = 2,
     BuyAh = 3,
     MissingReagents = 4,
+    // Only materials the giver ticked on bring= are missing: they are never
+    // sourced, so the row parks with them on the need list.
+    NeedTicked = 5,
 };
 
 struct ReagentRequirement
@@ -29,6 +33,13 @@ struct ReagentRequirement
     bool canCraftSub = false;
     bool canGather = false;
     bool canBuyAh = false;
+    bool ticked = false; // the giver brings this one (bring=): no sourcing leg
+};
+
+struct TickedReagentNeed
+{
+    uint32_t itemId = 0;
+    uint32_t count = 0;
 };
 
 struct CraftReagentDecision
@@ -40,7 +51,20 @@ struct CraftReagentDecision
     // for the whole order. They go on the need list while the action above
     // works a different material.
     std::vector<TortoiseBots::GuildOrders::NeedItem> blocked;
+    // The giver's ticked (bring=) materials still short: never sourced, they
+    // park the row on the need list once no other leg is left.
+    std::vector<TickedReagentNeed> tickedNeed;
 };
+
+inline CraftReagentDecision CraftReagentActionOf(CraftReagentAction action, uint32_t itemId,
+    uint32_t missingCount)
+{
+    CraftReagentDecision out;
+    out.action = action;
+    out.reagentItemId = itemId;
+    out.missingCount = missingCount;
+    return out;
+}
 
 // Decide the next step for a craft order given the target recipe's reagents:
 // craft target if all reagents are in bags, else acquire the first missing
@@ -48,17 +72,25 @@ struct CraftReagentDecision
 // material with no leg is skipped (it joins the need list) instead of
 // stopping the other reagents, and only a recipe with no sourceable material
 // left answers MissingReagents. A craft's own farm is its last resort: buying
-// is one trip against a node search.
+// is one trip against a node search. A ticked reagent is never sourced; the
+// sourceable ones are still worked first, and when only ticked materials are
+// left the row parks with their shortfall.
 inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequirement> const& reagents,
     uint32_t outputCount = 1)
 {
     CraftReagentDecision decision;
+    std::vector<TickedReagentNeed> tickedNeed;
     uint64_t const crafts = outputCount ? outputCount : 1u;
     for (ReagentRequirement const& r : reagents)
     {
         if (r.needPerCraft == 0 || r.inBags >= r.needPerCraft)
             continue;
         uint32_t const missing = r.needPerCraft - r.inBags;
+        if (r.ticked)
+        {
+            tickedNeed.push_back({ r.itemId, missing });
+            continue;
+        }
         if (r.canCraftSub || r.canBuyAh || r.canGather)
         {
             if (decision.action != CraftReagentAction::MissingReagents)
@@ -83,12 +115,21 @@ inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequiremen
             decision.missingCount = count;
         }
     }
-    if (decision.action == CraftReagentAction::MissingReagents && decision.blocked.empty())
+    decision.tickedNeed = std::move(tickedNeed);
+    if (decision.action != CraftReagentAction::MissingReagents)
+        return decision;
+    if (!decision.blocked.empty())
+        return decision;
+    if (!decision.tickedNeed.empty())
     {
-        decision.action = CraftReagentAction::CraftTarget;
-        decision.reagentItemId = 0;
-        decision.missingCount = 0;
+        decision.action = CraftReagentAction::NeedTicked;
+        decision.reagentItemId = decision.tickedNeed.front().itemId;
+        decision.missingCount = decision.tickedNeed.front().count;
+        return decision;
     }
+    decision.action = CraftReagentAction::CraftTarget;
+    decision.reagentItemId = 0;
+    decision.missingCount = 0;
     return decision;
 }
 

@@ -46,6 +46,19 @@ A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbo
 The whisper (`tb_order_need_items`) goes to the giver once per new or larger item/count while the giver is online; an offline giver is retried on a later tick. A shrink is silent. The addon row's `need` field carries the current list and the step history records the `needitems` transition.
 
 Materials arrive from the bot's bags or its mailbox (the provider already collects order mail). ForeverCore exposes no public read of the guild bank's items, so a stack in the bank cannot resume an order and the bot never withdraws one.
+## Time limit, keep watch and bring
+
+`TickGuildOrderWatches` runs once per world pass from `WorldScript::OnBeforeMapsUpdate`, before the bot pass (`forever/src/TbScripts.cpp`), and walks the store rows:
+
+- **Worked time.** With a `working` row whose bot is online and alive, the pass folds the elapsed milliseconds into `workedTotalSec` (`AddWorkedSeconds`, saturating). The row is written at most once a minute and on every state change, so a restart loses at most that minute. Only rows in `working` count; a parked, delivering or stocked row does not.
+- **Timeout.** `IsOrderTimeout` (`runtime/GuildOrderGiveUpPolicy.h`) ends the round when the chosen hours are spent. Anything the bot holds still goes to the guild: `TimeoutHoldsDelivery` keeps the row `delivering` with reason `timeout`, and `TickBotOrder` hands the stock to the bank or mail without restarting the source ladder. With nothing held the row ends `cant` / `timeout` at once. A round that ends cant drops the keep.
+- **Resume.** The same pass arms every open non-enchant row whose bot is online. The working set is memory only, so this is also what resumes a row after a restart or a relog.
+- **Keep watch.** A `stocked` row is checked once every ten minutes (`KeepCheckDue`). `GuildBankItemCount` sums the item over `guild_bank_item` joined to `item_instance`, because the core keeps the bank tabs private; the schema is probed once and an unreadable table reads as no stock. `KeepRearms` starts a round for `KeepMissing` and leaves the watch on, while stock at or above the target just refreshes the check time.
+- **Bring resume.** A `waiting` / `needitems` craft row turns back to `working` when the bags and mailbox cover its ticked materials, and its need list follows the live shortfall until then.
+
+A keep round that lands in the bank turns `stocked` (`StartKeepWatch`) instead of `done`; a mailed round drops the keep with the row, and so does a cant/noskill. `stockTarget` holds the ordered amount and `amount` is the current round's quota.
+
+`bringItems` feeds `ReagentRequirement::ticked` in the craft leg. That reagent gets no sourcing leg, and the policy reports `NeedTicked` when only the giver's materials are short; the tick parks the row `waiting` / `needitems` with the shortfall. The gate matches the recipe's own reagents: the craft leg only ever sources those (a sub-craft runs from reagents already in the bags), so a ticked material deeper in a chain is not reached. The list counts the bags and the mailbox. Guild bank stock is not counted for the giver's share: this build cannot withdraw from the bank, so counting it would park a row on stock it can never use.
 
 ## Providers
 
@@ -88,6 +101,6 @@ Materials arrive from the bot's bags or its mailbox (the provider already collec
 
 ## Not in this build
 
-Sub-orders, keep/restock rounds, the order time limit, guild bank item withdrawals, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths.
+Sub-orders, guild bank item withdrawals, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths.
 
 The nearby-management errand (`guild manage nearby`) is not registered here either: the legacy action is outside the slice, so no bot promotes, demotes or invites members on its own. The owner's whispered roster words above are the only path, and the management gate refuses those in a mixed guild.
