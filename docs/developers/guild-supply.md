@@ -37,6 +37,20 @@ Mail with cash on delivery is never an order's supply (`MailOffersOrderItem`): t
 
 A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbot/strategy/actions/LootRollAction.cpp`): it destroys grey items first, cheapest stack first, and never touches green or better, quest items, tools, ammo, reagents, keys, the hearthstone or bags. With nothing to destroy the order ends `cant` with reason `bagsfull`.
 
+## Time limit, keep watch and bring
+
+`TickGuildOrderWatches` runs once per world pass from `WorldScript::OnBeforeMapsUpdate`, before the bot pass (`forever/src/TbScripts.cpp`), and walks the store rows:
+
+- **Worked time.** With a `working` row whose bot is online and alive, the pass folds the elapsed milliseconds into `workedTotalSec` (`AddWorkedSeconds`, saturating). The row is written at most once a minute and on every state change, so a restart loses at most that minute. Only rows in `working` count; a parked, delivering or stocked row does not.
+- **Timeout.** `IsOrderTimeout` (`runtime/GuildOrderGiveUpPolicy.h`) ends the round when the chosen hours are spent. Anything the bot holds still goes to the guild: `TimeoutHoldsDelivery` keeps the row `delivering` with reason `timeout`, and `TickBotOrder` hands the stock to the bank or mail without restarting the source ladder. With nothing held the row ends `cant` / `timeout` at once. A round that ends cant drops the keep.
+- **Resume.** The same pass arms every open non-enchant row whose bot is online. The working set is memory only, so this is also what resumes a row after a restart or a relog.
+- **Keep watch.** A `stocked` row is checked once every ten minutes (`KeepCheckDue`). `GuildBankItemCount` sums the item over `guild_bank_item` joined to `item_instance`, because the core keeps the bank tabs private; the schema is probed once and an unreadable table reads as no stock. `KeepRearms` starts a round for `KeepMissing` and leaves the watch on, while stock at or above the target just refreshes the check time.
+- **Bring resume.** A `waiting` / `needitems` craft row turns back to `working` when the bags and mailbox cover its ticked materials, and its need list follows the live shortfall until then.
+
+A keep round that lands in the bank turns `stocked` (`StartKeepWatch`) instead of `done`; a mailed round drops the keep with the row, and so does a cant/noskill. `stockTarget` holds the ordered amount and `amount` is the current round's quota.
+
+`bringItems` feeds `ReagentRequirement::ticked` in the craft leg. That reagent gets no sourcing leg, and the policy reports `NeedTicked` when only the giver's materials are short; the tick parks the row `waiting` / `needitems` with the shortfall. The gate matches the recipe's own reagents: the craft leg only ever sources those (a sub-craft runs from reagents already in the bags), so a ticked material deeper in a chain is not reached. The list counts the bags and the mailbox. Guild bank stock is not counted for the giver's share: this build cannot withdraw from the bank, so counting it would park a row on stock it can never use.
+
 ## Providers
 
 `TbHostGuildOrders.h` defines three seams; the host installs its implementations and tests can replace them:
@@ -77,4 +91,4 @@ A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbo
 
 ## Not in this build
 
-Sub-orders, the need list, keep/restock rounds, the order time limit, guild bank item withdrawals, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths.
+Sub-orders, guild bank item withdrawals, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths. The need list exists only for the ticked `bring=` materials: there is no vendor resume, sub-order failure list or whole-tree walk.

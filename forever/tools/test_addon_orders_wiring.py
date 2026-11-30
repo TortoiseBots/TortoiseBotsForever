@@ -86,6 +86,25 @@ class Wiring(unittest.TestCase):
         for flag in ('"handoff"', '"bound"', '"quest"', '"timed"', '"conjured"'):
             self.assertIn(flag, helper, flag)
 
+    def test_bot_first_verbs_read_the_line_the_addon_sends(self):
+        # BotOrder.lua sends "order <bot> <verb> ..."; the give and preview
+        # parsers read the bot from their tail and cancel/steps name the bot.
+        # ParseOrderCommand owns that split (tested by
+        # tools/test_guild_order_addon_command.cpp), so the dispatcher must not
+        # re-slice the line itself.
+        cpp = strip_comments(self.cpp)
+        self.assertIn("OrderCommand const command = ParseOrderCommand(args);", cpp)
+        for call in (
+            "HandleCreate(requester, command.tail);",
+            "HandlePreview(requester, command.tail);",
+            "HandleCancel(requester, command.tail);",
+            "HandleSteps(requester, command.tail);",
+        ):
+            self.assertIn(call, cpp, call)
+        self.assertNotIn("TailAfterWord(", cpp)
+        pure = strip_comments(self.pure)
+        self.assertIn("inline OrderCommand ParseOrderCommand(std::string_view args)", pure)
+
     def test_read_verbs_replay_the_tb_reply(self):
         cpp = strip_comments(self.cpp)
         self.assertIn("class CaptureHandler final : public ChatHandler", cpp)

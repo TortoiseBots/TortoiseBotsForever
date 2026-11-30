@@ -111,6 +111,32 @@ int main()
     CHECK(!IsOrderTimeout(24 * 3600, kUnlimitedOrderHours));
     CHECK(!IsOrderTimeout(0xFFFFFFFFu, kUnlimitedOrderHours));
 
+    // At the limit what the bot holds still goes to the guild; nothing held
+    // ends the row at once.
+    CHECK(!TimeoutHoldsDelivery(0, 0));
+    CHECK(TimeoutHoldsDelivery(1, 0));
+    CHECK(TimeoutHoldsDelivery(0, 1));
+    CHECK(TimeoutHoldsDelivery(3, 4));
+
+    // The worked clock folds milliseconds into saturating seconds.
+    {
+        uint32_t carry = 0;
+        CHECK(AddWorkedSeconds(0, carry, 500) == 0);
+        CHECK(carry == 500);
+        CHECK(AddWorkedSeconds(0, carry, 499) == 0);
+        CHECK(carry == 999);
+        CHECK(AddWorkedSeconds(0, carry, 1) == 1);
+        CHECK(carry == 0);
+        carry = 250;
+        CHECK(AddWorkedSeconds(10, carry, 2000) == 12);
+        CHECK(carry == 250);
+        // Saturation: a long unlimited order never wraps back to a fresh hour.
+        carry = 0;
+        CHECK(AddWorkedSeconds(0xFFFFFFFEu, carry, 5000) == UINT32_MAX);
+        carry = 0;
+        CHECK(AddWorkedSeconds(UINT32_MAX, carry, 5000) == UINT32_MAX);
+    }
+
     // The progress watchdog ends orders that gain nothing, capped or not.
     CHECK(kNoGainWorkedSeconds == 3 * 3600);
     CHECK(!IsOrderNoProgress(0));

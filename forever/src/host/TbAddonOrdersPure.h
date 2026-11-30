@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-#include "host/TbAddonPure.h"
+#include "TbAddonPure.h"
 
 namespace TortoiseBots
 {
@@ -782,6 +782,110 @@ inline bool ParsePreviewArgs(std::string_view tail, PreviewArgs& out)
         }
     }
     return true;
+}
+
+// The whole addon `order` line (TortoiseBotsForeverManager BotOrder.lua):
+//   list | access | rank <n> | reassign <bot> <newBot>
+//   search <craft|enchant> <text> | search <bot> <kind> <text>
+//   <bot> cancel | <bot> steps | <bot> meet
+//   <bot> <farm|craft|buy> <item> <n> [hours|inf] [keep] [gold=..] [bring=..]
+//   <bot> preview <farm|craft|buy> <item> <n> [bring=..]
+//   <bot> enchant <item> [hours|inf] [gold=..] [bring=..]
+// `tail` is exactly what the verb's handler reads: the whole line for the
+// give and preview parsers (they read the bot from it too), the words after
+// the verb for rank/reassign/search, and the bot alone for cancel/steps/meet.
+enum class OrderCommandKind
+{
+    Invalid,
+    List,
+    Access,
+    Rank,
+    Reassign,
+    Search,
+    Cancel,
+    Steps,
+    Meet,
+    Preview,
+    Create,
+    Enchant,
+};
+
+struct OrderCommand
+{
+    OrderCommandKind kind = OrderCommandKind::Invalid;
+    std::string bot;      // the named bot, for every verb that takes one
+    std::string tail;     // the handler's argument (see above)
+    std::string error;    // a plain refusal line; empty on success
+};
+
+// `count` words removed, original spacing kept for the search text.
+inline std::string_view WordsAfter(std::string_view text, std::size_t count)
+{
+    std::size_t i = 0;
+    for (std::size_t n = 0; n < count; ++n)
+    {
+        while (i < text.size() && !std::isspace(static_cast<unsigned char>(text[i])))
+            ++i;
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
+            ++i;
+    }
+    return text.substr(i);
+}
+
+inline OrderCommand ParseOrderCommand(std::string_view args)
+{
+    constexpr char const* kUsage =
+        "Usage: order list|access|rank|reassign|search <args>|<bot> <farm|craft|buy|preview|cancel|steps>.";
+    constexpr char const* kBotUsage = "Usage: order <bot> <farm|craft|buy|preview|cancel|steps>.";
+    OrderCommand out;
+    std::string_view const text = addon::pure::Trim(args);
+    std::vector<std::string> const words = SplitWords(text);
+    if (words.empty())
+    {
+        out.error = kUsage;
+        return out;
+    }
+    std::string const first = addon::pure::Lower(words[0]);
+    if (first == "list")
+    {
+        out.kind = OrderCommandKind::List;
+        return out;
+    }
+    if (first == "access")
+    {
+        out.kind = OrderCommandKind::Access;
+        return out;
+    }
+    if (first == "rank" || first == "reassign" || first == "search")
+    {
+        out.kind = first == "rank" ? OrderCommandKind::Rank
+            : (first == "reassign" ? OrderCommandKind::Reassign : OrderCommandKind::Search);
+        out.tail = std::string(WordsAfter(text, 1));
+        return out;
+    }
+    if (words.size() < 2)
+    {
+        out.error = kBotUsage;
+        return out;
+    }
+    out.bot = words[0];
+    std::string const verb = addon::pure::Lower(words[1]);
+    if (verb == "cancel" || verb == "steps" || verb == "meet")
+    {
+        out.kind = verb == "cancel" ? OrderCommandKind::Cancel
+            : (verb == "steps" ? OrderCommandKind::Steps : OrderCommandKind::Meet);
+        out.tail = out.bot;
+        return out;
+    }
+    if (verb == "preview" || verb == "enchant" || verb == "farm" || verb == "craft" || verb == "buy")
+    {
+        out.kind = verb == "preview" ? OrderCommandKind::Preview
+            : (verb == "enchant" ? OrderCommandKind::Enchant : OrderCommandKind::Create);
+        out.tail = std::string(text);
+        return out;
+    }
+    out.error = "Unknown order verb.";
+    return out;
 }
 
 } // namespace addonorders

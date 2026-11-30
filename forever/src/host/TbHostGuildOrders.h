@@ -98,7 +98,8 @@ public:
     virtual bool CanGather(uint32_t botGuidLow, uint32_t itemId) const = 0;
     virtual bool CanCraft(uint32_t botGuidLow, uint32_t itemId) const = 0;
     virtual bool StepGatherOrCraft(uint32_t botGuidLow, uint32_t itemId, uint32_t wantCount, std::string& outReason,
-        bool hasGoldCap = false, uint32_t remainingCopper = 0) = 0;
+        bool hasGoldCap = false, uint32_t remainingCopper = 0,
+        std::vector<uint32_t> const& bring = {}) = 0;
     // A farm order's own supply leg: bags, mailbox, fishing spot or a node in
     // sight. Never a craft, a vendor, the auction house or another bot.
     virtual bool CanFarm(uint32_t botGuidLow, uint32_t itemId) const = 0;
@@ -134,6 +135,11 @@ void SetDeliveryProvider(IDeliveryProvider* provider);
 void SetOrderWorking(uint32_t botGuidLow, bool working);
 bool IsOrderWorking(uint32_t botGuidLow);
 void TickBotOrder(Player* bot);
+// World thread, once per pass: the worked-time clock that ends a limited
+// order, the keep watch that re-arms a stocked round when the guild bank
+// drops below its target, and the resume of a row parked on the giver's
+// bring= materials.
+void TickGuildOrderWatches(uint32_t diffMs);
 void OnBotLogout(uint32_t botGuidLow);
 
 // W8 trade-good reserve helper: true if any open order in `guildId` needs `itemId` (directly or as a craft reagent).

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace tbhost
@@ -17,6 +18,9 @@ enum class CraftReagentAction : uint8_t
     Gather = 2,
     BuyAh = 3,
     MissingReagents = 4,
+    // Only materials the giver ticked on bring= are missing: they are never
+    // sourced, so the row parks with them on the need list.
+    NeedTicked = 5,
 };
 
 struct ReagentRequirement
@@ -27,6 +31,13 @@ struct ReagentRequirement
     bool canCraftSub = false;
     bool canGather = false;
     bool canBuyAh = false;
+    bool ticked = false; // the giver brings this one (bring=): no sourcing leg
+};
+
+struct TickedReagentNeed
+{
+    uint32_t itemId = 0;
+    uint32_t count = 0;
 };
 
 struct CraftReagentDecision
@@ -34,28 +45,56 @@ struct CraftReagentDecision
     CraftReagentAction action = CraftReagentAction::MissingReagents;
     uint32_t reagentItemId = 0;
     uint32_t missingCount = 0;
+    std::vector<TickedReagentNeed> tickedNeed;
 };
+
+inline CraftReagentDecision CraftReagentActionOf(CraftReagentAction action, uint32_t itemId,
+    uint32_t missingCount)
+{
+    CraftReagentDecision out;
+    out.action = action;
+    out.reagentItemId = itemId;
+    out.missingCount = missingCount;
+    return out;
+}
 
 // Decide the next step for a craft order given the target recipe's reagents:
 // craft target if all reagents are in bags, else acquire the first missing
 // reagent via sub-craft -> auction house -> local gather. A craft's own farm
-// is its last resort: buying is one trip against a node search.
+// is its last resort: buying is one trip against a node search. A ticked
+// reagent is never sourced; the sourceable ones are still worked first, and
+// when only ticked materials are left the row parks with their shortfall.
 inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequirement> const& reagents)
 {
+    std::vector<TickedReagentNeed> tickedNeed;
     for (ReagentRequirement const& r : reagents)
     {
         if (r.needPerCraft == 0 || r.inBags >= r.needPerCraft)
             continue;
         uint32_t const missing = r.needPerCraft - r.inBags;
+        if (r.ticked)
+        {
+            tickedNeed.push_back({ r.itemId, missing });
+            continue;
+        }
         if (r.canCraftSub)
-            return { CraftReagentAction::CraftSub, r.itemId, missing };
+            return CraftReagentActionOf(CraftReagentAction::CraftSub, r.itemId, missing);
         if (r.canBuyAh)
-            return { CraftReagentAction::BuyAh, r.itemId, missing };
+            return CraftReagentActionOf(CraftReagentAction::BuyAh, r.itemId, missing);
         if (r.canGather)
-            return { CraftReagentAction::Gather, r.itemId, missing };
-        return { CraftReagentAction::MissingReagents, r.itemId, missing };
+            return CraftReagentActionOf(CraftReagentAction::Gather, r.itemId, missing);
+        return CraftReagentActionOf(CraftReagentAction::MissingReagents, r.itemId, missing);
     }
-    return { CraftReagentAction::CraftTarget, 0, 0 };
+    if (!tickedNeed.empty())
+    {
+        CraftReagentDecision out;
+        out.action = CraftReagentAction::NeedTicked;
+        out.reagentItemId = tickedNeed.front().itemId;
+        out.missingCount = tickedNeed.front().count;
+        out.tickedNeed = std::move(tickedNeed);
+        return out;
+    }
+    return CraftReagentActionOf(CraftReagentAction::CraftTarget, 0, 0);
 }
 
 struct CraftAhBudget
