@@ -41,6 +41,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.SpellFacingPrecheck`](#aiplayerbotspellfacingprecheck) | `0` | Refuses impossible-facing casts (Gouge, Backstab) before asking the core. |
 | [`AiPlayerbot.RangedPull`](#aiplayerbotrangedpull) | `1` | Lets a tank open a commanded pull from range. |
 | [`AiPlayerbot.RangedPullMeleeApproach`](#aiplayerbotrangedpullmeleeapproach) | `20.0` | Distance in yards beyond which a commanded pull opens from range. |
+| [`AiPlayerbot.PullDpsJoinDelay`](#aiplayerbotpulldpsjoindelay) | `10` | Seconds party DPS wait after an ordinary commanded pull lands. |
 | [`AiPlayerbot.PullBackDpsJoinDelay`](#aiplayerbotpullbackdpsjoindelay) | `5` | Seconds party DPS wait during a pullback. |
 | [`AiPlayerbot.PullBackMaxReturnTime`](#aiplayerbotpullbackmaxreturntime) | `15` | Seconds a tank has to get back to the group during a pullback. |
 | [`AiPlayerbot.BotAcceptDuelMinimumLevel`](#aiplayerbotbotacceptduelminimumlevel) | `10` | Lowest bot level that accepts a duel. |
@@ -282,6 +283,17 @@ Distance in yards beyond which a commanded pull opens from range.
 <summary>How it works in detail</summary>
 
 A target farther away than this (and in sight and in shot range) is shot instead of walked up to, which avoids body-pulling packs on the way. Needs `RangedPull = 1`.
+
+</details>
+
+### `AiPlayerbot.PullDpsJoinDelay`
+Seconds party DPS wait after an ordinary commanded pull lands before they engage.
+**Default:** `10` · **Values:** seconds · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+During `.tb order ... pull` and `.tb cmd pull`, damage dealers hold their fire and stay on the commander's spot while the tank pulls. The window starts when the pull lands, not when the order is given. A per-order `[seconds]` (0–60) overrides the default. Once the delay has passed, the party joins as soon as every mob near the tank is attacking it; a setting above the safety cap is still waited out, and if the pull never lands the hold ends 15 seconds after the order.
 
 </details>
 
