@@ -170,11 +170,6 @@ std::vector<DisenchantQueueEntry> DisenchantQueued(uint32_t botGuidLow)
     return tbhost::guild_orders::DisenchantQueued(botGuidLow);
 }
 
-void NoteDeath(uint32_t /*botGuidLow*/)
-{
-    tbcompat::Unported(tbcompat::Feature::PoolServices);
-}
-
 // The mail read: the relist ledger is the host's (host/TbHostGuildOrders.cpp),
 // so a settlement mail matches the row the order posted.
 void NoteTakenMailSender(uint32_t /*senderLow*/, uint32_t /*itemId*/, uint32_t /*count*/)

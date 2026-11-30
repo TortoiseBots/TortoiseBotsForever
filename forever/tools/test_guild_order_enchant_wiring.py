@@ -18,6 +18,7 @@ import unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MUTATE = False
 INDEX = "forever/src/host/TbHostGuildOrderEnchantIndex.cpp"
+FARM = "forever/src/host/TbHostGuildOrderFarm.cpp"
 SERVICE = "forever/src/host/TbHostGuildOrderEnchant.cpp"
 HDR = "forever/src/host/TbHostGuildOrderEnchant.h"
 ORDERS = "forever/src/host/TbHostGuildOrders.cpp"
@@ -60,7 +61,11 @@ class TestEnchantWiring(unittest.TestCase):
             self.assertIn(symbol, index, f"missing {symbol} in {INDEX}")
         self.assertNotIn("BuildGuildOrderEnchantIndex", read(STUBS),
                          "the slice stub must be gone once the catalogue is real")
-        self.assertIn("BuildGuildOrderSourceIndex", read(STUBS))
+        # The farm-zone source index is real since the farm-zone feature: the
+        # slice stub must be gone with it, and the host file owns the build.
+        self.assertNotIn("BuildGuildOrderSourceIndex", read(STUBS),
+                         "the slice stub must be gone once the farm index is real")
+        self.assertIn("BuildGuildOrderSourceIndex", read(FARM))
 
     def test_command_surface(self):
         orders = read(ORDERS)
