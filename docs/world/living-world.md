@@ -51,7 +51,7 @@ With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bo
 
 | Activity | How it works |
 | :--- | :--- |
-| **Zone travel** | Free bots walk (and swim) to their destination. A destination area may be at most five levels above the bot; a trip whose walk crosses a hostile-faction town or a far-higher area is refused before it starts. |
+| **Zone travel** | Free bots walk (and swim) to their destination, ride flight paths and boats, and use the shortcuts they have: a mage's or druid's class teleport, a hearthstone trip home, a spellcaster portal, or a dungeon area trigger whose conditions the bot meets. A destination area may be at most five levels above the bot; a trip whose walk crosses a hostile-faction town or a far-higher area is refused before it starts. |
 | **Grinding** | Bots pick level-appropriate creatures within sight distance and fight them with their class rotation. |
 | **Grind-spot ladder** | A grind destination's creatures sit between two levels below and one level above the bot (two above from level 10), so a bot moves on as it outgrows an area. |
 | **Questing** | Bots accept level-appropriate quests, do the objectives and turn them in. See the rules below. |
@@ -74,7 +74,7 @@ Bots choose a destination, then walk it. Three rescues cover the cases walking c
 - A trip that makes no progress until the retry limit is given up on with a teleport instead: with [`AiPlayerbot.StuckTravelTeleport`](../server/settings/world-population.md#aiplayerbotstucktravelteleport) on (it is), a masterless bot with no real player within 150 yards of either end is placed next to its destination, at most once every ten minutes.
 - A bot trapped off the walking graph (an island or a floor pocket) is moved to the nearest route node instead, under the same "nobody watching" rule.
 
-Teleports are never routine movement. There is no taxi travel yet: the flight-path planner needs the taxi-node zone table, which this build does not fill, so bots walk.
+The planner also knows the magical shortcuts, all costed in travel time so a short walk still wins: a class teleport the bot knows (the six mage city teleports and the druid's Moonglade) costs a minute, a hearthstone trip home costs ten minutes minus the bot's deaths (never less than the two-second floor), and a spellcaster portal adds a small fixed cost to the walk to it. Area-trigger legs are planned only when the trigger has a teleport record, is on the bot's map, its conditions pass for the bot, and (for the Deeprun Tram) the bot has a real player master; a leg that fails is skipped while planning, not after the walk.
 
 </details>
 
@@ -154,7 +154,6 @@ Bots keep themselves going between fights:
 
 ## Not on ForeverCore yet
 
-- Flight paths and boat travel for free bots; they walk.
 - The Turtle starting kit's thrown-weapon seeding. (A fresh pool bot does get the module's own one-time spawn kit and its four bag slots, above.)
 - Camping sessions with a tent; the "stay at an inn hub" leisure trip exists, the camp kit does not.
 - Offline AHBot stocking and buying; online free bots use the auction house directly when `TortoiseBots.World.Auction = 1` (see [Bot economy](economy.md)).

@@ -99,8 +99,8 @@ int main()
     CHECK(Reach(dungeonDoor, tg::LinkUsableOnForever).size() == 2);
     CHECK(Reach(dungeonDoor, tg::LinkUsableOnForever, false, true).size() == 1);
 
-    // The link rule itself: walks, area triggers, transport legs and flight paths are routes on ForeverCore (W5T);
-    // teleports stay refused (D4).
+    // The link rule itself: every known type is a route candidate on ForeverCore; only none/out-of-range is refused.
+    // The per-bot checks that can still refuse a teleport spell, a portal or an area trigger live in getCost.
     CHECK(!tg::LinkUsableOnForever(tg::kNone)); // review medium: an invalid type is no route
     CHECK(!tg::LinkUsableOnForever(7));
     CHECK(!tg::LinkUsableOnForever(255));
@@ -109,10 +109,10 @@ int main()
     CHECK(tg::LinkTypeKnown(tg::kWalk) && tg::LinkTypeKnown(tg::kStaticPortal));
     CHECK(tg::LinkUsableOnForever(tg::kWalk));
     CHECK(tg::LinkUsableOnForever(tg::kAreaTrigger));
-    CHECK(tg::LinkUsableOnForever(tg::kTransport));   // W5T: boarded through tbhost::ride
-    CHECK(tg::LinkUsableOnForever(tg::kFlightPath));  // W5T: flown through tbhost::taxi::Fly
-    CHECK(!tg::LinkUsableOnForever(tg::kTeleportSpell)); // D4: no teleport outside the logged rescue
-    CHECK(!tg::LinkUsableOnForever(tg::kStaticPortal));  // D4
+    CHECK(tg::LinkUsableOnForever(tg::kTransport));    // W5T: boarded through tbhost::ride
+    CHECK(tg::LinkUsableOnForever(tg::kFlightPath));   // W5T: flown through tbhost::taxi::Fly
+    CHECK(tg::LinkUsableOnForever(tg::kTeleportSpell)); // the class teleports and the hearthstone, costed per bot in getCost
+    CHECK(tg::LinkUsableOnForever(tg::kStaticPortal));  // spellcaster portals, clicked through the core's object use
 
     // A cross-map link of an invalid type gives no route and no map transfer.
     Node inv1{ "InvA", 0, true, {} }, inv2{ "InvB", 1, true, {} };
@@ -121,17 +121,19 @@ int main()
     CHECK(!tg::MapTransferWanted(tg::LinkUsableOnForever(tg::kNone), 0, 1));
     CHECK(!tg::MapTransferWanted(tg::LinkUsableOnForever(9), 0, 1));
 
-    // Map transfers (LoadMapTransfers): the zeppelin and the flight path join Kalimdor to Azeroth now (W5T),
-    // the area trigger does, a same-map link never does.
+    // Map transfers (LoadMapTransfers): the zeppelin and the flight path join Kalimdor to Azeroth (W5T), the teleport
+    // links and the spellcaster portal join Azeroth to Kalimdor, the area trigger joins Azeroth to the instance; a
+    // same-map link never counts.
     std::map<std::pair<std::uint32_t, std::uint32_t>, int> transfers;
     struct Row { std::uint8_t type; std::uint32_t from, to; };
     for (Row r : { Row{ tg::kTransport, 1, 0 }, Row{ tg::kFlightPath, 1, 0 }, Row{ tg::kTeleportSpell, 0, 1 },
         Row{ tg::kStaticPortal, 0, 1 }, Row{ tg::kAreaTrigger, 0, 34 }, Row{ tg::kWalk, 0, 0 } })
         if (tg::MapTransferWanted(tg::LinkUsableOnForever(r.type), r.from, r.to))
             ++transfers[{ r.from, r.to }];
-    CHECK(transfers.size() == 2);
+    CHECK(transfers.size() == 3);
     CHECK((transfers[{ 0, 34 }] == 1));
     CHECK((transfers[{ 1, 0 }] == 2)); // the zeppelin and the taxi both join Kalimdor to Azeroth
+    CHECK((transfers[{ 0, 1 }] == 2)); // a class teleport and a spellcaster portal cross the other way
 
     // The loader's walk rule (review low): a "walk" between two maps, or through a point on another map, is refused.
     CHECK(tg::WalkLinkMapsConsistent(tg::kWalk, 0, 0));
