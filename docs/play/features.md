@@ -136,6 +136,11 @@ These are the party orders both the `.tb order` console command and the addon's 
 | A rogue bot picks the locked box you park in an open trade window's Do Not Trade slot | Yes | `TortoiseBots.World.Lockboxes = 1` | [Trading with a bot you own](../world/social.md#trading-with-pool-bots) |
 | Free bots mail lockboxes to a guild rogue and get the contents back | Yes | `TortoiseBots.World.LockboxMail = 1` | [Social](../world/social.md) |
 | Nearby free bots form a party for a shared group quest | Yes | `TortoiseBots.World.GroupQuests = 1` | [Social](../world/social.md) |
+| A free bot invites a nearby real player into its party | No | `AiPlayerbot.RandomBotInvitePlayer = 0` | [Social](../world/social.md#grouping--party-invites) |
+| A free guild bot invites a guildmate into its party and an unguilded player into its guild | Yes | `AiPlayerbot.RandomBotGuildNearby = 1` | [Social](../world/social.md#grouping--party-invites) |
+| A free bot leaves a party whose leader is AFK or far away (hires, commanded bots and dungeon-run bots stay) | Always | — | [Social](../world/social.md#grouping--party-invites) |
+| A player leaving the party takes his own bots with him | Always | — | [Social](../world/social.md#grouping--party-invites) |
+| A free bot in a guild buys and wears the guild tabard, and leaves a guild past `AiPlayerbot.GuildMaxBotLimit` | Yes | — (`GuildMaxBotLimit = 1000`) | [Social](../world/social.md#guilds) |
 | Pool bots leave a real player's camps, quest mobs and grind spots to him while he is actually working them, and cap themselves at one quest spot | No | `TortoiseBots.World.PoolShareMobs = 0` | [Settings](../server/settings/world-population.md) |
 | A pool bot on the player's quest mob offers him a group | No | `TortoiseBots.World.QuestGroupOffer = 0` (`.bot offers off` silences them) | [Social](../world/social.md#grouping--party-invites) |
 | Free bots take part in guilds (accept an invite, sign a charter handed to them, answer guild whispers) | Yes | `TortoiseBots.World.Guilds = 1` | [Social](../world/social.md) |

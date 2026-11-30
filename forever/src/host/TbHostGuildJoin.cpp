@@ -9,6 +9,7 @@
 #include "host/TbHostGuildRequestPure.h"
 #include "host/TbText.h"
 #include "TbBotMgr.h"
+#include "playerbot/PlayerbotAIConfig.h"
 
 #include "CharacterCache.h"
 #include "CellImpl.h"
@@ -177,7 +178,7 @@ void LeaveOversizedGuild(Player* bot)
     if (!guildId)
         return;
     Guild const* guild = sGuildMgr->GetGuildById(guildId);
-    if (!guild || !ShouldLeaveOversized(guild->GetMembersCount()))
+    if (!guild || !ShouldLeaveOversized(guild->GetMembersCount(), sPlayerbotAIConfig.guildMaxBotLimit))
         return;
 
     std::string why;

@@ -40,7 +40,7 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 | `AiPlayerbot.LineagePerHour` | `10` | Alts per hour at most, spaced evenly; `0` rolls none. |
 | `AiPlayerbot.LineagePoolCeiling` | `10` | Pool-size ceiling as a multiple of `TargetOnline`: at or above it no alt is rolled (and nothing is deleted). |
 | `AiPlayerbot.LineageJoinParentGuild` | `1` | An alt joins its parent's guild when every member of that guild is a pool character; a real player's guild is never joined unasked. |
-| `AiPlayerbot.GuildMaxBotLimit` | `1000` | A guild at or above this many members takes no new lineage alt. |
+| `AiPlayerbot.GuildMaxBotLimit` | `1000` | A guild at or above this many members takes no new lineage alt, and a free bot already in one leaves it. `0` turns both checks off. |
 | `TortoiseBots.Pool.Reset` | `"off"` | Rebuilds the pool on world startup. Read only at startup. |
 
 The scheduler logs in one bot per second at most, alternates factions and takes the bot that has been offline longest first. The level ladder (on by default) puts the band with the largest shortfall first and the highest level inside it, with the level cap's band held to its percent of the target as a reserve of offline max-level characters; `LevelLadder = 0` turns it off. One session per account is the rule, so the online count is capped by the number of accounts the pool sits on. A bot that gets a master leaves the count and is never logged out by the pool. A lowered target logs out the newest sessions first, never a dead or fighting bot. Characters, commands and the reset's safety checks are in [The bot pool](../bot-pool.md). `.reload config` re-reads every pool key except `TortoiseBots.Pool.Reset`, which is read only at world startup.
@@ -411,7 +411,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.QuestGroupOffer.InviteExpireSec` | `60` | How long an unaccepted invite stands before it is taken down and counts as declined for the rest of the session (20-120). |
 | `TortoiseBots.World.QuestGroupOffer.MaxMinutes` | `30` | The longest a quest buddy stays in the player's group (5-120), then it leaves and returns to the pool. |
 | `TortoiseBots.World.CapitalErrands` | `1` | Bank, mailbox, trainer and auction errands, bot duels, and the fallback purchase of riding and a mount at 40/60 when the grant switch is off. |
-| `TortoiseBots.World.Guilds` | `1` | Guild invites in both directions, charter signing by every bot that is not the player's own alt, the 1000-member line and the owner's guild whispers. |
+| `TortoiseBots.World.Guilds` | `1` | Guild invites in both directions, charter signing by every bot that is not the player's own alt, the guild tabard, the `AiPlayerbot.GuildMaxBotLimit` line and the owner's guild whispers. |
 | `TortoiseBots.World.GuildAcceptPlayers` | `0` | A guildless player's whisper asks a bot-run guild for an invite; off by default, needs `Guilds = 1`. |
 | `TortoiseBots.World.GuildAcceptPlayers.MinLevel` | `10` | Minimum player level required for a bot-run guild invite via `GuildAcceptPlayers` (`1` = no minimum). |
 | `TortoiseBots.World.GuildForming` | `0` | Free bots above level 10 found `<Bot> Guild` from their own purse. |
@@ -432,6 +432,16 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 Pool bots never run the exclusive quest chains that players use to pick a specialization, so the profession pass grants the branch spells directly once the skill reaches the quest gate: Goblin or Gnomish Engineering and Armorsmith or Weaponsmith at skill 200, the Swordsmith/Hammersmith/Axesmith masters under Weaponsmith at 200, and Dragonscale, Elemental or Tribal Leatherworking at 225. The spec-gated schematics, plans and patterns follow through the recipe's own required spell. Jewelcrafting exists as a trainer profession here, but ForeverCore's spell data has no Gemology or Goldsmith specialization spells, and Tailoring, Alchemy and Enchanting have none either, so those professions get no branch. The grant is idempotent and runs on login and level-up, after the skill growth that may have reached the gate.
 
 **Values:** `0` off; `1` one branch per bot, picked by even/odd guid and never changed; `2` every branch (the shipped default). Only pool bots and hired companions are touched; real players and owned alts are not. The key keeps its `AiPlayerbot.` name although it lives in `tortoisebots.conf` with the other host-run keys.
+
+### Free-bot party and guild switches in `aiplayerbot.conf`
+
+A free bot runs a small social kit of its own: it can invite a nearby player, invite a guildmate, leave a dead party, and buy its guild tabard. These keys in `aiplayerbot.conf` decide the invites; `.reload config` re-reads them.
+
+| Setting | Default | What it does |
+| :--- | :---: | :--- |
+| `AiPlayerbot.RandomBotInvitePlayer` | `0` | A free bot may invite a nearby real player into its party: once per five-second `often` step, within spell range, within two levels, when it leads and the party has room. The player must be ungrouped, not invited, not DND and on the same map. Off by default. |
+| `AiPlayerbot.RandomBotGroupNearby` | `0` | The engine's bot-to-bot grouping switch. This build forms its own bot parties through `TortoiseBots.World.GroupQuests`, so the nearby row invites real players; the switch still decides how readily a free bot leaves a bot-led party it is only near (on, it stays; off, the `seldom` and AFK-leader rows may take it out). |
+| `AiPlayerbot.RandomBotGuildNearby` | `1` | A free guild bot invites a guildmate into its party once per 20-second `random` step, and an unguilded real player it passes into its guild (when its rank holds the invite right and the guild is below `GuildMaxBotLimit`). |
 
 ### Pool bots and the real players' camps
 
@@ -471,9 +481,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotFactionRatio` | Pool composition balances the factions. |
 | `AiPlayerbot.RelocateHopelessDeaths` | Does nothing. |
 | `AiPlayerbot.AmmoStacksNonHunter` | There is no ammo kit on this build. |
-| `AiPlayerbot.RandomBotInvitePlayer` | The engine's own invite row is not part of the build; bots form quest parties through `TortoiseBots.World.GroupQuests`. |
-| `AiPlayerbot.RandomBotGroupNearby` | Same reason as `RandomBotInvitePlayer`. |
-| `AiPlayerbot.RandomBotGuildNearby` | Guild membership runs through `TortoiseBots.World.Guilds`. |
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
 | `AiPlayerbot.GuildOrderBotRank` | The guild-order bot rank is `TortoiseBots.World.GuildOrderBotRank`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |

@@ -19,10 +19,12 @@ int main()
     assert(!InviteAcceptable(false, true, false, false, 1)); // other side, two-side guilds off
     assert(InviteAcceptable(false, true, false, true, 1));   // other side, two-side guilds on
 
-    // The stay rule: a guild at the limit loses its free bots.
-    assert(!ShouldLeaveOversized(GuildMemberLimit - 1));
-    assert(ShouldLeaveOversized(GuildMemberLimit));
-    assert(ShouldLeaveOversized(GuildMemberLimit + 1));
+    // The stay rule: a guild at the configured limit loses its free bots; 0 means no cap.
+    assert(!ShouldLeaveOversized(GuildMemberLimit - 1, GuildMemberLimit));
+    assert(ShouldLeaveOversized(GuildMemberLimit, GuildMemberLimit));
+    assert(ShouldLeaveOversized(GuildMemberLimit + 1, GuildMemberLimit));
+    assert(!ShouldLeaveOversized(GuildMemberLimit + 1, 0));
+    assert(ShouldLeaveOversized(5, 5));
 
     // Founding: above level 10, no guild, no invite, no charter yet, enough gold for the core's price.
     assert(FoundingLevelEligible(11));

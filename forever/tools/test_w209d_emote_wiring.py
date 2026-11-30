@@ -42,7 +42,7 @@ ROWS = [
 # receive-emote triggers are registered instead (the text-emote hook feeds `receive text emote`; `receive emote` stays
 # inert until the core sends SMSG_EMOTE, but the row is registered with the other half of the pair).
 LEFT_OUT = [
-    ("trigger", "seldom"),
+    # `seldom` is registered by the free-bot group kit (#606); the emote strategy's own seldom -> talk row stays out.
     ("action", "talk"),
 ]
 

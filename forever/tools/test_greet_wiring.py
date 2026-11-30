@@ -106,12 +106,12 @@ class Registered(unittest.TestCase):
         registered = chk.slice_registry()
         self.assertIn("new player nearby", registered["trigger"])
         self.assertIn("new player nearby", registered["value"])
-        # The greeting row, the two rows that need no packet (the periodic emote and the mount animation), and the two
-        # answers to an emote aimed at the bot.
+        # The greeting row, the two rows that need no packet (the periodic emote and the mount animation), the
+        # two answers to an emote aimed at the bot, and `seldom` (registered by the free-bot group kit).
         for kind, key in (("action", "greet"), ("action", "emote"), ("action", "mount anim"),
-                          ("trigger", "receive text emote"), ("trigger", "receive emote")):
+                          ("trigger", "receive text emote"), ("trigger", "receive emote"), ("trigger", "seldom")):
             self.assertIn(key, registered[kind], "%s '%s' must stay registered" % (kind, key))
-        for kind, key in (("action", "talk"), ("trigger", "seldom")):
+        for kind, key in (("action", "talk"),):
             self.assertNotIn(key, registered[kind], "%s '%s' must stay unregistered" % (kind, key))
 
 
