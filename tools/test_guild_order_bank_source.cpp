@@ -7,17 +7,22 @@
 //   g++ -std=c++17 -Wall -Wextra -pedantic -I. tools/test_guild_order_bank_source.cpp
 //       -o /tmp/test_guild_order_bank_source && /tmp/test_guild_order_bank_source
 
+#include "ai/playerbot/policy/profession/CraftForSelfPolicy.h"
 #include "forever/src/host/TbHostCraftOrderPure.h"
 #include "forever/src/host/TbHostGuildOrderAccessPure.h"
 #include "runtime/GuildOrderBankPolicy.h"
+#include "runtime/GuildOrderWorkPolicy.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 namespace craft = tbhost::craft_order;
 namespace access = tbhost::guild_order_access;
+namespace guild = TortoiseBots::GuildOrders;
+namespace prof = TortoiseBots::prof;
 
 static int checks = 0;
 #define CHECK(cond) do { \
@@ -69,6 +74,60 @@ static void TestBankBeforeTheOtherLegs()
         CHECK(d.reagentItemId == 2320);
         CHECK(d.missingCount == 1);
     }
+}
+
+static void TestCraftLegNeedsTheRecipeNotStock()
+{
+    // A tailoring order whose cloth is not in the bags yet: the cast gate says
+    // no (that is correct), but the recipe gate must say yes, or the leg that
+    // fetches the cloth never runs and the order dies on its first tick.
+    prof::CraftFacts facts;
+    facts.spellId = 2963;
+    facts.known = true;
+    facts.skillId = 197;
+    facts.reqSkill = 1;
+    facts.botSkill = 299;
+    facts.freeBagSlots = 4;
+    facts.reagents.push_back({ 2589, 2, 0 });
+    CHECK(!prof::EvaluateCraftForSelf(facts).allow);
+    CHECK(std::strcmp(prof::EvaluateCraftForSelf(facts).code, "reagents") == 0);
+    CHECK(prof::EvaluateCraftRecipe(facts).allow);
+
+    // Skill and knowledge still gate the recipe itself.
+    {
+        prof::CraftFacts lowSkill = facts;
+        lowSkill.botSkill = 0;
+        lowSkill.reqSkill = 250;
+        CHECK(!prof::EvaluateCraftRecipe(lowSkill).allow);
+        CHECK(std::strcmp(prof::EvaluateCraftRecipe(lowSkill).code, "skill") == 0);
+    }
+    {
+        prof::CraftFacts unknown = facts;
+        unknown.known = false;
+        CHECK(!prof::EvaluateCraftRecipe(unknown).allow);
+        CHECK(std::strcmp(prof::EvaluateCraftRecipe(unknown).code, "unknown-recipe") == 0);
+    }
+    {
+        prof::CraftFacts noTool = facts;
+        noTool.hasRequiredTool = false;
+        CHECK(!prof::EvaluateCraftRecipe(noTool).allow);
+        CHECK(std::strcmp(prof::EvaluateCraftRecipe(noTool).code, "tool") == 0);
+    }
+
+    // The plan: a castable-now gate hides the craft leg and ends the order
+    // "cannot: travel" with no bank probe; the recipe gate picks the craft leg,
+    // whose reagent ladder takes the bank stock first.
+    guild::OrderStepInput in;
+    in.type = guild::OrderType::Craft;
+    in.want = 1;
+    in.canCraft = prof::EvaluateCraftForSelf(facts).allow;
+    CHECK(guild::DecideOrderStep(in).action == guild::OrderStepAction::CannotTravel);
+    in.canCraft = prof::EvaluateCraftRecipe(facts).allow;
+    CHECK(guild::DecideOrderStep(in).action == guild::OrderStepAction::Craft);
+    std::vector<craft::ReagentRequirement> reqs = {
+        { 2589, 2, 0, false, false, false, true },
+    };
+    CHECK(craft::DecideCraftReagentStep(reqs).action == craft::CraftReagentAction::WithdrawBank);
 }
 
 static void TestTabGrant()
@@ -132,6 +191,7 @@ static void TestBankLaneTiming()
 int main()
 {
     TestBankBeforeTheOtherLegs();
+    TestCraftLegNeedsTheRecipeNotStock();
     TestTabGrant();
     TestBankLaneTiming();
     std::printf("PASS: test_guild_order_bank_source (%d checks, 0 failed)\n", checks);

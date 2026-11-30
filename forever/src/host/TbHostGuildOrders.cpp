@@ -1001,7 +1001,9 @@ public:
     bool CanCraft(uint32_t botGuidLow, uint32_t itemId) const override
     {
         Player* bot = FindOnlineBot(botGuidLow);
-        return bot && tbhost::prof::FindCraftSpellForItem(bot, itemId) != 0;
+        // The recipe, not a cast that could start: a missing reagent is what
+        // the craft leg sources.
+        return bot && tbhost::prof::FindCraftRecipeForItem(bot, itemId) != 0;
     }
 
     bool StepGatherOrCraft(uint32_t botGuidLow, uint32_t itemId, uint32_t wantCount, std::string& outReason,
@@ -1052,7 +1054,9 @@ public:
         }
 
         uint32_t const beforeCount = BagItemCount(bot, itemId);
-        if (uint32_t const spellId = tbhost::prof::FindCraftSpellForItem(bot, itemId))
+        // The recipe, not a cast that could start: a missing reagent is what
+        // this leg exists to source.
+        if (uint32_t const spellId = tbhost::prof::FindCraftRecipeForItem(bot, itemId))
         {
             std::vector<uint32_t> const covered = guild_order_sub::CoveredSubOrderItems(
                 botGuidLow, GameTime::GetGameTimeMS());
@@ -1310,7 +1314,10 @@ private:
             return false;
         GameObject* banker = tbhost::guild::FindGuildBanker(bot, kW2MaxVisitDistYd);
         if (!banker)
-            return false; // no banker in reach: the normal legs run here
+        {
+            outReason = "no-banker"; // the normal legs run here
+            return false;
+        }
         if (!bot->GetGameObjectIfCanInteractWith(banker->GetGUID(), GAMEOBJECT_TYPE_GUILD_BANK))
         {
             bot->GetMotionMaster()->MovePoint(0, banker->GetPositionX(), banker->GetPositionY(), banker->GetPositionZ());
@@ -4896,7 +4903,7 @@ bool HandleCraftOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
             return Fail(handler, words, "craftorder", "bad-item", words.w[2]);
         if (!amount)
             return Fail(handler, words, "craftorder", "bad-amount", words.w[3]);
-        if (!tbhost::prof::FindCraftSpellForItem(bot, itemId))
+        if (!tbhost::prof::FindCraftRecipeForItem(bot, itemId))
             return Fail(handler, words, "craftorder", "no-recipe", words.w[2]);
         if (!tbhost::guild_orders::IsOrderStoreAvailable())
             return Fail(handler, words, "craftorder", "store-unavailable", "tortoise_bots_guild_order missing");

@@ -50,7 +50,11 @@ struct CraftDecision
     char const* code = "ok";
 };
 
-inline CraftDecision EvaluateCraftForSelf(CraftFacts const& f)
+// Whether the bot owns the recipe itself: known, trained skill and tool. This
+// is the question a craft order asks when it decides whether its craft leg can
+// run at all; reagents and bag room are what that leg is for, so they do not
+// belong here.
+inline CraftDecision EvaluateCraftRecipe(CraftFacts const& f)
 {
     if (f.spellId == 0 || !f.known)
         return { false, "unknown-recipe" };
@@ -58,6 +62,16 @@ inline CraftDecision EvaluateCraftForSelf(CraftFacts const& f)
         return { false, "skill" };
     if (!f.hasRequiredTool)
         return { false, "tool" };
+    return { true, "ok" };
+}
+
+// Whether one cast can start right now: the recipe, plus the reagents and bag
+// room in hand.
+inline CraftDecision EvaluateCraftForSelf(CraftFacts const& f)
+{
+    CraftDecision const recipe = EvaluateCraftRecipe(f);
+    if (!recipe.allow)
+        return recipe;
     for (ReagentCheck const& r : f.reagents)
     {
         if (r.have < r.need)

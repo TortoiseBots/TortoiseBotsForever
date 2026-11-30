@@ -1278,7 +1278,10 @@ bool HasGatherableNodeInSight(Player* bot, float maxDistYd, uint32_t targetItemI
     return false;
 }
 
-uint32_t FindCraftSpellForItem(Player* bot, uint32_t itemId)
+namespace
+{
+template <typename Accept>
+uint32_t FindCraftSpellWhere(Player* bot, uint32_t itemId, Accept&& accept)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || !itemId)
         return 0;
@@ -1361,10 +1364,27 @@ uint32_t FindCraftSpellForItem(Player* bot, uint32_t itemId)
                 facts.reagents.push_back(rc);
             }
         }
-        if (TortoiseBots::prof::EvaluateCraftForSelf(facts).allow)
+        if (accept(facts))
             return spellId;
     }
     return 0;
+}
+} // namespace
+
+uint32_t FindCraftSpellForItem(Player* bot, uint32_t itemId)
+{
+    return FindCraftSpellWhere(bot, itemId, [](TortoiseBots::prof::CraftFacts const& facts)
+    {
+        return TortoiseBots::prof::EvaluateCraftForSelf(facts).allow;
+    });
+}
+
+uint32_t FindCraftRecipeForItem(Player* bot, uint32_t itemId)
+{
+    return FindCraftSpellWhere(bot, itemId, [](TortoiseBots::prof::CraftFacts const& facts)
+    {
+        return TortoiseBots::prof::EvaluateCraftRecipe(facts).allow;
+    });
 }
 
 bool IsReagentForBotProfessions(Player const* bot, uint32_t itemId)

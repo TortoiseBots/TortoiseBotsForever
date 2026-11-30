@@ -50,7 +50,12 @@ std::string ActiveErrandPhase(Player const* bot);
 
 // Helpers for guild orders (W9) and AH trade-good reserve (W8).
 bool HasGatherableNodeInSight(Player* bot, float maxDistYd, uint32_t targetItemId = 0);
+// The spell that could start now: recipe known, skill and tool in hand, and
+// its reagents and a free bag slot are there too.
 uint32_t FindCraftSpellForItem(Player* bot, uint32_t itemId);
+// The spell the bot owns for the item (recipe, skill and tool), whether or not
+// its reagents are in the bags: a craft order's leg sources those first.
+uint32_t FindCraftRecipeForItem(Player* bot, uint32_t itemId);
 bool IsReagentForBotProfessions(Player const* bot, uint32_t itemId);
 bool IsReagentForItem(uint32_t craftedItemId, uint32_t reagentItemId);
 
