@@ -181,6 +181,7 @@
 #include "playerbot/strategy/values/CcTargetValue.h"
 #include "playerbot/strategy/values/CollisionValue.h"
 #include "playerbot/strategy/values/CombatStartTimeValue.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/CurrentCcTargetValue.h"
 #include "playerbot/strategy/values/CurrentTargetValue.h"
 #include "playerbot/strategy/values/DeadValues.h"
@@ -997,7 +998,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (277 of its keys)
+    // the registry of ValueContext (278 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1280,11 +1281,12 @@ namespace slice
             creators["has enemy player targets"] = [](PlayerbotAI* ai) { return new HasEnemyPlayersValue(ai); };
             creators["enemy flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, false, true); };
             creators["team flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, true, true); };
+            creators["has reagents for"] = [](PlayerbotAI* ai) { return new HasReagentsForValue(ai); };
         }
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 101, kActions = 256, kTriggers = 280, kValues = 277;
+    constexpr unsigned kStrategies = 101, kActions = 256, kTriggers = 280, kValues = 278;
 }
 }
 
