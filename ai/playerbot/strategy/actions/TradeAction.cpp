@@ -1,6 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "TradeAction.h"
 #include "playerbot/strategy/ItemVisitors.h"
+#include "host/TbAddonTrade.h"
 #include "ObjectAccessor.h"
 #include "TradeData.h"
 #include "TradePackets.h"
@@ -11,6 +12,24 @@ bool TradeAction::Execute(Event& event)
 {
     std::string text = event.GetParam();
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
+
+    // A money-only line goes through the host request: it refuses an amount the bot cannot fill and applies the pool
+    // bot's trade-window rules, so this word and `.bot trade` observe the same limits.
+    if (uint32 const copper = chat->parseMoney(text))
+    {
+        IterateItemsMask const moneyMask = IterateItemsMask((uint8)IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
+        if (ai->InventoryParseItems(text, moneyMask).empty())
+        {
+            std::string code, detail, openedWith;
+            if (!TortoiseBots::trade::Request(requester, bot, code, detail, openedWith, copper))
+            {
+                ai->TellPlayer(requester, detail.empty() ? "I cannot open that trade." : detail);
+                return false;
+            }
+            ai->TellPlayer(requester, ChatHelper::formatMoney(copper) + " is on my side of the trade window.");
+            return true;
+        }
+    }
 
     if (!bot->GetTrader())
     {

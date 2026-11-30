@@ -560,3 +560,9 @@ ai/playerbot/strategy/actions/SkillAction.cpp
 ai/playerbot/strategy/actions/SkipSpellsListAction.cpp
 ai/playerbot/strategy/actions/TaxiAction.cpp
 ai/playerbot/strategy/actions/TradeAction.cpp
+
+# TBF #618 (money and items out of a bot): the owner's `sendmail <character> <item link|money>` word. The mail
+# refusal rules are core-free in ai/playerbot/policy/item/MailSendPolicy.h; the `trade` amount rides the #551
+# TradeAction.cpp, capped and gated by the trade window in forever/src/host/TbAddonTrade.cpp.
+# Registered keys: PAYOUT_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/SendMailAction.cpp

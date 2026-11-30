@@ -254,7 +254,7 @@ void ExecuteGuildMailPlan(Player* bot, GameObject* mailbox, BotGuildMailState& s
     {
         std::string failReason;
         if (tbhost::guild::SendMail(bot, mailbox->GetGUID(), plan.goldPlan.recipientName,
-                "Guild Aid", "For supplies.", plan.goldPlan.copper, {}, &failReason))
+                "Guild Aid", "For supplies.", plan.goldPlan.copper, 0, {}, &failReason))
         {
             st.goldCooldownUntilMs = st.nowMs + kGuildMailGoldCooldownMs;
             st.nextCheckMs = st.nowMs + kGuildMailCheckIntervalMs;
@@ -270,7 +270,7 @@ void ExecuteGuildMailPlan(Player* bot, GameObject* mailbox, BotGuildMailState& s
     {
         std::string failReason;
         if (tbhost::guild::SendMail(bot, mailbox->GetGUID(), plan.matsRecipientName,
-                "Guild Materials", "Crafting supplies.", 0, plan.attachments, &failReason))
+                "Guild Materials", "Crafting supplies.", 0, 0, plan.attachments, &failReason))
         {
             st.matsCooldownUntilMs = st.nowMs + kGuildMailMatsCooldownMs;
             st.nextCheckMs = st.nowMs + kGuildMailCheckIntervalMs;

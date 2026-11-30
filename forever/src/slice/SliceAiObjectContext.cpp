@@ -96,6 +96,7 @@
 #include "playerbot/strategy/actions/SaveManaAction.h"
 #include "playerbot/strategy/actions/SayAction.h"
 #include "playerbot/strategy/actions/SellAction.h"
+#include "playerbot/strategy/actions/SendMailAction.h"
 #include "playerbot/strategy/actions/ServiceNearbyNpcAction.h"
 #include "playerbot/strategy/actions/SetHomeAction.h"
 #include "playerbot/strategy/actions/SetValueAction.h"
@@ -665,7 +666,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatActionContext (104 of its keys)
+    // the registry of ChatActionContext (105 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -775,6 +776,7 @@ namespace slice
             creators["save ai"] = [](PlayerbotAI* ai) { return new SaveAiAction(ai); };
             creators["load ai"] = [](PlayerbotAI* ai) { return new LoadAiAction(ai); };
             creators["list ai"] = [](PlayerbotAI* ai) { return new ListAiAction(ai); };
+            creators["sendmail"] = [](PlayerbotAI* ai) { return new SendMailAction(ai); };
         }
     };
 
@@ -1038,7 +1040,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatTriggerContext (117 of its keys)
+    // the registry of ChatTriggerContext (119 of its keys)
     class SliceChatTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -1161,6 +1163,8 @@ namespace slice
             creators["save ai"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "save ai"); };
             creators["load ai"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "load ai"); };
             creators["list ai"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "list ai"); };
+            creators["sendmail"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "sendmail"); };
+            creators["trade"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "trade"); };
         }
     };
 
@@ -1485,7 +1489,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 107, kActions = 326, kTriggers = 355, kValues = 285;
+    constexpr unsigned kStrategies = 107, kActions = 327, kTriggers = 357, kValues = 285;
 }
 }
 

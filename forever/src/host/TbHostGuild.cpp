@@ -750,7 +750,7 @@ uint32_t WithdrawItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, 
 }
 
 bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& targetName,
-    std::string const& subject, std::string const& body, uint64_t copper,
+    std::string const& subject, std::string const& body, uint64_t copper, uint64_t cod,
     std::vector<ObjectGuid> const& attachmentGuids, std::string* failReason)
 {
     if (!sender || !sender->GetSession() || !sender->IsInWorld())
@@ -786,7 +786,7 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
     packet.Info.Mailbox = mailboxGuid;
     packet.Info.StationeryID = MAIL_STATIONERY_DEFAULT;
     packet.Info.SendMoney = static_cast<int64>(copper);
-    packet.Info.Cod = 0;
+    packet.Info.Cod = static_cast<int64>(cod);
     packet.Info.Target = targetName;
     packet.Info.Subject = subject;
     packet.Info.Body = body;
@@ -803,8 +803,8 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
     if (!ai::MailSendConfirmed(trackEntry, beforeItemCount, afterItemCount, copper + postage, beforeMoney, sender->GetMoney()))
         return SetFail(failReason, "mail-refused");
 
-    TC_LOG_INFO("tortoisebots", "[W9] mail-send bot={} to={} items={} copper={}",
-        sender->GetName(), targetName, uint32_t(attachmentGuids.size()), copper);
+    TC_LOG_INFO("tortoisebots", "[W9] mail-send bot={} to={} items={} copper={} cod={}",
+        sender->GetName(), targetName, uint32_t(attachmentGuids.size()), copper, cod);
     return true;
 }
 

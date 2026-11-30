@@ -318,6 +318,51 @@ bool OpenTradeWith(Player* bot, Player* requester)
     return bot->GetTrader() == requester;
 }
 
+void SetGoldRefusal(TradeGoldRefusal refusal, std::string& code, std::string& detail)
+{
+    switch (refusal)
+    {
+        case TradeGoldRefusal::NoWindow:
+            code = "no-trade";
+            detail = "Open a trade with me first.";
+            break;
+        case TradeGoldRefusal::NoAmount:
+            code = "invalid";
+            detail = "Name the money as 10g, 4g20s or 75c.";
+            break;
+        case TradeGoldRefusal::NotEnoughMoney:
+            code = "not-enough-money";
+            detail = "I don't carry that much money.";
+            break;
+        case TradeGoldRefusal::None:
+            break;
+    }
+}
+
+bool PlaceGold(Player* requester, Player* bot, std::uint64_t copper, std::string& code, std::string& detail)
+{
+    TradeData* myTrade = bot ? bot->GetTradeData() : nullptr;
+    bool const windowOpen = myTrade && myTrade->GetTrader() == requester;
+    TradeGoldRefusal const refusal = DecideTradeGold(windowOpen, copper, bot ? bot->GetMoney() : 0);
+    if (refusal != TradeGoldRefusal::None)
+    {
+        SetGoldRefusal(refusal, code, detail);
+        return false;
+    }
+
+    WorldPackets::Trade::SetTradeGold packet{ WorldPacket(CMSG_SET_TRADE_GOLD) };
+    packet.Coinage = copper;
+    bot->GetSession()->HandleSetTradeGoldOpcode(packet);
+
+    if (!bot->GetTradeData() || bot->GetTradeData()->GetMoney() != copper)
+    {
+        code = "failed";
+        detail = "The trade window refused that amount.";
+        return false;
+    }
+    return true;
+}
+
 void HandleTradeVerb(Player* requester, std::string_view args)
 {
     if (!requester || !requester->GetSession())
@@ -498,7 +543,8 @@ public:
 
 // TB's `.bot trade` (commands/Upkeep.cpp HandleTrade) and the addon's `trade` verb: the trade window with `bot`,
 // or with the requester's selection when `bot` is null. `openedWith` is the bot the window opened with.
-bool Request(Player* requester, Player* bot, std::string& code, std::string& detail, std::string& openedWith)
+bool Request(Player* requester, Player* bot, std::string& code, std::string& detail, std::string& openedWith,
+    std::uint64_t copper)
 {
     if (!requester || !requester->GetSession())
     {
@@ -530,6 +576,11 @@ bool Request(Player* requester, Player* bot, std::string& code, std::string& det
         detail = "The bot must be alive.";
         return false;
     }
+    if (copper != 0 && !TradeGoldFits(bot->GetMoney(), copper))
+    {
+        SetGoldRefusal(TradeGoldRefusal::NotEnoughMoney, code, detail);
+        return false;
+    }
     if (!OpenTradeWith(bot, requester))
     {
         code = "busy";
@@ -537,6 +588,8 @@ bool Request(Player* requester, Player* bot, std::string& code, std::string& det
         return false;
     }
     openedWith = bot->GetName();
+    if (copper != 0 && !PlaceGold(requester, bot, copper, code, detail))
+        return false;
     return true;
 }
 
@@ -659,7 +712,7 @@ namespace trade
 void RegisterAddonVerbsTrade() { }
 bool HandleItemTrade(Player*, std::string_view) { return false; }
 bool PlaceItemInOpenTrade(Player*, Player*, Item*, std::uint8_t, std::uint8_t) { return false; }
-bool Request(Player*, Player*, std::string& code, std::string& detail, std::string&)
+bool Request(Player*, Player*, std::string& code, std::string& detail, std::string&, std::uint64_t)
 {
     code = "no-engine";
     detail = "the engine is not built in";

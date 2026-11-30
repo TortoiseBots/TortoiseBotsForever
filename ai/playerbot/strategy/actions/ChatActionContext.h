@@ -24,7 +24,6 @@
 #include "UnequipAction.h"
 #include "EquipAction.h"
 #include "KeepItemAction.h"
-#include "TradeAction.h"
 #include "ChangeTalentsAction.h"
 #include "ListSpellsAction.h"
 #include "ChangeStrategyAction.h"
@@ -59,6 +58,7 @@
 #include "GoAction.h"
 #include "MailAction.h"
 #include "SendMailAction.h"
+
 #include "ShareQuestAction.h"
 #include "SkipSpellsListAction.h"
 #include "CustomStrategyEditAction.h"

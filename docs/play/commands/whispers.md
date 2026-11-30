@@ -39,7 +39,7 @@ Commands fall into three tiers, checked before the bot acts:
 | Tier | Who may use it | Examples |
 | :--- | :--- | :--- |
 | **Group member** | The bot's master, its commander, or a member of its group | `follow`, `stay`, `attack`, `flee`, `pull`, `rti`, `position`, `who`, `stats`, `spells`, `c`, `help` |
-| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), a claimed guild bot's claimer or a guild officer whose rank may edit officer notes, or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `destroy`, `outfit`, `keep`, `mail`, `bank`, `gbank`, `gb`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
+| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), a claimed guild bot's claimer or a guild officer whose rank may edit officer notes, or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `destroy`, `outfit`, `keep`, `mail`, `sendmail`, `trade`, `bank`, `gbank`, `gb`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
 | **GM only** | A GameMaster | `debug`, `cdebug`, `cs`, `log`, `set value`, `reset ai`, `reset strats`, `reset values` |
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
@@ -134,6 +134,8 @@ The item is a link, a name from the bags or bank, or a bag/bank search; a bare `
 | `t` / `nt` | `[<item link or name>] [count]` | Owner or GM | Opens a trade with you (or with the player whose link you sent) and hands over the named items and any typed money. |
 | `repair` | none | Owner or GM | Repairs at any repair npc in reach, including a summoned field repair bot. |
 | `mail` | `[?\|take\|delete\|read <filter>]` | Owner or GM | Reads, takes or deletes mail at a nearby mailbox. |
+| `sendmail` | `<character> <item link\|money>` | Owner or GM | Mails one item from the bags or an amount of copper to that character at a nearby mailbox. A pool bot sends an item cash on delivery at its sell price. |
+| `trade` | `<money>` | Owner or GM | Opens a trade window with you (or uses the one already open) and puts that copper on the bot's side. |
 | `ah` | `[vendor\|itemlink money]` | Owner or GM | Auctions items at a nearby auction house. |
 | `ah bid` | `[itemlink money]` | Owner or GM | Bids on an auction within the budget. |
 | `ah cancel` | `[itemlink\|all]` | Owner or GM | Cancels the bot's own auctions. |
@@ -153,6 +155,21 @@ The module answers these words itself, before the bot's AI command list, and onl
 A bot with no banker in reach answers `no banker nearby` and stays where it is. `gbank` also answers `no guild` when the bot is guildless and `no pending bank work` when its order has nothing to bank. The core enforces the bot rank's tab and withdrawal rights: a tab the rank may not use answers `guild bank denied`, and the delivery then goes by mail with `bank denied, mailed ...` in the same line. The bank list opens with `=== Bank ===` and one clickable item link per item, with its total count; a deposit answers `put <item link> to bank` and a withdrawal `got <item link> from bank`. `bank: no '<item>' in my bags` and `bank: no '<item>' in my bank` say the item was not found, and `bank: no room` / `bank: bags full` say the bank or the bags are full.
 
 In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`, `all gbank`); a bare party `bank` or `gbank` is read by every bot in the party. Give a bank word as the whole line: a line chained with the command separator goes to the bot's own command list instead, so its other commands still run. The personal bank is the character bank: the account bank and guild bank item withdrawals are not available on ForeverCore.
+<a id="money-and-items-out-of-a-bot"></a>
+### Money and items out of a bot
+
+`sendmail <character> <item link|money>` mails to any character the server knows, your own characters included, and needs the bot at a mailbox it can use. Name one item link from the bot's bags, or an amount of money the way chat writes it (`10g`, `4g20s`, `75c`):
+
+```text
+/w Tanky sendmail Altname |cff1eff00|Hitem:2589:0:0:0:0:0:0|h[Linen Cloth]|h|r
+/w Tanky sendmail Altname 10g
+```
+
+The bot refuses, in this order: no character name, more than one item link, an item it does not carry, guild-order stock, a soulbound item, a conjured item, an item a pool bot would not sell, an amount of money it does not hold. The 30-copper postage is on top of the money, so a bot holding exactly 10g cannot mail 10g. The core's own mail rules still apply (recipient, mailbox, a full mailbox, the mail level requirement), and the mail arrives after the server's delivery delay.
+
+A pool bot sends an item cash on delivery for its own sell price, the whole stack included; owned bots and alts send it free. Money is never cash on delivery.
+
+`trade <money>` opens a trade window with you, or uses the one you already have open with the bot, and puts that copper on the bot's side; the addon's item transfer keeps working beside it, and you accept the window as usual. The bot refuses an amount larger than it carries, and a window it does not hold with you. [`.bot trade <bot> <money>`](party-actions.md#scope-wide-chat-orders) does the same from the command line.
 
 ### Quests
 
@@ -403,7 +420,7 @@ A success answers `soulstone on <Name>`.
 
 ## Not on ForeverCore yet
 
-These words belong to a larger feature of their own and are answered once that feature lands: `bank`, `gb`, `gbank`, `sendmail`, `craft`, `wts`, `unlock traded item`, `castnc`, `portal`, `summon`, `hire`, `lfg`, `bg free`, `flag`, `wander`, `cheat`, `ready` and `rebuff`.
+These words belong to a larger feature of their own and are answered once that feature lands: `bank`, `gb`, `gbank`, `craft`, `wts`, `unlock traded item`, `castnc`, `portal`, `summon`, `hire`, `lfg`, `bg free`, `flag`, `wander`, `cheat`, `ready` and `rebuff`.
 
 The bot-run guild's join request (`invite me`, `can i join`) is answered above, before the AI command list; the guild management words and `teleport <city>` are answered by the module itself, not the engine.
 
