@@ -84,12 +84,22 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   reads the pool's existing `npc_vendor` set (`ItemPool::IsVendorItem`, no second query) and never pays above
   what a vendor pays for the whole stack (`VendorStackValue`: the per-item sell price times the item count);
   trade goods are exempt.
-- **Buyouts only in this round.** `EvaluateAhBotBuyerCandidate` answering `Bid` is counted `SkippedBid=` and
-  left alone: the core has no public offline `PlaceBid` and writing `CHAR_UPD_AUCTION_BID` itself would leave
-  `_playerBidderAuctions` stale. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its place in the rule but changes
-  nothing; `Buyer.BidAgainstPlayers` is not read yet.
+- **Bids** (TBF #622). `EvaluateAhBotBuyerCandidate` answering `Bid` starts a bid when the configuration allows
+  one: `Buyer.BidAgainstPlayers` or `Buyer.AlwaysBidMaxCalculatedPrice` (both ship `0`); with neither, the verdict
+  is counted `SkippedBid=` and left alone exactly as before. `AlwaysBidMaxCalculatedPrice` raises the amount the
+  rule bids (the whole fair value) and turns bidding on for a fresh listing, but a listing that already carries a
+  bid is only outbid when `BidAgainstPlayers` is on (TB's skip rule). A commodity has no bid on this core and is
+  never one. The bid is the single `CHAR_UPD_AUCTION_BID` statement the core's own `AuctionBotBuyer::
+  PlaceBidToEntry` writes, not a transaction, so it cannot split; it is journaled (`kind = 1`) before the row is
+  touched, and the outbid bidder's refund mail (the same delayed `QueueRefundMail` a buyout uses) is written only
+  after a read-back shows the row holding the bid. A row still in its pre-bid state is the only one a retried
+  statement may write again; a row that moved on, or left the house, is dropped from the journal unrewritten, and
+  an unproven refund is logged, never paid twice. `_playerBidderAuctions`/`auction_bidders` are not touched, the
+  same as the core AHBot's own offline bids (the seller characters never log in to browse). `Bids=` counts bids
+  that landed; `SkippedBid=` counts only what the keys exclude.
 - The buyout is the core's own buyout sequence (`AuctionBotBuyer::BuyEntry`, `HandleAuctionPlaceBid`) in ONE
-  transaction through the core's own calls: previous non-seller bidder refunded (`SendAuctionOutbid`), a copy of
+  transaction through the core's own calls: previous non-seller bidder refunded (`QueueRefundMail`, a mail with
+  the configured delivery delay so it can be read back as proof), a copy of
   the posting with `Bidder`/`BidAmount` set for `SendAuctionSold`, and the listing removed (`RemoveAuction`) as
   the transaction's LAST statement. The bought items are deleted through the item lifecycle
   (`FSetState(ITEM_REMOVED)`/`SaveToDB`) only once that transaction is confirmed: `SaveToDB` destroys the Item
@@ -137,7 +147,6 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 
 ## Not ported
 
-- Bids (round 2 once the core has `AuctionHouseObject::PlaceBid`): round 1 buys out only.
 - TB's legacy owner-0 listing cleanup (no such listings exist on ForeverCore).
 - TB's per-faction password rotation (the account password is random, used once, never stored).
 
@@ -157,6 +166,7 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 | `forever/tools/gen_aiplayerbot_conf.py` | `FOREVER_DEFAULTS`: seller on, house targets 300; regenerated conf + config-keys.md |
 | `forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql` | `tortoise_bots_ahbot_seller` (the module also creates it) |
 | `forever/sql/characters/2026_11_27_00_tb_ahbot_buyout.sql` | `tortoise_bots_ahbot_buyout`, the buyer's settlement journal (the module also creates it) |
+| `forever/sql/characters/2026_11_30_00_tb_ahbot_bid.sql` | the journal's `kind` column (buyout 0, bid 1); the module also adds it to a table created before bids |
 | `tools/observability/internal/armory/auctions.go` | the daemon's AH-bot mail-rate query and the missing-registry note |
 | `forever/tools/test_ahbot_seller_wiring.py` | wiring/guard/default/alias test (`--mutate` must fail) |
 | `forever/tools/test_ahbot_buyer_wiring.py` | buyer write order/no-DB/budget/default test (`--mutate` must fail) |
@@ -164,7 +174,7 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 ## Verification
 
 - `g++ -std=c++17 -Wall -Wextra -I. tools/test_ahbot_seller_policy.cpp` → PASS, 43 checks.
-- `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp` → PASS, 52 checks.
+- `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp` → PASS, 274 checks (bids included).
 - `python3 -m unittest forever/tools/test_ahbot_seller_wiring.py` → OK; `--mutate` exits 1.
 - `python3 -m unittest forever/tools/test_ahbot_buyer_wiring.py` → OK; `--mutate` exits 1.
 - `python3 forever/tools/gen_aiplayerbot_conf.py --check` → matches (707 keys, 528 wired; house targets 300).
@@ -196,10 +206,17 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 1. A player posts an item at ~0.8x fair price with a buyout: within a few cycles it sells, the poster gets the
    sold mail with gold minus the cut, `.tb ahbot status` shows `Bought=` +1 and `Spent=` up.
 2. The same item at 5x fair price: never bought.
-3. A bid-only listing (no buyout): untouched, `SkippedBid=` grows.
-4. A commodity stack (e.g. Linen Cloth): the whole posting is bought, `Spent=` equals unit x count; a player
+3. A bid-only listing (no buyout) with both bid keys off: untouched, `SkippedBid=` grows and `Bids=` stays.
+4. `Buyer.BidAgainstPlayers = 1` + `.tb ahbot reload`, the same bid-only listing: within a cycle or two the seller
+   is its bidder at the start bid (the auction shows the bid when the owner logs in), `Bids=` +1; post one with a
+   player bid already on it and that player gets an outbid mail with his gold, `Bids=` +1. With
+   `Buyer.AlwaysBidMaxCalculatedPrice = 1` alone, a fresh bid-only listing is bid at the whole fair value, but a
+   listing that already carries a player bid is left alone.
+5. A commodity stack (e.g. Linen Cloth): the whole posting is bought, `Spent=` equals unit x count; a player
    holding a quote on it gets the core's normal refusal on confirm.
-5. A pool bot's listing is untouched with the default; `Buyer.IncludeBotListings = 1` buys it.
-6. The seller mailbox stays small (`PurgeMail` runs each seller cycle); `Buyer.Enabled = 0` + `.tb ahbot reload`
+6. A pool bot's listing is untouched with the default; `Buyer.IncludeBotListings = 1` buys it.
+7. The seller mailbox stays small (`PurgeMail` runs each seller cycle); `Buyer.Enabled = 0` + `.tb ahbot reload`
    buys nothing.
-7. `.tb ahbot status` `max-slice-us` stays under `AiPlayerbot.AhBot.TickBudgetUs`.
+8. `.tb ahbot status` `max-slice-us` stays under `AiPlayerbot.AhBot.TickBudgetUs`.
+9. Restart with a bid journal row left behind (`kind = 1`): the next start finishes it (row rewritten only while
+   still at the pre-bid state, refund mailed once) or drops it when its listing is gone; the log says which.

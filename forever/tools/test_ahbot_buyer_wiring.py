@@ -127,7 +127,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     # (the transaction's last statement) while the sold mail and the refund roll back, and a restart loses the
     # in-memory settlement; the journal row carries every field a payout mail needs and the bought items' guids, so
     # the missing mail is sent again and the sale is counted only when the auction row and both mails are there.
-    require(step, "StepBuyOne", "EnsureBuyoutJournal(state)", "MakeBuyoutRecord(", "TbCharStore::RecordBuyout(record)",
+    require(step, "StepBuyOne", "EnsureBuyoutJournal(state)", "MakeSettlementRecord(", "TbCharStore::RecordBuyout(record)",
             "settlement.record = record")
     journal_at = step.find("TbCharStore::RecordBuyout(record)")
     remove_at = step.find("house->RemoveAuction(trans, posting)")
@@ -393,9 +393,85 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         if "buyCycleActive = false" not in body:
             raise AssertionError(f"{name} must stop walking a buy cycle")
     status_body = function_body(service, "std::string Status()")
-    for required in ("Buyer=", "Bought=", "SkippedBid=", "SkippedPrice=", "Spent="):
+    for required in ("Buyer=", "Bought=", "Bids=", "SkippedBid=", "SkippedPrice=", "Spent="):
         if required not in status_body:
             raise AssertionError(f"Status must print {required}")
+
+    # --- TBF #622: the offline buyer bids when the owner's keys allow it. ---
+    # A Bid verdict is acted on by a single auction-row statement of its own (the core's own offline buyer writes
+    # the same one), journaled first, and the outbid bidder is refunded only after the row proves the bid.
+    start_bid = function_body(service, "bool StartBid(")
+    bids = function_body(service, "void ProcessBids(")
+    apply_bid = function_body(service, "void ApplyBidToPosting(")
+    if not start_bid or not bids or not apply_bid:
+        raise AssertionError("TbHostAhBot.cpp must have StartBid, ProcessBids and ApplyBidToPosting")
+    require(step, "StepBuyOne", "IsBidCandidate(", "MayBidOnListing(", "StartBid(state", "HasPendingBid(")
+    require(start_bid, "StartBid", "MakeSettlementRecord(", "TbCharStore::JournalKind::Bid",
+            "TbCharStore::RecordBuyout(record)", "state.pendingBids.push_back(")
+    if "WriteAuctionBid(" in start_bid or "BeginTransaction(" in start_bid:
+        raise AssertionError("StartBid only journals the bid: the row statement is written in the budgeted bid pass")
+    require(bids, "ProcessBids", "TbCharStore::WriteAuctionBid(", "PlanBidSettlement(", "SendRefundMail(",
+            "ApplyBidToPosting(", "TbCharStore::DropBuyout(", "++state.bids", "kBidChecksPerTick")
+    bid_write_at = bids.find("TbCharStore::WriteAuctionBid(")
+    refund_at = bids.find("SendRefundMail(")
+    evidence_at = bids.find("EvidenceFor(bid.record)")
+    if not (0 <= bid_write_at < evidence_at < refund_at):
+        raise AssertionError("the bid is written, read back, and only then is the outbid bidder paid")
+    for forbidden in ("BeginTransaction(", "Execute(", "PExecute", "Query("):
+        if forbidden in bids or forbidden in start_bid or forbidden in apply_bid:
+            raise AssertionError(f"a bid must not use {forbidden}: it is one statement and a read-back")
+    require(apply_bid, "ApplyBidToPosting", "posting->Bidder = ObjectGuid::Create<HighGuid::Player>(",
+            "posting->BidAmount = record.total", "AuctionPostingServerFlag::GmLogBuyer")
+    if "++state.bids" in start_bid or "++state.bids" in step:
+        raise AssertionError("a bid is counted only once its row and refund are proven, in ProcessBids")
+    # The scan queues bid-only listings only when the configuration admits them; a refused one is the counter's.
+    bid_candidate_at = enqueue.find("IsBidCandidate(")
+    skipped_bid_at = enqueue.find("++state.skippedBid")
+    if bid_candidate_at < 0 or skipped_bid_at < 0 or bid_candidate_at > skipped_bid_at:
+        raise AssertionError("the scan must queue a bid-capable listing before it counts a configuration refusal")
+    require(pure, "TbHostAhBotBuyerPure.h", "inline bool BiddingEnabled(", "inline bool MayBidOnListing(",
+            "inline bool IsBidCandidate(", "struct BidSettlementFacts", "struct BidSettlementStep",
+            "inline BidSettlementStep PlanBidSettlement(", "bool commodity", "bool hasBid")
+    plan_bid = function_body(pure, "inline BidSettlementStep PlanBidSettlement(")
+    if plan_bid.find("if (!facts.bidLanded)") < 0 or plan_bid.find("step.sendRefund = true") < 0:
+        raise AssertionError("PlanBidSettlement must place the bid before it pays anything")
+    if plan_bid.find("if (!facts.bidLanded)") > plan_bid.find("step.sendRefund = true"):
+        raise AssertionError("the refund branch must follow the bid-landed check")
+    # The journal carries the kind and the auction row's bid state, so a bid row survives a restart.
+    require(store, "TbCharStore::BuyoutRecord", "JournalKind kind", "enum class JournalKind")
+    require(store, "TbCharStore::CreateBuyoutJournal", "`kind`")
+    require(store, "TbCharStore::HasBuyoutJournal", '"kind"')
+    require(store, "TbCharStore::RecordBuyout", "record.kind")
+    require(store, "TbCharStore::LoadBuyouts", "`kind`", "record.kind")
+    require(store, "TbCharStore::EnsureBuyoutJournalSchema", "ALTER TABLE", "ADD COLUMN `kind`")
+    require(store, "TbCharStore::WriteAuctionBid", "UPDATE `auctionhouse` SET `bidder`", "`bidAmount`")
+    require(evidence, "TbCharStore::BuyoutEvidenceFor", "`bidder`", "`bidAmount`")
+    if "Replay the bid" in bids:
+        raise AssertionError("bids are settled by the evidence plan, not a replay of the statement")
+    recover_at = recover.find("JournalKind::Bid")
+    if recover_at < 0:
+        raise AssertionError("RecoverBuyouts must hand a bid row to the bid pass, never to the buyout rules")
+    # The config key is read by the service, and both keys stay off in the shipped template.
+    if "ahBotBuyerBidAgainstPlayers" not in service:
+        raise AssertionError("the buyer must read AiPlayerbot.AhBot.Buyer.BidAgainstPlayers")
+    if "GetBoolDefault(\"AiPlayerbot.AhBot.Buyer.BidAgainstPlayers\", false)" not in config_cpp:
+        raise AssertionError("PlayerbotAIConfig.cpp must read Buyer.BidAgainstPlayers, default false")
+    if not re.search(r"^AiPlayerbot\.AhBot\.Buyer\.BidAgainstPlayers = 0$", conf, re.MULTILINE):
+        raise AssertionError("the shipped config must set AiPlayerbot.AhBot.Buyer.BidAgainstPlayers = 0")
+    if not re.search(r"^AiPlayerbot\.AhBot\.Buyer\.AlwaysBidMaxCalculatedPrice = 0$", conf, re.MULTILINE):
+        raise AssertionError("the shipped config must keep AlwaysBidMaxCalculatedPrice = 0")
+
+    # The docs and the migration describe the bid round, not a deferred bid.
+    for rel, needles in (
+        ("docs/server/settings/economy.md", ("BidAgainstPlayers", "Bids=")),
+        ("docs/server/admin-commands.md", ("Bids=",)),
+        ("forever/docs/AHBOT-304-NOTES.md", ("Bids=",)),
+        ("forever/sql/characters/2026_11_30_00_tb_ahbot_bid.sql", ("ADD COLUMN `kind`", "CREATE TABLE IF NOT EXISTS")),
+    ):
+        text = read(rel)
+        for needle in needles:
+            if needle not in text:
+                raise AssertionError(f"{rel} must describe {needle}")
 
     # The pure half is core-free and carries the rules the buyer re-checks.
     if "#include" in pure and "runtime/policy/ah/AhBotServicePolicy.h" not in pure:

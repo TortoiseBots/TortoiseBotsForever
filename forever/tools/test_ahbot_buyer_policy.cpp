@@ -1,6 +1,6 @@
 // Standalone policy test for the offline auction-house buyer's ForeverCore rules
 // (forever/src/host/TbHostAhBotBuyerPure.h) and the TB verdict it acts on
-// (runtime/policy/ah/AhBotServicePolicy.h).
+// (runtime/policy/ah/AhBotServicePolicy.h): candidate envelope, bid gating, buyout and bid settlement.
 // Build and run:
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp -o /tmp/test_ahbot_buyer_policy && /tmp/test_ahbot_buyer_policy
 
@@ -167,15 +167,60 @@ int main()
         CHECK(ClampBuyerCopper(std::numeric_limits<std::uint64_t>::max()) == kBuyerMaxCopper);
     }
 
-    // The TB rule answers Bid when there is no buyout (or when the bid stays under a buyout): round 1 must not
-    // act on that. A buyout under the fair value is acted on.
+    // The TB rule answers Bid when there is no buyout (or when the bid stays under a buyout). The bid is acted on
+    // only when the owner enabled bidding; a buyout under the fair value is always acted on.
     {
         ai::AhBotBuyEval const bid = ai::EvaluateAhBotBuyerCandidate(
             /*buyout*/ 0, /*currentBid*/ 0, /*startbid*/ 100, /*outbidIncrement*/ 5,
             /*fairPerUnit*/ 1000, /*stackCount*/ 1, /*vendorSellPrice*/ 0,
             /*alwaysBidMax*/ false, /*preventOverpay*/ true);
         CHECK(bid.action == ai::AhBotBuyDecision::Bid);
-        CHECK(!ActOn(bid));
+        CHECK(!ActOn(bid));   // ActOn is the buyout branch; PlanBidSettlement takes a bid
+
+        // Both bid keys ship off: a Bid verdict is counted and left alone, exactly as in the buyout-only round.
+        BuyCandidateFacts bidOnly = APlayerListing();
+        bidOnly.buyoutOrUnitPrice = 0;
+        CHECK(!BiddingEnabled(false, false));
+        CHECK(!MayBidOnListing(bidOnly, false, false));
+        CHECK(!IsBidCandidate(bidOnly, false, 300, false, false));
+        CHECK(IsBidOnlyListing(bidOnly, false, 300));
+
+        // Either key turns bidding on for a fresh, bid-only listing.
+        CHECK(BiddingEnabled(true, false));
+        CHECK(BiddingEnabled(false, true));
+        CHECK(MayBidOnListing(bidOnly, true, false));
+        CHECK(MayBidOnListing(bidOnly, false, true));
+        CHECK(IsBidCandidate(bidOnly, false, 300, true, false));
+        CHECK(IsBidCandidate(bidOnly, false, 300, false, true));
+
+        // A listing that already carries a bid is only outbid when BidAgainstPlayers is on: AlwaysBidMax raises
+        // the amount the rule bids, it does not turn a live player's bid into a bot outbid.
+        BuyCandidateFacts contested = bidOnly;
+        contested.hasBid = true;
+        CHECK(!MayBidOnListing(contested, false, true));
+        CHECK(MayBidOnListing(contested, true, false));
+        CHECK(MayBidOnListing(contested, true, true));
+        CHECK(!IsBidCandidate(contested, false, 300, false, true));
+
+        // A commodity has no bid on this core, whatever the keys say.
+        BuyCandidateFacts commodity = bidOnly;
+        commodity.commodity = true;
+        CHECK(!MayBidOnListing(commodity, true, true));
+
+        // The ownership/age envelope still applies to a bid candidate.
+        BuyCandidateFacts poolListing = APlayerListing();
+        poolListing.buyoutOrUnitPrice = 0;
+        poolListing.ownerKind = OwnerKind::Pool;
+        CHECK(!IsBidCandidate(poolListing, false, 300, true, true));
+        CHECK(IsBidCandidate(poolListing, true, 300, true, true));
+
+        // The rule's own amount is what is written: the start bid, the raised bid, or the whole fair value.
+        ai::AhBotBuyEval const startBid = ai::EvaluateAhBotBuyerCandidate(0, 0, 100, 5, 1000, 1, 0, false, true);
+        CHECK(startBid.action == ai::AhBotBuyDecision::Bid && startBid.amount == 100);
+        ai::AhBotBuyEval const raised = ai::EvaluateAhBotBuyerCandidate(0, 200, 100, 10, 1000, 1, 0, false, true);
+        CHECK(raised.action == ai::AhBotBuyDecision::Bid && raised.amount == 210);
+        ai::AhBotBuyEval const maxBid = ai::EvaluateAhBotBuyerCandidate(0, 200, 100, 10, 1000, 1, 0, true, true);
+        CHECK(maxBid.action == ai::AhBotBuyDecision::Bid && maxBid.amount == 1000);
 
         ai::AhBotBuyEval const buyout = ai::EvaluateAhBotBuyerCandidate(
             500, 0, 100, 5, 1000, 1, 0, false, true);
@@ -517,6 +562,73 @@ int main()
         facts.soldMail = true;
         step = PlanSettlement(facts);
         CHECK(!step.restore && step.deleteRow);
+    }
+
+    // A bid's outbid bidder is refunded only after the auction row proves the bid, and only once: a bid that was
+    // never written must not pay anyone, and a row that moved on belongs to whoever changed it.
+    {
+        auto plan = [](bool listed, bool landed, bool startState, bool refundDue, bool refundMail,
+                       bool refundPayable = true)
+        {
+            BidSettlementFacts facts;
+            facts.auctionListed = listed;
+            facts.bidLanded = landed;
+            facts.atStartState = startState;
+            facts.refundDue = refundDue;
+            facts.refundMail = refundMail;
+            facts.refundPayable = refundPayable;
+            return PlanBidSettlement(facts);
+        };
+
+        // The row is untouched: the statement is written again, and no money moves.
+        BidSettlementStep step = plan(true, false, true, true, false);
+        CHECK(step.placeBid && !step.sendRefund && !step.finish && !step.abandon);
+
+        // A row that moved on is not overwritten; a gone row has nothing to bid on. Neither pays a refund.
+        step = plan(true, false, false, true, false);
+        CHECK(step.abandon && !step.placeBid && !step.sendRefund && !step.finish);
+        step = plan(false, false, false, true, false);
+        CHECK(step.abandon && !step.placeBid && !step.sendRefund);
+
+        // The bid landed and an outbid bidder is still owed: pay that one, then finish once the mail is there.
+        step = plan(true, true, false, true, false);
+        CHECK(step.sendRefund && !step.placeBid && !step.finish && !step.abandon);
+        step = plan(true, true, false, true, true);
+        CHECK(step.finish && !step.sendRefund && !step.placeBid);
+        step = plan(true, true, false, false, false);
+        CHECK(step.finish);
+
+        // A bidder character that no longer exists can never be paid: the bid stands without its refund.
+        step = plan(true, true, false, true, false, false);
+        CHECK(step.finish && !step.sendRefund);
+
+        // The settlement's own order across passes: write the bid, then pay the outbid bidder once, then finish.
+        {
+            bool listed = true;
+            bool landed = false;
+            bool refundMail = false;
+            int paid = 0;
+            int passes = 0;
+            bool finished = false;
+            while (!finished && passes++ < 8)
+            {
+                BidSettlementStep const next = plan(listed, landed, true, true, refundMail);
+                if (next.placeBid)
+                    landed = true;   // the retried statement lands on the row
+                else if (next.sendRefund)
+                {
+                    ++paid;
+                    refundMail = true;
+                }
+                else if (next.finish)
+                    finished = true;
+                else
+                    CHECK(false);
+                CHECK(paid == 0 || landed);   // a refund never precedes the bid it belongs to
+            }
+            CHECK(finished);
+            CHECK(paid == 1);
+        }
     }
 
     // The reconnect's split does not only roll back a tail: the statement that hits the lost connection is retried
