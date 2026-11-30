@@ -363,8 +363,10 @@ uint32 TrainerSpendableMoney(PlayerbotAI* ai, TrainerType type)
 }
 
 // =====================================================================================================================
-// The travel chooser and walker call the order store, the guild bank access and the trainer trigger helpers. None is
-// ported, so each answers "nothing exists": no order (Find/RelistEntries are the host's), no bank, no trainer.
+// The travel chooser and walker call the order store, the guild bank access and the trainer trigger helpers. The guild
+// order store and its relist ledger are the host's (host/TbHostGuildOrders.cpp, bridged in TbHostOwnership.cpp), and the
+// auction-leg cycle lives in the host's auction provider: what the legacy travel path still asks here answers "nothing
+// exists" (no legacy supply step, no bank, no trainer).
 // =====================================================================================================================
 namespace TortoiseBots
 {
