@@ -523,6 +523,9 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         combatEngine->addStrategy("say");
     combatEngine->addStrategy("dungeon");
     combatEngine->addStrategy("racials");
+    // The answer to a text emote aimed at the bot works in combat too (the emote strategy's combat half is only the two
+    // receive rows; the ambient emote, talk and suggestion rows stay non-combat).
+    combatEngine->addStrategy("emote");
     // TB gives every bot `pvp` (AiFactory.cpp:664-671). Outside a battleground its `enemy player near` row only sees
     // players already attacking the bot unless it holds the world-PvP seek role (EnemyPlayersValue.cpp).
     combatEngine->addStrategy("pvp");

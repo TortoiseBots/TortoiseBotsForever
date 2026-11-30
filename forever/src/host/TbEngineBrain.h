@@ -14,6 +14,7 @@
 #include <vector>
 
 class Player;
+class WorldPacket;
 
 namespace TortoiseBots
 {
@@ -163,6 +164,11 @@ bool IsGuardedHostileTownFor(Player const* bot, uint32 mapId, float x, float y, 
 
 // Executes a legacy action by key for `bot` (used by host world-life errands).
 bool RunAction(Player* bot, char const* action, char const* param);
+
+// Raises one engine trigger with a packet the host built (the text-emote hook). The packet is copied into the trigger,
+// the same way a received packet would be; the event's owner is null, so the action whispers the bot's master. False
+// when the bot has no engine or the trigger is not registered in it. World thread.
+bool RaiseTrigger(Player* bot, char const* trigger, WorldPacket const& packet);
 
 // The periodic action-count snapshot (AiPlayerbot.ActionCountsLog): the engine counts every executed action and
 // this writes the cumulative action_counts.csv rows. No-op without the engine or with the key off.

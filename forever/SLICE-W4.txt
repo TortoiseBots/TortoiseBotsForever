@@ -424,6 +424,10 @@ runtime/PassingBuffsService.cpp
 # skipped. The masters/pool split is GreetAction's own (RandomBotGreet gates pool bots).
 ai/playerbot/strategy/actions/GreetAction.cpp
 ai/playerbot/strategy/generic/EmoteStrategy.cpp
+# Bot feedback: the failed-buy and failed-equip lines the tell/inventory rows whisper (the rows live in
+# WorldPacketHandlerStrategy) and the opt-in `tell target` announcement strategy.
+ai/playerbot/strategy/actions/InventoryChangeFailureAction.cpp
+ai/playerbot/strategy/generic/TellTargetStrategy.cpp
 # Say rows (TBF #335): the four generic rows of the Turtle build, opt-in with TortoiseBots.Chat.Say. The action gets the
 # line from host/TbBotSay.cpp and the strategy is added by the slice factory only while that key is on. The hunter's two
 # ammo rows in HunterStrategy.cpp use the same action.

@@ -140,6 +140,7 @@
 #include "host/TbThrown.h"
 #include "host/cmd/TbTestTargetPure.h"
 #include "host/TbIgnore.h"
+#include "host/TbEmoteIn.h"      // a player's text emote aimed at a bot reaches the bot's engine
 #include "host/TbLosQuery.h"     // #308: `.tb los <a> <b> [map=<id>]`, the server line-of-sight query
 #include "host/TbChatLinkCmd.h"
 #include "host/TbText.h"
@@ -741,6 +742,13 @@ public:
         if (player && spell)
             if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
                 TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
+    }
+
+    // A real player's `/wave`, `/hello`, `/salute` at a bot. The core calls this for every text emote with its actor,
+    // id and target; the host keeps the ones aimed at a bot and raises the bot's `receive text emote` trigger.
+    void OnTextEmote(Player* player, uint32 textEmote, uint32 emoteNum, ObjectGuid guid) override
+    {
+        TortoiseBots::emotein::OnTextEmote(player, textEmote, emoteNum, guid);
     }
 
     // #15: a commander's whisper to one of its own bots is the same command `.tb cmd place|rally|fallback` takes.

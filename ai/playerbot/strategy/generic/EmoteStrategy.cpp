@@ -5,6 +5,23 @@
 
 using namespace ai;
 
+namespace
+{
+// The answer to an emote aimed at the bot. TB kept these in the non-combat list only; a player can wave at their bot
+// during a fight too, and the reply never competes with the fight (relevance 10, and the action only runs for a
+// received-emote event).
+void AddEmoteReplyTriggers(std::list<TriggerNode*> &triggers)
+{
+    triggers.push_back(new TriggerNode(
+        "receive text emote",
+        NextAction::array(0, new NextAction("emote", 10.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "receive emote",
+        NextAction::array(0, new NextAction("emote", 10.0f), NULL)));
+}
+}
+
 void EmoteStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 {
     // A bot answering to a real player stays quiet: unprompted suggestions and
@@ -41,15 +58,14 @@ void EmoteStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
             NextAction::array(0, new NextAction("suggest trade", 1.0f), NULL)));
     }
 
-    triggers.push_back(new TriggerNode(
-        "receive text emote",
-        NextAction::array(0, new NextAction("emote", 10.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "receive emote",
-        NextAction::array(0, new NextAction("emote", 10.0f), NULL)));
+    AddEmoteReplyTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
         "random",
         NextAction::array(0, new NextAction("mount anim", 1.0f), NULL)));
+}
+
+void EmoteStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
+{
+    AddEmoteReplyTriggers(triggers);
 }

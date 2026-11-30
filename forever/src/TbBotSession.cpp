@@ -105,8 +105,8 @@ void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // Everything is dropped except the packets that tell the bot about its own cast bar, the ready check its party was
-    // sent, and the core ending its group membership. The opcode test comes first and costs a few compares for every
-    // other packet; only a matching packet is copied and read.
+    // sent, the core ending its group membership, and (while an engine brain lives) its failed buys and equips. The
+    // opcode test comes first and costs a few compares for every other packet; only a matching packet is copied and read.
     if (packet)
     {
         uint32 const opcode = packet->GetOpcode();
@@ -121,6 +121,9 @@ void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
             CaptureReadyCheckStart(*packet);
         else if (opcode == SMSG_PARTY_UPDATE)
             CapturePartyUpdate(*packet);
+        else if (_feedbackSink.load(std::memory_order_relaxed) &&
+                 (opcode == SMSG_BUY_FAILED || opcode == SMSG_INVENTORY_CHANGE_FAILURE))
+            CaptureFailure(*packet);
     }
 #else
     (void)packet;
@@ -452,6 +455,86 @@ CastResultCounts BotSession::GetCastResultCounts() const
     CastResultCounts counts = _castResultCounts;
     counts.pending = uint32_t(_castResults.size());
     return counts;
+}
+
+void BotSession::CaptureFailure(WorldPacket const& packet)
+{
+    FailureNotice notice;
+    notice.opcode = packet.GetOpcode();
+    if (notice.opcode != SMSG_BUY_FAILED && notice.opcode != SMSG_INVENTORY_CHANGE_FAILURE)
+        return;
+
+    // The core's writers: BuyFailed::Write (ItemPackets.cpp) is VendorGUID, Muid, int32 Reason;
+    // InventoryChangeFailure::Write is int32 BagResult first (ItemPackets.cpp). Only the result is kept.
+    try
+    {
+        WorldPacket in(packet);
+        in.rpos(0);
+        if (notice.opcode == SMSG_BUY_FAILED)
+        {
+            ObjectGuid vendor;
+            uint32 muid = 0;
+            in >> vendor >> muid >> notice.result;
+        }
+        else
+        {
+            in >> notice.result;
+        }
+    }
+    catch (ByteBufferException const&)
+    {
+        return;
+    }
+    PushFailure(notice);
+}
+
+void BotSession::PushFailure(FailureNotice const& notice)
+{
+    std::lock_guard<std::mutex> lock(_failureLock);
+    if (_failures.size() >= FailureCapacity)
+        _failures.pop_front();
+    _failures.push_back(notice);
+    _hasFailure.store(true, std::memory_order_relaxed);
+}
+
+bool BotSession::TakeFailure(uint16_t opcode, FailureNotice& out)
+{
+    std::lock_guard<std::mutex> lock(_failureLock);
+    for (auto it = _failures.begin(); it != _failures.end(); ++it)
+    {
+        if (it->opcode != opcode)
+            continue;
+        out = *it;
+        _failures.erase(it);
+        _hasFailure.store(!_failures.empty(), std::memory_order_relaxed);
+        return true;
+    }
+    return false;
+}
+
+bool BotSession::TakeFailure(uint16_t opcode, int32_t result, FailureNotice& out)
+{
+    std::lock_guard<std::mutex> lock(_failureLock);
+    for (auto it = _failures.begin(); it != _failures.end(); ++it)
+    {
+        if (it->opcode != opcode || it->result != result)
+            continue;
+        out = *it;
+        _failures.erase(it);
+        _hasFailure.store(!_failures.empty(), std::memory_order_relaxed);
+        return true;
+    }
+    return false;
+}
+
+void BotSession::NoteFailure(uint16_t opcode, int32_t result)
+{
+    if (!FeedbackSink())
+        return;
+    FailureNotice notice;
+    notice.opcode = opcode;
+    notice.result = result;
+    PushFailure(notice);
 }
 
 void BotSession::RequestLogout(std::string_view reason)

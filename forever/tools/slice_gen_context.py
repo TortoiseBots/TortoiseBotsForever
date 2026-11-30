@@ -558,17 +558,31 @@ R3A_KEYS = {
 # one emote at a real player within AiPlayerbot.TooCloseDistance (EmoteAction::GetTarget skips bots, so an audience of bots
 # means no emote) and `last emote` keeps TB's 5-25 second cooldown between them; a `random` row plays the mount-special
 # animation of a mounted, still bot. A commanded bot keeps TB's quiet gate (it gets neither the emote nor the talk row).
-# Left out on purpose: `seldom` -> `talk` (idle chatter) and
-# `receive text emote` / `receive emote` -> `emote`. The two receive triggers exist in the full build, but the Forever
-# slice registers no legacy packet handler table (RegisterPacketHandlersCompat) and polls only the three loot and quest
-# events (PollPacketEventCompat), so no emote packet ever reaches a trigger and the rows could not fire. `talk target` is
-# the book the compiled TalkAction writes; registered so that action never reads a missing ObjectGuid, even though no row
-# creates it.
+# Left out on purpose: `seldom` -> `talk` (idle chatter). The two receive triggers are FEEDBACK_KEYS below. `talk target`
+# is the book the compiled TalkAction writes; registered so that action never reads a missing ObjectGuid, even though no
+# row creates it.
 EMOTE_KEYS = {
     "strategy": "",
     "action": "emote, mount anim",
     "trigger": "",
     "value": "last emote, talk target",
+}
+# Bot feedback: the answer to an emote and the words a bot says when its own action failed.
+# * Emote replies: the core's PlayerScript::OnTextEmote reaches the bot through host/TbEmoteIn.cpp, which builds the
+#   session packet and raises `receive text emote`; the `emote` action (already registered) answers. `receive emote` is
+#   registered too, but ForeverCore never sends SMSG_EMOTE, so it stays inert until a producer exists.
+# * Failure whispers: the session keeps the core's SMSG_BUY_FAILED / SMSG_INVENTORY_CHANGE_FAILURE (TbBotSession.cpp)
+#   and the tell triggers take them through host/TbFeedback.h. `tell not enough money`/`tell not enough reputation` are
+#   TellMasterAction.h (new) and `tell cannot equip`/`inventory change failure` are InventoryChangeFailureAction.cpp
+#   (new, on forever/SLICE-W4.txt). `cannot equip` is registered with the same action as `inventory change failure`.
+# * Target announcements: the `tell target` strategy (generic/TellTargetStrategy.cpp, new) fires `tell target` on
+#   `target changed` in combat; a player adds it with `.bot strategy +tell target`.
+FEEDBACK_KEYS = {
+    "strategy": "tell target",
+    "action": "tell target, tell not enough money, tell not enough reputation, tell cannot equip, inventory change failure",
+    "trigger": "receive text emote, receive emote, target changed, not enough money, not enough reputation, cannot equip, "
+               "inventory change failure",
+    "value": "",
 }
 # TBF #335 (say rows): the four generic say rows of the Turtle build (generic/SayStrategy.cpp) -- critical health,
 # low health, low mana and ranged medium aoe -- with one line per bot per 30 s. `SayAction` (actions/SayAction.cpp)
@@ -769,7 +783,7 @@ WORLDBUFF_KEYS = {
     "trigger": "need world buff",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, WORLDBUFF_KEYS, TOGGLE_KEYS, GEAR_WORDS_KEYS, GATHER_KEYS, LINE_KEYS, CAST_KEYS, CATCHUP_KEYS, FEEDBACK_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
