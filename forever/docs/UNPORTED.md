@@ -14,7 +14,7 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 `TortoiseBots.BotTexts.Enable`, and the module's own whispers go through `tbtext::Whisper` and
 `forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1`.
 
-## Still answered "not ported yet" (46)
+## Still answered "not ported yet" (48)
 
 | Feature | What it is |
 |---|---|
@@ -41,7 +41,6 @@ Text is not an unported service: the engine's reply lines come from `ai_playerbo
 | item and totem casts | casting an item spell with no owned Item, the item cheat's hand-built Spell (a poison on a weapon, a potion the bot does not carry) and the lock check that reads Spell internals; an owned item's on-use spell casts through the core's Player::CastItemUseSpell |
 | skills | skill lines ForeverCore does not name (thrown) and skill writes (SetSkill with the 1.12 argument list) |
 | taxi | flight masters and taxi paths (Player::GetTaxi, TaxiPathEntry/TaxiNodesEntry fields, ActivateTaxiPathTo, CleanupFlagsOnTaxiPathFinished); ForeverCore's taxi model is different |
-| transports | boarding, leaving and riding transports (MoveOnTransport, MoveOffTransport, UseTransport, FollowOnTransport, AddPassenger, RemovePassenger, transport movement info); ForeverCore's passenger model and spline transform differ |
 | navmesh and path internals | the navmesh-island unstick probe over MMapFactory / PathInfo::FindWalkPoly, and the 1.12 path type and nav flag bits (PATHFIND_*, NAV_*); ForeverCore's MMapManager and path flags differ |
 | cinematic and camera | cinematic state (watching_cinematic_entry, CinematicEnd); ForeverCore keeps a cinematic manager object |
 | camp, rest bonus, water breathing | the camp kit skill (SKILL_SURVIVAL2), rest bonus (SetRestBonus), the water breathing interval |

@@ -34,6 +34,7 @@
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpPolicy.h"
 #include "../../../../runtime/policy/movement/WalkModePolicy.h"
+#include "../../../../runtime/policy/movement/TransportFollowPolicy.h"
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/MoveFailNotePolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
@@ -3437,10 +3438,63 @@ float MovementAction::MoveDelay(float distance)
 
 bool MovementAction::FollowOnTransport(Unit* target)
 {
-    // ForeverCore's passenger model (transport legs board through the W5 ride seam) does not support following a unit
-    // across transports.
-    (void)target;
-    return false;
+    if (!target || !bot->IsInWorld() || !target->IsInWorld() || bot->GetMapId() != target->GetMapId())
+        return false;
+
+    // A vehicle seat is a TransportBase too: a bot carried by one stays the
+    // core's vehicle business, and a master riding one has no deck to step onto.
+    Transport* const botTransport = TransportOfCompat(bot);
+    Transport* const masterTransport = TransportOfCompat(target);
+    if ((bot->GetTransport() && !botTransport) || (target->GetTransport() && !masterTransport))
+        return false;
+
+    ai::TransportFollowPolicy::TransportFollowInput in;
+    in.botAboard = botTransport != nullptr;
+    in.masterAboard = masterTransport != nullptr;
+    in.sameTransport = botTransport == masterTransport;
+    in.botStaleTransport = !bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty();
+    in.distance2d = sServerFacade.GetDistance2d(bot, target);
+    in.sightDistance = sPlayerbotAIConfig.sightDistance;
+    in.distance3d = bot->GetDistance(target);
+    in.boardDistance = kTransportBoardDistance;
+
+    switch (ai::TransportFollowPolicy::DecideTransportFollow(in))
+    {
+        case ai::TransportFollowPolicy::TransportFollowStep::None:
+            return false;
+        case ai::TransportFollowPolicy::TransportFollowStep::DetachStale:
+            // State with no transport behind it freezes every later move: drop
+            // it here, without a teleport, and let ordinary following resume.
+            ClearStaleTransportStateCompat(bot);
+            return false;
+        case ai::TransportFollowPolicy::TransportFollowStep::Wait:
+            // The platform is not in 3D reach yet: never snap across the shaft;
+            // ordinary following walks the bot to the edge and this step looks
+            // again next tick.
+            return false;
+        case ai::TransportFollowPolicy::TransportFollowStep::Board:
+        case ai::TransportFollowPolicy::TransportFollowStep::Leave:
+            break;
+    }
+
+    Map* const map = bot->GetMap();
+    if (!map)
+        return false;
+
+    ai->StopMoving();
+    if (botTransport)
+        botTransport->RemovePassenger(bot);
+
+    // The master's own position is where the bot stands on the platform; from
+    // there the core keeps it in the platform's frame for the whole ride, and a
+    // step-off (no transport to board) lands it beside the master on the ground.
+    map->PlayerRelocation(bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), target->GetOrientation());
+    if (masterTransport)
+        masterTransport->AddPassenger(bot, masterTransport->GetPositionOffsetTo(bot->GetPosition()));
+
+    sLog.outDetail("[BOT TRANSPORT] %s %s %s", bot->GetName().c_str(),
+        masterTransport ? "boards" : "steps off with", target->GetName().c_str());
+    return true;
 }
 
 

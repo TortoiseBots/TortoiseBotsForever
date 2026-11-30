@@ -211,6 +211,13 @@ bool FollowAction::isUseful()
     if (UseHoldBeforePacks(followTarget))
         return true;
 
+    // A master on a platform the bot is not on needs the follow step's own
+    // boarding: the core follow cannot path onto a moving transport, and no
+    // rescue runs while either side rides one. Only a real transport counts, so
+    // a stale pointer cannot keep the action awake.
+    if (followTarget && TransportOfCompat(followTarget) != TransportOfCompat(bot))
+        return true;
+
     if (followTarget && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE &&
         sServerFacade.GetChaseTarget(bot) &&
         sServerFacade.GetChaseTarget(bot)->GetGUID() == followTarget->GetGUID())
