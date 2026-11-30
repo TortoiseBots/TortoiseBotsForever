@@ -66,6 +66,18 @@ The class, spec and role kit is built at login and on every rebuild (`.tb role`,
 | `AiPlayerbot.MaxRandomBotChangeStrategyTime` | `7200` | Longest time, in seconds; each bot rolls an interval in this range. |
 
 The rotation runs on the pool scheduler once a second: every `Min..MaxRandomBotChangeStrategyTime` seconds (30 minutes to 2 hours by default) the `RandomBot*` lists are re-applied to a free pool bot that is not held by a dungeon crew, not in a real player's party and carries no forced role. A bot that leaves the world starts a whole new interval when it comes back. Player orders survive: the rotation puts back only a `threat` back-off the bot already holds (so `.bot behavior <bot> threat off` stays off), and a tank's `tank assist` is never swapped for `dps assist`.
+## Pool health
+
+Two sweeps keep a large pool useful, and one small store remembers what the bot actions must not forget between searches.
+
+| Setting | Default | What it does |
+| :--- | :---: | :--- |
+| `AiPlayerbot.RandomBotStallRelogMinutes` | `45` | A free pool bot below level 60 that earns no experience for this long is logged out and requeued. Battlegrounds, a bot bound to a master, a player's guild bot and a bot on an unfinished guild order are busy, not stalled. `0` turns it off. |
+| `AiPlayerbot.MinRandomBotRandomizeTime` / `MaxRandomBotRandomizeTime` | `21600` / `86400` | The unseeded-gear backstop's window: each online free pool bot is checked once per rolled interval in this range (seconds), and a level-5+ bot with zero played time and no `seeded` mark gets its one-time kit then. `0` / `0` turns it off. |
+| `AiPlayerbot.PinnedBots` | *(empty)* | Comma-separated character names the quest-travel diagnostics log for. It does not keep a bot online; the pool schedule still owns logins and logouts. |
+| `AiPlayerbot.MaxRandomBotsPriceChangeInterval` | `172800` | How long a bot keeps its rolled buy/sell price multipliers (seconds). |
+
+The per-bot values behind the gear `seeded` mark, the quest-giver stall back-off, the auto hand-in retry counts, the always-online flag, the buy/sell price multipliers and the repeat-trade discount live in memory and reset with the world process. Only the gear gate has a persisted partner (`characters.totaltime`), so a restart never re-seeds a bot that has played.
 
 ## Day rhythm
 
@@ -443,11 +455,8 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotAutoCreate` | Pool characters are made by `.tb pool create` and the pool's refill. |
 | `AiPlayerbot.RandomBotPoolReset` | The reset is `TortoiseBots.Pool.Reset`, read only at world startup. |
 | `AiPlayerbot.RandomBotAccountPrefix` | The pool creates its own accounts (the `TBPOOL<nnnn>` pattern). |
-| `AiPlayerbot.PinnedBots` | No rotation table reads it. |
 | `AiPlayerbot.RandomBotTimedLogout` | Nothing acts on it; the pool's session lengths decide logouts. |
 | `AiPlayerbot.MaxRandomBotInWorldTime` | See `RandomBotTimedLogout`. |
-| `AiPlayerbot.MinRandomBotRandomizeTime` / `MaxRandomBotRandomizeTime` | There is no unseeded-gear backstop sweep. |
-| `AiPlayerbot.RandomBotStallRelogMinutes` | There is no experience-stall relog. |
 | `AiPlayerbot.RandomBotMaxLevel` | The gear tables are capped by `RandomGearMaxLevel`. |
 | `AiPlayerbot.minEnchantingBotLevel` | Gear enchanting comes from the profession upkeep (`TortoiseBots.World.EnchantGear`), not from a seed roll. |
 | `AiPlayerbot.RandomBotEvenStartZones` | The pool's character composition decides race and start zone. |

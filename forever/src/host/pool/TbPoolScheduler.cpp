@@ -20,7 +20,9 @@
 #include "host/pool/TbPoolDayRhythm.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
+#include "host/pool/TbPoolSpawn.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostGuildOrders.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/world/PoolSchedulePolicy.h"
@@ -30,6 +32,7 @@
 #include "runtime/PlayerbotAIStorage.h"
 #include "host/TbStrategyReapply.h"
 #include "playerbot/AiFactory.h"
+#include "runtime/PoolBotHealthPolicy.h"
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
 // core's `sLog`, so the lines below log through Log::instance() as TbCompat_W2.h does.
@@ -78,6 +81,8 @@ struct Tracked
     std::string name;
     bool departureFromTarget = false; // the walk began to lower the population, not because its session ended
     std::int64_t nextStrategyMs = 0;  // the timed strategy rotation's next due time (0 = not started this session)
+    PoolStallWatch stallWatch;        // the no-experience clock (zero until the first pass sees the bot)
+    std::int64_t seedBackstopDueMs = 0; // the next gear-backstop check (0 = not armed)
 };
 
 struct State
@@ -94,6 +99,7 @@ struct State
     bool warnedReset = false;
     std::uint32_t accMs = 0;
     bool ladderConfigTried = false;
+    std::int64_t watchClockMs = 0;             // the stall watchdog's previous pass (0 = the next pass only starts it)
     world::PoolScheduleSettings settings;
     std::uint32_t baseTarget = 0;              // the configured target; the effective one is `settings.targetOnline`
     std::int64_t rhythmLastPassMs = 0;         // the ramp's clock (0 = the next pass only starts it)
@@ -125,6 +131,108 @@ std::int64_t MinutesMs(std::int32_t minutes)
 char const* FactionName(world::PoolFaction faction)
 {
     return faction == world::PoolFaction::Alliance ? "alliance" : "horde";
+}
+
+// AiPlayerbot.MinRandomBotRandomizeTime / .Max: each bot's next gear-backstop check is rolled in this window. 0/0 = off,
+// which leaves the backstop unarmed; a maximum below the minimum is raised to it.
+std::int64_t SeedBackstopIntervalMs()
+{
+    std::uint32_t minSeconds = sPlayerbotAIConfig.minRandomBotRandomizeTime;
+    std::uint32_t maxSeconds = sPlayerbotAIConfig.maxRandomBotRandomizeTime;
+    if (maxSeconds < minSeconds)
+        maxSeconds = minSeconds;
+    if (!minSeconds && !maxSeconds)
+        return 0;
+    if (!minSeconds)
+        minSeconds = 1;
+    return std::int64_t(urand(minSeconds, maxSeconds)) * 1000;
+}
+
+// The no-experience stall watchdog (AiPlayerbot.RandomBotStallRelogMinutes): a free, online pool bot below level 60 that
+// neither levels nor earns experience for the configured time is logged out; the scheduler's ordinary requeue brings it
+// back. Battlegrounds, a bot bound to a master, a player's guild bot and a bot on an unfinished guild order are busy:
+// their clock resets and they are never relogged for it.
+void WatchStalls(State& s, std::int64_t now, std::int64_t elapsedMs)
+{
+    std::uint32_t const minutes = sPlayerbotAIConfig.randomBotStallRelogMinutes;
+    if (!minutes)
+    {
+        for (auto& [guid, track] : s.bots)
+            track.stallWatch = {};
+        return;
+    }
+
+    std::uint32_t allowance = world::PoolLogoutAllowance(s.logouts, now);
+    for (auto& [guid, track] : s.bots)
+    {
+        world::PoolBotState& bot = track.state;
+        ObjectGuid const id = PlayerGuidOf(guid);
+        if (bot.phase != world::PoolPhase::Online || bot.bound || bot.guild || bot.departingSinceMs
+            || !BotMgr::Instance().IsFreeBot(id))
+        {
+            track.stallWatch = {};
+            continue;
+        }
+
+        Player* const player = BotMgr::Instance().FindBot(id);
+        if (!player)
+        {
+            track.stallWatch = {};
+            continue;
+        }
+
+        bool const busy = player->InBattleground()
+            || tbhost::guild_orders::HasOpenOrder(static_cast<std::uint32_t>(guid));
+        track.stallWatch = PoolStallWatchStep(track.stallWatch, player->GetLevel(), player->GetXP(), elapsedMs, busy);
+        if (!PoolStallRelogDue(track.stallWatch, minutes))
+            continue;
+        if (!allowance)
+            continue;
+
+        std::uint32_t const level = player->GetLevel();
+        std::uint32_t const xp = player->GetXP();
+        dayrhythm::NoteLogoutPoint(player);
+        if (!BotMgr::Instance().Logout(id, "pool stall"))
+            continue;
+        --allowance;
+        bot.phase = world::PoolPhase::Leaving;
+        track.stallWatch = PoolStallWatch{ level, xp, 0 };
+        s.logouts.push_back(now);
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO,
+            "TortoiseBots: pool stall {} (level {}) earned no XP for {} minutes; relogging", track.name, level, minutes);
+    }
+}
+
+// The unseeded-gear backstop on the rolled randomize window: poolspawn::BackstopSeedGear applies the one-time kit only
+// when the fresh-bot gate passes and marks the bot, so earned gear is never overwritten and nobody is seeded twice.
+void SeedBackstop(State& s, std::int64_t now)
+{
+    for (auto& [guid, track] : s.bots)
+    {
+        world::PoolBotState& bot = track.state;
+        if (bot.phase != world::PoolPhase::Online)
+            continue;                       // the window keeps running while the bot is away
+        if (bot.bound || bot.guild || bot.departingSinceMs)
+        {
+            track.seedBackstopDueMs = 0;
+            continue;
+        }
+
+        if (!track.seedBackstopDueMs)
+        {
+            std::int64_t const interval = SeedBackstopIntervalMs();
+            if (interval)
+                track.seedBackstopDueMs = now + interval;
+            continue;
+        }
+        if (now < track.seedBackstopDueMs)
+            continue;
+
+        std::int64_t const interval = SeedBackstopIntervalMs();
+        track.seedBackstopDueMs = interval ? now + interval : 0;
+        if (Player* const player = BotMgr::Instance().FindBot(PlayerGuidOf(guid)))
+            (void)poolspawn::BackstopSeedGear(player);
+    }
 }
 
 // The registry's ready rows are the pool. A row without a character (guid 0) is not the scheduler's; a row that is gone keeps its
@@ -206,8 +314,12 @@ void Sync(State& s, Tracked& track, std::int64_t now)
     bot.busy = s.settings.dayRhythm && player && facts.free && !facts.hasMaster ? dayrhythm::Busy(player) : false;
 
     world::PoolSyncOutcome const outcome = world::PoolSyncBot(bot, facts, s.settings, now, [] { return rand32(); });
-    if (outcome.wentOffline && Enabled())
-        MarkLogout(track.name, UnixNow());   // with the key or the tables gone the schedule still drains, without a stamp
+    if (outcome.wentOffline)
+    {
+        track.stallWatch = {};
+        if (Enabled())
+            MarkLogout(track.name, UnixNow());   // with the key or the tables gone the schedule still drains, without a stamp
+    }
     if (outcome.boundSet)
     {
         // The bound bot keeps its account's session, so the pool can only refill the slot on another account. Say it when there
@@ -577,10 +689,16 @@ void RotateStrategies(State& s, std::int64_t now)
 bool Pass(State& s)
 {
     std::int64_t const now = NowMs();
+    std::int64_t const elapsedMs = s.watchClockMs ? std::max<std::int64_t>(0, now - s.watchClockMs) : 0;
+    s.watchClockMs = now;
     if (Enabled())
         Refresh(s, now);                  // a disabled pool keeps its tracks: the drain needs them, the registry does not answer
     for (auto& [guid, bot] : s.bots)
         Sync(s, bot, now);
+
+    // Pool health: a stalled bot leaves before the plan counts it, and a fresh unseeded one gets its kit on its window.
+    WatchStalls(s, now, elapsedMs);
+    SeedBackstop(s, now);
 
     // A running shutdown countdown: once only the seconds the drain needs remain, the pass below becomes the stopping pass.
     MaybeStartShutdownDrain(s);
@@ -650,6 +768,7 @@ bool Pass(State& s)
             continue;
         }
         bot.phase = world::PoolPhase::Loading;
+        track.stallWatch = {};
         world::PoolStartSession(bot, s.settings, now, rand32());
         if (rhythm && s.rhythmStartedAtMs && now - s.rhythmStartedAtMs < world::kDayRhythmStaggerWindowMs)
         {
@@ -932,6 +1051,9 @@ SwitchResult Start()
     s.operatorStopped = false;
     s.autoStartPending = false;
     s.accMs = 0;
+    s.watchClockMs = 0;
+    for (auto& [guid, track] : s.bots)
+        track.stallWatch = {};
     // The rhythm starts at the hour's goal, not at yesterday's target: the login cap paces the fill.
     s.settings.targetOnline = s.settings.dayRhythm ? DayRhythmGoalNow(s) : s.baseTarget;
     s.rhythmLastPassMs = NowMs();

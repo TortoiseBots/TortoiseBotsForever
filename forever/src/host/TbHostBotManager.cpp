@@ -202,14 +202,3 @@ bool RandomBotFacade::IsFreeBot(uint32 guid)
 {
     return TortoiseBots::BotMgr::Instance().IsFreeBot(ObjectGuid::Create<HighGuid::Player>(guid));
 }
-
-// RandomBotFacade::GetValue reads a per-bot value row of the random-bot tables (for example "always online"): there are none.
-uint32 RandomBotFacade::GetValue(uint32 /*guid*/, std::string /*type*/)
-{
-    return 0;
-}
-
-uint32 RandomBotFacade::GetValue(Player* /*bot*/, std::string /*type*/)
-{
-    return 0;
-}

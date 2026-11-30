@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 571 keys, 563 with a literal default, 8 computed; 18 reads with a non-literal key are not listed.
-# 147 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 575 keys, 566 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 143 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -969,6 +969,16 @@ AiPlayerbot.LineagePoolCeiling = 10
 # AiPlayerbot.LineageJoinParentGuild  (bool, PlayerbotAIConfig.cpp:866)
 AiPlayerbot.LineageJoinParentGuild = 1
 
+# AiPlayerbot.RandomBotStallRelogMinutes  (int, PlayerbotAIConfig.cpp:868)
+AiPlayerbot.RandomBotStallRelogMinutes = 45
+
+# AiPlayerbot.MinRandomBotRandomizeTime  (int, PlayerbotAIConfig.cpp:869)
+AiPlayerbot.MinRandomBotRandomizeTime = 21600
+
+# AiPlayerbot.MaxRandomBotRandomizeTime  (int, PlayerbotAIConfig.cpp:870)
+#   default is computed in the code: config.GetIntDefault("AiPlayerbot.MaxRandomRandomizeTime", 24 * 3600)
+# AiPlayerbot.MaxRandomBotRandomizeTime =
+
 # AiPlayerbot.MaxRandomRandomizeTime  (int, PlayerbotAIConfig.cpp:871)
 AiPlayerbot.MaxRandomRandomizeTime = 86400
 
@@ -986,6 +996,9 @@ AiPlayerbot.EnableMinimalMove = 1
 
 # AiPlayerbot.TransportTeleportType  (int, PlayerbotAIConfig.cpp:896)
 AiPlayerbot.TransportTeleportType = 2
+
+# AiPlayerbot.MaxRandomBotsPriceChangeInterval  (int, PlayerbotAIConfig.cpp:898)
+AiPlayerbot.MaxRandomBotsPriceChangeInterval = 172800
 
 # AiPlayerbot.ShouldQueryAHListingsOutsideOfAH  (bool, PlayerbotAIConfig.cpp:900)
 AiPlayerbot.ShouldQueryAHListingsOutsideOfAH = 1

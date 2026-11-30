@@ -178,10 +178,10 @@ public:
     bool lineageJoinParentGuild = true;
     uint32 maxRandomBotInWorldTime;
     uint32 randomBotStallRelogMinutes = 45;
-    uint32 minRandomBotRandomizeTime, maxRandomBotRandomizeTime;
+    uint32 minRandomBotRandomizeTime = 6 * 3600, maxRandomBotRandomizeTime = 24 * 3600;
     uint32 minRandomBotChangeStrategyTime, maxRandomBotChangeStrategyTime;
     uint32 randomBotsMaxLoginsPerInterval;
-    uint32 maxRandomBotsPriceChangeInterval;
+    uint32 maxRandomBotsPriceChangeInterval = 48 * 3600;
     //Auction house settings
     bool shouldQueryAHListingsOutsideOfAH;
     std::list<uint32> ahOverVendorItemIds;
