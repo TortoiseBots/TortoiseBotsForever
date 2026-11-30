@@ -25,7 +25,9 @@
 //    until it is alive again or ten minutes have passed (W1's corpse run);
 //  - a lowered target logs out the newest sessions first, and never a dead or fighting bot; `.tb pool stop` drains everything,
 //    both at 5 logouts per second: a burst would put every session's teardown in one world tick;
-//  - a pending server shutdown plans no logins (the logouts a session or a stop already asked for still run).
+//  - a pending server shutdown plans no logins (the logouts a session or a stop already asked for still run);
+//  - with AiPlayerbot.RandomBotLoginWithPlayer on, an empty server plans no login and drains the pool the same way, so the
+//    first real session is what starts the population and the last one is what ends it.
 //
 // Core-free (the test forever/tools/test_pool_schedule_policy.cpp compiles it on its own). The pass sorts candidate pointers; it
 // allocates nothing per bot beyond those lists.
@@ -143,6 +145,10 @@ struct PoolPassInput
     std::int64_t nowMs = 0;
     bool stopping = false;             // `.tb pool stop`: everything goes, 5 per second
     bool shuttingDown = false;         // the core's shutdown countdown is running: no new login
+    // AiPlayerbot.RandomBotLoginWithPlayer: while no real session is online, no login is planned and the bots in the world
+    // drain like a stop. Off, both fields are not read and the pass plans exactly what it always did.
+    bool loginWhenPlayers = false;
+    std::uint32_t humanSessions = 0;
     PoolFaction nextFaction = PoolFaction::Alliance;
     std::vector<std::int64_t> const* recentLoginsMs = nullptr;    // the logins this scheduler started
     std::vector<std::int64_t> const* recentLogoutsMs = nullptr;   // the logouts it asked for
@@ -626,6 +632,7 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
     std::vector<std::int64_t> const& recentLogouts = in.recentLogoutsMs ? *in.recentLogoutsMs : kNoTimes;
     PoolScheduleSettings const& settings = in.settings;
     std::vector<std::uint32_t> const occupiedAccounts = PoolOccupiedAccounts(bots);
+    bool const waitingForPlayers = in.loginWhenPlayers && !in.humanSessions;
 
     for (PoolBotState const& bot : bots)
     {
@@ -646,8 +653,8 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
     for (PoolBotState const& bot : bots)
         if (!bot.bound && !bot.departingSinceMs && (bot.phase == PoolPhase::Online || bot.phase == PoolPhase::Loading))
             ++active;
-    std::uint32_t excess = in.stopping ? 0 : (active > settings.targetOnline ? active - settings.targetOnline : 0);
-    if (in.stopping)
+    std::uint32_t excess = (in.stopping || waitingForPlayers) ? 0 : (active > settings.targetOnline ? active - settings.targetOnline : 0);
+    if (in.stopping || waitingForPlayers)   // a stop, and the login-when-players gate: everything goes, no login is planned
     {
         for (PoolBotState const& bot : bots)
             if (!bot.bound && !bot.inBg && (bot.phase == PoolPhase::Online || bot.phase == PoolPhase::Loading))
