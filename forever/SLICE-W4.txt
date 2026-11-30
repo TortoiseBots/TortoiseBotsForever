@@ -497,3 +497,8 @@ ai/playerbot/strategy/generic/WanderStrategy.cpp
 # compiled, and SliceAiFactory gives `wbuff` to every non-combat engine. Registered keys: WORLDBUFF_KEYS in
 # forever/tools/slice_gen_context.py.
 ai/playerbot/strategy/actions/WorldBuffAction.cpp
+# TBF #618 (money and items out of a bot): the owner's `sendmail <character> <item link|money>` and `trade <money>`
+# words. The mail refusal rules are core-free in ai/playerbot/policy/item/MailSendPolicy.h; the trade window is
+# forever/src/host/TbAddonTrade.cpp. Registered keys: PAYOUT_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/SendMailAction.cpp
+ai/playerbot/strategy/actions/TradeGoldAction.cpp

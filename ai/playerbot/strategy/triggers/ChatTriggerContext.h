@@ -45,6 +45,7 @@ namespace ai
             creators["bb"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "bb"); };
             creators["r"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "r"); };
             creators["t"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "t"); };
+            creators["trade"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "trade"); };
             creators["nt"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "nt"); };
             creators["talents"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "talents"); };
             creators["spells"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "spells"); };

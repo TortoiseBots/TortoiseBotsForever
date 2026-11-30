@@ -68,6 +68,33 @@ inline int FindFreeTradeSlot(std::array<bool, kTradedSlotCount> const& occupied)
     return -1;
 }
 
+// `trade <money>` and `.bot trade <bot> <money>`: the copper goes on the bot's side only into a window it holds with
+// the asking player, and never more than the bot carries (the core refuses the set silently otherwise).
+enum class TradeGoldRefusal
+{
+    None,
+    NoWindow,
+    NoAmount,
+    NotEnoughMoney,
+};
+
+// The bot never puts more on its side than it carries (TradeData::SetMoney refuses the set silently otherwise).
+inline bool TradeGoldFits(std::uint64_t botMoney, std::uint64_t copper)
+{
+    return botMoney >= copper;
+}
+
+inline TradeGoldRefusal DecideTradeGold(bool windowOpen, std::uint64_t copper, std::uint64_t botMoney)
+{
+    if (!windowOpen)
+        return TradeGoldRefusal::NoWindow;
+    if (copper == 0)
+        return TradeGoldRefusal::NoAmount;
+    if (!TradeGoldFits(botMoney, copper))
+        return TradeGoldRefusal::NotEnoughMoney;
+    return TradeGoldRefusal::None;
+}
+
 enum class TradeTickAction
 {
     None,

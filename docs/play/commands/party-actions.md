@@ -55,7 +55,7 @@ These are TB's party verbs; without a bot name they run over the dynamic scope (
 .bot strategy <+/-/~>name[,name...] [@tank|@heal|@dps|@melee|@ranged|botName]
 .bot strategy reset
 .bot use [bot]
-.bot trade [bot]
+.bot trade [bot] [money]
 .bot downtime [bot]
 ```
 
@@ -64,7 +64,7 @@ These are TB's party verbs; without a bot name they run over the dynamic scope (
 - `formation` sets that formation on every scoped bot (or on the named bot); the accepted words are the engine's public formations listed above (the action's own `reset`, `show` and custom names are not player words).
 - `strategy` changes the strategies of every scoped bot in all three states and saves them; `@tank`/`@heal`/`@dps`/`@melee`/`@ranged` narrows the scope to that role, and a trailing bot name narrows it to that bot. Every name must be a strategy the scope registers, or nothing changes (`unknown-strategy`).
 - `use` takes the nearest usable object to you (door, lever, chest, quest object) and has the best scoped bot walk to and use it; the bot that took it answers `TortoiseBots: use <Bot>: ok <object>`.
-- `trade` opens a trade window with the named bot, or with your selected bot; it is owner tier (a GameMaster may trade with any bot).
+- `trade` opens a trade window with the named bot, or with your selected bot, and (with `money` written as `10g` or `4g20s`) puts that copper on the bot's side of the window; more than the bot carries is refused with `not-enough-money`. It is owner tier (a GameMaster may trade with any bot).
 - `downtime` sends each scoped owned alt on its town errand: its class trainer first, then its grey junk to a vendor, then a gear repair, then it comes back to you. Only your own alt may go, only where the two of you stand together on the same map (never a pool bot, a hire or an alt playing on its own); any accepted order (`use` included), formation change or strategy change on it ends the errand at once and runs (such an order first gives the bot one chance to come back to you; if that cannot start, it runs where it stands and you are told it could not get back), and combat holds it until the fight ends. An errand never crosses maps: your leaving its map, entering a dungeon or the bot being teleported elsewhere ends it there, and an alt that gave up is put back on the spot where it started or with you, never left outside your instance. If you are inside a dungeon, the bot is teleported to you; if you are still loading into the dungeon it waits for you to land and then comes, and the hand-back only counts once the bot has actually arrived. A teleport that combat (yours or the bot's) or a running teleport blocks is retried for up to five minutes; if the dungeon refuses the bot on arrival (it can fill while the bot is on its way) it is sent home and you are told, and if the retries cannot start it waits where it stopped and you are told. Off by default (`TortoiseBots.World.Downtime`); a refusal answers `disabled`, `no-bot`, `not-own-alt`, `autonomous`, `already-out`, `not-together`, `nothing-needed` or `nothing-in-range`.
 
 ## Addon Action Buttons

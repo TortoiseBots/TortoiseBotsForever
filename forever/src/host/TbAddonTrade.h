@@ -18,7 +18,9 @@ void RegisterAddonVerbsTrade();
 bool HandleItemTrade(Player* requester, std::string_view botName);
 bool PlaceItemInOpenTrade(Player* requester, Player* bot, Item* item, std::uint8_t bag, std::uint8_t slot);
 // Opens the trade window with `bot`, or with the requester's selection when `bot` is null (TB's `.bot trade` and
-// `action trade`). False with the refusal code and message; `openedWith` is the bot's name on success.
-bool Request(Player* requester, Player* bot, std::string& code, std::string& detail, std::string& openedWith);
+// `action trade`). A non-zero `copper` also goes on the bot's side of the window. False with the refusal code and
+// message; `openedWith` is the bot's name on success.
+bool Request(Player* requester, Player* bot, std::string& code, std::string& detail, std::string& openedWith,
+    std::uint64_t copper = 0);
 } // namespace trade
 } // namespace TortoiseBots

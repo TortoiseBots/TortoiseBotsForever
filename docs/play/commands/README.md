@@ -70,7 +70,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | Sets the party formation, or that one bot's. | [Party Actions](party-actions.md) |
 | `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies (all states), or restores their kit. | [Party Actions](party-actions.md) |
 | `.bot use [bot]` | The nearest usable object to you (a door, lever, chest, quest object) is used by the best scoped bot, which walks to it. | [Party Actions](party-actions.md) |
-| `.bot trade [bot]` | Opens a trade window with that bot, or with your selected bot. | [Party Actions](party-actions.md) |
+| `.bot trade [bot] [money]` | Opens a trade window with that bot, or with your selected bot, and puts that copper on the bot's side. | [Party Actions](party-actions.md) |
 | `.bot downtime [bot]` | Sends the scoped owned alt on its town errand: class trainer, grey junk at a vendor, gear repair, then back to you. Off by default (`TortoiseBots.World.Downtime`). | [Party Actions](party-actions.md) |
 | `.bot stats [<bot>]` | One line about your fleet, or about one bot. | [Bot Panel](bot-panel.md) |
 | `.bot armory [<bot>]` | The gear readiness of the bots you may order: spec and role, hit and defense against an opponent three levels up, the stats sheet and the equipped slots with their missing enchants. | [Bot Panel](bot-panel.md) |

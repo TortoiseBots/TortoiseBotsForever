@@ -31,7 +31,7 @@ Commands fall into three tiers, checked before the bot acts:
 | Tier | Who may use it | Examples |
 | :--- | :--- | :--- |
 | **Group member** | The bot's master, its commander, or a member of its group | `follow`, `stay`, `attack`, `flee`, `pull`, `rti`, `position`, `who`, `stats`, `spells`, `c`, `help` |
-| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `mail`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
+| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `mail`, `sendmail`, `trade`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
 | **GM only** | A GameMaster | `debug`, `cdebug`, `cs`, `log`, `set value`, `reset ai`, `reset strats`, `reset values` |
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
@@ -98,9 +98,27 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `bb` | `<item link or name>` | Owner or GM | Buys back an item sold by mistake. |
 | `repair` | none | Owner or GM | Repairs at any repair npc in reach, including a summoned field repair bot. |
 | `mail` | `[?\|take\|delete\|read <filter>]` | Owner or GM | Reads, takes or deletes mail at a nearby mailbox. |
+| `sendmail` | `<character> <item link\|money>` | Owner or GM | Mails one item from the bags or an amount of copper to that character at a nearby mailbox. A pool bot sends an item cash on delivery at its sell price. |
+| `trade` | `<money>` | Owner or GM | Opens a trade window with you (or uses the one already open) and puts that copper on the bot's side. |
 | `ah` | `[vendor\|itemlink money]` | Owner or GM | Auctions items at a nearby auction house. |
 | `ah bid` | `[itemlink money]` | Owner or GM | Bids on an auction within the budget. |
 | `ah cancel` | `[itemlink\|all]` | Owner or GM | Cancels the bot's own auctions. |
+
+<a id="money-and-items-out-of-a-bot"></a>
+### Money and items out of a bot
+
+`sendmail <character> <item link|money>` mails to any character the server knows, your own characters included, and needs the bot at a mailbox it can use. Name one item link from the bot's bags, or an amount of money the way chat writes it (`10g`, `4g20s`, `75c`):
+
+```text
+/w Tanky sendmail Altname |cff1eff00|Hitem:2589:0:0:0:0:0:0|h[Linen Cloth]|h|r
+/w Tanky sendmail Altname 10g
+```
+
+The bot refuses, in this order: no character name, more than one item link, an item it does not carry, guild-order stock, a soulbound item, a conjured item, an item a pool bot would not sell, an amount of money it does not hold. The 30-copper postage is on top of the money, so a bot holding exactly 10g cannot mail 10g. The core's own mail rules still apply (recipient, mailbox, a full mailbox, the mail level requirement), and the mail arrives after the server's delivery delay.
+
+A pool bot sends an item cash on delivery for its own sell price, the whole stack included; owned bots and alts send it free. Money is never cash on delivery.
+
+`trade <money>` opens a trade window with you, or uses the one you already have open with the bot, and puts that copper on the bot's side; the addon's item transfer keeps working beside it, and you accept the window as usual. The bot refuses an amount larger than it carries, and a window it does not hold with you. [`.bot trade <bot> <money>`](party-actions.md#scope-wide-chat-orders) does the same from the command line.
 
 ### Quests
 

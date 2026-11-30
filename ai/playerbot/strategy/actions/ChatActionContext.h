@@ -25,7 +25,6 @@
 #include "UnequipAction.h"
 #include "EquipAction.h"
 #include "KeepItemAction.h"
-#include "TradeAction.h"
 #include "ChangeTalentsAction.h"
 #include "ListSpellsAction.h"
 #include "ChangeStrategyAction.h"
@@ -60,6 +59,7 @@
 #include "GoAction.h"
 #include "MailAction.h"
 #include "SendMailAction.h"
+#include "TradeGoldAction.h"
 #include "ShareQuestAction.h"
 #include "SkipSpellsListAction.h"
 #include "CustomStrategyEditAction.h"
@@ -129,7 +129,7 @@ namespace ai
             creators["buy"] = [](PlayerbotAI* ai) { return new BuyAction(ai); };
             creators["buy back"] = [](PlayerbotAI* ai) { return new BuyBackAction(ai); };
             creators["reward"] = [](PlayerbotAI* ai) { return new RewardAction(ai); };
-            creators["trade"] = [](PlayerbotAI* ai) { return new TradeAction(ai); };
+            creators["trade"] = [](PlayerbotAI* ai) { return new TradeGoldAction(ai); };
             creators["talents"] = [](PlayerbotAI* ai) { return new ChangeTalentsAction(ai); };
             creators["spells"] = [](PlayerbotAI* ai) { return new ListSpellsAction(ai); };
             creators["co"] = [](PlayerbotAI* ai) { return new ChangeCombatStrategyAction(ai); };
