@@ -182,7 +182,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free bots post their own loot at a nearby auctioneer | No | `TortoiseBots.World.Auction = 0` (also needs `AiPlayerbot.AhMarketEnabled = 1`) | [Auction house](../world/economy.md#living-auction-house) |
 | Free bots buy upgrades on the auction house | No | `TortoiseBots.World.Auction = 0` (also needs `AiPlayerbot.AhMarketBuyer = 1`) | [Auction house](../world/economy.md#living-auction-house) |
 | A standalone offline auction-house seller that stocks the houses on its own | Yes | `AiPlayerbot.AhBot.Enabled = 1` (default) | [Economy settings](../server/settings/economy.md#aiplayerbotahbotenabled) |
-| The seller also buys players' listings out at a fair price | No | `AiPlayerbot.AhBot.Buyer.Enabled = 0` | [Economy settings](../server/settings/economy.md#aiplayerbotahbotbuyerenabled) |
+| The seller also buys players' listings out at a fair price, and (with `Buyer.BidAgainstPlayers` or `Buyer.AlwaysBidMaxCalculatedPrice`) bids on them | No | `AiPlayerbot.AhBot.Buyer.Enabled = 0` | [Economy settings](../server/settings/economy.md#aiplayerbotahbotbuyerenabled) |
 
 ## Dungeon Fill & Battlegrounds
 

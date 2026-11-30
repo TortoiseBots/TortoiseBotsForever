@@ -13,11 +13,11 @@
 // logs once and does nothing.
 //
 // The buyer (TBF #358, `AiPlayerbot.AhBot.Buyer.Enabled`, off by default) buys players' listings out at TB's
-// fair price with the same seller characters; round 1 is buyouts only (a Bid verdict waits for a core
-// PlaceBid) and pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1`. A listing is taken only
-// while its poster and any bidder are offline, because the core hands their mail to a live mailbox before the
-// settlement commits; the settlement itself is one transaction whose result is confirmed by reading the auction
-// row back (see TbHostAhBot.cpp).
+// fair price with the same seller characters, and (TBF #622) bids on them when `Buyer.BidAgainstPlayers` or
+// `Buyer.AlwaysBidMaxCalculatedPrice` is on; pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1`.
+// A listing is taken only while its poster and any bidder are offline, because the core hands their mail to a live
+// mailbox before a settlement commits; the buyout's transaction and the bid's single auction-row statement are both
+// confirmed by reading the database back (see TbHostAhBot.cpp).
 //
 // World thread only (WorldScript::OnBeforeMapsUpdate in TbScripts.cpp).
 

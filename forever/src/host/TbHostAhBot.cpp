@@ -64,6 +64,9 @@ constexpr std::uint32_t kMailPurgeBatchSize = 50;
 // A buyout waits for its commit answer before the next one is queued, so its extracted node stays valid and
 // memory cannot pile up while the database worker is slow.
 constexpr std::size_t kMaxPendingSettlements = 64;
+// A bid is settled in a few ticks (write, read back, maybe refund); a cap keeps a database that stops answering
+// from turning every scan into another held bid.
+constexpr std::size_t kMaxPendingBids = 64;
 // New owner classifications per tick: each one can make one synchronous login-database lookup, so a slow login
 // database sees a few a tick instead of one per listing.
 constexpr std::uint32_t kOwnerLookupsPerTick = 4;
@@ -77,6 +80,8 @@ constexpr std::uint32_t kSettlementLogEveryFailures = 20;
 // Read-backs are synchronous round trips on the world thread: a burst of resolved commits is checked a few a
 // tick, and the rest wait for the next one.
 constexpr std::uint32_t kSettlementChecksPerTick = 4;
+// A bid's read-back is the same synchronous round trip as a settlement's; a burst of them is checked a few a tick.
+constexpr std::uint32_t kBidChecksPerTick = 4;
 // Journal rows a startup recovery finishes in one update: each is a few synchronous statements, and the rest wait
 // for the next tick (the rows stay in the table until they are done).
 constexpr std::uint32_t kJournalRecoveryPerTick = 8;
@@ -111,6 +116,27 @@ struct PendingBuy
     std::uint32_t houseId = 0;
     std::uint32_t remaining = 0;
     std::vector<std::uint32_t> candidateIds;
+};
+
+// One bid between its auction-row update and the read-back that proves it. The live posting is touched only once
+// the row holds the bid, so a bid the characters database did not take changes nothing the world sees, and the
+// outbid bidder is paid only after the row proves the bid.
+//
+// `startBidder`/`startBidAmount` are the row the bid was written over: a row that still holds them is the one a
+// retried statement may write again, and a row that moved on belongs to whoever changed it. A row recovered after a
+// restart has no start state (the posting's own values are not trusted before the read-back), so it is never
+// rewritten over.
+struct PendingBid
+{
+    TbCharStore::BuyoutRecord record;
+    std::uint64_t startBidder = 0;
+    std::uint64_t startBidAmount = 0;
+    bool haveStartState = false;
+    bool written = false;              // the update statement ran; its answer is not proof the row took it
+    bool applied = false;              // the live posting already shows the confirmed bid
+    std::uint32_t attempts = 0;
+    std::uint32_t readFailures = 0;
+    std::uint64_t retryAtMs = 0;
 };
 
 // One bought house listing between its removal and its answer from the database. The extracted node is kept so a
@@ -169,6 +195,7 @@ struct State
     std::deque<std::uint32_t> expireIds;
     std::deque<PendingSell> pendingSell;
     std::deque<PendingBuy> pendingBuy;
+    std::deque<PendingBid> pendingBids;
     std::deque<PendingSettlement> settlements;
     std::unordered_map<std::uint32_t, BuyScan> buyScan;
     std::unordered_map<std::uint32_t, HouseState> houses;
@@ -205,6 +232,7 @@ struct State
     std::uint64_t retiredRemoved = 0;
     std::uint64_t mailsPurged = 0;
     std::uint64_t bought = 0;
+    std::uint64_t bids = 0;
     std::uint64_t skippedBid = 0;
     std::uint64_t skippedPrice = 0;
     std::uint64_t copperSpent = 0;
@@ -371,6 +399,8 @@ BuyCandidateFacts CandidateFactsFor(State& state, AuctionPosting const& posting,
     facts.expired = posting.EndTime <= now;
     facts.ageSeconds = std::chrono::duration_cast<std::chrono::seconds>(now - posting.StartTime).count();
     facts.buyoutOrUnitPrice = posting.BuyoutOrUnitPrice;
+    facts.commodity = posting.IsCommodity();
+    facts.hasBid = !posting.Bidder.IsEmpty() || posting.BidAmount != 0;
     // The account test can make one login-database lookup, so only a listing the cheap rules would admit pays it;
     // a failed lookup stays Unknown and the listing is not bought.
     if (!facts.ownerEmpty && !facts.ownerIsSeller && !facts.ownerIsSellerAccount && !facts.bidderIsSeller &&
@@ -526,7 +556,7 @@ bool EnsureBuyoutJournal(State& state)
     if (!state.journalCreateTried)
     {
         state.journalCreateTried = true;
-        TbCharStore::CreateBuyoutJournal();
+        TbCharStore::EnsureBuyoutJournalSchema();
         state.journalReady = TbCharStore::HasBuyoutJournal();
     }
     if (!state.journalReady && !state.journalWarned)
@@ -553,14 +583,16 @@ bool JournalReady(State& state, std::uint64_t nowMs)
     return EnsureBuyoutJournal(state);
 }
 
-// What the journal stores about one buyout: every field a payout mail needs, so a mail a split rolled back can be
-// rebuilt exactly from it. A refund is only recorded when one is owed and its receiver exists: a bidder without a
-// character cache entry can never be paid, and waiting for that mail would never finish. (The core AHBot's own
-// character list cannot apply here: this module refuses to run beside the core AHBot.)
-TbCharStore::BuyoutRecord MakeBuyoutRecord(std::uint32_t houseId, std::uint32_t auctionId,
-    AuctionPosting const& posting, ObjectGuid const& buyer, std::uint64_t total)
+// What the journal stores about one settlement: every field a payout mail needs, so a mail a split rolled back can
+// be rebuilt exactly from it. A refund is only recorded when one is owed and its receiver exists: a bidder without
+// a character cache entry can never be paid, and waiting for that mail would never finish. (The core AHBot's own
+// character list cannot apply here: this module refuses to run beside the core AHBot.) A bid row keeps no item
+// guids: its items stay in the auction, so no recovery path may ever delete them.
+TbCharStore::BuyoutRecord MakeSettlementRecord(std::uint32_t houseId, std::uint32_t auctionId,
+    AuctionPosting const& posting, ObjectGuid const& buyer, std::uint64_t total, TbCharStore::JournalKind kind)
 {
     TbCharStore::BuyoutRecord record;
+    record.kind = kind;
     record.auctionId = auctionId;
     record.houseId = houseId;
     record.sellerGuid = posting.Owner.GetCounter();
@@ -578,8 +610,9 @@ TbCharStore::BuyoutRecord MakeBuyoutRecord(std::uint32_t houseId, std::uint32_t 
             record.bonusIds.push_back(id);
     }
     record.itemCount = posting.GetTotalItemCount();
-    for (Item* item : posting.Items)
-        record.itemGuids.push_back(item->GetGUID().GetCounter());
+    if (kind == TbCharStore::JournalKind::Buyout)
+        for (Item* item : posting.Items)
+            record.itemGuids.push_back(item->GetGUID().GetCounter());
     if (!posting.Bidder.IsEmpty() && !Seller::Instance().IsSeller(posting.Bidder) &&
         sCharacterCache->HasCharacterCacheEntry(posting.Bidder))
     {
@@ -702,10 +735,51 @@ void DisposeJournalItems(TbCharStore::BuyoutRecord const& record)
     CharacterDatabase.DirectCommitTransaction(cleanup);
 }
 
+// Whether an auction already has a bid on its way: its row is being written, proved or paid out, and a second bid
+// must not be queued over it (the next scan sees the seller as its bidder once the row landed).
+bool HasPendingBid(State const& state, std::uint32_t auctionId)
+{
+    for (PendingBid const& bid : state.pendingBids)
+        if (bid.record.auctionId == auctionId)
+            return true;
+    return false;
+}
+
+// The bid the rule asked for: the journal row first, then a pending bid whose first pass writes the auction row
+// and whose later passes prove the bid and pay the outbid bidder. The bid is one statement of its own (the same one
+// the core's own offline buyer writes, with the same refund), so no transaction can split it.
+bool StartBid(State& state, std::uint32_t houseId, AuctionPosting const& posting, std::uint32_t amount)
+{
+    ObjectGuid const buyer = Seller::Instance().PickGuid(houseId);
+    if (buyer.IsEmpty() || buyer == posting.Owner)
+        return true;  // no seller character to bid with: the listing is left alone
+    if (!EnsureBuyoutJournal(state))
+        return false;  // no durable settlement possible: nothing is bid until the journal is usable
+
+    TbCharStore::BuyoutRecord const record = MakeSettlementRecord(houseId, posting.Id, posting, buyer, amount,
+        TbCharStore::JournalKind::Bid);
+    if (!TbCharStore::RecordBuyout(record))
+    {
+        TC_LOG_ERROR("tortoisebots",
+            "TortoiseBots: AhBot bid on auction {} in house {} was not started: its journal row could not be written",
+            posting.Id, houseId);
+        return false;
+    }
+
+    PendingBid pending;
+    pending.record = record;
+    pending.startBidder = posting.Bidder.GetCounter();
+    pending.startBidAmount = posting.BidAmount;
+    pending.haveStartState = true;
+    state.pendingBids.push_back(std::move(pending));
+    return true;
+}
+
 // One candidate from the current house's queue: re-check it on the live posting, price it with the TB rule and,
 // when that says buy out, remove the listing and queue one transaction for it. That transaction is the whole
 // settlement - the outbid bidder's refund, the poster's sold mail and, last, the auction delete - and both parties
-// are offline (IsMarketListing), so nothing it writes can be claimed before the database has it.
+// are offline (IsMarketListing), so nothing it writes can be claimed before the database has it. A Bid verdict
+// starts the bid path instead: it leaves the listing running with the seller as its bidder.
 bool StepBuyOne(State& state)
 {
     if (!state.buyoutsRecovered)
@@ -719,6 +793,8 @@ bool StepBuyOne(State& state)
         return false;
     if (state.settlements.size() >= kMaxPendingSettlements)
         return false;  // let the database worker answer before queueing more removals
+    if (state.pendingBids.size() >= kMaxPendingBids)
+        return false;  // the bid queue is full: let the passes read it back before starting more
 
     PendingBuy& job = state.pendingBuy.front();
     std::uint32_t const houseId = job.houseId;
@@ -737,11 +813,20 @@ bool StepBuyOne(State& state)
     AuctionPosting* posting = house->GetAuction(auctionId);
     if (!posting || posting->Items.empty())
         return true;
+    if (HasPendingBid(state, auctionId))
+        return true;  // this listing already has a bid on its way
+
+    std::uint32_t const minAge = sPlayerbotAIConfig.ahBotBuyerMinListingAgeSeconds;
+    bool const includeBotListings = sPlayerbotAIConfig.ahBotBuyerIncludeBotListings;
+    bool const bidAgainstPlayers = sPlayerbotAIConfig.ahBotBuyerBidAgainstPlayers;
+    bool const alwaysBidMax = sPlayerbotAIConfig.ahBotBuyerAlwaysBidMaxCalculatedPrice;
 
     SystemTimePoint const now = GameTime::GetSystemTime();
-    if (!IsBuyCandidate(CandidateFactsFor(state, *posting, now), sPlayerbotAIConfig.ahBotBuyerIncludeBotListings,
-            sPlayerbotAIConfig.ahBotBuyerMinListingAgeSeconds))
-        return true;
+    BuyCandidateFacts const facts = CandidateFactsFor(state, *posting, now);
+    bool const buyCandidate = IsBuyCandidate(facts, includeBotListings, minAge);
+    bool const bidCandidate = IsBidCandidate(facts, includeBotListings, minAge, bidAgainstPlayers, alwaysBidMax);
+    if (!buyCandidate && !bidCandidate)
+        return true;  // removed, sold, or no longer a market listing since it was queued (a reload can refuse it)
 
     ItemTemplate const* proto = posting->Items[0]->GetTemplate();
     if (!proto)
@@ -750,7 +835,8 @@ bool StepBuyOne(State& state)
     std::uint32_t const count = posting->GetTotalItemCount();
     bool overflow = false;
     std::uint64_t const total = BuyoutTotal(posting->IsCommodity(), posting->BuyoutOrUnitPrice, count, overflow);
-    if (overflow || !BuyerAmountFits(total))
+    // A priced posting must be one the uint32 rule can answer for; a bid-only one has no price to check.
+    if (posting->BuyoutOrUnitPrice != 0 && (overflow || !BuyerAmountFits(total)))
     {
         ++state.skippedPrice;
         return true;
@@ -765,13 +851,19 @@ bool StepBuyOne(State& state)
     ai::AhBotBuyEval const eval = ai::EvaluateAhBotBuyerCandidate(
         ClampBuyerCopper(total), ClampBuyerCopper(posting->BidAmount), ClampBuyerCopper(posting->MinBid),
         ClampBuyerCopper(posting->CalculateMinIncrement()), fairPerUnit, count, vendorSellPrice,
-        sPlayerbotAIConfig.ahBotBuyerAlwaysBidMaxCalculatedPrice,
-        sPlayerbotAIConfig.ahBotBuyerPreventOverpayingForVendorItems);
+        alwaysBidMax, sPlayerbotAIConfig.ahBotBuyerPreventOverpayingForVendorItems);
 
     if (eval.action == ai::AhBotBuyDecision::Bid)
     {
-        ++state.skippedBid;
-        return true;
+        // A commodity is not the configuration's to refuse (this core never bids on one); every other refused bid
+        // is counted as the configuration's, not as a plain skip.
+        if (!MayBidOnListing(facts, bidAgainstPlayers, alwaysBidMax))
+        {
+            if (!facts.commodity)
+                ++state.skippedBid;
+            return true;
+        }
+        return StartBid(state, houseId, *posting, eval.amount);
     }
     if (!ActOn(eval))
     {
@@ -788,7 +880,8 @@ bool StepBuyOne(State& state)
     if (!EnsureBuyoutJournal(state))
         return false;  // no durable settlement possible: nothing is bought until the journal is usable
 
-    TbCharStore::BuyoutRecord const record = MakeBuyoutRecord(houseId, auctionId, *posting, buyer, total);
+    TbCharStore::BuyoutRecord const record = MakeSettlementRecord(houseId, auctionId, *posting, buyer, total,
+        TbCharStore::JournalKind::Buyout);
     if (!TbCharStore::RecordBuyout(record))
     {
         TC_LOG_ERROR("tortoisebots",
@@ -1019,6 +1112,133 @@ void ProcessSettlements(State& state, std::chrono::steady_clock::time_point cons
     state.buyBlocked = AnyUnconfirmedSettlement(state);
 }
 
+// The bid is on the auction row: the live posting shows it, which is what the owner and the next scan read. The
+// seller's characters never log in, so the core has no live owner to notify with a packet; the bid is in the
+// owner's auction list the next time they open the house.
+void ApplyBidToPosting(TbCharStore::BuyoutRecord const& record)
+{
+    AuctionHouseObject* house = HouseById(record.houseId);
+    AuctionPosting* posting = house ? house->GetAuction(record.auctionId) : nullptr;
+    if (!posting)
+        return;
+    posting->Bidder = ObjectGuid::Create<HighGuid::Player>(record.buyerGuid);
+    posting->BidAmount = record.total;
+    posting->ServerFlags &= ~AuctionPostingServerFlag::GmLogBuyer;
+}
+
+// The held bids, one budgeted step each: write the auction row, then read it back and pay what it is owed. The
+// outbid bidder's refund is written only once the row holds the bid, so a retried or lost statement can never
+// refund a bidder whose bid was not replaced. The read runs under the slice budget; a bid whose read does not
+// answer keeps its place and is asked again, and a row that moved on before the bid landed is dropped, never
+// rewritten over whoever changed it.
+void ProcessBids(State& state, std::chrono::steady_clock::time_point const& started, std::uint64_t budgetUs)
+{
+    if (state.pendingBids.empty())
+        return;
+
+    std::uint64_t const nowMs = NowMs();
+    std::deque<PendingBid> held;
+    std::uint32_t checks = 0;
+    for (std::size_t i = 0; i < state.pendingBids.size(); ++i)
+    {
+        PendingBid bid = std::move(state.pendingBids[i]);
+        bool resolved = false;
+        if (nowMs < bid.retryAtMs)
+        {
+            held.push_back(std::move(bid));
+            continue;
+        }
+        if (checks >= kBidChecksPerTick || SliceSpent(started, budgetUs))
+        {
+            held.push_back(std::move(bid));  // the rest of the queue waits for the next tick
+            continue;
+        }
+        ++checks;
+
+        if (!bid.written)
+        {
+            TbCharStore::WriteAuctionBid(bid.record.auctionId, bid.record.buyerGuid, bid.record.total);
+            bid.written = true;
+            bid.retryAtMs = nowMs + kPayoutRetryMs;  // the next pass reads the row back
+            held.push_back(std::move(bid));
+            continue;
+        }
+
+        std::optional<TbCharStore::BuyoutEvidence> const evidence = EvidenceFor(bid.record);
+        if (!evidence)
+        {
+            ++bid.readFailures;
+            bid.retryAtMs = nowMs + kSettlementRetryMs;
+            if (bid.readFailures == 1 || bid.readFailures % kSettlementLogEveryFailures == 0)
+                TC_LOG_ERROR("tortoisebots",
+                    "TortoiseBots: AhBot bid on auction {} in house {} could not be checked in the characters database ({} attempt(s)); it is held and checked again until the database answers",
+                    bid.record.auctionId, bid.record.houseId, bid.readFailures);
+            held.push_back(std::move(bid));
+            continue;
+        }
+
+        tbhost::ahbot::SettlementFacts const payout = PayoutFacts(bid.record, *evidence);
+        tbhost::ahbot::BidSettlementFacts facts;
+        facts.auctionListed = evidence->auctionListed;
+        facts.bidLanded = evidence->auctionListed && evidence->auctionBidder == bid.record.buyerGuid &&
+            evidence->auctionBidAmount == bid.record.total;
+        facts.atStartState = bid.haveStartState && evidence->auctionBidder == bid.startBidder &&
+            evidence->auctionBidAmount == bid.startBidAmount;
+        facts.refundDue = payout.refundDue;
+        facts.refundMail = payout.refundMail;
+        facts.refundPayable = payout.refundPayable;
+
+        tbhost::ahbot::BidSettlementStep const step = tbhost::ahbot::PlanBidSettlement(facts);
+        if (facts.bidLanded && !bid.applied)
+        {
+            // The row holds the bid: the live house shows it from now on, so the next bid placed or buyout on this
+            // listing is written against the seller as its bidder, not against the bidder it replaced.
+            ApplyBidToPosting(bid.record);
+            bid.applied = true;
+        }
+        if (step.placeBid)
+        {
+            // The row still holds the pre-bid state this pass, so the statement goes out now: deciding here and
+            // writing a tick later would give another bidder a window to change the row in between.
+            ++bid.attempts;
+            if (bid.attempts == 1 || bid.attempts % kSettlementLogEveryFailures == 0)
+                TC_LOG_INFO("tortoisebots",
+                    "TortoiseBots: AhBot bid on auction {} in house {} is not on the auction row; it is written again (attempt {})",
+                    bid.record.auctionId, bid.record.houseId, bid.attempts);
+            TbCharStore::WriteAuctionBid(bid.record.auctionId, bid.record.buyerGuid, bid.record.total);
+            bid.retryAtMs = nowMs + kPayoutRetryMs;
+            held.push_back(std::move(bid));
+            continue;
+        }
+        if (step.sendRefund)
+        {
+            SendRefundMail(bid.record);
+            bid.retryAtMs = nowMs + kPayoutRetryMs;  // the next read proves the mail
+            held.push_back(std::move(bid));
+            continue;
+        }
+        if (step.finish)
+        {
+            TbCharStore::DropBuyout(bid.record.auctionId);
+            ++state.bids;
+            resolved = true;
+        }
+        else if (step.abandon)
+        {
+            if (facts.refundDue && !facts.refundMail)
+                TC_LOG_INFO("tortoisebots",
+                    "TortoiseBots: AhBot bid on auction {} in house {} was not confirmed and its listing left the house first; the journal row is dropped and its {} copper refund is not sent (the sale or expiry that took the listing pays its own bidder)",
+                    bid.record.auctionId, bid.record.houseId, bid.record.refund);
+            TbCharStore::DropBuyout(bid.record.auctionId);
+            resolved = true;
+        }
+
+        if (!resolved)
+            held.push_back(std::move(bid));
+    }
+    state.pendingBids = std::move(held);
+}
+
 // The loaded listing of a journal row whose sale already paid something: a split committed a payout and left the
 // delete behind. Undoing that sale would pay the same sale twice, so it is finished instead - the listing leaves
 // the house through the core's own removal and item lifecycle, and the missing payout is sent by the caller.
@@ -1074,6 +1294,20 @@ void RecoverBuyouts(State& state)
     {
         TbCharStore::BuyoutRecord const& record = (*rows)[index];
         state.recoveryCursor = record.auctionId;
+        if (record.kind == TbCharStore::JournalKind::Bid)
+        {
+            // A bid row an earlier run left: the bid pass reads it back first and either proves the bid and pays
+            // the outbid bidder, or drops the row - a recovered row has no pre-bid state to compare against, so a
+            // row that does not hold the bid is never written over (nothing was paid by the run that left it).
+            if (!HasPendingBid(state, record.auctionId))
+            {
+                PendingBid recovered;
+                recovered.record = record;
+                recovered.written = true;  // the statement already ran (or did not); read the row before doing anything
+                state.pendingBids.push_back(std::move(recovered));
+            }
+            continue;
+        }
         std::optional<TbCharStore::BuyoutEvidence> const evidence = EvidenceFor(record);
         if (!evidence)
             continue;  // the next pass asks again
@@ -1259,6 +1493,8 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
 
     SystemTimePoint const now = GameTime::GetSystemTime();
     bool const includeBotListings = sPlayerbotAIConfig.ahBotBuyerIncludeBotListings;
+    bool const bidAgainstPlayers = sPlayerbotAIConfig.ahBotBuyerBidAgainstPlayers;
+    bool const alwaysBidMax = sPlayerbotAIConfig.ahBotBuyerAlwaysBidMaxCalculatedPrice;
     std::uint32_t const minAge = sPlayerbotAIConfig.ahBotBuyerMinListingAgeSeconds;
     std::size_t const cap = std::size_t(kBuyerScanCap);
 
@@ -1389,8 +1625,10 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
         BuyCandidateFacts const facts = CandidateFactsFor(state, *posting, now);
         if (IsBuyCandidate(facts, includeBotListings, minAge))
             scan.candidates.push_back(auctionId);
+        else if (IsBidCandidate(facts, includeBotListings, minAge, bidAgainstPlayers, alwaysBidMax))
+            scan.candidates.push_back(auctionId);
         else if (IsBidOnlyListing(facts, includeBotListings, minAge))
-            ++state.skippedBid;
+            ++state.skippedBid;  // the bid configuration excludes this listing; an acted-on bid is not a skip
     }
 }
 
@@ -1444,8 +1682,9 @@ void RunBudgetedSlice(State& state)
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     bool dirty = RemoveRetiredListings(state, trans);
 
-    // Held settlements are world-thread reads and mail writes: they run under the same budget as the slice.
+    // Held settlements and bids are world-thread reads and mail writes: they run under the same budget as the slice.
     ProcessSettlements(state, started, budgetUs);
+    ProcessBids(state, started, budgetUs);
 
     // The buy scan is a bounded step of this slice, and it checks the budget before every unit of its own work.
     if (state.buyCyclePending || state.buyCycleActive)
@@ -1570,7 +1809,7 @@ void Update(std::uint32_t diff)
     }
 
     if (!state.expireIds.empty() || !state.pendingSell.empty() || !state.pendingBuy.empty() ||
-        !state.settlements.empty() || state.buyCyclePending || state.buyCycleActive ||
+        !state.pendingBids.empty() || !state.settlements.empty() || state.buyCyclePending || state.buyCycleActive ||
         Seller::Instance().HasRetired())
         RunBudgetedSlice(state);
 }
@@ -1712,6 +1951,7 @@ std::string Status()
         << " mails-purged=" << state.mailsPurged
         << " Buyer=" << (sPlayerbotAIConfig.ahBotBuyerEnabled ? "on" : "off")
         << " Bought=" << state.bought
+        << " Bids=" << state.bids
         << " SkippedBid=" << state.skippedBid
         << " SkippedPrice=" << state.skippedPrice
         << " Spent=" << state.copperSpent
