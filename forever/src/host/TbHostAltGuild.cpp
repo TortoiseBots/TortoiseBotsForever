@@ -161,7 +161,7 @@ void ClearStrandedInvite(Player* bot, bool haveInvite)
 
 void OnPacket(WorldSession* session, WorldPacket const& packet)
 {
-    if (!g_enabled || !session || packet.GetOpcode() != CMSG_OFFER_PETITION)
+    if (!session || packet.GetOpcode() != CMSG_OFFER_PETITION)
         return;
 
     Player* offerer = session->GetPlayer();
@@ -173,42 +173,49 @@ void OnPacket(WorldSession* session, WorldPacket const& packet)
     if (!detail::ParseClientOffer(packet, item, target))
         return;
 
-    // Only an owned alt has a slot and a tick; any other target is none of this service's business.
+    // An owned alt has its own switch and account test; every other bot answers through the charter service while
+    // guilds are on. Anything else is none of this capture's business.
     TortoiseBots::BotMgr& bots = TortoiseBots::BotMgr::Instance();
-    if (!bots.IsOwnedBot(target))
+    if (!bots.IsBot(target))
+        return;
+    bool const owned = bots.IsOwnedBot(target);
+    if (owned ? !g_enabled : !bots.GuildsEnabled())
         return;
 
-    uint32_t const ownerBnet = bots.OwnerBnetOf(target);
+    uint32_t const ownerBnet = owned ? bots.OwnerBnetOf(target) : 0;
     Petition const* petition = sPetitionMgr->GetPetition(item);
-    bool const owner = ownerBnet != 0 && petition && petition->OwnerGuid == offerer->GetGUID() &&
-        session->GetBattlenetAccountId() == ownerBnet;
+    bool const authorized = owned
+        ? ownerBnet != 0 && petition && petition->OwnerGuid == offerer->GetGUID() &&
+            session->GetBattlenetAccountId() == ownerBnet
+        : petition != nullptr;
 
     detail::OfferProof proof;
     proof.item = item;
     proof.sender = offerer->GetGUID();
     proof.atMs = NowMs();
-    proof.valid = owner;
+    proof.valid = authorized;
 
-    // A request that cannot authorize a signature must not erase the authorization the owner already gave: the
-    // core refuses an offer across factions, or to an alt that is already guilded or invited, before it sends the
-    // alt any signature list, so overwriting would leave the alt pairing the owner's earlier list with a proof that
-    // cannot sign. A new offer from the owner still replaces the stored one.
+    // A request that cannot authorize a signature must not erase the authorization already stored: the core refuses
+    // an offer across factions, or to a bot that is already guilded or invited, before it sends any signature list,
+    // so overwriting would leave the bot pairing an earlier list with a proof that cannot sign. A new offer the
+    // sender could authorize still replaces the stored one.
     detail::OfferSlots& slots = detail::Slots();
     std::lock_guard<std::mutex> lock(slots.lock);
     std::uint32_t const key = target.GetCounter();
     auto const stored = slots.proofs.find(key);
     bool const storedAuthorized = stored != slots.proofs.end() && stored->second.valid;
-    if (ReplacesProof(owner, storedAuthorized))
+    if (ReplacesProof(authorized, storedAuthorized))
         slots.proofs[key] = proof;
 }
 
 void LoadConfig()
 {
+    bool const wasEnabled = g_enabled;
     g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.AltGuildAccept", false);
-    if (!g_enabled)
+    if (!g_enabled && wasEnabled)
     {
-        // Off means nothing captured and nothing pending: an offer copied before the switch went off must not be
-        // acted on if it is turned back on hours later.
+        // Going off means nothing pending: an offer copied before the switch went off must not be acted on if it is
+        // turned back on hours later. A reload while it was already off leaves a pool bot's captured offer alone.
         detail::OfferSlots& slots = detail::Slots();
         std::lock_guard<std::mutex> lock(slots.lock);
         slots.invites.clear();
@@ -227,34 +234,11 @@ void Tick(Player* bot)
     if (!g_enabled || !bot || !bot->IsInWorld())
         return;
 
-    std::uint32_t const key = bot->GetGUID().GetCounter();
     std::string inviter;
-    bool haveInvite = false;
+    bool const haveInvite = TakeGuildInvite(bot->GetGUID(), inviter);
     detail::PetitionOffer offer;
     detail::OfferProof proof;
-    bool haveOffer = false;
-    {
-        detail::OfferSlots& slots = detail::Slots();
-        std::lock_guard<std::mutex> lock(slots.lock);
-        if (auto it = slots.invites.find(key); it != slots.invites.end())
-        {
-            inviter = std::move(it->second);
-            slots.invites.erase(it);
-            haveInvite = true;
-        }
-        if (auto it = slots.petitions.find(key); it != slots.petitions.end())
-        {
-            offer = it->second;
-            slots.petitions.erase(it);
-            haveOffer = true;
-        }
-        // A proof is an offer event, not a permission: it never outlives the tick that could act on it.
-        if (auto it = slots.proofs.find(key); it != slots.proofs.end())
-        {
-            proof = it->second;
-            slots.proofs.erase(it);
-        }
-    }
+    bool const haveOffer = TakePetitionOffer(bot->GetGUID(), offer, proof);
 
     if (haveInvite)
         HandleInvite(bot, inviter);

@@ -36,11 +36,14 @@ Every key is `AiPlayerbot.*` in `aiplayerbot.conf`. The shipped file lists all o
 | `HireGearTiersEnabled` | `1` | Offers the contract gear tiers at level 60. |
 | `HireGearStartTier` | `0` | Tier every player starts with, before the unlock contracts (`0`..`7`). |
 | `HireGearTierCostMultipliers` | `1,1.5,2,3,4,5,6,6` | Fee multiplier per gear tier 0..7. |
+| `HireGearAllQuestsAvailable` | `0` | `1` offers every gear-tier unlock contract at once instead of the strict tier chain. Written to the quest table at world start and live after the next restart. |
 | `HireRaidFlatCostCopper` | `10000` | Flat fee per companion from the 5th onward; raid hiring itself is not available yet. |
 
 The fee is charged only after the character exists. A hire that fails later (the login, the party join) is undone and the fee returned, by mail if the hirer has already logged out.
 
+A companion arrives with the field kit: class reagents, one healing potion (a mana potion and a dark rune for mana users), level-fitting food and drink, First Aid bandages, and a thrown weapon for rogues and warriors. The same bounded kit is topped up hourly while the hire lives. The automatic food service also feeds a hire, so it never stops at the no-ration line.
+
 ## Not on ForeverCore Yet
 
 - Raid hiring (`.bot hire raid`, whole-composition hires) is a later issue.
-- The recruiter gear-tier contracts and their unlock quests, and the capital recruiters' world-buff purchases, are separate pieces of the hire work.
+- Weapon oils, stones and poisons are not part of the companion field kit: `.bot maintenance` seeds them for owned bots, and the raid-consumables feature uses whatever a bot holds.

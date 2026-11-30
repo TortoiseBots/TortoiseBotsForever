@@ -41,22 +41,20 @@ inline constexpr Step kSteps[] = {
 
 inline constexpr std::size_t kStepCount = sizeof(kSteps) / sizeof(kSteps[0]);
 
-// Which steps run on ForeverCore. Potions, food and consumes need the
-// unported RandomItemMgr caches (SliceLinkStubs answers 0 for GetFood and
-// GetRandomPotion, so those top-ups would find nothing); thrown only ever
-// served pool bots carrying the item cheat, never an owned bot.
+// Which steps run on ForeverCore. Every one has a host body: the field kit (host/TbFieldKit.cpp) for reagents,
+// potions, rations, bandages and thrown, the class-consumable lines for TB's AddConsumables, InitAmmo for ammo, and
+// the core's own repair and save.
 inline constexpr bool RunsOnForever(Step step)
 {
     switch (step)
     {
+        case Step::Reagents:
         case Step::Potions:
         case Step::Food:
         case Step::Consumes:
-        case Step::Thrown:
-            return false;
-        case Step::Reagents:
         case Step::Bandages:
         case Step::Ammo:
+        case Step::Thrown:
         case Step::Repair:
         case Step::Save:
             return true;

@@ -78,6 +78,12 @@ namespace ai
         PullRangedBlocker GetRangedBlocker(float distance = -1.0f) const;
         bool IsPullBackIntent() const { return pullBackIntent; }
         bool HadPullBack() const { return hadPullBack; }
+        // A plain pull command attacks at the pack, even when the tank's kit
+        // carries "pull back" for its automatic pulls. The host order layer
+        // sets this for the request; RequestPull snapshots it into the intent,
+        // so the pull end cannot turn the order into a return.
+        void SuppressReturn() { returnSuppressed = true; }
+        void ClearReturnSuppression() { returnSuppressed = false; }
         uint32 GetCommandJoinDelay() const { return commandJoinDelay; }
         time_t GetReturnStartTime() const { return returnStartTime; }
         // What BeginCommand changes, so a command refused after it can put an
@@ -153,6 +159,9 @@ namespace ai
         // Return leg for the pull in flight (see RequestPull): the command's
         // mode, or the tank's own "pull back" for an automatic pull.
         bool pullBackIntent;
+        // A plain pull order requested no return (SuppressReturn); cleared when
+        // the pull ends.
+        bool returnSuppressed;
         uint32 commandJoinDelay;
         time_t returnStartTime;
     };
