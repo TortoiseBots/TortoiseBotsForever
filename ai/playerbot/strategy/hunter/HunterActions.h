@@ -189,9 +189,10 @@ public:
     class CastAspectOfTheViperAction : public CastBuffSpellAction
     {
     public:
-        // Tortoise 45651: mana-regen aspect. Manual by default, like Wolf. With
+        // Forever 415423: mana-regen aspect. Manual by default, like Wolf. With
         // AiPlayerbot.HunterViperOnLowMana = 1 the low-mana trigger casts it and
         // the Hawk upkeep holds back until mana recovers (HunterViperPolicy.h).
+        // No trainer teaches it, so only a GM-granted hunter reaches this row.
         CastAspectOfTheViperAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "aspect of the viper") {}
     };
 
