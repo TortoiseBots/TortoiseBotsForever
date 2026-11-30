@@ -194,6 +194,8 @@ private:
     // are dismissed, the most recently hired first, as `.bot remove` does.
     void DismissSurplusAfterBinding(ObjectGuid commanderGuid);
     void SweepGracePeriod(time_t now);
+    // Hourly field-kit top-up for live hires (the same host body a fresh hire is provisioned with).
+    void SweepRestock();
 
     // Durable hire ledger.
     bool LedgerRow(ObjectGuid botGuid, uint32_t& characterAccountId) const;

@@ -13,6 +13,7 @@
 
 #include "host/TbCharStore.h"
 #include "host/TbSqlNames.h"
+#include "host/TbWorldWrite.h"
 #include "CellImpl.h"
 #include "Creature.h"
 #include "DBCEnums.h"
@@ -457,6 +458,48 @@ public:
     }
 };
 
+// `AiPlayerbot.HireGearAllQuestsAvailable` is the strict tier-unlock chain or every contract at once. The core reads
+// PrevQuestId at load, so the write lands now and takes effect on the next restart, as TortoiseBots' own chain sync
+// does. Nothing is written when the row already reads the wanted value.
+void ApplyUnlockChain()
+{
+    bool const allAvailable = sPlayerbotAIConfig.hireGearAllQuestsAvailable;
+    uint32 changed = 0;
+    for (uint8 tier = 1; tier <= kTierMax; ++tier)
+    {
+        uint32 const questId = QuestForTier(tier);
+        int32 const want = ChainPrevQuest(tier, allAvailable);
+        std::string const select = "SELECT `PrevQuestID` FROM `quest_template_addon` WHERE `ID` = " +
+            std::to_string(questId);
+        QueryResult result = TbSqlNames::Query(select.c_str());
+        if (!result)
+            continue;
+        if (result->Fetch()[0].GetInt32() == want)
+            continue;
+        std::string const update = "UPDATE `quest_template_addon` SET `PrevQuestID` = " + std::to_string(want) +
+            " WHERE `ID` = " + std::to_string(questId);
+        if (TbSqlNames::ExecuteIfSchema("quest_template_addon", { "ID", "PrevQuestID" }, update))
+            ++changed;
+    }
+    if (changed)
+        LogAt("tortoisebots", LOG_LEVEL_INFO,
+            "TortoiseBots: hire unlock chain set to {} for {} contract quest(s); live after the next restart",
+            allAvailable ? "all contracts available" : "the strict tier chain", changed);
+}
+
+class HireUnlockChainSync : public WorldScript
+{
+public:
+    HireUnlockChainSync() : WorldScript("tortoisebots_hire_unlock_chain") { }
+
+    void OnWorldInitialized() override { ApplyUnlockChain(); }
+    void OnConfigLoad(bool reload) override
+    {
+        if (reload)
+            ApplyUnlockChain();
+    }
+};
+
 } // namespace
 
 void LoadAtStartup()
@@ -498,6 +541,7 @@ void LoadAtStartup()
 void RegisterScripts()
 {
     new HireContractKillScript();
+    new HireUnlockChainSync();
 }
 
 float TierCostMultiplier(uint8 gearTier)

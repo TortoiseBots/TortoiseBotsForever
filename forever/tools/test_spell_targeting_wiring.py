@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Wiring pins for the cast gate's spell-targeting override (Victory Rush 402927).
+"""Wiring pins for the cast gate's spell-targeting override (Victory Rush 402927, Aspect of the Viper 415423).
 
 The rule is proven by forever/tools/test_spell_targeting.cpp, built and run here. The pins around it cover what that
 pure test cannot: both target-alignment gates in PlayerbotAISpells.cpp ask the override before they answer, and the
-spell the override names is the one the Forever ledger and the warrior rows use.
+spells the override names are the ones the Forever ledger and the warrior/hunter rows use.
 
 Run: python3 -m unittest forever/tools/test_spell_targeting_wiring.py
 """
@@ -19,6 +19,7 @@ PURE = "forever/src/host/TbSpellTargetingPure.h"
 PURE_TEST = "forever/tools/test_spell_targeting.cpp"
 GATES = "ai/playerbot/PlayerbotAISpells.cpp"
 LEDGER = "docs/developers/data/spell-coverage.tsv"
+HUNTER_STRATEGY = "ai/playerbot/strategy/hunter/HunterStrategy.cpp"
 WARRIOR_ROWS = (
     "ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp",
     "ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp",
@@ -67,6 +68,13 @@ class SpellIdentity(unittest.TestCase):
         self.assertIn("case 402927:", read(PURE))
         for row in WARRIOR_ROWS:
             self.assertIn('"victory rush"', read(row), f"{row} must keep the row the override unblocks")
+
+    def test_override_names_the_hunter_self_buff(self):
+        # The low-mana row fires the action; the gate only lets it through if
+        # the override calls the spell friendly. Both halves are pinned here.
+        self.assertIn("415423", read(LEDGER))
+        self.assertIn("case 415423:", read(PURE))
+        self.assertIn('"aspect of the viper low mana"', read(HUNTER_STRATEGY))
 
 
 if __name__ == "__main__":
