@@ -3,6 +3,7 @@
 #include "playerbot/GuildOrderSources.h"
 #include "runtime/GuildOrderSourcesPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
+#include "playerbot/policy/travel/ExploreDestinationPolicy.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/policy/pull/PullRegenPolicy.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
@@ -2066,6 +2067,26 @@ void TravelMgr::LoadQuestTravelTable()
     }
 
     sLog.outString("Loading Explore locations.");
+
+    // One destination per explored area, keyed by the area id: every creature spawn in it is an explore point. The index
+    // resolved each spawn's area at build time, so this pass loads no terrain.
+    for (auto const& [entry, spawns] : guidpMap)
+    {
+        if (entry < 0)
+            continue;   // game objects are not explore points
+
+        for (auto const& spawnPoint : spawns)
+        {
+            AreaTableEntry const* area = spawnPoint.GetArea();
+            if (!ai::ExploreSpawnEligible(spawnPoint.isValid(), area != nullptr, area ? area->AreaBit : -1))
+                continue;
+
+            TravelPointKey const key = MakeTravelPointKey(spawnPoint.GetRawValue(1), spawnPoint.GetRawValue(0));
+            pointsMap.insert_or_assign(key, spawnPoint);
+            AddDestination<ExploreTravelDestination>(area->ID, TravelDestinationPurpose::Explore)
+                ->AddPoint(&pointsMap.at(key));
+        }
+    }
 
     GetPopulatedGrids();
 

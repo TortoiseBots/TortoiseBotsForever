@@ -3,6 +3,7 @@
 #include "TravelNode.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
+#include "playerbot/policy/travel/ExploreDestinationPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/policy/travel/TravelGraphPolicy.h"
 #include "playerbot/policy/travel/TravelLinkPolicy.h"
@@ -2835,12 +2836,15 @@ void TravelNodeMap::generateZoneMeanNodes()
         std::vector<WorldPosition*> points;
         for (auto& dest : dests)
         {
-            for (auto p : dest->GetPoints())
+            std::vector<WorldPosition*> const allPoints = dest->GetPoints();
+            std::vector<WorldPosition*> dryPoints;
+            dryPoints.reserve(allPoints.size());
+            for (WorldPosition* p : allPoints)
                 if (!p->IsUnderWater())
-                    points.push_back(p);
+                    dryPoints.push_back(p);
 
-            if (points.empty())
-                points = dest->GetPoints();
+            std::vector<WorldPosition*> const& hubPoints = ExploreHubPointsFor(dryPoints, allPoints);
+            points.insert(points.end(), hubPoints.begin(), hubPoints.end());
         }
 
         WorldPosition  pos = WorldPosition(points, WP_MEAN_CENTROID);
