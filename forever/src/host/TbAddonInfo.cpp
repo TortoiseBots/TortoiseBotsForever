@@ -330,6 +330,11 @@ void RegisterAddonVerbsInfo()
     addon::Advertise("run:status");
     addon::Advertise("run:here");
     addon::Advertise("run:list");
+    // The Dungeon tab and its runs (the `run` verb above; runs exist only in
+    // the engine build).
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    addon::AdvertiseCap("dungeon-run");
+#endif
 }
 } // namespace addoninfo
 } // namespace TortoiseBots

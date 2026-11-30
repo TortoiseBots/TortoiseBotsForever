@@ -14,8 +14,8 @@
 
 
 #include "host/TbAddonChannel.h"
+#include "host/TbAddonRoster.h"
 #include "host/TbAddonRosterPure.h"
-#include "host/TbH3.h"
 #include "host/TbTactics.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
@@ -202,25 +202,9 @@ bool WriteBehavior(Player* bot, PlayerbotAI* ai, BehaviorToggle const& toggle, b
     return tactics::ApplyToggle(bot, verb, enable ? tactics::ToggleOp::On : tactics::ToggleOp::Off, state, code, detail);
 }
 
-std::string MovementWord(Player* bot, PlayerbotAI* ai)
-{
-    if (ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT))
-        return "flee";
-    if (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT))
-        return "follow";
-    if (ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
-        return "stay";
-    if (ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT))
-        return "guard";
-    if (ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT))
-        return "free";
-    return roster::BotMoveWord(BotMgr::Instance().IsFreeBot(bot->GetGUID()),
-        h3::LastOrder(bot->GetGUID()).verb);
-}
-
 std::string BuildBotStateFields(Player* bot, PlayerbotAI* ai)
 {
-    std::string fields = "move=" + MovementWord(bot, ai);
+    std::string fields = "move=" + roster::MovementWord(bot, ai);
     std::size_t toggleCount = 0;
     BehaviorToggle const* toggles = BehaviorToggles(toggleCount);
     for (std::size_t i = 0; i < toggleCount; ++i)

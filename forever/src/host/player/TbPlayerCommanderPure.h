@@ -704,6 +704,7 @@ struct CmdOutcome
     std::uint32_t refused = 0;        // the bots the end record says refused, 0 when it says none
     std::string result;               // the accepted record's decoded `result`, "" when it has none
     std::vector<std::string> lines;   // the human row lines
+    std::vector<std::string> wire;    // TBM lines the handler emitted (ACTION_TARGET/PENDING), verbatim
 };
 
 inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
@@ -720,6 +721,13 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
     std::string firstRefusalMsg;
     for (std::string const& line : lines)
     {
+        // The task handler's live lines (TBM:ACTION_TARGET/PENDING) are not
+        // grammar records: keep them verbatim for the addon.
+        if (line.rfind("TBM:", 0) == 0)
+        {
+            out.wire.push_back(line);
+            continue;
+        }
         CmdReplyRecord rec;
         if (!ParseCmdReplyLine(line, rec))
             continue;

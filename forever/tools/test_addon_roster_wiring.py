@@ -116,7 +116,8 @@ class Wiring(unittest.TestCase):
                       "run::BotInRunningRun(bot)"):
             self.assertIn(probe, facts, f"facts miss {probe}")
         self.assertIn("tbhost::altbots::Names(", roster)   # the away set is the autonomous alts
-        self.assertIn("h3::LastOrder(", roster)  # move= word from the last order
+        self.assertIn("PlayerbotAIStorage::Instance().GetAI(", roster)  # move= word reads the live strategies
+        self.assertIn("h3::LastOrder(", self.cpp)  # fallback move= word when the bot has no engine
 
     def test_gm_sees_what_a_player_sees(self):
         # No `all` widening over the addon: the pure rule carries no GM branch
@@ -140,7 +141,7 @@ class Wiring(unittest.TestCase):
                 self.assertTrue(line.strip().startswith('#include "host/') or line.strip().startswith("#include <"),
                                 f"TbAddonRosterPure.h includes a core header: {line.strip()}")
         for name in ("RosterLine(", "AltBotsLine(", "AltSumLineText(", "AltSumEnd(",
-                     "ClaimedLine(", "BotStateText(", "ProtoLine()", "LatestLine(",
+                     "ClaimedLine(", "ClaimedProfs(", "BotStateText(", "ProtoLine()", "LatestLine(",
                      "VerbsBegin(", "VerbsChunks(", "kVerbsEnd", "CapsLine(", "CapsFor(", "TransportVerdict(",
                      "RosterVisible(", "BotMoveWord(", "RosterStateOf("):
             self.assertIn(name, self.pure)
@@ -149,7 +150,7 @@ class Wiring(unittest.TestCase):
     def test_required_cases_are_named(self):
         for case in (
             "roster_row_field_order", "field_escaping", "altsum_stream",
-            "claimed_botstate_shapes", "transport_verdict", "verbs_caps_join", "verbs_stream",
+            "claimed_botstate_shapes", "claimed_profs", "transport_verdict", "verbs_caps_join", "verbs_stream",
             "bot_move_word", "roster_visible_matches_who",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")

@@ -28,6 +28,8 @@ def check_api_shape(header_src):
         "void Send(Player* to, std::string_view line);",
         "void Ack(Player* to, std::string_view intent, std::string_view scope, std::uint32_t count, std::string_view detail);",
         "void Err(Player* to, std::string_view intent, std::string_view code, std::string_view message);",
+        "std::string TargetLine(std::string_view intent, std::string_view scope, std::string_view guid, std::uint32_t entry);",
+        "std::string PendingLine(std::string_view intent, std::string_view scope, std::uint32_t seconds, std::string_view detail);",
         "std::string Safe(std::string_view field);",
         "void AddScripts();",
     ]:
@@ -57,7 +59,8 @@ class AddonChannelWiring(unittest.TestCase):
         self.assertIn("namespace addon", CHANNEL_H)
 
     def test_pure_shapes(self):
-        for token in ["kMaxPendingPerRequester = 128", "TBM:ACTION_ACK|", "TBM:ACTION_ERR|"]:
+        for token in ["kMaxPendingPerRequester = 128", "TBM:ACTION_ACK|", "TBM:ACTION_ERR|",
+                      "TBM:ACTION_TARGET|", "TBM:ACTION_PENDING|"]:
             self.assertIn(token, PURE_H)
 
     def test_hooks_and_answers(self):

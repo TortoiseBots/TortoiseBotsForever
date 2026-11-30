@@ -749,6 +749,8 @@ int main()
     // case: read_cmd_reply_tasks
     {
         c::CmdOutcome const loot = c::ReadCmdReply({
+            "TBM:ACTION_TARGET|cmd loot|bot:Mage|123456789|1592",
+            "TBM:ACTION_PENDING|cmd loot|bot:Mage|60|123456789",
             "cmd-begin #l1",
             "cmd verb=loot bot=Mage status=accepted target=0000000000000000F130002C4A000001 #l1",
             "cmd-end count=1 records=1 verb=loot ok=1 refused=0 #l1" });
@@ -756,6 +758,9 @@ int main()
         CHECK(loot.verb == "loot");
         CHECK(loot.scope == "bot:Mage");
         CHECK(loot.count == 1);
+        CHECK(loot.wire.size() == 2);
+        CHECK(loot.wire[0] == "TBM:ACTION_TARGET|cmd loot|bot:Mage|123456789|1592");
+        CHECK(loot.wire[1] == "TBM:ACTION_PENDING|cmd loot|bot:Mage|60|123456789");
 
         c::CmdOutcome const state = c::ReadCmdReply({
             "cmd-begin #s1",
@@ -988,17 +993,17 @@ int main()
         CHECK(lines[0].find(".bot stay") == std::string::npos);
     }
 
-    // R3: `.bot run` takes the six run verbs and refuses the GameMaster's own run words as `unsupported`.
+    // R3: `.bot run` takes the player run verbs and refuses the GameMaster's own run words as `unsupported`.
     // case: run_verb_list_and_non_player_words
     {
-        for (char const* verb : { "start", "stop", "pause", "resume", "status", "events" })
+        for (char const* verb : { "start", "stop", "pause", "resume", "skip", "status", "events", "list", "mode", "here" })
             CHECK(c::IsPlayerRunVerb(verb));
-        CHECK(!c::IsPlayerRunVerb("skip"));
         CHECK(!c::IsPlayerRunVerb("decisions"));
-        for (char const* word : { "decisions", "system", "lfg", "for", "reloadplans", "list", "mode", "here", "skip" })
+        for (char const* word : { "decisions", "system", "lfg", "for", "reloadplans" })
             CHECK(c::IsNonPlayerRunWord(word));
         CHECK(!c::IsNonPlayerRunWord("start"));
-        CHECK(c::PlayerRunVerbList() == "start, stop, pause, resume, status, events");
+        CHECK(!c::IsNonPlayerRunWord("skip"));
+        CHECK(c::PlayerRunVerbList() == "start, stop, pause, resume, skip, status, events, list, mode, here");
     }
 
     // The run surface's own gates: the one switch first, then the caller's card, then the card's shape.

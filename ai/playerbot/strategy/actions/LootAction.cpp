@@ -12,6 +12,7 @@
 #include "../../policy/loot/GameObjectPickupPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
 #include "LootAction.h"
+#include "LootAddonPush.h"
 #include "LootRollAction.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
 
@@ -824,6 +825,15 @@ bool StoreLootAction::Execute(Event& event)
 
         sPlayerbotAIConfig.logEvent(ai, "StoreLootAction", proto->GetDefaultLocaleName(), std::to_string(proto->GetId()),
             lootSourceType, lootSourceName, std::to_string(proto->GetQuality()));
+
+        TortoiseBots::lootlog::LootWireRow wire;
+        wire.event = "StoreLootAction";
+        wire.info2 = std::to_string(proto->GetId());
+        wire.item = proto->GetDefaultLocaleName();
+        wire.sourceType = lootSourceType;
+        wire.source = lootSourceName;
+        wire.quality = std::to_string(proto->GetQuality());
+        PushLootAddonRow(ai, std::move(wire));
 
         if (gatherSkill != SKILL_NONE)
             sPlayerbotAIConfig.logEvent(ai, "GatherLoot", std::to_string(gatherSkill), std::to_string(proto->GetId()));

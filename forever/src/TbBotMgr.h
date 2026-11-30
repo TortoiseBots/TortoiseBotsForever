@@ -179,6 +179,11 @@ public:
     // BindBotMaster/ClearBotMaster set it too).
     bool SetMaster(ObjectGuid characterGuid, ObjectGuid master);
     bool IsBot(ObjectGuid characterGuid) const { return _bots.count(characterGuid) != 0; }
+    // The addon roster's `starting`/`removing` states: the entry exists from Login on, so a
+    // session still loading is starting and one whose logout was asked for is removing until
+    // the session is dropped. False for a guid with no live entry.
+    bool LoginPending(ObjectGuid characterGuid) const;
+    bool LogoutRequested(ObjectGuid characterGuid) const;
     // A character ever logged in as a bot (live or since logged out): an offline bot is still a bot, not a real player.
     bool IsKnownBot(ObjectGuid characterGuid) const { return _bots.count(characterGuid) != 0 || _knownBots.count(characterGuid) != 0; }
     // Every logged-in bot (the dashboard roster).

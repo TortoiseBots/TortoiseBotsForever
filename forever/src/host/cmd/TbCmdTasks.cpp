@@ -18,6 +18,7 @@
 #include "Player.h"
 
 #include "host/cmd/TbCmdBinding.h"
+#include "host/TbAddonChannel.h"
 #include "host/run/TbRunTasks.h"
 #include "playerbot/PlayerbotAIConfig.h"
 
@@ -26,6 +27,7 @@
 #include <cstdlib>
 #include <list>
 #include <string>
+#include <string_view>
 #include "StringConvert.h"
 #include <vector>
 
@@ -45,6 +47,22 @@ bool AllDigits(std::string const& s)
         if (c < '0' || c > '9')
             return false;
     return true;
+}
+
+// TB's two live lines of an accepted object task (commands/Commander.cpp
+// ResolveOrderGuid and LaunchCommanderTask): the unit it resolved, then the
+// accepted order and its ceiling. They reach chat and the addon through the
+// handler (a SessionCapture forwards them on the addon channel).
+void SendTaskLiveLines(ChatHandler* handler, std::string_view verb, Player* bot, ObjectGuid target)
+{
+    if (!handler || !bot || target.IsEmpty())
+        return;
+    std::string const intent = "cmd " + std::string(verb);
+    std::string const scope = "bot:" + bot->GetName();
+    std::uint64_t const raw = (std::uint64_t(target.GetRawValue(1)) << 32) | target.GetRawValue(0);
+    std::string const guid = std::to_string(raw);
+    handler->SendSysMessage(addon::TargetLine(intent, scope, guid, target.GetEntry()));
+    handler->SendSysMessage(addon::PendingLine(intent, scope, run::tasks::kTaskCapMs / 1000, guid));
 }
 
 std::string RebuildTail(std::vector<std::string> const& words, size_t start)
@@ -367,6 +385,8 @@ bool HandleLootOpenUse(ChatHandler* handler, h3::Words const& args, std::string 
     if (!ans.accepted)
         return h3::Fail(handler, args, "cmd", ans.code, ans.text);
 
+    SendTaskLiveLines(handler, verb, chosenBot, targetGuid);
+
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
     h3::Rec rec("cmd");
@@ -444,6 +464,7 @@ bool HandleGossip(ChatHandler* handler, h3::Words const& args, size_t argStart)
     if (!ans.accepted)
         return h3::Fail(handler, args, "cmd", ans.code, ans.text);
 
+    SendTaskLiveLines(handler, "gossip", chosenBot, targetGuid);
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
     h3::Rec rec("cmd");

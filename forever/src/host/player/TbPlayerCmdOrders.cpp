@@ -216,6 +216,10 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
     CmdOutcome const reply = ReadCmdReply(capture.lines);
     Outcome outcome;
     outcome.intent = "cmd " + verb;
+    // The task handler's live lines (TBM:ACTION_TARGET/ACTION_PENDING) go out
+    // verbatim before the result ACK/ERR, as TB's commander sends them.
+    for (std::string const& line : reply.wire)
+        outcome.lines.push_back(line);
     if (!reply.ok)
     {
         outcome.ok = false;

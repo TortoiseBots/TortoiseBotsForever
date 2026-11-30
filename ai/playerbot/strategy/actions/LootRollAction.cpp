@@ -3,6 +3,7 @@
 #include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
+#include "LootAddonPush.h"
 #include "../../policy/loot/LootHistoryPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
 #include "../../policy/loot/LootSpecPriorityPolicy.h"
@@ -56,6 +57,12 @@ namespace
         std::string info2 = RollVoteName(vote) + ":" + std::to_string(itemQualifier.GetId()) + ":" + reason;
         if (sPlayerbotAIConfig.hasLog("bot_events.csv"))
             sPlayerbotAIConfig.logEvent(ai, "LootRoll", itemName, info2);
+
+        TortoiseBots::lootlog::LootWireRow wire;
+        wire.event = "LootRoll";
+        wire.info2 = info2;
+        wire.item = itemName;
+        PushLootAddonRow(ai, std::move(wire));
     }
 
     ai::ItemStatSummary SummarizeItemStats(ItemTemplate const* proto)

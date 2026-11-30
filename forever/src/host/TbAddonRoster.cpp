@@ -18,11 +18,14 @@
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/GuildOrderPlayerBuyPolicy.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/policy/provision/ProfessionSnapshotPolicy.h"
 #include "TbBotMgr.h"
 #include "host/TbHostAltBots.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/TbH3.h"
+#include "PlayerbotAIStorage.h"
+#include "playerbot/PlayerbotAI.h"
 
 #include "BattlenetAccountMgr.h"
 #include "CharacterCache.h"
@@ -49,6 +52,27 @@ namespace roster
 {
 namespace
 {
+using ProfessionSnapshotPolicy::IsProfessionSkill;
+
+// The claimed row's professions, TB's `skillId:value` list from the bot's
+// known profession skill lines; "-" when it holds none.
+std::string ClaimedProfsOf(Player* bot)
+{
+    if (!bot)
+        return "-";
+    std::vector<ClaimedProfession> profs;
+    for (SkillLineEntry const* skill : sSkillLineStore)
+    {
+        if (!skill || skill->ParentSkillLineID != 0 ||
+            !IsProfessionSkill(std::uint32_t(skill->CategoryID), skill->ID))
+            continue;
+        if (!bot->HasSkill(skill->ID))
+            continue;
+        profs.push_back(ClaimedProfession{ skill->ID, bot->GetSkillValue(skill->ID) });
+    }
+    return ClaimedProfs(profs);
+}
+
 // The caller's Battle.net account, read fresh per command like the `.bot`
 // entry does: a game account counts as owned only while it is still one of
 // the caller's Battle.net account's game accounts now.
@@ -165,7 +189,9 @@ RosterRow ToRosterRow(Player* bot, bool grouped)
     row.guidLow = bot->GetGUID().GetCounter();
     row.name = bot->GetName();
     row.classId = bot->GetClass();
-    row.state = RosterStateOf(true);
+    // The stream holds in-world bots only, so starting is never seen here; a
+    // session already asked to log out still reads removing while it runs down.
+    row.state = RosterStateOf(true, false, BotMgr::Instance().LogoutRequested(bot->GetGUID()));
     row.grouped = grouped;
     row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
     row.className = ClassName(bot->GetClass());
@@ -179,13 +205,15 @@ ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
     row.isAlt = isAlt ? 1 : 0;
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
     Player* bot = ObjectAccessor::FindPlayer(guid);
-    if (bot && bot->IsInWorld())
+    bool const inWorld = bot && bot->IsInWorld();
+    if (inWorld)
     {
         row.name = bot->GetName();
         row.classId = bot->GetClass();
         row.level = bot->GetLevel();
         row.grouped = InRequesterGroup(requester, bot);
         row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
+        row.profs = ClaimedProfsOf(bot);
     }
     else if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
     {
@@ -194,7 +222,10 @@ ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
         row.level = entry->Level;
         row.location = "-";
     }
-    row.state = RosterStateOf(bot && bot->IsInWorld());
+    // TB's gear lock: a level-60 bot's kit is locked to its master's distribution.
+    row.gearLocked = row.level >= 60 ? 1 : 0;
+    row.state = RosterStateOf(inWorld, BotMgr::Instance().LoginPending(guid),
+        BotMgr::Instance().LogoutRequested(guid));
     row.className = ClassName(std::uint8_t(row.classId));
     return row;
 }
@@ -304,8 +335,7 @@ void HandleRoster(Player* requester, std::string_view /*args*/)
             continue;
         BotStateLine state;
         state.name = bot->GetName();
-        state.fields = "move=" + BotMoveWord(BotMgr::Instance().IsFreeBot(bot->GetGUID()),
-            h3::LastOrder(bot->GetGUID()).verb);
+        state.fields = "move=" + MovementWord(bot, PlayerbotAIStorage::Instance().GetAI(bot));
         states.push_back(state);
     }
     addon::Send(requester, BotStateBegin(states.size()));
@@ -340,6 +370,32 @@ void HandleAlts(Player* requester, std::string_view /*args*/)
 }
 } // namespace
 
+std::string MovementWord(Player* bot, PlayerbotAI* ai)
+{
+    MoveState state;
+    if (!bot)
+        return BotMoveWord(state);
+    state.freeBot = BotMgr::Instance().IsFreeBot(bot->GetGUID());
+    if (ai)
+    {
+        state.passive = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT);
+        state.following = ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT);
+        state.staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
+        state.guarding = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+        state.free = ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
+        return BotMoveWord(state);
+    }
+    // A bot whose engine is not running has no strategies: the last order is
+    // the only movement fact left.
+    std::string const verb = h3::LastOrder(bot->GetGUID()).verb;
+    state.passive = verb == "flee";
+    state.staying = verb == "stay" || verb == "come" || verb == "hold" || verb == "comestay";
+    state.guarding = verb == "guard";
+    state.free = verb == "freemove";
+    state.following = !state.freeBot && !state.passive && !state.staying && !state.guarding && !state.free;
+    return BotMoveWord(state);
+}
+
 void RegisterAddonVerbsRoster()
 {
     addon::RegisterVerb("roster", &HandleRoster);
@@ -356,6 +412,7 @@ namespace TortoiseBots
 namespace roster
 {
 void RegisterAddonVerbsRoster() { }
+std::string MovementWord(Player*, PlayerbotAI*) { return {}; }
 } // namespace roster
 } // namespace TortoiseBots
 

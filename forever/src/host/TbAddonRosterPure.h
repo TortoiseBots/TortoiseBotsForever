@@ -6,6 +6,7 @@
 // party state and the owned-alt store is host/TbAddonRoster.cpp.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -32,8 +33,9 @@ inline constexpr unsigned kMinAddonProtocol = 1;
 // earn, so the addon never lights a button whose send comes back ACTION_ERR.
 // The rest of TB's set (inventory, behavior, loot-log, downtime, professions,
 // blessing, blessing-player, choice, focus-mark, use-object, guild-orders,
-// guild-order-steps, guild-order-nobuy, dungeon-run) stays dark until its
-// verb lands.
+// guild-order-steps, guild-order-nobuy, dungeon-run) comes from the piece
+// whose verb earns it (AdvertisedCaps); focus-mark stays dark until the direct
+// focus order lands.
 inline std::vector<std::string> CapsFor(std::vector<std::string> advertisedCaps, bool hasTbPermission)
 {
     // TB advertises claimed-roster unconditionally and the stream below is
@@ -60,7 +62,8 @@ struct RosterRow
 };
 
 // One guild-tab row (TB's TBM:CLAIMED shape): a guild bot or an own alt playing
-// on its own (isAlt). Professions and the gear lock are not sent ("-" and 0).
+// on its own (isAlt). `profs` is TB's `skillId:value` list (ClaimedProfs below)
+// and `gearLocked` the level-60 gear lock rule.
 struct ClaimedRow
 {
     std::uint32_t guidLow = 0;
@@ -75,6 +78,34 @@ struct ClaimedRow
     std::uint32_t isAlt = 0;
     std::string className;
 };
+
+// TB's claimed-row professions field (runtime/policy/hire/ClaimedProfsPolicy.h):
+// `<skillId>:<value>` ascending by skill id, joined by ';', or "-" when none.
+struct ClaimedProfession
+{
+    std::uint32_t skillId = 0;
+    std::uint32_t value = 0;
+};
+
+inline std::string ClaimedProfs(std::vector<ClaimedProfession> profs)
+{
+    if (profs.empty())
+        return "-";
+    std::sort(profs.begin(), profs.end(), [](ClaimedProfession const& left, ClaimedProfession const& right)
+    {
+        return left.skillId < right.skillId;
+    });
+    std::string out;
+    for (ClaimedProfession const& prof : profs)
+    {
+        if (!out.empty())
+            out += ';';
+        out += std::to_string(prof.skillId);
+        out += ':';
+        out += std::to_string(prof.value);
+    }
+    return out;
+}
 
 struct AltSumLine
 {
@@ -225,26 +256,44 @@ inline std::string TransportLine(std::string_view channel)
     return "TBM:TRANSPORT|" + std::string(channel);
 }
 
-// In-world on this core: online. TBF keeps no durable owned-character rows,
-// so offline alts never reach a row; "starting"/"removing" have no TBF
-// equivalent and are never sent.
-inline std::string RosterStateOf(bool inWorld)
+// TB's session states (commands/BotCommandContext.cpp RosterState): a claiming
+// row reads "removing" while the session logs out, "starting" while it loads,
+// and only then "online"/"offline". A row with no session entry is offline.
+inline std::string RosterStateOf(bool inWorld, bool starting = false, bool removing = false)
 {
+    if (removing)
+        return "removing";
+    if (starting)
+        return "starting";
     return inWorld ? "online" : "offline";
 }
 
-// The BOTSTATE move= word from what the bot was last told. TB's vocabulary
-// is follow/stay/guard/free/custom, plus flee for a passive hold; TBF keeps
-// the four it can produce.
-inline std::string BotMoveWord(bool isFree, std::string_view lastOrderVerb)
+// The movement words TB's clients render (MovementName, commands/Info.cpp):
+// a passive hold reads flee, then the four movement strategies, and custom
+// when none of them is set.
+struct MoveState
 {
-    if (isFree)
-        return "free";
-    if (lastOrderVerb == "stay")
-        return "stay";
-    if (lastOrderVerb == "flee")
+    bool freeBot = false;    // BotMgr free mode, for a bot with no strategies yet
+    bool passive = false;
+    bool following = false;
+    bool staying = false;
+    bool guarding = false;
+    bool free = false;
+};
+
+inline std::string BotMoveWord(MoveState const& state)
+{
+    if (state.passive)
         return "flee";
-    return "follow";
+    if (state.following)
+        return "follow";
+    if (state.staying)
+        return "stay";
+    if (state.guarding)
+        return "guard";
+    if (state.free || state.freeBot)
+        return "free";
+    return "custom";
 }
 
 // Who the addon roster shows: exactly the four faces `.bot who` lists

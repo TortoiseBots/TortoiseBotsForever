@@ -788,6 +788,9 @@ void TortoiseBots::action::RegisterAddonVerbsActions()
     addon::AdvertiseCap("pull-seconds");
     addon::AdvertiseCap("flee");
     addon::AdvertiseCap("engage");
+    // `.bot use` / `action use`: the object task engine walks a bot to the
+    // nearest usable object (host/player/TbPlayerUse.cpp).
+    addon::AdvertiseCap("use-object");
 }
 
 #else // no engine: the verb is unknown and the channel answers it so

@@ -96,14 +96,25 @@ int main()
         row.grouped = true;
         row.location = "Orgrimmar";
         row.gearLocked = 1;
-        row.profs = "-";
+        row.profs = "164:300;333:275";
         row.isAlt = 0;
         row.className = "Warlock";
         CHECK(roster::ClaimedLine(row) ==
-            "TBM:CLAIMED|9|Pip|9|60|online|1|Orgrimmar|1|-|0|Warlock");
+            "TBM:CLAIMED|9|Pip|9|60|online|1|Orgrimmar|1|164:300;333:275|0|Warlock");
         CHECK(roster::ClaimedBegin(0) == "TBM:CLAIMED_BEGIN|0");
         CHECK(roster::BotStateBegin(1) == "TBM:BOTSTATE_BEGIN|1");
         CHECK(roster::BotStateText({ "Pip", "move=follow" }) == "TBM:BOTSTATE|Pip|move=follow");
+    }
+
+    // The claimed-row professions field is TB's ascending skillId:value list.
+    // case: claimed_profs
+    {
+        CHECK(roster::ClaimedProfs({}) == "-");
+        CHECK(roster::ClaimedProfs({ { 333, 165 } }) == "333:165");
+        CHECK(roster::ClaimedProfs({ { 197, 140 }, { 333, 165 } }) == "197:140;333:165");
+        CHECK(roster::ClaimedProfs({ { 333, 165 }, { 197, 140 } }) == "197:140;333:165");
+        CHECK(roster::ClaimedProfs({ { 186, 245 }, { 182, 230 }, { 164, 237 } }) ==
+            "164:237;182:230;186:245");
     }
 
     // TRANSPORT verdict follows TB's AddonCommandChannel: party only for a
@@ -169,13 +180,31 @@ int main()
     // The move= word stays inside the vocabulary TB's clients render.
     // case: bot_move_word
     {
-        CHECK(roster::BotMoveWord(false, "follow") == "follow");
-        CHECK(roster::BotMoveWord(false, "attack") == "follow");
-        CHECK(roster::BotMoveWord(false, "stay") == "stay");
-        CHECK(roster::BotMoveWord(false, "flee") == "flee");
-        CHECK(roster::BotMoveWord(true, "stay") == "free");
+        roster::MoveState move;
+        move.following = true;
+        CHECK(roster::BotMoveWord(move) == "follow");
+        move = {};
+        move.staying = true;
+        CHECK(roster::BotMoveWord(move) == "stay");
+        move = {};
+        move.guarding = true;
+        CHECK(roster::BotMoveWord(move) == "guard");
+        move = {};
+        move.free = true;
+        CHECK(roster::BotMoveWord(move) == "free");
+        move = {};
+        move.freeBot = true;
+        CHECK(roster::BotMoveWord(move) == "free");
+        move = {};
+        move.passive = true;
+        move.following = true;
+        CHECK(roster::BotMoveWord(move) == "flee");
+        move = {};
+        CHECK(roster::BotMoveWord(move) == "custom");
         CHECK(roster::RosterStateOf(true) == "online");
         CHECK(roster::RosterStateOf(false) == "offline");
+        CHECK(roster::RosterStateOf(false, true) == "starting");
+        CHECK(roster::RosterStateOf(true, false, true) == "removing");
         CHECK(roster::VersionLine("abc") == "TBM:VERSION|abc");
     }
 

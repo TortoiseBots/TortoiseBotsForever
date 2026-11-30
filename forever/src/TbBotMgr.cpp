@@ -543,6 +543,18 @@ bool BotMgr::Logout(ObjectGuid characterGuid, char const* reason)
     return true;
 }
 
+bool BotMgr::LoginPending(ObjectGuid characterGuid) const
+{
+    auto itr = _bots.find(characterGuid);
+    return itr != _bots.end() && itr->second.session && itr->second.session->LoginPending();
+}
+
+bool BotMgr::LogoutRequested(ObjectGuid characterGuid) const
+{
+    auto itr = _bots.find(characterGuid);
+    return itr != _bots.end() && itr->second.session && itr->second.session->LogoutRequested();
+}
+
 void BotMgr::LogoutAll(char const* reason)
 {
     for (auto& [guid, bot] : _bots)
