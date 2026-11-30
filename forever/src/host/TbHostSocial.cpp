@@ -51,6 +51,7 @@ void LeaveGroupNow(Player* bot)
         ai->SetForcedRole(0);
         ai->Reset(true);
         ai->ResetStrategies();
+        ai->Reset();
     }
     bot->StopMoving();
 }
