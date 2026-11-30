@@ -44,8 +44,9 @@ Research (item audit, exclusions, evidence): the lead's scratchpad `reports/p4-t
    money: required and deducted at turn-in).
 5. **No optional maps.** `AiPlayerbot.HireGearOptionalMaps` is Turtle's auto-credit for custom maps; the Forever
    catalog has no optional maps, so P4 never reads it. The key is still parsed by the shared `PlayerbotAIConfig`.
-   `AiPlayerbot.HireGearAllQuestsAvailable` (TB rewrites the quest chain at startup) is not implemented: the chain is
-   the shipped default.
+   `AiPlayerbot.HireGearAllQuestsAvailable` is honoured: at world start (and on a config reload) the module rewrites
+   `quest_template_addon.PrevQuestID` for 100050-100055 to the strict chain, or to 0 for every contract when the key is
+   on, as TortoiseBots does. The core reads the chain at load, so a changed value is live after the next restart.
 6. **Two surfaces P2/P3 must call**: `hire::RegisterScripts()` and `hire::LoadAtStartup()` are already wired in
    `forever/src/TbScripts.cpp`. P3's recruiter root should add the "Mercenary contracts" item for
    `kSenderContractsFirst` and route sender 510-512 to `OnContractsSelect`; P3 should call `hire::SyncContracts(player)`

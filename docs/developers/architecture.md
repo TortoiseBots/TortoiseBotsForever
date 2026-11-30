@@ -67,7 +67,7 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 `BotSession` is a normal `WorldSession` created with the core's `isBot` flag. It:
 
 - starts the ordinary character load (`LoginQueryHolder`) and enters the world through `HandlePlayerLogin`;
-- sends nothing and keeps nothing the server sends, except `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and `SMSG_SPELL_DELAYED` for the bot's own cast, copied into a bounded queue for the engine;
+- sends nothing and keeps nothing the server sends, except `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and `SMSG_SPELL_DELAYED` for the bot's own cast, copied into a bounded queue for the engine, and the guild offers (`SMSG_GUILD_INVITE` for an owned alt, `SMSG_PETITION_SHOW_SIGNATURES` for any bot whose offer sink is on), copied into the host's slot for the world tick;
 - has no socket, so the core skips socket teardown and the account-level `online` write, and clears only that character's online flag;
 - is owned by the module's `BotMgr`, not by the core's session map.
 

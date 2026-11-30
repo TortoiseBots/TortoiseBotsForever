@@ -47,6 +47,26 @@ inline PoolSpawnDecision DecidePoolSpawn(bool isPoolBot, bool hasMaster, bool is
     return PoolSpawnDecision::Spawn;
 }
 
+// A fresh pool spawn of this level or above is scattered once to a level-fitting zone on its first login, as TB's
+// TryRandomTeleport does (runtime/BotManager.cpp:276-300). Lower levels keep their racial start: their quests are there.
+inline constexpr std::uint32_t kScatterMinLevel = 10;
+
+// The login scatter's eligibility. Every fact comes from the login: `freshSpawn` is the spawn marker this same login
+// consumed, `headless` its daemon session, `pinned` the engine facade's pinned-bot set, and the rest the bot's own
+// state and the AiPlayerbot.EnableRandomTeleports switch. A miss leaves the bot where it spawned.
+inline bool ScatterFreshPoolBotAllowed(bool freshSpawn, bool headless, bool isPoolBot, bool hasMaster,
+                                       bool isLineageAlt, bool grouped, bool pinned, bool alive, bool inWorld,
+                                       bool beingTeleported, bool randomTeleportsEnabled, std::uint32_t level)
+{
+    if (!freshSpawn || !headless || !randomTeleportsEnabled)
+        return false;
+    if (!PoolSpawnSubject(isPoolBot, hasMaster, isLineageAlt))
+        return false;
+    if (grouped || pinned || !alive || !inWorld || beingTeleported)
+        return false;
+    return level >= kScatterMinLevel;
+}
+
 struct SpawnLevelRange
 {
     std::uint32_t minLevel = 1;

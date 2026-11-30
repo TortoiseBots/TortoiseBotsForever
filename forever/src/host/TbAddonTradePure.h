@@ -94,6 +94,7 @@ struct TradeBotState
     std::uint64_t lastAcceptSerial = 0;
     std::uint32_t lastAcceptStateIndex = 0;
     bool hasAcceptAttempt = false;
+    std::uint64_t lastConjuredSerial = 0;
 };
 
 struct TradeTickDecision
