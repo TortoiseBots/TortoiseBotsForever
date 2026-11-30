@@ -33,6 +33,14 @@ bool ApplyingStartLevel();
 // says the spawn happened. A bot below 5 keeps the starter outfit and is still marked spawned.
 void SeedSpawnKit(Player* bot);
 
+// True once, on that same login, after SeedSpawnKit recorded the spawn: the caller scatters the bot and consumes the
+// answer. Every later login answers false, so a relog never moves the bot again.
+bool TakeFreshSpawnScatter(Player* bot);
+// The randomize-tick backstop (AiPlayerbot.Min/MaxRandomBotRandomizeTime): a fresh level-5+ pool bot that entered the
+// world without its one-time kit gets it now, behind the same gate (zero played time, no "seeded" mark, not claimed),
+// and is marked so its earned gear is never overwritten. True when a kit was seeded.
+bool BackstopSeedGear(Player* bot);
+
 // The character left the world: drop this login's answer (a guid can be reused by a later character).
 void Forget(ObjectGuid guid);
 } // namespace poolspawn
