@@ -392,6 +392,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.AutoTalentsOnLevel` | `1` | Bots spend talent points on login and level-up following a premade build, never resetting points. |
 | `TortoiseBots.ClassQuestSpells` | `0` | Bots learn the class-quest spells the running world offers (stances, forms, totems, pets, racials); a quest with no class mask counts when the spell it teaches is on the reviewed list. The class-line autotrain already covers nearly all of them. |
 | `TortoiseBots.AutoProfessions` | `1` | Level-5 pool bots learn a class-sensible pair of primary professions plus First Aid and Cooking. |
+| `AiPlayerbot.BotProfessionSpecializations` | `2` | Pool bots at the profession's specialization gate learn its branch spells and the recipes they gate. `0` off, `1` one branch per bot (even/odd guid, never flips), `2` every branch. |
 | `TortoiseBots.AutoTools` | `1` | Missing profession tools are granted in a free bag slot. |
 | `TortoiseBots.AutoFood` | `1` | Level-fitting vendor food and water are granted on login and level-up. |
 | `TortoiseBots.AutoHunterPet` | `1` | Level-10 hunters receive their race's starter pet and its spells. |
@@ -425,6 +426,12 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.Auction` | `0` | Free bots use the auction house (orders and, with `AiPlayerbot.AhMarketEnabled`, their own postings). |
 | `TortoiseBots.Slice.EngineByDefault` | `0` | A bot that logs in runs the real bot engine instead of the follow/assist spike. |
 | `TortoiseBots.Slice.RestHealthPct` / `RestManaPct` | `90` / `80` | The bars at which `.tb state` reports a bot as rested. |
+
+### `AiPlayerbot.BotProfessionSpecializations`
+
+Pool bots never run the exclusive quest chains that players use to pick a specialization, so the profession pass grants the branch spells directly once the skill reaches the quest gate: Goblin or Gnomish Engineering and Armorsmith or Weaponsmith at skill 200, the Swordsmith/Hammersmith/Axesmith masters under Weaponsmith at 200, and Dragonscale, Elemental or Tribal Leatherworking at 225. The spec-gated schematics, plans and patterns follow through the recipe's own required spell. Jewelcrafting exists as a trainer profession here, but ForeverCore's spell data has no Gemology or Goldsmith specialization spells, and Tailoring, Alchemy and Enchanting have none either, so those professions get no branch. The grant is idempotent and runs on login and level-up, after the skill growth that may have reached the gate.
+
+**Values:** `0` off; `1` one branch per bot, picked by even/odd guid and never changed; `2` every branch (the shipped default). Only pool bots and hired companions are touched; real players and owned alts are not. The key keeps its `AiPlayerbot.` name although it lives in `tortoisebots.conf` with the other host-run keys.
 
 ### Pool bots and the real players' camps
 
@@ -470,7 +477,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
 | `AiPlayerbot.GuildOrderBotRank` | The guild-order bot rank is `TortoiseBots.World.GuildOrderBotRank`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
-| `AiPlayerbot.BotProfessionSpecializations` | Does nothing. |
 | `AiPlayerbot.RandomBotShowHelmet` / `RandomBotShowCloak` | Helmet and cloak visibility is not changed. |
 | `AiPlayerbot.PoolBotTradeMode` | A stranger can never trade with a pool bot; there is no mode key. |
 | `AiPlayerbot.TradeActionExcludedPrefixes` | Chat addon prefixes cannot open a trade window because no trade window is driven from chat. |

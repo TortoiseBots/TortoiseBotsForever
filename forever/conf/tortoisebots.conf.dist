@@ -1331,6 +1331,17 @@ TortoiseBots.AutoTalentsOnLevel = 1
 #                     level on login and level-up, and learn eligible Classic trainer recipes.
 
 TortoiseBots.AutoProfessions = 1
+#
+#    AiPlayerbot.BotProfessionSpecializations
+#        Description: Pool bots whose profession skill reaches its specialization gate learn the branch spells directly
+#                     (Engineering Goblin/Gnomish at 200, Blacksmithing Armorsmith/Weaponsmith and the weapon masters at
+#                     200, Leatherworking Dragonscale/Elemental/Tribal at 225) and the recipes those branches gate.
+#                     The key keeps its AiPlayerbot. name although it lives here with the other host-run keys.
+#                     0 = off, 1 = one branch per bot (even/odd guid, never flips), 2 = every branch.
+#        Default:     2
+#
+
+AiPlayerbot.BotProfessionSpecializations = 2
 #    TortoiseBots.AutoTools
 #        Description: Automatically grant missing Classic profession tools (Mining Pick, Skinning Knife,
 #                     Blacksmith Hammer, Fishing Pole, Arclight Spanner, Runed Copper Rod) into a free bag
