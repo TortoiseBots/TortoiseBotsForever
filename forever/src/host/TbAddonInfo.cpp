@@ -71,7 +71,7 @@ Feature const kFeatures[] = {
     { "world-fishing", "TortoiseBots.World.Fishing", true, 1, "Free-bot fishing" },
     { "world-disenchant", "TortoiseBots.World.Disenchant", true, 1, "Free-bot disenchanting" },
     { "world-enchant-gear", "TortoiseBots.World.EnchantGear", true, 1, "Free-bot gear enchanting" },
-    { "world-auction", "TortoiseBots.World.Auction", true, 0, "Bot auction house" },
+    { "world-auction", "TortoiseBots.World.Auction", true, 1, "Bot auction house" },
     { "group-quests", "TortoiseBots.World.GroupQuests", true, 1, "Group quests" },
     { "capital-errands", "TortoiseBots.World.CapitalErrands", true, 1, "Capital errands" },
     { "guild-mail", "TortoiseBots.World.GuildMail", true, 1, "Guild mail" },

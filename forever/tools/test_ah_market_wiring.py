@@ -33,19 +33,23 @@ def check_sweep_wiring(pure, source, botmgr):
     for required in ("ah::FindNearestFactionAuctioneer", "RunAction(bot, \"ah\", \"vendor\")",
                      "MovePoint(", "ah::IsWorldAuctionEnabled", "sPlayerbotAIConfig.ahMarketEnabled",
                      "sPlayerbotAIConfig.ahMarketInterval", "sPlayerbotAIConfig.ahMarketBatchSize",
-                     "ClearBotAhMarket"):
+                     "ClearBotAhMarket", "ai::AhSellerTeleportAllowed(", "ai::TradingTripLeaseMs(",
+                     "TortoiseBots::engine::IsAuctionHouseTrip(bot)", "->TeleportTo("):
         if required not in source:
             raise AssertionError(f"TbHostAhMarket.cpp missing {required}")
-    for forbidden in ("AddAuction(", "RemoveAuction(", "Item::CreateItem", "->TeleportTo(", "WorldDatabase"):
+    for forbidden in ("AddAuction(", "RemoveAuction(", "Item::CreateItem", "WorldDatabase"):
         if forbidden in source:
             raise AssertionError(f"TbHostAhMarket.cpp must not use {forbidden}")
+    # The lift is the only teleport: it must sit behind the pure lift decision.
+    if source.index("ai::AhSellerTeleportAllowed(") > source.index("->TeleportTo("):
+        raise AssertionError("TbHostAhMarket.cpp must teleport only through ai::AhSellerTeleportAllowed")
 
     if '#include "host/TbHostAhMarket.h"' not in botmgr:
         raise AssertionError("TbBotMgr.cpp must include host/TbHostAhMarket.h")
     if "tbhost::ah_market::Tick(me, diff);" not in botmgr:
         raise AssertionError("TbBotMgr.cpp must tick the sweep for free bots")
     if "tbhost::ah_market::HasActiveErrand(me)" not in botmgr:
-        raise AssertionError("TbBotMgr.cpp must pause the engine during a sweep walk")
+        raise AssertionError("TbBotMgr.cpp must pause the engine during a sweep walk or lift")
     if botmgr.count("tbhost::ah_market::ClearBotAhMarket(") != 2:
         raise AssertionError("TbBotMgr.cpp must clear the sweep state on both logout paths")
 

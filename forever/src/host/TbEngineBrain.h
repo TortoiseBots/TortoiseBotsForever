@@ -159,6 +159,8 @@ void NoteBotLevelChanged(Player* bot);
 // True while the engine holds an active travel target for the bot (the travel chooser owns the capital services then).
 // False without a brain or when the target is null, expired or cooling down.
 bool HasActiveTravelTarget(Player* bot);
+// True while the bot's active travel target is an auction-house trip. False without a brain or a travel target.
+bool IsAuctionHouseTrip(Player* bot);
 
 // AiPlayerbot.BotAcceptDuelMinimumLevel as the engine config holds it, and 10 (the key's default) before that file is read.
 uint32 DuelMinimumLevel();

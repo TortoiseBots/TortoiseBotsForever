@@ -49,7 +49,7 @@ Lets free bots post their surplus on the Auction House.
 <details>
 <summary>How it works in detail</summary>
 
-Also needs [`TortoiseBots.World.Auction = 1`](../configuration.md#forevercore-module-keys-tortoisebotsconf). When both are on, free bots whose bags hold sellable stock walk to a faction auctioneer within 500 yards in their own zone and post it; a bot already standing at an auctioneer posts at once. Listings go through the core's auction handlers, so deposits and throttles are the core's.
+Also needs [`TortoiseBots.World.Auction = 1`](../configuration.md#forevercore-module-keys-tortoisebotsconf) (the shipped default). When both are on, a free bot whose bags hold sellable stock posts at once if it already stands at an auctioneer. A bot already on an auction-house trip, or within 300 yards of a same-map faction auctioneer, is lifted onto the nearest one and posts on a later pass under a trading lease. A bot farther out walks to a faction auctioneer within 500 yards in its own zone and posts on arrival. Listings go through the core's auction handlers, so deposits and throttles are the core's.
 
 The bots must be online, which means the pool has characters and a target; see [Managing & Resetting the Bot Pool](../bot-pool.md) for `TortoiseBots.Pool.Enable` and `TortoiseBots.Pool.TargetOnline`. A failed attempt is retried no sooner than the next interval.
 
@@ -62,7 +62,7 @@ Seconds between seller passes.
 <details>
 <summary>How it works in detail</summary>
 
-The seller loop and the buyer roll run on this interval. A seller that is still walking keeps its own 45-second walk timeout.
+The seller loop and the buyer roll run on this interval. A seller that is still walking keeps its own 45-second walk timeout. A lifted seller holds a trading lease for two intervals plus a minute, clamped between three and ten minutes, so it cannot be pulled off the house before the post.
 
 </details>
 
@@ -219,6 +219,8 @@ The offline auction-house seller stocks the neutral, alliance and horde houses o
 A dedicated seller account (`AiPlayerbot.AhBot.AccountName`, default `TBAHBOT`) is created on the first run with a random password that is never stored or logged; `AiPlayerbot.AhBot.SellersPerFaction` characters per faction are created on it. They never log in: they exist so a listing shows a seller name and the core has a mailbox for a sale. The characters are recorded in `tortoise_bots_ahbot_seller` (`forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql`, applied like the other module tables; without it the seller still works from the account's own character rows, but the dashboard cannot list the sellers).
 
 Every `AiPlayerbot.AhBot.MinutesBetweenSellCycle` it tops each house up to `AiPlayerbot.AhBot.<Alliance|Horde|Neutral>.MinItems` (300 per house on ForeverCore, because an average client browses a few hundred listings; the Turtle build keeps 3000) and at most `AiPlayerbot.AhBot.<Faction>.MaxItems`, with at most `.ItemsPerCycle` new listings per cycle, choosing items and prices with TB's rules: `ListedItemLevel*`, `EquipLevel*`, `ListProportions`, `PriceMultiplier.*`, `PriceMinimumCenterBase.*`, `ListingExpireTimeInSecondsMin/Max` and the rest of the `AiPlayerbot.AhBot.*` keys in [config-keys.md](../../server/config-keys.md). Unsold listings are removed about a minute before they expire, so the seller mailbox only receives sale notices, which it purges; a listing a player or bot buys lands in that buyer's mailbox as usual.
+
+Keeping the seller on by default with a few hundred listings per house is a deliberate ForeverCore choice, not a port gap: TortoiseBots ships it off with 3000 per house. The living bot market now ships on as well, so a fresh server fills its houses from both sides; turn the seller off with `AiPlayerbot.AhBot.Enabled = 0` and the organic market off with `TortoiseBots.World.Auction = 0`. See [ADR 0008](../../adr/0008-living-auction-house-defaults.md).
 
 The organic bot market (`AiPlayerbot.AhMarketEnabled`) keeps running beside it. The seller adds at most three copies of one item per house, and only one when another listing of that item already stands there; its unit price is capped at five times the cheapest foreign unit price and never goes below the item's vendor sell price, so it fills gaps instead of flooding a page. The neutral (1), alliance (2) and horde (6) houses are stocked, the same houses the core's own AHBot fills; with `AllowTwoSide.Interaction.Auction = 1` only the neutral house is used. The goblin houses (7) are not stocked.
 

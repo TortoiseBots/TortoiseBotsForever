@@ -64,20 +64,21 @@ Bots manage their own money by balancing earnings against repairs, training and 
 
 ## Living Auction House
 
-Free bots sell their own loot on the Auction House and buy upgrades there with their own gold, so the house fills the way it would on a busy server. Both sides need [`TortoiseBots.World.Auction = 1`](../server/configuration.md#forevercore-module-keys-tortoisebotsconf) and online bots ([Managing & Resetting the Bot Pool](../server/bot-pool.md)). A standalone seller account also stocks the houses on its own, on by default (`AiPlayerbot.AhBot.Enabled = 1`), whether or not the organic market is on.
+Free bots sell their own loot on the Auction House and buy upgrades there with their own gold, so the house fills the way it would on a busy server. The living loop ships on (`TortoiseBots.World.Auction = 1` and `AiPlayerbot.AhMarketEnabled` / `AhMarketBuyer = 1`), needs online bots ([Managing & Resetting the Bot Pool](../server/bot-pool.md)), and either side can be turned off with its own switch. A standalone seller account also stocks the houses on its own, on by default (`AiPlayerbot.AhBot.Enabled = 1`), whether or not the organic market is on.
 
 ```mermaid
 flowchart TD
     Loot["Bots loot mobs and craft goods"] --> Appraise["Own sell rules accept the item"]
-    Appraise --> Post["Walk to a faction auctioneer (500 yd) and post natively"]
+    Appraise --> Lift["Lifted onto a nearby auctioneer, or walk to one (500 yd)"]
+    Lift --> Post["Post natively"]
     Post --> Trade["Players and other bots browse, bid and buy out"]
     Trade --> Mail["Native mail settlement"]
 ```
 
-- **Bot sellers:** [`AiPlayerbot.AhMarketEnabled`](../server/settings/economy.md#aiplayerbotahmarketenabled) runs the seller pass every [`AiPlayerbot.AhMarketInterval`](../server/settings/economy.md#aiplayerbotahmarketinterval) seconds. A free bot with sellable stock that is out of combat, ungrouped and on an open-world map walks to a faction auctioneer within 500 yards and posts what its own rules accept. A bot already at an auctioneer posts at once. Nobody is teleported.
+- **Bot sellers:** [`AiPlayerbot.AhMarketEnabled`](../server/settings/economy.md#aiplayerbotahmarketenabled) runs the seller pass every [`AiPlayerbot.AhMarketInterval`](../server/settings/economy.md#aiplayerbotahmarketinterval) seconds. A free bot with sellable stock that is out of combat, ungrouped and on an open-world map posts at once if it already stands at a faction auctioneer. A bot already on an auction-house trip, or within 300 yards of a same-map faction auctioneer, is lifted onto the nearest one. A bot farther out walks to a faction auctioneer within 500 yards. A lifted bot holds a trading lease (two seller passes plus a minute, kept between three and ten minutes) so the engine leaves it at the house until it posts.
 - **Bot buyers:** [`AiPlayerbot.AhMarketBuyer`](../server/settings/economy.md#aiplayerbotahmarketbuyer) lets a free bot that is already standing at a faction auctioneer scan the house (on a [`AiPlayerbot.AhMarketChanceBuy`](../server/settings/economy.md#aiplayerbotahmarketchancebuy) roll) and buy an affordable weapon or armour upgrade with its own gold. The buyer never walks, never teleports and skips its own listings.
 - **Native mail settlement:** all bot auction transactions use the core's auction and mail systems. Gold owed to a player arrives in that player's mailbox.
-- **Standalone seller:** [`AiPlayerbot.AhBot.Enabled`](../server/settings/economy.md#aiplayerbotahbotenabled) (on by default) stocks the neutral, alliance and horde houses from its own seller account, with no bot online. Listings appear and expire like any other; unsold ones are removed shortly before they expire. It adds at most three copies of one item and only one beside a player's or bot's listing, and keeps its price near the cheapest other listing, so it fills the house beside the bots' own postings instead of flooding it. It stays off while the core's own AuctionHouseBot is enabled.
+- **Standalone seller:** [`AiPlayerbot.AhBot.Enabled`](../server/settings/economy.md#aiplayerbotahbotenabled) (on by default) stocks the neutral, alliance and horde houses from its own seller account, with no bot online. Listings appear and expire like any other; unsold ones are removed shortly before they expire. It adds at most three copies of one item and only one beside a player's or bot's listing, and keeps its price near the cheapest other listing, so it fills the house beside the bots' own postings instead of flooding it. It stays off while the core's own AuctionHouseBot is enabled. The Forever build ships this seller on with a target of a few hundred listings per house; TortoiseBots ships it off with 3000, a deliberate choice recorded in [ADR 0008](../adr/0008-living-auction-house-defaults.md).
 
 <details>
 <summary>Organic buyer mechanics in detail</summary>

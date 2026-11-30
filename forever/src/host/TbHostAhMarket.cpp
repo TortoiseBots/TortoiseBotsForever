@@ -1,7 +1,9 @@
 // The automatic auction-house seller sweep: once per AiPlayerbot.AhMarketInterval, up to AhMarketBatchSize free
-// bots with sellable loot either post at the auctioneer they stand next to or walk to one within 500 yd of their
-// own zone, then post through the priced seller action (`ah vendor`, AhSellPolicy). No item is created and no
-// auction is written directly: the existing host seam and the core handlers do the work.
+// bots with sellable loot either post at the auctioneer they stand next to, are lifted onto a same-map auctioneer
+// they are already heading for or standing near, or walk to one within 500 yd of their own zone, then post through
+// the priced seller action (`ah vendor`, AhSellPolicy). A lifted bot holds a trading lease until the post, so the
+// engine leaves it alone. No item is created and no auction is written directly: the existing host seam and the
+// core handlers do the work.
 #include "host/TbCoreGlue.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbHostAhMarket.h"
@@ -34,6 +36,8 @@
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/ah/AhSellPolicy.h"
+#include "runtime/policy/ah/AhSellerTeleportPolicy.h"
+#include "runtime/policy/ah/TradingLeasePolicy.h"
 
 #include <string>
 #include <unordered_map>
@@ -56,6 +60,8 @@ struct BotMarketState
     ObjectGuid target;
     uint64_t startedAtMs = 0;
     uint64_t nextTryMs = 0;
+    // Set by a lift; the bot waits at the house (its engine paused) until the post, this lease or the gate ends.
+    uint64_t leaseUntilMs = 0;
 };
 
 struct SweepCycle
@@ -223,6 +229,52 @@ void ContinueWalk(Player* bot, BotMarketState& state, uint64_t nowMs, uint64_t r
     finish(posted ? "posted" : "refused", reason);
 }
 
+// A lifted bot stands at the house with its engine paused. The post is attempted on the next visit, once the
+// teleport has finished; the trading lease bounds the wait if the house or the bot disappears first.
+void ContinueLift(Player* bot, BotMarketState& state, uint64_t nowMs, uint64_t retryMs)
+{
+    auto finish = [&](char const* result, std::string const& reason)
+    {
+        std::string line = std::string("[W8] ah-market bot=") + bot->GetName() + " kind=sell result=" + result;
+        if (!reason.empty())
+            line += std::string(" reason=") + reason;
+        LogInfo(line);
+        ClearBotAhMarket(bot->GetGUID());
+    };
+
+    if (!ah::IsWorldAuctionEnabled())
+    {
+        finish("failed", "auction-disabled");
+        return;
+    }
+    if (nowMs >= state.leaseUntilMs)
+    {
+        finish("failed", "lease-expired");
+        return;
+    }
+
+    Creature* auctioneer = ObjectAccessor::GetCreature(*bot, state.target);
+    if (!auctioneer || !auctioneer->IsInWorld() || auctioneer->GetMap() != bot->FindMap())
+    {
+        finish("failed", "no-auctioneer");
+        return;
+    }
+    if (bot->GetDistance(auctioneer) > INTERACTION_DISTANCE)
+        return;
+
+    bot->StopMoving();
+    bool const posted = TortoiseBots::engine::RunAction(bot, "ah", "vendor");
+    state.nextTryMs = nowMs + retryMs;
+    std::string reason;
+    if (!posted)
+    {
+        reason = ah::TakeLastFailCode(bot);
+        if (reason.empty())
+            reason = "unknown";
+    }
+    finish(posted ? "posted" : "refused", reason);
+}
+
 void RunCycle(uint64_t nowMs)
 {
     SweepCycle& cycle = Cycle();
@@ -254,7 +306,7 @@ void RunCycle(uint64_t nowMs)
     {
         cycle.nextIndex = 0;
         LogInfo(std::string("[W8] ah-market interval=") + std::to_string(intervalSeconds) +
-            " eligible=0 picked=0 posted=0 walking=0 skipped=0");
+            " eligible=0 picked=0 posted=0 walking=0 lifted=0 skipped=0");
         RunBuyStep();
         return;
     }
@@ -265,6 +317,7 @@ void RunCycle(uint64_t nowMs)
     uint32_t picked = 0;
     uint32_t posted = 0;
     uint32_t walking = 0;
+    uint32_t lifted = 0;
     uint32_t skipped = 0;
 
     for (size_t offset = 0; offset < size && considered < batch; ++offset)
@@ -290,7 +343,8 @@ void RunCycle(uint64_t nowMs)
         }
 
         ++picked;
-        if (bot->GetDistance(auctioneer) <= INTERACTION_DISTANCE)
+        float const distanceToHouseYd = bot->GetDistance(auctioneer);
+        if (distanceToHouseYd <= INTERACTION_DISTANCE)
         {
             bot->StopMoving();
             bool const ok = TortoiseBots::engine::RunAction(bot, "ah", "vendor");
@@ -306,6 +360,18 @@ void RunCycle(uint64_t nowMs)
             }
             LogInfo(line);
         }
+        else if (ai::AhSellerTeleportAllowed(bot->GetMapId(), auctioneer->GetMapId(),
+                     TortoiseBots::engine::IsAuctionHouseTrip(bot), distanceToHouseYd) &&
+                 bot->TeleportTo(auctioneer->GetMapId(), auctioneer->GetPositionX(),
+                     auctioneer->GetPositionY(), auctioneer->GetPositionZ(), auctioneer->GetOrientation()))
+        {
+            state.target = auctioneer->GetGUID();
+            state.nextTryMs = nowMs + retryMs;
+            state.leaseUntilMs = nowMs +
+                ai::TradingTripLeaseMs(static_cast<uint32_t>(IntervalMs(intervalSeconds)));
+            ++lifted;
+            LogInfo(std::string("[W8] ah-market bot=") + bot->GetName() + " kind=sell result=lifted");
+        }
         else
         {
             StartWalk(bot, auctioneer, state, nowMs, retryMs);
@@ -318,7 +384,7 @@ void RunCycle(uint64_t nowMs)
     LogInfo(std::string("[W8] ah-market interval=") + std::to_string(intervalSeconds) +
         " eligible=" + std::to_string(size) + " picked=" + std::to_string(picked) +
         " posted=" + std::to_string(posted) + " walking=" + std::to_string(walking) +
-        " skipped=" + std::to_string(skipped));
+        " lifted=" + std::to_string(lifted) + " skipped=" + std::to_string(skipped));
 
     RunBuyStep();
 }
@@ -338,15 +404,20 @@ void Tick(Player* bot, uint32_t /*diffMs*/)
         return;
 
     uint64_t const nowMs = GameTime::GetGameTimeMS();
-    auto walking = States().find(bot->GetGUID());
-    if (walking != States().end() && walking->second.walking)
+    auto state = States().find(bot->GetGUID());
+    if (state != States().end() && state->second.leaseUntilMs != 0)
+    {
+        ContinueLift(bot, state->second, nowMs, IntervalMs(sPlayerbotAIConfig.ahMarketInterval));
+        return;
+    }
+    if (state != States().end() && state->second.walking)
     {
         if (!ah::IsWorldAuctionEnabled())
         {
             ClearBotAhMarket(bot->GetGUID());
             return;
         }
-        ContinueWalk(bot, walking->second, nowMs, IntervalMs(sPlayerbotAIConfig.ahMarketInterval));
+        ContinueWalk(bot, state->second, nowMs, IntervalMs(sPlayerbotAIConfig.ahMarketInterval));
         return;
     }
 
@@ -367,7 +438,7 @@ bool HasActiveErrand(Player const* bot)
     if (!bot)
         return false;
     auto const itr = States().find(bot->GetGUID());
-    return itr != States().end() && itr->second.walking;
+    return itr != States().end() && (itr->second.walking || itr->second.leaseUntilMs != 0);
 }
 
 void ClearBotAhMarket(ObjectGuid const& botGuid)

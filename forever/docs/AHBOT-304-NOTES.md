@@ -6,7 +6,7 @@ market (`TbHostAhMarket.cpp`) running beside it.
 
 Owner change on top of the issue: **the seller is on by default** (`AiPlayerbot.AhBot.Enabled = 1` in the Forever
 config; the Turtle build keeps TB's `0`). The switch still turns it off. The organic market's own gate
-(`TortoiseBots.World.Auction`) is unchanged.
+(`TortoiseBots.World.Auction`) ships on as well, so a fresh server fills its houses from both sides.
 
 ## What it does
 
