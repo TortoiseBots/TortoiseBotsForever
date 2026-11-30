@@ -9,16 +9,25 @@ namespace ai
     class CraftData
     {
     public:
-        CraftData() : itemId(0) {}
+        CraftData() : itemId(0), spellId(0), fee(0), requesterGuidLow(0) {}
 
-        CraftData(const CraftData& other) : itemId(other.itemId)
+        CraftData(const CraftData& other) : itemId(other.itemId), spellId(other.spellId), fee(other.fee),
+            requesterGuidLow(other.requesterGuidLow)
         {
             required.insert(other.required.begin(), other.required.end());
             obtained.insert(other.obtained.begin(), other.obtained.end());
         }
 
         bool IsEmpty() { return itemId == 0; }
-        void Reset() { itemId = 0; }
+        void Reset()
+        {
+            itemId = 0;
+            spellId = 0;
+            fee = 0;
+            requesterGuidLow = 0;
+            required.clear();
+            obtained.clear();
+        }
         bool IsRequired(uint32 item) { return required.find(item) != required.end(); }
 
         bool IsFulfilled()
@@ -55,6 +64,9 @@ namespace ai
 
     public:
         uint32 itemId;
+        uint32 spellId;
+        uint32 fee;
+        uint32 requesterGuidLow;
         std::map<uint32, int> required, obtained;
     };
 

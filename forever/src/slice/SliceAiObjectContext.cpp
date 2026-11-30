@@ -76,6 +76,7 @@
 #include "playerbot/strategy/actions/SayAction.h"
 #include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/actions/ServiceNearbyNpcAction.h"
+#include "playerbot/strategy/actions/SetCraftAction.h"
 #include "playerbot/strategy/actions/SetValueAction.h"
 #include "playerbot/strategy/actions/ShareQuestAction.h"
 #include "playerbot/strategy/actions/SpreadDistanceAction.h"
@@ -100,6 +101,7 @@
 #include "playerbot/strategy/actions/WaitForAttackAction.h"
 #include "playerbot/strategy/actions/WhoAction.h"
 #include "playerbot/strategy/actions/WorldBuffAction.h"
+#include "playerbot/strategy/actions/WtsAction.h"
 #include "playerbot/strategy/generic/AoeFearStrategy.h"
 #include "playerbot/strategy/generic/AttackEnemyPlayersStrategy.h"
 #include "playerbot/strategy/generic/AutoCcStrategy.h"
@@ -183,6 +185,7 @@
 #include "playerbot/strategy/values/CcTargetValue.h"
 #include "playerbot/strategy/values/CollisionValue.h"
 #include "playerbot/strategy/values/CombatStartTimeValue.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/CurrentCcTargetValue.h"
 #include "playerbot/strategy/values/CurrentTargetValue.h"
 #include "playerbot/strategy/values/DeadValues.h"
@@ -590,7 +593,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatActionContext (71 of its keys)
+    // the registry of ChatActionContext (73 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -667,6 +670,8 @@ namespace slice
             creators["repop"] = [](PlayerbotAI* ai) { return new RepopAction(ai); };
             creators["speak"] = [](PlayerbotAI* ai) { return new SpeakAction(ai); };
             creators["cast"] = [](PlayerbotAI* ai) { return new CastCustomSpellAction(ai); };
+            creators["craft"] = [](PlayerbotAI* ai) { return new SetCraftAction(ai); };
+            creators["wts"] = [](PlayerbotAI* ai) { return new WtsAction(ai); };
         }
     };
 
@@ -901,7 +906,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatTriggerContext (73 of its keys)
+    // the registry of ChatTriggerContext (75 of its keys)
     class SliceChatTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -980,6 +985,8 @@ namespace slice
             creators["set value"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "set value"); };
             creators["speak"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "speak"); };
             creators["cast"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "cast"); };
+            creators["craft"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "craft"); };
+            creators["wts"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "wts"); };
         }
     };
 
@@ -1002,7 +1009,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (277 of its keys)
+    // the registry of ValueContext (278 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1285,11 +1292,12 @@ namespace slice
             creators["has enemy player targets"] = [](PlayerbotAI* ai) { return new HasEnemyPlayersValue(ai); };
             creators["enemy flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, false, true); };
             creators["team flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, true, true); };
+            creators["craft"] = [](PlayerbotAI* ai) { return new CraftValue(ai); };
         }
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 102, kActions = 257, kTriggers = 281, kValues = 277;
+    constexpr unsigned kStrategies = 102, kActions = 259, kTriggers = 283, kValues = 278;
 }
 }
 
