@@ -209,7 +209,7 @@ class GuildJoinWiring(unittest.TestCase):
             # a refused invite is never declined (re-read every tick)
             (8, HOST_JOIN.replace("tbhost::guild::DeclineInvite(bot, &why);", ";")),
             # the stay rule gone: bots squat on a full guild
-            (8, HOST_JOIN.replace("ShouldLeaveOversized(guild->GetMembersCount())", "false")),
+            (8, HOST_JOIN.replace("ShouldLeaveOversized(guild->GetMembersCount(), sPlayerbotAIConfig.guildMaxBotLimit)", "false")),
             # founding no longer pays the charter price gate
             (8, HOST_JOIN.replace("tbhost::guild::CharterCost()", "0")),
             # the rank-on-join hook loses its caller's callee

@@ -1,7 +1,9 @@
 #pragma once
 
 // W1 (spec D4): the non-combat kit of a free bot, as a pure decision. The factory adds the class's spec strategy plus the world
-// kit; no follow, no wander, no rpg, quest, vendor, maintenance, group or guild strategy. The travel strategy is in the kit:
+// kit; no follow, no wander, no rpg, quest, vendor or maintenance strategy. The group and guild strategies are in the kit: the
+// group kit invites a nearby player or guildmate and leaves a dead party, the guild kit invites an unguilded player and buys the
+// guild tabard (their rules are policy/world/FreeSocialPolicy.h). The travel strategy is in the kit:
 // a free bot picks a destination and walks to it. The emote strategy is in it too, so a free bot can greet a real player when
 // the owner turns AiPlayerbot.RandomBotGreet on (off by default; GreetAction does the gating). `rpg` is added by the factory on top of this array when
 // AiPlayerbot.AutoDoQuests is on (a config choice, not part of the pure kit). Core-free, so
@@ -47,10 +49,12 @@ inline char const* FreeSpecStrategy(std::uint8_t classId)
 
 // The rest of the kit, in the order the factory adds it. `nullptr` ends the array (Strategy::addStrategies takes a NULL-terminated
 // list). Everything here is registered in the slice's context. `gather` is TortoiseBots's always-on node sweep (every bot's
-// non-combat kit carries it there); TortoiseBots.World.Professions gates the row, not the kit.
+// non-combat kit carries it there); TortoiseBots.World.Professions gates the row, not the kit. `group` and `guild` are the
+// social kit: invite a nearby real player or guildmate to the party, leave a party whose leader is AFK or far away, invite an
+// unguilded player into the bot's guild and buy the guild tabard.
 inline char const* const* FreeWorldKit()
 {
-    static char const* const kit[] = { "grind", "travel", "food", "loot", "gather", "roll", "default", "buff", "emote", nullptr };
+    static char const* const kit[] = { "grind", "group", "guild", "travel", "food", "loot", "gather", "roll", "default", "buff", "emote", nullptr };
     return kit;
 }
 

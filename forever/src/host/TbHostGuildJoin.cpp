@@ -172,7 +172,7 @@ void LeaveOversizedGuild(Player* bot)
     if (!guildId)
         return;
     Guild const* guild = sGuildMgr->GetGuildById(guildId);
-    if (!guild || !ShouldLeaveOversized(guild->GetMembersCount()))
+    if (!guild || !ShouldLeaveOversized(guild->GetMembersCount(), sPlayerbotAIConfig.guildMaxBotLimit))
         return;
 
     std::string why;

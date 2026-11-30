@@ -492,3 +492,14 @@ ai/playerbot/strategy/actions/CastCustomSpellAction.cpp
 # forever/tools/slice_gen_context.py; the factory picks the mode per bot
 # (forever/src/slice/SliceAiFactory.cpp).
 ai/playerbot/strategy/generic/WanderStrategy.cpp
+# TBF #606 (the free-bot social kit): the group and guild strategies a free pool bot runs again, and the rows they need.
+# The invite, guild-management and tabard files are TB's classes reduced to real-player invites, the guild invite with the
+# rank right, and the tabard purchase/wear; the leave rules are the already-compiled LeaveFarAwayAction and
+# LeaveGroupAction. The staying rules are pure in ai/playerbot/policy/world/FreeSocialPolicy.h. Registered keys:
+# FREE_SOCIAL_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/generic/GroupStrategy.cpp
+ai/playerbot/strategy/generic/GuildStrategy.cpp
+ai/playerbot/strategy/actions/InviteToGroupAction.cpp
+ai/playerbot/strategy/actions/GuildManagementActions.cpp
+ai/playerbot/strategy/actions/GuildCreateActions.cpp
+ai/playerbot/strategy/triggers/GuildTriggers.cpp
