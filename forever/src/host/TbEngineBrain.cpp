@@ -385,6 +385,18 @@ void ApplyBotXpRate(Player* bot, uint32& amount)
         amount = BoostedKillXp(amount, rate);
 }
 
+bool HasActiveTravelTarget(Player* bot)
+{
+    if (!bot)
+        return false;
+    PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot->GetGUID());
+    if (!pai || !pai->GetAiObjectContext())
+        return false;
+    ai::Value<ai::TravelTarget*>* value = pai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target");
+    ai::TravelTarget* target = value ? value->Get() : nullptr;
+    return target && target->IsActive();
+}
+
 void NoteBotLevelChanged(Player* bot)
 {
     PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
@@ -972,6 +984,7 @@ namespace TortoiseBots
 {
 namespace engine
 {
+bool HasActiveTravelTarget(Player*) { return false; }
 bool Built() { return false; }
 TickBudgetConfig ReadTickBudgetConfig() { return TickBudgetConfig(); }
 std::string EnsureConfig() { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }

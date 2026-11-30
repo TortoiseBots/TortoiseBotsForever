@@ -19,6 +19,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/TravelMgr.h"
 #include "host/TbGuidKey.h"
+#include "host/travel/TbTravelCore.h"
 #include "host/TbTownActionHelpers.h"
 #include "SharedValueContext.h"
 #include "playerbot/WorldPosition.h"
@@ -153,20 +154,10 @@ bool ai::AhBuyerTripNeeded(PlayerbotAI* ai)
     static std::unordered_set<uint32> ahMaps;
     static std::once_flag ahMapsInitOnce;
     std::call_once(ahMapsInitOnce, []() {
-        EntryGuidps const& guidps = GAI_VALUE_REF(EntryGuidps, "entry guidps");
-        EntryTravelPurposeMap const& purposeMap = GAI_VALUE_REF(EntryTravelPurposeMap, "entry travel purpose");
-        for (auto const& [entry, purpose] : purposeMap)
-        {
-            if (!(purpose & (uint32)TravelDestinationPurpose::AH))
-                continue;
-            auto it = guidps.find(entry);
-            if (it == guidps.end())
-                continue;
-            for (AsyncGuidPosition const& guidp : it->second)
-            {
-                ahMaps.insert(guidp.getMapId());
-            }
-        }
+        // The maps are collected with the purpose map at boot: the spawn index is released after the boot build and
+        // rebuilding it here would pay that cost on a bot tick.
+        for (uint32 mapId : tbhost::travel::AuctionHouseMaps())
+            ahMaps.insert(mapId);
     });
 
     bool sameMapHouse = (ahMaps.find(bot->GetMapId()) != ahMaps.end());

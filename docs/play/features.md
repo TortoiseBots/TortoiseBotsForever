@@ -151,9 +151,11 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free bots seek world PvP | Yes | `AiPlayerbot.WorldPvpSeek = 2`, `AiPlayerbot.WorldPvpSeekBotPercent = 25` | [PvP](../world/queues.md) |
 | Free bots chase rare spawns | Yes | `AiPlayerbot.HuntRares = 1` | [Living world](../world/living-world.md) |
 | Free bots pick a destination and travel there by foot, flight path, boat/zeppelin, a known class teleport, a hearthstone trip home or a spellcaster portal | Always | — (`AiPlayerbot.GenerateTravelNodes = 1` builds and saves the graph) | [Travel](../world/living-world.md) |
-| Travel for quests, grind spots, towns, vendors and repairs, and leaving an outgrown zone | Yes | — | [Living world](../world/living-world.md) |
-| Free bots travel to a class trainer that teaches them a spell they can learn and pay for | Yes | — | [Living world](../world/living-world.md) |
-| Travel to the auction house, mail, bosses or gathering nodes as a destination | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| Travel for quests, grind spots, towns, vendors, repairs, auction houses, mailboxes, bosses, herb/ore nodes, and leaving an outgrown zone | Yes | `TortoiseBots.World.Auction` gates auction-house trips | [Living world](../world/living-world.md) |
+| Free bots travel to the class, mount, trade or pet trainer that teaches them a rank they can learn and pay for | Yes | — | [Living world](../world/living-world.md) |
+| Free bots travel to a guild meeting announced in the guild message of the day | Yes | — | [Living world](../world/living-world.md) |
+| Free bots travel to their own race's mount vendor when they want a mount | Yes | — | [Living world](../world/living-world.md) |
+| Travel to the auction house, mail, bosses or gathering nodes as a destination | Yes | Purpose flags come from the world data; `TortoiseBots.World.Auction` gates auction-house trips | [Living world](../world/living-world.md) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
 | Camp spots and Traveler's Tents | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
 

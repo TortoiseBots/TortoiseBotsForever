@@ -6,6 +6,10 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbTravelHelpers.h"
 #include "host/TbFishingStore.h"
+#include "host/TbHostAuction.h"
+#include "host/TbHostCapitalErrands.h"
+#include "host/TbHostTown.h"
+#include "host/travel/TbTravelCore.h"
 
 #include "playerbot/TravelMgr.h"
 #include "playerbot/TravelNode.h"
@@ -13,6 +17,8 @@
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
+#include "playerbot/strategy/values/MaintenanceValues.h"
+#include "playerbot/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/policy/travel/TravelPurposeGatePolicy.h"
 
 #include "Maps/TerrainMgr.h"
@@ -218,91 +224,13 @@ namespace
     }
 
     // ===============================================================================================================
-    // The purpose map: what a template can be visited for. The reduced classic set (grind, town, vendor, repair); the
-    // trainer, auction, mail, boss and gather purposes belong to slices this core does not build yet.
+    // The purpose map: the one the world data builds (host/travel/TbTravelCore.cpp). The compat value forwards to it so
+    // the two can never disagree on what a template is visited for.
     // ===============================================================================================================
 
     EntryTravelPurposeMap const& TravelEntryPurposeMapData()
     {
-        static EntryTravelPurposeMap const map = []()
-        {
-            uint32 const started = getMSTime();
-            EntryQuestRelationMap const& relations = TravelQuestRelationMapData();
-            // Only a template with a spawn point on maps 0/1 can become a destination: the loader drops the others, and
-            // keeping them here (about 200k rows, most of them unused) costs memory for nothing.
-            EntryGuidps const& spawns = TravelEntryGuidpsData();
-            EntryTravelPurposeMap out;
-
-            std::vector<uint32> const serviceFlags =
-            {
-                UNIT_NPC_FLAG_INNKEEPER, UNIT_NPC_FLAG_GOSSIP, UNIT_NPC_FLAG_BANKER, UNIT_NPC_FLAG_STABLEMASTER,
-                UNIT_NPC_FLAG_PETITIONER, UNIT_NPC_FLAG_TABARDDESIGNER, UNIT_NPC_FLAG_TRAINER
-            };
-
-            for (auto const& [entry, info] : sObjectMgr->GetCreatureTemplates())
-            {
-                // The legacy template filter: an invisible marker NPC is not a place to walk to.
-                if (info.flags_extra & CREATURE_FLAG_EXTRA_TRIGGER)
-                    continue;
-
-                if (spawns.find(int32(entry)) == spawns.end())
-                    continue;
-
-                DestinationPurose purpose = 0;
-
-                auto relation = relations.find(int32(entry));
-                if (relation != relations.end())
-                    for (auto const& [questId, flag] : relation->second)
-                        purpose |= flag;
-
-                uint32 const npcFlags = CreatureNpcFlagsWL4(&info);
-                for (uint32 flag : serviceFlags)
-                {
-                    if (npcFlags & flag)
-                    {
-                        purpose |= uint32(TravelDestinationPurpose::GenericRpg);
-                        break;
-                    }
-                }
-
-                if (npcFlags & UNIT_NPC_FLAG_REPAIR)
-                    purpose |= uint32(TravelDestinationPurpose::Repair);
-
-                // A flagged-but-stockless NPC is not a vendor destination: the trip would sell nothing and each hello
-                // prints a core "empty trading item list" error.
-                if ((npcFlags & UNIT_NPC_FLAG_VENDOR) && sObjectMgr->GetNpcVendorItemList(entry))
-                    purpose |= uint32(TravelDestinationPurpose::Vendor);
-
-                // Coinless wildlife is a grind destination too (XP, grey loot, skins); critters pay nothing.
-                if (CreatureGoldMinWL4(entry) > 0 || info.type != CREATURE_TYPE_CRITTER)
-                    purpose |= uint32(TravelDestinationPurpose::Grind);
-
-                if (purpose > 0)
-                    out[int32(entry)] = purpose;
-            }
-
-            for (auto const& [entry, info] : sObjectMgr->GetGameObjectTemplates())
-            {
-                if (spawns.find(-int32(entry)) == spawns.end())
-                    continue;
-
-                DestinationPurose purpose = 0;
-
-                auto relation = relations.find(-int32(entry));
-                if (relation != relations.end())
-                    for (auto const& [questId, flag] : relation->second)
-                        purpose |= flag;
-
-                if (purpose > 0)
-                    out[-int32(entry)] = purpose;
-            }
-
-            sLog.outString(">> Loaded %u travel destination purpose entries in %u ms.", uint32(out.size()),
-                GetMSTimeDiffToNow(started));
-            return out;
-        }();
-
-        return map;
+        return tbhost::travel::PurposeMap();
     }
 
     // ===============================================================================================================
@@ -351,6 +279,17 @@ namespace
             return travel_purpose::Group::Town;
         case TravelDestinationPurpose::Grind:
             return travel_purpose::Group::Grind;
+        case TravelDestinationPurpose::AH:
+            return travel_purpose::Group::Auction;
+        case TravelDestinationPurpose::Mail:
+            return travel_purpose::Group::Mail;
+        case TravelDestinationPurpose::Boss:
+            return travel_purpose::Group::Boss;
+        case TravelDestinationPurpose::GatherSkinning:
+        case TravelDestinationPurpose::GatherMining:
+        case TravelDestinationPurpose::GatherHerbalism:
+        case TravelDestinationPurpose::GatherFishing:
+            return travel_purpose::Group::Gather;
         default:
             return travel_purpose::Group::Quest;
         }
@@ -408,8 +347,9 @@ namespace ai
         return travel_purpose::Allows(GroupOf(purpose), registered);
     }
 
-    // The named purposes (city, pvp, guild meeting, guild order, petition, mount, trainer ...) are the services of other
-    // waves: W8 (auction/mail), W9 (guild), W2 (trainer). None is a travel target on this core yet.
+    // The named purposes this core serves (city, guild meeting, mount, trainer class/mount/trade/pet) are answered by the
+    // native host (tbhost::travel::NamedPurposeNeeded); the Turtle-side body keeps the purposes the module does not serve
+    // (pvp, guild order, petition, order focus/vendor) answering false.
     bool TravelNamedPurposeCompat(PlayerbotAI* /*ai*/, Player* /*bot*/, ChatHelper* /*chat*/, std::string const& /*qualifier*/,
         TravelProbeCache& /*activeTrainerProbe*/)
     {
@@ -420,7 +360,6 @@ namespace ai
     // had them either): their destinations are gated where they are built and picked.
     bool TravelPurposeNeedCompat(PlayerbotAI* ai, std::string const& qualifier, TravelProbeCache& activeNodeProbe)
     {
-        (void)activeNodeProbe;
         Player* bot = ai ? ai->GetBot() : nullptr;
         AiObjectContext* context = ai ? ai->GetAiObjectContext() : nullptr;
         if (!bot || !context)
@@ -473,6 +412,42 @@ namespace ai
             }
         case TravelDestinationPurpose::Repair:
             return AI_VALUE2(bool, "has strategy", "maintenance") && AI_VALUE(bool, "should repair") && AI_VALUE(bool, "can repair");
+        case TravelDestinationPurpose::AH:
+        {
+            // The seller leg: stock worth listing, only while the world auction house is on. The buyer leg is the
+            // organic shopping trip (its own phase slice, purse rule and same-continent check inside AhBuyerTripNeeded).
+            if (tbhost::ah::IsWorldAuctionEnabled() && tbhost::errands::AhSellableItemCount(bot) > 0)
+                return true;
+
+            uint32 const rpgPhase = ai->GetFixedBotNumber(BotTypeNumber::RPG_PHASE_NUMBER, 60, 1);
+            if (!BuyerTripPhaseOpen(rpgPhase))
+                return false;
+            return AhBuyerTripNeeded(ai);
+        }
+        case TravelDestinationPurpose::Mail:
+            return AI_VALUE(bool, "can get mail") && tbhost::town::GetUnreadMailCount(bot) > 0;
+        case TravelDestinationPurpose::Boss:
+            return AI_VALUE(bool, "can fight boss");
+        case TravelDestinationPurpose::GatherMining:
+        case TravelDestinationPurpose::GatherHerbalism:
+        {
+            if (bot->GetLevel() < 10) // below the beginner death belt every errand is a walk through mobs it cannot fight
+                return false;
+
+            SkillType const skill = purpose == TravelDestinationPurpose::GatherMining ? SKILL_MINING : SKILL_HERBALISM;
+            if (bot->GetSkillValue(skill) >= bot->GetPureMaxSkillValue(skill))
+                return false;
+
+            // A skill with headroom is not enough: without a node the search accepts, the purpose parks a minute and
+            // re-asks (the Turtle live logs: mostly "0:empty" searches). Same window and acceptance as the request.
+            return activeNodeProbe.Get([&]()
+            {
+                PlayerTravelInfo const info(bot);
+                DestinationList const nodes = sTravelMgr.GetDestinations(info, uint32(purpose), {}, true, 10000.0f);
+                return std::any_of(nodes.begin(), nodes.end(),
+                    [&](TravelDestination* node) { return node->IsActive(bot, info); });
+            });
+        }
         default:
             return false;
         }

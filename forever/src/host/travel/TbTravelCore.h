@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 
 #include "DatabaseEnv.h"
 #include "playerbot/TravelMgr.h"
@@ -21,8 +22,12 @@ ai::EntryQuestRelationMap const& QuestRelations();
 ai::EntryGuidps const& SpawnIndex();
 void ReleaseSpawnIndex();
 
-// entry -> the purposes the template can serve: grind, town, vendor and repair.
+// entry -> the purposes the template can serve: grind, town, vendor, repair, trainer, auction house, boss, mail, gather,
+// spell focus.
 ai::EntryTravelPurposeMap const& PurposeMap();
+
+// The maps that hold an auctioneer spawn (built with the purpose map).
+std::set<uint32> const& AuctionHouseMaps();
 
 // The spawn's top level from the classic level table (an entry without a row is unknown, above every level window).
 int32 CreatureMaxLevel(uint32 entry);

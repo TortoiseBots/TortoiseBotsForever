@@ -1,19 +1,33 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/TbHostAltBots.h"
+#include "host/TbHostAuction.h"
+#include "host/TbHostCapitalErrands.h"
+#include "host/TbMountShop.h"
+#include "host/TbHostTown.h"
+#include "host/TbTownHelpers.h"
 #include "host/travel/TbClassTrainerSearch.h"
 #include "host/travel/TbTrainerTripPlan.h"
+
+#include "runtime/HireLifecycle.h"
 
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/policy/rpg/LocalPickPolicy.h"
+#include "playerbot/policy/travel/MountShopPolicy.h"
+#include "playerbot/policy/travel/TravelErrandPolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
 #include "playerbot/strategy/values/TravelValues.h"
+#include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/policy/town/TownErrandPolicy.h"
 
 #include "CreatureData.h"
+#include "Guild.h"
+#include "GuildMgr.h"
 #include "DB2Stores.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -254,6 +268,269 @@ void ForEachLearnableClassSpell(Player const* bot, Visit&& visit)
         visit(*row);
 }
 
+
+// =====================================================================================================================
+// The other trainer trips (mount, tradeskill, pet): one catalog of every trainer's own rows, read once, and a per-bot
+// cache of the rows that are due now (the price is compared on every ask, as the class list does).
+// =====================================================================================================================
+
+struct CatalogRow
+{
+    uint32_t entry = 0;
+    uint32_t spellId = 0;
+    uint32_t taught = 0;
+    uint32_t cost = 0;
+    uint32_t reqSkillLine = 0;
+    uint32_t reqSkillRank = 0;
+    uint8_t reqLevel = 0;
+    std::array<uint32_t, 3> reqAbility = {};
+    Trainer::Type kind = Trainer::Type::None;
+    bool riding = false;
+    bool pet = false;
+};
+
+struct TrainerCatalog
+{
+    std::vector<CatalogRow> rows;
+    std::set<uint32_t> requiredSkills;
+};
+
+// A row that teaches a pet ability, read from the spell's own effects (the trainer's helper asserts the spell exists,
+// which a stale trainer row must not do at boot).
+bool TeachesPetAbilitySafe(SpellInfo const* info)
+{
+    if (!info)
+        return false;
+    for (SpellEffectInfo const& effect : info->GetEffects())
+        if ((effect.Effect == SPELL_EFFECT_LEARN_SPELL || effect.Effect == SPELL_EFFECT_LEARN_PET_SPELL) &&
+            effect.TriggerSpell && sSpellMgr->IsPetAbility(effect.TriggerSpell))
+            return true;
+    return false;
+}
+
+bool IsRidingSpellRow(uint32_t spellId)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!info)
+        return false;
+    for (SpellEffectInfo const& effect : info->GetEffects())
+        if (effect.IsEffect(SPELL_EFFECT_SKILL) && effect.MiscValue == SKILL_RIDING)
+            return true;
+    return false;
+}
+
+TrainerCatalog const& Catalog()
+{
+    static TrainerCatalog const catalog = []()
+    {
+        TrainerCatalog out;
+        for (auto const& [entry, info] : ObjectMgr::instance()->GetCreatureTemplates())
+        {
+            if (!(info.npcflag & UNIT_NPC_FLAG_TRAINER))
+                continue;
+            uint32_t const trainerId = ObjectMgr::instance()->GetCreatureDefaultTrainer(entry);
+            Trainer::Trainer const* trainer = trainerId ? ObjectMgr::instance()->GetTrainer(trainerId) : nullptr;
+            if (!trainer)
+                continue;
+            for (Trainer::Spell const& spell : trainer->GetSpells())
+            {
+                CatalogRow row;
+                row.entry = entry;
+                row.spellId = spell.SpellId;
+                row.taught = TaughtSpell(spell.SpellId);
+                row.cost = spell.MoneyCost;
+                row.reqLevel = spell.ReqLevel;
+                row.reqSkillLine = spell.ReqSkillLine;
+                row.reqSkillRank = spell.ReqSkillRank;
+                for (std::size_t i = 0; i < row.reqAbility.size() && i < spell.ReqAbility.size(); ++i)
+                    row.reqAbility[i] = spell.ReqAbility[i];
+                row.kind = trainer->GetType();
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spell.SpellId, DIFFICULTY_NONE);
+                row.riding = IsRidingSpellRow(spell.SpellId);
+                row.pet = TeachesPetAbilitySafe(spellInfo);
+                if (row.reqSkillLine)
+                    out.requiredSkills.insert(row.reqSkillLine);
+                if (row.riding)
+                    out.requiredSkills.insert(SKILL_RIDING);
+                out.rows.push_back(row);
+            }
+        }
+        return out;
+    }();
+    return catalog;
+}
+
+bool RowDueIgnoringMoney(Player const* bot, CatalogRow const& row)
+{
+    bool const known = bot->HasSpell(row.spellId) || (row.taught && bot->HasSpell(row.taught));
+    bool const classRaceOk = bot->IsSpellFitByClassAndRace(row.spellId);
+    bool prereqsOk = !row.reqSkillLine || bot->GetSkillValue(row.reqSkillLine) >= row.reqSkillRank;
+    for (uint32_t req : row.reqAbility)
+        if (req && !bot->HasSpell(req))
+            prereqsOk = false;
+    return ai::TrainerRankDueAndAffordable(known, bot->GetLevel(), row.reqLevel, classRaceOk, prereqsOk,
+        row.cost, 1.0f, UINT32_MAX);
+}
+
+bool RowMatchesTrainerType(CatalogRow const& row, TrainerType type)
+{
+    switch (type)
+    {
+    case TRAINER_TYPE_MOUNTS:
+        return row.riding && row.kind != Trainer::Type::Pet;
+    case TRAINER_TYPE_TRADESKILLS:
+        return row.kind == Trainer::Type::Tradeskill;
+    case TRAINER_TYPE_PETS:
+        return row.kind == Trainer::Type::Pet || row.pet;
+    default:
+        return false;
+    }
+}
+
+bool TradeRowFitsBot(Player const* bot, CatalogRow const& row)
+{
+    if (!row.reqSkillLine)
+        return true;
+    if (bot->HasSkill(row.reqSkillLine))
+        return true;
+    // A first-rank primary the bot could still take up, but never a third (the factory grants two).
+    return row.reqSkillRank == 0 && IsPrimaryProfessionSkill(row.reqSkillLine) &&
+        bot->GetFreePrimaryProfessionPoints() > 0;
+}
+
+TrainerStateKey GenericStateKey(Player const* bot)
+{
+    TrainerStateKey key;
+    key.level = bot->GetLevel();
+    key.knownSpells = uint32_t(bot->GetSpellMap().size());
+    for (uint32_t skill : Catalog().requiredSkills)
+        key.requiredSkills = key.requiredSkills * 1000003u + bot->GetSkillValue(skill);
+    return key;
+}
+
+struct GenericKindRows
+{
+    TrainerStateKey key;
+    bool built = false;
+    std::vector<std::pair<int32_t, uint32_t>> rows; // entry, cheapest due price
+};
+
+std::mutex& GenericCacheLock()
+{
+    static std::mutex lock;
+    return lock;
+}
+
+std::unordered_map<uint64_t, GenericKindRows>& GenericCache()
+{
+    static std::unordered_map<uint64_t, GenericKindRows> cache;
+    return cache;
+}
+
+uint64_t GenericCacheKey(Player const* bot, TrainerType type)
+{
+    return uint64_t(bot->GetGUID().GetCounter()) * 8u + uint64_t(type);
+}
+
+// The trainer entries of one type with a row this bot can learn now, the price left out (the ask compares it against the
+// purse it may spend). Cached per bot and type on the level, the known spells and the skills the catalog names.
+std::vector<std::pair<int32_t, uint32_t>> GenericTrainerRows(Player const* bot, TrainerType type)
+{
+    std::lock_guard<std::mutex> guard(GenericCacheLock());
+    if (GenericCache().size() > 4096) // a long-lived realm drops the states of bots that logged out long ago
+        GenericCache().clear();
+    GenericKindRows& cached = GenericCache()[GenericCacheKey(bot, type)];
+    TrainerStateKey const now = GenericStateKey(bot);
+    if (cached.built && cached.key == now)
+        return cached.rows;
+
+    cached.key = now;
+    cached.built = true;
+    cached.rows.clear();
+    std::map<int32_t, uint32_t> cheapest;
+    for (CatalogRow const& row : Catalog().rows)
+    {
+        if (!RowMatchesTrainerType(row, type))
+            continue;
+        if (type == TRAINER_TYPE_TRADESKILLS && !TradeRowFitsBot(bot, row))
+            continue;
+        if (!RowDueIgnoringMoney(bot, row))
+            continue;
+        auto found = cheapest.find(int32_t(row.entry));
+        if (found == cheapest.end() || row.cost < found->second)
+            cheapest[int32_t(row.entry)] = row.cost;
+    }
+    cached.rows.assign(cheapest.begin(), cheapest.end());
+    return cached.rows;
+}
+
+bool ManualBool(ai::AiObjectContext* context, std::string const& key)
+{
+    if (!context)
+        return false;
+    if (ai::Value<bool>* value = context->GetValue<bool>("manual bool", key))
+        return value->Get();
+    return false;
+}
+
+time_t ManualTime(ai::AiObjectContext* context, std::string const& key)
+{
+    if (!context)
+        return 0;
+    if (ai::Value<time_t>* value = context->GetValue<time_t>("manual time", key))
+        return value->Get();
+    return 0;
+}
+
+bool ContextBool(ai::AiObjectContext* context, char const* name)
+{
+    if (!context)
+        return false;
+    if (ai::Value<bool>* value = context->GetValue<bool>(name))
+        return value->Get();
+    return false;
+}
+
+// The four trip kinds a named-trainer request can ask for; class keeps its own table above.
+TrainerType TrainerTypeOfName(std::string const& name, bool& classTrip)
+{
+    classTrip = name == "trainer class";
+    if (name == "trainer mount")
+        return TRAINER_TYPE_MOUNTS;
+    if (name == "trainer trade")
+        return TRAINER_TYPE_TRADESKILLS;
+    if (name == "trainer pet")
+        return TRAINER_TYPE_PETS;
+    return TRAINER_TYPE_CLASS;
+}
+
+float TrainerTripWindow(Player const* bot, PlayerbotAI* ai, TrainerType type)
+{
+    bool const masterless = sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster();
+    if (type == TRAINER_TYPE_CLASS)
+        return ClassTrainerRequestMaxDistance(masterless, bot->GetLevel(), LearnableClassSpells(bot), 10000.0f);
+    return CampRequestMaxDistance(masterless, bot->GetLevel(), 10000.0f);
+}
+
+bool AnyActiveTrainerInReach(Player* bot, std::vector<int32_t> const& entries, float window,
+    ai::TravelProbeCache& reachProbe)
+{
+    if (entries.empty())
+        return false;
+    return reachProbe.Get([&]()
+    {
+        ai::PlayerTravelInfo const info(bot);
+        // Same search the chooser runs for the request: one acceptance rule for the need and the pick.
+        ai::PartitionedTravelList const found = sTravelMgr.GetPartitions(ai::WorldPosition(bot),
+            ai::travelPartitions, info, (uint32_t)ai::TravelDestinationPurpose::Trainer, entries, false, window);
+        for (auto const& [partition, points] : found)
+            for (ai::TravelPoint const& point : points)
+                if (ai::TravelDestination* trainer = std::get<0>(point); trainer && trainer->IsActive(bot, info))
+                    return true;
+        return false;
+    });
+}
+
 } // namespace
 
 uint32_t CreaturePurposes(CreatureTemplate const& info)
@@ -282,6 +559,63 @@ uint32_t LearnableClassSpells(Player const* bot)
     return uint32_t(spells.size());
 }
 
+
+void WarmTravelErrandData()
+{
+    (void)Catalog();
+}
+
+std::vector<int32_t> AvailableTrainerEntries(Player* bot, uint32_t type, uint32_t spendable)
+{
+    std::vector<int32_t> entries;
+    if (!bot || type == TRAINER_TYPE_CLASS)
+        return entries;
+    for (auto const& [entry, cost] : GenericTrainerRows(bot, TrainerType(type)))
+        if (cost <= spendable)
+            entries.push_back(entry);
+    return entries;
+}
+
+std::vector<int32_t> MountVendorEntries(Player* bot)
+{
+    if (!bot)
+        return {};
+    MountShopPolicy::MountTier const tier =
+        mountshop::IsEpicTier(bot->GetLevel()) ? MountShopPolicy::MountTier::Epic : MountShopPolicy::MountTier::Normal;
+    uint32_t const key = (uint32_t(bot->GetRace()) << 8) | (tier == MountShopPolicy::MountTier::Epic ? 1u : 0u);
+
+    static std::mutex mutex;
+    static std::map<uint32_t, std::vector<int32_t>> cache;
+    {
+        std::lock_guard<std::mutex> guard(mutex);
+        auto found = cache.find(key);
+        if (found != cache.end())
+            return found->second;
+
+        MountShopPolicy::MountItemSpan const mounts = MountShopPolicy::GetRacialMounts(bot->GetRace(), tier);
+        std::set<int32_t> entries;
+        for (auto const& [entry, info] : ObjectMgr::instance()->GetCreatureTemplates())
+        {
+            if (!(info.npcflag & UNIT_NPC_FLAG_VENDOR))
+                continue;
+            VendorItemData const* items = ObjectMgr::instance()->GetNpcVendorItemList(entry);
+            if (!items)
+                continue;
+            for (uint32_t slot = 0; slot < items->GetItemCount(); ++slot)
+            {
+                VendorItem const* item = items->GetItem(slot);
+                if (item && mounts.contains(item->item))
+                {
+                    entries.insert(int32_t(entry));
+                    break;
+                }
+            }
+        }
+        cache[key] = std::vector<int32_t>(entries.begin(), entries.end());
+        return cache[key];
+    }
+}
+
 ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai::PlayerTravelInfo const& info,
     std::vector<int32> const& entries, float window)
 {
@@ -290,48 +624,104 @@ ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai
 
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier, ai::TravelProbeCache& reachProbe)
 {
-    if (qualifier != "trainer class" || !ai || !bot)
+    if (!ai || !bot)
         return false;
 
-    TrainerTripFacts facts;
-    facts.freeBot = sRandomBotFacade.IsFreeBot(bot);
-    facts.realPlayerMaster = ai->HasRealPlayerMaster();
+    ai::AiObjectContext* const context = ai->GetAiObjectContext();
+    bool const freeBot = sRandomBotFacade.IsFreeBot(bot);
+    bool const realPlayerMaster = ai->HasRealPlayerMaster();
+    bool const autonomousAlt = tbhost::altbots::IsAutonomous(bot->GetGUID());
+    bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
 
-    // The park TrainerAction sets after a visit that taught nothing or could not pay (10 minutes, or until a level-up).
-    if (ai::AiObjectContext* context = ai->GetAiObjectContext())
-        if (ai::Value<time_t>* park = context->GetValue<time_t>("manual time", "no travel purpose until::" + qualifier))
-            facts.parked = park->Get() > time(nullptr);
-
-    if (!facts.freeBot || facts.realPlayerMaster || facts.parked)
-        return false;
-
-    // The cheapest learnable rank against the money the visit may spend (TrainerAction::Learn checks the same
-    // TrainerSpendableMoney, `free money for::spells`), not the whole purse.
-    ForEachLearnableClassSpell(bot, [&](ClassRow const& row) { FoldTrainerRow(facts, ReadRow(bot, row)); });
-    facts.spendable = ai::TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS);
-    if (!TrainerTripWorthProbing(facts))
-        return false;
-
-    // Reach, as the Turtle need asked (activeTrainerProbe): an active trainer of the payable ones that the chooser's own
-    // search (ClassTrainerSearch: the same window, partitions and IsLocationLevelValid area rule) returns from here.
-    // Without it a bot far from its trainers, or near one in an area rated above its level (a capital at 10, a starter
-    // zone at 6-8 for a level 5-9 bot), asked, found nothing and parked a minute, every minute. Kept for
-    // TravelProbeCache::kTtlSec.
-    std::vector<int32_t> const entries = AvailableClassTrainers(bot, facts.spendable);
-    float const window = ai::ClassTrainerRequestMaxDistance(facts.freeBot && !facts.realPlayerMaster, bot->GetLevel(),
-        LearnableClassSpells(bot), 10000.0f);
-    facts.trainerInReach = !entries.empty() && reachProbe.Get([&]()
+    if (qualifier == "city")
     {
-        ai::PlayerTravelInfo const info(bot);
-        ai::PartitionedTravelList const found = ClassTrainerSearch(ai::WorldPosition(bot), info,
-            std::vector<int32>(entries.begin(), entries.end()), window);
-        for (auto const& [partition, points] : found)
-            for (ai::TravelPoint const& point : points)
-                if (ai::TravelDestination* trainer = std::get<0>(point); trainer && trainer->IsActive(bot, info))
-                    return true;
+        if (!freeBot || realPlayerMaster)
+            return false;
+
+        // The capital's business is the auction house: stock worth listing, or the organic shopping trip. The seller
+        // leg has no phase gate of its own; the buyer leg does (AhBuyerTripNeeded) and the city errand shares the
+        // first 20 minutes of the hour, as on the Turtle side.
+        uint32_t const rpgPhase = ai->GetFixedBotNumber(BotTypeNumber::RPG_PHASE_NUMBER, ai::kBuyerTripPhaseMax, 1);
+        bool const auctionBusiness =
+            (tbhost::ah::IsWorldAuctionEnabled() && tbhost::errands::AhSellableItemCount(bot) > 0) ||
+            (ai::BuyerTripPhaseOpen(rpgPhase) && ai::AhBuyerTripNeeded(ai));
+
+        return ai::travel_errand::CityTripAllowed(bot->GetLevel(), autonomousAlt, ai::WorldPosition(bot).isOverworld(),
+            ManualBool(context, "is travel refresh"), auctionBusiness, rpgPhase);
+    }
+
+    if (qualifier == "guild meeting")
+    {
+        if (!bot->GetGuildId())
+            return false;
+        Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
+        if (!guild)
+            return false;
+
+        std::string location;
+        uint32_t startMinute = 0, endMinute = 0;
+        if (!ai::travel_errand::ParseGuildMeetingMotd(guild->GetMOTD(), location, startMinute, endMinute))
+            return false;
+
+        time_t const now = time(nullptr);
+        tm const local = *localtime(&now);
+        return ai::travel_errand::MeetingWindowOpen(uint32_t(local.tm_hour * 60 + local.tm_min), startMinute, endMinute);
+    }
+
+    if (qualifier == "mount")
+    {
+        return ai::travel_errand::MountVendorTripAllowed(freeBot, realPlayerMaster, autonomousAlt, hired,
+            ContextBool(context, "can buy mount"), !MountVendorEntries(bot).empty());
+    }
+
+    if (qualifier.compare(0, 7, "trainer") != 0)
         return false;
-    });
-    return TrainerTripNeeded(facts);
+
+    bool classTrip = false;
+    TrainerType const type = TrainerTypeOfName(qualifier, classTrip);
+    bool const parked = ManualTime(context, "no travel purpose until::" + qualifier) > time(nullptr);
+
+    if (classTrip)
+    {
+        TrainerTripFacts facts;
+        facts.freeBot = freeBot;
+        facts.realPlayerMaster = realPlayerMaster;
+        facts.parked = parked;
+        if (!facts.freeBot || facts.realPlayerMaster || facts.parked)
+            return false;
+
+        // The cheapest learnable rank against the money the visit may spend (TrainerAction::Learn checks the same
+        // TrainerSpendableMoney, `free money for::spells`), not the whole purse.
+        ForEachLearnableClassSpell(bot, [&](ClassRow const& row) { FoldTrainerRow(facts, ReadRow(bot, row)); });
+        facts.spendable = ai::TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS);
+        if (!TrainerTripWorthProbing(facts))
+            return false;
+
+        // Reach, as the Turtle need asked (activeTrainerProbe): an active trainer of the payable ones that the chooser's
+        // own search (ClassTrainerSearch: the same window, partitions and IsLocationLevelValid area rule) returns from
+        // here. Without it a bot far from its trainers, or near one in an area rated above its level, asked, found
+        // nothing and parked a minute, every minute (live on the Turtle side: ~1000 empty searches in 20 minutes).
+        std::vector<int32_t> const entries = AvailableClassTrainers(bot, facts.spendable);
+        float const window = TrainerTripWindow(bot, ai, TRAINER_TYPE_CLASS);
+        facts.trainerInReach = AnyActiveTrainerInReach(bot, entries, window, reachProbe);
+        return TrainerTripNeeded(facts);
+    }
+
+    if (!ai::travel_errand::TrainerTripAllowed(freeBot, realPlayerMaster, parked, autonomousAlt, classTrip, true))
+        return false;
+
+    // A riding trip only exists while the bot still needs its riding skill; the mount itself is the "mount" errand.
+    if (type == TRAINER_TYPE_MOUNTS && mountshop::NeedOf(bot) != mountshop::Need::TrainRiding)
+        return false;
+    // Pet abilities train the hunter's own pet, so a bot without one has nothing to learn there.
+    if (type == TRAINER_TYPE_PETS && (bot->GetClass() != CLASS_HUNTER || !bot->GetPet()))
+        return false;
+
+    std::vector<int32_t> const entries = AvailableTrainerEntries(bot, type, ai::TrainerSpendableMoney(ai, type));
+    if (!ai::travel_errand::TrainerTripAllowed(freeBot, realPlayerMaster, parked, autonomousAlt, classTrip,
+        AnyActiveTrainerInReach(bot, entries, TrainerTripWindow(bot, ai, type), reachProbe)))
+        return false;
+    return true;
 }
 
 } // namespace travel
