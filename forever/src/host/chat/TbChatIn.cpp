@@ -10,6 +10,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbH3.h"          // h3::Rec, for the `.tb state` block
 #include "host/TbHostGuildJoin.h"   // TBF #30: a player's whisper asking a bot-run guild for an invite
+#include "host/TbHostBotLfg.h"      // #550: a player's whisper to a bot LFG crew leader
 #include "host/TbHostObjectUse.h"   // #14: `use`, `ritual`, `soulstone` claimed before the inbox
 #include "host/TbHostBank.h"        // #617: `bank`, `gbank`/`gb` claimed before the inbox
 #endif
@@ -188,10 +189,16 @@ void Resolve(Arrival const& line)
             && RealPlayer(sender) && !BotMgr::Instance().IsBot(sender->GetGUID())
             && tbhost::objuse::HandleChat(receiver, sender, false, line.text))
             return;
-        // #617: `bank`, `gbank` and `gb` answer here too; the same claim runs in `.tb hear`.
+        // `bank`, `gbank` and `gb` answer here too; the same claim runs in `.tb hear`.
         if (line.kind == KindWhisper && line.lang != LangAddon && line.lang != LangAddonLogged
             && RealPlayer(sender) && !BotMgr::Instance().IsBot(sender->GetGUID())
             && tbhost::bank::HandleChat(receiver, sender, false, line.text))
+            return;
+        // A whisper to a waiting bot LFG crew's leader is the crew's (`inv`, a hint, a refusal), never the engine's
+        // chat commands.
+        if (line.kind == KindWhisper && line.lang != LangAddon && line.lang != LangAddonLogged
+            && RealPlayer(sender) && !BotMgr::Instance().IsBot(sender->GetGUID())
+            && botlfg::HandleWhisper(receiver, sender, line.text))
             return;
 #endif
         Consider(receiver, sender, line.kind, line.lang, line.text, false);

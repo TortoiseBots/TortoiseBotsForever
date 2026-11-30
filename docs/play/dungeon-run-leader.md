@@ -156,7 +156,9 @@ A player can ask the server to fill his own group with bots:
 .bot lfg leave
 ```
 
-The caller becomes the party's leader and the module adds bots one at a time, on its own timer (`AiPlayerbot.RandomBotLftUpdateInterval`, default `15000` ms, clamped 5000–60000 ms) at most `AiPlayerbot.RandomBotLftMaxFillsPerInterval` per pass (default 1), while `AiPlayerbot.RandomBotLftEnabled` is on (default 1). `status` names the dungeon, the role, the slots still open and the bots already added; `leave` releases them. This is not the run leader: a bot LFG group with its own leader is not on ForeverCore yet.
+The caller becomes the party's leader and the module adds bots one at a time, on its own timer (`AiPlayerbot.RandomBotLftUpdateInterval`, default `15000` ms, clamped 5000–60000 ms) at most `AiPlayerbot.RandomBotLftMaxFillsPerInterval` per pass (default 1), while `AiPlayerbot.RandomBotLftEnabled` is on (default 1). `status` names the dungeon, the role, the slots still open and the bots already added; `leave` releases them.
+
+The other way in needs no command: with `AiPlayerbot.BotLfgGroups = 1` and `AiPlayerbot.DungeonSelfClear = 1`, bot crews wait in LookingForGroup with one role open and invite a player who whispers the leader `inv`. That is the server's own group, not the run leader's; it does not walk itself to the dungeon. See [Dungeon & battleground queues](../world/queues.md#bot-formed-lfg-crews).
 
 ## Run leader
 

@@ -1341,6 +1341,28 @@ TortoiseBots: LFG fill: released Mtank (player left)
 tank, healer, dps, dps`, `TortoiseBots: lfg: waiting for Stratholme (39) as dps; need ...; filled ...`,
 `TortoiseBots: lfg: left; released 2 bot(s)`, and a refusal as `TortoiseBots: lfg: refused <code>: <text>`.
 
+## Bot LFG crews (`AiPlayerbot.BotLfgGroups`)
+
+With `AiPlayerbot.BotLfgGroups = 1` and `AiPlayerbot.DungeonSelfClear = 1`, the server forms its own crews of four free
+world bots from a proven plan (`ai_bot_lfg_plan`, 19 plans with their level band and faction), leaves one role open for
+a player, and advertises in that faction's LookingForGroup channel. The leader answers a whisper (`inv`, `invite` or
+`join`) with an invite, and a real player who accepts takes the open slot. The bots then follow the player. A player who
+does not whisper in time is replaced by a free bot of the open role
+(`AiPlayerbot.BotLfgFillAfterMinutes`, default 10); that bot-only group is released after two minutes.
+`AiPlayerbot.BotLfgGroupsPer100Bots` (default 1) and `AiPlayerbot.BotLfgMaxGroups` (default 5) cap the count;
+`AiPlayerbot.BotLfgOnlyWithPlayersOnline` (default 1) keeps crews from forming on an empty server, and
+`AiPlayerbot.BotLfgChat = 0` stops the posts and answers a whisper as full. A crew is released when the player leaves,
+a member is lost and no free bot replaces it, the leader leaves, the switch goes off or the server shuts down.
+
+The service's `Server.log` lines (grep `bot LFG`):
+```
+TortoiseBots: bot LFG: enabled: 1 groups per 100 bots, at most 5, hold 10 min, chat 1, only with players 1
+TortoiseBots: bot LFG: group 1 (deadmines, alliance): formed: leader Mtank (tank), Mheal (healer), Mdps (dps), Mdps (dps); open: dps; band 16-24
+TortoiseBots: bot LFG: group 1 (deadmines, alliance): posted in LookingForGroup: LF1M dps Deadmines 16-24, w me inv
+TortoiseBots: bot LFG: group 1 (deadmines, alliance): whisper from Flivmage: invite
+TortoiseBots: bot LFG: group 1 (deadmines, alliance): a player joined: Flivmage
+```
+
 ## Spell-school switch read-out (#48)
 
 ### `.tb school <bot|party [leader]> [#token]`

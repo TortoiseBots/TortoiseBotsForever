@@ -6,6 +6,11 @@
 // player who queued (BotMgr::GroupWith), sets the group's LFG role bits and forces the bot's kit role, then lets them
 // go when the player leaves. AiPlayerbot.RandomBotLft* are TB's keys and defaults.
 //
+// The bot-formed crews (host/TbHostBotLfg.h) are the other half of the dungeon finder: server-owned groups of four
+// world bots that advertise in LookingForGroup and take a player into their open slot. They are gated by
+// AiPlayerbot.BotLfgGroups and AiPlayerbot.DungeonSelfClear, not by the fill's keys, and share only the role vocabulary
+// of host/TbLfgFillPure.h.
+//
 // The decisions are pure (host/TbLfgFillPure.h); this header is the live side. Everything runs on the world thread.
 #pragma once
 
