@@ -116,6 +116,7 @@ Added in `forever/src/slice/SliceLinkStubs.cpp`, each with the three statements 
 
 Host services (rule c, `forever/src/host/`): none needed. Files added to the slice (rule b): none. New unported row: `item usage` (the four `ItemUsageValue` stand-ins).
 Removed: the seven `LootObject` / `LootObjectStack` stand-ins of slice 1 (`SliceLinkStubs.cpp`, former lines 310-317) and their row `loot object stack`, because `LootObjectStack.cpp` is real now.
+`WorldBuffAction::NeedWorldBuffs` is no longer a stand-in either: `ai/playerbot/strategy/actions/WorldBuffAction.cpp` is in the slice and answers from the `AiPlayerbot.WorldBuff` lines.
 
 ## 8. Host test commands (`forever/src/TbScripts.cpp`, spec section 7)
 

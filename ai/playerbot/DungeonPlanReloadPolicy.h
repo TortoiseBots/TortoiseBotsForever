@@ -87,6 +87,7 @@ namespace ai
         std::uint32_t skippedBosses = 0;
         std::uint32_t skippedNeeds = 0;      // refused ai_dungeon_leg_need rows
         std::uint32_t badUnits = 0;          // plans with a cut or dropped cc_priority / cc_always / kill_first / cc_never list
+        std::uint32_t refusedPlans = 0;      // plans the world data check refused (map, entry, item or spawn missing)
         std::vector<std::string> refusals;   // the first kNamedRefusals refused rows, in words
         // Rows each query handed the loader (accepted or not): a reload compares them with the table's row count
         // (TableRead), since the core's Query answers null both for an error and for no rows.
@@ -98,7 +99,7 @@ namespace ai
                 refusals.push_back(what);
         }
 
-        std::uint32_t Refused() const { return skippedPlans + skippedLegs + skippedSteps + skippedBosses + skippedNeeds + badUnits; }
+        std::uint32_t Refused() const { return skippedPlans + skippedLegs + skippedSteps + skippedBosses + skippedNeeds + badUnits + refusedPlans; }
     };
 
     // A cheap revision of one table: its row count and a sum of a checksum of every row's loaded columns, read by a query
@@ -168,14 +169,15 @@ namespace ai
     }
 
     // The boot log's line, without its ">> " prefix:
-    // "Loaded 11 dungeon plans, 3340 steps, 70 dungeon bosses (0 plans, 0 steps and 0 boss rows skipped)".
+    // "Loaded 11 dungeon plans, 3340 steps, 70 dungeon bosses (0 plans, 0 steps and 0 boss rows skipped, 0 refused against this world)".
     inline std::string PlanLoadSummary(const DungeonPlanTable& table, const PlanLoadCounts& counts)
     {
-        char line[200];
+        char line[256];
         std::snprintf(line, sizeof(line),
-            "Loaded %u dungeon plans, %u steps, %u dungeon bosses (%u plans, %u steps and %u boss rows skipped)",
+            "Loaded %u dungeon plans, %u steps, %u dungeon bosses (%u plans, %u steps and %u boss rows skipped, %u refused against this world)",
             static_cast<unsigned>(table.PlanCount()), static_cast<unsigned>(table.StepCount()),
-            static_cast<unsigned>(table.BossCount()), counts.skippedPlans, counts.skippedSteps, counts.skippedBosses);
+            static_cast<unsigned>(table.BossCount()), counts.skippedPlans, counts.skippedSteps, counts.skippedBosses,
+            counts.refusedPlans);
         return line;
     }
 
@@ -225,7 +227,8 @@ namespace ai
             std::string why = std::to_string(counts.skippedPlans) + " plan, " + std::to_string(counts.skippedLegs) +
                 " leg, " + std::to_string(counts.skippedSteps) +
                 " step, " + std::to_string(counts.skippedBosses) + " boss and " + std::to_string(skippedTactics) +
-                " boss tactic rows refused, " + std::to_string(counts.badUnits) + " plans with bad unit lists";
+                " boss tactic rows refused, " + std::to_string(counts.badUnits) + " plans with bad unit lists, " +
+                std::to_string(counts.refusedPlans) + " plans refused against this world";
             for (const std::string& r : counts.refusals)
                 why += "; " + r;
             return why + " (the server log names every row)";
