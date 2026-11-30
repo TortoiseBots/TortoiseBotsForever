@@ -212,9 +212,9 @@ bool PlayerbotAI::HandlesBotOutgoingOpcode(uint16 opcode)
     // HandleBotOutgoingPacket also reads these directly, outside the
     // PacketHandlingHelper queue.
     static OpcodeSet const set = BuildOpcodeSet(kBotOutgoingPacketHandlers, kBotOutgoingPacketHandlerCount,
-        { SMSG_SPELL_FAILURE, SMSG_SPELL_DELAYED, SMSG_MESSAGECHAT, SMSG_MOVE_KNOCK_BACK,
-          SMSG_FORCE_WALK_SPEED_CHANGE, SMSG_FORCE_RUN_BACK_SPEED_CHANGE, SMSG_FORCE_SWIM_SPEED_CHANGE,
-          SMSG_FORCE_SWIM_BACK_SPEED_CHANGE, SMSG_FORCE_TURN_RATE_CHANGE });
+        { uint16(SMSG_SPELL_FAILURE), uint16(SMSG_SPELL_DELAYED), uint16(SMSG_MESSAGECHAT), uint16(SMSG_MOVE_KNOCK_BACK),
+          uint16(SMSG_FORCE_WALK_SPEED_CHANGE), uint16(SMSG_FORCE_RUN_BACK_SPEED_CHANGE), uint16(SMSG_FORCE_SWIM_SPEED_CHANGE),
+          uint16(SMSG_FORCE_SWIM_BACK_SPEED_CHANGE), uint16(SMSG_FORCE_TURN_RATE_CHANGE) });
     return set.test(opcode);
 }
 
@@ -4806,18 +4806,14 @@ std::string PlayerbotAI::BotStateToString(BotState state)
 
 std::string PlayerbotAI::GetDefaultMovementStrategy()
 {
-    // Player master -> follow
-    if (HasActivePlayerMaster())
-        return "follow";
-
-    // A commanded bot (bound by `.tb master` to a commander that is a bot session) follows its commander too: "wander" is not a movement mode
-    // the ForeverCore slice registers, so a released pull hold (ReleasePullHold -> EnsureDefaultMovementStrategy) left the held bots with NO
-    // movement strategy and no way back into the fight (package L, live).
-    if (TortoiseBots::BotCommands::IsInCommandedGroup(bot))
-        return "follow";
-
-    // Bot/no master -> wander
-    return "wander";
+    // The same choice the kit builder makes: a real player's companion and a hire
+    // follow tightly, a battleground installs neither mode, and every other bot
+    // wanders while AiPlayerbot.UseWanderAsDefaultFollowStrategy is on.
+    return ai::DefaultFollowIsWander(HasRealPlayerMaster(),
+                                     TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
+                                     bot->InBattleground(),
+                                     sPlayerbotAIConfig.useWanderAsDefaultFollowStrategy)
+        ? "wander" : "follow";
 }
 
 bool PlayerbotAI::HasActiveMovementStrategy()

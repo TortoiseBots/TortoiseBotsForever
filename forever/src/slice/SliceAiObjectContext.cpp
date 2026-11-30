@@ -23,6 +23,7 @@
 #include "playerbot/strategy/actions/BuffAction.h"
 #include "playerbot/strategy/actions/BuyAction.h"
 #include "playerbot/strategy/actions/CancelChannelAction.h"
+#include "playerbot/strategy/actions/CastCustomSpellAction.h"
 #include "playerbot/strategy/actions/ChangeStrategyAction.h"
 #include "playerbot/strategy/actions/ChatShortcutActions.h"
 #include "playerbot/strategy/actions/CheckMountStateAction.h"
@@ -59,6 +60,7 @@
 #include "playerbot/strategy/actions/PullActions.h"
 #include "playerbot/strategy/actions/QuestRewardActions.h"
 #include "playerbot/strategy/actions/RaidConsumableAction.h"
+#include "playerbot/strategy/actions/RaidStrategyActions.h"
 #include "playerbot/strategy/actions/RangeAction.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/actions/ReadyCheckAction.h"
@@ -97,6 +99,8 @@
 #include "playerbot/strategy/actions/ValueActions.h"
 #include "playerbot/strategy/actions/WaitForAttackAction.h"
 #include "playerbot/strategy/actions/WhoAction.h"
+#include "playerbot/strategy/actions/WorldBuffAction.h"
+#include "playerbot/strategy/generic/AoeFearStrategy.h"
 #include "playerbot/strategy/generic/AttackEnemyPlayersStrategy.h"
 #include "playerbot/strategy/generic/AutoCcStrategy.h"
 #include "playerbot/strategy/generic/BattlegroundStrategy.h"
@@ -132,6 +136,7 @@
 #include "playerbot/strategy/generic/QuestStrategies.h"
 #include "playerbot/strategy/generic/RacialsStrategy.h"
 #include "playerbot/strategy/generic/RaidConsumablesStrategy.h"
+#include "playerbot/strategy/generic/RaidDungeonStrategies.h"
 #include "playerbot/strategy/generic/RangedCombatStrategy.h"
 #include "playerbot/strategy/generic/ReactionStrategy.h"
 #include "playerbot/strategy/generic/ResistGearStrategy.h"
@@ -144,17 +149,21 @@
 #include "playerbot/strategy/generic/TravelStrategy.h"
 #include "playerbot/strategy/generic/UseFoodStrategy.h"
 #include "playerbot/strategy/generic/UsePotionsStrategy.h"
+#include "playerbot/strategy/generic/WanderStrategy.h"
 #include "playerbot/strategy/generic/WorldPacketHandlerStrategy.h"
 #include "playerbot/strategy/generic/WorldPvpStrategy.h"
 #include "playerbot/strategy/triggers/BossTacticsTriggers.h"
 #include "playerbot/strategy/triggers/BotStateTriggers.h"
 #include "playerbot/strategy/triggers/ChatCommandTrigger.h"
+#include "playerbot/strategy/triggers/CureTriggers.h"
+#include "playerbot/strategy/triggers/DungeonTriggers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/triggers/HealthTriggers.h"
 #include "playerbot/strategy/triggers/LootTriggers.h"
 #include "playerbot/strategy/triggers/PullTriggers.h"
 #include "playerbot/strategy/triggers/PvpTriggers.h"
 #include "playerbot/strategy/triggers/RaidConsumableTrigger.h"
+#include "playerbot/strategy/triggers/RaidStrategyTriggers.h"
 #include "playerbot/strategy/triggers/RangeTriggers.h"
 #include "playerbot/strategy/triggers/ResistGearTriggers.h"
 #include "playerbot/strategy/triggers/RpgTriggers.h"
@@ -263,7 +272,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (78 of its keys)
+    // the registry of StrategyContext (89 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -303,6 +312,7 @@ namespace slice
             creators["mimic consumables"] = [](PlayerbotAI* ai) { return new MimicConsumableStrategy(ai); };
             creators["spread"] = [](PlayerbotAI* ai) { return new SpreadStrategy(ai); };
             creators["no blink instance"] = [](PlayerbotAI* ai) { return new NoBlinkInstanceStrategy(ai); };
+            creators["aoe fear"] = [](PlayerbotAI* ai) { return new AoeFearStrategy(ai); };
             creators["custom"] = [](PlayerbotAI* ai) { return new CustomStrategy(ai); };
             creators["map"] = [](PlayerbotAI* ai) { return new MapStrategy(ai); };
             creators["map full"] = [](PlayerbotAI* ai) { return new MapFullStrategy(ai); };
@@ -346,11 +356,21 @@ namespace slice
             creators["battleground"] = [](PlayerbotAI* ai) { return new BattlegroundStrategy(ai); };
             creators["dungeon"] = [](PlayerbotAI* ai) { return new DungeonStrategy(ai); };
             creators["boss tactics"] = [](PlayerbotAI* ai) { return new BossTacticsStrategy(ai); };
+            creators["raid boss fight"] = [](PlayerbotAI* ai) { return new RaidBossFightStrategy(ai); };
+            creators["onyxia's lair"] = [](PlayerbotAI* ai) { return new OnyxiasLairDungeonStrategy(ai); };
+            creators["molten core"] = [](PlayerbotAI* ai) { return new MoltenCoreDungeonStrategy(ai); };
+            creators["blackwing lair"] = [](PlayerbotAI* ai) { return new BlackwingLairDungeonStrategy(ai); };
+            creators["naxxramas"] = [](PlayerbotAI* ai) { return new NaxxramasDungeonStrategy(ai); };
+            creators["zul'gurub"] = [](PlayerbotAI* ai) { return new ZulgurubDungeonStrategy(ai); };
+            creators["ruins of ahn'qiraj"] = [](PlayerbotAI* ai) { return new RuinsOfAhnqirajDungeonStrategy(ai); };
+            creators["ahn'qiraj temple"] = [](PlayerbotAI* ai) { return new AhnqirajTempleDungeonStrategy(ai); };
             creators["raid consumables"] = [](PlayerbotAI* ai) { return new RaidConsumablesStrategy(ai); };
+            creators["gather"] = [](PlayerbotAI* ai) { return new GatherStrategy(ai); };
+            creators["wbuff"] = [](PlayerbotAI* ai) { return new WorldBuffStrategy(ai); };
         }
     };
 
-    // the registry of MovementStrategyContext (6 of its keys)
+    // the registry of MovementStrategyContext (7 of its keys)
     class SliceMovementStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -362,6 +382,7 @@ namespace slice
             creators["free"] = [](PlayerbotAI* ai) { return new FreeStrategy(ai); };
             creators["flee from adds"] = [](PlayerbotAI* ai) { return new FleeFromAddsStrategy(ai); };
             creators["runaway"] = [](PlayerbotAI* ai) { return new RunawayStrategy(ai); };
+            creators["wander"] = [](PlayerbotAI* ai) { return new WanderStrategy(ai); };
         }
     };
 
@@ -389,7 +410,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (146 of its keys)
+    // the registry of ActionContext (171 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -533,18 +554,43 @@ namespace slice
             creators["resist gear on"] = [](PlayerbotAI* ai) { return new ResistGearOnAction(ai); };
             creators["resist gear off"] = [](PlayerbotAI* ai) { return new ResistGearOffAction(ai); };
             creators["attack enemy player"] = [](PlayerbotAI* ai) { return new AttackEnemyPlayerAction(ai); };
+            creators["enable raid dungeon strategy"] = [](PlayerbotAI* ai) { return new RaidDungeonEnterStrategyAction(ai); };
+            creators["disable raid dungeon strategy"] = [](PlayerbotAI* ai) { return new RaidDungeonLeaveStrategyAction(ai); };
+            creators["enable raid boss fight strategy"] = [](PlayerbotAI* ai) { return new RaidBossFightEnableStrategyAction(ai); };
+            creators["disable raid boss fight strategy"] = [](PlayerbotAI* ai) { return new RaidBossFightDisableStrategyAction(ai); };
             creators["enable boss tactics strategy"] = [](PlayerbotAI* ai) { return new BossTacticsEnableStrategyAction(ai); };
             creators["disable boss tactics strategy"] = [](PlayerbotAI* ai) { return new BossTacticsDisableStrategyAction(ai); };
             creators["boss tactics interrupt"] = [](PlayerbotAI* ai) { return new BossTacticsInterruptAction(ai); };
+            creators["boss tactics dispel sweep"] = [](PlayerbotAI* ai) { return new BossTacticsDispelSweepAction(ai); };
             creators["boss tactics kill first"] = [](PlayerbotAI* ai) { return new BossTacticsKillFirstAction(ai); };
+            creators["boss tactics carrier strike"] = [](PlayerbotAI* ai) { return new BossTacticsCarrierStrikeAction(ai); };
+            creators["boss tactics hold kill"] = [](PlayerbotAI* ai) { return new BossTacticsHoldKillAction(ai); };
+            creators["boss tactics dps hold"] = [](PlayerbotAI* ai) { return new BossTacticsDpsHoldAction(ai); };
+            creators["boss tactics linked death"] = [](PlayerbotAI* ai) { return new BossTacticsLinkedDeathAction(ai); };
+            creators["boss tactics freeze"] = [](PlayerbotAI* ai) { return new BossTacticsFreezeAction(ai); };
+            creators["boss tactics flee"] = [](PlayerbotAI* ai) { return new BossTacticsFleeAction(ai); };
+            creators["boss tactics use object"] = [](PlayerbotAI* ai) { return new BossTacticsUseObjectAction(ai); };
+            creators["boss tactics object anchor"] = [](PlayerbotAI* ai) { return new BossTacticsObjectAnchorAction(ai); };
+            creators["boss tactics tank swap"] = [](PlayerbotAI* ai) { return new BossTacticsTankSwapAction(ai); };
+            creators["boss tactics tank swap hold"] = [](PlayerbotAI* ai) { return new BossTacticsTankSwapHoldAction(ai); };
+            creators["boss tactics taunt after"] = [](PlayerbotAI* ai) { return new BossTacticsTauntAfterAction(ai); };
+            creators["boss tactics tank post"] = [](PlayerbotAI* ai) { return new BossTacticsTankPostAction(ai); };
+            creators["boss tactics tank post healer"] = [](PlayerbotAI* ai) { return new BossTacticsTankPostHealerAction(ai); };
+            creators["boss tactics burn mana"] = [](PlayerbotAI* ai) { return new BossTacticsBurnManaAction(ai); };
+            creators["boss tactics ranged only"] = [](PlayerbotAI* ai) { return new BossTacticsRangedOnlyAction(ai); };
+            creators["boss tactics seek"] = [](PlayerbotAI* ai) { return new BossTacticsSeekAction(ai); };
+            creators["boss tactics spread slot"] = [](PlayerbotAI* ai) { return new BossTacticsSpreadSlotAction(ai); };
             creators["boss tactics step behind"] = [](PlayerbotAI* ai) { return new BossTacticsStepBehindAction(ai); };
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastAction(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandAction(ai); };
+            creators["boss protection potion"] = [](PlayerbotAI* ai) { return new UseBossProtectionPotionAction(ai); };
             creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
+            creators["add gathering loot"] = [](PlayerbotAI* ai) { return new AddGatheringLootAction(ai); };
+            creators["world buff"] = [](PlayerbotAI* ai) { return new WorldBuffAction(ai); };
         }
     };
 
-    // the registry of ChatActionContext (70 of its keys)
+    // the registry of ChatActionContext (71 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -620,6 +666,7 @@ namespace slice
             creators["set value"] = [](PlayerbotAI* ai) { return new SetValueAction(ai); };
             creators["repop"] = [](PlayerbotAI* ai) { return new RepopAction(ai); };
             creators["speak"] = [](PlayerbotAI* ai) { return new SpeakAction(ai); };
+            creators["cast"] = [](PlayerbotAI* ai) { return new CastCustomSpellAction(ai); };
         }
     };
 
@@ -647,7 +694,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (171 of its keys)
+    // the registry of TriggerContext (198 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -793,6 +840,9 @@ namespace slice
             creators["should pull"] = [](PlayerbotAI* ai) { return new ShouldPullTrigger(ai); };
             creators["collision"] = [](PlayerbotAI* ai) { return new CollisionTrigger(ai); };
             creators["sit"] = [](PlayerbotAI* ai) { return new SitTrigger(ai); };
+            creators["wander far"] = [](PlayerbotAI* ai) { return new WanderFarTrigger(ai); };
+            creators["wander medium"] = [](PlayerbotAI* ai) { return new WanderMediumTrigger(ai); };
+            creators["wander near"] = [](PlayerbotAI* ai) { return new WanderNearTrigger(ai); };
             creators["move stuck"] = [](PlayerbotAI* ai) { return new MoveStuckTrigger(ai); };
             creators["move long stuck"] = [](PlayerbotAI* ai) { return new MoveLongStuckTrigger(ai); };
             creators["combat stuck"] = [](PlayerbotAI* ai) { return new CombatStuckTrigger(ai); };
@@ -816,18 +866,42 @@ namespace slice
             creators["resist gear due"] = [](PlayerbotAI* ai) { return new ResistGearDueTrigger(ai); };
             creators["resist gear release"] = [](PlayerbotAI* ai) { return new ResistGearReleaseTrigger(ai); };
             creators["enemy player near"] = [](PlayerbotAI* ai) { return new EnemyPlayerNear(ai); };
+            creators["enter raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonEnterTrigger(ai); };
+            creators["leave raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonLeaveTrigger(ai); };
+            creators["raid boss fight start"] = [](PlayerbotAI* ai) { return new RaidBossFightStartTrigger(ai); };
+            creators["raid boss fight end"] = [](PlayerbotAI* ai) { return new RaidBossFightEndTrigger(ai); };
             creators["enter boss tactics"] = [](PlayerbotAI* ai) { return new BossTacticsEnterTrigger(ai); };
             creators["leave boss tactics"] = [](PlayerbotAI* ai) { return new BossTacticsLeaveTrigger(ai); };
             creators["boss tactics interrupt"] = [](PlayerbotAI* ai) { return new BossTacticsInterruptTrigger(ai); };
+            creators["boss tactics dispel sweep"] = [](PlayerbotAI* ai) { return new BossTacticsDispelSweepTrigger(ai); };
             creators["boss tactics kill first"] = [](PlayerbotAI* ai) { return new BossTacticsKillFirstTrigger(ai); };
+            creators["boss tactics carrier strike"] = [](PlayerbotAI* ai) { return new BossTacticsCarrierStrikeTrigger(ai); };
+            creators["boss tactics hold kill"] = [](PlayerbotAI* ai) { return new BossTacticsHoldKillTrigger(ai); };
+            creators["boss tactics dps hold"] = [](PlayerbotAI* ai) { return new BossTacticsDpsHoldTrigger(ai); };
+            creators["boss tactics linked death"] = [](PlayerbotAI* ai) { return new BossTacticsLinkedDeathTrigger(ai); };
+            creators["boss tactics freeze"] = [](PlayerbotAI* ai) { return new BossTacticsFreezeTrigger(ai); };
+            creators["boss tactics flee"] = [](PlayerbotAI* ai) { return new BossTacticsFleeTrigger(ai); };
+            creators["boss tactics use object"] = [](PlayerbotAI* ai) { return new BossTacticsUseObjectTrigger(ai); };
+            creators["boss tactics object anchor"] = [](PlayerbotAI* ai) { return new BossTacticsObjectAnchorTrigger(ai); };
+            creators["boss tactics tank swap"] = [](PlayerbotAI* ai) { return new BossTacticsTankSwapTrigger(ai); };
+            creators["boss tactics tank swap hold"] = [](PlayerbotAI* ai) { return new BossTacticsTankSwapHoldTrigger(ai); };
+            creators["boss tactics taunt after"] = [](PlayerbotAI* ai) { return new BossTacticsTauntAfterTrigger(ai); };
+            creators["boss tank post"] = [](PlayerbotAI* ai) { return new BossTacticsTankPostTrigger(ai); };
+            creators["boss tank post healer"] = [](PlayerbotAI* ai) { return new BossTacticsTankPostHealerTrigger(ai); };
+            creators["boss tactics burn mana"] = [](PlayerbotAI* ai) { return new BossTacticsBurnManaTrigger(ai); };
+            creators["boss tactics ranged only"] = [](PlayerbotAI* ai) { return new BossTacticsRangedOnlyTrigger(ai); };
+            creators["boss tactics seek"] = [](PlayerbotAI* ai) { return new BossTacticsSeekTrigger(ai); };
+            creators["boss tactics spread slot"] = [](PlayerbotAI* ai) { return new BossTacticsSpreadSlotTrigger(ai); };
             creators["boss tactics front"] = [](PlayerbotAI* ai) { return new BossTacticsFrontTrigger(ai); };
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastTrigger(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandTrigger(ai); };
+            creators["boss row protection potion ready"] = [](PlayerbotAI* ai) { return new BossRowProtectionPotionReadyTrigger(ai); };
             creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
+            creators["need world buff"] = [](PlayerbotAI* ai) { return new NeedWorldBuffTrigger(ai); };
         }
     };
 
-    // the registry of ChatTriggerContext (72 of its keys)
+    // the registry of ChatTriggerContext (73 of its keys)
     class SliceChatTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -905,6 +979,7 @@ namespace slice
             creators["log"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "log"); };
             creators["set value"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "set value"); };
             creators["speak"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "speak"); };
+            creators["cast"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "cast"); };
         }
     };
 
@@ -1214,7 +1289,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 90, kActions = 231, kTriggers = 253, kValues = 277;
+    constexpr unsigned kStrategies = 102, kActions = 257, kTriggers = 281, kValues = 277;
 }
 }
 

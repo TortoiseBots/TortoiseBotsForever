@@ -7,8 +7,8 @@
 //   - finished once: an in-process mark and the `tortoise_bots_player_flag` row keep a relog from spawning it twice,
 //     even when the first session ended before the core saved a non-zero played time.
 //
-// The start level and the kit are both applied on that one login; a bot that spawns below level 5 keeps the starter
-// outfit for good (it is not seeded later when it levels up).
+// The start level, the starting purse and the kit are all applied on that one login; a bot that spawns below level 5
+// keeps the starter outfit for good (it is not seeded later when it levels up).
 //
 // Pure and core-free, so tools/test_pool_spawn_policy.cpp includes it directly.
 
@@ -47,6 +47,26 @@ inline PoolSpawnDecision DecidePoolSpawn(bool isPoolBot, bool hasMaster, bool is
     return PoolSpawnDecision::Spawn;
 }
 
+// A fresh pool spawn of this level or above is scattered once to a level-fitting zone on its first login, as TB's
+// TryRandomTeleport does (runtime/BotManager.cpp:276-300). Lower levels keep their racial start: their quests are there.
+inline constexpr std::uint32_t kScatterMinLevel = 10;
+
+// The login scatter's eligibility. Every fact comes from the login: `freshSpawn` is the spawn marker this same login
+// consumed, `headless` its daemon session, `pinned` the engine facade's pinned-bot set, and the rest the bot's own
+// state and the AiPlayerbot.EnableRandomTeleports switch. A miss leaves the bot where it spawned.
+inline bool ScatterFreshPoolBotAllowed(bool freshSpawn, bool headless, bool isPoolBot, bool hasMaster,
+                                       bool isLineageAlt, bool grouped, bool pinned, bool alive, bool inWorld,
+                                       bool beingTeleported, bool randomTeleportsEnabled, std::uint32_t level)
+{
+    if (!freshSpawn || !headless || !randomTeleportsEnabled)
+        return false;
+    if (!PoolSpawnSubject(isPoolBot, hasMaster, isLineageAlt))
+        return false;
+    if (grouped || pinned || !alive || !inWorld || beingTeleported)
+        return false;
+    return level >= kScatterMinLevel;
+}
+
 struct SpawnLevelRange
 {
     std::uint32_t minLevel = 1;
@@ -62,5 +82,27 @@ inline SpawnLevelRange NormalizeSpawnLevelRange(std::uint32_t minLevel, std::uin
     if (hi < lo)
         hi = lo;
     return { lo, hi };
+}
+
+// The starting purse is one gold piece per rolled unit, and the roll runs from 1 to five per level (one at level 0),
+// so a level-60 spawn gets 1-300 gold and a level-5 spawn 1-25 gold.
+inline std::uint32_t StartingPurseRollBound(std::uint32_t level)
+{
+    std::uint32_t const bound = level * 5;
+    return bound < 1 ? 1 : bound;
+}
+
+// Copper in the purse for a roll of `roll`; the roll is clamped to the level's range so the scaling stays total.
+inline std::uint64_t StartingPurseCopper(std::uint32_t level, std::uint32_t roll)
+{
+    std::uint32_t const bound = StartingPurseRollBound(level);
+    std::uint32_t const gold = roll < 1 ? 1 : (roll > bound ? bound : roll);
+    return std::uint64_t(gold) * 10000;
+}
+
+// Only an empty purse is seeded: a re-spawn, re-gear, repair bill or purchase after the seed must never refill it.
+inline bool NeedsStartingPurse(std::uint64_t currentMoney)
+{
+    return currentMoney == 0;
 }
 }

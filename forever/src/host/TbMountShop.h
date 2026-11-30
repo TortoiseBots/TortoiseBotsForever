@@ -1,7 +1,13 @@
-// Mount training and purchase for bots: a bot of level 40+ with gold pays the
-// riding trainer for Apprentice Riding (level 40) / Journeyman Riding (level 60)
-// and buys its own race's vendor mount (epic from 60), then uses the mount item.
-// The money is the bot's own; nothing is granted.
+// Mounts for bots. A free pool bot is granted riding 75 at level 40 and 150 at
+// 60, and learns one mount spell from its own race's normal (40) or epic (60)
+// mounts, idempotently per tier: on login when already at the gate, and on the
+// level-up itself while AiPlayerbot.LevelUpMounts is on. Hires and an owner's
+// alts are not granted, and with the switch off nothing is granted.
+//
+// The purchase errand stays the fallback: a bot of level 40+ with gold pays the
+// riding trainer for Apprentice/Journeyman Riding and buys its own race's
+// vendor mount (epic from 60), then uses the mount item. The money is the
+// bot's own. A bot that already owns a tier mount needs nothing.
 //
 // The pure level/tier decisions live in TbMountShopPure.h. The world work here
 // reuses tbhost::town's trainer and vendor paths (TbHostTown.h), so a purchase
@@ -42,6 +48,12 @@ struct Plan
     uint32_t cost = 0;           // discounted copper for this step
     std::string reason;          // why this step, or why there is none
 };
+
+// The login / level-up grant described above. Idempotent and safe on every
+// login and every level change. Returns the number of writes made (the riding
+// skill plus the mount spells learned). No-op below 40, for a bot that is not
+// a free pool bot, and while AiPlayerbot.LevelUpMounts is off.
+uint32_t SyncMounts(Player* bot, char const* why);
 
 // What the bot still needs: none, riding, or a mount.
 Need NeedOf(Player* bot);

@@ -171,6 +171,14 @@ void Quests()
         Check(hire::TierForQuest(hire::QuestForTier(tier)) == tier, "quest id round trip");
     Check(hire::TierForQuest(90100) == 0, "TB's quest ids are not Forever's");
     Check(hire::kTierDueCopper[1] == 500000 && hire::kTierDueCopper[6] == 5000000, "gold dues 50g..500g");
+
+    // HireGearAllQuestsAvailable off: the strict chain; on: every contract is offered at once.
+    Check(hire::ChainPrevQuest(1, false) == 0, "tier 1 needs no predecessor");
+    Check(hire::ChainPrevQuest(2, false) == 100050, "tier 2 follows tier 1");
+    Check(hire::ChainPrevQuest(6, false) == 100054, "tier 6 follows tier 5");
+    Check(hire::ChainPrevQuest(0, false) == 0 && hire::ChainPrevQuest(7, false) == 0, "outside the tiers nothing");
+    for (uint8_t tier = 1; tier <= hire::kTierMax; ++tier)
+        Check(hire::ChainPrevQuest(tier, true) == 0, "all contracts available drops the chain");
 }
 
 void Counters()

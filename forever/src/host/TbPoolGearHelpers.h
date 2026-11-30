@@ -16,8 +16,8 @@ void MarkLevel(Player* bot, uint32 level);
 uint32 TopUp(Player* bot, uint32 level);
 }
 
-// A Forever host bot is not a `random bot` of the legacy pool (host/TbHostBotManager.cpp answers IsRandomBot false);
-// the pool scheduler's own flag (TbBotMgr.h, IsPoolBot) is the identity here.
+// The pool scheduler's own flag (TbBotMgr.h, IsPoolBot) is the identity here, the same one `RandomBotFacade::IsRandomBot`
+// answers with.
 inline bool PoolGearTopUpIsPoolBotCompat(Player* bot)
 {
     return tbs_poolgear::IsPoolBot(bot);

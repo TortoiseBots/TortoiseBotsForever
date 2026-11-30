@@ -138,32 +138,6 @@ inline GatherSelectionResult SelectBestGatherNode(std::vector<GatherCandidateInp
     return res;
 }
 
-class FreeGatherCooldownTracker
-{
-public:
-    bool Advance(std::uint64_t botGuid, std::uint32_t diffMs, std::uint32_t intervalMs = 5000)
-    {
-        std::uint32_t& elapsed = _elapsedByBot[botGuid];
-        elapsed += diffMs;
-        if (elapsed >= intervalMs)
-        {
-            elapsed = 0;
-            return true;
-        }
-        return false;
-    }
-
-    void Clear(std::uint64_t botGuid)
-    {
-        _elapsedByBot.erase(botGuid);
-    }
-
-    std::size_t Size() const { return _elapsedByBot.size(); }
-
-private:
-    std::unordered_map<std::uint64_t, std::uint32_t> _elapsedByBot;
-};
-
 enum class GatherPhase : std::uint8_t
 {
     Idle = 0,

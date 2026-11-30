@@ -10,6 +10,9 @@
 
 #include <cstdint>
 #include <string>
+#include <algorithm>
+#include <initializer_list>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots::dashboard_autostart {
@@ -308,10 +311,19 @@ inline bool LooksLikeDashboardMetrics(std::string const& response)
     return response.find("tortoisebots_snapshots_total") != std::string::npos;
 }
 
+// A probe that never asks to stop: the two-argument ChooseHttpPort below.
+struct NeverStop
+{
+    bool operator()() const { return false; }
+};
+
 // A dashboard already running anywhere in the span wins over a free port: a copy left on a fallback port (after a
 // crash) still holds the telemetry UDP port, so a second copy could not start there.
-template <typename Probe>
-PortChoice ChooseHttpPort(uint16_t configured, Probe&& probe)
+// ShouldStop is checked before each port (Stop() sets it while the worker probes): aborting returns port 0, so the
+// worker returns without logging a clash. Each probe still runs to its own timeout, bounding Stop()'s wait to one
+// in-flight probe instead of the whole ten-port span.
+template <typename Probe, typename ShouldStop = NeverStop>
+PortChoice ChooseHttpPort(uint16_t configured, Probe&& probe, ShouldStop&& shouldStop = ShouldStop{})
 {
     if (configured == 0)
         configured = 8095;
@@ -320,6 +332,8 @@ PortChoice ChooseHttpPort(uint16_t configured, Probe&& probe)
     uint16_t firstFree = 0;
     for (uint32_t i = 0; i < kHttpPortSpan; ++i)
     {
+        if (shouldStop())
+            return PortChoice{};
         uint32_t const candidate = uint32_t(configured) + i;
         if (candidate > 65535)
             break;
@@ -336,6 +350,50 @@ PortChoice ChooseHttpPort(uint16_t configured, Probe&& probe)
     }
     choice.port = firstFree;
     return choice;
+}
+
+// The TCP ports this worldserver opens itself (Windows live check of 55e74e901): the dashboard picks its port in
+// OnWorldInitialized, before the world network starts, so a probe finds the world's own port still free. With
+// WorldServerPort = 8095 (the dashboard's default) the dashboard took it and the world stopped with "Failed to initialize
+// network". These ports are never offered to the dashboard, the configured one included. The optional services (RA, SOAP,
+// the status endpoint) are kept out whether they are on or not, so turning one on later cannot clash either.
+struct ServerPorts
+{
+    std::vector<uint16_t> ports;
+    bool Has(uint16_t port) const
+    {
+        for (uint16_t p : ports)
+            if (p == port)
+                return true;
+        return false;
+    }
+};
+
+// The ports the pinned core really listens on for these settings, converted the way the core converts them:
+// - WorldServerPort is clamped to 1..65535 (World.cpp's load definition, Min 1, Max uint16 max);
+// - Ra.Port and SOAP.Port are cast to uint16 (worldserver/Main.cpp), so an out-of-range value wraps;
+// - StatusServer.Port outside 1..65535 is refused, and no status server starts (ServerStatusService.cpp).
+// A port that wraps to 0 is left out: a listener on port 0 gets a port the system picks.
+inline ServerPorts ServerPortsFromConfig(int32_t worldPort, int32_t raPort, int32_t soapPort, int32_t statusPort)
+{
+    ServerPorts out;
+    out.ports.push_back(uint16_t(std::clamp<int32_t>(worldPort, 1, 65535)));
+    for (int32_t const wrapped : { raPort, soapPort })
+        if (uint16_t const port = uint16_t(wrapped))
+            out.ports.push_back(port);
+    if (statusPort > 0 && statusPort <= 65535)
+        out.ports.push_back(uint16_t(statusPort));
+    return out;
+}
+
+// ChooseHttpPort with the server's own ports taken: such a port is never probed and counts as held by another program.
+template <typename Probe, typename ShouldStop = NeverStop>
+PortChoice ChooseHttpPortAvoiding(uint16_t configured, ServerPorts const& server, Probe&& probe,
+    ShouldStop&& shouldStop = ShouldStop{})
+{
+    return ChooseHttpPort(configured,
+        [&](uint16_t port) { return server.Has(port) ? PortState::Foreign : probe(port); },
+        std::forward<ShouldStop>(shouldStop));
 }
 
 // Every value-setting flag is explicit (an empty value included): the dashboard reads the environment first, and an
@@ -356,6 +414,9 @@ inline LaunchPlan BuildLaunchPlan(LaunchInputs const& in)
     plan.args.push_back("-db-world=" + in.world.database);
     plan.args.push_back("-http-host=" + NormalizeBindHost(in.httpHost));
     plan.args.push_back("-http-port=" + std::to_string(in.httpPort));
+    // Exactly this port: the choice already kept the server's own ports out, and a dashboard moving up on its own could
+    // land on one of them (the world opens its port after the dashboard started). Taken by then: the dashboard exits.
+    plan.args.push_back("-http-port-exact");
     plan.args.push_back("-udp-host=127.0.0.1");
     plan.args.push_back("-udp-port=" + std::to_string(in.udpPort));
     plan.args.push_back("-data-dir=" + in.dataDir);

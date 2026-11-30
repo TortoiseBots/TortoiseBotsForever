@@ -1,8 +1,9 @@
 #pragma once
 
-// Alt-bot guild offers (TBF #359): a player's own alt accepts the owner's guild invite and signs the owner's
-// charter. The session copies the two packets into one slot per bot and the world tick decides and acts; nothing
-// here runs on the sending thread except the copy.
+// Guild offers for bots: an owned alt accepts the owner's guild invite and signs the owner's charter behind its own
+// switch, and any other bot answers a charter offer through the security-check service (host/TbHostCharterSign). The
+// session copies the packets into one slot per bot and the world tick decides and acts; nothing here runs on the
+// sending thread except the copy.
 //
 // The cover is inline on purpose: forever/src/host/TbHost*.cpp is compiled only with the engine (SLICE1), while
 // TbBotSession.cpp is in both builds and must forward the same two opcodes in either. The parser and the two
@@ -50,10 +51,11 @@ void NoteGuildInvite(ObjectGuid bot, WorldPacket const& packet);
 void NotePetitionOffer(ObjectGuid bot, WorldPacket const& packet);
 
 // ServerScript::OnPacketReceive (world thread, before the core's handler reads the packet): records which
-// session offered a charter to which owned alt, because the packet the alt receives does not say. A request from
-// anybody but the alt owner's own session records a proof that can only refuse, and never replaces an owner's
-// proof already stored: the alt may still sign the owner's charter, never another player's. A new owner offer
-// replaces the stored proof.
+// session offered a charter to which bot, because the packet the bot receives does not say. For an owned alt, only
+// the alt owner's own session records a proof that can sign; a request from anybody else records a proof that can
+// only refuse, and never replaces an owner's proof already stored. A new owner offer replaces the stored proof. For
+// a bot that is not an owned alt the sender is the authorization itself: the world tick asks the bot's security
+// check about that player before signing.
 void OnPacket(WorldSession* session, WorldPacket const& packet);
 
 // World thread: consume the bot's slots, decide and act through the guild seams. Bounded to one offer of each
@@ -232,6 +234,41 @@ inline void NotePetitionOffer(ObjectGuid bot, WorldPacket const& packet)
     detail::OfferSlots& slots = detail::Slots();
     std::lock_guard<std::mutex> lock(slots.lock);
     slots.petitions[bot.GetCounter()] = offer;
+}
+
+// World thread: the newest guild invite this bot received, consumed so one invite is answered once.
+inline bool TakeGuildInvite(ObjectGuid bot, std::string& inviterName)
+{
+    detail::OfferSlots& slots = detail::Slots();
+    std::lock_guard<std::mutex> lock(slots.lock);
+    auto it = slots.invites.find(bot.GetCounter());
+    if (it == slots.invites.end())
+        return false;
+    inviterName = std::move(it->second);
+    slots.invites.erase(it);
+    return true;
+}
+
+// World thread: the newest charter offer this bot received and the proof of who sent it, if any. The proof is
+// consumed even without an offer: it is an offer event, not a standing permission.
+inline bool TakePetitionOffer(ObjectGuid bot, detail::PetitionOffer& offer, detail::OfferProof& proof)
+{
+    detail::OfferSlots& slots = detail::Slots();
+    std::lock_guard<std::mutex> lock(slots.lock);
+    std::uint32_t const key = bot.GetCounter();
+    bool haveOffer = false;
+    if (auto it = slots.petitions.find(key); it != slots.petitions.end())
+    {
+        offer = it->second;
+        slots.petitions.erase(it);
+        haveOffer = true;
+    }
+    if (auto it = slots.proofs.find(key); it != slots.proofs.end())
+    {
+        proof = it->second;
+        slots.proofs.erase(it);
+    }
+    return haveOffer;
 }
 
 } // namespace altguild

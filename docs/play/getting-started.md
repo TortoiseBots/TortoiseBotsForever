@@ -104,7 +104,7 @@ A guild invite does **not** make the bot your companion: you cannot order it wit
 | **Professions** | Not granted automatically | Two professions, First Aid and Cooking at level 5 (`TortoiseBots.AutoProfessions`) |
 | **Tools and food** | Not granted automatically | Gathering/crafting tools and level-fitting food and water (`TortoiseBots.AutoTools`, `TortoiseBots.AutoFood`) |
 | **Gear** | What you give it; it also equips upgrades it loots | Loot, quest rewards, one spawn kit at the rolled start level (level 5+) and generated upgrades (`AiPlayerbot.AutoEquipUpgradeLoot`) |
-| **Mounts** | Yours to buy | Learns to ride and buys its race's mount with its own gold at 40 and 60 (`AiPlayerbot.LevelUpMounts`) |
+| **Mounts** | Yours to buy | Given riding 75 and a slow mount at 40, riding 150 and an epic at 60 (`AiPlayerbot.LevelUpMounts`); with the switch off it buys both from its race's capital vendors |
 | **Loot rolls** | Rolls with the group | Rolls with the group |
 
 A free bot's first login rolls its start level between 5 and 60 (`AiPlayerbot.RandomBotStartLevelMin` / `.Max`), so a new free bot does not always begin at level 1; from there it levels by playing.

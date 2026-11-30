@@ -1368,8 +1368,9 @@ struct MemberFact
     bool frozen = false;
     std::uint32_t attackers = 0; // units attacking it or its living pet (their attacker sets, no scan)
     float x = 0.0f, y = 0.0f, z = 0.0f; // where it stands (the stand-still watch: UpdateStill)
-    // How long ago the glue last saw actual combat progress from the bot: a spell cast started or finished, a melee
-    // or ranged swing (DungeonRun::MemberParticipates). 0xFFFFFFFF: none since the glue's clock saw the bot.
+    // How long ago the glue last saw actual combat progress from the bot: a non-melee spell cast running now, the melee
+    // attack state, or a ranged shot that executed since the previous read (DungeonRun::MemberParticipates). 0xFFFFFFFF:
+    // none since the glue's clock saw the bot.
     std::uint32_t actedMs = 0xFFFFFFFF;
     bool ranged = false;    // a ranged bot or a healer: it stands behind the tank in a hold (HoldStands)
     // A ranged damage bot (no tank, no healer): a raid boss fight's healer guard sends it at an add on a healer

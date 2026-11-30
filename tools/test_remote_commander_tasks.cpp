@@ -543,14 +543,21 @@ static void TestActCastBroken()
     CHECK(ActCastBrokenText(1000, 0.2f, false).find("did not move") != std::string::npos);
 }
 
-// A bound group's own loot chain: corpses as before, a game object only on the
-// commander's order; an unbound bot loots as before.
+// A bound group's own loot chain: corpses as before, a chest or quest object only on the
+// commander's order, and the node its own gather sweep found is its own; an unbound bot
+// loots as before.
 static void TestOwnLootInCommandedGroup()
 {
     CHECK(OwnLootTakesObject(false, true, false));
     CHECK(!OwnLootTakesObject(true, true, false));
     CHECK(OwnLootTakesObject(true, true, true));
     CHECK(OwnLootTakesObject(true, false, false));
+    // A gathering node (herb, ore, lockbox, skin): no order needed.
+    CHECK(OwnLootTakesObject(true, true, false, true));
+    CHECK(OwnLootTakesObject(true, false, false, true));
+    CHECK(OwnLootTakesObject(true, true, true, true));
+    // The default keeps the old answer for every other object.
+    CHECK(!OwnLootTakesObject(true, true, false, false));
 }
 
 // The hold: orders on a corpse or an object hold the bot still while the action

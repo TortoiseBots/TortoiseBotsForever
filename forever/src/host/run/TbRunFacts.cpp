@@ -49,6 +49,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
+#include "runtime/MemberParticipationPolicy.h"
 #include "runtime/RezHoldPolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
@@ -68,11 +69,12 @@ using DungeonRun::MemberFact;
 using DungeonRun::UnitFact;
 namespace fx = facts;
 
-// ---- per-run reader state: guid handles and the move probe cache. Never a pointer to a world object. ----
+// ---- per-run reader state: guid handles, the move probe cache and the members' participation clocks. Never a pointer to a world object. ----
 struct RunState
 {
     fx::HandleTable<ObjectGuid> handles;
     DungeonRun::MoveProbeCache moveProbe;
+    std::map<ObjectGuid, DungeonRun::ParticipationClock> participation;
 };
 
 constexpr size_t kMaxStates = 64;
@@ -288,6 +290,27 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
 }
 
 // ---- the party ----
+// A member's actual combat progress (DungeonRun::MemberFact::actedMs, MemberParticipates): the time since it last cast a
+// non-melee spell, swung in melee, or fired a ranged shot. A repeating Auto Shot or wand is between shots at a 1 Hz read
+// and keeps its auto-repeat spell pointer set between them (and, for Auto Shot, while every shot keeps failing), so
+// neither the tick nor that pointer tells a firing member from a wedged one: the shot count is the ledger's
+// (runtime/RangedShotLedger.h), fed by the core's spell-cast hook. Without that hook a member with auto-repeat on counts
+// as progressing, the fail-safe of the previous point-in-time read: no rescue on missing evidence.
+uint32 ReadMemberParticipation(RunState& state, Player* bot, uint32 nowMs)
+{
+    DungeonRun::ParticipationClock& clock = state.participation[bot->GetGUID()];
+    DungeonRun::RangedShotLedger& ledger = DungeonRun::RangedShotLedger::Instance();
+    DungeonRun::ParticipationRead read;
+    read.casting = bot->IsNonMeleeSpellCast(false, false, /*skipAutorepeat=*/true);
+    read.meleeSwinging = bot->GetVictim() && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+    read.ledgerArmed = ledger.Armed();
+    read.autoRepeatOn = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr;
+    read.observed = clock.observed;
+    read.lastShots = clock.shots;
+    read.shots = ledger.Count(bot->GetGUID().GetCounter());
+    return DungeonRun::AdvanceParticipation(clock, read, nowMs);
+}
+
 // Slots of the lead's group as PartyEntry rows (the lead first). A slot that is not a host bot is a real player: it goes to Facts::players.
 // #351: a raid run reads the same rows plus the raid's shape (RollUpRaid); the raid is the run's own flag AND the group as it is now, so a
 // raid the core turned back into a party reads the party rules again.
@@ -401,9 +424,8 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         m.offPlanMap = plan && bot->GetMapId() != plan->map;
         m.otherCopy = bot->GetMapId() == lead->GetMapId() && bot->GetInstanceId() != lead->GetInstanceId();
         m.offMapReturnable = false;         // no return teleports on ForeverCore (GM power, forced off): "not returnable" is the do-less answer
-        // Progress: a cast in progress or a melee swing in progress counts as "made progress now"; no cast / swing counters exist, so a bot that is
-        // only in combat is "none" (0xFFFFFFFF), which makes the wedged rules wait.
-        m.actedMs = (bot->IsNonMeleeSpellCast(false) || (bot->GetVictim() && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))) ? 0u : 0xFFFFFFFFu;
+        // Progress: ms since the member last actually acted (a cast, a melee swing or a fired ranged shot, ReadMemberParticipation).
+        m.actedMs = ReadMemberParticipation(*c.state, bot, c.nowMs);
         // The count answers one question the policy asks (`attackers == 0`, `> 0`), and kMaxListed is far past that: a dense raid pull costs a member a
         // bounded pass over its attacker set (and its pet's), not the whole pack.
         uint32 looked = 0;
@@ -431,6 +453,9 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             c.bots.push_back(bot);
         party.push_back(e);
     }
+    // Bounded: a clock is dropped after kParticipationForgetMs unseen, and the oldest ones once the map is full.
+    if (c.state->participation.size() > DungeonRun::kParticipationClocksMax)
+        DungeonRun::PruneParticipationClocks(c.state->participation, c.nowMs);
     // Who judges "the group can attack it": the lead, else the first living bot on its map that is not charmed.
     if (lead->IsAlive() && !lead->IsCharmed())
         c.judge = lead;

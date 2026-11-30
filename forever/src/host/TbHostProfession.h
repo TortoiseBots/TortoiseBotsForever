@@ -39,7 +39,7 @@ bool LootOpenNode(Player* bot, ObjectGuid const& guid);
 // Craft a recipe spell (up to `count` times) using CraftForSelfPolicy + HandleCastSpellOpcode.
 bool Craft(Player* bot, uint32_t spellId, uint32_t count, std::string& code, std::string& detail);
 
-// Multi-tick gather/craft errand lifecycle (ordered gather/craft, free-kit gather, and W9 guild orders).
+// Multi-tick gather/craft errand lifecycle (ordered gather/craft and W9 guild orders).
 bool StartGatherNearest(Player* bot, float maxDistYd, uint32_t orderSeq, std::string& stateOut, std::string& detail, uint32_t targetItemId = 0);
 bool StartCraft(Player* bot, uint32_t spellId, uint32_t count, uint32_t orderSeq, std::string& stateOut, std::string& detail);
 void TickErrands(Player* bot, uint32_t diffMs);
@@ -54,15 +54,13 @@ uint32_t FindCraftSpellForItem(Player* bot, uint32_t itemId);
 bool IsReagentForBotProfessions(Player const* bot, uint32_t itemId);
 bool IsReagentForItem(uint32_t craftedItemId, uint32_t reagentItemId);
 
-// Free-bot periodic gather tick (gated by TortoiseBots.World.Professions = 0, max 150 yd in current zone).
-bool AdvanceFreeGatherTimer(uint64_t botGuidCounter, uint32_t diffMs);
-void ClearFreeGatherTimer(uint64_t botGuidCounter);
+// (The automatic node sweep is the engine's: the `gather` strategy in every bot's non-combat kit, gated by
+// TortoiseBots.World.Professions. The errands below are the explicit orders and the guild orders.)
 void ClearBotErrands(ObjectGuid const& botGuid);
 // The order ticket this bot's gather/craft errand still owes at logout: `orderSeq` is the order that started it (0 = none) and
 // `result` its own finished word when the errand ended before the record was cleared (empty while it is still running, so the
 // caller ends it `fail:logged-out`). Read before ClearBotErrands, which erases the state.
 bool OrderErrandAtLogout(ObjectGuid const& botGuid, uint32_t& orderSeq, std::string& result);
-void TickFreeGather(Player* bot);
 
 } // namespace prof
 } // namespace tbhost

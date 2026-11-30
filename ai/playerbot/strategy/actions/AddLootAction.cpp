@@ -5,6 +5,8 @@
 #include "host/TbGuidKey.h"
 #include "AddLootAction.h"
 
+#include "TbBotMgr.h"
+
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -16,6 +18,7 @@
 
 #include "playerbot/strategy/actions/DestroyItemAction.h"
 #include "LootRollAction.h"
+#include "../../policy/loot/GatherLootPolicy.h"
 #include "../../policy/loot/LootWindowPolicy.h"
 #include "../../policy/loot/BlockedTellPolicy.h"
 
@@ -276,15 +279,17 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
 
 bool AddGatheringLootAction::isUseful()
 {
+    // The operator's switch over the whole sweep (TortoiseBots.World.Professions), asked again every pass
+    // so `.reload config` reaches the bots already logged in.
+    if (!TortoiseBots::BotMgr::Instance().ProfessionsEnabled())
+        return false;
+
     // The automatic node sweep stands down for a companion inside a dungeon or raid
     // (TravelInstancePolicy.h, same rule as travel #388). Map check first: the master
     // lookup is the dearer half and the open world is the common case.
     Map* map = bot->GetMap();
     bool const inInstance = map && (map->IsDungeon() || map->IsRaid());
-    if (inInstance && GatherSweepBlockedByInstance(ai->HasRealPlayerMaster(), inInstance))
-        return false;
-
-    return AddAllLootAction::isUseful();
+    return !(inInstance && GatherSweepBlockedByInstance(ai->HasRealPlayerMaster(), inInstance));
 }
 
 bool AddGatheringLootAction::AddLoot(Player* requester, ObjectGuid guid)
@@ -292,115 +297,100 @@ bool AddGatheringLootAction::AddLoot(Player* requester, ObjectGuid guid)
     // The bot's own sweep, not an order: the common-loot pickup filter applies.
     LootObject loot(bot, guid, false);
 
-    WorldObject *wo = loot.GetWorldObject(bot);
-    if (loot.IsEmpty() || !wo)
-        return false;
+    WorldObject* wo = loot.GetWorldObject(bot);
+    Group* group = bot->GetGroup();
+    // A companion walks where its master walks, so one hostile on the node ends the trip there, while
+    // the bot in charge only walks away from a whole pack.
+    bool const companion = group && !ai->IsGroupLeader();
 
-    if (!sServerFacade.IsWithinLOSInMap(bot, wo))
-        return false;
-
-    if (loot.skillId == SKILL_NONE)
-        return false;
-
-    if (!loot.IsLootPossible(bot))
-        return false;
+    // Each fact is measured only while the ones before it hold, the dearer last.
+    GatherLootFacts facts;
+    facts.found = wo != nullptr && !loot.IsEmpty();
+    facts.skillLock = facts.found && loot.skillId != SKILL_NONE;
+    facts.visible = facts.skillLock && sServerFacade.IsWithinLOSInMap(bot, wo);
+    facts.canGather = facts.visible && loot.IsLootPossible(bot);
 
     float gatheringDistanceToUse = sPlayerbotAIConfig.gatheringDistance;
-
-    Group* group = bot->GetGroup();
-
-    bool isInGroup = group ? true : false;
-    bool isInDungeon = bot->GetMap()->IsDungeon();
-
-    if (isInGroup && !ai->IsGroupLeader())
+    if (companion)
     {
-        if (ai->HasActivePlayerMaster())
+        gatheringDistanceToUse = ai->HasActivePlayerMaster()
+            ? sPlayerbotAIConfig.groupMemberGatheringDistanceWithActiveMaster
+            : sPlayerbotAIConfig.groupMemberGatheringDistance;
+    }
+    // With no master there is no one to stay near: the bot measures the node from where it stands.
+    Unit* const anchor = requester ? requester : bot;
+    facts.withinReach = facts.canGather &&
+        !sServerFacade.IsDistanceGreaterThan(sServerFacade.GetDistance2d(anchor, wo), gatheringDistanceToUse);
+
+    // Hostile units after the distance tests, to avoid unnecessary calculations.
+    if (facts.withinReach)
+    {
+        std::list<Unit*> hostiles = ai->GetAllHostileNPCNonPetUnitsAroundWO(wo, 30.0f);
+        Unit* blocker = nullptr;
+        if (companion)
         {
-            gatheringDistanceToUse = sPlayerbotAIConfig.groupMemberGatheringDistanceWithActiveMaster;
+            if (!hostiles.empty())
+                blocker = hostiles.front();
         }
         else
         {
-            gatheringDistanceToUse = sPlayerbotAIConfig.groupMemberGatheringDistance;
+            std::list<Unit*> strongHostiles;
+            for (Unit* hostile : hostiles)
+            {
+                if (!(bot->GetLevel() > hostile->GetLevel() + 7))
+                    strongHostiles.push_back(hostile);
+            }
+
+            if (strongHostiles.size() > 1)
+                blocker = strongHostiles.front();
         }
-    }
-    else if (ai->IsGroupLeader())
-    {
-        gatheringDistanceToUse = sPlayerbotAIConfig.gatheringDistance;
-    }
-    else
-    {
-        gatheringDistanceToUse = sPlayerbotAIConfig.gatheringDistance;
-    }
 
-    if (sServerFacade.IsDistanceGreaterThan(sServerFacade.GetDistance2d(requester, wo), gatheringDistanceToUse))
-    {
-        return false;
-    }
-
-    //check hostile units after distance checks, to avoid unnecessary calculations
-
-    float MOB_AGGRO_DISTANCE = 30.0f;
-    std::list<Unit*> hostiles = ai->GetAllHostileNPCNonPetUnitsAroundWO(wo, MOB_AGGRO_DISTANCE);
-    std::list<Unit*> strongHostiles;
-    for (auto hostile : hostiles)
-    {
-        if (!(bot->GetLevel() > hostile->GetLevel() + 7))
+        facts.blockedByHostile = blocker != nullptr;
+        if (blocker)
         {
-            strongHostiles.push_back(hostile);
+            TellBlocked(requester, guid, blocker->GetName() + " is blocking " + wo->GetName() +
+                ", need to kill it or I will not gather");
         }
     }
 
-    if (isInGroup && !ai->IsGroupLeader())
+    // The bag walk comes last: a node the bot cannot harvest anyway never pays for it.
+    uint8 usedBagSpacePercent = 0;
+    if (DecideGatherLoot(facts) == GatherLootVerdict::Queue)
     {
-        if (hostiles.size() > 0)
-        {
-            std::ostringstream out;
-            out << hostiles.front()->GetName() << " is blocking " << wo->GetName() << ", need to kill it or I will not gather";
-            TellBlocked(requester, guid, out.str());
-            return false;
-        }
-    }
-    else
-    {
-        if (strongHostiles.size() > 1)
-        {
-            std::ostringstream out;
-            out << strongHostiles.front()->GetName() << " is blocking " << wo->GetName() << ", need to kill it or I will not gather";
-            TellBlocked(requester, guid, out.str());
-            return false;
-        }
+        usedBagSpacePercent = AI_VALUE(uint8, "bag space");
+        facts.bagSpaceFree = !(usedBagSpacePercent > 99 && !ai->CanLootSomethingFromWO(wo));
     }
 
-    uint8 usedBagSpacePercent = AI_VALUE(uint8, "bag space");
-
-    if (usedBagSpacePercent > 99 && !ai->CanLootSomethingFromWO(wo))
+    GatherLootVerdict verdict = DecideGatherLoot(facts);
+    if (verdict == GatherLootVerdict::BagsFull)
     {
+        // A quest item gets the bag-cleaning rows before the sweep gives the node up: grey junk first,
+        // then the cheapest thing the bags allow.
         if (ai->HasQuestItemsInWOLootList(wo))
         {
-            if (usedBagSpacePercent > 99 && ai->DoSpecificAction("destroy all gray"))
-            {
+            if (ai->DoSpecificAction("destroy all gray"))
                 usedBagSpacePercent = AI_VALUE(uint8, "bag space");
-            }
 
             if (usedBagSpacePercent > 99 && ai->DoSpecificAction("smart destroy item"))
-            {
                 usedBagSpacePercent = AI_VALUE(uint8, "bag space");
-            }
 
             if (usedBagSpacePercent > 99)
             {
                 ai->TellPlayer(requester, "Can not loot quest item, my bags are full", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
                 return false;
             }
-
         }
-
-        if (usedBagSpacePercent > 99)
+        else
         {
             ai->TellError(requester, "There is some loot but I do not have free bag space, so not looting");
             return false;
         }
+
+        verdict = GatherLootVerdict::Queue;
     }
+
+    if (verdict != GatherLootVerdict::Queue)
+        return false;
 
     return AddAllLootAction::AddLoot(requester, guid);
 }

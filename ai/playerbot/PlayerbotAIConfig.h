@@ -8,6 +8,7 @@
 #include "Talentspec.h"
 #include "ActionLogPolicy.h"
 #include "LogFileRotation.h"
+#include "WorldBuffPolicy.h"
 #include "SharedDefines.h"
 #include "GitRevision.h"
 
@@ -177,10 +178,10 @@ public:
     bool lineageJoinParentGuild = true;
     uint32 maxRandomBotInWorldTime;
     uint32 randomBotStallRelogMinutes = 45;
-    uint32 minRandomBotRandomizeTime, maxRandomBotRandomizeTime;
+    uint32 minRandomBotRandomizeTime = 6 * 3600, maxRandomBotRandomizeTime = 24 * 3600;
     uint32 minRandomBotChangeStrategyTime, maxRandomBotChangeStrategyTime;
     uint32 randomBotsMaxLoginsPerInterval;
-    uint32 maxRandomBotsPriceChangeInterval;
+    uint32 maxRandomBotsPriceChangeInterval = 48 * 3600;
     //Auction house settings
     bool shouldQueryAHListingsOutsideOfAH;
     std::list<uint32> ahOverVendorItemIds;
@@ -474,10 +475,11 @@ public:
     // minimum level at which random bots learn the Swift Riding Turtle.
     // 0 disables. Default 18.
     uint32 turtleMountAtLevel = 18;
-    // Organic level-up mounts: a random pool bot that dings 40 or 60 learns
-    // the same racial/collection mount set the seed/hire path grants (slow at
-    // 40, epic at 60; riding skill is level-gated separately). 1 = on; 0 =
-    // off, so a bot levelling from 1 only gets a 40/60 mount when re-seeded.
+    // Login/level-up mount grant: a free pool bot at 40 or above is set to
+    // riding 75 and learns one of its race's normal mounts, and at 60 to riding
+    // 150 and one of its epic mounts. Runs on login and on the level change;
+    // idempotent per tier. Hires and the player's own alts are never granted.
+    // 1 = on; 0 = off, so the capital purchase errand is the only path.
     // Default true.
     bool levelUpMounts = true;
     // Random bots ride racial mounts only by default: item-backed shop mounts
@@ -1407,12 +1409,6 @@ public:
 
     bool talentsInPublicNote;
     bool professionsGrowWithLevel;
-    // Profession specializations (runtime/ProfessionSpecializationPolicy.h):
-    // 0 off, 1 one branch per bot (guid parity, fixed forever), 2 all
-    // branches of each qualified profession. Default 2: the core enforces
-    // no exclusivity between branches (no chain req, no unlearn, no
-    // trainer/skill gating), so both known together is safe.
-    int botProfessionSpecializations = 2;
     bool nonGmFreeSummon;
 
     BotSelfBotLevel selfBotLevel;
@@ -1553,15 +1549,7 @@ public:
 
     std::vector<std::string> BotCheatMaskName = { "taxi", "gold", "health", "mana", "power", "item", "cooldown", "repair", "movespeed", "attackspeed", "breath", "quest", "maxMask" };
 
-    struct worldBuff{
-        uint32 spellId;
-        uint32 factionId = 0;
-        uint32 classId = 0;
-        uint32 specId = 0;
-        uint32 minLevel = 0;
-        uint32 maxLevel = 0;
-        uint32 eventId = 0;
-    };
+    using worldBuff = ai::worldbuff::Entry;
 
     std::vector<worldBuff> worldBuffs;
 

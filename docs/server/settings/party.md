@@ -145,7 +145,7 @@ Enables the `.bot maintenance` command.
 <details>
 <summary>How it works in detail</summary>
 
-`.bot maintenance <bot>` restocks the bot's class reagents and the cloth bandages for its First Aid skill, tops up its ammunition, repairs all equipped gear and saves the character. Potions, food, thrown weapons and other consumables are not restocked.
+`.bot maintenance <bot>` restocks the bot's class reagents, a healing potion (and a mana potion and dark rune for mana users), the class consumable (weapon oils for the casters by spec, sharpening stones and weightstones for warriors and paladins, the rogue poisons), level-fitting food and drink, the cloth bandages for its First Aid skill, its ammunition and a thrown weapon for warriors and rogues, repairs all equipped gear and saves the character. Everything is granted free; nothing is bought and nothing is taken from the bot's bags.
 
 With this off the command answers that maintenance is disabled. An owner or a GameMaster may run it on an owned bot; random pool bots are refused.
 

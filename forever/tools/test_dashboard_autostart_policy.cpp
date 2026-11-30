@@ -237,6 +237,92 @@ void TestChooseHttpPort()
     CHECK(probed == 10);
 }
 
+void TestServerPortsAreTheOnesTheCoreOpens()
+{
+    // Review of 4238895f1: the list must hold the ports the pinned core really listens on, converted as the core
+    // converts them, not drop an out-of-range setting.
+    using dash::PortState;
+    auto ports = [](int32_t world, int32_t ra, int32_t soap, int32_t status) { return dash::ServerPortsFromConfig(world, ra, soap, status); };
+    // The defaults.
+    auto d = ports(8085, 3443, 7878, 8087);
+    CHECK(d.Has(8085) && d.Has(3443) && d.Has(7878) && d.Has(8087) && d.ports.size() == 4);
+    // WorldServerPort is clamped to 1..65535 (World.cpp): 65536 listens on 65535, 0 on 1.
+    CHECK(ports(65536, 3443, 7878, 8087).Has(65535));
+    CHECK(ports(0, 3443, 7878, 8087).Has(1));
+    // Ra.Port and SOAP.Port wrap (uint16 cast in Main.cpp): 73631 is 8095, -1 is 65535; a wrap to 0 is left out.
+    CHECK(ports(8085, 3443, 73631, 8087).Has(8095));
+    CHECK(ports(8085, -1, 7878, 8087).Has(65535));
+    auto wrapsToZero = ports(8085, 65536, 7878, 8087);
+    CHECK(!wrapsToZero.Has(0) && wrapsToZero.ports.size() == 3);
+    // StatusServer.Port out of range: no status server starts, so nothing is reserved for it.
+    auto badStatus = ports(8085, 3443, 7878, 70000);
+    CHECK(badStatus.ports.size() == 3 && !badStatus.Has(uint16_t(70000)));
+    // The review's two cases end on a free port, never on the core's.
+    auto allFree = [](uint16_t) { return PortState::Free; };
+    CHECK(dash::ChooseHttpPortAvoiding(65535, ports(65536, 3443, 7878, 8087), allFree).port != 65535);
+    CHECK(dash::ChooseHttpPortAvoiding(8095, ports(8085, 3443, 73631, 8087), allFree).port == 8096);
+}
+
+void TestTheServersOwnPortsAreNeverTaken()
+{
+    // Windows live check of 55e74e901: the dashboard chooses before the world opens WorldServerPort, so the world's port
+    // still probes Free. With WorldServerPort = 8095 (the dashboard's default) it took 8095 and the world could not start.
+    using dash::PortState;
+    dash::ServerPorts const server{ { 8095, 3443, 7878, 8087 } };
+    std::vector<uint16_t> probed;
+    auto allFree = [&probed](uint16_t port) { probed.push_back(port); return PortState::Free; };
+    auto c = dash::ChooseHttpPortAvoiding(8095, server, allFree);
+    CHECK(c.port == 8096);
+    CHECK(!c.alreadyRunning);
+    bool probedServerPort = false;
+    for (uint16_t p : probed)
+        probedServerPort = probedServerPort || server.Has(p);
+    CHECK(!probedServerPort);   // never probed, so never taken and never mistaken for a dashboard
+    // A server port inside the span is skipped too, not only the configured one.
+    dash::ServerPorts const mid{ { 8097 } };
+    auto foreignFirst = [](uint16_t port) { return port <= 8096 ? PortState::Foreign : PortState::Free; };
+    CHECK(dash::ChooseHttpPortAvoiding(8095, mid, foreignFirst).port == 8098);
+    // A port the server owns is not "our dashboard already running", whatever answers there.
+    auto dashboardOn8095 = [](uint16_t port) { return port == 8095 ? PortState::Dashboard : PortState::Free; };
+    auto r = dash::ChooseHttpPortAvoiding(8095, server, dashboardOn8095);
+    CHECK(r.port == 8096 && !r.alreadyRunning);
+    // Every other port of the span held: no dashboard rather than the server's port.
+    auto othersForeign = [](uint16_t) { return PortState::Foreign; };
+    CHECK(dash::ChooseHttpPortAvoiding(8095, server, othersForeign).port == 0);
+    // No server port in the span: the same choice as before.
+    dash::ServerPorts const elsewhere{ { 8085, 3443, 7878, 8087 } };
+    CHECK(dash::ChooseHttpPortAvoiding(8095, elsewhere, [](uint16_t) { return PortState::Free; }).port == 8095);
+    // A stop during the scan still aborts it.
+    CHECK(dash::ChooseHttpPortAvoiding(8095, server, [](uint16_t) { return PortState::Free; }, [] { return true; }).port == 0);
+}
+
+void TestChooseHttpPortStop()
+{
+    using dash::PortState;
+    // Stop() during the scan: the flag trips after the third probe, so the rest of the span never runs.
+    int probed = 0;
+    bool stopping = false;
+    auto slowForeign = [&](uint16_t) { ++probed; if (probed == 3) stopping = true; return PortState::Foreign; };
+    auto aborted = dash::ChooseHttpPort(8095, slowForeign, [&] { return stopping; });
+    CHECK(aborted.port == 0);
+    CHECK(!aborted.alreadyRunning);
+    CHECK(probed == 3);
+
+    // Without the flag the same scan probes the whole span.
+    int full = 0;
+    auto allForeign = [&](uint16_t) { ++full; return PortState::Foreign; };
+    auto none = dash::ChooseHttpPort(8095, allForeign);
+    CHECK(none.port == 0);
+    CHECK(full == 10);
+
+    // The default two-argument call still works: no stop requested, full span probed.
+    int plain = 0;
+    auto counting = [&](uint16_t) { ++plain; return PortState::Free; };
+    auto free = dash::ChooseHttpPort(8095, counting);
+    CHECK(free.port == 8095);
+    CHECK(plain == 10);
+}
+
 void TestLooksLikeDashboardMetrics()
 {
     CHECK(dash::LooksLikeDashboardMetrics("# HELP tortoisebots_snapshots_total snapshots\n# TYPE tortoisebots_snapshots_total counter\n"));
@@ -272,6 +358,7 @@ void TestLaunchPlan()
     CHECK(Has(plan, "-db-world=world"));
     CHECK(Has(plan, "-http-host=127.0.0.1"));
     CHECK(Has(plan, "-http-port=8097"));
+    CHECK(Has(plan, "-http-port-exact"));   // never a higher port than the one chosen (review of eddc58d47)
     CHECK(Has(plan, "-udp-host=127.0.0.1"));
     CHECK(Has(plan, "-udp-port=9195"));
     CHECK(Has(plan, "-data-dir=/srv/logs"));
@@ -433,6 +520,9 @@ int main()
     TestNormalizeBindHost();
     TestProbeHost();
     TestChooseHttpPort();
+    TestChooseHttpPortStop();
+    TestTheServersOwnPortsAreNeverTaken();
+    TestServerPortsAreTheOnesTheCoreOpens();
     TestLooksLikeDashboardMetrics();
     TestLaunchPlan();
     TestDataPaths();

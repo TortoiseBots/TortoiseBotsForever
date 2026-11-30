@@ -67,7 +67,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, CC, interrupts, hazards, wipes, loot and the GameMaster run leader. |
 | [Dungeon reference](play/dungeon-reference.md) | Creature IDs and events of Turtle WoW 5-mans; layouts only for Forever. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
-| [Boss tactics](play/boss-tactics.md) | The Turtle-era per-boss table; not applied on Forever. |
+| [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |
 | [Resist gear](play/resist-gear.md) | The raid-boss resistance swap, its settings, read-outs and crash-safe store. |
 | [Known limitations](play/known-limitations.md) | Missing features, the unported list, timers and workarounds. |
 | [Glossary](play/glossary.md) | Abbreviations and TortoiseBots terms. |

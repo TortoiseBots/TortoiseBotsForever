@@ -76,6 +76,26 @@ target_link_libraries(tortoisebots
   PUBLIC
     game-interface)
 
+# The bot log compression (PlayerbotAIConfig.cpp CompressLogPiece) and the loot log reader (host/TbAddonLootLog.cpp) use
+# zlib's gz file functions. On Unix the core links the system zlib, which has them; on Windows it builds its bundled
+# dep/zlib without gzclose.c, gzlib.c, gzread.c and gzwrite.c, so the worldserver link failed (gzopen, gzread, gzwrite,
+# gzclose unresolved). The module compiles those four files of the core's own zlib copy, unchanged, on Windows only.
+if(NOT UNIX)
+  target_sources(tortoisebots
+    PRIVATE
+      ${CMAKE_SOURCE_DIR}/dep/zlib/gzclose.c
+      ${CMAKE_SOURCE_DIR}/dep/zlib/gzlib.c
+      ${CMAKE_SOURCE_DIR}/dep/zlib/gzread.c
+      ${CMAKE_SOURCE_DIR}/dep/zlib/gzwrite.c)
+  set_source_files_properties(
+      ${CMAKE_SOURCE_DIR}/dep/zlib/gzclose.c
+      ${CMAKE_SOURCE_DIR}/dep/zlib/gzlib.c
+      ${CMAKE_SOURCE_DIR}/dep/zlib/gzread.c
+      ${CMAKE_SOURCE_DIR}/dep/zlib/gzwrite.c
+    PROPERTIES
+      SKIP_PRECOMPILE_HEADERS ON)
+endif()
+
 # ForeverLua bot API (SPEC-forever-lua-bot-api.md section 1, TBF-B1): with the engine module built in the same tree, the
 # module's provider (forever/src/host/TbLuaBots.cpp) is compiled and linked against the game-free engine. host/TbLuaBots.cpp
 # belongs to the slice build only (the filter above); the whole file is wrapped in

@@ -85,7 +85,7 @@ def check_wiring(session_h, session_cpp, brain_h, brain_cpp, scripts, state, doc
         raise AssertionError("RearmAfterCastFailure must still call the legacy SpellInterrupted first")
     if "sd::FailureWaitMs(" not in rearm or "NoteCastFailureWait(" not in rearm:
         raise AssertionError("RearmAfterCastFailure must cut the wait with sd::FailureWaitMs (millisecond clock) through NoteCastFailureWait")
-    if "NoteCastStart(brain);" not in brain_cpp[brain_cpp.index("brain->ai->UpdateAI(diff);"):][:80]:
+    if "NoteCastStart(brain);" not in brain_cpp[brain_cpp.index("brain->ai->UpdateAI(diff, false);"):][:80]:
         raise AssertionError("Tick must stamp the cast start (NoteCastStart) right after UpdateAI")
 
     if not re.search(r'\{\s*"pushback"\s*,\s*HandlePushback\b', scripts):

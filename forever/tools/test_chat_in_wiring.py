@@ -192,7 +192,7 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
     body = tick.group(1)
     if "DeliverChat(brain);" not in body:
         raise AssertionError("Tick must drain the chat inbox")
-    if body.index("DeliverChat(brain);") > body.index("brain->ai->UpdateAI(diff);"):
+    if body.index("DeliverChat(brain);") > body.index("brain->ai->UpdateAI(diff, false);"):
         raise AssertionError("the chat drain must run BEFORE UpdateAI")
     if body.index("DeliverCastResults(brain);") > body.index("DeliverChat(brain);"):
         raise AssertionError("the chat drain runs after the cast results (spec: as DeliverCastResults)")
@@ -387,7 +387,7 @@ class ChatInWiring(unittest.TestCase):
             (4, BRAIN.replace("!chatin::StillAuthorized(brain->bot, sender) || ", "")),
             # the drain after UpdateAI
             (4, BRAIN.replace("        DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step\n", "")
-                    .replace("        brain->ai->UpdateAI(diff);", "        brain->ai->UpdateAI(diff);\n        DeliverChat(brain);")),
+                    .replace("        brain->ai->UpdateAI(diff, false);", "        brain->ai->UpdateAI(diff, false);\n        DeliverChat(brain);")),
             # the strategy out of the reaction kit
             (5, FACTORY.replace('    reactionEngine->addStrategy("chat");\n', "")),
             # a trigger key gone from the generated context

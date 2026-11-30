@@ -137,7 +137,7 @@ static void TestGoodReloadSwaps()
     CHECK(out.changes[1] == "dm new, 1 steps");
     CHECK(out.changes[2] == "rfk 2 steps, rows changed");
     CHECK(PlanLoadSummary(server.plans.Current(), counts) ==
-        "Loaded 3 dungeon plans, 7 steps, 3 dungeon bosses (0 plans, 0 steps and 0 boss rows skipped)");
+        "Loaded 3 dungeon plans, 7 steps, 3 dungeon bosses (0 plans, 0 steps and 0 boss rows skipped, 0 refused against this world)");
 }
 
 static void TestUnchangedReloadListsNothing()
