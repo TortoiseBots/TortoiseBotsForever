@@ -71,10 +71,10 @@ namespace ai
         float speed = 8.0f;     //run speed
         float swimSpeed = 4.0f; //swim speed, with the druid aquatic form bonus
 
-        //Whether the bot may take this area trigger edge: its teleport
-        //condition, the refusal the server gave it and the tram rule.
-        //Evaluated once per trigger id and search.
-        bool canUseAreaTrigger(uint32 triggerId);
+        //Whether the bot may take this area trigger edge: the teleport record, the trigger's own map, its condition,
+        //the refusal the server gave it and the tram rule. `routeMapId` is the map the link leaves from (the bot is not
+        //necessarily there yet on a multi-leg route). Evaluated once per trigger id and search.
+        bool canUseAreaTrigger(uint32 triggerId, uint32 routeMapId);
 
     private:
         bool hasRealPlayerMaster();

@@ -23,6 +23,7 @@
 #include "playerbot/TravelMgr.h"
 #include "host/travel/TbTravelNodeCore.h"
 #include "host/TbGuidKey.h"
+#include "host/TbGameObjectUse.h"
 #include "host/TbPerfGuard.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
@@ -39,6 +40,7 @@
 #include "playerbot/MoveFailNotePolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
 #include "playerbot/policy/travel/WalkTargetOffsetPolicy.h"
+#include "playerbot/policy/travel/TravelLinkPolicy.h"
 #include "UseMeetingStoneAction.h"
 #include "PathGenerator.h"
 #include "MMapManager.h" // the navmesh-island unstick's isolation query
@@ -950,9 +952,33 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
     if (path.GetPath().size() > 1)
         nextPoint = *std::next(path.GetPath().begin());
 
-    //Game object portals: ForeverCore has no portal-use handler for a bot, so the leg is refused.
+    //Game object portals: walk to the object and click it through the core's typed game-object use, the way a player
+    //would. The transport legs and area triggers below stay the engine's own seams.
     if (currentPoint.type == PathNodeType::NODE_STATIC_PORTAL && currentPoint.entry)
+    {
+        GameObjectTemplate const* data = sObjectMgr->GetGameObjectTemplate(currentPoint.entry);
+        if (!data || data->type != GAMEOBJECT_TYPE_SPELLCASTER)
+            return false;
+
+        if (bot->IsMounted())
+        {
+            if (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f)
+                return false;
+            ai->Unmount();
+        }
+
+        for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los"))
+        {
+            GameObject* go = ai->GetGameObject(guid);
+            if (!go || go->GetEntry() != currentPoint.entry)
+                continue;
+
+            if (tbhost::UseGameObject(bot, go))
+                return true;
+        }
+
         return false;
+    }
 
     if (currentPoint.type == PathNodeType::NODE_AREA_TRIGGER)
     {
@@ -1019,7 +1045,7 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
 
         bool canCastNow = !bot->IsFlying() || WorldPosition(bot).currentHeight() < 10.0f;
 
-        if (nextPoint.entry == 8690) // Hearthstone
+        if (nextPoint.entry == ai::travel_link::kHearthstoneSpell) // Hearthstone
         {
             if (AI_VALUE2(bool, "action useful", "hearthstone") && canCastNow)
                 return ai->DoSpecificAction("hearthstone", Event("move action"), true) ? true : false;
