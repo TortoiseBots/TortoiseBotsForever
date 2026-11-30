@@ -43,8 +43,11 @@
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/strategy/actions/GiveItemAction.h"
 #include "playerbot/strategy/actions/GreetAction.h"
+#include "playerbot/strategy/actions/GuildCreateActions.h"
+#include "playerbot/strategy/actions/GuildManagementActions.h"
 #include "playerbot/strategy/actions/HelpAction.h"
 #include "playerbot/strategy/actions/ImbueAction.h"
+#include "playerbot/strategy/actions/InviteToGroupAction.h"
 #include "playerbot/strategy/actions/LeaveGroupAction.h"
 #include "playerbot/strategy/actions/ListQuestsActions.h"
 #include "playerbot/strategy/actions/ListSpellsAction.h"
@@ -120,7 +123,9 @@
 #include "playerbot/strategy/generic/FocusTargetStrategy.h"
 #include "playerbot/strategy/generic/FollowMasterStrategy.h"
 #include "playerbot/strategy/generic/GrindingStrategy.h"
+#include "playerbot/strategy/generic/GroupStrategy.h"
 #include "playerbot/strategy/generic/GuardStrategy.h"
+#include "playerbot/strategy/generic/GuildStrategy.h"
 #include "playerbot/strategy/generic/KiteStrategy.h"
 #include "playerbot/strategy/generic/LootNonCombatStrategy.h"
 #include "playerbot/strategy/generic/MaintenanceStrategy.h"
@@ -156,6 +161,7 @@
 #include "playerbot/strategy/triggers/ChatCommandTrigger.h"
 #include "playerbot/strategy/triggers/DungeonTriggers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/strategy/triggers/GuildTriggers.h"
 #include "playerbot/strategy/triggers/HealthTriggers.h"
 #include "playerbot/strategy/triggers/LootTriggers.h"
 #include "playerbot/strategy/triggers/PullTriggers.h"
@@ -270,7 +276,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (88 of its keys)
+    // the registry of StrategyContext (90 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -364,6 +370,8 @@ namespace slice
             creators["ahn'qiraj temple"] = [](PlayerbotAI* ai) { return new AhnqirajTempleDungeonStrategy(ai); };
             creators["raid consumables"] = [](PlayerbotAI* ai) { return new RaidConsumablesStrategy(ai); };
             creators["gather"] = [](PlayerbotAI* ai) { return new GatherStrategy(ai); };
+            creators["group"] = [](PlayerbotAI* ai) { return new GroupStrategy(ai); };
+            creators["guild"] = [](PlayerbotAI* ai) { return new GuildStrategy(ai); };
         }
     };
 
@@ -407,7 +415,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (170 of its keys)
+    // the registry of ActionContext (175 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -583,6 +591,11 @@ namespace slice
             creators["boss protection potion"] = [](PlayerbotAI* ai) { return new UseBossProtectionPotionAction(ai); };
             creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
             creators["add gathering loot"] = [](PlayerbotAI* ai) { return new AddGatheringLootAction(ai); };
+            creators["invite nearby"] = [](PlayerbotAI* ai) { return new InviteNearbyToGroupAction(ai); };
+            creators["invite guild"] = [](PlayerbotAI* ai) { return new InviteGuildToGroupAction(ai); };
+            creators["guild manage nearby"] = [](PlayerbotAI* ai) { return new GuildManageNearbyAction(ai); };
+            creators["buy tabard"] = [](PlayerbotAI* ai) { return new BuyTabardAction(ai); };
+            creators["leave far away"] = [](PlayerbotAI* ai) { return new LeaveFarAwayAction(ai); };
         }
     };
 
@@ -690,7 +703,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (197 of its keys)
+    // the registry of TriggerContext (200 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -893,6 +906,9 @@ namespace slice
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandTrigger(ai); };
             creators["boss row protection potion ready"] = [](PlayerbotAI* ai) { return new BossRowProtectionPotionReadyTrigger(ai); };
             creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
+            creators["seldom"] = [](PlayerbotAI* ai) { return new RandomTrigger(ai, "seldom", 300); };
+            creators["leader is afk"] = [](PlayerbotAI* ai) { return new LeaderIsAfkTrigger(ai); };
+            creators["buy tabard"] = [](PlayerbotAI* ai) { return new BuyTabardTrigger(ai); };
         }
     };
 
@@ -1284,7 +1300,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 101, kActions = 256, kTriggers = 280, kValues = 277;
+    constexpr unsigned kStrategies = 103, kActions = 261, kTriggers = 283, kValues = 277;
 }
 }
 

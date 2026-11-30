@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <utility>
 
 namespace tbhost
 {
@@ -49,6 +50,7 @@ void LeaveGroupNow(Player* bot)
     {
         ai->SetForcedRole(0);
         ai->Reset(true);
+        ai->ResetStrategies();
     }
     bot->StopMoving();
 }

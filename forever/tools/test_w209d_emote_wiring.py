@@ -41,7 +41,7 @@ ROWS = [
 # Left out on purpose: no Forever packet handler table is registered and no emote packet is polled, so these would be
 # inert rows; `talk` is idle chatter TB gates off for a commanded bot.
 LEFT_OUT = [
-    ("trigger", "seldom"),
+    # `seldom` is registered by the free-bot group kit (#606); the emote strategy's own seldom -> talk row stays out.
     ("action", "talk"),
     ("trigger", "receive text emote"),
     ("trigger", "receive emote"),

@@ -110,8 +110,8 @@ class Registered(unittest.TestCase):
         # those rows; a bot with a real master also keeps the strategy's own quiet gate on the ambient rows.
         for kind, key in (("action", "greet"), ("action", "emote"), ("action", "mount anim")):
             self.assertIn(key, registered[kind], "%s '%s' must stay registered" % (kind, key))
-        for kind, key in (("action", "talk"), ("trigger", "seldom"),
-                          ("trigger", "receive text emote"), ("trigger", "receive emote")):
+        # `seldom` is registered by the free-bot group kit (#606); the greeting rows still name no such trigger.
+        for kind, key in (("action", "talk"), ("trigger", "receive text emote"), ("trigger", "receive emote")):
             self.assertNotIn(key, registered[kind], "%s '%s' must stay unregistered" % (kind, key))
 
 
