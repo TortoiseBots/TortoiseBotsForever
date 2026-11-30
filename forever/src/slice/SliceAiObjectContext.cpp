@@ -75,6 +75,7 @@
 #include "playerbot/strategy/actions/SaveManaAction.h"
 #include "playerbot/strategy/actions/SayAction.h"
 #include "playerbot/strategy/actions/SellAction.h"
+#include "playerbot/strategy/actions/SendMailAction.h"
 #include "playerbot/strategy/actions/ServiceNearbyNpcAction.h"
 #include "playerbot/strategy/actions/SetValueAction.h"
 #include "playerbot/strategy/actions/ShareQuestAction.h"
@@ -89,6 +90,7 @@
 #include "playerbot/strategy/actions/TellLosAction.h"
 #include "playerbot/strategy/actions/TellReputationAction.h"
 #include "playerbot/strategy/actions/TellTargetAction.h"
+#include "playerbot/strategy/actions/TradeGoldAction.h"
 #include "playerbot/strategy/actions/TrainerAction.h"
 #include "playerbot/strategy/actions/TravelAction.h"
 #include "playerbot/strategy/actions/UnequipAction.h"
@@ -590,7 +592,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatActionContext (71 of its keys)
+    // the registry of ChatActionContext (73 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -667,6 +669,8 @@ namespace slice
             creators["repop"] = [](PlayerbotAI* ai) { return new RepopAction(ai); };
             creators["speak"] = [](PlayerbotAI* ai) { return new SpeakAction(ai); };
             creators["cast"] = [](PlayerbotAI* ai) { return new CastCustomSpellAction(ai); };
+            creators["sendmail"] = [](PlayerbotAI* ai) { return new SendMailAction(ai); };
+            creators["trade"] = [](PlayerbotAI* ai) { return new TradeGoldAction(ai); };
         }
     };
 
@@ -901,7 +905,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatTriggerContext (73 of its keys)
+    // the registry of ChatTriggerContext (75 of its keys)
     class SliceChatTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -980,6 +984,8 @@ namespace slice
             creators["set value"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "set value"); };
             creators["speak"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "speak"); };
             creators["cast"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "cast"); };
+            creators["sendmail"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "sendmail"); };
+            creators["trade"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "trade"); };
         }
     };
 
@@ -1289,7 +1295,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 102, kActions = 257, kTriggers = 281, kValues = 277;
+    constexpr unsigned kStrategies = 102, kActions = 259, kTriggers = 283, kValues = 277;
 }
 }
 
