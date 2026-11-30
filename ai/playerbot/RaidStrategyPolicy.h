@@ -61,4 +61,17 @@ namespace ai
     {
         return inWorld && !teleporting && armed && !bossEngaged;
     }
+
+    // Whether a raid boss still counts as the encounter while the bot's own combat references may have lapsed: a
+    // hovering boss (Onyxia's phase 2 clears its target and stops chasing) keeps the fight strategy armed for every
+    // bot still in the fight within reach, as long as both sides are in combat and the boss is not evading.
+    inline bool RaidBossEncounterAlive(bool directEngaged, bool bossInCombat, bool botInCombat, bool sameMap,
+        bool attackable, float distanceYd, bool evading)
+    {
+        if (evading)
+            return false;
+        if (directEngaged)
+            return true;
+        return bossInCombat && botInCombat && sameMap && attackable && distanceYd <= 80.0f;
+    }
 }
