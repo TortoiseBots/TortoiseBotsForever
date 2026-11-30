@@ -67,6 +67,13 @@ namespace
     }
 }
 
+PlayerTravelInfo::PlayerTravelInfo(const WorldPosition& pos, uint32 botLevel, Team faction)
+{
+    position = pos;
+    level = botLevel;
+    team = faction;
+}
+
 PlayerTravelInfo::PlayerTravelInfo(Player* player)
 {
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(player);

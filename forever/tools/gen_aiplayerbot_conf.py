@@ -71,6 +71,14 @@ DOC_NOTES = {
                           "rate, and `1` turns it off",
 }
 
+# Wired keys that can still stay idle because the server data does not supply what they act on. Kept in a section under
+# the table so "wired" keeps its code-level meaning: a compiled file reads the key and consumes the value.
+WIRED_DATA_LIMITS = {
+    "AiPlayerbot.HunterViperOnLowMana":
+        "the switch needs the hunter to know Aspect of the Viper (415423); no trainer row, preset or class-line pass "
+        "grants it on ForeverCore, so a pooled bot stays on Hawk until a GameMaster runs `.tb learn <bot> 415423`",
+}
+
 
 def split_args(text, start):
     """Arguments of the call whose '(' is just before `start`: (list of argument texts, index after the ')')."""
@@ -323,7 +331,14 @@ def census(entries):
 def advertised_unread(conf_text, wired):
     """Keys listed in a config file that the compiled build does not consume."""
     listed = re.findall(r"^(?:#\s*)?(AiPlayerbot\.[A-Za-z0-9_.]+)\s*=", conf_text, re.M)
-    return [key for key in dict.fromkeys(listed) if not wired.get(key, False)]
+    # AiPlayerbot.WorldBuff is a repeated-key family whose suffix is parsed by
+    # WorldBuffPolicy.h, not a single key the census can attribute: the loader
+    # reads each full name it enumerates. The template's examples are therefore
+    # not unread knobs.
+    return [key for key in dict.fromkeys(listed)
+            if not wired.get(key, False)
+            and key != "AiPlayerbot.WorldBuff"
+            and not key.startswith("AiPlayerbot.WorldBuff.")]
 
 
 def load_knobs():
@@ -381,8 +396,25 @@ def render(entries, order, nonliteral_keys, wired):
             out.append("#   default is computed in the code: %s" % " ".join(e["expr"].split()))
             out.append("# %s =" % key)
         else:
-            out.append("%s = %s" % (key, e["lit"]))
+            # An empty default would leave "key = " with a trailing space; the config line is the same without it.
+            out.append(("%s = %s" % (key, e["lit"])).rstrip())
         out.append("")
+    out.append("# World buffs a bot gives itself out of combat when it lacks the aura.")
+    out.append("# AiPlayerbot.WorldBuff[.Faction[.Class[.Spec[.MinLevel[.MaxLevel[.EventId]]]]]] = spellId[,spellId...]")
+    out.append("# An absent field and 0 both mean \"do not gate on this\". Faction 1 is Alliance-side and 2 Horde-side;")
+    out.append("# class uses the game's class ids; spec is the talent tab (1-3); the levels are a 1-60 band; event id 0")
+    out.append("# means any time and a nonzero id needs that game event running. A malformed line is logged once and")
+    out.append("# ignored. See docs/server/configuration.md#world-buffs-for-bots.")
+    out.append("#")
+    out.append("# All bots: Rallying Cry of the Dragonslayer.")
+    out.append("# AiPlayerbot.WorldBuff = 22888")
+    out.append("# All level 40 bots: Spirit of Zandalar.")
+    out.append("# AiPlayerbot.WorldBuff.0.0.0.40 = 24425")
+    out.append("# Alliance rogues at level 60: Plainsrunning, Sprint and Speed.")
+    out.append("# AiPlayerbot.WorldBuff.1.4.0.60 = 12566,11305,2379")
+    out.append("# Darkmoon Faire only (event 4): Sayge's Dark Fortune of Damage.")
+    out.append("# AiPlayerbot.WorldBuff.0.0.0.0.0.4 = 23768")
+    out.append("")
     return "\n".join(out)
 
 
@@ -444,6 +476,16 @@ def render_docs(entries, order, wired, readers):
             status = "no"
         out.append("| `%s` | %s | %s | %s | %s |"
                    % (key, _default_text(entry), entry["kind"].lower(), status, shown))
+    out.append("")
+    limited = [(key, WIRED_DATA_LIMITS[key]) for key in order if wired.get(key) and key in WIRED_DATA_LIMITS]
+    if limited:
+        out.append("## Wired keys with a server-data limit")
+        out.append("")
+        out.append("A wired key is read and consumed by the build. These notes cover the separate case where the game "
+                   "data gives the key nothing to act on, so it can stay idle in normal play.")
+        out.append("")
+        for key, note in limited:
+            out.append("- `%s` — %s" % (key, note))
     out.append("")
     return "\n".join(out)
 
