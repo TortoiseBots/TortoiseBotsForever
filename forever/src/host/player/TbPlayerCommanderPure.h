@@ -475,7 +475,7 @@ inline OrderRefusal DecideOrder(OrderFacts const& facts)
 // typed here; `decisions` is the GameMaster's read path, and `system`, `lfg`, `for` and `reloadplans` are GameMaster only.
 inline std::vector<std::string> const& PlayerRunVerbs()
 {
-    static std::vector<std::string> const kVerbs = { "start", "stop", "pause", "resume", "status", "events" };
+    static std::vector<std::string> const kVerbs = { "start", "stop", "pause", "resume", "skip", "status", "events", "list", "mode", "here" };
     return kVerbs;
 }
 
@@ -491,14 +491,14 @@ inline bool IsPlayerRunVerb(std::string const& verb)
 // `unsupported` rather than `unknown-verb`.
 inline bool IsNonPlayerRunWord(std::string const& verb)
 {
-    static char const* const kWords[] = { "decisions", "system", "lfg", "for", "reloadplans", "list", "mode", "here", "skip" };
+    static char const* const kWords[] = { "decisions", "system", "lfg", "for", "reloadplans" };
     for (char const* known : kWords)
         if (verb == known)
             return true;
     return false;
 }
 
-// "start, stop, pause, resume, status, events" for one help line.
+// Every `.bot run` verb, "start, stop, pause, resume, skip, status, events, list, mode, here", for one help line.
 inline std::string PlayerRunVerbList()
 {
     std::string list;

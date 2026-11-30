@@ -1830,6 +1830,9 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
+    // The run's own bot-key switch (AiPlayerbot.DungeonRunBotKeysForPlayers): with it on a player's tactical order reaches a bot in a
+    // running run and the run pauses itself on the outside order; off keeps the refusal. Read per command, so a config reload counts.
+    facts.runOrders = sPlayerbotAIConfig.dungeonRunBotKeysForPlayers;
     facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     if (HireLifecycle::Instance().IsHired(guid))
         facts.hirer = HireLifecycle::Instance().GetMaster(guid).GetCounter();

@@ -47,6 +47,7 @@
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
 #include "host/run/TbPlanUnits.h"
+#include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/gear/TbGearGen.h"
@@ -811,6 +812,9 @@ public:
 #endif
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
+            // The item-leg skip's crash ledger: an instance a run gave this bot before the server stopped is destroyed before the
+            // bot can use it (a live run that still owns it keeps it).
+            TortoiseBots::run::CleanupGivenOnLogin(player);
             // A bot's first login after its creation, and every later one, catches up on the class-quest spells its level earns.
             tbhost::autotrain::Sync(player, "login");
             // Abilities the world grants through skill values (Dual Wield, Block,

@@ -45,6 +45,7 @@ enum class Verb : uint8_t
     LootMethod,     // S9 (O9): lootmethod <ffa|group|rr|master|nbg> [threshold]
     Use,            // S9 (O9): use <item> <bot>: parsed, refused `unsupported` by the executor (the item-use path is not ported)
     Gossip,         // WC: gossip <npc entry> <bot> <option>: the plan's own gossip step (TbRunTasks, GossipOrder)
+    Rescue,         // rescue from <x> <y> <z> to <x> <y> <z>: the stranded lead bot's own teleport (the run's, never a `cmd`)
     Unsupported,    // a verb of the grammar the module does not carry out on ForeverCore
 };
 
@@ -53,6 +54,7 @@ struct Parsed
     Verb verb = Verb::Invalid;
     std::string word;           // the verb word, lower case
     float x = 0, y = 0, z = 0;  // move, walk
+    float fromX = 0, fromY = 0, fromZ = 0;  // rescue: where the lead bot was read stranded
     bool direct = false;        // move ... direct
     std::string bot;            // walk, attack, summon
     uint64_t handle = 0;        // pull, pullback, attack, focus: the handle of ReadFacts' unit guid (0 when a 32-hex guid)
@@ -216,6 +218,25 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
         out.verb = Verb::Focus;
         return true;
     }
+    if (verb == "rescue")
+    {
+        // rescue from <x> <y> <z> to <x> <y> <z> (DungeonRun::StrandedTeleportTick): the run's own teleport of the lead bot to a
+        // point it already walked, never a `.tb cmd` order.
+        if (args.size() != 8 || args[0] != "from" || args[4] != "to")
+            return invalid("rescue from <x> <y> <z> to <x> <y> <z>");
+        RemoteCommander::MovePoint from, to;
+        if (!RemoteCommander::ParseMovePoint(args[1] + " " + args[2] + " " + args[3], from) ||
+            !RemoteCommander::ParseMovePoint(args[5] + " " + args[6] + " " + args[7], to))
+            return invalid("rescue from <x> <y> <z> to <x> <y> <z>");
+        out.verb = Verb::Rescue;
+        out.fromX = from.x;
+        out.fromY = from.y;
+        out.fromZ = from.z;
+        out.x = to.x;
+        out.y = to.y;
+        out.z = to.z;
+        return true;
+    }
     if (verb == "stay")
     {
         // The run's own stop of ONE member (RouteReturnTick: a route-returning bot that stalls stops where it stands); `.tb cmd stay`
@@ -311,7 +332,7 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
         out.bot = out.task.bot;
         return true;
     }
-    for (char const* known : { "escape", "rescue", "fetch", "return", "rejoin", "ritual", "state", "enter" })
+    for (char const* known : { "escape", "fetch", "return", "rejoin", "ritual", "state", "enter" })
         if (verb == known)
         {
             out.verb = Verb::Unsupported;

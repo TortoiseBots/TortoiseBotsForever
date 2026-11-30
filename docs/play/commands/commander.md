@@ -215,7 +215,7 @@ The order runs on the same binding the bind made. The bots execute it on their n
 | `not-bound` | you command no group (`.bot commander bind ...` first) |
 | `battleground` | you stand in a battleground or arena |
 | `rate-limited`, `busy` | you sent too many `.bot cmd` orders at once (shared between chat and addon; a refused word never counts), or the server's per-tick commander budget is full |
-| `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text: another account's bot, a bot inside a running run, or a character that is not a host bot. A hire you hired passes like an owned character. An order never pauses a run: a running run refuses every order to everyone, and a paused run accepts them (`.bot run pause`). |
+| `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text: another account's bot, a bot inside a running run, or a character that is not a host bot. A hire you hired passes like an owned character. A running run refuses every order to everyone (pause it with `.bot run pause`), unless `AiPlayerbot.DungeonRunBotKeysForPlayers = 1`: then a tactical order is obeyed and the run pauses itself. |
 
 `.tb cmd`'s own codes pass through unchanged (`no-target`, `unreachable`, `invalid-target`, `no-bot`, ...). The answer is `TortoiseBots: cmd <order>: ok <n> bots - <result>` (`ok <n> bots (<m> refused)` when bots refused), then any bot rows, then one wire line: `TBM:ACTION_ACK|cmd <order>|<scope>|<n>|<result>` or `TBM:ACTION_ERR|cmd <order>|<code>|<text>`; the `<n>` of the line and of the wire is the same confirmed count. When zero bots take the order and at least one refuses, the refused bot rows are still printed and the wire line is `TBM:ACTION_ERR`. The addon's `cmd` verb sends the same lines.
 
@@ -224,17 +224,23 @@ The order runs on the same binding the bind made. The bots execute it on their n
 ### Player Runs (`.bot run`)
 
 ```text
-.bot run start [<plan>] [from step <N> | from leg <leg>] [lead=player [tank <Bot>]]
+.bot run start [<plan>] [from step <N> | from leg <leg>] [until boss|step <N>|leg <leg>] [lead=player [tank <Bot>]]
 .bot run stop [reason]
 .bot run pause
 .bot run resume
+.bot run skip
 .bot run status
 .bot run events [since=<seq>]
+.bot run list
+.bot run mode
+.bot run here
 ```
 
 The run is the GameMaster's run engine over the group your binding commands, without the `<leader>` word: the binding's lead bot is the run's leader. A **Remote** binding starts a bot-led run (the lead bot leads its own party). An **InParty** binding starts a player-led run with `lead=player`: you lead and walk, and the lead bot (or the named `tank`) pulls. The two are otherwise the same plan, steps and safety rules as [`.tb run`](#bot-led-dungeon-runs), with plans, steps and safety in [Dungeon Run Leader](../dungeon-run-leader.md).
 
-Without a plan the one plan loaded for the map is used (the lead bot's map for a bot-led run, yours for a player-led one); several plans on the map, or none, answer `no-plan` naming them. `from step <N>` and `from leg <leg>` are bot-led only, and start partway only when the party already stands in the instance. `tank <Bot>` is player-led only and defaults to the binding's lead.
+Without a plan the one plan loaded for the map is used (the lead bot's map for a bot-led run, yours for a player-led one); several plans on the map, or none, answer `no-plan` naming them. `from step <N>` and `from leg <leg>` are bot-led only, and start partway only when the party already stands in the instance. `tank <Bot>` is player-led only and defaults to the binding's lead. `until boss|step <N>|leg <leg>` stops the run before that step and is bot-led only (see [Dungeon Run Leader](../dungeon-run-leader.md#controls-while-the-run-goes-on)); the start also checks the party's bags against the plan's item needs, refuses a bot-only party that carries none, and warns instead for a player-led run.
+
+`skip` leaves the current step out and goes on (a player-led run leaves out the open pack or boss nearest you when no step is picked). `list` prints the loaded plans, `mode` the run's mode (`bot`, `player` or `no run`) and `here` the plan whose route passes nearest you. `list` and `here` need no run and no binding.
 
 The answer is one human line, `TortoiseBots: run <Lead>: <plan> <state>, step <N>/<steps> (<kind> <leg>)`, with the pause note or the stop reason; `events` prints `#<seq> +<s>s <kind> step=<N> leg=<N> unit=<entry> <why>` rows (at most the event ring). Each answer ends with one wire line, `TBM:ACTION_ACK|run <verb>|party|<n>|<detail>` or `TBM:ACTION_ERR|run <verb>|<code>|<text>`. The addon's `run` verb sends the same lines for `start`, `pause`, `resume`, `stop` and `events`; `status` also reads a Remote binding's run (the caller is outside its party), and `here` and `list` are unchanged.
 
@@ -243,18 +249,18 @@ The first refusal that applies:
 | Code | When |
 | :--- | :--- |
 | `usage` | no verb, or a `#` token (tokens are the GameMaster `.tb` surface's) |
-| `unknown-verb` | a word outside the six verbs that is not a `.tb run` word either |
-| `unsupported` | a GameMaster-only `.tb run` word (`decisions`, `system`, `lfg`, `for`, `reloadplans`, `list`, `mode`, `here`, `skip`), or `from`/`tank` where the chosen mode does not take it |
+| `unknown-verb` | a word outside the run verbs that is not a `.tb run` word either |
+| `unsupported` | a GameMaster-only `.tb run` word (`decisions`, `system`, `lfg`, `for`, `reloadplans`), `until` on a player-led run, or `from`/`tank` where the chosen mode does not take it |
 | `disabled` | the run leader is off (`AiPlayerbot.DungeonSelfClear = 0`), the card's own shape cannot run (`AiPlayerbot.RemoteCommander = 0` on an outside binding), or `lead=player` is asked with the player-led mode off (`AiPlayerbot.DungeonRunPlayerLed = 0`) |
 | `not-bound` | you command no group (`.bot commander bind ...` first) |
 | `lead-unavailable`, `no-bot` | the binding's lead, or the named tank, is not in the world |
 | `not-loaded`, `no-plan` | the plans are not loaded, the name is no plan, or the map has none or several |
 | `unexpected-argument` | a placed-start word the plan does not parse, or junk after `events` |
-| `not-leader`, `not-grouped`, `raid`, `group-raid`, `player-in-group`, `wrong-map`, `already-running`, `bags`, `loot-method`, `not-commanded`, `not-tank`, `tank-not-in-party`, `tank-not-bot`, `no-tank` | the run's own start refusals, passed through unchanged (a bot-led start on an InParty card answers `not-leader`: add `lead=player`) |
-| `no-run` | `stop`, `pause`, `resume`, `status` or `events` with no run of the binding |
+| `not-leader`, `not-grouped`, `raid`, `group-raid`, `player-in-group`, `wrong-map`, `already-running`, `bags`, `loot-method`, `requirement`, `not-commanded`, `not-tank`, `tank-not-in-party`, `tank-not-bot`, `no-tank` | the run's own start refusals, passed through unchanged (a bot-led start on an InParty card answers `not-leader`: add `lead=player`); `requirement` names the plan item nobody in the bot-only party carries |
+| `no-run` | `stop`, `pause`, `resume`, `skip`, `status` or `events` with no run of the binding |
 | `not-running`, `not-paused`, `stopping`, `refused` | the run's own state refusals, passed through unchanged |
 
-A running run refuses every `.bot cmd` order (`in-run`); `pause` makes them reachable again, and `resume` goes on. A player-led run keeps the bots following you; a bot-led run ends with the party held where it stands. The binding itself is not changed by any run verb.
+A running run refuses every bot order (`in-run`), GameMasters included; `pause` makes them reachable again, and `resume` goes on. With `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (the player bot-key switch, which also lets the bots carry the plan's door keys) a player's tactical order (`.bot follow`, `stay`, `attack`, `flee` and the place verbs) reaches the bot anyway: it is obeyed and the run pauses itself with the outside-order note, as a chat order does. Owner verbs (`summon`, `logout`, `revive`) stay refused while a run goes on. A player-led run keeps the bots following you; a bot-led run ends with the party held where it stands. The binding itself is not changed by any run verb.
 
 ## Not on ForeverCore Yet
 

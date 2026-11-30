@@ -85,6 +85,18 @@ struct Config
     std::uint32_t nearWipeStop = 0;
     std::uint32_t nearWipeStopMinutes = 0;
     bool nearWipeStopParty = false;
+    // The rescue switches the run editor turns on when a plan stops making progress (the policy reads them every tick, so a conf
+    // reload counts at once): the straggler pull, the respawn nest, the firing stand and its clearance and discipline, the
+    // walk-back rescue and the pull's aggro estimate with its ceiling and ring.
+    bool stragglerPull = false;
+    bool respawnNest = false;
+    bool pullStand = false;
+    bool standClearance = false;
+    bool standDiscipline = false;
+    bool walkBackRescue = true;
+    bool aggroEstimate = false;
+    std::uint32_t aggroCeiling = 0;
+    bool aggroWalkRing = false;
 };
 
 // Copies what the glue implements and FORCES the rest to its OFF value, whatever the conf says (a feature whose reader is not ported must not
@@ -108,22 +120,23 @@ inline void ApplyConfig(Facts& f, Config const& c)
     // on here: the pull's healer gate (WC run 8: the tank died first, out of its healer's reach) and the respawn-aware walk back's pull cap
     f.healerPullGate = true;
     f.walkBackPullCap = kWalkBackPullCap;
-    // forced off
-    f.joinerCeiling = 0;
-    f.aggroWalkRing = false;
-    f.pullStand = false;
-    f.standClearance = false;
-    f.standDiscipline = false;
+    // The rescue switches: read from the conf every tick (a reload switches them mid-run).
+    f.stragglerPull = c.stragglerPull;
+    f.respawnNest = c.respawnNest;
+    f.pullStand = c.pullStand;
+    f.standClearance = c.standClearance;
+    f.standDiscipline = c.standDiscipline;
+    f.walkBackRescue = c.walkBackRescue;
+    f.joinerCeiling = c.aggroEstimate ? c.aggroCeiling : 0;
+    f.aggroWalkRing = c.aggroEstimate && c.aggroWalkRing;
+    // forced off (no reader ported, or a feature this host does not carry out)
     f.standPullPreCc = false;
     f.autoCc = false;
     f.autoCcRisky = false;
     f.totemFocus = false;
     f.auraGatedTargets = false;
     f.packFocusSparesTacticUnits = false;
-    f.respawnNest = false;
-    f.stragglerPull = false;
     f.dryWalk = false;
-    f.walkBackRescue = false;
     f.teleportReturnYd = 0.0f;
     f.reviveHoldYd = 0.0f;
     f.lootFfaOn = false;

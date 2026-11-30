@@ -16,6 +16,7 @@
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "host/TbH3.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/run/TbPlanUnits.h"
 #include "host/run/TbRun.h"
 
 #include <algorithm>
@@ -37,8 +38,9 @@ namespace
 {
 std::string UsageText()
 {
-    return ".bot run start [<plan>] [from step <N> | from leg <leg>] [lead=player [tank <Bot>]] | stop [reason] | pause | "
-           "resume | status | events [since=<seq>] - the verbs: " + PlayerRunVerbList();
+    return ".bot run start [<plan>] [from step <N> | from leg <leg>] [until boss|step <N>|leg <leg>] [lead=player [tank <Bot>]] | "
+           "stop [reason] | pause | resume | skip | status | events [since=<seq>] | list | mode | here - the verbs: " +
+           PlayerRunVerbList();
 }
 
 std::string JoinWords(std::vector<std::string> const& words, std::size_t from = 0)
@@ -90,6 +92,9 @@ std::string RunText(run::RunRec const& rec)
     if (run::IsPlayerLed(rec))
         line += " (player-led)";
     line += ", " + StepText(rec);
+    std::string const until = DungeonRun::UntilLabel(rec.run);
+    if (!until.empty())
+        line += "; " + until;
     std::string const why = state == "stopped" ? rec.stopReason : state == "paused" ? rec.run.note : std::string();
     if (!why.empty())
         line += " - " + why;
@@ -183,6 +188,7 @@ struct StartWords
     std::vector<std::string> fromWords;
     bool playerLed = false;
     std::string tankName;
+    DungeonRun::UntilArgs until;
 };
 
 // `start [<plan>] [from ...] [lead=player [tank <Bot>]]`: the two modifiers are taken out wherever they stand, the plan is the
@@ -227,6 +233,39 @@ StartWords ReadStartWords(std::vector<std::string> const& words)
         out.code = "usage";
         out.text = "tank is for a player-led run: add lead=player, or leave the tank out";
         return out;
+    }
+    // `until boss|step N|leg L` is taken out of the words wherever it stands; the rest is the plan and the placed start.
+    {
+        std::string joined;
+        for (std::string const& word : out.fromWords)
+            joined += (joined.empty() ? "" : " ") + LowerWord(word);
+        out.until = DungeonRun::TakeUntil(joined);
+        if (!out.until.ok)
+        {
+            out.ok = false;
+            out.code = "usage";
+            out.text = "until takes boss, step <N> or leg <name|N>: .bot run start [<plan>] until boss";
+            return out;
+        }
+        if (out.playerLed && out.until.given)
+        {
+            out.ok = false;
+            out.code = "unsupported";
+            out.text = "until is for bot-led runs: a player-led run follows you";
+            return out;
+        }
+        out.fromWords.clear();
+        std::string const& rest = out.until.rest;
+        std::size_t at = 0;
+        while (at < rest.size())
+        {
+            std::size_t end = rest.find(' ', at);
+            if (end == std::string::npos)
+                end = rest.size();
+            if (end > at)
+                out.fromWords.push_back(rest.substr(at, end - at));
+            at = end + 1;
+        }
     }
     if (!out.fromWords.empty() && LowerWord(out.fromWords.front()) != "from")
     {
@@ -302,7 +341,7 @@ void StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
 
     ChatHandler handler(player->GetSession());
     std::string const leaderName = tank->GetName();
-    run::StartPreflight const check = run::PreflightStart(&handler, tank, leaderName, plan->name, from, fromValue);
+    run::StartPreflight const check = run::PreflightStart(&handler, tank, leaderName, plan->name, from, fromValue, start.until);
     if (!check.code.empty())
     {
         RefuseRun(player, "run start", check.code, check.detail);
@@ -312,7 +351,7 @@ void StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
     std::uint32_t const nowMs = GameTime::GetGameTimeMS();
     run::StartOutcome const started = start.playerLed
         ? run::StartPlayerLedRun(player, tank, check.plan, nowMs)
-        : run::StartRun(lead, check.plan, nowMs, check.fromStep);
+        : run::StartRun(lead, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText);
     if (!started.code.empty())
     {
         RefuseRun(player, "run start", started.code, started.detail);
@@ -326,6 +365,8 @@ void StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
     outcome.detail = started.rec ? started.rec->planName : check.plan->name;
     if (started.rec)
         outcome.lines.push_back(RunText(*started.rec));
+    if (!started.warn.empty())
+        outcome.lines.push_back(PlayerWords("TortoiseBots: run start: " + started.warn));
     Emit(player, outcome);
 }
 
@@ -335,6 +376,16 @@ void ControlRun(Player* player, ObjectGuid leadGuid, std::string const& verb, st
     run::RunRec* rec = FindRun(player, leadGuid);
     if (!rec)
     {
+        // `.bot run mode` answers no run too (TB's line), rather than a refusal.
+        if (verb == "mode")
+        {
+            Outcome outcome;
+            outcome.intent = intent;
+            outcome.scope = "party";
+            outcome.lines.push_back("TortoiseBots: run mode: " + PlayerLed::ModeText(PlayerLed::State(), false));
+            Emit(player, outcome);
+            return;
+        }
         RefuseRun(player, intent, "no-run", "no run is going; start one with .bot run start [<plan>]");
         return;
     }
@@ -384,6 +435,20 @@ void ControlRun(Player* player, ObjectGuid leadGuid, std::string const& verb, st
         }
         outcome.lines.push_back(RunText(*rec));
     }
+    else if (verb == "skip")
+    {
+        run::SkipOutcome const skipped = run::SkipRun(*rec, nowMs, player);
+        if (!skipped.code.empty())
+        {
+            RefuseRun(player, intent, skipped.code, skipped.detail);
+            return;
+        }
+        outcome.lines.push_back(RunText(*rec));
+    }
+    else if (verb == "mode")
+    {
+        outcome.lines.push_back("TortoiseBots: run mode: " + PlayerLed::ModeText(rec->pl, true));
+    }
     else if (verb == "status")
     {
         outcome.lines.push_back(RunText(*rec));
@@ -423,6 +488,64 @@ void ControlRun(Player* player, ObjectGuid leadGuid, std::string const& verb, st
     }
     Emit(player, outcome);
 }
+// `.bot run list` and `.bot run here`: the loaded plans (with a run's legs), and the plan whose route passes nearest the player
+// (TB's `.bot run list` / `.bot run here`; the addon's RUN_HERE answers the same shape).
+void ShowInfo(Player* player, std::string const& verb)
+{
+    Outcome outcome;
+    outcome.intent = "run " + verb;
+    outcome.scope = "plans";
+    ai::DungeonPlanTable& table = ai::GetDungeonPlans();
+    if (!table.Sealed())
+    {
+        RefuseRun(player, outcome.intent, "not-loaded", "the dungeon plans are not loaded");
+        return;
+    }
+    if (verb == "list")
+    {
+        std::vector<ai::DungeonPlan const*> plans = table.All();
+        std::sort(plans.begin(), plans.end(), [](ai::DungeonPlan const* a, ai::DungeonPlan const* b) { return a->name < b->name; });
+        std::string line = "TortoiseBots: dungeon plans: ";
+        if (plans.empty())
+            line += "none loaded";
+        for (ai::DungeonPlan const* plan : plans)
+        {
+            if (plan != plans.front())
+                line += "; ";
+            line += plan->name + " (map " + std::to_string(plan->map) + ", " + std::to_string(LegsOf(*plan).size()) + " legs, " +
+                std::to_string(plan->steps.size()) + " steps)";
+        }
+        outcome.lines.push_back(line);
+        outcome.count = static_cast<std::uint32_t>(plans.size());
+        Emit(player, outcome);
+        return;
+    }
+    // here: the plan whose route passes nearest the player on his map (a dungeon with wings has one per wing).
+    ai::DungeonPlan const* best = nullptr;
+    float bestYd = 0.0f;
+    for (ai::DungeonPlan const* plan : table.All())
+    {
+        if (plan->map != player->GetMapId())
+            continue;
+        for (ai::PlanStep const& step : plan->steps)
+        {
+            if (step.x == 0.0f && step.y == 0.0f && step.z == 0.0f)
+                continue;
+            float const yd = player->GetDistance(step.x, step.y, step.z);
+            if (!best || yd < bestYd)
+            {
+                best = plan;
+                bestYd = yd;
+            }
+        }
+    }
+    if (!best)
+        outcome.lines.push_back("TortoiseBots: run plan here: none for this map");
+    else
+        outcome.lines.push_back("TortoiseBots: run plan here: " + best->name + " (" + std::to_string(std::uint32_t(bestYd)) +
+            " yd from its route)");
+    Emit(player, outcome);
+}
 } // namespace
 
 bool HandleRunCommand(Player* player, std::string_view tail)
@@ -449,6 +572,18 @@ bool HandleRunCommand(Player* player, std::string_view tail)
         Emit(player, IsNonPlayerRunWord(verb)
             ? Refused("run " + verb, "unsupported", verb + " is not part of .bot run; .bot help lists the run verbs")
             : Refused("run " + verb, "unknown-verb", verb + " is not a .bot run verb; try .bot help"));
+        return true;
+    }
+
+    // `.bot run list` and `.bot run here` read the plans and where the player stands: no binding is needed (TB's rule).
+    if (verb == "list" || verb == "here")
+    {
+        if (args.w.size() > 1)
+        {
+            Emit(player, Refused("run " + verb, "unexpected-argument", args.w[1]));
+            return true;
+        }
+        ShowInfo(player, verb);
         return true;
     }
 

@@ -30,6 +30,7 @@
 
 #include "GridDefines.h"
 #include "Group.h"
+#include "MotionMaster.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -712,6 +713,46 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     return Accept(answer, "bot:" + NameOf(bot), 1);
 }
 
+// The stranded lead bot's teleport (DungeonRun::StrandedTeleportTick): the run's own order, never a `.tb cmd` one. The lead bot is
+// moved to a plan point it already walked and put on stay there; a fight, a dead or teleporting lead, a point off the map, or a lead
+// that moved since the run read it refuses the order (the run tries again or pauses with the note).
+OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
+{
+    Player* lead = party.lead;
+    if (!LeadAvailable(lead))
+        return Refuse("lead-unavailable", "The lead bot is dead, on a taxi or teleporting.");
+    PlayerbotAI* ai = AiOf(lead);
+    Map* const map = lead->FindMap();
+    if (!ai || !map)
+        return Refuse("no-engine", "The lead bot has no engine to hold at the point.");
+    if (!Trinity::IsValidMapCoord(p.x, p.y, p.z))
+        return Refuse("invalid", "The rescue point is not on the map.");
+    if (ai::PlanDistance(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.fromX, p.fromY, p.fromZ) >
+        DungeonRun::kEscapeMovedYd)
+        return Refuse("wait", "The lead bot moved since it was read stranded.");
+    if (lead->IsInCombat())
+        return Refuse("wait", "The lead bot is in combat.");
+    for (Player* bot : party.bots)
+        if (bot && bot != lead && bot->IsInWorld() && bot->IsAlive() && bot->IsInCombat())
+            return Refuse("wait", NameOf(bot) + " is in combat.");
+    // The stay is judged first: a refused one never teleports the lead bot.
+    Batch batch(ctx.fromRun);
+    batch.Add(lead, "stay", true, true);
+    OrderAnswer refusal;
+    if (!PreflightBatch(batch, refusal))
+        return refusal;
+    float const floor = GetHeightCompat(map, p.x, p.y, p.z);
+    float const ground = floor > INVALID_HEIGHT ? floor : p.z;
+    lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());
+    ai->DropQueuedMovementOrders();
+    ai->Reset();
+    ai->SetMovementStrategy("stay");
+    lead->GetMotionMaster()->Clear();
+    OrderAnswer answer;
+    Commit(ctx, order, nowMs, batch, answer);
+    return Accept(answer, "bot:" + NameOf(lead), 1);
+}
+
 OrderAnswer DoPull(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs)
 {
     Player* lead = party.lead;
@@ -994,6 +1035,8 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         return Refuse(code, message);
     if (p.verb == od::Verb::Summon)
         return Refuse("unsupported", "summon is not carried out on this core (decision D3): no bot is teleported to the lead bot; the party walks to it.");
+    if (p.verb == od::Verb::Rescue && !ctx.fromRun)
+        return Refuse("unsupported", "rescue is the run leader's own order: a commander's `.tb cmd` does not teleport a party.");
     ResolvedParty party;
     OrderAnswer refusal;
     if (!ReadParty(ctx, party, refusal))
@@ -1004,6 +1047,8 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
             return DoMove(ctx, party, p, order, nowMs, gather);
         case od::Verb::Walk:
             return DoWalk(ctx, party, p, order, nowMs);
+        case od::Verb::Rescue:
+            return DoRescue(ctx, party, p, order, nowMs);
         case od::Verb::Pull:
         case od::Verb::Pullback:
             return DoPull(ctx, party, p, order, nowMs);

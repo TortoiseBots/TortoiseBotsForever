@@ -21,16 +21,29 @@ relates_to:
 The command is a GameMaster command: in game, on the console, over remote access or over SOAP. Its shape:
 
 ```text
-.tb run start <leader> <plan> [from step <N> | from leg <leg>] [lead=player]
+.tb run start <leader> <plan> [from step <N> | from leg <leg>] [until boss|step <N>|leg <leg>] [lead=player]
 .tb run stop <leader> [reason]
 .tb run pause <leader>
 .tb run resume <leader>
+.tb run skip <leader>
 .tb run status <leader|all>
 .tb run events <leader> [since=<seq>]
 .tb run decisions <leader|run> [since=<seq>] [limit=<n>]
+.tb run list [<leader>]
+.tb run mode <leader>
+.tb run here [<leader>]
 ```
 
-`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, a party with a bot another live run still holds, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
+`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, a party with a bot another live run still holds, a party whose loot method is neither group loot nor need-before-greed, and a bot-only party that does not carry an item the plan cannot make and `AiPlayerbot.DungeonRunGiveItems` is `0` (the refusal names the item and the leg or step). `status all` also prints the run's tick cost.
+
+### Controls while the run goes on
+
+- `until boss|step <N>|leg <leg>` (a bot-led start only) stops the run before that step: the party stays where it stands and the done note says `stopped before step N (until ...)`. The status line carries `until ... (step N)` while the stop has not come. A player-led run follows the player, so it takes no `until`.
+- `skip <leader>` leaves the current step out and goes on, from a pause too, with the resume's regroup; a skipped pull is noted not cleared. A player-led run with no step picked leaves out the open pack or boss nearest the player; with a step picked it skips that step.
+- `list [<leader>]` prints the loaded plans (map, legs, steps) and, with a leader, the legs of its run's plan.
+- `mode <leader>` prints `mode=bot|player` (or `no-run`) and the player-led sentence.
+- `here [<leader>]` prints the plan whose route passes nearest the named bot, or the sender when no leader is named; a player-led run's commander is preferred.
+- `.bot run skip`, `list`, `mode` and `here` answer the same words on a player's own run (`.bot run`, below).
 
 ### Reloading the plans (`.tb plan reload`)
 
@@ -154,6 +167,8 @@ The run leads the bound party and nobody else's.
 - `.tb run stop <leader> [reason]` keeps the reason in the end note.
 - `.tb run events <leader> [since=<seq>]` prints the run's event ring.
 - `.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows from the decision capture (below).
+- `.tb run skip <leader>` leaves the current step out (see Controls while the run goes on).
+- `.tb run list [<leader>]`, `.tb run mode <leader>` and `.tb run here [<leader>]` list the plans and the run's legs, print the run's mode and the plan nearest a character.
 
 The commands below are GameMaster commands; a normal player does not start, pause or stop a run.
 
@@ -348,7 +363,7 @@ It finishes by flag `8` when the instance data reads `param` (with flag `32` rea
 
 ### Keys and doors
 
-The plan can carry locked-door rows (`ai_dungeon_leg_need`), but the run does not read them on ForeverCore, so it never waits on a key or Lockpicking and never skips a leg for a missing key. `AiPlayerbot.DungeonRunGiveItems` is not read and `AiPlayerbot.DungeonRunBotKeysForPlayers` is hard-coded off on this build. An `open` step in the plan still uses its key item as the Step kinds table says.
+The plan's locked-door and item rows (`ai_dungeon_leg_need`) are read. Before a start the party's bags are checked against every need from the start step, including an item an `open`, `use_on` or `use_item` step needs that no earlier step makes. A bot-only party with `AiPlayerbot.DungeonRunGiveItems = 0` and an item nobody carries is refused with the item named; a party with a real player is never refused, and the start line carries a warning naming the key or item the run will stop for (the player's own key or Lockpicking opens the door). With `AiPlayerbot.DungeonRunGiveItems = 1` (the default) the run hands every needed item to the bots that lack it; a real player's party only gets that with `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (rule 5: the bots carry the keys and open the doors). A given item is a new soulbound instance, recorded in `ai_run_given_item` before the bot holds it; the run takes it back when it ends, when the bot leaves the party, and when a real player joins (the run pauses for the player). A bot that logs in still holding one from a crash has it destroyed then. A full bag is noted and the leg gate or step pause covers it. Every tick the current leg's optional and door items are read once from the party's bags for the door hold.
 
 ### Player-led runs
 
@@ -375,6 +390,7 @@ A plan whose map, creature, object or item this world's database does not have, 
 
 A running run ticks once per second with at most one local grid search near the lead bot within 60 yd.
 A hold done by data reads one value a tick, attacker sets come from the core, and nothing touches the database after startup.
+The item check reads the party's bags once at a start, then once a tick only while the current leg has door or optional item rows (and while the run still gives items). The rescue's own read is one grid scan at the point the policy asks about, never per tick.
 Not supported:
 
 - Avoid boxes are unknown.

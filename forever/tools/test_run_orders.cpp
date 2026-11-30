@@ -122,8 +122,14 @@ static void TestParse()
     CHECK(od::CcAnswerCode("bad-mark") == "invalid" && od::CcAnswerCode("no-party") == "not-bound");
     CHECK(od::CcAnswerCode("no-engine") == "no-engine" && od::CcAnswerCode("failed") == "failed" && od::CcAnswerCode("anything") == "failed");
 
+    // The stranded lead bot's own teleport (DungeonRunPolicy.h StrandedTeleportTick: "rescue from ... to ..."): carried out by the
+    // executor (TbRunOrders.cpp DoRescue), so it parses; a broken one is `invalid`.
+    p = Parse("rescue from -445.0 101.0 -190.0 to -422.4 82.4 -172.9");
+    CHECK(p.verb == od::Verb::Rescue && std::fabs(p.fromX + 445.0f) < 0.1f && std::fabs(p.x + 422.4f) < 0.1f);
+    CHECK(CodeOf("rescue from a to 1 2 3") == "invalid");
+    CHECK(CodeOf("rescue -445.0 101.0 -190.0 to -422.4 82.4 -172.9") == "invalid");
     // Refused by grammar: the verbs the module does not carry out are `unsupported`, a broken one `invalid`.
-    for (char const* order : { "escape from 1 2 3 4 5 6", "rescue from a to 1 2 3", "fetch 1 2 3", "return Mdps 389", "rejoin Mdps",
+    for (char const* order : { "escape from 1 2 3 4 5 6", "fetch 1 2 3", "return Mdps 389", "rejoin Mdps",
              "ritual 5 A B", "state 5", "enter near" })
     {
         Parse(order, false);

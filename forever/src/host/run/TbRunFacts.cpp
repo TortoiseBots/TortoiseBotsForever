@@ -40,11 +40,13 @@
 #include "Player.h"
 #include "PathGenerator.h"
 #include "Unit.h"
+#include "World.h"
 
 #include "TbBotMgr.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbUnitHelpers.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/PullAggroEstimatePolicy.h"
 #include "playerbot/MoveFailNotePolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -146,6 +148,58 @@ bool InWorldPlayer(Player* player)
     return player && player->IsInWorld() && !player->IsBeingTeleported() && player->FindMap();   // GetMap() ASSERTs on a player with no map (Object.h:411)
 }
 
+// The rescue teleport's read of a plan point (Run::rescueScanWanted, DungeonRunPolicy.h StrandedTeleportTick): the living, not
+// evading creatures hostile to the lead bot within kRescueScanYd of the point, with their aggro reach at the party's lowest level.
+// A rescue never sends the lead bot onto a point nobody read, so the policy refuses the teleport while rescueRead is false.
+struct RescueHostileNear
+{
+    Unit const* lead = nullptr;
+    float x = 0.0f, y = 0.0f, z = 0.0f, range = 0.0f;
+    bool operator()(Unit* unit) const
+    {
+        if (!unit || !unit->IsCreature() || !unit->IsAlive() || static_cast<Creature*>(unit)->IsInEvadeMode() ||
+            !lead->IsHostileTo(unit))
+            return false;
+        float const dx = unit->GetPositionX() - x;
+        float const dy = unit->GetPositionY() - y;
+        float const dz = unit->GetPositionZ() - z;
+        return dx * dx + dy * dy + dz * dz <= range * range;
+    }
+};
+
+void ReadRescueFacts(Player* lead, std::vector<Player*> const& bots, float x, float y, float z, DungeonRun::Facts& f)
+{
+    Map* const map = lead->FindMap();
+    if (!map)
+        return;
+    uint32 lowest = lead->GetLevel();
+    for (Player* bot : bots)
+        if (bot && bot->IsAlive() && bot->FindMap() == map && bot->GetLevel() < lowest)
+            lowest = bot->GetLevel();
+    float const rate = sWorld->getFloatConfig(CONFIG_FLOAT_RATE_CREATURE_AGGRO);
+    std::list<Creature*> found;
+    RescueHostileNear check{lead, x, y, z, DungeonRun::kRescueScanYd};
+    Trinity::CreatureListSearcher<RescueHostileNear> searcher(lead, found, check);
+    Cell::VisitAllObjects(x, y, map, searcher, DungeonRun::kRescueScanYd);
+    for (Creature* creature : found)
+    {
+        ai::AggroMob mob;
+        mob.level = creature->GetLevel();
+        mob.detectionYd = ai::kAggroDetectionYd;
+        DungeonRun::StandPackReach reach;
+        reach.entry = creature->GetEntry();
+        reach.x = creature->GetPositionX();
+        reach.y = creature->GetPositionY();
+        reach.z = creature->GetPositionZ();
+        reach.reachYd = ai::AggroRadius(mob, lowest, rate);
+        f.rescueReach.push_back(reach);
+    }
+    f.rescueRead = true;
+    f.rescueReadX = x;
+    f.rescueReadY = y;
+    f.rescueReadZ = z;
+}
+
 fx::Config ReadConfig()
 {
     fx::Config c;
@@ -162,6 +216,16 @@ fx::Config ReadConfig()
     c.nearWipeStop = sPlayerbotAIConfig.dungeonRunNearWipeStop;
     c.nearWipeStopMinutes = sPlayerbotAIConfig.dungeonRunNearWipeStopMinutes;
     c.nearWipeStopParty = sPlayerbotAIConfig.dungeonRunNearWipeStopParty;
+    // The rescue switches (AiPlayerbot.DungeonRun*): read every tick, so a conf reload counts mid-run.
+    c.stragglerPull = sPlayerbotAIConfig.dungeonRunStragglerPull;
+    c.respawnNest = sPlayerbotAIConfig.dungeonRunRespawnNest;
+    c.pullStand = sPlayerbotAIConfig.dungeonRunPullStand;
+    c.standClearance = sPlayerbotAIConfig.dungeonRunStandClearance;
+    c.standDiscipline = sPlayerbotAIConfig.dungeonRunStandDiscipline;
+    c.walkBackRescue = sPlayerbotAIConfig.dungeonRunWalkBackRescue;
+    c.aggroEstimate = sPlayerbotAIConfig.dungeonRunAggroEstimate;
+    c.aggroCeiling = sPlayerbotAIConfig.dungeonRunAggroCeiling;
+    c.aggroWalkRing = sPlayerbotAIConfig.dungeonRunAggroWalkRing;
     return c;
 }
 
@@ -1494,6 +1558,9 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     if (f.leadAlive)
         f.doors = InstanceDoors(rec.run.plan->map);
     ReadStep(c, f);
+    // The rescue's own point read, only while the run asks for it (one grid scan per request, never per tick).
+    if (rec.run.rescueScanWanted && c.lead->IsAlive() && c.lead->IsInWorld())
+        ReadRescueFacts(c.lead, c.bots, rec.run.rescueScanX, rec.run.rescueScanY, rec.run.rescueScanZ, f);
     NotKnownField(c, "leadShotYd");
     NotKnownField(c, "members.actedMs(exact)");
     return finish(true);
