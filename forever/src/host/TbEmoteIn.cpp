@@ -20,9 +20,9 @@ void OnTextEmote(Player* actor, uint32_t textEmote, uint32_t soundIndex, ObjectG
 {
     if (!engine::Built() || !actor || target.IsEmpty() || !target.IsPlayer())
         return;
-    if (BotManager::Instance().IsBot(actor->GetGUID()))
+    if (BotMgr::Instance().IsBot(actor->GetGUID()))
         return;
-    if (!BotManager::Instance().IsBot(target))
+    if (!BotMgr::Instance().IsBot(target))
         return;
 
     Player* bot = ObjectAccessor::FindPlayer(target);
