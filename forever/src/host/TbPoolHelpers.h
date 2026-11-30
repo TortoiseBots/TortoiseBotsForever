@@ -213,20 +213,6 @@ inline float AreaTeleportOrientationCompat(AreaTriggerTeleport const* at)
 // DEATH AND REVIVAL (ReviveFromCorpseAction.cpp, DeadValues.cpp, ReleaseSpiritAction.h)
 // ===============================================================================================================
 
-// W1 cuts every corpse-run teleport (spec 1.4): the ghost walks, and the only remaining teleport is the host's rescue. Turtle
-// keeps its legacy hops.
-inline bool CorpseRunTeleportsEnabledCompat()
-{
-    return false;
-}
-
-// W1 corpses are never cross-map (spec 1.4: F revives inside dungeons at the entrance, so the instance-entrance scan and the
-// cross-map corpse walk are cut). Turtle keeps them.
-inline bool CorpseRunCrossMapEnabledCompat()
-{
-    return false;
-}
-
 // The core's reclaim handler, with F's typed packet (MiscHandler.cpp:472-505). True only when the bot is alive afterwards: the
 // core drops the request silently for a missing corpse, the reclaim delay or a ghost outside CORPSE_RECLAIM_RADIUS.
 inline bool ReclaimCorpseCompat(Player* bot)

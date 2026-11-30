@@ -60,7 +60,12 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` refuses a dead bot.
 - A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance.
 - A GameMaster can raise a bot directly with `.tb revive`.
-- Free bots (not commanded by you) handle their own death: they release and corpse-run.
+- Free bots (not commanded by you) handle their own death: they release, run back as a ghost and reclaim their body.
+- **Release inside a dungeon:** the bot comes back at the instance entrance. In Scarlet Monastery and Uldaman it comes back at the door nearest its body, so a wipe in the Library does not raise the party in the Graveyard wing; other dungeons keep the instance's own entrance.
+- **Body in a dungeon, ghost outside:** the ghost walks to the door on its own map whose destination lies nearest its body and steps into the instance.
+- **Five minutes in an instance without reaching the body:** the bot revives at the dungeon entrance (and is alive when it arrives, not a ghost).
+- **Stopped corpse run:** a ghost that makes no headway toward its body for 60 seconds is moved a step toward it and keeps running. The spirit healer is used only after a long dead time (ten minutes with failed runs, twenty minutes always) or when little is lost (already resurrection-sick, badly damaged gear, or three failed runs in a row).
+- The `corpse run` order (or a whisper) sends the dead bot's ghost back to its body now instead of waiting for its master to resurrect it.
 
 ## Loot {#loot}
 
