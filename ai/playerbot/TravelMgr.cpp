@@ -2725,7 +2725,8 @@ void TravelMgr::LoadFishLocations()
     {
         if (!sPlayerbotAIConfig.generateFishLocations)
         {
-            sLog.outString("No persisted fish locations; generation is disabled, using direct fishing fallback.");
+            sLog.outString("No persisted fish locations; apply the named-location migration "
+                           "(forever/sql/world/2026_11_30_00_tortoisebots_named_locations.sql); using direct fishing fallback.");
             return;
         }
 
@@ -2737,6 +2738,7 @@ void TravelMgr::LoadFishLocations()
     }
 
     uint32 count = 0;
+    uint32 spots = 0;
     do
     {
         ++count;
@@ -2760,6 +2762,8 @@ void TravelMgr::LoadFishLocations()
         if (!zone)
             continue;
 
+        ++spots;
+
         TravelDestination* dest = AddDestination<GatherTravelDestination>(zone, TravelDestinationPurpose::GatherFishing);
 
         dest->AddPoint(point);
@@ -2768,7 +2772,10 @@ void TravelMgr::LoadFishLocations()
 
     } while (result->NextRow());
 
-    sLog.outString(">> Loaded %u fish locations", count);
+    sLog.outString(">> Loaded %u fish locations (%u with a fishable zone)", count, spots);
+    if (count && !spots)
+        sLog.outError("TortoiseBots: none of the %u named-location fish rows maps to a fishing zone on this core's "
+                      "area table; pool bots have no fishing destination.", count);
     sLog.outString();
 }
 

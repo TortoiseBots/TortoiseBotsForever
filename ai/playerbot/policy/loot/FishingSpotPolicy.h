@@ -6,9 +6,11 @@ namespace ai
 {
     // Open-water fishing search geometry for issue #402.
     //
-    // The travel fish table (`FISH_LOCATION_*`) is empty and fish-location
-    // generation is disabled, so `TravelMgr::GetFishSpot` never returns a spot
-    // and pool bots never fish. Ported from mod-playerbots
+    // The travel fish table (`FISH_LOCATION_*`) ships with the module's
+    // named-location migration, so `TravelMgr::GetFishSpot` returns a stored
+    // spot when one is near; this policy is the open-water search for the
+    // times the bot has no such spot (an install without the migration, or no
+    // fish row inside the bot's range). Ported from mod-playerbots
     // (`src/Ai/Base/Actions/FishingAction.cpp`: `FindWaterRadial`,
     // `FindFishingHole`, `HasFishableWaterOrLand`), adapted to the Tortoise
     // core: liquid queries go through `TerrainInfo::GetWaterLevel` /
