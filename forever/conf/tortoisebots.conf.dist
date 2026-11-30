@@ -360,8 +360,9 @@ TortoiseBots.Dashboard.DataDir = ""
 #
 #    TortoiseBots.Dashboard.ArtDir
 #        Description: The ForeverCore art folder (maps/ and icons/) that tools/observability/scripts/gen_forever_art.py
-#                     wrote (the dashboard's -art-dir). Empty = no client art: the map keeps its plain grid and items keep
-#                     their text names.
+#                     wrote (the dashboard's -art-dir). Empty = the forever-art folder next to worldserver when the build
+#                     installed the generated art there; with neither, no client art: the map keeps its plain grid and
+#                     items keep their text names.
 #        Default:     ""
 #
 

@@ -47,7 +47,7 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.HttpHost` | empty | The dashboard's `-http-host`. Empty = `127.0.0.1`, or `0.0.0.0` inside a container. A busy-port check probes this address. |
 | `TortoiseBots.Dashboard.Bin` | empty | The dashboard program to start. Empty = look next to `worldserver`. |
 | `TortoiseBots.Dashboard.DataDir` | empty | The dashboard's `-data-dir`: where it reads the remaining tables and writes `dashboard.log` and its counters. Empty = the folder of `ItemsFile` (normally `LogsDir`). |
-| `TortoiseBots.Dashboard.ArtDir` | empty | The dashboard's `-art-dir`: the ForeverCore art folder (`maps/`, `icons/`) from `gen_forever_art.py`. Empty = no client art. |
+| `TortoiseBots.Dashboard.ArtDir` | empty | The dashboard's `-art-dir`: the ForeverCore art folder (`maps/`, `icons/` and the lookup tables) from `gen_forever_art.py`. Empty = `forever-art` next to `worldserver` when the build installed it there; with neither, no client art. |
 | `TortoiseBots.Dashboard.Ui3D` | 1 | The dashboard's `-ui-3d` 3D model viewer. It loads model data from Wowhead. |
 | `TortoiseBots.Dashboard.IntervalMs` | 2000 | How often the roster is sent (at least 500). |
 | `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. The auto-start passes `ItemsFile` and `UiMapsFile` as the daemon's `-items-file` and `-uimaps-file`; a hand-started daemon needs those flags (or a `-data-dir` holding files with the default names). |
@@ -66,22 +66,16 @@ What you need:
 
 - The server running (database and worldserver), with the module enabled.
 - A game account with GM rank 2 or higher. You sign in to the dashboard with the same name and password you use in the game.
-- The daemon binary and the database login the server uses.
+- The daemon binary and the database login the server uses. The build installs the binary and the generated art set; see below.
 
 ### Automatic start with `worldserver`
 
-The server starts the dashboard by itself. Build the program once and put it next to `worldserver`:
-
-```bash
-cd tools/observability
-go build -o tortoise-observability ./cmd/server                     # Windows: -o tortoise-observability.exe
-cp tortoise-observability /path/to/the/folder/holding/worldserver/
-```
+The server starts the dashboard by itself. A normal build (the `TORTOISEBOTS_DASHBOARD_DOWNLOAD` option, on by default) downloads this module's release dashboard for the platform into the build folder, checks it against the release's `tortoise-observability-sha256.txt`, and installs it next to `worldserver`, with the generated zone art in `maps/` beside it. A server started from the build folder finds the downloaded program too. See [Install](install.md#dashboard-program-and-map-art) for the build side.
 
 Then start the server as usual. With `TortoiseBots.Enable = 1`, `TortoiseBots.Dashboard.Enable = 1` and `TortoiseBots.Dashboard.AutoStart = 1` (all default), the server:
 
 - passes its own database login from `worldserver.conf` and the ForeverCore flavor, so sign-in uses the realm's Battle.net accounts and GM rank; a sixth `;ssl` value in a database setting is not part of the database name, though the dashboard connects without TLS;
-- reads the module's tables from the exact `TortoiseBots.Dashboard.ItemsFile` and `UiMapsFile` files (wherever they are) and the rest from `TortoiseBots.Dashboard.DataDir`, and the client art from `TortoiseBots.Dashboard.ArtDir`, so items show icons and the map shows pictures;
+- reads the module's tables from the exact `TortoiseBots.Dashboard.ItemsFile` and `UiMapsFile` files (wherever they are) and the rest from `TortoiseBots.Dashboard.DataDir`, and the client art from `TortoiseBots.Dashboard.ArtDir` or the installed `forever-art` folder beside `worldserver`, so items show icons and the map shows pictures;
 - runs in the server's working folder, so a relative `LogsDir` or catalog setting names the same folder the module wrote to;
 - listens on `TortoiseBots.Dashboard.HttpPort` and the address in `TortoiseBots.Dashboard.HttpHost`. It checks that address for an existing listener: another program holding the port moves the dashboard to the next free one (up to nine later), and a dashboard already answering there is reused instead of starting a second copy. It never takes a port the server opens itself (`WorldServerPort`, `Ra.Port`, `SOAP.Port`, `StatusServer.Port`, whether those services are on or not; an out-of-range value counts where the core really listens: the world port is clamped to 1-65535, and `Ra.Port` and `SOAP.Port` wrap as 16-bit numbers), even when `HttpPort` names one: the dashboard starts before the world opens its port, so it could not see the clash;
 - starts the dashboard on exactly the chosen port (`-http-port-exact`). If another program takes that port before the dashboard binds it, the dashboard exits and the server runs without it; it never moves up on its own, where it could take a port the server opens a moment later;
@@ -91,6 +85,18 @@ Then start the server as usual. With `TortoiseBots.Enable = 1`, `TortoiseBots.Da
 Inside a container the dashboard binds all interfaces (`0.0.0.0`) so a published port is reachable; `TortoiseBots.Dashboard.HttpHost` overrides that. The auto-started dashboard listens for telemetry on loopback: when `TortoiseBots.Dashboard.Host` names another machine (a dashboard container, for example), start that dashboard yourself instead.
 
 If the program is somewhere else, set `TortoiseBots.Dashboard.Bin` (an absolute path, or a path relative to the `worldserver` folder). Without the program the server logs one line and runs without a dashboard.
+
+#### Manual build (fallback)
+
+Turn the download off with `-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF` at configure time, or use this path when the configure had no network. Build the program and put it next to `worldserver`:
+
+```bash
+cd tools/observability
+go build -o tortoise-observability ./cmd/server                     # Windows: -o tortoise-observability.exe
+cp tortoise-observability /path/to/the/folder/holding/worldserver/
+```
+
+The configure warns once when the download fails and finishes the rest of the build; the server then runs without a dashboard until the program is in place. Generate the zone art into `tools/observability/maps` as described under [Map artwork](#map-artwork) and reinstall, or copy it into `maps/` beside the program yourself.
 
 ### The Forever start script (by hand)
 
@@ -295,13 +301,16 @@ It reports level progression and XP rate, deaths per minute and prolonged ghosts
 
 ## Map artwork
 
-Map images are client assets and are not bundled:
+Map images and item icons are client assets and are not bundled. Generate them once from your own client with `gen_forever_art.py` (it needs Pillow and a CASCLib build; see its header):
 
 ```bash
-python3 -m pip install mpyq Pillow
-python3 tools/observability/scripts/gen_zone_maps.py \
-  --data "/path/to/WoW/Data" \
-  --out tools/observability/maps
+python3 tools/observability/scripts/gen_forever_art.py \
+  --client "/path/to/World of Warcraft" \
+  --dbc-dir "/path/to/extracted/db2/enUS" \
+  --items-file "/path/to/logs/tortoisebots-items.json" \
+  --out "/path/to/forever-local/data/forever-art"
 ```
 
-Point the Map tab and the daemon's `-map-dir` (or `TBDASH_MAP_DIR`) at that folder.
+The build installs that folder as `forever-art` next to `worldserver`, where the auto-started dashboard looks when `TortoiseBots.Dashboard.ArtDir` is empty, so a normal install needs no art setting. The default source is `<parent of the core>/data/forever-art`; a folder elsewhere is named with `-DTORTOISEBOTS_DASHBOARD_ART_DIR=<folder>` (it must contain `maps/`), then rebuild and reinstall.
+
+A dashboard started by hand takes the folder as `-art-dir` (or `TBDASH_ART_DIR`); `TortoiseBots.Dashboard.ArtDir` overrides the installed folder for the auto-started one. Without the folder the map markers still work and the page says the picture is missing.
