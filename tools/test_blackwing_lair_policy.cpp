@@ -1,0 +1,180 @@
+// Standalone check for Blackwing Lair's rules as the shipped rows and the pure policy drive them:
+//   g++ -std=c++17 -Wall -Wextra tools/test_blackwing_lair_policy.cpp -o /tmp/test_blackwing_lair_policy
+//   /tmp/test_blackwing_lair_policy
+//
+// The rows themselves are guarded against the Forever data by
+// forever/tools/test_boss_tactics_blackwing_lair.py. This test feeds the same rows through the pure
+// table, the raid map switch and the BlackwingLairPolicy decisions the slice triggers run.
+#include "../ai/playerbot/BossTacticsFiveManPolicy.h"
+#include "../ai/playerbot/BossTacticsPolicy.h"
+#include "../ai/playerbot/RaidStrategyPolicy.h"
+#include "../ai/playerbot/policy/raid/BlackwingLairPolicy.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#define CHECK(x) do { \
+    if (!(x)) { \
+        std::cerr << "Assertion failed at line " << __LINE__ << ": " #x "\n"; \
+        std::exit(1); \
+    } \
+} while (0)
+
+using namespace ai;
+
+static BossTacticRow Tactic(std::uint32_t boss, BossTacticKind kind, std::uint32_t target = 0,
+                            std::uint32_t spell = 0, std::uint8_t priority = 0, float param = 0.0f,
+                            TacticMode mode = TacticMode::Default)
+{
+    BossTacticRow row;
+    row.map = kBwlMapId;
+    row.bossEntry = boss;
+    row.kind = kind;
+    row.targetEntry = target;
+    row.spellId = spell;
+    row.priority = priority;
+    row.param = param;
+    row.mode = mode;
+    return row;
+}
+
+static void AddShippedRows(BossTacticTable& table)
+{
+    // The tactic rows of 2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql.
+    CHECK(table.Add(Tactic(kRazorgoreEntry, BossTacticKind::Behind, 0, 0, 0, 15.0f)));
+    CHECK(table.Add(Tactic(kRazorgoreEntry, BossTacticKind::Spread, 0, 24375, 0, 15.0f)));
+    CHECK(table.Add(Tactic(kVaelastraszEntry, BossTacticKind::FleeOnAura, 0, kBurningAdrenalineSpellId, 0, 30.0f,
+        TacticMode::Away)));
+    CHECK(table.Add(Tactic(kBroodlordEntry, BossTacticKind::Behind, 0, 0, 0, 18.0f)));
+    CHECK(table.Add(Tactic(kNefarianEntry, BossTacticKind::KillFirst, kNefarianClassCallTotems[0], 0, 1)));
+    CHECK(table.Add(Tactic(kNefarianEntry, BossTacticKind::KillFirst, kNefarianClassCallTotems[1], 0, 1)));
+    CHECK(table.Add(Tactic(kNefarianEntry, BossTacticKind::KillFirst, kNefarianClassCallTotems[2], 0, 1)));
+    CHECK(table.Add(Tactic(kNefarianEntry, BossTacticKind::KillFirst, kNefarianCorruptedInfernal, 0, 2)));
+    table.Seal();
+}
+
+static void TableAcceptsTheShippedRows()
+{
+    BossTacticTable table;
+    AddShippedRows(table);
+    CHECK(table.Size() == 8);
+    CHECK(table.HasMap(kBwlMapId));
+    CHECK(table.HasAuraTacticMap(kBwlMapId));    // Vael's flee_on_aura row
+    CHECK(table.HasSpreadMap(kBwlMapId));        // Razorgore's War Stomp spacing
+    for (std::uint32_t boss : {kRazorgoreEntry, kVaelastraszEntry, kBroodlordEntry, kNefarianEntry})
+        CHECK(table.Rows(kBwlMapId, boss) != nullptr);
+    // Chromaggus carries no row: his bronze answer and the suppression room are the strategy's.
+    CHECK(table.Rows(kBwlMapId, kChromaggusEntry) == nullptr);
+
+    // Every row is a raid kind, so the raid gate runs it.
+    CHECK(TacticKindRuns(kBwlMapId, BossTacticKind::Behind));
+    CHECK(TacticKindRuns(kBwlMapId, BossTacticKind::Spread));
+    CHECK(TacticKindRuns(kBwlMapId, BossTacticKind::FleeOnAura));
+    CHECK(TacticKindRuns(kBwlMapId, BossTacticKind::KillFirst));
+
+    std::vector<BossTacticRow> const* nefarian = table.Rows(kBwlMapId, kNefarianEntry);
+    CHECK(nefarian && nefarian->size() == 4);
+    int totems = 0, infernals = 0;
+    for (BossTacticRow const& row : *nefarian)
+    {
+        if (row.kind != BossTacticKind::KillFirst)
+            continue;
+        if (NefarianClassCallRank(row.targetEntry) == 2)
+            ++totems;
+        else if (NefarianClassCallRank(row.targetEntry) == 1)
+            ++infernals;
+    }
+    CHECK(totems == 3);
+    CHECK(infernals == 1);
+}
+
+static void FightStrategyArms()
+{
+    RaidStrategyEntry const* raid = RaidStrategyForMap(kBwlMapId);
+    CHECK(raid != nullptr);
+    CHECK(std::string(raid->strategy) == "blackwing lair");
+    CHECK(RaidStrategyEnterDue(true, false, false, kBwlMapId, kBwlMapId));
+    CHECK(RaidBossFightEnterDue(true, false, false, true));
+    CHECK(RaidBossFightLeaveDue(true, false, true, false));
+}
+
+static void RazorgoreDecisions()
+{
+    // A ranged non-victim outside the cone inside 15 yd backs off; the victim, melee and the
+    // controlled phase hold.
+    CHECK(ShouldBackOffRazorgore(true, false, false, false, 10.0f));
+    CHECK(!ShouldBackOffRazorgore(true, true, false, false, 10.0f));
+    CHECK(!ShouldBackOffRazorgore(false, false, false, false, 10.0f));
+    CHECK(!ShouldBackOffRazorgore(true, false, true, false, 10.0f));
+    CHECK(!ShouldBackOffRazorgore(true, false, false, true, 10.0f));    // cone escape owns it
+    CHECK(!ShouldBackOffRazorgore(true, false, false, false, 15.0f));
+    CHECK(ShouldEscapeRazorgoreCone(false, true));
+    CHECK(!ShouldEscapeRazorgoreCone(true, true));
+    CHECK(!ShouldEscapeRazorgoreCone(false, false));
+}
+
+static void BroodlordDecisions()
+{
+    CHECK(ShouldBackOffBroodlord(true, false, 10.0f));
+    CHECK(!ShouldBackOffBroodlord(true, true, 10.0f));
+    CHECK(!ShouldBackOffBroodlord(false, false, 10.0f));
+    CHECK(!ShouldBackOffBroodlord(true, false, 18.0f));
+    CHECK(!ShouldBackOffBroodlord(true, false, 25.0f));
+}
+
+static void SuppressionDecisions()
+{
+    CHECK(IsSuppressionSapper(true, true, true));
+    CHECK(!IsSuppressionSapper(false, true, true));
+    CHECK(!IsSuppressionSapper(true, false, true));
+    CHECK(!IsSuppressionSapper(true, true, false));
+    CHECK(SuppressionDeviceWorkable(true, 4.9f));
+    CHECK(SuppressionDeviceWorkable(true, 5.0f));
+    CHECK(!SuppressionDeviceWorkable(false, 2.0f));
+    CHECK(!SuppressionDeviceWorkable(true, 5.1f));
+    CHECK(kSuppressionDeviceEntry == 179784);
+    CHECK(kDisarmTrapSpellId == 1842);
+}
+
+static void ChromaggusAndNefarianDecisions()
+{
+    CHECK(ShouldUseHourglassSand(true, true));
+    CHECK(!ShouldUseHourglassSand(true, false));
+    CHECK(!ShouldUseHourglassSand(false, true));
+    CHECK(kBronzeAfflictionSpellId == 23170);
+    CHECK(kHourglassSandItemId == 19183);
+
+    CHECK(ShouldIceBlockWildMagic(true, true));
+    CHECK(!ShouldIceBlockWildMagic(true, false));
+    CHECK(!ShouldIceBlockWildMagic(false, true));
+    CHECK(kWildMagicSpellId == 23410);
+
+    CHECK(NefarianClassCallRank(14663) == 2);
+    CHECK(NefarianClassCallRank(14664) == 2);
+    CHECK(NefarianClassCallRank(14666) == 2);
+    CHECK(NefarianClassCallRank(14668) == 1);
+    CHECK(NefarianClassCallRank(14662) == 0);   // despawns on its first update
+    CHECK(NefarianClassCallRank(11583) == 0);
+
+    CHECK(ShouldNefarianKillClassCallAdd(false, false, false));
+    CHECK(!ShouldNefarianKillClassCallAdd(true, false, false));
+    CHECK(!ShouldNefarianKillClassCallAdd(false, true, false));
+    CHECK(!ShouldNefarianKillClassCallAdd(false, false, true));
+    CHECK(ShouldSwitchToClassCallAdd(2, 1));
+    CHECK(!ShouldSwitchToClassCallAdd(2, 2));
+    CHECK(!ShouldSwitchToClassCallAdd(0, 0));
+}
+
+int main()
+{
+    TableAcceptsTheShippedRows();
+    FightStrategyArms();
+    RazorgoreDecisions();
+    BroodlordDecisions();
+    SuppressionDecisions();
+    ChromaggusAndNefarianDecisions();
+    std::cout << "PASS: Blackwing Lair rows load, the fight follows the boss, the BWL decisions answer\n";
+    return 0;
+}
