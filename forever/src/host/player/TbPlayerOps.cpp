@@ -1,8 +1,10 @@
 // The player .bot verbs beside the player entry (TBF #301 part B): the party fight/camp verbs TB fans out over the
-// dynamic scope, `.bot action`, and formation, strategy, use, trade and downtime. The reply shape is
+// dynamic scope, `.bot action`, the direct named-bot verbs (`cc`, `ready`, `loot`, `focus`, `release`,
+// `corpse run`, `learn`), and formation, strategy, use, trade and downtime. The reply shape is
 // host/player/TbPlayerOpsPure.h; the world work is host/player/TbPlayerUse.cpp (object order) and the addon
 // executor (host/TbAddonActions.cpp) for the intents.
 #include "host/TbCoreGlue.h"
+#include "host/player/TbPlayerChatVerbsPure.h"
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbPlayerOpsPure.h"
 #include "host/player/TbPlayerUse.h"
@@ -29,6 +31,8 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Event.h"
 #include "playerbot/strategy/Strategy.h"
+#include "playerbot/strategy/Value.h"
+#include "playerbot/strategy/values/FocusMarkPolicy.h"
 #include "PlayerbotAIStorage.h"
 
 namespace TortoiseBots
@@ -485,6 +489,245 @@ bool HandleDowntime(Player* player, std::string_view tail)
     }
     return true;
 }
+
+namespace
+{
+// One `action` intent through the addon executor (host/TbAddonActions.cpp), rendered in the player layer's one-line
+// shape; `botName` is the executor's single-bot form, empty keeps TB's target/party scope.
+bool RunActionForPlayer(Player* player, std::string_view verb, std::string const& args, std::string const& botName)
+{
+    std::vector<std::string> lines;
+    action::RunForPlayer(player, args, botName, lines);
+    bool answered = false;
+    for (std::string const& line : lines)
+    {
+        if (line.empty())
+            continue;
+        ActionReply reply;
+        if (ParseActionReply(line, reply))
+            player::Say(player, PlayerLine(verb, reply));
+        else
+            player::Say(player, line);
+        answered = true;
+    }
+    if (!answered)
+        player::Refuse(player, std::string(verb), "failed", "no answer");
+    return true;
+}
+
+// The CC marks the focused bot's party holds (the engine's `rti cc` value), so a focus order never breaks a
+// crowd-control mark another bot set.
+std::vector<std::string> HeldCcMarksOf(Player* bot)
+{
+    std::vector<std::string> marks;
+    auto read = [&](Player* member)
+    {
+        PlayerbotAI* ai = AiOf(member);
+        if (!ai)
+            return;
+        ai::Value<std::string>* cc = ai->GetAiObjectContext()->GetValue<std::string>("rti cc");
+        if (!cc)
+            return;
+        std::string const mark = cc->Get();
+        if (!mark.empty() && mark != "none")
+            marks.push_back(mark);
+    };
+    read(bot);
+    if (Group* group = bot->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                if (member != bot)
+                    read(member);
+    return marks;
+}
+} // namespace
+
+bool HandleCc(Player* player, std::string_view tail)
+{
+    playercmd::CcRequest const request = playercmd::ParseCc(tail);
+    if (!request.ok)
+    {
+        player::Refuse(player, "cc", "usage", "Usage: .bot cc <mark> [bot] | .bot cc clear [bot]");
+        return true;
+    }
+    return RunActionForPlayer(player, "cc", playercmd::CcIntent(request), std::string());
+}
+
+bool HandleReady(Player* player, std::string_view tail)
+{
+    playercmd::BotRequest const request = playercmd::ParseBotName(tail);
+    if (!request.ok)
+    {
+        player::Refuse(player, "ready", "usage", "Usage: .bot ready <bot>");
+        return true;
+    }
+    return RunActionForPlayer(player, "ready", "ready", request.bot);
+}
+
+bool HandleLoot(Player* player, std::string_view tail)
+{
+    playercmd::LootRequest const request = playercmd::ParseLoot(tail);
+    if (!request.ok)
+    {
+        player::Refuse(player, "loot", "usage", "Usage: .bot loot [on|off]");
+        return true;
+    }
+    return RunActionForPlayer(player, "loot", playercmd::LootIntent(request), std::string());
+}
+
+bool HandleCorpseRun(Player* player, std::string_view tail)
+{
+    playercmd::CorpseRequest const request = playercmd::ParseCorpseRun(tail);
+    if (!request.ok)
+    {
+        player::Refuse(player, "corpse", "usage", "Usage: .bot corpse run [bot]");
+        return true;
+    }
+    return RunActionForPlayer(player, "corpse", "corpse run", request.bot);
+}
+
+bool HandleUpkeepOrder(Player* player, std::string_view verb, std::string_view tail)
+{
+    playercmd::ScopeRequest const request = playercmd::ParseScopeBot(tail);
+    if (!request.ok)
+    {
+        player::Refuse(player, std::string(verb), "usage", "Usage: .bot " + std::string(verb) + " [bot]");
+        return true;
+    }
+    return RunActionForPlayer(player, verb, std::string(verb), request.bot);
+}
+
+bool FocusMarkOf(Player* bot, std::string& mark)
+{
+    PlayerbotAI* ai = AiOf(bot);
+    if (!ai)
+        return false;
+    ai::Value<std::string>* rti = ai->GetAiObjectContext()->GetValue<std::string>("rti");
+    if (!rti)
+        return false;
+    mark = rti->Get();
+    return true;
+}
+
+namespace
+{
+bool SetFocusMarkOf(Player* bot, std::string const& mark)
+{
+    PlayerbotAI* ai = AiOf(bot);
+    if (!ai)
+        return false;
+    ai::Value<std::string>* rti = ai->GetAiObjectContext()->GetValue<std::string>("rti");
+    if (!rti)
+        return false;
+    rti->Set(mark);
+    sPlayerbotDbStore.Save(ai);
+    return true;
+}
+} // namespace
+
+// `.bot focus <bot|party> <mark|clear|status>`: TB's per-bot focus mark (the `rti` value the damage and tank picks
+// read). Healers have none, and a mark another party bot holds as its CC mark is refused.
+bool HandleFocus(Player* player, std::string_view tail)
+{
+    playercmd::FocusRequest const request = playercmd::ParseFocus(tail);
+    if (!request.ok)
+    {
+        player::Refuse(player, "focus", "usage",
+            "Usage: .bot focus <bot|party> <skull|cross|square|moon|triangle|diamond|circle|star|clear|status>");
+        return true;
+    }
+
+    std::vector<Player*> scope;
+    if (request.party)
+    {
+        bool hadCandidates = false;
+        scope = OrderScope(player, hadCandidates);
+        if (scope.empty())
+        {
+            player::Refuse(player, "focus", hadCandidates ? "not-allowed" : "no-bots",
+                hadCandidates ? "You may not order those bots." : "No live owned party bots are controllable.");
+            return true;
+        }
+    }
+    else
+    {
+        Player* bot = nullptr;
+        std::string why;
+        if (!player::ResolveBot(request.bot, bot, why))
+        {
+            player::Refuse(player, "focus", "no-bot", "No online owned bot named " + request.bot + ".");
+            return true;
+        }
+        player::Verdict const verdict = player::CallerVerdict(player, bot, player::Tier::Tactical);
+        if (verdict != player::Verdict::Allowed)
+        {
+            player::Refuse(player, "focus", player::CodeOf(verdict),
+                verdict == player::Verdict::InRun ? "The bot is in a running dungeon run." : "You may not order that bot.");
+            return true;
+        }
+        scope.push_back(bot);
+    }
+
+    if (request.op == playercmd::FocusOp::Status)
+    {
+        std::uint32_t shown = 0;
+        for (Player* bot : scope)
+        {
+            std::string mark;
+            if (!FocusMarkOf(bot, mark))
+                continue;
+            player::Say(player, "TortoiseBots: focus " + bot->GetName() + ": ok " + (mark.empty() ? "none" : mark));
+            ++shown;
+        }
+        if (!shown)
+            player::Refuse(player, "focus", "no-engine", "No scoped bot has a running engine.");
+        return true;
+    }
+
+    std::string const mark = request.op == playercmd::FocusOp::Clear ? "skull" : request.mark;
+    std::uint32_t changed = 0;
+    for (Player* bot : scope)
+    {
+        PlayerbotAI* ai = AiOf(bot);
+        if (!ai)
+            continue;
+        ai::FocusRefusal const refusal = ai::DecideFocusOrder(PlayerbotAI::IsHeal(bot), mark, HeldCcMarksOf(bot));
+        if (refusal == ai::FocusRefusal::Healer)
+        {
+            if (!request.party)
+            {
+                player::Refuse(player, "focus", "healer", "Healers have no focus mark.");
+                return true;
+            }
+            continue;
+        }
+        if (refusal == ai::FocusRefusal::CcMark)
+        {
+            player::Refuse(player, "focus", "cc-mark",
+                "A party bot holds " + mark + " as its CC mark; focusing it would break the crowd control.");
+            return true;
+        }
+        if (!SetFocusMarkOf(bot, mark))
+        {
+            player::Refuse(player, "focus", "no-value", "The bot's engine does not register a focus mark.");
+            return true;
+        }
+        ++changed;
+    }
+    if (!changed)
+    {
+        if (request.party)
+            player::Refuse(player, "focus", "no-bot", "No damage dealer or tank in the scope.");
+        else
+            player::Refuse(player, "focus", "healer", "Healers have no focus mark.");
+        return true;
+    }
+    if (!request.party)
+        player::Say(player, "TortoiseBots: focus " + scope.front()->GetName() + ": ok " + mark);
+    else
+        player::Say(player, "TortoiseBots: focus: ok " + std::to_string(changed) + " bot(s) " + mark);
+    return true;
+}
 } // namespace playerops
 } // namespace TortoiseBots
 
@@ -506,6 +749,13 @@ bool HandleStrategy(Player*, std::string_view) { return false; }
 bool HandleUse(Player*, std::string_view) { return false; }
 bool HandleTrade(Player*, std::string_view) { return false; }
 bool HandleDowntime(Player*, std::string_view) { return false; }
+bool HandleCc(Player*, std::string_view) { return false; }
+bool HandleReady(Player*, std::string_view) { return false; }
+bool HandleLoot(Player*, std::string_view) { return false; }
+bool HandleCorpseRun(Player*, std::string_view) { return false; }
+bool HandleUpkeepOrder(Player*, std::string_view, std::string_view) { return false; }
+bool HandleFocus(Player*, std::string_view) { return false; }
+bool FocusMarkOf(Player*, std::string&) { return false; }
 } // namespace playerops
 } // namespace TortoiseBots
 

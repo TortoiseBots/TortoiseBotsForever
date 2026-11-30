@@ -24,6 +24,14 @@ For the command words below, a bot reads only a whisper, a party line or a party
 - Lines longer than **255 bytes** are dropped, and addon-channel messages never command a bot.
 - The bot's `chat` strategy must be on. Every class kit gets it, so an ordinary bot always has it.
 
+## The `.bot command` proxy
+
+```text
+.bot command <BotName> <words>
+```
+
+Runs `<words>` on that one bot through the same path a whisper takes: you must be able to order the bot, the line passes the admission rule above (real player, master/commander/party member, engine brain, 255 bytes), and the bot answers as if you had whispered it, at its next AI tick. A line the whisper path drops is refused here with its code (`not-authorized`, `no-engine`, `length`, ...), and a line a host answer claims first (a guild join request, a `use`/`ritual`/`soulstone` word) is reported forwarded after that answer. A macro can therefore route an order without knowing the bot's whisper name, and a command separator in `<words>` is split exactly as it would be in a whisper.
+
 ## Permission tiers
 
 Commands fall into three tiers, checked before the bot acts:
@@ -307,7 +315,7 @@ A success answers `soulstone on <Name>`.
 
 ## Not on ForeverCore yet
 
-These words belong to the Turtle build and are not answered here: the `.bot command <Bot> ...` proxy, `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `outfit`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
+These words belong to the Turtle build and are not answered here: `hire`, `portal`, `castnc`, `talents`, `save ai`, `load ai`, `list ai`, `ll`, `ss`, `bank`, `gbank`, `craft`, `outfit`, `keep`, `t`, `nt`, `wts`, `talk`, `doquest`, `skill`, `faction`, `flag`, `go`, `move style`, `grind`, `home`, `taxi`, `invite`, `join`, `lfg`, `summon`, `bg free`, `give leader`, `warning`, `stance`, `chat`, `emote`, `buff`, `ready`, `focus heal`, `buff target`, `revive target`, `boost target`, `rebuff`, `guard` and `runaway`. The bare words `invite` and `join` are not answered; `invite me` and `can i join` above are the bot-run guild's join request, not these Turtle commands.
 
 ## See also
 

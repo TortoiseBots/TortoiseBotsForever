@@ -27,13 +27,14 @@ int main()
     // case: registered_verbs_are_the_player_layer_verbs
     {
         for (char const* verb : {"add", "logout", "remove", "summon", "invite", "revive", "stats", "who", "maintenance",
-                                 "autogear", "hire", "formation", "strategy", "downtime", "armory"})
+                                 "autogear", "hire", "formation", "strategy", "downtime", "armory", "status", "lease",
+                                 "command", "cc", "ready", "loot", "focus", "release", "corpse", "corpserun", "learn"})
             CHECK(v::IsPassthroughVerb(verb));
         for (char const* verb : {"roster", "list", "alts", "action", "uninvite", "role",
-                                 "command", "cc", "run", "features", "config", "help",
+                                 "run", "features", "config", "help",
                                  "follow", "stay", "attack", "flee"})
             CHECK(!v::IsPassthroughVerb(verb));
-        CHECK(v::PassthroughVerbs().size() == 15);
+        CHECK(v::PassthroughVerbs().size() == 26);
     }
 
     // A revive of one bot acks that bot; the `all` aggregate line acks the party and counts the bots it raised, and the

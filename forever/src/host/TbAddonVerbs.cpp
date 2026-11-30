@@ -62,6 +62,17 @@ void HandleFormation(Player* requester, std::string_view args) { RunVerb("format
 void HandleStrategy(Player* requester, std::string_view args) { RunVerb("strategy", requester, args); }
 void HandleDowntime(Player* requester, std::string_view args) { RunVerb("downtime", requester, args); }
 void HandleArmory(Player* requester, std::string_view args) { RunVerb("armory", requester, args); }
+void HandleStatus(Player* requester, std::string_view args) { RunVerb("status", requester, args); }
+void HandleLease(Player* requester, std::string_view args) { RunVerb("lease", requester, args); }
+void HandleCommand(Player* requester, std::string_view args) { RunVerb("command", requester, args); }
+void HandleCc(Player* requester, std::string_view args) { RunVerb("cc", requester, args); }
+void HandleReady(Player* requester, std::string_view args) { RunVerb("ready", requester, args); }
+void HandleLoot(Player* requester, std::string_view args) { RunVerb("loot", requester, args); }
+void HandleFocus(Player* requester, std::string_view args) { RunVerb("focus", requester, args); }
+void HandleRelease(Player* requester, std::string_view args) { RunVerb("release", requester, args); }
+void HandleCorpse(Player* requester, std::string_view args) { RunVerb("corpse", requester, args); }
+void HandleCorpseRun(Player* requester, std::string_view args) { RunVerb("corpserun", requester, args); }
+void HandleLearn(Player* requester, std::string_view args) { RunVerb("learn", requester, args); }
 
 } // namespace
 
@@ -82,6 +93,17 @@ void RegisterAddonVerbsPassthrough()
     addon::RegisterVerb("strategy", &HandleStrategy);
     addon::RegisterVerb("downtime", &HandleDowntime);
     addon::RegisterVerb("armory", &HandleArmory);
+    addon::RegisterVerb("status", &HandleStatus);
+    addon::RegisterVerb("lease", &HandleLease);
+    addon::RegisterVerb("command", &HandleCommand);
+    addon::RegisterVerb("cc", &HandleCc);
+    addon::RegisterVerb("ready", &HandleReady);
+    addon::RegisterVerb("loot", &HandleLoot);
+    addon::RegisterVerb("focus", &HandleFocus);
+    addon::RegisterVerb("release", &HandleRelease);
+    addon::RegisterVerb("corpse", &HandleCorpse);
+    addon::RegisterVerb("corpserun", &HandleCorpseRun);
+    addon::RegisterVerb("learn", &HandleLearn);
     // The Armory tab lights once this server answers its verb (host/TbArmory.cpp).
     addon::AdvertiseCap("armory");
 }
