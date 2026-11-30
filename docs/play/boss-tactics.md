@@ -2,7 +2,7 @@
 id: play-boss-tactics
 title: Boss Tactics
 category: play
-summary: Per-boss rules for the classic five-mans (interrupt, kill first, stay behind, avoid a blast) and the stand seats that move a party to ground the boss cannot sweep.
+summary: Per-boss rules for the classic five-mans and the raids (interrupt, kill first, stay behind, avoid a blast) and the stand seats that move a party to ground the boss cannot sweep.
 tags: [guide, dungeon, boss, tactics]
 relates_to:
   - play-dungeons-and-raids
@@ -15,7 +15,8 @@ relates_to:
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
 combat. They run on the classic five-mans below. The raid rule engine is in the build too: a bot entering Molten Core,
 Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair arms that raid's strategy, and a boss-fight strategy
-starts and stops with each encounter. No raid boss rows ship yet, so in a raid no rule fires until those rows land.
+starts and stops with each encounter. Ahn'Qiraj ships the first raid rows; the other raids keep the fight switch and
+fire no rule until their rows land.
 
 ## What a party sees
 
@@ -48,11 +49,15 @@ starts and stops with each encounter. No raid boss rows ship yet, so in a raid n
 | Zul'Farrak | 209 | 8 | 9 |
 | Scholomance | 289 | 8 | 37 |
 | Stratholme | 329 | 8 | 11 |
+| Ahn'Qiraj Temple | 531 | 7 | 28 |
 
 A map without a row plays exactly as before. The five-mans' rows are
 `forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations.
-Every row's boss entry and spell id is ForeverCore's own world data (verified against the client DB2 and the world
-`smart_scripts`/classic scripts); a spell ForeverCore does not carry is not listed.
+Ahn'Qiraj's rows are `forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_ahnqiraj.sql`. Every row's boss entry
+and spell id is ForeverCore's own world data (verified against the client DB2 and the world `smart_scripts`/classic
+scripts); a spell ForeverCore does not carry is not listed. Fankriss' Mortal Wound 25646 is a client-DB2 spell the
+classic script casts. Viscidus' self-cast Poison Shock 25993 is cast by the script but absent from the client DB2, so no
+row names it; Toxin 25989 is a ground cloud, not a boss cast, and the `react` rows answer it.
 
 ## The tables
 
@@ -99,11 +104,25 @@ in combat, so a threat wipe does not cost a bot its seat.
 The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
 `heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
-`AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows.
+`AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows. The raid rule kinds keep their own
+opt-in keys, off by default: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window),
+`AiPlayerbot.DungeonRunTankSwap` (the swap itself), `AiPlayerbot.DungeonRunTankPost` (the posts),
+`AiPlayerbot.DungeonRunBossSpread`, `AiPlayerbot.DungeonRunLinkedDeath`, `AiPlayerbot.DungeonRunSeekAura` and
+`AiPlayerbot.RaidReactions` (the ground-cloud dodge). Kill-first, behind and the stand seats need only `DungeonTactics`.
+
+Ahn'Qiraj uses them for: Fankriss' Spawn of Fankriss focus and Vekniss Hatchling order, the off-tank post that waits at
+the pull centre for a Spawn, the five-stack Mortal Wound swap between the tanks, and the rear stand that keeps the tank
+on the boss with melee, ranged and healers stacked behind it; and Viscidus' Glob of Viscidus focus when it shatters, the
+ranged spacing, and the seat ring that holds melee at the boss and ranged and healers at distance. The toxin cloud that
+the Viscidus trigger places is a ground hazard: `AiPlayerbot.RaidReactions` on makes the `react` rows walk a bot out of
+it. The rows do not express everything TortoiseBots' Fankriss and Viscidus code did: the Fankriss control crew that
+chains crowd control on the focus Spawn and the no-area-damage rule while Fankriss is engaged, and Viscidus' frost-hit
+counter with the rank-one Frostbolt, the melee ring that follows the shrinking boss and the retreat that reads its live
+melee reach, stay out until their own movement rules land. The static seat ring and the hazard dodge are what runs today.
 
 ## Not on ForeverCore yet
 
-Raid boss rows (they arrive per raid), `add_crew`, pull gates, the seek walk-out and meet ladder, spread
+The other raids' boss rows (they arrive per raid), `add_crew`, pull gates, the seek walk-out and meet ladder, spread
 ring slots, and the `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
 
 ## Checks
@@ -111,5 +130,7 @@ ring slots, and the `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
 - `forever/tools/test_boss_tactics_data.py` holds the RFC and WC rows to their exported facts.
 - `forever/tools/test_boss_tactics_five_mans.py` holds the five-mans' spell ids to the Forever data, makes every
   shipped five-man plan boss have a row, and checks every stand row the table would load.
+- `forever/tools/test_boss_tactics_ahnqiraj.py` does the same for the Fankriss and Viscidus rows, refuses the absent
+  Poison Shock spell id, and keeps the melee, ranged and healer seats at their distances.
 - `tools/test_boss_stand_reader.cpp` seats a multi-bot set, slides a window into its hold and releases it, and
   `tools/test_boss_stand_policy.cpp` covers the seat planner.
