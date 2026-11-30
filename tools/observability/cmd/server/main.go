@@ -90,6 +90,9 @@ func getEnvInt(key string, fallback int) int {
 
 func main() {
 	httpPort := flag.Int("http-port", getEnvInt("HTTP_PORT", 8095), "HTTP server port")
+	// The worldserver's auto-start picks a free port that is none of its own (world, RA, SOAP, status) and passes it with
+	// this flag: moving to a higher port here could land on a port the worldserver opens right after.
+	httpPortExact := flag.Bool("http-port-exact", getEnv("TBDASH_HTTP_PORT_EXACT", "") == "1", "Listen on -http-port only and exit if it is taken, never on a higher port (the worldserver's auto-start sets it; env TBDASH_HTTP_PORT_EXACT=1)")
 	// 127.0.0.1 by default: the dashboard is a management surface, so it must
 	// not silently listen on all interfaces. Containers and LAN setups set
 	// 0.0.0.0 (HTTP_HOST) to make the port publishable.
@@ -1253,7 +1256,7 @@ func main() {
 		hub.Serve(w, r, upgrader, initial...)
 	})
 
-	httpListener, port, err := listenHTTP(*httpHost, *httpPort)
+	httpListener, port, err := listenHTTP(*httpHost, *httpPort, *httpPortExact)
 	if err != nil {
 		log.Fatalf("HTTP server failed: %v", err)
 	}
@@ -1308,10 +1311,14 @@ func shutdown(server *http.Server, udpListener *udp.Listener, fights *history.St
 const httpPortSpan = 10
 
 // listenHTTP opens the dashboard's web port: the configured one, or the next free one (up to httpPortSpan-1 higher) when
-// another program holds it. Port 0 asks the system for any free port.
-func listenHTTP(host string, port int) (net.Listener, int, error) {
+// another program holds it. With exact (-http-port-exact) only the configured port is tried.
+func listenHTTP(host string, port int, exact bool) (net.Listener, int, error) {
+	span := httpPortSpan
+	if exact || port == 0 {
+		span = 1
+	}
 	var lastErr error
-	for i := 0; i < httpPortSpan; i++ {
+	for i := 0; i < span; i++ {
 		candidate := port + i
 		if candidate > 65535 {
 			break
@@ -1321,9 +1328,9 @@ func listenHTTP(host string, port int) (net.Listener, int, error) {
 			return ln, ln.Addr().(*net.TCPAddr).Port, nil
 		}
 		lastErr = err
-		if port == 0 {
-			break
-		}
+	}
+	if exact {
+		return nil, 0, fmt.Errorf("port %d is in use and -http-port-exact is set, so no other port is tried: %w", port, lastErr)
 	}
 	return nil, 0, fmt.Errorf("ports %d-%d are all in use (set HTTP_PORT or -http-port to a free port): %w", port, port+httpPortSpan-1, lastErr)
 }

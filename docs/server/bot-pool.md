@@ -61,6 +61,7 @@ With `TortoiseBots.Names.Surnames = 1` (the default) and `Classic.CharacterSurna
 Characters are made at level 1. On a bot's **first login** the module spawns it once:
 
 - `AiPlayerbot.RandomBotStartLevelMin` / `.Max` (default `5` / `60`) roll its start level, before its level-bound spells, talents and professions are synced. Bots level up by playing from there. Lineage alts stay at level 1.
+- The same spawn seeds a one-time starting purse of 1-300 gold scaled by the level: one gold per rolled unit, from 1 up to five per level. It is granted only while the bot's purse is empty, so a re-login, a re-gear, a repair bill or a purchase never refills it.
 - With `TortoiseBots.Pool.GearOnCreate = 1` (the default), a bot of level 5 or above gets a one-time gear kit: level- and spec-fitting white, green and blue items, from the classic table and Forever's own items. The quality follows the level band (white below 20, green from 20), with a rolled number of slots one quality up (0-1 green at 5-9, 1-2 at 10-14, 2-3 at 15-19, 0-2 blue at 20-29, 3-5 at 30-49, 6-9 at 50-60) spread over the slots that really have such a piece; within a slot the kit picks among the best-fitting pieces, so two bots of one level do not look the same. Every piece passes the source check (no raid, PvP, reputation or unobtainable gear), and no piece sits above the bot's own level plus `AiPlayerbot.RandomGearMaxItemLevelAboveLevel`. The source check classifies the item, not the quest that rewards it, so a quest reward's own level is not enforced.
 - A bot that spawns at level 1-4 keeps the core's starter outfit for good, and no bot is seeded a second time. Existing bots (played time above zero) are never touched. The record that a spawn happened is a `pool-spawn` row in the characters table `tortoise_bots_player_flag`.
 
@@ -87,6 +88,14 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 - A lowered target logs out the newest sessions first, never a dead or fighting bot.
 - `.tb pool stop` drains every pool bot at five logouts per second. A bot held in a running battleground is released when the match ends or after `TortoiseBots.Bg.MaxMinutes`.
 - No login is planned while the core's shutdown countdown runs. In the countdown's last seconds — as many as the bots in the world need at five logouts per second, plus a small margin — the pool drains at that rate, so a long restart warning keeps the population playing until then and the final teardown normally has only the bots a player holds or a battleground match keeps. A countdown too short (or none at all, as with a signal) hands whatever remains to the teardown.
+
+### Pool health
+
+Two sweeps and one small store keep a large pool useful.
+
+- **Stall watchdog.** A free pool bot below level 60 that neither levels nor earns experience for `AiPlayerbot.RandomBotStallRelogMinutes` (default 45) is logged out through the ordinary logout path and comes back through the ordinary requeue. A battleground, a bot bound to a master, a player's guild bot and a bot on an unfinished guild order are busy, not stalled: their clock clears. `0` turns the watchdog off. Each logout shares the five-per-second allowance with a drain.
+- **Unseeded-gear backstop.** On a rolled window between `AiPlayerbot.MinRandomBotRandomizeTime` and `.MaxRandomBotRandomizeTime` (default 6 to 24 hours), an online free pool bot is checked once: a level-5+ bot with zero played time, no `seeded` mark and no guild claim gets the same one-time kit as the login spawn, then the mark. A bot with played time has earned its gear and is never touched, and a bot seeded at login or by an earlier check is never seeded again. `0` / `0` turns the sweep off. The first check is armed on the bot's first online pass.
+- **Per-bot value store.** The gear mark, the quest-giver stall back-off and quest-stall anchors, the auto hand-in episode counters, the always-online flag, the per-bot buy/sell price multipliers and the repeat-trade discount are small values keyed by character guid, each with an optional expiry. The store is in memory: values reset with the world process unless a table is chosen later. The gear gate survives a restart through the character's own played time.
 
 ### Day rhythm
 

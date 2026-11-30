@@ -128,7 +128,7 @@ SLICE10_KEYS = {
 # warlock kits fire, and the hunter's dead-zone and range keys. Left unregistered on purpose (each one makes the bot do less, spec section 3): the chat `tame` action and
 # trigger (TameAction.cpp stays out), `flee with pet`, `boss tactics seek pet`, `thaddius *`, the `choice pet` / `choice sting` / `choice aspect` rows
 # (so `.bot choice` stays off, as S10 D5), `apply oil`, `apply stone`, `equip upgrades`, `dispel enrage` (Tranquilizing Shot is level 60), `player has flag`, `nearest stealthed unit`,
-# `warlock spread attacker my aura` (the raid DoT spread), `aoe fear`. `pet target` is registered since slice 1.
+# `warlock spread attacker my aura` (the raid DoT spread). `pet target` is registered since slice 1.
 SLICE11_KEYS = {
     "strategy": "",
     "action": "initialize pet, toggle pet spell, set pet stance, pet attack, pet, cancel channel, switch to melee, switch to ranged",
@@ -228,8 +228,8 @@ W3_KEYS = {
 }
 # S1-R2 (chat commands in, FOREVER-SMALL-SLICES-SPEC section 3): the `chat` strategy and the keys of the commands the spec's
 # table registers. Every other trigger the strategy names stays unregistered on purpose (each one does less): the quest, item, trade
-# and guild commands belong to their own packages (`accept`, `q`, `e`, `t`, `s`, `b`, `u`, the guild orders), `cast`/`castnc` name the
-# 1,186-line CastCustomSpellAction.cpp, `jump` is out by D5, and the rest (`pet`, `talk`, `grind`, `wander`, `portal`, `summon`, `who`,
+# and guild commands belong to their own packages (`accept`, `q`, `e`, `t`, `s`, `b`, `u`, the guild orders), `castnc` names the
+# 1,186-line CastCustomSpellAction.cpp (the `cast` key is CAST_KEYS below), `jump` is out by D5, and the rest (`pet`, `talk`, `grind`, `wander`, `portal`, `summon`, `who`,
 # `where`, `stance`, ...) are the kits this slice does not have. Creator file:line of every key here: forever/docs/S1-R2-NOTES.md.
 CH_KEYS = {
     "strategy": "chat",
@@ -324,6 +324,16 @@ BEHAVIOR_KEYS = {
     "trigger": "",
     "value": "",
 }
+# AoE fear opt-in: the marker strategy the priest's Psychic Scream, the warlock's Howl of Terror and the
+# warrior's Intimidating Shout read through AoeFearPolicy.h. A player adds it per bot (`.bot strategy
+# +aoe fear`, the addon's AoE Fear tactic, or `.tb strategy`); no kit adds it, so instances and
+# real-player groups keep the safe default until a player opens it.
+AOE_FEAR_KEYS = {
+    "strategy": "aoe fear",
+    "action": "",
+    "trigger": "",
+    "value": "",
+}
 STRAT_STORE_KEYS = {
     "strategy": "",
     "action": "de, react, all, reset ai, reset strats, reset values, reset ai soft",
@@ -353,10 +363,11 @@ S209_KEYS = {
              "keepout set aside, runners let go, unreachable entries, unreachable targets, "
              "current position, time since last change",
 }
-# The pull rows slice 3 left out. A tank's kit keeps "pull" on the combat engine, so the one row that can start a
-# fight without an order is the non-combat `should pull`: it fires only in a dungeon, on a tank, with a live
-# grouped party where nobody fights and the healer has mana (PullTriggers.cpp), and it pulls a reachable target.
-# "pull back" is the return leg the ordered pulls switch on with ChangeStrategy("+pull back", ALL).
+# The pull rows slice 3 left out. A tank's kit keeps "pull" and "pull back" on the combat engine, so the one row that
+# can start a fight without an order is the non-combat `should pull`: it fires only in a dungeon, on a tank, with a
+# live grouped party where nobody fights and the healer has mana (PullTriggers.cpp), and it pulls a reachable target.
+# "pull back" is the return leg the ordered pulls also switch on with ChangeStrategy("+pull back", ALL); the three tank
+# kits carry it, which gives an automatic pull its return.
 PULL_KEYS = {
     "strategy": "pull back",
     "action": "pull nearest target",
@@ -388,6 +399,17 @@ JUMP_KEYS = {
     "strategy": "follow jump",
     "action": "jump",
     "trigger": "jump",
+    "value": "",
+}
+# TBF #569 (the default follow spread): TB's `wander` strategy (strategy/generic/WanderStrategy.cpp) is
+# FollowMasterStrategy with three range rows: beyond `AiPlayerbot.WanderMaxDistance` the bot follows back,
+# inside it drifts, and within `AiPlayerbot.WanderMinDistance` it stops. The rows read the two radii through
+# `can free move` ("wandermin"/"wandermax", registered since slice 1) and use the `follow` and `stop follow`
+# actions, so no other key is new. The factory picks the mode per bot (SliceAiFactory.cpp, MovementModePolicy.h).
+WANDER_KEYS = {
+    "strategy": "wander",
+    "action": "",
+    "trigger": "wander far, wander medium, wander near",
     "value": "",
 }
 # TBF #142 (diagnostics): the whisper words `debug`/`cdebug` (the DebugAction families that survive on
@@ -590,10 +612,29 @@ BG2_KEYS = {
     "trigger": "",
     "value": "enemy flag carrier, team flag carrier",
 }
+# TBF #532 round 2: the classic raid strategy family, the map-driven enter/leave switch and the per-encounter fight
+# strategy every raid strategy arms. Per-raid encounter rows (#534-#539) hang off these names; this round the strategies
+# are shells. `dungeon` carries the switch rows, so it comes with the boss-tactics keys it already needed.
 BOSS5_KEYS = {
-    "strategy": "dungeon, boss tactics",
-    "action": "enable boss tactics strategy, disable boss tactics strategy, boss tactics interrupt, boss tactics kill first, boss tactics step behind, boss tactics avoid cast, boss tactics stand",
-    "trigger": "enter boss tactics, leave boss tactics, boss tactics interrupt, boss tactics kill first, boss tactics front, boss tactics avoid cast, boss tactics stand",
+    "strategy": "dungeon, boss tactics, raid boss fight, onyxia's lair, molten core, blackwing lair, naxxramas, "
+                "zul'gurub, ruins of ahn'qiraj, ahn'qiraj temple",
+    "action": "enable raid dungeon strategy, disable raid dungeon strategy, "
+              "enable raid boss fight strategy, disable raid boss fight strategy, "
+              "enable boss tactics strategy, disable boss tactics strategy, boss tactics interrupt, boss tactics dispel sweep, "
+              "boss tactics kill first, boss tactics carrier strike, boss tactics hold kill, boss tactics dps hold, "
+              "boss tactics linked death, boss tactics freeze, boss tactics flee, boss tactics use object, "
+              "boss tactics object anchor, boss tactics tank swap, boss tactics tank swap hold, boss tactics taunt after, "
+              "boss tactics tank post, boss tactics tank post healer, boss tactics burn mana, boss tactics ranged only, "
+              "boss tactics seek, boss tactics spread slot, boss tactics step behind, boss tactics avoid cast, "
+              "boss tactics stand, boss protection potion",
+    "trigger": "enter raid dungeon, leave raid dungeon, raid boss fight start, raid boss fight end, "
+               "enter boss tactics, leave boss tactics, boss tactics interrupt, boss tactics dispel sweep, "
+               "boss tactics kill first, boss tactics carrier strike, boss tactics hold kill, boss tactics dps hold, "
+               "boss tactics linked death, boss tactics freeze, boss tactics flee, boss tactics use object, "
+               "boss tactics object anchor, boss tactics tank swap, boss tactics tank swap hold, boss tactics taunt after, "
+               "boss tank post, boss tank post healer, boss tactics burn mana, boss tactics ranged only, "
+               "boss tactics seek, boss tactics spread slot, boss tactics front, boss tactics avoid cast, "
+               "boss tactics stand, boss row protection potion ready",
     "value": "",
 }
 
@@ -634,7 +675,38 @@ READY_KEYS = {
     "trigger": "ready check",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS)
+# Chat conjure/portal: the `cast` action the two `.bot service` branches run and the `cast` whisper word's
+# trigger. The action is TB's CastCustomSpellAction (actions/CastCustomSpellAction.cpp rewritten for this build: a spell
+# id or a name the bot knows, one PlayerbotAI::CastSpell attempt, the same call the addon's service verb makes). One
+# key each so the service command answers ok in chat and the whisper word is answered again.
+CAST_KEYS = {
+    "strategy": "",
+    "action": "cast",
+    "trigger": "cast",
+    "value": "",
+}
+# The automatic gather sweep (TBF #608): a herb or ore node a bot passes goes onto its loot list, and the
+# `loot` strategy's own rows (registered since slice 2) walk over and open it. TortoiseBots puts `gather`
+# in every bot's non-combat kit outside a battleground (AiFactory.cpp:1492-1497); here it joins the free
+# kit (ai/playerbot/policy/world/FreeKitPolicy.h) and every commanded bot's kit (SliceAiFactory.cpp), and
+# the row's action asks TortoiseBots.World.Professions before it scans anything. `timer` is registered
+# since slice 2. Left out on purpose: the `reveal` strategy and `reveal gathering item` (announcing nodes
+# to the master is a separate feature; nothing adds the strategy).
+GATHER_KEYS = {
+    "strategy": "gather",
+    "action": "add gathering loot",
+    "trigger": "",
+    "value": "",
+}
+# Server-configured world buffs: the strategy, its trigger and the self-apply action the AiPlayerbot.WorldBuff
+# lines feed. The action (WorldBuffAction.cpp) is a slice file; the strategy and trigger were already compiled.
+WORLDBUFF_KEYS = {
+    "strategy": "wbuff",
+    "action": "world buff",
+    "trigger": "need world buff",
+    "value": "",
+}
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, GATHER_KEYS, CAST_KEYS, WORLDBUFF_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")

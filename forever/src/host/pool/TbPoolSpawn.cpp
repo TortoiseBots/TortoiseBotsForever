@@ -19,7 +19,10 @@
 #include "Random.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/RandomBotFacade.h"
+#include "runtime/ClaimLifecycle.h"
 #include "runtime/GearSeedMixPolicy.h"
+#include "runtime/PoolBotHealthPolicy.h"
 #include "runtime/PoolSpawnPolicy.h"
 #include "runtime/ReplacedGear.h"
 
@@ -60,6 +63,7 @@ struct State
 {
     std::unordered_map<uint64_t, SpawnState> state;   // this login's answer, per character
     std::unordered_set<uint64_t> done;                // spawned during this server run
+    std::unordered_set<uint64_t> scatterDue;          // the spawn login's one-shot scatter has not run yet
     bool storeReady = false;
     bool storeTried = false;
     bool storeWarned = false;
@@ -194,11 +198,22 @@ void SeedSpawnKit(Player* bot)
         return;
 
     uint64_t const key = bot->GetGUID().GetCounter();
+    // The login block scatters this spawn after the kit; the marker is consumed there, so a relog never moves the bot.
+    Store().scatterDue.insert(key);
     // One attempt per spawn, whatever the outcome: a bot that finds no legal item, or spawns below level 5, keeps
     // what it has and progresses on drops from there.
     Store().state[key] = SpawnState::No;
 
     uint32 const level = bot->GetLevel();
+    // The purse belongs to the spawn alone, and the empty-purse guard keeps a re-spawn, a re-gear or a repair from
+    // refilling it. It is granted before the level-5 kit gate, so a bot that spawns below 5 starts with coin too.
+    if (NeedsStartingPurse(bot->GetMoney()))
+    {
+        uint64 const money = StartingPurseCopper(level, urand(1, StartingPurseRollBound(level)));
+        bot->SetMoney(money);
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG,
+            "TortoiseBots: pool bot {} seeded with {} copper (level {})", bot->GetName(), money, level);
+    }
     if (!s_seedEnabled)
     {
         Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: spawn kit for {} is off ({} = 0); it keeps the starter outfit",
@@ -222,15 +237,59 @@ void SeedSpawnKit(Player* bot)
                 bot->GetName(), level, outcome.errorCode, outcome.errorDetail);
     }
 
+    // The in-process mark keeps the randomize-tick backstop from re-seeding a bot that already got its kit this run;
+    // characters.totaltime covers a restart (the store itself is memory only).
+    if (s_seedEnabled && SpawnSeedReady(level))
+        sRandomBotFacade.SetValue(static_cast<uint32>(key), "seeded", 1);
+
     // Persist the start level, synced spells/talents/professions and spawn kit before stamping the flag, so a crash
     // before the periodic character save cannot leave the bot at level 1 with pool-spawn already recorded.
     bot->SaveToDB();
     MarkSpawned(key);
 }
 
+bool TakeFreshSpawnScatter(Player* bot)
+{
+    if (!bot)
+        return false;
+    return Store().scatterDue.erase(bot->GetGUID().GetCounter()) != 0;
+}
+
+bool BackstopSeedGear(Player* bot)
+{
+    if (!bot || !s_seedEnabled)
+        return false;
+
+    uint64_t const key = bot->GetGUID().GetCounter();
+    if (!BotMgr::Instance().IsPoolBot(bot->GetGUID()))
+        return false;
+
+    uint32 const level = bot->GetLevel();
+    if (!SpawnSeedReady(level))
+        return false;
+
+    // Never overwrite earned gear: only a bot whose played time is still zero and that carries no mark qualifies.
+    if (!NeedsInitialGearSeeding(bot->GetTotalPlayedTime(), sRandomBotFacade.GetValue(static_cast<uint32>(key), "seeded")))
+        return false;
+    if (ClaimLifecycle::Instance().IsClaimed(static_cast<uint32>(key)))
+        return false;
+
+    TortoiseBots::ThrowawayGearScope throwawayGear(bot, true);
+    gear::GearSetOutcome const outcome = gear::SeedGearForTarget(bot, level);
+    sRandomBotFacade.SetValue(static_cast<uint32>(key), "seeded", 1);
+    if (outcome.ok)
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: unseeded pool bot {} (level {}) got {} kit piece(s) ({} slot(s) left empty)",
+            bot->GetName(), level, outcome.equipped, outcome.failed);
+    else
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: unseeded pool bot {} (level {}) was refused its kit ({}: {})",
+            bot->GetName(), level, outcome.errorCode, outcome.errorDetail);
+    return true;
+}
+
 void Forget(ObjectGuid guid)
 {
     Store().state.erase(guid.GetCounter());
+    Store().scatterDue.erase(guid.GetCounter());
 }
 } // namespace poolspawn
 } // namespace TortoiseBots

@@ -270,13 +270,19 @@ class R5OwnerGate(unittest.TestCase):
             with self.assertRaises(AssertionError, msg="gate mutation %d was not caught" % i):
                 check_owner_gate(*args)
 
-    def test_forever_has_no_durable_owner_record_for_the_fallback_to_override(self):
-        # Codex (R5 fix review): a BotRecord whose owner differs would still fall through to the Battle.net helper. On ForeverCore no such
-        # record exists: the host's BotManager answers "no record" for every bot, so the helper IS the legacy gate's only owner path there
-        # (the same rule as `.bot`). Pin both answers so a later round that adds records must revisit the order.
+    def test_forever_record_view_only_adds_owner_paths(self):
+        # Codex (R5 fix review): a BotRecord whose owner differs falls through to the Battle.net helper. ForeverCore now hands the
+        # legacy gate a read-only view of the host's own entry (game account, master binding, pool flag), as TB's record did; it can
+        # only grant owner (same game account, or the bound master of a bot that does not play on its own) and never denies, so the
+        # Battle.net helper still answers last. There is still no durable ownership table.
         text = chk.strip_comments(read("forever/src/host/TbHostBotManager.cpp"))
-        self.assertRegex(text, r"BotRecord\* BotManager::FindBot\(ObjectGuid[^)]*\)\s*\{\s*return nullptr;\s*\}")
+        self.assertRegex(text, r"BotRecord\* BotManager::FindBot\(ObjectGuid guid\)\s*\{\s*if \(!BotMgr::Instance\(\)\.IsBot\(guid\)\)")
+        self.assertIn("record.accountId = BotMgr::Instance().AccountOf(guid);", text)
         self.assertRegex(text, r"bool BotManager::GetOwnedCharacter\([^)]*\)\s*\{\s*return false;")
+        gate = chk.strip_comments(read("ai/playerbot/PlayerbotAI.cpp"))
+        body = gate[gate.index("bool PlayerbotAI::IsBotOwnerOrGm"):gate.index("bool PlayerbotAI::CheckBotCommandAuth")]
+        self.assertLess(body.index("manager.FindBot("), body.index("CallerOwnsBotForChat("))
+        self.assertNotRegex(body[body.index("manager.FindBot("):body.index("CallerOwnsBotForChat(")], r"return false;")
 
     def test_pure_rule(self):
         # The rule without the core, compiled and run: the owner's OTHER game account (same Battle.net account) is the owner; a stranger,

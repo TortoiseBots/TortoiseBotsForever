@@ -3,7 +3,7 @@
 // Host fishing on ForeverCore: guild Farm orders on a fish and free-bot idle
 // fishing. The legacy FishAction/FishValues travel kit is not in the
 // ForeverCore slice (no travel strategy, no ChooseTravelTargetAction, no
-// CastCustomSpellAction), so both paths fish here: the bot walks to a spot,
+// FishAction), so both paths fish here: the bot walks to a spot,
 // casts 7731, uses its own bobber when it splashes and takes the catch. The
 // errand state is world-thread only and memory only.
 #include "ObjectGuid.h"

@@ -155,6 +155,8 @@ Keys: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`
 
 The addon's behavior verb takes `bot`, `party` or `raid` (raid means the same party scope) and refreshes each changed bot's `TBM:BOTSTATE` line.
 
+Area-of-effect fears are a strategy, not a behaviour key: the priest's *Psychic Scream*, the warlock's *Howl of Terror* and the warrior's *Intimidating Shout* stay off inside dungeons and raids and with a real player master until that bot holds `aoe fear`. Set it with `.bot strategy +aoe fear` (the addon's AoE Fear tactic sends the same change) and clear it with `.bot strategy -aoe fear`.
+
 ## Totems
 
 ```text
@@ -206,7 +208,7 @@ The addon's blessing verb also accepts `raid` as a party scope and reads `TBM:BL
 .bot service <bot|party> conjure <food|water|healthstone>
 ```
 
-The bare query answers `food=`, `water=`, `healthstone=` (1 when any rank of the conjure line is known, else 0) and `portals=` (`spellId:City` pairs, or `-`). In chat, `portal` and `conjure` currently refuse with `action-not-registered` because the `cast` action is not registered in this build; use the addon's `service` verb to cast a learned mage portal (out of combat, not dead, not casting, grouped with you; the rune is granted). Writes are owner tier; the query is tactical.
+The bare query answers `food=`, `water=`, `healthstone=` (1 when any rank of the conjure line is known, else 0) and `portals=` (`spellId:City` pairs, or `-`). `portal <spellId>` casts a learned mage portal (out of combat, not dead, not casting, grouped with you; the rune is granted), and `conjure <food|water|healthstone>` casts the best rank of that line, so the food, water or healthstone lands in the bot's bags and can be traded like any other item. A city outside the portal list, or one the bot has not learned, is refused `unknown`; a conjure line the bot has not trained is refused `not-known`. The whisper word `cast` runs the same cast. Writes are owner tier; the query is tactical.
 
 ## Diagnostics (GameMaster)
 

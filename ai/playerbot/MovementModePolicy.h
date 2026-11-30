@@ -66,4 +66,15 @@ namespace ai
     {
         return !inBattleGround && hasActivePlayerMaster && !hasMovementMode;
     }
+
+    // The follow mode a kit gives a bot. A real player's companion and a hire
+    // stay tight; a battleground installs neither mode; every other bot drifts
+    // around its master while AiPlayerbot.UseWanderAsDefaultFollowStrategy is on.
+    inline bool DefaultFollowIsWander(bool hasRealPlayerMaster, bool isHired, bool inBattleGround,
+                                      bool useWanderAsDefaultFollowStrategy)
+    {
+        if (hasRealPlayerMaster || isHired || inBattleGround)
+            return false;
+        return useWanderAsDefaultFollowStrategy;
+    }
 }

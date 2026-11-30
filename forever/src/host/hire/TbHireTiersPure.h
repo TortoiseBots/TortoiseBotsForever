@@ -234,6 +234,16 @@ inline uint8_t TierForQuest(uint32_t questId)
     return static_cast<uint8_t>(questId - kQuestFirst + 1);
 }
 
+// PrevQuestId for an unlock quest: the strict chain (tier N needs tier N-1's quest, tier 1 none), or 0 for every
+// quest when `AiPlayerbot.HireGearAllQuestsAvailable` is on. Written into quest_template_addon at world start, live
+// after the next restart (the core reads the chain at load).
+inline int32_t ChainPrevQuest(uint8_t tier, bool allQuestsAvailable)
+{
+    if (allQuestsAvailable || tier <= 1 || tier > kTierMax)
+        return 0;
+    return static_cast<int32_t>(QuestForTier(tier - 1));
+}
+
 // Gold due at turn-in, copper. Index = tier; [0] unused.
 constexpr uint32_t kTierDueCopper[kTierMax + 1] = {
     0, 500000, 1000000, 2000000, 3000000, 4000000, 5000000 };

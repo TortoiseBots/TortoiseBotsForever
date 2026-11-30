@@ -1,4 +1,4 @@
-"""Wiring pins for the one-time pool-bot spawn kit (owner's spawn gear contract, Oct 2026).
+"""Wiring pins for the one-time pool-bot spawn kit and starting purse (owner's spawn gear contract, Oct 2026).
 
 The pure rules are runtime/GearSeedMixPolicy.h and runtime/PoolSpawnPolicy.h (tools/test_gear_seed_mix_policy.cpp and
 tools/test_pool_spawn_policy.cpp); these pins prove where the live half (forever/src/host/pool/TbPoolSpawn.cpp and
@@ -92,6 +92,11 @@ def check_spawn_host(src):
         "gear::SeedGearForTarget(bot, level)",
         "SpawnSeedReady(level)",
         "sConfigMgr->GetBoolDefault(kKeySeed, true)",
+        "NeedsStartingPurse(bot->GetMoney())",
+        "StartingPurseCopper(",
+        "StartingPurseRollBound(",
+        "bot->SetMoney(money)",
+        "LOG_LEVEL_DEBUG",
     ):
         if needle not in src:
             raise AssertionError("TbPoolSpawn.cpp missing: %s" % needle)
@@ -128,6 +133,21 @@ class SpawnGearWiring(unittest.TestCase):
     def test_kit_caps(self):
         check_seed_caps(GEAR_GEN)
         self.assertIn("GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg);", GEAR_GEN_H)
+
+    def test_starting_purse_only_on_spawn(self):
+        seed = body(SPAWN, "void SeedSpawnKit(Player* bot)", "void Forget(ObjectGuid guid)")
+        self.assertIn("NeedsStartingPurse(bot->GetMoney())", seed)
+        self.assertIn("StartingPurseCopper(", seed)
+        self.assertIn("bot->SetMoney(money)", seed)
+        self.assertIn("LOG_LEVEL_DEBUG", seed)
+        # Before the level-5 kit gate, so a bot that spawns below 5 gets the purse too.
+        self.assertLess(seed.index("NeedsStartingPurse"), seed.index("SpawnSeedReady(level)"))
+        # Only the spawn hands out money; a start-level give and the level hook never do.
+        self.assertEqual(SPAWN.count("SetMoney("), 1)
+        self.assertNotIn("StartingPurse", body(SPAWN, "void ApplyStartLevel(Player* bot)", "bool ApplyingStartLevel()"))
+        level = body(SCRIPTS, "void OnLevelChanged(Player* player, uint8 /*oldLevel*/)", "// TBF-B1:")
+        self.assertNotIn("SetMoney", level)
+        self.assertNotIn("StartingPurse", level)
 
     def test_quality_mix_bands(self):
         for line in ("CheckBand(5, 1, 0, 1);", "CheckBand(10, 1, 3, 5);", "CheckBand(15, 1, 5, 8);",

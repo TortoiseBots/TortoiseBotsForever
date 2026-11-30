@@ -27,11 +27,12 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 | You want | Order | What happens |
 | :--- | :--- | :--- |
 | Open a pull | `pull` (or `.bot attack <Name>` on your target) | The tank attacks. With `AiPlayerbot.RangedPull = 1` it opens with a ranged weapon before closing in. |
+| Start the fight without an order | *(automatic)* | A protection warrior, protection paladin or bear druid with no fight in progress opens a pull from range and walks the pack back to the group. |
 | Pull around a corner | `pullback` (addon action) | The tank pulls from range and runs back to your spot; the party waits for it. |
 | Abandon a pull | `end pull` | The tank drops the pull and returns. |
 | Give the pull time | `pull 5`, `pull ranged`, `pull body` | Sets the opener or a wait in seconds (up to 60). |
 
-The pullback waits are `AiPlayerbot.PullBackMaxReturnTime` (15 seconds for the tank to come back) and `AiPlayerbot.PullBackDpsJoinDelay` (5 seconds before damage dealers join). If the pack does not arrive, the pull ends instead of holding the party forever.
+The pullback waits are `AiPlayerbot.PullBackMaxReturnTime` (15 seconds for the tank to come back) and `AiPlayerbot.PullBackDpsJoinDelay` (5 seconds before damage dealers join). If the pack does not arrive, the pull ends instead of holding the party forever. An automatic pull by a tank kit uses the same return leg, so the pack comes to the group instead of being fought where it stands.
 
 ## Crowd control
 
@@ -91,7 +92,7 @@ See [Dungeon run leader](dungeon-run-leader.md) for the full command set and rou
 
 - Generic raid behaviour runs: assist, tank assignment, healing, dispels, hazard avoidance and loot.
 - **Universal raid survival is behind `AiPlayerbot.RaidReactions` (off by default).** With it on, every bot runs out with a bomb, flanks a dragon's breath, splits a stacked caster line, rotates off a Four Horsemen mark at three stacks and steps out of environmental hazards. Nothing is tied to one boss: a dragonkin target, a known bomb spell, the Four Horsemen marks and group distance are the data.
-- **Per-boss tactics are not on ForeverCore yet.** The old per-boss rules (Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, the Turtle custom raids) are not loaded; do not expect a Patchwerk role or a boss-specific interrupt on its own.
+- **The rule engine runs on five-man and raid maps; the rows decide what a fight does.** The shared kinds (interrupt, kill-first, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap, taunt-after, tank post, stand seats, use object, seek, spread, burn mana, ranged-only, anchor, heal reserve, protection potion and threat caps) are in the build. Deadmines, Uldaman, Zul'Farrak, Scholomance, Stratholme, Ragefire Chasm and Wailing Caverns ship interrupt, kill-first, stay-behind, avoid-cast and stand-seat rows. Raid boss rows arrive with the per-raid work; until then a raid has no rows, so no rule fires and there is no Patchwerk role yet. See [Boss tactics](boss-tactics.md).
 - Two player orders do exist: `.bot raid tankface` steps the tank the boss is holding one pull away from the raid so the boss's front turns off it, and `.bot raid douse` uses the Eternal or Aqual Quintessence on a rune within 5 yards of the bot. `.bot raid status` reads back the raid work a bot runs. The automatic boss rules, the automatic rune walk and douse triggers remain absent; see [Party Actions](commands/party-actions.md#raid-tactics).
 
 ## Turtle content

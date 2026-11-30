@@ -2,9 +2,9 @@
 
 // Game-state translation of the ai_boss_stand rows (BossStandPolicy.h): where
 // a bot stands while a boss is at an anchor and casting the row's window
-// spell. The decisions themselves are pure and tested on their own
-// (tools/test_boss_stand_policy.cpp); the translation is
-// FindBossStand in strategy/actions/BossTacticsActions.cpp.
+// spell. The seat rules are pure and tested on their own
+// (tools/test_boss_stand_reader.cpp, tools/test_boss_stand_policy.cpp); the
+// translation is FindBossStand in forever/src/slice/SliceBossTactics.cpp.
 //
 // Declarations only, so the reach actions and the reactive boss dodge can ask
 // without pulling in the action headers.

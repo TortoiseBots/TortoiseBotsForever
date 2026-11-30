@@ -2300,7 +2300,7 @@
     'AiPlayerbot.AutoLearnTrainerSpells': 'Bots learn all trainer spells for free on level-up. Off = they must visit a trainer and pay, like players.',
     'AiPlayerbot.AutoLearnQuestSpells': 'Bots learn class-quest spells (stances, forms, totems, pet skills) on level-up without doing the quest.',
     'AiPlayerbot.AutoLearnQuestSpellsAlts': 'Your own alts also learn class-quest spells on level-up without doing the quest. Trainer spells stay paid.',
-    'AiPlayerbot.LevelUpMounts': 'Bots get their mount when they reach level 40, and the epic mount at 60.',
+    'AiPlayerbot.LevelUpMounts': 'Free pool bots are given riding and a mount at level 40, and an epic mount at 60; with the switch off they buy both in a capital.',
     'AiPlayerbot.TurtleMountAtLevel': 'Level at which bots get the Swift Riding Turtle, as if they did the quest. 0 = never.',
     'AiPlayerbot.RandomBotGroupNearby': 'Pool bots invite nearby bots into groups. Off by default: bot-only groups slow the pool down.',
     'AiPlayerbot.RandomBotRaidNearby': 'Pool bots invite nearby bots into raids.',

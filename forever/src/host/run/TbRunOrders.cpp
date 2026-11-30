@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
-#include <strings.h>
+#include "StringConvert.h"
 
 #include "GridDefines.h"
 #include "Group.h"
@@ -158,7 +158,7 @@ bool ReadParty(Party const& ctx, ResolvedParty& party, OrderAnswer& refusal)
 Player* FindBotNamed(ResolvedParty const& party, std::string const& name)
 {
     for (Player* bot : party.bots)
-        if (strcasecmp(bot->GetName().c_str(), name.c_str()) == 0)
+        if (StringEqualI(bot->GetName(), name))
             return bot;
     return nullptr;
 }
@@ -917,7 +917,7 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
     {
         if (!bot->IsAlive())
             continue;
-        if (!only.empty() && strcasecmp(bot->GetName().c_str(), only.c_str()) != 0)
+        if (!only.empty() && !StringEqualI(bot->GetName(), only))
             continue;
         std::string const verb = verbFor(bot);
         if (verb == "follow" && h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
