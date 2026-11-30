@@ -278,6 +278,8 @@ ai/playerbot/FleeManager.cpp
 ai/playerbot/RandomItemWeights.cpp
 ai/playerbot/strategy/actions/EquipAction.cpp
 ai/playerbot/strategy/generic/MaintenanceStrategy.cpp
+# The milestone gear table pass, fired by the maintenance equipment audit.
+ai/playerbot/strategy/actions/UpdateGearAction.cpp
 ai/playerbot/strategy/actions/SellAction.cpp
 ai/playerbot/strategy/actions/ServiceNpcsInReach.cpp
 ai/playerbot/strategy/actions/BuyAction.cpp

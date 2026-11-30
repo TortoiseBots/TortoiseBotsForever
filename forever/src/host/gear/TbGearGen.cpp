@@ -37,6 +37,7 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 #include "runtime/GearSeedQualityPolicy.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/ReplacedGear.h"
+#include "runtime/policy/gear/EmptySlotFillPolicy.h"
 #include "runtime/policy/provision/GearBlacklistPolicy.h"
 
 #include <algorithm>
@@ -117,7 +118,168 @@ bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string
     return false;
 }
 
+// A worn piece that does nothing (a novelty item, a keepsake) is no better than
+// an empty slot. Weapons always do damage; everything else must show armor, a
+// stat allocation or an item spell.
+bool HasRealEffect(ItemTemplate const* proto)
+{
+    if (!proto)
+        return false;
+    if (proto->GetClass() == ITEM_CLASS_WEAPON)
+        return true;
+    if (proto->GetArmor(proto->GetBaseItemLevel()) > 0 || proto->GetClassicBonusArmor() > 0)
+        return true;
+    for (uint32 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+        if (proto->GetStatPercentEditor(i) > 0)
+            return true;
+    return !proto->Effects.empty();
+}
+
+// The relaxed second pass: a masked slot that the normal pass left empty takes
+// the best candidate under the hard gates only (runtime/policy/gear/EmptySlotFillPolicy.h).
+// `alreadyPicked` is the same duplicate list the normal pass uses; the paired
+// ring/trinket copy is read from the bot, so filling one ring rules out the
+// second ring.
+uint32 FillEmptySlots(Player* target, GearSetOutcome& outcome, uint8 playerClass, std::string const& canonicalSpec,
+    uint32 level, uint8 minQuality, uint8 maxQuality, uint32 maxItemLevel, uint32 slotMask,
+    std::vector<uint32>& alreadyPicked, bool mainHandIsTwoHanded)
+{
+    EmptySlotGates gates;
+    gates.botLevel = level;
+    gates.maxItemLevel = maxItemLevel;
+    gates.minQuality = minQuality;
+    gates.maxQuality = maxQuality;
+
+    bool const canDualWield = target->CanDualWield();
+    uint32 filled = 0;
+    for (uint8 slot : ai::GearSetSlotOrder())
+    {
+        if ((slotMask & (1u << slot)) == 0)
+            continue;
+        if (target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            continue;
+        if (slot == EQUIPMENT_SLOT_OFFHAND && mainHandIsTwoHanded)
+            continue;
+
+        uint8 pairSlot = 0xFF;
+        switch (slot)
+        {
+            case EQUIPMENT_SLOT_FINGER1: pairSlot = EQUIPMENT_SLOT_FINGER2; break;
+            case EQUIPMENT_SLOT_FINGER2: pairSlot = EQUIPMENT_SLOT_FINGER1; break;
+            case EQUIPMENT_SLOT_TRINKET1: pairSlot = EQUIPMENT_SLOT_TRINKET2; break;
+            case EQUIPMENT_SLOT_TRINKET2: pairSlot = EQUIPMENT_SLOT_TRINKET1; break;
+            default: break;
+        }
+        uint32 pairEntry = 0;
+        if (pairSlot != 0xFF)
+            if (Item* pair = target->GetItemByPos(INVENTORY_SLOT_BAG_0, pairSlot))
+                pairEntry = pair->GetEntry();
+
+        std::vector<EmptySlotCandidate> cands;
+        cands.reserve(Index().bySlot[slot].size());
+        for (ai::GearItemCandidate const& c : Index().bySlot[slot])
+        {
+            if (c.quality < minQuality || c.quality > maxQuality)
+                continue;
+            if (c.itemLevel > maxItemLevel)
+                continue;
+            if (TortoiseBots::GearEffectiveRequiredLevel(c.requiredLevel, c.itemLevel) > level)
+                continue;
+            if (c.allowableClass != 0 && (c.allowableClass & (1u << (playerClass - 1))) == 0)
+                continue;
+            if (!ai::InventoryTypeFitsSlot(c.inventoryType, slot))
+                continue;
+            if (c.itemClass == ITEM_CLASS_ARMOR &&
+                !ai::ClassCanWearArmorSubClass(playerClass, canonicalSpec, level, slot, c.subClass))
+                continue;
+            if (c.itemClass == ITEM_CLASS_WEAPON &&
+                !ai::ClassCanWearWeaponForSlot(playerClass, canonicalSpec, slot, c.inventoryType, c.subClass, canDualWield))
+                continue;
+            if (std::find(alreadyPicked.begin(), alreadyPicked.end(), c.itemId) != alreadyPicked.end())
+                continue;
+
+            EmptySlotCandidate cand;
+            cand.itemId = c.itemId;
+            cand.itemLevel = c.itemLevel;
+            cand.requiredLevel = TortoiseBots::GearEffectiveRequiredLevel(c.requiredLevel, c.itemLevel);
+            cand.quality = c.quality;
+            cand.passesProvenance = SourceGateAllowsAtLevel(c.itemId, level) &&
+                !GearBlacklistBlocks(sPlayerbotAIConfig.randomGearBlacklist, c.itemId);
+            cand.pairedDuplicate = pairEntry != 0 && pairEntry == c.itemId;
+            cand.hasEffect = HasRealEffect(sObjectMgr->GetItemTemplate(c.itemId));
+            uint16 dest = 0;
+            InventoryResult const equipResult = target->CanEquipNewItem(slot, dest, c.itemId, false);
+            // A two-hander in the main hand may report CANT_SWAP because the off hand is occupied; the equip helper
+            // releases that off hand and retries, so it still counts as equippable here.
+            cand.equippable = equipResult == EQUIP_ERR_OK ||
+                (equipResult == EQUIP_ERR_CANT_SWAP && slot == EQUIPMENT_SLOT_MAINHAND &&
+                    c.inventoryType == INVTYPE_2HWEAPON);
+            cands.push_back(cand);
+        }
+
+        for (std::size_t idx : RankEmptySlotCandidates(gates, cands))
+        {
+            std::string status;
+            std::string code;
+            if (!EquipCandidateInSlot(target, slot, cands[idx].itemId, status, code))
+                continue;
+
+            if (Item* worn = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                ApplyBotGearEnchant(target, worn, slot);
+            alreadyPicked.push_back(cands[idx].itemId);
+            if (slot == EQUIPMENT_SLOT_MAINHAND)
+            {
+                ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(cands[idx].itemId);
+                mainHandIsTwoHanded = tpl && tpl->GetInventoryType() == INVTYPE_2HWEAPON;
+            }
+
+            bool replacedResult = false;
+            for (GearSlotResult& res : outcome.slots)
+                if (res.slot == slot)
+                {
+                    res.itemId = cands[idx].itemId;
+                    res.itemLevel = static_cast<uint16>(cands[idx].itemLevel);
+                    res.status = "equipped";
+                    res.code.clear();
+                    replacedResult = true;
+                    break;
+                }
+            if (replacedResult)
+            {
+                if (outcome.failed)
+                    --outcome.failed;
+            }
+            else
+            {
+                GearSlotResult res;
+                res.slot = slot;
+                res.itemId = cands[idx].itemId;
+                res.itemLevel = static_cast<uint16>(cands[idx].itemLevel);
+                res.status = "equipped";
+                outcome.slots.push_back(res);
+            }
+            ++outcome.equipped;
+            ++filled;
+            break;
+        }
+    }
+    return filled;
+}
+
 } // namespace
+
+bool EquipGearItemForSlot(Player* target, uint8 slot, uint32 itemId)
+{
+    if (!target || !itemId || slot >= EQUIPMENT_SLOT_END)
+        return false;
+    std::string status;
+    std::string code;
+    if (!EquipCandidateInSlot(target, slot, itemId, status, code))
+        return false;
+    if (Item* worn = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+        ApplyBotGearEnchant(target, worn, slot);
+    return status == "equipped";
+}
 
 void InitGearIndex()
 {
@@ -467,6 +629,12 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
         }
         outcome.slots.push_back(res);
     }
+
+    // The normal pass may have had no candidate inside the band (its window
+    // widens down only). An empty ring, neck, trinket or weapon slot still
+    // takes the best legal piece under the hard gates.
+    FillEmptySlots(target, outcome, playerClass, canonicalSpec, level, minQuality, maxQuality, win.maxIlvl,
+        slotMask, alreadyPicked, mainHandIsTwoHanded);
 
     NoteSpawnKit(target, outcome);
     return outcome;

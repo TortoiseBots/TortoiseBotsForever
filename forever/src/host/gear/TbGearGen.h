@@ -76,6 +76,9 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
 // Applies a level- and quality-fitting permanent enchant (green+ only, bots >= minEnchantingBotLevel)
 // to an unenchanted equipped item.
 void ApplyBotGearEnchant(Player* target, Item* item, uint8 slot);
+// Equips one item id into one equipment slot with the same core checks and the replaced-gear rule the
+// gear passes use (the worn piece is kept: bags, then mail). Used by the milestone gear action.
+bool EquipGearItemForSlot(Player* target, uint8 slot, uint32 itemId);
 // One bit per EquipmentSlots id the permanent-enchant catalogue has a row for:
 // the slots the Armory strip expects an enchant on.
 std::uint32_t GearEnchantSlotMask();

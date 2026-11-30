@@ -281,6 +281,8 @@ How far above the bot's own level a generated item may sit at level 60.
 
 Below level 60 the one-time spawn kit and the level-up top-up target item level `level-3 .. level+5` (on Forever an item's required level is about its item level minus five, so this is gear of the bot's own level), and a slot with nothing in that band widens four item levels at a time down to its bracket floor. This key therefore governs level 60 only, and `AiPlayerbot.RandomGearMaxLevel` still caps every level.
 
+A slot still empty after that pass takes the best legal piece under the same hard gates (required level, item-level cap, quality band, source gate, no duplicate in the paired ring/trinket slot, a real effect and the core's own equip check), so a re-geared bot is not left with a bare ring, neck, trinket or weapon slot when a legal item exists.
+
 Two pool rules keep the generated kit realistic: a quest-only reward whose quest is more than two levels above the bot is out, and seasonal or holiday quests (and holiday items) are not a source at all.
 
 ### `AiPlayerbot.RandomGearBlacklist`
@@ -306,6 +308,20 @@ Highest source tier generated gear may come from.
 **Default:** `0` · **Values:** `0` base (world drops, vendors, quests, crafts), `1` end-game dungeon, `2` raid · **Restart:** needed
 
 It bounds the spawn kit, the level-up top-up and `.bot autogear`; loot, quest rewards the bot chooses and trades are not filtered by it. An item with no known ordinary source is never generated, and PvP or reputation gear needs `RandomGearAllowPvP` / `RandomGearAllowReputation`.
+
+### `AiPlayerbot.RandomGearProgression`
+Whether generated gear is progressive.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+It is the second switch on the milestone table below: with `AiPlayerbot.GearProgressionSystem.Enable = 1` and this on, an eligible bot can be dressed from the table. It does not change the spawn kit, whose quality mix is the module's own fixed one.
+
+### `AiPlayerbot.GearProgressionSystem.Enable`
+Dresses a level-60 pool bot from the milestone table.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+Only a level-60 pool bot whose master is a real player, and which is grouped with that player, is touched; a hired companion, a claimed bot and an owned alt keep their gear. The bot's class and spec pick one row set, and its master's average gear score picks one of six item-level bands (`0-50`, `50-65`, `65-72`, `72-77`, `77-83`, `83+`); weapons and trinkets follow that average, other slots follow the master's own piece. The rows are the module's level-60 class/spec sets and name only items that exist on ForeverCore; a row of `0` means the set leaves that slot empty (the off hand of a two-handed set is cleared, a shirt or tabard is never touched). A recorded `.bot autogear ... ilvl=<n>` cap still holds, so no piece above it is worn. The pass runs on the five-minute out-of-combat equipment audit and never in combat.
+
+See the [key census](../config-keys.md) for the generated rows.
 
 ## Learning, pets & the party
 
@@ -431,9 +447,10 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.AutoLearnTrainerSpells` | Class spells are `TortoiseBots.AutoLearnOnLevel`. |
 | `AiPlayerbot.AutoLearnDroppedSpells` | Does nothing. |
 | `AiPlayerbot.PetAutoTrainAlts` | See `PetAutoTrain`: pet training covers every bot the module trains. |
-| `AiPlayerbot.RandomGearUpgradeEnabled` | The spawn kit is `TortoiseBots.Pool.GearOnCreate`; level-up gear is `PoolGearTopUpOnLevel`. |
-| `AiPlayerbot.RandomGearProgression` | Nothing acts on it. |
-| `AiPlayerbot.RandomGearSeedEpicChance` | The spawn kit never includes epics. |
+| `AiPlayerbot.RandomGearUpgradeEnabled` | Replaced: the spawn kit is `TortoiseBots.Pool.GearOnCreate`; level-up gear is `PoolGearTopUpOnLevel`. |
+| `AiPlayerbot.RandomGearSeedEpicChance` | Replaced: the spawn kit uses the module's own quality mix and never includes epics. |
+| `AiPlayerbot.RandomGearTabards` / `RandomGearTabardsChance` / `RandomGearTabardsReplaceGuild` | Replaced: the spawn kit never seeds a tabard. |
+| `AiPlayerbot.RandomGearLoweringChance` | Replaced: the spawn kit's quality follows the level band and is never lowered by a roll. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
 | `AiPlayerbot.RndBotCheats` | The cheat mask is compiled as a stub that always answers "no cheats", so no bot receives a repair, breath or item cheat. |
 | `AiPlayerbot.CampEnabled` | Nothing acts on it: the camp action is not part of the build. The "stay at an inn hub" leisure trip still exists. |
