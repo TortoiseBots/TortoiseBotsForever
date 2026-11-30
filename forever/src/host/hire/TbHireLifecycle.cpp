@@ -19,6 +19,7 @@
 #include "TbBotMgr.h"
 
 #include "host/TbCharStore.h"
+#include "host/TbFieldKit.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbSqlNames.h"
 #include "Chat.h"
@@ -701,6 +702,26 @@ void HireLifecycle::Reunite(HiredRecord& record, Player* master)
         record.everGrouped = true;
 }
 
+// A live hire's field kit runs out in play (potions, bandages, rations, reagents). TortoiseBots re-runs the factory
+// restock hourly for every live companion; this is the same bounded top-up through the shared host body.
+void HireLifecycle::SweepRestock()
+{
+    if (m_restockElapsedMs < fieldkit::kRestockIntervalMs)
+        return;
+    m_restockElapsedMs = 0;
+    for (auto const& kv : m_hired)
+    {
+        ObjectGuid const botGuid = kv.second.botGuid;
+        if (IsDismissalPending(botGuid))
+            continue;
+        Player* bot = ObjectAccessor::FindPlayer(botGuid);
+        if (!bot || !bot->IsInWorld())
+            continue;
+        fieldkit::Stock(bot);
+        bot->SaveToDB();
+    }
+}
+
 void HireLifecycle::SweepGracePeriod(time_t now)
 {
     time_t const grace = GraceSeconds();
@@ -949,6 +970,7 @@ void HireLifecycle::Update(uint32_t diff)
     SweepDeletions(now);
 
     m_updateElapsedMs += diff;
+    m_restockElapsedMs += diff;
     m_bgElapsedMs += diff;
     if (m_bgElapsedMs >= 1000)
     {
@@ -968,8 +990,12 @@ void HireLifecycle::Update(uint32_t diff)
             m_recoveryRetryAt = now + 60;
     }
     if (m_hired.empty())
+    {
+        m_restockElapsedMs = 0;
         return;
+    }
     SweepGracePeriod(now);
+    SweepRestock();
 }
 
 } // namespace TortoiseBots
