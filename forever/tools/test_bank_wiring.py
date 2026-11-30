@@ -5,7 +5,11 @@ The decisions are tested standalone by tools/test_bank_policy.cpp. These pins co
 server: the claim runs in the chat hook before the inbox, the guild word goes through the host order bank seam without
 walking, the owner-or-GM tier is the same one the engine uses, and the two pages list the words.
 """
+import os
 import pathlib
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -90,6 +94,30 @@ class BankWiring(unittest.TestCase):
     def test_standalone_test_includes_the_rules(self):
         self.assertTrue(TEST.exists())
         self.assertIn('#include "forever/src/host/TbBankPure.h"', text(TEST))
+
+    def test_compiled_host_word_runs_against_the_fake_core(self):
+        # Runs the real host file over the fake world: the live run's exact Stormwind staging (bot on the guild
+        # master, bank tellers 47/50/55 yd away) must refuse with the distance, and a bot beside a teller must list,
+        # deposit and withdraw. This is the case a live run cannot set up reliably.
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="bank-host-") as tmp:
+            exe = os.path.join(tmp, "test_bank_host")
+            cmd = [
+                gxx, "-std=c++17", "-O1", "-Wall", "-Wextra",
+                "-I", str(ROOT / "forever" / "tools" / "bank_fakes"),
+                "-I", str(SRC),
+                "-I", str(ROOT),
+                str(ROOT / "forever" / "tools" / "test_bank_host.cpp"),
+                str(SRC / "host" / "TbHostBank.cpp"),
+                "-o", exe,
+            ]
+            built = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            ran = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertTrue(ran.stdout.startswith("all "), ran.stdout)
 
     def test_addon_command_bridge_routes_only_bank(self):
         addon = SRC / "host/TbAddonBank.cpp"

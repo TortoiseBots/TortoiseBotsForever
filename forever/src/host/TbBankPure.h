@@ -164,5 +164,15 @@ inline char const* GateWord(Gate gate)
     return "";
 }
 
+// The no-banker refusal. `nearestYd` is the distance to the nearest banker the bot can see, or -1 when there is none in
+// sight; naming it tells a player standing at the wrong NPC why the word refused instead of leaving them guessing.
+inline std::string NoBankerWord(long nearestYd)
+{
+    std::string word = GateWord(Gate::NoBanker);
+    if (nearestYd >= 0)
+        word += " (nearest " + std::to_string(nearestYd) + " yd away)";
+    return word;
+}
+
 } // namespace bankcmd
 } // namespace TortoiseBots

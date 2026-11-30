@@ -67,6 +67,13 @@ int main()
     CHECK(std::string(bc::GateWord(bc::Gate::NoGuild)) == "no guild");
     CHECK(std::string(bc::GateWord(bc::Gate::NoWork)) == "no pending bank work");
 
+    // The no-banker refusal names the nearest banker only when one was in sight: a live run staged on the Stormwind
+    // guild master (no banker flag) stood 47 yd from the bank counter and could not tell why the word refused.
+    CHECK(bc::NoBankerWord(-1) == "no banker nearby");
+    CHECK(bc::NoBankerWord(0) == "no banker nearby (nearest 0 yd away)");
+    CHECK(bc::NoBankerWord(47) == "no banker nearby (nearest 47 yd away)");
+    CHECK(bc::NoBankerWord(47).rfind("no banker nearby", 0) == 0);
+
     if (g_fail)
     {
         std::printf("%d/%d bank checks failed\n", g_fail, g_checks);

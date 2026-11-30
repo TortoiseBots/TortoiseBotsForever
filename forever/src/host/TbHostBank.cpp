@@ -15,6 +15,7 @@
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostTown.h"
 
+#include <cmath>
 #include <cstdint>
 #include <list>
 #include <map>
@@ -23,6 +24,7 @@
 
 #include "CellImpl.h"
 #include "Creature.h"
+#include "GameObject.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
@@ -46,45 +48,67 @@ namespace
 {
 namespace bc = TortoiseBots::bankcmd;
 
-// A banker the word may use: alive, in the bot's phase, not hostile, and close enough that the core's own interaction
-// check accepts it. The search is wider than the interaction range so a large vault object is still found.
-constexpr float kBankerSearchYd = 30.0f;
-
 void Tell(Player* bot, Player* to, std::string const& text)
 {
     if (bot && to)
         bot->Whisper(text, LANG_UNIVERSAL, to);
 }
 
-Creature* NearestBankerInReach(Player* bot)
+// A banker the word may use: alive, in the bot's phase, not hostile, and close enough that the core's own interaction
+// check accepts it. The scan covers the engine's NPC sight range (TB's `nearest npcs no los`), so a refusal can name how
+// far the nearest banker was instead of only that there is none.
+struct BankerLookup
 {
+    Creature* usable = nullptr;   // inside interaction reach: the word may act
+    Creature* nearest = nullptr;  // any bank NPC in sight: the refusal's distance
+};
+
+float BankerScanYd()
+{
+    return sPlayerbotAIConfig.sightDistance > 0.0f ? sPlayerbotAIConfig.sightDistance : 30.0f;
+}
+
+BankerLookup FindBanker(Player* bot)
+{
+    BankerLookup out;
     if (!bot || !bot->IsInWorld() || !bot->FindMap())
-        return nullptr;
+        return out;
 
+    float const range = BankerScanYd();
     std::list<Creature*> creatures;
-    Trinity::AnyUnitInObjectRangeCheck check(bot, kBankerSearchYd);
+    Trinity::AnyUnitInObjectRangeCheck check(bot, range);
     Trinity::CreatureListSearcher<Trinity::AnyUnitInObjectRangeCheck> searcher(bot, creatures, check);
-    Cell::VisitGridObjects(bot, searcher, kBankerSearchYd);
+    Cell::VisitGridObjects(bot, searcher, range);
 
-    Creature* best = nullptr;
-    float bestDist = kBankerSearchYd + 1.0f;
+    float nearestDist = range + 1.0f;
+    float usableDist = range + 1.0f;
     for (Creature* creature : creatures)
     {
         if (!creature || !creature->IsAlive() || !creature->HasNpcFlag(UNIT_NPC_FLAG_BANKER))
             continue;
         if (!creature->InSamePhase(bot) || bot->IsHostileTo(creature))
             continue;
-        Creature* usable = tbhost::town::NpcIfCanInteract(bot, creature->GetGUID(), UNIT_NPC_FLAG_BANKER);
-        if (!usable)
+        float const distance = bot->GetDistance(creature);
+        if (distance > range)
             continue;
-        float const distance = bot->GetDistance(usable);
-        if (distance <= kBankerSearchYd && distance < bestDist)
+        if (!out.nearest || distance < nearestDist)
         {
-            bestDist = distance;
-            best = usable;
+            nearestDist = distance;
+            out.nearest = creature;
+        }
+        if (distance < usableDist &&
+            tbhost::town::NpcIfCanInteract(bot, creature->GetGUID(), UNIT_NPC_FLAG_BANKER))
+        {
+            usableDist = distance;
+            out.usable = creature;
         }
     }
-    return best;
+    return out;
+}
+
+long DistanceYd(Player* bot, Creature* creature)
+{
+    return (bot && creature) ? long(std::lround(bot->GetDistance(creature))) : -1;
 }
 
 std::string ItemLink(uint32_t entry, uint32_t count)
@@ -194,11 +218,14 @@ void WithdrawItems(Player* bot, Player* sender, PlayerbotAI* ai, std::string con
 
 bool HandlePersonal(Player* bot, Player* sender, bc::Word const& word)
 {
-    Creature* banker = NearestBankerInReach(bot);
-    bc::Gate const gate = bc::JudgeGate(bc::Word::Kind::Personal, true, false, banker != nullptr, true);
+    BankerLookup const banker = FindBanker(bot);
+    bc::Gate const gate = bc::JudgeGate(bc::Word::Kind::Personal, true, false, banker.usable != nullptr, true);
     if (gate != bc::Gate::Ok)
     {
-        Tell(bot, sender, bc::GateWord(gate));
+        if (gate == bc::Gate::NoBanker)
+            Tell(bot, sender, bc::NoBankerWord(DistanceYd(bot, banker.nearest)));
+        else
+            Tell(bot, sender, bc::GateWord(gate));
         return true;
     }
 
@@ -231,7 +258,8 @@ bool HandleGuild(Player* bot, Player* sender)
     }
     if (visit.reason == "no-banker")
     {
-        Tell(bot, sender, bc::GateWord(bc::Gate::NoBanker));
+        GameObject* vault = tbhost::guild::FindGuildBanker(bot, BankerScanYd());
+        Tell(bot, sender, bc::NoBankerWord(vault && bot ? long(std::lround(bot->GetDistance(vault))) : -1));
         return true;
     }
 
