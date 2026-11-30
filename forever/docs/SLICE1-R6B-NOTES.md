@@ -52,7 +52,7 @@ byte-identical. If a file named in `SliceLinkStubs.cpp` is ported into the slice
 | `BotManager::BindBotMaster` / `ClearBotMaster` | `BotMgr::SetMaster` (new) + `PlayerbotAI::SetMaster` | the host's master guid and the engine's pointer move together; see finding 1 |
 | `BotManager::RemoveBot` | `BotMgr::Logout` | idle-logout path |
 | `AltBotService::IsAutonomous` | false | no autonomous alts |
-| `RandomBotFacade::IsRandomBot / IsFreeBot / GetValue` | `BotMgr::IsPoolBot` / `BotMgr::IsFreeBot` / 0 | a pool bot is the pool's; a hire, an owned alt and a console login answer no |
+| `RandomBotFacade::IsRandomBot / IsFreeBot` | `BotMgr::IsPoolBot` / `BotMgr::IsFreeBot` | a pool bot is the pool's; a hire, an owned alt and a console login answer no. `GetValue`/`SetValue` and the price multipliers are the real per-bot store (`host/pool/TbPoolValues.cpp`) |
 | `HireLifecycle::IsHired / GetMaster`, `ClaimLifecycle::IsClaimedByPlayer` | not hired, not claimed | |
 | `BotActivityLeaseManager::GetActivity` | Idle unless commanded; `PlayerMaster` for a commanded bot without a release entrance; otherwise `Dungeon`, a lease that is answered for a live run's member or leader too (issue #313 (c): the abandoned-instance sweep exempts a Dungeon crew) | `H4` lease answer: a commanded bot is a dungeon crew for its instance (`runtime/RunReleaseHold.h`), and a run's leader has no commander entry of its own while its binding is what keeps it inside |
 | `PlayerConvenience::RequestSummon` | false, counted | the host's own placement teleports a far bot next to its master |
