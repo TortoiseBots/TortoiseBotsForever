@@ -278,10 +278,10 @@ inline bool TaxiPathNodePresentCompat(TaxiPathNodeList const& nodes, std::size_t
 // ===============================================================================================================
 class PlayerbotAI;
 
-// A stored flight link may carry this bot only when it knows both ends and can pay the fare: the from node (the bot
-// boards there, so Turtle's destination-only check is not enough), the faction of each end (the mount a team can use)
-// and the classic maps (the runtime flight links W5 builds) feed the pure per-link decision; the fare is the path's own
-// price, like the legacy check below it in getCost. A refused link costs -1 and the A* routes around it (cannot: travel).
+// A stored flight link may carry this bot when it knows the destination and can pay the fare; the departure node need not be
+// known (the executor learns it from the flight master), while both factions and the classic maps are still checked. The
+// fare is the path's own price, like the legacy check below it in getCost. A refused link costs -1 and the A* routes around
+// it (cannot: travel).
 inline bool TravelFlightLinkUsableCompat(Player* bot, TaxiPathEntry const* taxiPath, uint32 cGold)
 {
     if (!bot || !taxiPath)
@@ -293,7 +293,6 @@ inline bool TravelFlightLinkUsableCompat(Player* bot, TaxiPathEntry const* taxiP
     bool const cheater = bot->isTaxiCheater();
     uint32 const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
     ai::FlightLinkAccess access;
-    access.fromKnown = cheater || PlayerTaxiMaskKnowsCompat(bot, fromId);
     access.toKnown = cheater || PlayerTaxiMaskKnowsCompat(bot, toId);
     access.fareCopper = TaxiPathPriceCompat(taxiPath);
     access.botMoneyCopper = cGold;

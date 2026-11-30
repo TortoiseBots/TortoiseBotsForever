@@ -136,9 +136,9 @@ inline bool MmapTileLoad(uint32 mapId, uint32 instanceId, int x, int y)
     return true;
 }
 
-// A stored flight link may carry this bot only when it knows both ends and can pay the fare: the from node (the bot boards
-// there), the faction of each end (the mount a team can use) and the classic maps feed the pure per-link decision; the fare
-// is the path's own price. A refused link costs -1 and the A* routes around it.
+// A stored flight link may carry this bot when it knows the destination and can pay the fare; the departure node need not be
+// known (the executor learns it from the flight master), while both factions and the classic maps are still checked. The
+// fare is the path's own price. A refused link costs -1 and the A* routes around it.
 inline bool FlightLinkUsable(Player* bot, TaxiPathEntry const* taxiPath, uint32 cGold)
 {
     if (!bot || !taxiPath)
@@ -150,7 +150,6 @@ inline bool FlightLinkUsable(Player* bot, TaxiPathEntry const* taxiPath, uint32 
     bool const cheater = bot->isTaxiCheater();
     uint32 const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
     ai::FlightLinkAccess access;
-    access.fromKnown = cheater || bot->m_taxi.IsTaximaskNodeKnown(fromId);
     access.toKnown = cheater || bot->m_taxi.IsTaximaskNodeKnown(toId);
     access.fareCopper = taxiPath->Cost;
     access.botMoneyCopper = cGold;

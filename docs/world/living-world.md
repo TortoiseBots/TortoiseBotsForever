@@ -75,6 +75,7 @@ Bots choose a destination, then walk it. Three rescues cover the cases walking c
 - A bot trapped off the walking graph (an island or a floor pocket) is moved to the nearest route node instead, under the same "nobody watching" rule.
 
 The planner also knows the magical shortcuts, all costed in travel time so a short walk still wins: a class teleport the bot knows (the six mage city teleports and the druid's Moonglade) costs a minute, a hearthstone trip home costs ten minutes minus the bot's deaths (never less than the two-second floor), and a spellcaster portal adds a small fixed cost to the walk to it. Area-trigger legs are planned only when the trigger has a teleport record, is on the bot's map, its conditions pass for the bot, and (for the Deeprun Tram) the bot has a real player master; a leg that fails is skipped while planning, not after the walk.
+Teleports are never routine movement. Flight and taxi travel are real: on a long trip a free bot walks to the nearest flight master, learns it there, and flies to the taxi node nearest its destination, paying the fare from its own gold. A bot without the fare, or whose destination node it does not know, walks instead.
 
 </details>
 

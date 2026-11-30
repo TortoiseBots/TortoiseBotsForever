@@ -16,10 +16,11 @@
 //  * TravelNode::getNodeMap (hasRouteTo, getRouteSize) skips it, so a goal that only a refused link reaches is unreachable;
 //  * TravelMgr::LoadMapTransfers adds no map transfer for it, so MapTransDistance does not call a cross-continent goal
 //    "finite" because of a link nobody can take (the bot would re-pick that destination on every pick).
-// A flight link is usable only for a bot that knows both ends and can pay the fare, an area trigger only when its record,
-// map, conditions and tram rule pass for the bot, a teleport spell only when the bot can cast it, and a static portal only
-// when the object exists: those per-bot checks live in getCost (TravelLinkPolicy.h). This gate only names the types the
-// A* may take at all, because reachability and map transfers are asked without a bot.
+// A flight link is usable for a bot that knows its destination node and can pay the fare (the departure node need not be
+// known: the executor learns it at the flight master); an area trigger only when its record, map, conditions and tram rule
+// pass for the bot; a teleport spell only when the bot can cast it; and a static portal only when the object exists. Those
+// per-bot checks live in getCost (TravelLinkPolicy.h). This gate only names the types the A* may take at all, because
+// reachability and map transfers are asked without a bot.
 // `type` is TravelNodePathType as its number.
 namespace ai
 {

@@ -261,8 +261,9 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
             if (!taxiPath)
                 return -1;
 
-            // A flight link carries the bot only when it knows both ends and can pay the fare (faction and classic maps
-            // feed the same pure decision); the route refuses the link and picks another target otherwise.
+            // A flight link carries the bot only when it knows the destination and can pay the fare (faction and classic
+            // maps feed the same pure decision; the executor learns the boarding node at the flight master); the route
+            // refuses the link and picks another target otherwise.
             if (!tbhost::travel::FlightLinkUsable(bot, taxiPath, cGold))
                 return -1;
 

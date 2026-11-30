@@ -1768,7 +1768,7 @@ void TravelMgr::Clear()
     destinationMap.clear();
     pointsMap.clear();
     fishPoints.clear();
-    taxiNodeZones.clear();
+    taxiNodeZones.Clear();
 }
 
 int32 TravelMgr::GetAreaLevel(uint32 area_id)
@@ -1848,14 +1848,37 @@ bool TravelMgr::TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const
 
 void TravelMgr::LoadTaxiNodeZones()
 {
-    // Taxi legs are refused: no cache is built.
-    taxiNodeZones.clear();
+    // One pass over the taxi-node table at startup, off the world tick:
+    // resolves each node's zone through the core's terrain data and caches it,
+    // so travel ticks never resolve a node's area (which would load that
+    // tile's vmap on the world thread). A node whose position resolves to no
+    // zone records 0 and fails closed at use: no flight into an unknown zone.
+    if (taxiNodeZones.Size())
+        return;
+
+    taxiNodeZones.Reset(sTaxiNodesStore.GetNumRows());
+
+    uint32 resolved = 0;
+    for (TaxiNodesEntry const* node : sTaxiNodesStore)
+    {
+        if (!node)
+            continue;
+
+        uint32 zoneId = 0;
+        uint32 areaId = 0;
+        sTerrainMgr.GetZoneAndAreaId(PhasingHandler::GetEmptyPhaseShift(), zoneId, areaId,
+            node->ContinentID, node->Pos.X, node->Pos.Y, node->Pos.Z);
+        if (zoneId)
+            ++resolved;
+        taxiNodeZones.Record(node->ID, zoneId);
+    }
+
+    sLog.outString(">> Loaded %u taxi node zones (%u node slots cached).", resolved, uint32(taxiNodeZones.Size()));
 }
 
 uint32 TravelMgr::GetTaxiNodeZoneId(uint32 taxiNodeId) const
 {
-	auto it = taxiNodeZones.find(taxiNodeId);
-	return it != taxiNodeZones.end() ? it->second : 0;
+    return taxiNodeZones.ZoneOf(taxiNodeId);
 }
 
 void TravelMgr::LoadAreaLevels()
