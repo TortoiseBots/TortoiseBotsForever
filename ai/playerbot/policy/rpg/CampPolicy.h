@@ -7,34 +7,17 @@
 namespace TortoiseBots
 {
 
-inline constexpr uint32_t CAMP_TENT_ITEM_ID = 51283;
-inline constexpr uint32_t CAMP_TENT_SPELL_ID = 46058;
-inline constexpr uint32_t CAMP_TENT_GO_ALLIANCE = 1000001;
-inline constexpr uint32_t CAMP_TENT_GO_HORDE = 1000236;
-inline constexpr uint32_t CAMP_TENT_GO_ALT_1 = 1100000;
-inline constexpr uint32_t CAMP_TENT_GO_ALT_2 = 1100001;
-
 inline constexpr uint32_t CAMP_FIRE_SPELL_ID = 818;
-inline constexpr uint32_t CAMP_SIMPLE_WOOD_ITEM_ID = 4470;
-
-inline constexpr uint32_t CAMP_SURVIVAL_SKILL_ID = 142;
-inline constexpr uint32_t CAMP_SURVIVAL_SKILL_CAP = 300;
 
 inline constexpr float CAMP_SPOT_DETECT_RANGE_YD = 40.0f;
-inline constexpr float CAMP_TENT_EXCLUSION_RANGE_YD = 25.0f;
 inline constexpr float CAMP_ARRIVAL_RANGE_YD = 1.5f;
 inline constexpr float CAMP_PLAYER_GREET_RANGE_YD = 10.0f;
-inline constexpr float CAMP_TENT_SUMMON_OFFSET_YD = 4.0f;
-inline constexpr float CAMP_FIRE_OFFSET_YD = 3.0f;
 inline constexpr float CAMP_OWNER_SEAT_OFFSET_YD = 2.5f;
 inline constexpr float CAMP_JOINER_SEAT_OFFSET_YD = 4.8f;
-inline constexpr float CAMP_QUARTER_PI = 0.7853981633974483f;
 inline constexpr float CAMP_MAX_SLOPE_Z_DIFF_YD = 3.0f;
 
 inline constexpr uint32_t CAMP_SCAN_COOLDOWN_MS = 10000;
 inline constexpr uint32_t CAMP_ROLL_RETRY_COOLDOWN_MS = 30000;
-inline constexpr uint32_t CAMP_TENT_SPAWN_GRACE_MS = 5000;
-inline constexpr uint32_t CAMP_TENT_CAST_TIMEOUT_MS = 13000;
 inline constexpr uint32_t CAMP_FIRE_CAST_TIMEOUT_MS = 5000;
 inline constexpr uint32_t CAMP_MOVE_TIMEOUT_MS = 15000;
 inline constexpr uint32_t CAMP_EMOTE_ROTATE_MS = 12000;
@@ -52,20 +35,11 @@ inline bool ShouldFinishCampMove(float dist2d,
     return dist2d <= arrivalRangeYd || HasCampMoveTimedOut(elapsedMs, timeoutMs);
 }
 
-inline bool IsCampTerrainLevel(float castZ,
-                               float fireZ,
+inline bool IsCampTerrainLevel(float fireZ,
                                float seatZ,
                                float maxDiffYd = CAMP_MAX_SLOPE_Z_DIFF_YD)
 {
-    float minZ = castZ;
-    if (fireZ < minZ) minZ = fireZ;
-    if (seatZ < minZ) minZ = seatZ;
-
-    float maxZ = castZ;
-    if (fireZ > maxZ) maxZ = fireZ;
-    if (seatZ > maxZ) maxZ = seatZ;
-
-    return (maxZ - minZ) <= maxDiffYd;
+    return std::fabs(fireZ - seatZ) <= maxDiffYd;
 }
 
 enum class CampCastWaitResult : uint8_t
@@ -75,23 +49,9 @@ enum class CampCastWaitResult : uint8_t
     Failed = 2
 };
 
-inline CampCastWaitResult EvaluateTentCastWait(bool isCasting,
-                                                 bool tentSpawned,
-                                                 uint64_t elapsedMs,
-                                                 uint64_t timeoutMs)
-{
-    if (tentSpawned)
-        return CampCastWaitResult::Complete;
-    if (elapsedMs >= timeoutMs)
-        return CampCastWaitResult::Failed;
-    if (isCasting)
-        return CampCastWaitResult::Wait;
-    return CampCastWaitResult::Failed;
-}
-
 inline CampCastWaitResult EvaluateSpellCastWait(bool isCasting,
-                                                  uint64_t elapsedMs,
-                                                  uint64_t timeoutMs)
+                                                uint64_t elapsedMs,
+                                                uint64_t timeoutMs)
 {
     if (!isCasting)
         return CampCastWaitResult::Complete;
@@ -141,14 +101,6 @@ inline bool IsCampBlockedZone(uint32_t zoneId)
     }
 }
 
-inline bool IsTentGameObjectEntry(uint32_t entry)
-{
-    return entry == CAMP_TENT_GO_ALLIANCE ||
-           entry == CAMP_TENT_GO_HORDE ||
-           entry == CAMP_TENT_GO_ALT_1 ||
-           entry == CAMP_TENT_GO_ALT_2;
-}
-
 inline bool IsCampNightHour(uint32_t hour0To23)
 {
     return hour0To23 >= 21 || hour0To23 < 6;
@@ -180,36 +132,17 @@ inline bool IsBotEligibleForCamp(bool campEnabled,
     return true;
 }
 
-inline bool BotWantsCampKit(bool campEnabled,
-                            bool isAutonomousFreeBot,
-                            bool hasRealPlayerMaster,
-                            bool isHired,
-                            bool hasRealPlayerInGroup,
-                            uint32_t level,
-                            uint32_t minLevel)
-{
-    return IsBotEligibleForCamp(campEnabled, isAutonomousFreeBot, hasRealPlayerMaster,
-                                isHired, hasRealPlayerInGroup, level, minLevel, false, false);
-}
-
-// The kit's tent never takes the last free slot: a bot that just threw out
-// junk to make room for an order would lose that room to the tent.
-inline bool CampTentFitsBags(uint32_t freeBagSlots)
-{
-    return freeBagSlots >= 2;
-}
-
 inline bool ShouldStartCampAtSpot(bool eligible,
-                                  bool tentNearby,
+                                  bool campNearby,
                                   bool spellReady,
-                                  bool hasTentItem,
+                                  bool reachable,
                                   bool inWater,
                                   bool outdoors,
                                   bool blockedZone,
                                   uint32_t chancePct,
                                   uint32_t roll0To99)
 {
-    if (!eligible || tentNearby || !spellReady || !hasTentItem)
+    if (!eligible || campNearby || !spellReady || !reachable)
         return false;
     if (inWater || !outdoors || blockedZone)
         return false;
@@ -221,14 +154,14 @@ inline bool ShouldStartCampAtSpot(bool eligible,
 }
 
 inline bool ShouldJoinExistingCamp(bool eligible,
-                                   bool tentNearby,
+                                   bool campNearby,
                                    bool inWater,
                                    bool outdoors,
                                    bool blockedZone,
                                    uint32_t joinChancePct,
                                    uint32_t roll0To99)
 {
-    if (!eligible || !tentNearby || inWater || !outdoors || blockedZone)
+    if (!eligible || !campNearby || inWater || !outdoors || blockedZone)
         return false;
     if (joinChancePct == 0)
         return false;
@@ -253,48 +186,26 @@ struct CampPoint
     float o = 0.0f;
 };
 
-// Tent spell summons 4 yd in front of the caster, so the caster stands 4 yd
-// behind the tent's (x, y, z) facing orientation o.
-inline CampPoint ComputeTentCastPoint(float tentX, float tentY, float tentZ, float o)
+// The campfire stands at the spot. The owner sits just behind it, facing across the fire along the spot's orientation.
+inline CampPoint ComputeOwnerSeatPoint(float fireX, float fireY, float fireZ, float o)
 {
     return {
-        tentX - CAMP_TENT_SUMMON_OFFSET_YD * std::cos(o),
-        tentY - CAMP_TENT_SUMMON_OFFSET_YD * std::sin(o),
-        tentZ,
+        fireX - CAMP_OWNER_SEAT_OFFSET_YD * std::cos(o),
+        fireY - CAMP_OWNER_SEAT_OFFSET_YD * std::sin(o),
+        fireZ,
         o
     };
 }
 
-// Campfire sits at a fixed offset 3 yd in front-right of the tent.
-inline CampPoint ComputeFireCastPoint(float tentX, float tentY, float tentZ, float o)
+// A joining bot sits on the opposite side of the fire and faces the owner's side.
+inline CampPoint ComputeJoinerSeatPoint(float fireX, float fireY, float fireZ, float o)
 {
-    float const angle = o - CAMP_QUARTER_PI;
     return {
-        tentX + CAMP_FIRE_OFFSET_YD * std::cos(angle),
-        tentY + CAMP_FIRE_OFFSET_YD * std::sin(angle),
-        tentZ,
-        angle
+        fireX + CAMP_JOINER_SEAT_OFFSET_YD * std::cos(o),
+        fireY + CAMP_JOINER_SEAT_OFFSET_YD * std::sin(o),
+        fireZ,
+        o + 3.14159265358979323846f
     };
-}
-
-// Owner sits at a fixed seat 2.5 yd in front-left of the tent, facing the fire.
-inline CampPoint ComputeOwnerSeatPoint(float tentX, float tentY, float tentZ, float o)
-{
-    CampPoint const fire = ComputeFireCastPoint(tentX, tentY, tentZ, o);
-    float const angle = o + CAMP_QUARTER_PI;
-    float const sx = tentX + CAMP_OWNER_SEAT_OFFSET_YD * std::cos(angle);
-    float const sy = tentY + CAMP_OWNER_SEAT_OFFSET_YD * std::sin(angle);
-    return { sx, sy, tentZ, std::atan2(fire.y - sy, fire.x - sx) };
-}
-
-// Joiner sits at a fixed seat on the opposite side of the fire, facing the fire.
-inline CampPoint ComputeJoinerSeatPoint(float tentX, float tentY, float tentZ, float o)
-{
-    CampPoint const fire = ComputeFireCastPoint(tentX, tentY, tentZ, o);
-    float const angle = o - CAMP_QUARTER_PI;
-    float const sx = tentX + CAMP_JOINER_SEAT_OFFSET_YD * std::cos(angle);
-    float const sy = tentY + CAMP_JOINER_SEAT_OFFSET_YD * std::sin(angle);
-    return { sx, sy, tentZ, std::atan2(fire.y - sy, fire.x - sx) };
 }
 
 inline bool ShouldAbandonCamp(bool inCombat,
@@ -302,15 +213,11 @@ inline bool ShouldAbandonCamp(bool inCombat,
                               bool eligible,
                               bool sameMap,
                               uint64_t elapsedMs,
-                              uint64_t sitCapMs,
-                              bool tentStillStanding,
-                              bool pastSpawnGrace)
+                              uint64_t sitCapMs)
 {
     if (inCombat || !isAlive || !eligible || !sameMap)
         return true;
     if (sitCapMs > 0 && elapsedMs >= sitCapMs)
-        return true;
-    if (pastSpawnGrace && !tentStillStanding)
         return true;
     return false;
 }
@@ -386,9 +293,9 @@ inline CampFlavourSpec PickCampFlavourAction(uint32_t classId,
 }
 
 inline bool ShouldGreetPlayerAtCamp(uint32_t nowMs,
-                                      uint32_t lastBotGreetMs,
-                                      uint32_t lastPlayerGreetMs,
-                                      uint32_t cooldownMs)
+                                    uint32_t lastBotGreetMs,
+                                    uint32_t lastPlayerGreetMs,
+                                    uint32_t cooldownMs)
 {
     if (lastBotGreetMs != 0 && (nowMs - lastBotGreetMs) < cooldownMs)
         return false;
@@ -412,7 +319,7 @@ inline char const* PickCampGreetingLine(uint32_t roll)
         "Sit down, the fire's still warm.",
         "Care to share the campfire, traveler?",
         "Long road ahead. Good spot to catch your breath.",
-        "Pull up a spot by the tent if you need a rest.",
+        "Pull up a spot by the fire if you need a rest.",
         "Quiet night out here. Stay a while."
     };
     constexpr uint32_t count = sizeof(kLines) / sizeof(kLines[0]);

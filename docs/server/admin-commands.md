@@ -153,6 +153,18 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 
 See [Configuration](configuration.md) for the files and their install rules.
 
+## Camp spots
+
+GameMasters curate the scenic spots where free bots may make camp. A spot is checked exactly as the engine checks it when it loads the table: the floor at the spot, outdoors, dry, a walkable 3 yd approach ring and at least 50 yd from the next spot. The add command also checks that the seat behind the fire is reachable from where you stand. No item is involved.
+
+| Command | What it does |
+| :--- | :--- |
+| `.bot camp add [name]` | Saves a camp spot at your position and orientation; without a name it uses `<zone> camp`. Refuses an invalid spot with the reason. |
+| `.bot camp show [all]` | Lists the nearest loaded spot within 60 yd with its zone and name; `all` lists every loaded spot. |
+| `.bot camp remove` | Removes the nearest spot within 10 yd. |
+
+The shipped spots live in `forever/sql/world/2026_11_30_00_tortoisebots_camp_spots.sql`; rows you add are kept when that migration is re-applied.
+
 ## Commands from the Turtle build that do not exist here
 
-`.bot pool ...`, `.bot ah ...`, `.ahbot ...`, `.bot camp ...`, `.bot command ...`, `.bot hire ...` and `.bot trace ...` are not registered on ForeverCore. Use the `.tb` commands above; player commands are `.bot` and are listed by `.bot help`.
+`.bot pool ...`, `.bot ah ...`, `.ahbot ...`, `.bot command ...`, `.bot hire ...` and `.bot trace ...` are not registered on ForeverCore. Use the `.tb` commands above; player commands are `.bot` and are listed by `.bot help`.

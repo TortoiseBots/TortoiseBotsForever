@@ -81,6 +81,7 @@
 #include "PlayerbotSecurity.h"
 #include "Group.h"
 #include "Pet.h"
+#include "RestMgr.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "PlayerbotDbStore.h"
@@ -1691,30 +1692,6 @@ void PlayerbotAI::EnsureAutoToolsKit()
             bot->LearnSpell(TortoiseBots::PICK_LOCK_SPELL_ID, false);
         EnsureCheatItem(TortoiseBots::THIEVES_TOOLS_ITEM_ID, 1);
     }
-    if (TortoiseBots::BotWantsCampKit(
-            sPlayerbotAIConfig.campEnabled,
-            sRandomBotFacade.IsFreeBot(bot),
-            HasRealPlayerMaster(),
-            TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
-            false,
-            bot->GetLevel(),
-            sPlayerbotAIConfig.campMinLevel) &&
-        IsAutonomousCampEligible())
-    {
-        // The bag walk stops at two free slots: that is all the check needs, and
-        // it keeps the scan off the 30 s kit pass's normal path otherwise.
-        uint32 freeSlots = 0;
-        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot) && freeSlots < 2; ++slot)
-            if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-                ++freeSlots;
-        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END && freeSlots < 2; ++bagSlot)
-            if (Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot))
-                if (ItemTemplate const* bagTpl = bag->GetTemplate())
-                    if (bagTpl->GetBagFamily() == 0)
-                        freeSlots += bag->GetFreeSlots();
-        if (TortoiseBots::CampTentFitsBags(freeSlots))
-            EnsureCheatItem(TortoiseBots::CAMP_TENT_ITEM_ID, 1);
-    }
     // MC rune douse: map gate first so open-world bots skip the bag counts;
     // one Quintessence while inside Molten Core so the rune actions never
     // silently skip for lack of the item.
@@ -1815,6 +1792,9 @@ void PlayerbotAI::AbandonCamp(char const* reason)
             reason ? reason : "unknown",
             m_campState.spotId,
             m_campState.spotName.c_str());
+
+        if (TortoiseBots::ShouldRestoreRestBonus(sPlayerbotAIConfig.campKeepRestedXp, m_campState.hasSavedRestBonus))
+            bot->GetRestMgr().SetRestBonus(REST_TYPE_XP, m_campState.savedRestBonus);
 
         if (m_campState.phase == CampPhase::Camping)
         {

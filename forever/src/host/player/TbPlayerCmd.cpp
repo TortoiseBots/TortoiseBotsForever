@@ -60,6 +60,12 @@
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/CampMgr.h"
+#include "playerbot/policy/rpg/CampPolicy.h"
+#include "playerbot/policy/rpg/CampSpotLoaderPolicy.h"
+#include "PathGenerator.h"
+#include "host/TbUnitHelpers.h"
+#include "host/TbWorldQueryHelpers.h"
 #include "runtime/HireLifecycle.h"
 
 #include <algorithm>
@@ -255,6 +261,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     {
         Say(player, "TortoiseBots: help: .bot who all - every bot in the world (GameMasters)");
         Say(player, "TortoiseBots: help: .bot ah status|reload|empty|update - the auction-house seller (GameMasters)");
+        Say(player, "TortoiseBots: help: .bot camp add [name]|show [all]|remove - the scenic camp spots (GameMasters)");
     }
     Say(player, "TortoiseBots: help: .bot follow <bot> [member] - follow a member or your target");
     Say(player, "TortoiseBots: help: .bot stay <bot> - stand where it is");
@@ -1577,6 +1584,190 @@ bool HandleStats(Player* player, Caller const& caller, OwnerScope const& scope, 
     return true;
 }
 
+// `.bot camp add [name]` / `show [all]` / `remove`: the GameMaster's camp-spot table. A spot is checked exactly as the
+// loader checks it (floor, outdoors, dry, a 3 yd approach ring, 50 yd from the next spot) and, on add, the seat behind
+// the fire must be reachable from where the GameMaster stands. The campfire itself is the generic spell, so no item is
+// involved.
+namespace
+{
+constexpr float kCampShowRangeYd = 60.0f;
+constexpr float kCampRemoveRangeYd = 10.0f;
+
+std::string CampTrim(std::string_view text)
+{
+    size_t begin = 0;
+    size_t end = text.size();
+    while (begin < end && std::isspace(static_cast<unsigned char>(text[begin])))
+        ++begin;
+    while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])))
+        --end;
+    return std::string(text.substr(begin, end - begin));
+}
+
+std::string CampZoneLabel(uint32 zoneId)
+{
+    std::string name = AreaNameOrEmptyCompat(sAreaTableStore.LookupEntry(zoneId));
+    return name.empty() ? ("zone " + std::to_string(zoneId)) : name;
+}
+
+bool CampSeatReachable(Player* player, float fireZ, TortoiseBots::CampPoint const& seat, float seatZ)
+{
+    PathGenerator path(player);
+    if (!PathCalculateCompat(path, G3D::Vector3(player->GetPositionX(), player->GetPositionY(), fireZ),
+            G3D::Vector3(seat.x, seat.y, seatZ), false))
+        return false;
+    uint32 const type = PathTypeCompat(path);
+    return (type & PATHFIND_NORMAL) != 0 &&
+           (type & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_NOT_USING_PATH)) == 0;
+}
+}  // namespace
+
+bool HandleCamp(Player* player, Caller const& caller, std::string_view tail)
+{
+    if (!caller.gm)
+    {
+        Refuse(player, "camp", "not-admin", "only GameMasters may edit camp spots");
+        return true;
+    }
+
+    std::string const action = Lower(FirstWord(tail));
+    if (action.empty() || action == "help")
+    {
+        Say(player, "TortoiseBots: camp: .bot camp add [name] - save a camp spot where you stand");
+        Say(player, "TortoiseBots: camp: .bot camp show [all] - the nearest spot, or every loaded spot, with zone and name");
+        Say(player, "TortoiseBots: camp: .bot camp remove - remove the nearest spot within 10 yd");
+        return true;
+    }
+
+    if (action == "add")
+    {
+        Map* map = player->GetMap();
+        if (!map || !player->IsInWorld() || player->IsBeingTeleported())
+        {
+            Refuse(player, "camp", "not-in-world", "stand in the world to add a camp spot");
+            return true;
+        }
+
+        uint32 const mapId = player->GetMapId();
+        float const x = player->GetPositionX();
+        float const y = player->GetPositionY();
+        float const z = player->GetPositionZ();
+        float const orientation = player->GetOrientation();
+        TortoiseBots::CampSpotCheck const check = sCampMgr.CheckSpot(mapId, x, y, z, player->GetZoneId());
+        if (!check.ok)
+        {
+            Refuse(player, "camp", "invalid-spot", check.reason);
+            return true;
+        }
+
+        TortoiseBots::CampPoint const seat = TortoiseBots::ComputeOwnerSeatPoint(x, y, check.floorZ, orientation);
+        float const seatZ = GetHeightCompat(map, seat.x, seat.y, check.floorZ + 2.0f);
+        if (seatZ <= INVALID_HEIGHT)
+        {
+            Refuse(player, "camp", "invalid-spot", "the seat behind the fire has no floor");
+            return true;
+        }
+        if (!CampSeatReachable(player, check.floorZ, seat, seatZ))
+        {
+            Refuse(player, "camp", "invalid-spot", "the seat behind the fire is not reachable from the spot");
+            return true;
+        }
+
+        std::string name = CampTrim(AfterFirstWord(tail));
+        if (name.empty())
+            name = TortoiseBots::FormatDefaultCampSpotName(CampZoneLabel(check.zoneId));
+        if (name.size() > TortoiseBots::CAMP_SPOT_NAME_MAX_LEN)
+            name.resize(TortoiseBots::CAMP_SPOT_NAME_MAX_LEN);
+
+        std::string safeName = name;
+        WorldDatabase.EscapeString(safeName);
+        std::string const insert = "INSERT INTO `ai_playerbot_camp_spot` (`map`, `x`, `y`, `z`, `orientation`, `zone_id`, `name`, `note`, `source`) "
+            "VALUES (" + std::to_string(mapId) + ", " + std::to_string(x) + ", " + std::to_string(y) + ", " +
+            std::to_string(check.floorZ) + ", " + std::to_string(orientation) + ", " + std::to_string(check.zoneId) +
+            ", '" + safeName + "', 'Added by GM', 1)";
+        WorldDatabase.DirectExecute(insert.c_str());
+
+        uint32 newId = 0;
+        std::string const idQuery = "SELECT `id` FROM `ai_playerbot_camp_spot` WHERE `map` = " + std::to_string(mapId) +
+            " AND `name` = '" + safeName + "' AND `source` = 1 ORDER BY `id` DESC LIMIT 1";
+        if (QueryResult result = WorldQueryCompat(idQuery.c_str()))
+            newId = result->Fetch()[0].GetUInt32();
+
+        TortoiseBots::CampSpot spot;
+        spot.id = newId;
+        spot.map = mapId;
+        spot.x = x;
+        spot.y = y;
+        spot.z = check.floorZ;
+        spot.orientation = orientation;
+        spot.zoneId = check.zoneId;
+        spot.name = name;
+        spot.note = "Added by GM";
+        spot.source = 1;
+        sCampMgr.AddSpot(spot);
+
+        Say(player, "TortoiseBots: camp: added #" + std::to_string(spot.id) + " '" + spot.name + "' in " +
+            CampZoneLabel(spot.zoneId) + ".");
+        return true;
+    }
+
+    if (action == "show")
+    {
+        bool const all = Lower(FirstWord(AfterFirstWord(tail))) == "all";
+        if (all)
+        {
+            std::vector<TortoiseBots::CampSpot> spots = sCampMgr.GetSpots();
+            std::sort(spots.begin(), spots.end(), [](TortoiseBots::CampSpot const& a, TortoiseBots::CampSpot const& b)
+            {
+                return a.map != b.map ? a.map < b.map : a.id < b.id;
+            });
+            if (spots.empty())
+            {
+                Say(player, "TortoiseBots: camp: no camp spots are loaded");
+                return true;
+            }
+            Say(player, "TortoiseBots: camp: " + std::to_string(spots.size()) + " camp spots loaded");
+            for (TortoiseBots::CampSpot const& spot : spots)
+            {
+                Say(player, "TortoiseBots: camp: #" + std::to_string(spot.id) + " '" + spot.name + "' - " +
+                    CampZoneLabel(spot.zoneId) + " (map " + std::to_string(spot.map) + " " +
+                    std::to_string(static_cast<int>(spot.x)) + "," + std::to_string(static_cast<int>(spot.y)) + ")");
+            }
+            return true;
+        }
+
+        std::optional<std::pair<TortoiseBots::CampSpot, float>> const found = sCampMgr.FindNearestSpotWithDist(
+            player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), kCampShowRangeYd);
+        if (!found)
+        {
+            Say(player, "TortoiseBots: camp: no camp spot within 60 yd");
+            return true;
+        }
+        Say(player, "TortoiseBots: camp: #" + std::to_string(found->first.id) + " '" + found->first.name + "' - " +
+            CampZoneLabel(found->first.zoneId) + ", " + std::to_string(static_cast<int>(found->second)) + " yd away");
+        return true;
+    }
+
+    if (action == "remove")
+    {
+        std::optional<std::pair<TortoiseBots::CampSpot, float>> const found = sCampMgr.FindNearestSpotWithDist(
+            player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), kCampRemoveRangeYd);
+        if (!found)
+        {
+            Say(player, "TortoiseBots: camp: no camp spot within 10 yd");
+            return true;
+        }
+        WorldDatabase.DirectExecute(("DELETE FROM `ai_playerbot_camp_spot` WHERE `id` = " +
+            std::to_string(found->first.id)).c_str());
+        sCampMgr.RemoveSpotById(found->first.id);
+        Say(player, "TortoiseBots: camp: removed #" + std::to_string(found->first.id) + " '" + found->first.name + "'");
+        return true;
+    }
+
+    Refuse(player, "camp", "usage", "add [name], show [all] or remove");
+    return true;
+}
+
 // `.bot ah <status|reload|empty|update>` (alias `ahbot`): TB's player-facing form of the auction-house
 // seller. TB gates it on a GameMaster session (IsBotAdministrator); on ForeverCore the gate is the command
 // permission the `.tb` table asks for, the same one every other GM row uses.
@@ -1804,6 +1995,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return armory::HandleArmory(player, AfterFirstWord(rest));
     if (verb == "ah" || verb == "ahbot")
         return HandleAhBot(player, caller, AfterFirstWord(rest));
+    if (verb == "camp")
+        return HandleCamp(player, caller, AfterFirstWord(rest));
     if (verb == "hire")
         return HandleHire(player, AfterFirstWord(rest));
     if (verb == "lfg")

@@ -248,8 +248,8 @@ def check_unported(header_text, doc_text):
     for text, name in ((header_text, "UnportedFeatures.h"), (doc_text, "UNPORTED.md")):
         if "help topics" in text or "chat filter chain" in text:
             raise AssertionError("%s still lists help topics or the chat filter chain" % name)
-    if 'Still answered "not ported yet" (46)' not in doc_text:
-        raise AssertionError("forever/docs/UNPORTED.md count must be 46")
+    if 'Still answered "not ported yet" (44)' not in doc_text:
+        raise AssertionError("forever/docs/UNPORTED.md count must be 44")
 
 
 def check_topics(generator):

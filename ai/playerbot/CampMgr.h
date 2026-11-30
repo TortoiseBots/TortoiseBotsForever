@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common.h"
+#include "playerbot/policy/rpg/CampSpotLoaderPolicy.h"
 #include <mutex>
 #include <optional>
 #include <string>
@@ -33,7 +34,20 @@ struct ActiveCampInfo
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
+    float orientation = 0.0f;
     std::string spotName;
+};
+
+// The command's answer to a candidate spot: the floor at the spot, outdoors, dry, the ground around it within the
+// camp's slope limit, and no loaded spot within 50 yd. The loader does the shape, zone and spacing checks only: it can
+// run on any thread and must not touch a map's grids. `mapUnavailable` means the map was not loaded.
+struct CampSpotCheck
+{
+    bool ok = false;
+    bool mapUnavailable = false;
+    char const* reason = "";
+    uint32 zoneId = 0;
+    float floorZ = 0.0f;
 };
 
 class CampMgr
@@ -45,8 +59,15 @@ public:
 
     std::optional<CampSpot> FindNearestSpot(uint32 mapId, float x, float y, float z, float maxRangeYd) const;
     std::optional<std::pair<CampSpot, float>> FindNearestSpotWithDist(uint32 mapId, float x, float y, float z, float maxRangeYd) const;
+    std::optional<ActiveCampInfo> FindNearestActiveCamp(uint32 mapId, float x, float y, float z, float maxRangeYd,
+        uint32 excludeBotGuid) const;
     void AddSpot(CampSpot const& spot);
     bool RemoveSpotById(uint32 id);
+    std::vector<CampSpot> GetSpots() const;
+
+    // One camp spot checked the way the loader checks it; the command that adds a spot calls this before writing a row.
+    CampSpotCheck CheckSpot(uint32 mapId, float x, float y, float z, uint32 zoneId,
+        std::vector<CampSpot> const* existing = nullptr) const;
 
     void SetActiveCamp(ActiveCampInfo const& info);
     void ClearActiveCamp(uint32 botGuid);

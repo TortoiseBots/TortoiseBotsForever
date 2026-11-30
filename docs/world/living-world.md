@@ -152,9 +152,18 @@ Bots keep themselves going between fights:
 - **Food supply:** pool bots receive level-fitting food and water on login and on level-up (`TortoiseBots.AutoFood`); your own alts buy theirs.
 - **Mage conjuration:** a mage bot in a group conjures food and water and trades it to members who have none, when its own mana allows.
 
+## Camping
+
+A free bot with nothing else to do may stop at one of the world's scenic camp spots. The spots live in `ai_playerbot_camp_spot` (the shipped list is `forever/sql/world/2026_11_30_00_tortoisebots_camp_spots.sql`); the engine reads them once at startup, checks each row's shape, zone and spacing, and a bot checks the ground and its own route before it starts a camp.
+
+- **The camp step:** within 40 yd of a spot, a free bot of the minimum level rolls the camp chance (higher at night). On a hit it walks to the spot, lights the generic campfire (spell 818), sits beside it for the configured time and works through its camping emotes. A tent, a camp kit item or any Turtle item is not needed.
+- **Joining:** another free bot near a bot that is already camping rolls the join chance and sits on the other side of the fire for a shorter time.
+- **Rested experience:** the sitting earns rest experience. `AiPlayerbot.CampKeepRestedXp = 0` (the default) throws that camp rest away when the bot leaves and restores the rest bonus it had before; `1` keeps what the camp earned.
+- **A player comes by:** the camper waves or bows and, with `AiPlayerbot.CampGreetChancePct`, says a short line. One greeting per player per `AiPlayerbot.CampGreetCooldownSec`.
+- **GameMasters:** `.bot camp add [name]`, `.bot camp show [all]` and `.bot camp remove` curate the list (see [Admin commands](../server/admin-commands.md#camp-spots)).
+
 ## Not on ForeverCore yet
 
 - Flight paths and boat travel for free bots; they walk.
 - The Turtle starting kit's thrown-weapon seeding. (A fresh pool bot does get the module's own one-time spawn kit and its four bag slots, above.)
-- Camping sessions with a tent; the "stay at an inn hub" leisure trip exists, the camp kit does not.
 - Offline AHBot stocking and buying; online free bots use the auction house directly when `TortoiseBots.World.Auction = 1` (see [Bot economy](economy.md)).
