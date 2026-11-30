@@ -16,9 +16,10 @@
 //  * TravelNode::getNodeMap (hasRouteTo, getRouteSize) skips it, so a goal that only a refused link reaches is unreachable;
 //  * TravelMgr::LoadMapTransfers adds no map transfer for it, so MapTransDistance does not call a cross-continent goal
 //    "finite" because of a link nobody can take (the bot would re-pick that destination on every pick).
-// A flight link is usable only for a bot that knows both ends and can pay the fare, a transport link is boarded through
-// tbhost::ride: those per-bot checks live in getCost (TravelFlightLinkUsableCompat), this gate only names the types the
-// A* may take at all. Turtle answers every type usable, as it always did.
+// A flight link is usable for a bot that knows the destination node and can pay the fare (the departure node need not be
+// known: the executor learns it at the flight master), a transport link is boarded through tbhost::ride: those per-bot
+// checks live in getCost (TravelFlightLinkUsableCompat), this gate only names the types the A* may take at all. Turtle
+// answers every type usable, as it always did.
 // `type` is TravelNodePathType as its number.
 namespace ai
 {

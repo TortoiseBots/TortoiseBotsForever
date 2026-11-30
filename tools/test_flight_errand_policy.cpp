@@ -1,6 +1,8 @@
 #include "../ai/playerbot/policy/travel/FlightErrandPolicy.h"
+#include "../ai/playerbot/policy/travel/TaxiNodeZoneCache.h"
 
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 
 #define CHECK(x) do { \
@@ -14,9 +16,12 @@ using ai::FLIGHT_TRANSPORT_LEVEL_CEILING_OVER_BOT;
 using ai::FLIGHT_TRANSPORT_MIN_SAVED_YD;
 using ai::FLIGHT_TRANSPORT_MIN_TRIP_YD;
 using ai::FLIGHT_TRANSPORT_OUTGROWN_MARGIN;
+using ai::DecideFlightTransportPlan;
+using ai::FlightPlanFacts;
 using ai::FlightTransportAffordable;
 using ai::FlightTransportDestinationUsable;
 using ai::FlightTransportLegWorthwhile;
+using ai::TaxiNodeZoneCache;
 
 int main()
 {
@@ -80,6 +85,68 @@ int main()
     CHECK(FlightTransportDestinationUsable(11, false, 12, false));
     CHECK(!FlightTransportDestinationUsable(11, true, 60, true));
     std::cout << "  [PASS] levelling hop shape holds end to end\n";
+
+    // 9. The decided-once flight plan: a known destination under a usable
+    //    boarding master gets a plan; every missing fact keeps the walk.
+    {
+        FlightPlanFacts plan;
+        plan.boardingMaster = true;
+        plan.destinationNode = true;
+        plan.destinationKnown = true;
+        plan.route = true;
+        plan.destinationUsable = true;
+        plan.legWorthwhile = true;
+        plan.affordable = true;
+        CHECK(DecideFlightTransportPlan(plan).planned);
+        CHECK(std::strcmp(DecideFlightTransportPlan(plan).refuseCode, "") == 0);
+
+        FlightPlanFacts unknownDestination = plan;
+        unknownDestination.destinationKnown = false;
+        CHECK(!DecideFlightTransportPlan(unknownDestination).planned);
+        CHECK(std::strcmp(DecideFlightTransportPlan(unknownDestination).refuseCode, "unknown-destination") == 0);
+
+        FlightPlanFacts noFare = plan;
+        noFare.affordable = false;
+        CHECK(!DecideFlightTransportPlan(noFare).planned);
+        CHECK(std::strcmp(DecideFlightTransportPlan(noFare).refuseCode, "money") == 0);
+
+        FlightPlanFacts noMaster = plan;
+        noMaster.boardingMaster = false;
+        CHECK(!DecideFlightTransportPlan(noMaster).planned);
+        CHECK(std::strcmp(DecideFlightTransportPlan(noMaster).refuseCode, "no-master") == 0);
+
+        FlightPlanFacts noRoute = plan;
+        noRoute.route = false;
+        CHECK(std::strcmp(DecideFlightTransportPlan(noRoute).refuseCode, "no-route") == 0);
+
+        FlightPlanFacts badDestination = plan;
+        badDestination.destinationUsable = false;
+        CHECK(std::strcmp(DecideFlightTransportPlan(badDestination).refuseCode, "bad-destination") == 0);
+
+        FlightPlanFacts pointless = plan;
+        pointless.legWorthwhile = false;
+        CHECK(std::strcmp(DecideFlightTransportPlan(pointless).refuseCode, "not-worthwhile") == 0);
+        std::cout << "  [PASS] planner refuses unknown destination, no fare and no flight master\n";
+    }
+
+    // 10. The taxi node zone cache fails closed: unknown, unresolved (0) and
+    //     out-of-range nodes all answer 0; a built entry answers its zone.
+    {
+        TaxiNodeZoneCache cache;
+        CHECK(cache.ZoneOf(3) == 0);
+        CHECK(cache.Size() == 0);
+
+        cache.Reset(8);
+        CHECK(cache.Size() == 8);
+        cache.Record(3, 1519);   // Stormwind
+        cache.Record(4, 0);      // tile did not resolve: fail closed
+        cache.Record(9, 12);     // past the table: ignored
+        CHECK(cache.ZoneOf(3) == 1519);
+        CHECK(cache.ZoneOf(4) == 0);
+        CHECK(cache.ZoneOf(9) == 0);
+        CHECK(cache.ZoneOf(0) == 0);
+        std::cout << "  [PASS] taxi node zone cache lookup fails closed\n";
+    }
 
     std::cout << "TortoiseBots flight transport policy tests passed.\n";
     return 0;

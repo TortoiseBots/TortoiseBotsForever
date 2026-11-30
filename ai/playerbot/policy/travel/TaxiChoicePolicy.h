@@ -38,13 +38,11 @@ inline TaxiChoiceDecision DecideTaxiChoice(bool fromKnown, bool toKnown, std::si
 }
 
 // Whether one stored flight link (a single taxi path edge of the travel graph) may carry this bot.
-// Same four answers the runtime link builder (BuildClassicFlightLinks) filters on when it enumerates links, asked here
-// per bot at route cost time: unknown ends refuse (the bot boards at the from node, so it must know that one too, not
-// just the destination), then faction, then classic maps, then the fare against the bot's copper. Never flies on any
-// refusal; the A* routes around the link instead.
+// The destination node must be known; the departure node need not be, because the executor learns it
+// from the flight master when the bot boards there. Faction and classic maps are checked on both ends,
+// then the fare against the bot's copper. Never flies on any refusal; the A* routes around the link.
 struct FlightLinkAccess
 {
-    bool fromKnown = false;
     bool toKnown = false;
     std::uint64_t fareCopper = 0;
     std::uint64_t botMoneyCopper = 0;
@@ -56,7 +54,7 @@ struct FlightLinkAccess
 
 inline TaxiChoiceDecision DecideFlightLinkUsable(FlightLinkAccess const& access)
 {
-    if (!access.fromKnown || !access.toKnown)
+    if (!access.toKnown)
         return { TaxiChoiceResult::Walk, "unknown-node" };
     if (!access.fromFactionOk || !access.toFactionOk)
         return { TaxiChoiceResult::Walk, "faction" };

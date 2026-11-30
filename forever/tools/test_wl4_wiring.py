@@ -10,7 +10,8 @@ Round A2: TravelMgr.cpp and TravelValues.cpp. The decisions themselves are exerc
 and the CUTS stay where FOREVER-W0-W4-SPEC 2.3 and the notes put them: the two shared files read the core only through the WL4
 pair, the loader reads its three data sets through the pair (the shared values are not registered on this core), the area-level
 resolution asks the parent zone before the DBC level and has no sub-area average, no module table is read outside the guard, the
-fish locations and the taxi zones do less, and the Turtle side keeps the legacy expressions verbatim.
+fish locations are real, the taxi node zone cache is built once at startup, and the Turtle side keeps the legacy
+expressions verbatim.
 
 Run: python3 -m unittest forever/tools/test_wl4_wiring.py
 """
@@ -136,7 +137,10 @@ class AreaLevels(unittest.TestCase):
         area = func(MGR, "int32 TravelMgr::GetAreaLevel(")
         self.assertNotIn("= point->GetArea();", area)
         self.assertNotIn("WorldPosition().GetArea()", area)
-        self.assertNotIn("sTerrainMgr", MGR)
+        # The one terrain read is the startup taxi-node zone cache: a single boot pass, never a travel tick.
+        taxi = func(MGR, "void TravelMgr::LoadTaxiNodeZones()")
+        self.assertIn("sTerrainMgr.GetZoneAndAreaId(", taxi)
+        self.assertNotIn("sTerrainMgr", MGR.replace(taxi, ""))
 
 
 class PurposeGate(unittest.TestCase):
@@ -176,7 +180,7 @@ class TurtleSide(unittest.TestCase):
 
 
 class FishAndTaxi(unittest.TestCase):
-    def test_fishing_is_real_and_taxi_does_less_on_fervercore(self):
+    def test_fishing_is_real_and_taxi_zones_are_built_on_forevercore(self):
         # TBF #155: the fish-location store is loaded on ForeverCore too; the
         # classic area flag in the FISH_LOCATION rows is mapped to an area id
         # (the store's key on this core) through the area table once.
@@ -190,8 +194,9 @@ class FishAndTaxi(unittest.TestCase):
         self.assertIn("skill_fishing_base_level", COMPAT_F)
         self.assertIn("tbhost::travel::FishingBaseSkill(", MGR)
         self.assertNotIn("sObjectMgr.GetFishingBaseSkillLevel(", MGR)
-        self.assertIn("taxiNodeZones.clear();", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
-        self.assertIn("zones.clear();", COMPAT_F)
+        self.assertIn("sTerrainMgr.GetZoneAndAreaId(", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
+        self.assertIn("sTaxiNodesStore", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
+        self.assertIn("taxiNodeZones.Record(", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
 
 
 class NodeStore(unittest.TestCase):

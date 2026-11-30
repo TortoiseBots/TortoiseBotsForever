@@ -8,6 +8,7 @@
 #include "WorldSquare.h"
 #include "UnreachablePointPolicy.h"
 #include "TravelPointKey.h"
+#include "policy/travel/TaxiNodeZoneCache.h"
 #include <unordered_set>
 
 namespace ai
@@ -628,7 +629,7 @@ namespace ai
 		// Taxi-node zone cache (#426 flight transport): node id -> zone area id
 		// (0 = unresolvable at build, fail closed at use). Built once at startup
 		// from loaded terrain, then immutable.
-		std::unordered_map<uint32, uint32> taxiNodeZones;
+		ai::TaxiNodeZoneCache taxiNodeZones;
 
 		std::mutex getDestinationMutex;
 		std::condition_variable getDestinationVar;

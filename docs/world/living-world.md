@@ -74,7 +74,7 @@ Bots choose a destination, then walk it. Three rescues cover the cases walking c
 - A trip that makes no progress until the retry limit is given up on with a teleport instead: with [`AiPlayerbot.StuckTravelTeleport`](../server/settings/world-population.md#aiplayerbotstucktravelteleport) on (it is), a masterless bot with no real player within 150 yards of either end is placed next to its destination, at most once every ten minutes.
 - A bot trapped off the walking graph (an island or a floor pocket) is moved to the nearest route node instead, under the same "nobody watching" rule.
 
-Teleports are never routine movement. There is no taxi travel yet: the flight-path planner needs the taxi-node zone table, which this build does not fill, so bots walk.
+Teleports are never routine movement. Flight and taxi travel are real: on a long trip a free bot walks to the nearest flight master, learns it there, and flies to the taxi node nearest its destination, paying the fare from its own gold. A bot without the fare, or whose destination node it does not know, walks instead.
 
 </details>
 
@@ -154,7 +154,6 @@ Bots keep themselves going between fights:
 
 ## Not on ForeverCore yet
 
-- Flight paths and boat travel for free bots; they walk.
 - The Turtle starting kit's thrown-weapon seeding. (A fresh pool bot does get the module's own one-time spawn kit and its four bag slots, above.)
 - Camping sessions with a tent; the "stay at an inn hub" leisure trip exists, the camp kit does not.
 - Offline AHBot stocking and buying; online free bots use the auction house directly when `TortoiseBots.World.Auction = 1` (see [Bot economy](economy.md)).

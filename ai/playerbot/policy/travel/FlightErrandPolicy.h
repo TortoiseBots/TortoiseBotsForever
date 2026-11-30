@@ -88,4 +88,45 @@ namespace ai
 
         return botMoney >= fare && (botMoney - fare) >= trainerReserve;
     }
+
+    // The facts a decided-once flight plan turns on, after the taxi and DBC
+    // reads. The boarding node does not have to be known yet: the executor
+    // learns it from the flight master when the bot reaches it.
+    struct FlightPlanFacts
+    {
+        bool boardingMaster = false;    // nearest node at the bot: exists, faction mount, on the bot's map
+        bool destinationNode = false;   // nearest node at the destination: exists, different, faction mount
+        bool destinationKnown = false;  // the bot's taxi mask knows the destination node
+        bool route = false;             // a taxi path joins the two nodes
+        bool destinationUsable = false; // the cached destination zone resolves and passes the level gate
+        bool legWorthwhile = false;     // long trip, and the landing is meaningfully closer
+        bool affordable = false;        // the fare leaves the trainer reserve
+    };
+
+    struct FlightPlanDecision
+    {
+        bool planned = false;
+        char const* refuseCode = "";
+    };
+
+    // Whether this remembered target gets a stored flight plan. Every fact is
+    // an answer the caller already read; the first refusal explains the walk.
+    inline FlightPlanDecision DecideFlightTransportPlan(FlightPlanFacts const& facts)
+    {
+        if (!facts.boardingMaster)
+            return { false, "no-master" };
+        if (!facts.destinationNode)
+            return { false, "no-destination" };
+        if (!facts.destinationKnown)
+            return { false, "unknown-destination" };
+        if (!facts.route)
+            return { false, "no-route" };
+        if (!facts.destinationUsable)
+            return { false, "bad-destination" };
+        if (!facts.legWorthwhile)
+            return { false, "not-worthwhile" };
+        if (!facts.affordable)
+            return { false, "money" };
+        return { true, "" };
+    }
 }
