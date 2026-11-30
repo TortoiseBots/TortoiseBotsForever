@@ -23,6 +23,7 @@
 #include "host/TbHostGuildOrderEnchant.h"
 #include "host/TbHostFishing.h"
 #include "host/TbHostProfession.h"
+#include "host/TbHostCraftHire.h"
 #include "host/TbHostThievery.h"
 #include "host/TbHostProfessionUpkeep.h"
 #include "host/TbHostWorldPvp.h"
@@ -959,6 +960,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     // still owed ends `fail:logged-out` here, while the errand state it names still exists.
     h3::ForgetBotRecords(player);
     tbhost::prof::ClearBotErrands(leaving);
+    tbhost::crafthire::Forget(leaving);
     tbhost::errands::ClearBotCapitalErrands(leaving);
     tbhost::downtime::OnBotLogout(leaving);
     tbhost::ah_market::ClearBotAhMarket(leaving);
@@ -2340,10 +2342,12 @@ void BotMgr::Update(uint32 diff)
         else if (_guildsEnabled)
             tbhost::charter::Tick(me);
         tbhost::prof::TickErrands(me, diff);
+        tbhost::crafthire::Tick(me);
         tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);
         if (bot.free)
             tbhost::thievery::TickThievery(me, diff);
         bool const pauseEngineForErrand =
+            tbhost::crafthire::HasActiveErrand(me) ||
             (bot.free && !me->IsInCombat() &&
              (tbhost::errands::HasActiveErrand(me) || tbhost::ah_market::HasActiveErrand(me) ||
               tbhost::guild_mail::HasActiveErrand(me) ||
@@ -2460,6 +2464,7 @@ void BotMgr::Update(uint32 diff)
         // Normally gone already (OnPlayerLogout, or the pending-logout check above); never leave one behind.
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::prof::ClearBotErrands(guid);
+        tbhost::crafthire::Forget(guid);
         tbhost::errands::ClearBotCapitalErrands(guid);
         tbhost::downtime::OnBotLogout(guid);
         tbhost::ah_market::ClearBotAhMarket(guid);

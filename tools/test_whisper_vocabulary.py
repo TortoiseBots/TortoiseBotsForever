@@ -60,8 +60,6 @@ FEATURE_WORDS = {
     'bank': 'bank/gbank whisper words (#617)',
     'gb': 'bank/gbank whisper words (#617)',
     'gbank': 'bank/gbank whisper words (#617)',
-    'craft': 'craft/wts whisper words',
-    'wts': 'craft/wts whisper words',
     'unlock traded item': 'traded-item unlock',
     'castnc': 'cast/portal words',
     'portal': 'cast/portal words',

@@ -19,7 +19,7 @@ You can command one bot directly by whispering it (`/w <BotName> <words>`). In t
 For the command words below, a bot reads only a whisper, a party line or a party-leader line. The multi-user object words ([below](#multi-user-objects-and-summons)) are also read from a raid line, addressed to the bot by name or with `all`:
 
 - The sender must be a **real player** in the world. A bot, a creature or the console cannot order a bot.
-- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers and the words of the owner tier below, which a claimed guild bot also takes from the player who claimed it, or from a guild officer whose rank may edit officer notes. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
+- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A GameMaster may whisper any bot. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers and the words of the owner tier below, which a claimed guild bot also takes from the player who claimed it, or from a guild officer whose rank may edit officer notes. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
 - The bot must be a **host bot running the AI engine**. Bots without an engine do nothing with these chat commands.
 - Lines longer than **255 bytes** are dropped, and addon-channel messages never command a bot.
 - The bot's `chat` strategy must be on. Every class kit gets it, so an ordinary bot always has it.
@@ -170,6 +170,24 @@ The bot refuses, in this order: no character name, more than one item link, an i
 A pool bot sends an item cash on delivery for its own sell price, the whole stack included; owned bots and alts send it free. Money is never cash on delivery.
 
 `trade <money>` opens a trade window with you, or uses the one you already have open with the bot, and puts that copper on the bot's side; the addon's item transfer keeps working beside it, and you accept the window as usual. The bot refuses an amount larger than it carries, and a window it does not hold with you. [`.bot trade <bot> <money>`](party-actions.md#scope-wide-chat-orders) does the same from the command line.
+### Crafting and trade chatter
+
+| Word | Parameters | Tier | What it does |
+| :--- | :--- | :--- | :--- |
+| `craft` | `<item link or id>` | Owner or GM | Plans one trade-skill craft and answers with every reagent it takes and the copper fee. |
+| `craft ?` | none | Owner or GM | Lists the trade-skill items the bot knows how to make. |
+| `craft reset` | none | Owner or GM | Clears the current craft plan. |
+| `wts` | `<item link>` | Owner or GM | A pool bot occasionally answers with a buy offer at its own price. A player's owned alt never answers. |
+
+`craft` only offers a recipe from a trade skill (blacksmithing, leatherworking, alchemy, tailoring, engineering, enchanting, first aid or cooking), and only when the bot knows it, has its tool and station, has bag room, and is not holding the reagents for a guild order. The bot then waits for the trade:
+
+1. Open a trade with the bot and hand over **every** reagent, at the counts the reply named. Whole stacks are fine. The bot does not use its own reagents or a guild order's stock; without the full hand-over it asks for what is still missing.
+2. The bot casts the recipe and whispers that the item is ready.
+3. Open a trade again, put the fee in copper in the window, and the bot puts the finished item on its side. Both sides accept and the item and fee change hands.
+
+The bot stands still while a craft trade or the cast runs. The finished item stays in its bags until you open the second trade and pay the fee, or until you whisper `craft reset`. A trade window that sits open for two minutes is closed and you are asked to start again.
+
+`wts` is for pool bots (free characters the pool runs), not for a player's owned or hired alt. The answer is occasional, about one ask in five, and only when the item has a use for that bot and a non-zero buy price. The price is the bot's own buy price, the same value its loot and vendor rules use.
 
 ### Quests
 
@@ -420,7 +438,7 @@ A success answers `soulstone on <Name>`.
 
 ## Not on ForeverCore yet
 
-These words belong to a larger feature of their own and are answered once that feature lands: `bank`, `gb`, `gbank`, `craft`, `wts`, `unlock traded item`, `castnc`, `portal`, `summon`, `hire`, `lfg`, `bg free`, `flag`, `wander`, `cheat`, `ready` and `rebuff`.
+These words belong to a larger feature of their own and are answered once that feature lands: `bank`, `gb`, `gbank`, `unlock traded item`, `castnc`, `portal`, `summon`, `hire`, `lfg`, `bg free`, `flag`, `wander`, `cheat`, `ready` and `rebuff`.
 
 The bot-run guild's join request (`invite me`, `can i join`) is answered above, before the AI command list; the guild management words and `teleport <city>` are answered by the module itself, not the engine.
 

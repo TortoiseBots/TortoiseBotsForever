@@ -77,9 +77,14 @@ bool Authorized(Player* bot, Player* sender)
 {
     // D2: the bot's master, the commander a binding names, or a member of the bot's group (the legacy rule of
     // PlayerbotAIPackets.cpp:376-384). A raid is one Group, so any real member of the bot's raid may whisper it; the narrower party
-    // case is the subgroup rule (Judge's `sameSubGroup`, filled by Resolve). A stranger reaches neither.
+    // case is the subgroup rule (Judge's `sameSubGroup`, filled by Resolve). A stranger reaches neither. A GameMaster is
+    // admitted here as the tier table promises: the per-word gate (PlayerbotAI::CheckBotCommandAuth) still decides what a
+    // GM may do with the bot, but no binding or group is needed to reach it.
     if (!bot || !sender)
         return false;
+    WorldSession* session = sender->GetSession();
+    if (session && session->GetSecurity() > SEC_PLAYER)
+        return true;
     if (BotMgr::Instance().MasterOf(bot->GetGUID()) == sender->GetGUID())
         return true;
     if (cmd::IsCommandedBy(sender, bot))

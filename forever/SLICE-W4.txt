@@ -178,6 +178,8 @@ ai/playerbot/strategy/actions/WaitForAttackAction.cpp
 ai/playerbot/strategy/actions/PullActions.cpp
 ai/playerbot/strategy/triggers/PullTriggers.cpp
 ai/playerbot/strategy/actions/ChatShortcutActions.cpp
+ai/playerbot/strategy/actions/SetCraftAction.cpp
+ai/playerbot/strategy/actions/WtsAction.cpp
 ai/playerbot/strategy/actions/ValueActions.cpp
 ai/playerbot/strategy/generic/DeadStrategy.cpp
 ai/playerbot/strategy/actions/ReleaseSpiritAction.cpp

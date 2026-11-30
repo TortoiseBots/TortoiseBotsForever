@@ -98,6 +98,7 @@
 #include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/actions/SendMailAction.h"
 #include "playerbot/strategy/actions/ServiceNearbyNpcAction.h"
+#include "playerbot/strategy/actions/SetCraftAction.h"
 #include "playerbot/strategy/actions/SetHomeAction.h"
 #include "playerbot/strategy/actions/SetValueAction.h"
 #include "playerbot/strategy/actions/ShareQuestAction.h"
@@ -130,6 +131,7 @@
 #include "playerbot/strategy/actions/WaitForAttackAction.h"
 #include "playerbot/strategy/actions/WhoAction.h"
 #include "playerbot/strategy/actions/WorldBuffAction.h"
+#include "playerbot/strategy/actions/WtsAction.h"
 #include "playerbot/strategy/generic/AoeFearStrategy.h"
 #include "playerbot/strategy/generic/AttackEnemyPlayersStrategy.h"
 #include "playerbot/strategy/generic/AutoCcStrategy.h"
@@ -666,7 +668,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatActionContext (105 of its keys)
+    // the registry of ChatActionContext (107 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -777,6 +779,8 @@ namespace slice
             creators["load ai"] = [](PlayerbotAI* ai) { return new LoadAiAction(ai); };
             creators["list ai"] = [](PlayerbotAI* ai) { return new ListAiAction(ai); };
             creators["sendmail"] = [](PlayerbotAI* ai) { return new SendMailAction(ai); };
+            creators["craft"] = [](PlayerbotAI* ai) { return new SetCraftAction(ai); };
+            creators["wts"] = [](PlayerbotAI* ai) { return new WtsAction(ai); };
         }
     };
 
@@ -1040,7 +1044,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatTriggerContext (119 of its keys)
+    // the registry of ChatTriggerContext (121 of its keys)
     class SliceChatTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -1165,6 +1169,8 @@ namespace slice
             creators["list ai"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "list ai"); };
             creators["sendmail"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "sendmail"); };
             creators["trade"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "trade"); };
+            creators["craft"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "craft"); };
+            creators["wts"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "wts"); };
         }
     };
 
@@ -1194,7 +1200,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (285 of its keys)
+    // the registry of ValueContext (286 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1485,11 +1491,12 @@ namespace slice
             creators["line target"] = [](PlayerbotAI* ai) { return new LineTargetValue(ai); };
             creators["near leader"] = [](PlayerbotAI* ai) { return new IsNearLeaderValue(ai); };
             creators["chat"] = [](PlayerbotAI* ai) { return new ChatValue(ai); };
+            creators["craft"] = [](PlayerbotAI* ai) { return new CraftValue(ai); };
         }
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 107, kActions = 327, kTriggers = 357, kValues = 285;
+    constexpr unsigned kStrategies = 107, kActions = 329, kTriggers = 359, kValues = 286;
 }
 }
 
