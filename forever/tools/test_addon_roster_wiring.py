@@ -82,12 +82,14 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("TBM:CC_ASSIGN", strip_comments(self.cpp))
         self.assertIn('#include "host/TbAddonInfo.h"', self.cpp)
         trailer = function_body(self.cpp, r"void SendTrailer\(Player\* requester\)\s*\{")
-        order = ["VersionLine(", "ProtoLine()", "LatestLine()", "VerbsBegin(", "VerbsChunks(", "kVerbsEnd",
+        order = ["VersionLine(", "ProtoLine()", "LatestLine(", "VerbsBegin(", "VerbsChunks(", "kVerbsEnd",
                  "CapsLine(", "TransportLine("]
         for token in order:
             self.assertIn(token, trailer, f"trailer misses {token}")
         positions = [trailer.index(token) for token in order]
         self.assertEqual(positions, sorted(positions), "trailer order is not VERSION PROTO LATEST VERBS_BEGIN CHUNKS END CAPS TRANSPORT")
+        self.assertIn("LatestLine(updatecheck::LatestModule(), updatecheck::LatestAddon())", trailer)
+        self.assertIn('#include "host/TbUpdateCheck.h"', self.cpp)
         # VERBS is the channel's own sorted-unique list, counted like ROSTER
         # (one 255-byte line cannot hold it); CAPS earns tb-gm for a
         # .tb-permitted requester; TRANSPORT is TB's channel verdict.

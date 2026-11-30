@@ -117,11 +117,12 @@ void RefuseBot(Player* player, std::string const& verb, Player* bot, char const*
     player::Refuse(player, verb + " " + bot->GetName(), code, text);
 }
 
-// For `party`: one line, the write count and the refusal count. A named bot answers for itself.
+// For `party`/`raid`: one line, the write count and the refusal count. A named bot answers for itself.
 void Summary(Player* player, std::string const& verb, ParsedScope const& parsed, std::size_t ok, std::size_t refused)
 {
-    if (parsed.kind == ScopeKind::Party)
-        player::Say(player, "TortoiseBots: " + verb + " party: " + std::to_string(ok) + " set, " + std::to_string(refused) + " refused");
+    if (IsGroupScope(parsed.kind))
+        player::Say(player, "TortoiseBots: " + verb + " " + std::string(ScopeWord(parsed)) + ": " + std::to_string(ok) +
+            " set, " + std::to_string(refused) + " refused");
 }
 
 // The refusal of one bot's four stored orders: "" when every named totem is trained (auto and none need nothing).
@@ -167,13 +168,14 @@ std::string ModeOf(PlayerbotAI* botAi)
     return stored.empty() ? "auto" : stored;
 }
 
-// The bots this line addresses: the caller's group's bots in name order (at most 40) for `party`, else the named one. The pure
-// decision runs for every target at the line's tier before a handler changes anything.
+// The bots this line addresses: the caller's group's bots in name order (at most 40) for `party` and `raid`, else the named
+// one. Both group scopes walk every member slot, so a raid line reaches every subgroup. The pure decision runs for every
+// target at the line's tier before a handler changes anything.
 bool TargetsOf(Player* player, player::Caller const& caller, player::OwnerScope const& scope, std::string const& verb,
     ParsedScope const& parsed, player::Tier tier, std::vector<Target>& targets)
 {
     targets.clear();
-    if (parsed.kind == ScopeKind::Party)
+    if (IsGroupScope(parsed.kind))
     {
         Group* group = player->GetGroup();
         if (!group)
@@ -196,7 +198,7 @@ bool TargetsOf(Player* player, player::Caller const& caller, player::OwnerScope 
             bots.resize(kMaxPartyBots);
         if (bots.empty())
         {
-            player::Refuse(player, verb, "no-bot", "no live bots in your party");
+            player::Refuse(player, verb, "no-bot", "no live bots in your " + std::string(ScopeWord(parsed)));
             return false;
         }
         for (Player* bot : bots)
@@ -394,7 +396,7 @@ bool HandleTotem(Player* player, player::Caller const& caller, player::OwnerScop
 {
     std::string const verb = "totem";
     std::string const usage =
-        ".bot totem <bot|party> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | "
+        ".bot totem <bot|party|raid> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | "
         "mode <auto|prepull|manual> | status";
     std::vector<std::string> const words = ChoiceWords(tail);
     if (words.empty())
@@ -431,7 +433,7 @@ bool HandleTotem(Player* player, player::Caller const& caller, player::OwnerScop
         std::string const word = words.size() > 2 ? words[2] : std::string();
         if (word != "auto" && word != "prepull" && word != "pre-pull" && word != "manual")
         {
-            player::Refuse(player, verb, "usage", ".bot totem <bot|party> mode <auto|prepull|manual>");
+            player::Refuse(player, verb, "usage", ".bot totem <bot|party|raid> mode <auto|prepull|manual>");
             return true;
         }
         std::string const stored = ai::TotemDropModeName(ai::ParseTotemDropMode(word));
@@ -460,7 +462,7 @@ bool HandleTotem(Player* player, player::Caller const& caller, player::OwnerScop
         std::string stored[4];
         if (!ai::ParseTotemSetList(JoinWords(words, 2), stored))
         {
-            player::Refuse(player, verb, "usage", ".bot totem <bot|party> set <earth>,<fire>,<water>,<air>");
+            player::Refuse(player, verb, "usage", ".bot totem <bot|party|raid> set <earth>,<fire>,<water>,<air>");
             return true;
         }
         std::vector<Target> targets;
@@ -545,7 +547,7 @@ bool HandleBehavior(Player* player, player::Caller const& caller, player::OwnerS
 {
     std::string const verb = "behavior";
     std::string const usage =
-        ".bot behavior <bot|party> <loot|aoe|autocc|savemana|boost|threat|potions|mimic|spread|hold|noblink|offheal|offdps> "
+        ".bot behavior <bot|party|raid> <loot|aoe|autocc|savemana|boost|threat|potions|mimic|spread|hold|noblink|offheal|offdps> "
         "<on|off> | status";
     std::vector<std::string> const words = ChoiceWords(tail);
     if (words.empty())
@@ -658,7 +660,7 @@ bool HandleBlessing(Player* player, player::Caller const& caller, player::OwnerS
 {
     std::string const verb = "blessing";
     std::string const usage =
-        ".bot blessing <bot|party> <warrior|paladin|hunter|rogue|priest|shaman|mage|warlock|druid> "
+        ".bot blessing <bot|party|raid> <warrior|paladin|hunter|rogue|priest|shaman|mage|warlock|druid> "
         "<might|wisdom|kings|salvation|sanctuary|light|auto> | player <name> <might|wisdom|kings|salvation|sanctuary|light|auto> | "
         "status";
     std::vector<std::string> const words = ChoiceWords(tail);
@@ -763,7 +765,7 @@ bool HandleChoice(Player* player, player::Caller const& caller, player::OwnerSco
 {
     std::string const verb = "choice";
     std::string const usage =
-        ".bot choice <bot|party> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto> | status";
+        ".bot choice <bot|party|raid> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto> | status";
     std::vector<std::string> const words = ChoiceWords(tail);
     if (words.empty())
     {

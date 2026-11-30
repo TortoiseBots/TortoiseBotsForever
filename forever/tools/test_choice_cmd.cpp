@@ -130,21 +130,26 @@ int main()
         CHECK(c::TierOfChoice("", "status") == c::Tier::Tactical);   // the sub-command alone still reads only
     }
 
-    // The scope word: `party` is the caller's group; every other word is a bot name, as typed (the host normalizes it).
+    // The scope word: `party` and `raid` are the caller's group; every other word is a bot name, as typed (the host
+    // normalizes it). Both group scopes resolve through the group's member slots.
     // case: ScopePartyAndName
     {
         c::ParsedScope party = c::ParseScope("party");
         CHECK(party.kind == c::ScopeKind::Party);
         CHECK(party.name.empty());
+        CHECK(c::IsGroupScope(party.kind));
+        CHECK(c::ScopeWord(party) == "party");
 
         c::ParsedScope bot = c::ParseScope("bob");
         CHECK(bot.kind == c::ScopeKind::Bot);
         CHECK(bot.name == "bob");
+        CHECK(!c::IsGroupScope(bot.kind));
 
-        // `raid` is not a scope word in this round: it is read as a bot name (and fails the bot lookup).
         c::ParsedScope raid = c::ParseScope("raid");
-        CHECK(raid.kind == c::ScopeKind::Bot);
-        CHECK(raid.name == "raid");
+        CHECK(raid.kind == c::ScopeKind::Raid);
+        CHECK(raid.name.empty());
+        CHECK(c::IsGroupScope(raid.kind));
+        CHECK(c::ScopeWord(raid) == "raid");
 
         // The tokenizer: whitespace-split, lowered, the scope first.
         std::vector<std::string> const words = c::ChoiceWords("  Bob   EARTH  strength of EARTH totem ");

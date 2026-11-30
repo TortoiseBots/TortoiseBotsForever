@@ -146,24 +146,26 @@ The addon request replays the last 24 hours of loot and roll rows for the bots i
 
 ## Behaviours
 
+`party` and `raid` both mean the caller's group. **Raids and raid subgroups** are covered: both scopes resolve every member slot of the group, so a raid line reaches the whole raid roster, not only the caller's subgroup. Any other first word is a bot name.
+
 ```text
-.bot behavior <bot|party> <key> <on|off>
-.bot behavior <bot|party> status
+.bot behavior <bot|party|raid> <key> <on|off>
+.bot behavior <bot|party|raid> status
 ```
 
 Keys: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps`. `offheal` and `offdps` exist only on paladins, priests, shamans and druids (other classes answer `class`); a strategy this build does not register answers `not-in-build`, and a change the engine does not hold answers `failed`. Values live until logout.
 
-The addon's behavior verb takes `bot`, `party` or `raid` (raid means the same party scope) and refreshes each changed bot's `TBM:BOTSTATE` line.
+The addon's behavior verb takes `bot`, `party` or `raid` and refreshes each changed bot's `TBM:BOTSTATE` line.
 
 Area-of-effect fears are a strategy, not a behaviour key: the priest's *Psychic Scream*, the warlock's *Howl of Terror* and the warrior's *Intimidating Shout* stay off inside dungeons and raids and with a real player master until that bot holds `aoe fear`. Set it with `.bot strategy +aoe fear` (the addon's AoE Fear tactic sends the same change) and clear it with `.bot strategy -aoe fear`.
 
 ## Totems
 
 ```text
-.bot totem <bot|party> <earth|fire|water|air> <totem|auto|none>
-.bot totem <bot|party> set <earth>,<fire>,<water>,<air>
-.bot totem <bot|party> mode <auto|prepull|manual>
-.bot totem <bot|party> status
+.bot totem <bot|party|raid> <earth|fire|water|air> <totem|auto|none>
+.bot totem <bot|party|raid> set <earth>,<fire>,<water>,<air>
+.bot totem <bot|party|raid> mode <auto|prepull|manual>
+.bot totem <bot|party|raid> status
 ```
 
 A shaman's per-slot orders; `auto` keeps the automatic pick, `none` leaves the slot to the automatic pick. `set` validates all four slots before changing any. A totem the bot has not trained is refused `not-known`. Values live until logout.
@@ -173,9 +175,9 @@ The addon's totem verb adds `drop`, which queues the configured totems now, and 
 ## Blessings
 
 ```text
-.bot blessing <bot|party> <class> <blessing|auto>
-.bot blessing <bot|party> player <name> <blessing|auto>
-.bot blessing <bot|party> status
+.bot blessing <bot|party|raid> <class> <blessing|auto>
+.bot blessing <bot|party|raid> player <name> <blessing|auto>
+.bot blessing <bot|party|raid> status
 ```
 
 Classes are `warrior`, `paladin`, `hunter`, `rogue`, `priest`, `shaman`, `mage`, `warlock`, `druid`; blessings are `might`, `wisdom`, `kings`, `salvation`, `sanctuary`, `light` or `auto`. A non-paladin is refused `not-paladin`; an untrained blessing is refused `not-known` and not stored. A `player` exception wins over that character's class row and is capped at 20 exceptions per paladin. Values live until logout.
@@ -185,8 +187,8 @@ The addon's blessing verb also accepts `raid` as a party scope and reads `TBM:BL
 ## Choices
 
 ```text
-.bot choice <bot|party> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto>
-.bot choice <bot|party> status
+.bot choice <bot|party|raid> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto>
+.bot choice <bot|party|raid> status
 ```
 
 | Kind | Values |

@@ -194,7 +194,7 @@ A GameMaster with a standing binding gives the party-wide versions through `.tb 
 
 - `aoe`, `autocc` and `sap` are the combat toggles; the values live in memory for the server session.
 - `loot` is the corpse-looting toggle through `.tb order`; `.tb cmd loot` is the object-loot task (below), so the toggle word does not work there.
-- The same switches are available per bot in chat as `.bot behavior <bot|party> <aoe|autocc|loot|...> <on|off>`.
+- The same switches are available per bot in chat as `.bot behavior <bot|party|raid> <aoe|autocc|loot|...> <on|off>`; `raid` resolves every bot in the raid, not only your subgroup.
 
 ## Object Orders
 
