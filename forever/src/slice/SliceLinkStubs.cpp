@@ -228,12 +228,9 @@ void LogDispelExcluded(PlayerbotAI*, Player*, DispelVerdict const&, Unit*, float
 // spec may wear anything), so nothing is looted or rolled for equipping, and no mount, auction listing or repair price is known.
 // =====================================================================================================================
 // RandomItemMgr.cpp (feature "random item tables"): weights and spec rules now live in RandomItemWeights.cpp.
-// RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): the pool's price multipliers, trade discounts, auction prices and the unseen-item equip check. Absent =
-// neutral multipliers (1.0), no discount, no listing, the equip is refused.
-double RandomBotFacade::GetBuyMultiplier(Player*) { NotePool(); return 1.0; }
-double RandomBotFacade::GetSellMultiplier(Player*) { NotePool(); return 1.0; }
-void RandomBotFacade::AddTradeDiscount(Player*, Player*, int32) { NotePool(); }
-int32 RandomBotFacade::GetValueValidTime(uint32, std::string) { NotePool(); return 0; }
+// RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): the auction prices and the unseen-item equip check. Absent = no
+// listing, the equip is refused. (The per-bot value store, price multipliers and trade discount live in
+// host/pool/TbPoolValues.cpp.)
 std::vector<AuctionEntry> RandomBotFacade::GetAhPrices(uint32, Player*) const { NotePool(); return {}; }
 // The core checks an item it has not created through a temporary Item (Player::CanEquipNewItem); swap=true as on Turtle:
 // the caller compares old and new itself, and an occupied slot must not reject every upgrade.
@@ -415,15 +412,10 @@ bool DowntimeService::IsDowntimeActive(PlayerbotAI* ai)
 }
 }
 
-// RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): no per-bot value store and no pinned-bot set.
-std::string RandomBotFacade::GetData(uint32, std::string) { NotePool(); return std::string(); }
-bool RandomBotFacade::IsPinnedBot(uint32) { NotePool(); return false; }
-
 // =====================================================================================================================
-// W3 (quests): the random-bot value store is not ported, so the quest actions leave no pool value behind. The alt-bot
-// service is real since #299 (host/TbHostAltBots.cpp): AddTakenQuest/IsTakenQuest record the quests an autonomous alt took.
+// W3 (quests): the alt-bot service is real since #299 (host/TbHostAltBots.cpp): AddTakenQuest/IsTakenQuest record the
+// quests an autonomous alt took. The random-bot value store the quest actions read and write is host/pool/TbPoolValues.cpp.
 // =====================================================================================================================
-void RandomBotFacade::SetValue(Player*, std::string, uint32, std::string, int32) { NotePool(); }
 
 // =====================================================================================================================
 // Free-bot life: the shared value context the rpg/quest/town values reach also builds the trainer table and the
