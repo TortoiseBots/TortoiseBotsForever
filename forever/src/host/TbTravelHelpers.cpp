@@ -576,7 +576,8 @@ namespace ai
         // Zone level, not sub-area: sub-areas scatter around their zone, and the Grind floor below is a zone-level
         // test, so the trigger must be one too or the two disagree on what "outgrown" means.
         AreaTableEntry const* const botArea = WorldPosition(bot).GetArea();
-        uint32 const zoneId = AreaZoneIdOrSelfWL4(botArea);
+        // A spot the area table does not cover has no zone level: nothing to leave.
+        uint32 const zoneId = botArea ? AreaZoneIdOrSelfWL4(botArea) : 0;
 
         int32 zoneLevel = 0;
         bool const zoneKnown = zoneId && sTravelMgr.TryGetValidatedAreaLevel(zoneId, zoneLevel) && zoneLevel > 0;
