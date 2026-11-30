@@ -46,7 +46,7 @@ AiPlayerbot.DungeonRunAuraGatedTargets = 0
 AiPlayerbot.DungeonRunTotemFocus = 0
 
 # AiPlayerbot.DungeonRunUseObject  (bool, PlayerbotAIConfig.cpp:156)
-AiPlayerbot.DungeonRunUseObject = 0
+AiPlayerbot.DungeonRunUseObject = 1
 
 # AiPlayerbot.DungeonRunTankSwap  (bool, PlayerbotAIConfig.cpp:157)
 AiPlayerbot.DungeonRunTankSwap = 0

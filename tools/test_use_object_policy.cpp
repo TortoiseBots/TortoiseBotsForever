@@ -102,6 +102,11 @@ int main()
         CHECK(fresh.Take(22, 5, 5, t0 + 16000));   // the other crystal still takes one
         CHECK(fresh.Take(22, 5, 5, t0 + 24000));
         CHECK(!fresh.Take(33, 5, 5, t0 + 32000));  // no third object: two crystals, two tries each
+        // A click that went out starts a fresh budget for the next due cycle: a reusable crystal is not burned.
+        fresh.CycleReset();
+        CHECK(fresh.Ready(11, t0 + 1000000));
+        CHECK(fresh.Take(11, 5, 5, t0 + 1000000));
+        CHECK(!fresh.Ready(11, t0 + 1007999));     // the spacing still holds
         UseObjectAttempts stranger;
         CHECK(!stranger.Take(11, 6, 5, t0));       // a non-clicker takes nothing
         CHECK(!stranger.Take(11, 0, 0, t0));       // nobody takes without a claim
@@ -141,6 +146,40 @@ int main()
         CHECK(x == 5.0f && y == 5.0f);
     }
     std::cout << "  [PASS] the anchor stops short of the object on its own side\n";
+
+    // The search reaches 200 yd even though the click waits for the row's 25: the nearest Ossirian crystal at the
+    // pull stands ~124 yd from his spawn, so a search as short as the click range would find nothing to run to.
+    CHECK(UseObjectDiscovered(0.0f));
+    CHECK(UseObjectDiscovered(124.0f));
+    CHECK(UseObjectDiscovered(kUseObjectSearchYd));
+    CHECK(!UseObjectDiscovered(kUseObjectSearchYd + 0.1f));
+    CHECK(!UseObjectDiscovered(-1.0f));  // another map
+    CHECK(!UseObjectDiscovered(std::numeric_limits<float>::quiet_NaN()));
+    std::cout << "  [PASS] the object search reaches 200 yd, the click still needs the row's range\n";
+
+    // Ossirian's shipped row (509, 15339, crystal 180619, Strength 25176, DPS clicker, 25 yd, 38 s, tank_anchor)
+    // through one cycle: Strength up at the pull makes it due, the tank walks the boss from 124 yd, the runner is the
+    // nearest free DPS, the click waits for a still boss in range, and Strength's return or the window fires it again.
+    {
+        CHECK(UseObjectDue(true, true, 38.0f, false, 0, 0));
+        CHECK(TankAnchorWanted(true, 0, 124.0f, 25.0f));
+        std::vector<UseObjectCandidate> party = {
+            Cand(10, 40.0f, false),  // the healer nearest the crystal is not a free DPS
+            Cand(11, 90.0f),         // the runner
+            Cand(12, 110.0f),
+        };
+        CHECK(PickUseObjectClicker(party) == 1);
+        CHECK(!UseObjectClickReady(true, 124.0f, 25.0f, false, true));   // the tank is still dragging
+        CHECK(!UseObjectClickReady(true, 20.0f, 25.0f, true, true));     // the boss is still moving
+        CHECK(!UseObjectClickReady(true, 20.0f, 25.0f, false, false));   // this object's tries are spent
+        CHECK(UseObjectClickReady(true, 20.0f, 25.0f, false, true));
+        // After the click Strength is gone; the 38 s window brings the row back, and the aura would fire it earlier.
+        CHECK(!UseObjectDue(true, false, 38.0f, true, 1000, 999999));
+        CHECK(!UseObjectDue(true, false, 38.0f, true, 37999, 999999));
+        CHECK(UseObjectDue(true, false, 38.0f, true, 38000, 999999));
+        CHECK(UseObjectDue(true, true, 38.0f, true, 38000, 999999));
+        std::cout << "  [PASS] Ossirian's crystal is used at the pull and again when Strength returns\n";
+    }
 
     std::cout << "All use_object policy tests passed.\n";
     return 0;

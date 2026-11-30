@@ -2,7 +2,7 @@
 id: play-boss-tactics
 title: Boss Tactics
 category: play
-summary: Per-boss rules for the classic five-mans and the raid rows of Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj Temple and Onyxia's Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out), the stand seats that move a party to ground the boss cannot sweep, and Onyxia's air phase.
+summary: Per-boss rules for the classic five-mans and the raid rows of Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj Temple and Onyxia's Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out), the stand seats that move a party to ground the boss cannot sweep, Ossirian's crystal in Ruins of Ahn'Qiraj, and Onyxia's air phase.
 tags: [guide, dungeon, boss, tactics]
 relates_to:
   - play-dungeons-and-raids
@@ -13,11 +13,12 @@ relates_to:
 # Boss Tactics
 
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
-combat. They run on the classic five-mans, Molten Core, Blackwing Lair, Naxxramas and Ahn'Qiraj Temple, with Onyxia's
-Lair air phase below. The raid rule engine arms a bot's raid strategy on entering Molten Core, Blackwing Lair,
-Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair, and the shared boss-fight strategy starts and stops with each
-encounter that carries rows. Molten Core's, Blackwing Lair's, Naxxramas', Ahn'Qiraj Temple's and Onyxia's Lair's rows
-ship now; the other raids' rows arrive with their own tickets, so a raid without rows still runs no rule.
+combat. They run on the classic five-mans, Molten Core, Blackwing Lair, Naxxramas and Ahn'Qiraj Temple, with Ossirian's
+crystal in Ruins of Ahn'Qiraj and Onyxia's Lair air phase below. The raid rule engine arms a bot's raid strategy on
+entering Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair, and the shared boss-fight
+strategy starts and stops with each encounter that carries rows. Molten Core's, Blackwing Lair's, Naxxramas',
+Ahn'Qiraj Temple's, Ruins of Ahn'Qiraj's and Onyxia's Lair's rows ship now; Zul'Gurub is the strategy skeleton and the
+other raids' rows arrive with their own tickets, so a raid without rows still runs no rule.
 
 ## What a party sees
 
@@ -40,6 +41,9 @@ ship now; the other raids' rows arrive with their own tickets, so a raid without
   Magic casts Ice Block.
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
   boss. A seat is given up after three refused moves, and the bot falls back to its ordinary reach.
+- **Use object**: on Ruins of Ahn'Qiraj one damage dealer runs to the ready crystal nearest Ossirian and uses it
+  while his Strength aura is up; the tank holding him walks him into range. The runner takes the next crystal when
+  Strength returns, so the weakness can be reapplied through the fight.
 
 ## Which dungeons and raids have rows
 
@@ -57,14 +61,17 @@ ship now; the other raids' rows arrive with their own tickets, so a raid without
 | Onyxia's Lair | 249 | 2 | — |
 | Naxxramas | 533 | 24 | 61 |
 | Ahn'Qiraj Temple | 531 | 7 | 28 |
+| Zul'Gurub | 309 | — (strategy skeleton) | — |
+| Ruins of Ahn'Qiraj | 509 | 1 (Ossirian's crystal) | — |
 
 A map without a row plays exactly as before. The five-mans' rows are
 `forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations.
 The raids' rows are `forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_molten_core.sql`,
 `forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql`,
 `forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_onyxia.sql`,
-`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_naxxramas.sql` and
-`forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_ahnqiraj.sql`.
+`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_naxxramas.sql`,
+`forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_ahnqiraj.sql` and
+`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_zg_aq20.sql`.
 Every row's boss entry and spell id is ForeverCore's own world data (verified against the client DB2 and the world
 `smart_scripts`/classic scripts); a spell ForeverCore does not carry is not listed. Four Naxx spell ids are cast by the
 core scripts without a client-DB2 row in `forever/data/waterys/tactic-spells.csv` (Loatheb 29232/29234, Heigan 29350,
@@ -166,6 +173,20 @@ while Fankriss is engaged, and Viscidus' frost-hit counter with the rank-one Fro
 shrinking boss and the retreat that reads its live melee reach stay out until their own movement rules land. The static
 seat ring and the hazard dodge are what run today. The tank post needs a second tank in the raid.
 
+### Zul'Gurub
+
+Entering Zul'Gurub (map 309) arms the `zul'gurub` strategy; leaving drops it. There are no per-boss rows yet: the
+strategy is the transition skeleton and the boss rules hook into it with their own tickets.
+
+### Ruins of Ahn'Qiraj
+
+Ossirian the Unscarred 15339 carries a `use_object` row for his crystal 180619. It is due while Strength of Ossirian
+25176 is on him and 38 seconds after a click otherwise; the runner is the free damage dealer nearest the crystal within
+200 yards of him. The tank Ossirian is on drags him to the crystal, and the click waits until he stands within 25 yards
+(the core's own crystal check) and still. The click strips Strength and applies a weakness; the runner takes the next
+crystal when the aura returns. `AiPlayerbot.DungeonRunUseObject` (default 1) gates the click. The other Ruins bosses
+have no rows yet.
+
 ## The tables
 
 `ai_boss_tactic` keys a rule by map and the boss the bot is fighting:
@@ -173,10 +194,10 @@ seat ring and the hazard dodge are what run today. The tank post needs a second 
 | Column | Meaning |
 |:---|:---|
 | `kind` | `interrupt`, `kill_first`, `behind` or `avoid_cast` on the five-mans; a raid may also use `spread`, `hold_kill`, `one_at_a_time`, `flee_on_aura` and the other raid kinds below |
-| `target_entry` | the add or caster the rule is about; 0 = the boss itself |
-| `spell_id` | interrupt/avoid_cast/flee_on_aura: the spell; spread: the splash the potion school comes from |
-| `priority` | kill_first: lower is killed first; spread: a role mask for the protection potion (15 = every role) |
-| `param` | behind/avoid_cast: the radius in yards; spread: the spacing; flee_on_aura: the clear distance |
+| `target_entry` | the add or caster the rule is about; 0 = the boss itself; use_object: the game object |
+| `spell_id` | interrupt/avoid_cast/flee_on_aura: the spell; spread: the splash the potion school comes from; use_object: the boss aura that calls for a click |
+| `priority` | kill_first: lower is killed first; spread: a role mask for the protection potion (15 = every role); use_object: the clicker role (0 free DPS, 1 healer, 2 non-tank) |
+| `param` | behind/avoid_cast: the radius in yards; spread: the spacing; flee_on_aura: the clear distance; use_object: the boss's click range |
 | `hp_min`, `hp_max`, `bot_aura` | optional gates (boss health band, an aura a bot must carry) |
 
 `ai_boss_stand` is the seat set. One anchor (the boss's stop point, with the radius the boss is "at" it) holds,
@@ -200,8 +221,8 @@ seats leaves the extra bot unseated (it keeps the reactive dodge).
 Bots run boss tactics when all of these hold:
 
 - `AiPlayerbot.DungeonTactics` is on (default 1), or the bot is in a group a remote commander has bound.
-- The bot is on a map with rows (the five-mans or a raid such as Molten Core, Blackwing Lair or Onyxia's Lair; a map
-  without rows pays nothing).
+- The bot is on a map with rows (the five-mans or a raid such as Molten Core, Blackwing Lair, Ruins of Ahn'Qiraj or
+  Onyxia's Lair; a map without rows pays nothing).
 - The bot has the `boss tactics` strategy in combat, which the dungeon strategy adds on that map.
 
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides
@@ -212,7 +233,9 @@ in combat, so a threat wipe does not cost a bot its seat.
 The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
 `heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns the
-table on with `AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows.
+table on with `AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows, and can also turn one
+raid's strategy on or off with `.bot strategy +zul'gurub`, `+ruins of ahn'qiraj` and the rest (or `-` to drop one); the
+map switch arms it again on the next entry.
 
 The optional kinds keep their own keys, off by default:
 
@@ -221,6 +244,7 @@ The optional kinds keep their own keys, off by default:
   `priority` masks. Molten Core's three fire rows ask every role for a Greater Fire Protection Potion.
 - `AiPlayerbot.DungeonRunAuraTactics` (0) — `flee_on_aura`: Baron Geddon's Living Bomb carrier and Vaelastrasz's
   Burning Adrenaline carrier run out.
+- `AiPlayerbot.DungeonRunUseObject` (1) — the `use_object` click, on by default: Ossirian's crystal.
 - `AiPlayerbot.BossStandWholeRaid` (0) — the stand seats' "in the fight" test, described above.
 
 `hold_kill`, `one_at_a_time`, `interrupt`, `behind` and `kill_first` need no separate key. Stand seats need none
@@ -263,10 +287,9 @@ forget it.
 
 ## Not on ForeverCore yet
 
-The other raids' boss rows (Ahn'Qiraj ruins and Zul'Gurub) arrive per raid, along with
+Zul'Gurub's per-boss rows and the other Ruins of Ahn'Qiraj bosses arrive per raid, along with
 `add_crew`, pull gates, the seek walk-out and meet ladder, spread ring slots, and the
 `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
-
 
 ## Checks
 
@@ -286,5 +309,9 @@ The other raids' boss rows (Ahn'Qiraj ruins and Zul'Gurub) arrive per raid, alon
   and replays the loader's row checks.
 - `forever/tools/test_boss_tactics_ahnqiraj.py` does the same for the Fankriss and Viscidus rows, refuses the absent
   Poison Shock spell id, and keeps the melee, ranged and healer seats at their distances.
+- `forever/tools/test_boss_tactics_zg_aq20.py` holds Ossirian's crystal row to Forever's boss, game-object and spell
+  data, checks the row's shape, and shows a re-apply leaves one row; it also holds Zul'Gurub to the skeleton.
+- `tools/test_use_object_policy.cpp` runs the crystal's click, attempts and tank anchor, and
+  `tools/test_raid_strategy_policy.cpp` holds maps 309 and 509 to their strategies and the enter/leave switch.
 - `tools/test_boss_stand_reader.cpp` seats a multi-bot set, slides a window into its hold and releases it, and
   `tools/test_boss_stand_policy.cpp` covers the seat planner.
