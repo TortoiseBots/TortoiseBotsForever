@@ -309,7 +309,8 @@ void PlayerbotFactory::InitPet(bool saveToDb)
 }
 
 // "Is this bot's pet trained by the module" (AiPlayerbot.PetAutoTrain, the key the legacy code names "pool bots and hires"; PetAutoTrainAlts is the player's
-// own alts). A ForeverCore host bot is a hired bot: it is no pool bot (RandomBotFacade::IsRandomBot is false for it) and no real player's alt, so the hire key decides.
+// own alts). A hire and an owned alt are no pool bot (RandomBotFacade::IsRandomBot is false for them), so the hire key decides for them; a pool bot
+// takes the pool's Best Friend budget below.
 bool PlayerbotFactory::PetAutoTrainAllowed(Player* bot)
 {
     return bot && sPlayerbotAIConfig.petAutoTrain;
@@ -333,7 +334,7 @@ bool PlayerbotFactory::TrainHunterPet(Player* bot, Pet* pet, bool apply, std::fu
         return false;
 
     // Pool pets (hires included on Turtle) are Best Friends and follow the plan exactly; a pet the facade does not own spends its real loyalty's points and keeps
-    // what was taught. A ForeverCore host bot is not in the facade, so its pet takes the second way: the planner works inside the points the core counts.
+    // what was taught. On ForeverCore a pool bot's pet takes the first way; a hire's, an alt's and a console login's pet the second.
     bool const rebuild = sRandomBotFacade.IsRandomBot(bot);
     uint32 const level = pet->GetLevel();
     int32 const budget = TortoiseBots::HunterPetTrainingBudget(level,

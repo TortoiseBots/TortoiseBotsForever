@@ -58,10 +58,14 @@ class TestMountShopWiring(unittest.TestCase):
         self.assertIn("tbhost::town::BuyItemFromVendorSlot", module)
         self.assertIn("tbhost::town::TeachTrainerSpell", module)
         self.assertIn("MountShopPolicy::GetRacialMounts", module)
-        # The owner rule: the bot pays the trainer and the vendor; the module
-        # never grants the riding skill.
-        self.assertNotIn("SetSkill(SKILL_RIDING", module)
+        # The errand pays the trainer and the vendor; only the level-up grant
+        # (AiPlayerbot.LevelUpMounts, TB's default) writes the riding skill.
         self.assertIn("bot->GetMoney()", module)
+        sync = module[module.index("uint32_t SyncMounts(Player* bot"):module.index("Plan FindPlan(Player* bot")]
+        rest = module.replace(sync, "")
+        self.assertIn("SetSkill(SKILL_RIDING", sync)
+        self.assertIn("MountGrantApplies(sPlayerbotAIConfig.levelUpMounts", sync)
+        self.assertNotIn("SetSkill(SKILL_RIDING", rest)
 
     def test_off_build_has_a_refusal_stub(self):
         module = read("forever/src/host/TbMountShop.cpp")

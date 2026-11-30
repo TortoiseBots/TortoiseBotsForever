@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring test for W7 (professions, ordered half + free-kit gather).
+"""Wiring test for W7 (professions: the ordered half, plus the node sweep every bot's kit carries).
 Run:
   python3 -m unittest forever/tools/test_w7_prof_wiring.py
   python3 forever/tools/test_w7_prof_wiring.py --mutate   # must FAIL (exit non-zero)
@@ -51,12 +51,18 @@ class TestW7ProfWiring(unittest.TestCase):
         state = read("forever/src/host/TbPartyState.cpp")
         self.assertIn('"prof"', state)
 
-    def test_free_kit_config_off_by_default(self):
+    def test_gather_sweep_on_by_default(self):
+        # TBF #608: the node sweep is every bot's, on by default (TortoiseBots parity). The switch gates the
+        # action, the free kit carries the strategy, and the factory gives it to a commanded bot too.
         conf = read("forever/conf/tortoisebots.conf.dist")
-        self.assertIn("TortoiseBots.World.Professions = 0", conf)
+        self.assertIn("TortoiseBots.World.Professions = 1", conf)
         mgr = read("forever/src/TbBotMgr.cpp")
         self.assertIn('"TortoiseBots.World.Professions"', mgr)
-        self.assertIn("tbhost::prof::TickFreeGather", mgr)
+        add_loot = read("ai/playerbot/strategy/actions/AddLootAction.cpp")
+        self.assertIn("ProfessionsEnabled()", add_loot)
+        self.assertIn("DecideGatherLoot(facts)", add_loot)
+        self.assertIn('"gather", "roll"', read("ai/playerbot/policy/world/FreeKitPolicy.h"))
+        self.assertIn('addStrategy("gather")', read("forever/src/slice/SliceAiFactory.cpp"))
 
 
 if __name__ == "__main__":

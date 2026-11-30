@@ -134,6 +134,9 @@ check(re.search(r"kHordeFallback\s*=\s*%d" % fb.get("fallback-horde", -1), fact)
 
 # ---- the kits ----
 fac = read("forever/src/slice/SliceAiFactory.cpp")
+# The kit carries the factory's per-bot follow mode, not a fixed literal.
+check("ai::DefaultFollowIsWander(" in fac, "SliceAiFactory.cpp lacks the per-bot follow mode choice")
+fac_kit = fac.replace("followStrategy", '"follow"')
 KITS = [
     'combatEngine->addStrategies(tab == 0 ? "beast mastery" : (tab == 2 ? "survival" : "marksmanship"), "dps assist", "ranged", "flee", "aspect", "sting", "pet", "buff",',
     'combatEngine->addStrategies(tab == 1 ? "demonology" : (tab == 2 ? "destruction" : "affliction"), "dps assist", "ranged", "flee", "pet", "curse", "buff",',
@@ -143,7 +146,7 @@ KITS = [
     "GuardedContext<WarlockAiObjectContext>",
 ]
 for k in KITS:
-    check(k in fac, "SliceAiFactory.cpp lacks: " + k)
+    check(k in fac_kit, "SliceAiFactory.cpp lacks: " + k)
 pol = read("forever/src/slice/SliceSpecPolicy.h")
 check(re.search(r"case ClassHunter:\s*\n\s*return 1;", pol) is not None, "a hunter without talents must default to spec tab 1 (marksmanship)")
 

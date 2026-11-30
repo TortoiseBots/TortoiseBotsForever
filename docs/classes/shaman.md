@@ -29,20 +29,20 @@ The shaman tank spec is Not on ForeverCore yet.
 ### Restoration (Healer)
 - Casts *Chain Heal* when several nearby allies are injured.
 - Opens the low and medium wound bands with an instant *Riptide* (heal plus HoT) before the *Healing Wave* cast, and keeps *Riptide* on a wounded ally so its *Chain Heal* gets the bonus.
-- Deals off-spec damage (*Flame Shock*, *Lightning Bolt*, *Chain Lightning* into packs) per [healer off-DPS rules](overview.md#shared-bot-behaviors).
+- Deals off-spec damage (*Flame Shock*, *Lightning Bolt*, *Chain Lightning* into packs) per [healer off-DPS rules](overview.md#shared-bot-behaviors) (the `offdps` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Enhancement (Melee DPS)
 - Fights in melee, keeping weapon imbues active.
 - Casts *Stormstrike* on cooldown to amplify nature burst.
 - Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage.
-- Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors).
+- Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Elemental (Ranged DPS)
 - Attacks from range with *Lightning Bolt* and casts *Chain Lightning* against enemy packs.
 - Keeps *Water Shield* active for mana regeneration (falling back to *Lightning Shield* before training it).
 - Saves *Earth Shock* as a finishing execute below 25% health and below 1500 absolute HP while reserving interrupts for casting targets.
 - Respects [party threat back-off](overview.md#shared-bot-behaviors) on *Chain Lightning* when holding 50% or more of tank threat.
-- Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors).
+- Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 <details>
 <summary>Totem orchestration details</summary>

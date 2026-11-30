@@ -844,9 +844,9 @@ void SendDungeonMobs(std::vector<Player*> const& bots, uint64 seq, time_t now)
         {
             FindCreatureOptions options;
             options.IsAlive = FindCreatureAliveState::Alive;
-            std::list<Creature*> near;
-            member->GetCreatureListWithOptionsInGrid(near, DungeonMobRange, options);
-            for (Creature* creature : near)
+            std::list<Creature*> nearMobs;
+            member->GetCreatureListWithOptionsInGrid(nearMobs, DungeonMobRange, options);
+            for (Creature* creature : nearMobs)
                 mobs.emplace(creature->GetGUID(), creature);
         }
         Player* viewer = members.front();

@@ -19,7 +19,7 @@
 #include <cmath>
 #include <list>
 #include <map>
-#include <strings.h>
+#include "StringConvert.h"
 
 #include "Creature.h"
 #include "GameTime.h"
@@ -706,7 +706,7 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     bool const isGossip = order.verb == Verb::Gossip;
     Player* bot = nullptr;
     for (Player* candidate : bots)
-        if (candidate && strcasecmp(candidate->GetName().c_str(), order.bot.c_str()) == 0)
+        if (candidate && StringEqualI(candidate->GetName(), order.bot))
             bot = candidate;
     if (!bot)
         return Refuse("no-bot", "That bot is not in your commanded group.");

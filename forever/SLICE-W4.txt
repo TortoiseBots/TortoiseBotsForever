@@ -293,7 +293,8 @@ ai/playerbot/strategy/actions/DropQuestAction.cpp
 ai/playerbot/strategy/actions/ShareQuestAction.cpp
 ai/playerbot/strategy/actions/QuestRewardActions.cpp
 # S1-R2 (chat commands in): the chat strategy and the actions its registered commands fire (FOREVER-SMALL-SLICES-SPEC section 3, "Engine
-# kit"). The unregistered commands' actions (CastCustomSpellAction.cpp and the quest, item, trade and guild files) stay out on purpose.
+# kit"). The unregistered commands' actions (the quest, item, trade and guild files) stay out on purpose; the `cast` action is
+# appended at the end of this list.
 ai/playerbot/strategy/generic/ChatCommandHandlerStrategy.cpp
 ai/playerbot/strategy/actions/StatsAction.cpp
 ai/playerbot/strategy/actions/HelpAction.cpp
@@ -480,3 +481,19 @@ ai/playerbot/strategy/actions/ResistGearActions.cpp
 # (forever/src/host/TbReadyCheckPure.h, TB's checkers with TB's thresholds). Registered keys: READY_KEYS in
 # forever/tools/slice_gen_context.py.
 ai/playerbot/strategy/actions/ReadyCheckAction.cpp
+
+# Chat conjure/portal: the `cast` action both `.bot service` branches run and the whisper word fires. It is
+# TB's CastCustomSpellAction reduced to what the two surfaces need (a spell id or a known name, one
+# PlayerbotAI::CastSpell attempt, the same call the addon's service verb makes); the target choice is
+# ai/playerbot/CastRequestPolicy.h. Registered keys: CAST_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/CastCustomSpellAction.cpp
+# TBF #569 (the default follow spread): the `wander` movement strategy, added after
+# the W1 list so that list stays a prefix. Registered keys: WANDER_KEYS in
+# forever/tools/slice_gen_context.py; the factory picks the mode per bot
+# (forever/src/slice/SliceAiFactory.cpp).
+ai/playerbot/strategy/generic/WanderStrategy.cpp
+# Server-configured world buffs: the self-apply action the `wbuff` strategy and `need world buff` trigger fire. The
+# parser and gate decision are core-free in ai/playerbot/WorldBuffPolicy.h; the strategy and trigger were already
+# compiled, and SliceAiFactory gives `wbuff` to every non-combat engine. Registered keys: WORLDBUFF_KEYS in
+# forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/WorldBuffAction.cpp

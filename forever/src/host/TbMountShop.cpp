@@ -6,7 +6,9 @@
 
 #include "host/TbHostTown.h"
 
+#include "TbBotMgr.h"
 #include "ai/playerbot/policy/travel/MountShopPolicy.h"
+#include "playerbot/PlayerbotAIConfig.h"
 
 #include "CellImpl.h"
 #include "Creature.h"
@@ -19,6 +21,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "Random.h"
 #include "Spell.h"
 #include "SpellAuraDefines.h"
 #include "SpellInfo.h"
@@ -30,6 +33,7 @@
 #include <cmath>
 #include <limits>
 #include <list>
+#include <vector>
 
 namespace tbhost
 {
@@ -91,22 +95,46 @@ bool HasMountSpell(Player* bot, uint32_t spellId)
     return bot->HasSpell(spellId);
 }
 
+// The mount spell of a racial vendor mount item, from the core's own item data:
+// the item's learn/use effect carries the mounted aura. 0 when this world does
+// not have the item or its effect.
+uint32_t MountSpellForItem(uint32_t itemId)
+{
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+    if (!proto)
+        return 0;
+    for (ItemEffectEntry const* effect : proto->Effects)
+    {
+        if (!effect->SpellID)
+            continue;
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(uint32_t(effect->SpellID), DIFFICULTY_NONE);
+        if (info && info->HasAura(SPELL_AURA_MOUNTED))
+            return uint32_t(effect->SpellID);
+    }
+    return 0;
+}
+
+// The own-race mount spells of a tier. The slow/epic split is the racial item
+// list's tier: a ForeverCore mount spell holds only the mounted aura and a
+// mount type, and Unit::GetMountCapability picks the speed from SKILL_RIDING,
+// so there is no speed aura to sort by.
+std::vector<uint32_t> TierMountSpells(uint8_t race, MountTier tier)
+{
+    std::vector<uint32_t> spells;
+    for (uint32_t itemId : MountShopPolicy::GetRacialMounts(race, tier))
+    {
+        uint32_t const spellId = MountSpellForItem(itemId);
+        if (spellId && std::find(spells.begin(), spells.end(), spellId) == spells.end())
+            spells.push_back(spellId);
+    }
+    return spells;
+}
+
 bool HasTierMountFromItems(Player* bot, MountTier tier)
 {
-    for (uint32_t itemId : MountShopPolicy::GetRacialMounts(bot->GetRace(), tier))
-    {
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
-        if (!proto)
-            continue;
-        for (ItemEffectEntry const* effect : proto->Effects)
-        {
-            if (!effect->SpellID)
-                continue;
-            SpellInfo const* info = sSpellMgr->GetSpellInfo(uint32_t(effect->SpellID), DIFFICULTY_NONE);
-            if (info && info->HasAura(SPELL_AURA_MOUNTED) && HasMountSpell(bot, uint32_t(effect->SpellID)))
-                return true;
-        }
-    }
+    for (uint32_t spellId : TierMountSpells(bot->GetRace(), tier))
+        if (HasMountSpell(bot, spellId))
+            return true;
     return false;
 }
 
@@ -222,6 +250,65 @@ Need NeedOf(Player* bot)
     if (bot->GetSkillValue(SKILL_RIDING) < target)
         return Need::TrainRiding;
     return HasMount(bot, IsEpicTier(level)) ? Need::None : Need::BuyMount;
+}
+
+uint32_t SyncMounts(Player* bot, char const* why)
+{
+    if (!bot || !bot->IsInWorld())
+        return 0;
+
+    bool const freePool = TortoiseBots::BotMgr::Instance().IsFreePoolBot(bot->GetGUID());
+    uint8_t const level = bot->GetLevel();
+    if (!MountGrantApplies(sPlayerbotAIConfig.levelUpMounts, freePool, level))
+        return 0;
+
+    uint16_t const target = RidingTargetForLevel(level);
+    char const* const event = why ? why : "sync";
+    uint32_t writes = 0;
+
+    uint16_t const riding = bot->GetSkillValue(SKILL_RIDING);
+    if (ShouldRaiseRiding(riding, target))
+    {
+        // SetSkill teaches the riding line's rewarded spells and refreshes the
+        // mount capability (Player::SetSkill), so the spell learned below can
+        // be used at once.
+        bot->SetSkill(SKILL_RIDING, 0, target, target);
+        ++writes;
+        TC_LOG_INFO("tortoisebots", "auto-mount: {} (level {}) riding {} -> {} on {}",
+            bot->GetName(), uint32_t(level), uint32_t(riding), uint32_t(target), event);
+    }
+
+    for (MountShopPolicy::MountTier tier :
+        { MountShopPolicy::MountTier::Normal, MountShopPolicy::MountTier::Epic })
+    {
+        bool const epic = tier == MountShopPolicy::MountTier::Epic;
+        std::vector<uint32_t> const spells = TierMountSpells(bot->GetRace(), tier);
+        bool ownsTierMount = false;
+        for (uint32_t spellId : spells)
+        {
+            if (HasMountSpell(bot, spellId))
+            {
+                ownsTierMount = true;
+                break;
+            }
+        }
+        if (!ShouldLearnTierMount(level, epic, ownsTierMount))
+            continue;
+        if (spells.empty())
+        {
+            TC_LOG_INFO("tortoisebots", "auto-mount: {} (level {}) has no {} racial mount spell in this world's item data on {}",
+                bot->GetName(), uint32_t(level), epic ? "epic" : "normal", event);
+            continue;
+        }
+
+        uint32_t const spellId = spells[urand(0, uint32_t(spells.size() - 1))];
+        bot->LearnSpell(spellId, false);
+        ++writes;
+        TC_LOG_INFO("tortoisebots", "auto-mount: {} (level {}) learned {} mount spell {} on {}",
+            bot->GetName(), uint32_t(level), epic ? "epic" : "normal", spellId, event);
+    }
+
+    return writes;
 }
 
 Plan FindPlan(Player* bot, float rangeYd)
@@ -551,6 +638,11 @@ char const* StepToken(Step step)
         case Step::UseItem: return "use-item";
         default: return "none";
     }
+}
+
+uint32_t SyncMounts(Player*, char const*)
+{
+    return 0;
 }
 
 Need NeedOf(Player*)

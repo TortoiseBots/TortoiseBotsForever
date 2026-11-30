@@ -12,6 +12,7 @@
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 #include "host/pool/TbPoolScheduler.h"
+#include "host/pool/TbPoolScatter.h"
 #include "host/pool/TbPoolSpawn.h"
 #include "host/cmd/TbCmdOrders.h"
 #include "host/cmd/TbPlace.h"
@@ -56,6 +57,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostAbandoned.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
 #include "host/TbHostAltGuild.h"
@@ -112,6 +114,7 @@
 #include "SpellHistory.h"
 #include "SpellPackets.h"
 #include "TbBotSession.h"
+#include "runtime/RangedShotLedger.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbSpellDelayPure.h"
 #include "host/TbResistGear.h"
@@ -524,6 +527,8 @@ public:
         TortoiseBots::HireLifecycle::Instance().Update(diff);
         // Alt-bots: the queued group leaves and the alone-in-instance sweep (host/TbHostAltBots.cpp).
         tbhost::altbots::Update();
+        // The abandoned-instance and orphaned-party sweeps (host/TbHostAbandoned.cpp), every 15 s.
+        tbhost::abandoned::Update(diff);
 #endif
         TortoiseBots::pool::Reset::Update(diff);   // the startup reset, one step and at most one deletion per tick
 #ifdef TORTOISEBOTS_SLICE1
@@ -695,7 +700,7 @@ public:
 class tortoisebots_player : public PlayerScript
 {
 public:
-    tortoisebots_player() : PlayerScript("tortoisebots_player") { }
+    tortoisebots_player() : PlayerScript("tortoisebots_player") { TortoiseBots::DungeonRun::RangedShotLedger::Instance().Arm(); }
 
     // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
     // inherit the old one's remembered gear mode.
@@ -723,7 +728,16 @@ public:
     }
     void OnLootItem(Player* player, Item* item) override { TortoiseBots::Dashboard::OnLootItem(player, item); }
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
-    void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override { TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr); }
+    void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
+    {
+        TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
+        // A shot that executed, for the run leader's participation clock (runtime/RangedShotLedger.h): the hook is past
+        // the spell's target checks, so a shot CheckCast refused is not counted. Auto Shot and a wand's Shoot are both
+        // auto-repeat spells; the repeating Spell object that fires each shot passes here.
+        if (player && spell)
+            if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
+                TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
+    }
 
     // #15: a commander's whisper to one of its own bots is the same command `.tb cmd place|rally|fallback` takes.
     void OnChatSent(Player* player, uint32 type, uint32 /*lang*/, std::string const& msg, Player* receiver) override
@@ -792,7 +806,11 @@ public:
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
             // Four bag slots (16-slot baseline), a hunter's matching quiver/pouch and the level's bag tier.
             TortoiseBots::poolbags::Sync(player, "login");
+            // A spawn of level 10+ moves once to a zone that fits its level, after every bit of the spawn kit is on.
+            TortoiseBots::poolspawn::ScatterFreshBot(player);
 #endif
+            // A free pool bot already at 40/60 enters on the riding and mount grant.
+            tbhost::mountshop::SyncMounts(player, "login");
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
         // A GM can open the dashboard that this server runs; the port is the one it actually picked (the next free one
@@ -817,6 +835,18 @@ public:
 #endif
     }
 
+    // A pool bot's kill earns AiPlayerbot.XPRate times the experience; the death counter survives exploration and quest
+    // experience and clears only on a kill the living bot made itself.
+    void OnGiveXP(Player* player, uint32& amount, Unit* victim) override
+    {
+        if (!player || !BotMgr::Instance().IsBot(player->GetGUID()))
+            return;
+        if (!victim || !player->IsAlive())
+            return;
+        TortoiseBots::engine::NoteBotSelfKill(player);
+        TortoiseBots::engine::ApplyBotXpRate(player, amount);
+    }
+
     // A level gained any way (XP, `.character level`, `.tb level`) teaches the class-quest spells the new level earns.
     void OnLevelChanged(Player* player, uint8 /*oldLevel*/) override
     {
@@ -837,6 +867,10 @@ public:
             TortoiseBots::autohunterpet::Sync(player, "level");
             TortoiseBots::autofood::Sync(player, "level");
             TortoiseBots::poolbags::Sync(player, "level");
+            // New spells make trainer travel relevant, so the old trip may be stale.
+            TortoiseBots::engine::NoteBotLevelChanged(player);
+            // Dinging 40 or 60 grants riding and the tier mount of a free pool bot.
+            tbhost::mountshop::SyncMounts(player, "level");
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
             TortoiseBots::luabots::Invalidate(player->GetGUID());   // TBF-B1: the level's talents change the cached spec/role
 #endif
@@ -1660,15 +1694,15 @@ public:
         tbhost::autotrain::TeachClassSpells(bot, tally);
         handler->PSendSysMessage("TortoiseBots: train: %u retail-era chainless class-line spell(s) not taught, %u retail-era trainer spell(s) taken away again: %s",
             tally.retailSkipped, tally.removedCount, tally.removed.c_str());
-        handler->PSendSysMessage("TortoiseBots: %s learned %u spell(s) from %u class trainer(s) and %u from the class skill lines, in %u pass(es); trainer pass not taught: %u known, %u other class/race, %u level, %u ability, %u skill line, %u other.",
-            name.c_str(), tally.trainerTaught, tally.trainers, tally.lineTaught, tally.passes,
+        handler->PSendSysMessage("TortoiseBots: %s learned %u spell(s) from %u class trainer(s), %u from the class skill lines, %u book spell(s) and %u extra spell(s), in %u pass(es); trainer pass not taught: %u known, %u other class/race, %u level, %u ability, %u skill line, %u other.",
+            name.c_str(), tally.trainerTaught, tally.trainers, tally.lineTaught, tally.bookTaught, tally.extraTaught, tally.passes,
             tally.trainerTally.known, tally.trainerTally.class_race, tally.trainerTally.level, tally.trainerTally.ability, tally.trainerTally.skill_line, tally.trainerTally.other);
         return true;
     }
 
     // .tb mount <bot> [status|train|buy]: what the bot still needs and the nearest riding trainer / racial mount vendor;
     // `train`/`buy` pay that NPC now and require the bot to stand within interaction range. The bot's own money is spent;
-    // nothing is granted.
+    // this command never grants (the login/level-up grant is host/TbMountShop.cpp's SyncMounts).
     static bool HandleMount(ChatHandler* handler, std::string name, Optional<std::string> verbArg)
     {
         if (!RequireEngine(handler))
@@ -2401,6 +2435,7 @@ void AddSC_tortoisebots()
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
+    tbhost::abandoned::AddScripts();                  // PlayerScript::OnMapChanged -> owned bots follow their player out of an instance
 #endif
     TortoiseBots::addon::AddScripts();      // #130: PlayerScript::OnAddonMessageSent -> the TBM addon channel (host/TbAddonChannel.cpp)
     TortoiseBots::addoninfo::RegisterAddonVerbsInfo(); // #130 f-info: the "features" and "run" verbs (host/TbAddonInfo.cpp)

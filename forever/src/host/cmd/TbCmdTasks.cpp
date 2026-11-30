@@ -26,7 +26,7 @@
 #include <cstdlib>
 #include <list>
 #include <string>
-#include <strings.h>
+#include "StringConvert.h"
 #include <vector>
 
 namespace TortoiseBots
@@ -129,7 +129,7 @@ bool ResolveCommanderParty(ChatHandler* handler, std::string const& botHint, Obj
 Player* FindBoundBot(std::vector<Player*> const& bots, std::string const& name)
 {
     for (Player* bot : bots)
-        if (bot && strcasecmp(bot->GetName().c_str(), name.c_str()) == 0)
+        if (bot && StringEqualI(bot->GetName(), name))
             return bot;
     return nullptr;
 }

@@ -1,4 +1,4 @@
-// Pure unit tests for PR #97 review fixes (W2 mail Turtle compat, W7 gather order & timer, W6b gear swap cleanup & pre-filter).
+// Pure unit tests for PR #97 review fixes (W2 mail Turtle compat, W7 gather order, W6b gear swap cleanup & pre-filter).
 // Build & run:
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. -Iai forever/tools/test_r_misc.cpp -o /tmp/test_r_misc && /tmp/test_r_misc
 
@@ -88,18 +88,6 @@ int main()
         };
         auto const selNone = TortoiseBots::prof::SelectBestGatherNode(noneValid, [](std::uint32_t) { return true; });
         Check(!selNone.found && selNone.dangerChecksRun == 0, "gather-zero-danger-checks-when-no-valid-node");
-    }
-
-    // Finding 12b: Free gather cooldown is per-bot (guid-keyed) and cleared on logout.
-    {
-        TortoiseBots::prof::FreeGatherCooldownTracker tracker;
-        Check(!tracker.Advance(1001, 4000, 5000), "gather-timer-bot1-4000ms-not-ready");
-        Check(!tracker.Advance(1002, 4000, 5000), "gather-timer-bot2-4000ms-independent");
-        Check(tracker.Advance(1001, 1000, 5000), "gather-timer-bot1-5000ms-ready");
-        Check(tracker.Advance(1002, 1000, 5000), "gather-timer-bot2-5000ms-ready");
-        tracker.Advance(1001, 3000, 5000);
-        tracker.Clear(1001);
-        Check(!tracker.Advance(1001, 2500, 5000), "gather-timer-bot1-cleared-on-logout");
     }
 
     // Finding 13: Failed swap cleanup destroys only the exact created instance GUID, never by entry/count.

@@ -1,4 +1,4 @@
-// Core-free vendor ration ladder (levels 1-60) for pool and free bots.
+// Core-free vendor ration ladder (levels 1-60) for pool bots, free bots and hired companions.
 // Item entries match Classic vendor rations verified against ForeverCore's ItemSparse DB2 and world npc_vendor.
 #pragma once
 
