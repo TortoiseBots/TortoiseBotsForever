@@ -16,7 +16,8 @@ enum class CraftReagentAction : uint8_t
     CraftSub = 1,
     Gather = 2,
     BuyAh = 3,
-    MissingReagents = 4,
+    Delegate = 4,
+    WaitForSub = 5,
 };
 
 struct ReagentRequirement
@@ -27,24 +28,36 @@ struct ReagentRequirement
     bool canCraftSub = false;
     bool canGather = false;
     bool canBuyAh = false;
+    // A running (or queued) sub-order under this parent already asks for the
+    // item: the parent waits for it instead of sourcing it again.
+    bool coveredBySub = false;
+    // A failed child put the item on the parent's need list: the player owes
+    // it, and the parent works the rest instead of asking twice.
+    bool onNeedList = false;
 };
 
 struct CraftReagentDecision
 {
-    CraftReagentAction action = CraftReagentAction::MissingReagents;
+    CraftReagentAction action = CraftReagentAction::Delegate;
     uint32_t reagentItemId = 0;
     uint32_t missingCount = 0;
 };
 
 // Decide the next step for a craft order given the target recipe's reagents:
 // craft target if all reagents are in bags, else acquire the first missing
-// reagent via sub-craft -> auction house -> local gather. A craft's own farm
-// is its last resort: buying is one trip against a node search.
+// reagent via sub-craft -> auction house -> local gather, and delegate one the
+// bot cannot source to another guild bot instead of giving up. A component a
+// child already makes, or one the parent's need list waits on, is skipped: the
+// parent works the rest of the tree and returns WaitForSub when nothing else
+// is left. A craft's own farm is its last resort: buying is one trip against a
+// node search.
 inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequirement> const& reagents)
 {
     for (ReagentRequirement const& r : reagents)
     {
         if (r.needPerCraft == 0 || r.inBags >= r.needPerCraft)
+            continue;
+        if (r.coveredBySub || r.onNeedList)
             continue;
         uint32_t const missing = r.needPerCraft - r.inBags;
         if (r.canCraftSub)
@@ -53,7 +66,16 @@ inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequiremen
             return { CraftReagentAction::BuyAh, r.itemId, missing };
         if (r.canGather)
             return { CraftReagentAction::Gather, r.itemId, missing };
-        return { CraftReagentAction::MissingReagents, r.itemId, missing };
+        return { CraftReagentAction::Delegate, r.itemId, missing };
+    }
+    for (ReagentRequirement const& r : reagents)
+    {
+        if (r.needPerCraft == 0 || r.inBags >= r.needPerCraft)
+            continue;
+        // Every missing component is already delegated or owed by the player:
+        // the parent has nothing of its own to do until one lands.
+        if (r.coveredBySub || r.onNeedList)
+            return { CraftReagentAction::WaitForSub, 0, 0 };
     }
     return { CraftReagentAction::CraftTarget, 0, 0 };
 }

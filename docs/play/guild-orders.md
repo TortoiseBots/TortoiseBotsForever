@@ -35,11 +35,21 @@ Example: 20 Copper Ore from a bot:
 | Order | What the bot does |
 | :--- | :--- |
 | Farm | Only farms: it takes the item from its bags or mailbox, then gathers a herb or ore node it can see, or fishes. For a skinning item, the mobs it fights while the order runs can fill it. It never crafts, never buys at a shop or the auction house and never asks another bot. Works in the area it is already in; it does not plan a trip to a distant zone. An item every shop sells without a stock limit is refused up front with `nosource`. |
-| Craft | Crafts the item if it knows the recipe. It collects missing reagents from its bags and mailbox, crafts a missing intermediate, buys a missing reagent on the auction house, and only then gathers a reagent node in reach. With no recipe, it buys the item, then gathers or fishes for it. |
+| Craft | Crafts the item if it knows the recipe. It collects missing reagents from its bags and mailbox, crafts a missing intermediate, buys a missing reagent on the auction house, gathers a reagent node in reach, and else asks another guild bot to make or farm the reagent. With no recipe, it buys the item, then gathers or fishes for it. |
 
 The addon preview checks the order before it is created: an item the bot cannot source, or a craft it cannot make, is refused there.
 
-**Not on ForeverCore yet:** Buy orders (the server refuses them), enchant orders (refused), sub-orders to other guild bots, guild bank item withdrawals, the order time limit, keep/restock orders and the materials-you-bring option. The last three are stored but do not change what the bot does.
+**Not on ForeverCore yet:** Buy orders (the server refuses them), enchant orders (refused), general guild bank item withdrawals (a parent collecting a sub-order's own delivery is the exception), the order time limit, keep/restock orders and the materials-you-bring option. The last three are stored but do not change what the bot does.
+
+### Sub-orders between guild bots
+
+When a craft order still cannot get a reagent from its own bags, mailbox, recipes, the auction house or a node in reach, it asks another bot of the same guild. The bot picked has no running or stocked order of its own; a bot that can farm the item right there comes first, then one that knows the recipe. Nothing is free: the child really crafts or gathers the item.
+
+- The child order appears indented under its parent in the Guild tab, up to three levels deep. Set [`AiPlayerbot.GuildOrderSubOrderDepth`](../server/settings/guild-orders.md#aiplayerguildordersuborderdepth) lower to stop sooner, or [`AiPlayerbot.GuildOrderSubOrders`](../server/settings/guild-orders.md#aiplayerbotguildordersuborders) to `0` to turn the asking off.
+- The child delivers into the guild bank like a normal order; the parent withdraws the material at its next guild banker and carries on, so the bank tab must let the bot rank withdraw items as well as deposit. When the bank refuses the child's deposit it mails the material to the parent instead.
+- A failed child (or a branch already at its depth limit) puts its item on the parent's need list and the parent keeps working the rest of the craft.
+- Cancelling a parent cancels its unfinished children. A child that already carries its share is detached into a normal delivery, so the guild still gets those items.
+- Move a child to another eligible guild bot with `.tb guildorder reassign <child> <newBot>` or the addon's reassign action.
 
 ## States
 

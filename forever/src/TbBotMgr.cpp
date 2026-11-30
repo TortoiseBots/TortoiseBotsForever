@@ -17,6 +17,7 @@
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderQueues.h"
+#include "host/TbHostGuildOrderSubOrders.h"
 #include "host/TbHostGuildOrderEnchant.h"
 #include "host/TbHostFishing.h"
 #include "host/TbHostProfession.h"
@@ -2077,6 +2078,13 @@ void BotMgr::Update(uint32 diff)
     std::vector<ObjectGuid> finished;
 
     UpdateTickBudget(diff);
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // Sub-order requests are placed before the bot pass so a bot that just
+    // received a child row works it this pass. The drain is a no-op while no
+    // request is due.
+    tbhost::guild_order_sub::Tick();
+#endif
 
     auto updateOne = [this, diff, &finished](ObjectGuid const& guid, Bot& bot)
     {
