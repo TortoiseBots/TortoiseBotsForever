@@ -35,6 +35,7 @@ Administrative auction house commands are documented in [Admin commands](../admi
 | [`AiPlayerbot.LowLevelVendorMaxDistance`](#aiplayerbotlowlevelvendormaxdistance) | `600` | Maximum yard radius below level 5 bots travel to a vendor. |
 | [`AiPlayerbot.MountBreakEvenFactor`](#aiplayerbotmountbreakevenfactor) | `1.5` | Safety factor on the distance before a bot mounts up. |
 | [`AiPlayerbot.PoolGearTopUpOnLevel`](#aiplayerbotpoolgeartopuponlevel) | `0` | Opt-in: fill a pool bot's empty or outdated gear slots when it levels up. |
+| [`AiPlayerbot.PoolMoneyTopUp`](#aiplayerbotpoolmoneytopup) | `0` | Opt-in: lift a poor pool bot to what its next trainer visit costs, once per level. |
 | [`AiPlayerbot.AhBot.Enabled`](#aiplayerbotahbotenabled) | `1` | The standalone offline auction-house seller stocks the houses on its own. |
 | [`AiPlayerbot.AhBot.Buyer.Enabled`](#aiplayerbotahbotbuyerenabled) | `0` | The seller buys players' listings out at TB's fair price. |
 | [`AiPlayerbot.AhBot.MinutesBetweenBuyCycle`](#aiplayerbotahbotminutesbetweenbuycycle) | `1` | Minutes between buyer scans (TB "a-b" range). |
@@ -209,6 +210,17 @@ A pool bot at level 5 or higher gets its empty slots, and grey or white items si
 
 </details>
 
+### `AiPlayerbot.PoolMoneyTopUp`
+Lifts a masterless pool bot that dings short of its next class-trainer visit up to what that visit costs, at most once per level.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+Pool bots are seeded with money once and buy every class rank at a trainer, so one that spends its seed early stays broke and skips ranks it cannot afford. With this on, the maintenance pass after a ding (about every five minutes) checks the bot once for the level: it adds just enough copper to cover the next class-trainer visit, including the reserves the bot keeps for repairs, ammo, an auction deposit and a guild tabard or charter. The floor is capped at one gold per level of the bot, so a long-skipped backlog is never paid out, and there is no periodic salary. Only a masterless pool bot is touched: hired companions, guild-claimed bots, bots with a real player master and gold-cheat bots get nothing. The remembered level lives in memory only, so after a restart each bot gets one check at its current level. With `TortoiseBots.AutoLearnOnLevel` on (the default) the class ranks are already taught free at the ding, so the check usually tops up those reserves; with it off the stipend also covers the ranks themselves.
+
+</details>
+
 ### `AiPlayerbot.AhBot.Enabled`
 The offline auction-house seller stocks the neutral, alliance and horde houses on its own.
 **Default:** `1` on ForeverCore (the Turtle build keeps `0`) · **Values:** `0` off, `1` on · **Restart:** no (`.tb ahbot reload`)
@@ -276,9 +288,6 @@ Multiplier on the buyer's fair value.
 **Default:** `1.0` · **Values:** float, `0` = buy nothing · **Restart:** no (`.tb ahbot reload`)
 
 ## Features and keys the Forever build does not use
-
-### `AiPlayerbot.PoolMoneyTopUp`
-**Not on ForeverCore yet.** The level-up money top-up for pool bots is not built.
 
 ### `AiPlayerbot.BotLootRateUncommon` / `AiPlayerbot.BotLootRateRare`
 **Not on ForeverCore yet.** These keys are not in the Forever template. The extra green and blue roll only ever runs for a "random bot", and no bot is one in the Forever build, so both multipliers do nothing.

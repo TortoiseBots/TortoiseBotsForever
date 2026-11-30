@@ -175,8 +175,9 @@ ClassTable const& ClassRows(uint8_t classId)
 }
 
 // One own-class row as the pure rule reads it (TbTrainerTripPlan.h): its price and whether the bot can learn it now (the
-// same checks as town::CanTeachTrainerSpell, the price left out). ownClassLine holds by construction of ClassRows.
-TrainerRowFacts ReadRow(Player const* bot, ClassRow const& spell)
+// same checks as town::CanTeachTrainerSpell, the money compared against botMoney). ownClassLine holds by construction of
+// ClassRows.
+TrainerRowFacts ReadRow(Player const* bot, ClassRow const& spell, uint32_t botMoney = 0)
 {
     TrainerRowFacts row;
     row.cost = spell.cost;
@@ -187,7 +188,7 @@ TrainerRowFacts ReadRow(Player const* bot, ClassRow const& spell)
             prereqsOk = false;
     bool const known = bot->HasSpell(spell.spellId) || bot->HasSpell(spell.taught);
     row.learnableNow = ai::TrainerRankDueAndAffordable(known, bot->GetLevel(), spell.reqLevel,
-        bot->IsSpellFitByClassAndRace(spell.spellId), prereqsOk, spell.cost, 0.0f, 0);
+        bot->IsSpellFitByClassAndRace(spell.spellId), prereqsOk, spell.cost, 0.0f, botMoney);
     return row;
 }
 
@@ -280,6 +281,25 @@ uint32_t LearnableClassSpells(Player const* bot)
     std::set<uint32_t> spells;
     ForEachLearnableClassSpell(bot, [&](ClassRow const& row) { spells.insert(row.spellId); });
     return uint32_t(spells.size());
+}
+
+uint32_t NextClassTrainerCost(Player const* bot)
+{
+    if (!bot)
+        return 0;
+    uint32_t total = 0;
+    std::set<uint32_t> counted;
+    for (ClassRow const& row : ClassRows(bot->GetClass()).rows)
+    {
+        // The price is the sum itself here, so a rank counts whatever the purse: UINT32_MAX never refuses it.
+        if (!RowCountsForClassTrip(ReadRow(bot, row, UINT32_MAX)))
+            continue;
+        uint32_t const spellId = row.taught ? row.taught : row.spellId;
+        if (!counted.insert(spellId).second)
+            continue;   // every trainer of the class lists the same rank
+        total += row.cost;
+    }
+    return total;
 }
 
 ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai::PlayerTravelInfo const& info,
