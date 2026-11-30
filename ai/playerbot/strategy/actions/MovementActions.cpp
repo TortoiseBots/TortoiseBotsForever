@@ -39,11 +39,11 @@
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/MoveFailNotePolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/policy/travel/TravelGraphGenPolicy.h" // the isolation probe's nearest-poly ceiling
 #include "playerbot/policy/travel/WalkTargetOffsetPolicy.h"
 #include "playerbot/policy/travel/TravelLinkPolicy.h"
 #include "UseMeetingStoneAction.h"
 #include "PathGenerator.h"
-#include "MMapManager.h" // the navmesh-island unstick's isolation query
 #include "Pet.h"
 #include "playerbot/TravelLegChainPolicy.h"
 // The stored route only says where to go: the dispatch replays the leg over
@@ -2114,11 +2114,100 @@ static ai::PlaceUnstickSpot PlaceUnstickSpotOf(Player* bot)
     return at;
 }
 
-// The isolation query (PlaceUnstickStartIsolated): ForeverCore exposes no per-map navmesh query to this probe, so the
-// start is never proven cut off and the island unstick does not fire.
-static bool ProbePlaceUnstickIsolated(uint32 /*mapId*/, float /*fx*/, float /*fy*/, float /*fz*/, Player* /*master*/)
+// The core's player nearest-poly pick: the travel generator's box and 3 yd ceiling (TravelNode.cpp's FindTravelWalkPath
+// mirrors the same query), so a bridge or roof overhead is not taken for the floor.
+static dtPolyRef PlaceUnstickWalkPoly(dtNavMeshQuery const* query, dtQueryFilter const& filter, float const* pointYZX,
+    float* nearestYZX)
 {
-    return false;
+    float const extents[VERTEX_SIZE] = {5.0f, 10.0f, 5.0f};
+    dtPolyRef poly = INVALID_POLYREF;
+    if (dtStatusFailed(query->findNearestPoly(pointYZX, extents, &filter, &poly, nearestYZX)) || !poly)
+        return INVALID_POLYREF;
+    if (!ai::TravelGenPolySnapAllowed(pointYZX[1], nearestYZX[1]))
+        return INVALID_POLYREF;
+    return poly;
+}
+
+// The enclosure test (PlaceUnstickRegionEnclosed): the polygons connected to startRef inside a
+// kPlaceUnstickRegionRadiusYd circle around (fx, fy, fz), at most kPlaceUnstickRegionCap of them. Detour
+// flags a full result buffer or node pool in the status: that is a truncated answer.
+static bool PlaceUnstickRegionAround(dtNavMeshQuery const* query, dtQueryFilter const& filter, dtPolyRef startRef,
+    float const* centerYZX)
+{
+    dtNavMesh const* const mesh = query->getAttachedNavMesh();
+    dtPolyRef polys[ai::kPlaceUnstickRegionCap];
+    int polyCount = 0;
+    dtStatus const status = query->findPolysAroundCircle(startRef, centerYZX, ai::kPlaceUnstickRegionRadiusYd, &filter,
+        polys, nullptr, nullptr, &polyCount, ai::kPlaceUnstickRegionCap);
+    bool const queryOk = !dtStatusFailed(status) && polyCount > 0 && mesh;
+    bool const truncated = dtStatusDetail(status, DT_BUFFER_TOO_SMALL) || dtStatusDetail(status, DT_OUT_OF_NODES);
+    float maxVertexYd = 0.0f;
+    for (int i = 0; queryOk && i < polyCount; ++i)
+    {
+        dtMeshTile const* tile = nullptr;
+        dtPoly const* poly = nullptr;
+        if (dtStatusFailed(mesh->getTileAndPolyByRef(polys[i], &tile, &poly)) || !tile || !poly)
+            return false;
+        for (unsigned int k = 0; k < poly->vertCount; ++k)
+        {
+            // Detour's vertices are Y, Z, X; the 2D distance is the one Detour's circle test uses.
+            float const* v = &tile->verts[poly->verts[k] * 3];
+            float const dy = v[0] - centerYZX[0];
+            float const dx = v[2] - centerYZX[2];
+            maxVertexYd = std::max(maxVertexYd, std::sqrt(dx * dx + dy * dy));
+        }
+    }
+    return ai::PlaceUnstickRegionEnclosed(queryOk, truncated, maxVertexYd);
+}
+
+// The isolation query (PlaceUnstickStartIsolated): one navmesh path from (fx, fy, fz) to the master, with the
+// core's player areas (flat and steep ground, water, magma/slime and road, PathGenerator::CreateFilter) and the
+// enclosure test of the start's region. The core's NOPATH does not say which end failed; this does, and it
+// reports how far the path gets from the bot. Used for the bot and, when it is not beside the island, for its pet.
+static bool ProbePlaceUnstickIsolated(uint32 mapId, uint32 instanceId, float fx, float fy, float fz, Player* master)
+{
+    // The travel generator's query holder: the thread flag, the shared tile lock for the whole search and the
+    // calling thread's own query (the shared per-instance query is not thread-safe).
+    tbhost::travel::NavMeshQueryScope navMesh(mapId, instanceId);
+    if (!navMesh.Ready())
+        return false;
+
+    dtNavMeshQuery const* const query = navMesh.Query();
+    dtQueryFilter filter;
+    filter.setIncludeFlags(NAV_GROUND | NAV_GROUND_STEEP | NAV_WATER | NAV_MAGMA_SLIME | NAV_ROAD);
+    filter.setExcludeFlags(0);
+    // Detour's coordinates are Y, Z, X.
+    float const start[VERTEX_SIZE] = {fy, fz, fx};
+    float const end[VERTEX_SIZE] = {master->GetPositionY(), master->GetPositionZ(), master->GetPositionX()};
+    float startNearest[VERTEX_SIZE] = {0.0f, 0.0f, 0.0f};
+    float endNearest[VERTEX_SIZE] = {0.0f, 0.0f, 0.0f};
+    dtPolyRef const startRef = PlaceUnstickWalkPoly(query, filter, start, startNearest);
+    if (startRef == INVALID_POLYREF)
+        return ai::PlaceUnstickStartIsolated(true, false, false, false, 0.0f, false);
+    dtPolyRef const endRef = PlaceUnstickWalkPoly(query, filter, end, endNearest);
+    if (endRef == INVALID_POLYREF)
+        return ai::PlaceUnstickStartIsolated(true, true, false, false, 0.0f, false);
+    dtPolyRef polys[256];
+    int polyCount = 0;
+    if (dtStatusFailed(query->findPath(startRef, endRef, startNearest, endNearest, &filter, polys, &polyCount, 256)) ||
+        polyCount < 1)
+        return ai::PlaceUnstickStartIsolated(false, true, true, false, 0.0f, false);
+    bool const reachedEnd = polys[polyCount - 1] == endRef;
+    if (reachedEnd)
+        return ai::PlaceUnstickStartIsolated(true, true, true, true, 0.0f, false);
+    float straight[64 * VERTEX_SIZE];
+    int straightCount = 0;
+    if (dtStatusFailed(query->findStraightPath(startNearest, endNearest, polys, polyCount, straight, nullptr, nullptr,
+            &straightCount, 64)) || straightCount < 1)
+        return ai::PlaceUnstickStartIsolated(false, true, true, reachedEnd, 0.0f, false);
+    // The farthest point the path reaches (its last corner), from the start.
+    float const reachX = straight[(straightCount - 1) * VERTEX_SIZE + 2];
+    float const reachY = straight[(straightCount - 1) * VERTEX_SIZE];
+    float const reachZ = straight[(straightCount - 1) * VERTEX_SIZE + 1];
+    float const reachYd = ai::PlaceUnstickDist(fx, fy, fz, reachX, reachY, reachZ);
+    // The enclosure test only for a partial path that got past the 2 yd rule (bounded: one capped search).
+    bool const regionEnclosed = reachYd > ai::kPlaceUnstickReachYd && PlaceUnstickRegionAround(query, filter, startRef, start);
+    return ai::PlaceUnstickStartIsolated(true, true, true, reachedEnd, reachYd, regionEnclosed);
 }
 
 // The navmesh-island unstick (walk 55 FROZEN-REPRO): a bot on a piece of navmesh with no path
@@ -2183,8 +2272,8 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
     in.startIsolated = true;
     if (ai::PlaceUnstickDecide(in) != ai::PlaceUnstickVerdict::Teleport)
         return false;
-    in.startIsolated = ProbePlaceUnstickIsolated(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(),
-        bot->GetPositionZ(), master);
+    in.startIsolated = ProbePlaceUnstickIsolated(bot->GetMapId(), bot->GetInstanceId(), bot->GetPositionX(),
+        bot->GetPositionY(), bot->GetPositionZ(), master);
     if (ai::PlaceUnstickDecide(in) != ai::PlaceUnstickVerdict::Teleport)
     {
         // Connected (a destination off the mesh, not an island): ask again after another 10 s.
@@ -2208,7 +2297,8 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
     float const petFromIslandYd = petLive
         ? ai::PlaceUnstickDist(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ(), islandX, islandY, islandZ) : 0.0f;
     bool const petIsolated = petLive && petFromIslandYd > ai::kPlaceUnstickPetNearYd &&
-        ProbePlaceUnstickIsolated(pet->GetMapId(), pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ(), master);
+        ProbePlaceUnstickIsolated(pet->GetMapId(), pet->GetInstanceId(), pet->GetPositionX(), pet->GetPositionY(),
+            pet->GetPositionZ(), master);
     bool const movePet = ai::PlaceUnstickMovesPet(petLive, petFromIslandYd, petIsolated);
 
     bot->GetMotionMaster()->Clear();

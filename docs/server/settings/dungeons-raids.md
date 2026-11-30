@@ -343,7 +343,7 @@ Puts a bot whose path is cut off beside its master instead of leaving it stuck.
 <details>
 <summary>How it works in detail</summary>
 
-In a dungeon or raid, a bot whose moves have failed to start for 10 seconds is teleported beside its master, keeping its combat state and its pet. Off: the bot keeps failing those moves.
+In a dungeon or raid, a bot whose moves have failed to start for 10 seconds because it stands on a disconnected piece of the map's walkable ground is put beside its master, keeping its combat state and its pet; a stranded pet comes along. A bot that can still walk out is never moved. Off: the bot keeps failing those moves.
 
 </details>
 

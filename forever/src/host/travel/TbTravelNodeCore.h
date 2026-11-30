@@ -196,14 +196,14 @@ inline bool RideBoard(PlayerbotAI* ai, uint32 entry, bool* handled)
     return false;
 }
 
-// One map's navmesh for the generator's own Detour queries, held under the navmesh read lock: no tile load or unload can
-// change the mesh while a query runs, and the query is the calling thread's own (the query MMapManager hands out per
-// instance is shared and not thread-safe). GetNavMesh answers null until the map's mesh data exists, which the caller's
-// tile load creates.
-class GenNavMesh
+// One map's navmesh for a caller's own Detour queries (the travel generator's link probes, the movement layer's navmesh-island
+// probe), held under the navmesh read lock: no tile load or unload can change the mesh while a query runs, and the query is the
+// calling thread's own (the query MMapManager hands out per instance is shared and not thread-safe). GetNavMesh answers null
+// until the map's mesh data exists, which the caller's tile load creates.
+class NavMeshQueryScope
 {
 public:
-    GenNavMesh(uint32 mapId, uint32 instanceId)
+    NavMeshQueryScope(uint32 mapId, uint32 instanceId)
     {
         MMAP::MMapManager* mmap = MMAP::MMapManager::instance();
         _mesh = mmap ? mmap->GetNavMesh(mapId, instanceId) : nullptr;

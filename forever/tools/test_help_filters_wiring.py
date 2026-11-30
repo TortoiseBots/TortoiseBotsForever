@@ -249,6 +249,9 @@ def check_unported(header_text, doc_text):
         if "help topics" in text or "chat filter chain" in text:
             raise AssertionError("%s still lists help topics or the chat filter chain" % name)
     rows = len(re.findall(r"^\s*X\(", header_text, flags=re.M))
+    dead = re.search(r"^## In the table but no longer called \((\d+)\)", doc_text, flags=re.M)
+    if dead:
+        rows -= int(dead.group(1))
     if 'Still answered "not ported yet" (%d)' % rows not in doc_text:
         raise AssertionError("forever/docs/UNPORTED.md count must be %d" % rows)
 
