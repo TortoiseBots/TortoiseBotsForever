@@ -109,7 +109,7 @@ Off-heals outbid damage, so they fire the moment an ally enters a band; outside 
 
 ### Switching off-spec behavior on and off
 
-Per bot, use [`.bot behavior <bot|party> offheal|offdps <on|off>`](../play/commands/bot-panel.md#bot-behavior) (the addon's bot panel shows the switch that fits the bot's current spec), whisper the bot, or use `.tb strategy` (GameMaster):
+Per bot, use [`.bot behavior <bot|party|raid> offheal|offdps <on|off>`](../play/commands/bot-panel.md#bot-behavior) (the addon's bot panel shows the switch that fits the bot's current spec), whisper the bot, or use `.tb strategy` (GameMaster):
 - `/w <BotName> co +offheal` or `/w <BotName> co -offdps` (`co ?` lists active combat strategies).
 - `.tb strategy <bot> co +offdps`, or use `role:<tank|healer|dps>` in place of the bot, for one bot or every bot of a role.
 - Changes are saved per bot.

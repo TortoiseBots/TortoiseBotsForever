@@ -78,10 +78,10 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot maintenance <bot>` | Refreshes the bot's kit and repairs it, when upkeep is enabled. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot regear <bot\|all>` | Re-rolls a companion's gear within the same strength (with `AiPlayerbot.VariedCompanionGear`). | [Roster and Hiring](roster-and-hiring.md) |
-| `.bot behavior <bot\|party> <toggle> <on\|off>` (also `behaviour`) | Turns a persistent behaviour on or off (loot, AoE, auto CC, mana saving, potions, and more). | [Bot Panel](bot-panel.md) |
-| `.bot totem <bot\|party> ...` | Pins a shaman's totems per element, sets them as a set, or shows them. | [Bot Panel](bot-panel.md) |
-| `.bot blessing <bot\|party> ...` | Orders a paladin's blessing per class, or for one player. | [Bot Panel](bot-panel.md) |
-| `.bot choice <bot\|party> ...` | Orders a paladin aura, hunter aspect, warlock curse, rogue poison or pet. | [Bot Panel](bot-panel.md) |
+| `.bot behavior <bot\|party\|raid> <toggle> <on\|off>` (also `behaviour`) | Turns a persistent behaviour on or off (loot, AoE, auto CC, mana saving, potions, and more). | [Bot Panel](bot-panel.md) |
+| `.bot totem <bot\|party\|raid> ...` | Pins a shaman's totems per element, sets them as a set, or shows them. | [Bot Panel](bot-panel.md) |
+| `.bot blessing <bot\|party\|raid> ...` | Orders a paladin's blessing per class, or for one player. | [Bot Panel](bot-panel.md) |
+| `.bot choice <bot\|party\|raid> ...` | Orders a paladin aura, hunter aspect, warlock curse, rogue poison or pet. | [Bot Panel](bot-panel.md) |
 | `.bot service <bot\|party> [portal <spellId>\|conjure <food\|water\|healthstone>]` | Lists what the bot can conjure or portal, or casts one: `portal` casts a learned mage portal (the rune is granted), `conjure` casts the best rank of the line and the items land in the bot's bags. | [Bot Panel](bot-panel.md) |
 | `.bot lfg join <dungeon id> <tank\|healer\|dps>` / `.bot lfg status` / `.bot lfg leave` | The dungeon fill for your own character: queues you, shows the open slots and the bots it added, and releases them. | [Queues](../../world/queues.md) |
 | `.bot commander bind <LeadBot> [<Bot> ...] [inparty]` / `.bot commander unbind` / `.bot commander status` | Commands your own bots from outside their party (or from inside it with `inparty`); a companion you hired can be bound from inside it with `inparty` only. It releases them, or lists the group you command. Owner-only, no group change, gated by `AiPlayerbot.RemoteCommander`/`AiPlayerbot.DungeonSelfClear`. | [Commander Commands](commander.md#player-commander-bot) |

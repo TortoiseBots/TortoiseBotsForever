@@ -164,10 +164,11 @@ inline std::string ProtoLine()
     return "TBM:PROTO|" + std::to_string(kAddonProtocol) + "|" + std::to_string(kMinAddonProtocol);
 }
 
-// No update feed on TBF yet; the addon reads "-" as nil and shows no popup.
-inline std::string LatestLine()
+// The update hint's two release tags (empty when the lookup is off, offline or failed); the addon reads "-" as nil and
+// shows no popup.
+inline std::string LatestLine(std::string_view moduleVersion, std::string_view addonVersion)
 {
-    return "TBM:LATEST|-|-";
+    return "TBM:LATEST|" + addon::pure::Safe(moduleVersion) + "|" + addon::pure::Safe(addonVersion);
 }
 
 // The VERBS stream: the token list no longer fits one 255-byte addon

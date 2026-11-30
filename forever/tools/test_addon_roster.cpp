@@ -51,7 +51,11 @@ int main()
         CHECK(roster::RosterLine(row) == "TBM:ROSTER|7|Pip|9|online|1|Stormwind|Warlock");
         CHECK(roster::RosterBegin(2) == "TBM:ROSTER_BEGIN|2");
         CHECK(roster::ProtoLine() == "TBM:PROTO|1|1");
-        CHECK(roster::LatestLine() == "TBM:LATEST|-|-");
+        CHECK(roster::LatestLine("", "") == "TBM:LATEST|-|-");
+        CHECK(roster::LatestLine("1.22.0", "") == "TBM:LATEST|1.22.0|-");
+        CHECK(roster::LatestLine("", "2.4.1") == "TBM:LATEST|-|2.4.1");
+        CHECK(roster::LatestLine("1.22.0", "2.4.1") == "TBM:LATEST|1.22.0|2.4.1");
+        CHECK(roster::LatestLine("1|2", "a\nb") == "TBM:LATEST|1 2|a b");
     }
 
     // Wire fields are escaped like TB's ProtocolSafe: '|' CR LF become blanks,

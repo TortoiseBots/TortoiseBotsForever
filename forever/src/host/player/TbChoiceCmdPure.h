@@ -93,12 +93,13 @@ inline bool ToggleAppliesToClass(Toggle const& toggle, bool classHasOffSpec)
     return !toggle.offSpec || classHasOffSpec;
 }
 
-// The leading word of a choice tail: `party` is the caller's group, and any other word is a bot's name (the host's bot
-// lookup normalizes it). There is no `raid` word: party covers a raid group.
+// The leading word of a choice tail: `party` and `raid` are the caller's group (both resolve every member of the group,
+// every raid subgroup included), and any other word is a bot's name (the host's bot lookup normalizes it).
 enum class ScopeKind
 {
     Bot,
     Party,
+    Raid,
 };
 
 struct ParsedScope
@@ -111,7 +112,21 @@ inline ParsedScope ParseScope(std::string_view word)
 {
     if (word == "party")
         return ParsedScope{ ScopeKind::Party, std::string() };
+    if (word == "raid")
+        return ParsedScope{ ScopeKind::Raid, std::string() };
     return ParsedScope{ ScopeKind::Bot, std::string(word) };
+}
+
+// A scope that fans out over the caller's group. The host resolves both through the group's member slots.
+inline bool IsGroupScope(ScopeKind kind)
+{
+    return kind == ScopeKind::Party || kind == ScopeKind::Raid;
+}
+
+// The word the scope was typed as, for a reply line.
+inline std::string_view ScopeWord(ParsedScope const& parsed)
+{
+    return parsed.kind == ScopeKind::Raid ? std::string_view("raid") : std::string_view("party");
 }
 
 // The whitespace tokens of `<scope> <args...>`, each lowered: a bot name is normalized by the host's lookup, a totem or

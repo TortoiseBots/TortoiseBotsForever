@@ -150,6 +150,7 @@
 #include "host/TbAddonInfo.h"
 #include "host/TbBotPerfPure.h"
 #include "host/TbPerfGuard.h"
+#include "host/TbUpdateCheck.h"
 #include "host/TbAddonActions.h"
 #include "host/TbAddonTotem.h"
 #include "host/TbAddonVerbs.h"
@@ -511,6 +512,10 @@ public:
         // after the world is up (the network port in use, SOAP) returns from main without calling OnShutdown, and a
         // joinable static thread left behind terminates the process.
         TortoiseBots::perfguard::Start();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The one release lookup behind TBM:LATEST (AiPlayerbot.UpdateCheck); off means no thread and no curl.
+        TortoiseBots::updatecheck::Start();
+#endif
     }
 
     void OnBeforeMapsUpdate(uint32 diff) override

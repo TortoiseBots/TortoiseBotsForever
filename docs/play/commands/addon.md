@@ -62,7 +62,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `alts` | One line per owned bot playing on its own (free mode). |
 | `inv` / `inventory` / `item` | The inventory snapshot, and item moves into and out of a bot's bags. |
 | `trade` | Drives a trade window with a bot. |
-| `behavior`, `totem`, `blessing`, `choice`, `service` | The class and behaviour orders behind those `.bot` verbs. |
+| `behavior`, `totem`, `blessing`, `choice`, `service` | The class and behaviour orders behind those `.bot` verbs; their chat forms take `bot`, `party` or `raid`, and `raid` resolves every bot in the raid, not only your subgroup. |
 | `professions` | A bot's profession skills, known recipes and the recipes it could learn. |
 | `lootlog` | Paged loot and roll history. |
 | `order` | Guild orders: list, search, preview, steps and the guild-bot rank report. |
@@ -73,6 +73,10 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `cmd <order> [arguments]` | The player's orders over that binding: the same handler and the same lines as `.bot cmd <order>` (the `.tb cmd` order set), sent as addon lines plus the one `TBM:ACTION_ACK\|cmd <order>\|<scope>\|<n>\|<result>` or `TBM:ACTION_ERR\|cmd <order>\|<code>\|<text>`. Advertised as `cmd`. |
 
 A verb the server cannot run answers one `TBM:ACTION_ERR|<verb>|<code>|<text>` line, so the addon never waits forever. The addon's Free button sends `action free` (older panels sent a bare `free`); both are the free-move order now.
+
+### Update notice
+
+At server start the module asks GitHub once, in the background, for the newest release of the module and of the addon. The answer rides the handshake as `TBM:LATEST|<module>|<addon>`; the addon compares the two tags with what is installed and offers the newer download. An offline server, a failed or rate-limited lookup and `AiPlayerbot.UpdateCheck = 0` all leave both fields as `-`, and the addon shows nothing. Nothing about the lookup blocks startup: it is one `curl` with a short timeout, off the world thread.
 
 ### Capabilities
 

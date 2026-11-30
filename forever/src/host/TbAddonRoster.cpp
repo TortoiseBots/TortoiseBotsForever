@@ -12,6 +12,7 @@
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfo.h"
 #include "host/TbAddonRosterPure.h"
+#include "host/TbUpdateCheck.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
@@ -234,7 +235,7 @@ void SendTrailer(Player* requester)
 {
     addon::Send(requester, VersionLine(GitRevision::GetFullVersion()));
     addon::Send(requester, ProtoLine());
-    addon::Send(requester, LatestLine());
+    addon::Send(requester, LatestLine(updatecheck::LatestModule(), updatecheck::LatestAddon()));
     // Counted like ROSTER: the token list exceeds one 255-byte message, so
     // the channel would truncate a single line mid-token.
     std::vector<std::string> const verbs = addon::AdvertisedVerbs();
