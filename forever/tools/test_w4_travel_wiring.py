@@ -65,11 +65,14 @@ KEYS = [
     ("value", "vendor trip needed"),
 ]
 
-# The definitions that now come from MaintenanceValues.cpp, which is on the slice list.
+# The definitions that now come from MaintenanceValues.cpp, which is on the slice list, and the per-bot value store
+# (host/pool/TbPoolValues.cpp, TBF #591): GetData and IsPinnedBot are real now, not stand-ins.
 SUPERSEDED = (
     "bool ShouldSellValue::GroupMemberLeavingForVendor",
     "bool ShouldSellValue::CantAffordNextSpell",
     "void ParkVendorErrand(",
+    "std::string RandomBotFacade::GetData(",
+    "bool RandomBotFacade::IsPinnedBot(",
 )
 
 # Each stand-in returns the real feature's "nothing exists" answer.
@@ -94,8 +97,6 @@ STAND_INS = (
     "Unit* GuildOrderAuctioneerNear(PlayerbotAI*, Player*) { NotePool(); return nullptr; }",
     "bool BuyPetitionAction::canBuyPetition(Player*) { NoteMisc(); return false; }",
     "bool IsOrderFishing(PlayerbotAI*) { NoteMisc(); return false; }",
-    "std::string RandomBotFacade::GetData(uint32, std::string) { NotePool(); return std::string(); }",
-    "bool RandomBotFacade::IsPinnedBot(uint32) { NotePool(); return false; }",
 )
 
 # The config keys the newly compiled files consume (the generator's literal fallbacks set the shipped values).
