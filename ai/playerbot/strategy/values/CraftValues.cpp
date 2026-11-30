@@ -40,40 +40,6 @@ std::vector<uint32> CraftSpellsValue::Calculate()
     return spellIds;
 }
 
-uint32 HasReagentsForValue::Calculate()
-{
-    uint32 const spellId = stoi(getQualifier());
-
-    SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-    if (!pSpellInfo)
-        return 0;
-
-    // The item cheat mints class reagents, not craft reagents, so the answer stays 1 here and the craft gate itself
-    // (CanCraftSpellValue) checks the bags a craft can actually spend.
-    if (ai->HasCheat(BotCheatMask::item))
-        return 1;
-
-    uint32 craftCount = 9999;
-    for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
-    {
-        if (pSpellInfo->ReagentCount[i] <= 0 || pSpellInfo->Reagent[i] <= 0)
-            continue;
-
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(pSpellInfo->Reagent[i]);
-        if (!proto)
-            return 0;
-
-        uint32 const count = AI_VALUE2(uint32, "item count", ChatHelper::formatItem(proto));
-        if (count < uint32(pSpellInfo->ReagentCount[i]))
-            return 0;
-
-        if (craftCount > count / uint32(pSpellInfo->ReagentCount[i]))
-            craftCount = count / uint32(pSpellInfo->ReagentCount[i]);
-    }
-
-    return craftCount;
-}
-
 bool CanCraftSpellValue::Calculate()
 {
     uint32 const spellId = stoi(getQualifier());
