@@ -196,24 +196,14 @@ ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
     return row;
 }
 
-// The Guild tab: the guild bots the caller controls, then the caller's own alts playing on their own in the caller's guild
-// (they take guild orders too).
-std::vector<ClaimedRow> ClaimedRows(Player* requester, std::uint32_t callerBnet)
+// The Guild tab rows: the claimed snapshot (the guild bots the caller controls, then the caller's own alts playing on
+// their own in the caller's guild, which take guild orders too) with the live name and location where the bot is in the
+// world.
+std::vector<ClaimedRow> ClaimedRows(Player* requester)
 {
     std::vector<ClaimedRow> rows;
-    for (std::uint32_t guidLow : ClaimLifecycle::Instance().GetControlledBots(requester))
-        rows.push_back(ToClaimedRow(requester, guidLow, false));
-    if (!requester->GetGuildId() || !callerBnet)
-        return rows;
-    for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
-    {
-        std::uint32_t const guidLow = std::uint32_t(guid.GetCounter());
-        if (!tbhost::altbots::IsAutonomous(guid) || tbhost::altbots::OwnerBnetOf(guidLow) != callerBnet)
-            continue;
-        Player* alt = ObjectAccessor::FindPlayer(guid);
-        if (alt && alt->GetGuildId() == requester->GetGuildId())
-            rows.push_back(ToClaimedRow(requester, guidLow, true));
-    }
+    for (ClaimedBotRef const& ref : ClaimedRosterRows(requester))
+        rows.push_back(ToClaimedRow(requester, ref.guidLow, ref.alt));
     return rows;
 }
 
@@ -282,7 +272,7 @@ void HandleRoster(Player* requester, std::string_view /*args*/)
     // The CC stream rides here (TB Info.cpp:501-505); f-info owns the lines.
     addoninfo::AppendCcAssign(requester);
 
-    std::vector<ClaimedRow> const claimed = ClaimedRows(requester, caller.account);
+    std::vector<ClaimedRow> const claimed = ClaimedRows(requester);
     addon::Send(requester, ClaimedBegin(claimed.size()));
     for (ClaimedRow const& row : claimed)
         addon::Send(requester, ClaimedLine(row));
@@ -330,6 +320,28 @@ void HandleAlts(Player* requester, std::string_view /*args*/)
     addon::Send(requester, AltSumEnd(away.size()));
 }
 } // namespace
+
+std::vector<ClaimedBotRef> ClaimedRosterRows(Player* requester)
+{
+    std::vector<ClaimedBotRef> rows;
+    if (!requester)
+        return rows;
+    std::uint32_t const callerBnet = ScopeOf(requester).bnet;
+    for (std::uint32_t guidLow : ClaimLifecycle::Instance().GetControlledBots(requester))
+        rows.push_back(ClaimedBotRef{ guidLow, false });
+    if (!requester->GetGuildId() || !callerBnet)
+        return rows;
+    for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
+    {
+        std::uint32_t const guidLow = std::uint32_t(guid.GetCounter());
+        if (!tbhost::altbots::IsAutonomous(guid) || tbhost::altbots::OwnerBnetOf(guidLow) != callerBnet)
+            continue;
+        Player* alt = ObjectAccessor::FindPlayer(guid);
+        if (alt && alt->GetGuildId() == requester->GetGuildId())
+            rows.push_back(ClaimedBotRef{ guidLow, true });
+    }
+    return rows;
+}
 
 void RegisterAddonVerbsRoster()
 {
