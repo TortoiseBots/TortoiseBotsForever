@@ -136,7 +136,7 @@ bool Ordered(PlayerbotAI* ai)
 class CheckedMove : public MovementAction
 {
 public:
-    explicit CheckedMove(PlayerbotAI* ai):MovementAction(ai,"five-man checked move") { }
+    explicit CheckedMove(PlayerbotAI* ai,float maxYd=60.0f):MovementAction(ai,"five-man checked move"),maxYd(maxYd) { }
     bool Run(float x,float y,float z,Unit* facing=nullptr)
     {
         if (!ai->CanMove() || bot->IsNonMeleeSpellCast(false) || !bot->movespline->Finalized()) return false;
@@ -153,7 +153,7 @@ public:
         {
             auto const& a=points[i-1];auto const& b=points[i];
             float length=(b-a).length();
-            if (!std::isfinite(length) || (total+=length)>60) return false;
+            if (!std::isfinite(length) || (total+=length)>maxYd) return false;
             unsigned count=unsigned(std::ceil(length/0.5f))+1;
             for (unsigned j=0;j<=count;++j)
             {
@@ -167,6 +167,8 @@ public:
         if (facing) { bot->SetFacingToObject(facing);move.SetOrientationFixed(true); }
         move.Launch();return true;
     }
+private:
+    float maxYd;
 };
 // What a bot remembers between reads of a stand set: the window hold (BossStandPolicy.h StandHold) and the seats the
 // mover refused (StandFailure). Bots tick on several map threads, so the map is locked; readers skip the lock while
@@ -224,8 +226,8 @@ StandRole StandRoleFor(PlayerbotAI* ai,Player* bot)
 }
 namespace
 {
-// Whether a kind's own opt-in key is off. Every gated kind keeps its own key so a server that never turned one on
-// behaves exactly as before that kind existed.
+// Whether a kind's own opt-in key is off. Every gated kind keeps its own key, so a server can drop one kind. The
+// use_object key is on by default because the AQ20 crystal is the encounter's mechanic; the rest start off.
 bool RowKindKeyOff(BossTacticKind kind)
 {
     switch(kind)
@@ -1749,6 +1751,14 @@ bool ObjectReady(GameObject* object)
     return object && object->isSpawned() && object->GetGoState()==GO_STATE_READY;
 }
 
+// The row's object from the boss's side. The search is the donor's 200 yd, not the row's click range: the clicker
+// walks to a crystal the tank then drags the boss over, and a search as short as `param` would find nothing at the pull.
+GameObject* UseObjectNearBoss(Unit* boss,std::uint32_t entry)
+{
+    GameObject* object=boss?boss->FindNearestGameObject(entry,kUseObjectSearchYd):nullptr;
+    return object && UseObjectDiscovered(boss->GetDistance(object))?object:nullptr;
+}
+
 bool UseObjectRoleFits(PlayerbotAI* ai,Player* bot,std::uint8_t role)
 {
     if (role==0) return IsBattleDpsBot(bot);
@@ -1780,20 +1790,29 @@ UseObjectTask FindBossUseObject(PlayerbotAI* ai,Player* bot)
         for (Unit* unit:fight.units)
             if (unit->GetEntry()==row->bossEntry && unit->IsAlive() && unit->IsInCombat()) { boss=unit;break; }
         if (!boss) continue;
-        GameObject* object=boss->FindNearestGameObject(row->targetEntry,row->param);
-        if (!ObjectReady(object)) object=nullptr;
         auto const key=UseObjectKeyOf(boss,*row);
-        std::lock_guard<std::mutex> lock(g_useObjectMutex);
-        UseObjectRecord& record=g_useObjectRecords[key];
-        if (!record.seen) { record.seen=true;record.firstSeenMs=now; }
-        bool const bossHasAura=row->spellId!=0 && boss->HasAura(row->spellId);
-        bool const rowHasAura=row->spellId!=0;
-        uint32 const sinceClick=record.attempts.attempted?now-record.attempts.lastAttemptMs:0;
-        uint32 const sinceFirst=now-record.firstSeenMs;
-        bool const due=UseObjectDue(rowHasAura,bossHasAura,row->windowSec,record.attempts.attempted,sinceClick,sinceFirst);
-        uint32 const msToDue=UseObjectMsToDue(rowHasAura,bossHasAura,row->windowSec,record.attempts.attempted,
-            sinceClick,sinceFirst);
+        bool attempted=false;
+        uint32 sinceClick=0;
+        uint32 sinceFirst=0;
+        bool due=false;
+        uint32 msToDue=0;
+        {
+            // The timer decides first: the object search is a world scan, so it runs only inside the lead (or while
+            // the aura is up), and never under the record lock.
+            std::lock_guard<std::mutex> lock(g_useObjectMutex);
+            UseObjectRecord& record=g_useObjectRecords[key];
+            if (!record.seen) { record.seen=true;record.firstSeenMs=now; }
+            bool const bossHasAura=row->spellId!=0 && boss->HasAura(row->spellId);
+            bool const rowHasAura=row->spellId!=0;
+            attempted=record.attempts.attempted;
+            sinceClick=attempted?now-record.attempts.lastAttemptMs:0;
+            sinceFirst=now-record.firstSeenMs;
+            due=UseObjectDue(rowHasAura,bossHasAura,row->windowSec,attempted,sinceClick,sinceFirst);
+            msToDue=UseObjectMsToDue(rowHasAura,bossHasAura,row->windowSec,attempted,sinceClick,sinceFirst);
+        }
         if (msToDue>kUseObjectLeadMs && !due) continue;
+        GameObject* object=UseObjectNearBoss(boss,row->targetEntry);
+        if (!ObjectReady(object)) object=nullptr;
         // The clicker claim: the eligible group member nearest the object, the lowest guid on a tie.
         std::vector<UseObjectCandidate> candidates;
         std::vector<Player*> players;
@@ -1821,8 +1840,11 @@ UseObjectTask FindBossUseObject(PlayerbotAI* ai,Player* bot)
         task.msToDue=msToDue;
         task.bossMoving=!boss->movespline->Finalized();
         task.bossToObject=bossToObject;
-        task.sinceMs=record.attempts.attempted?sinceClick:sinceFirst;
-        task.attemptReady=object && record.attempts.Ready(TortoiseBots::guid::Key(object->GetGUID()),now);
+        task.sinceMs=attempted?sinceClick:sinceFirst;
+        {
+            std::lock_guard<std::mutex> lock(g_useObjectMutex);
+            task.attemptReady=object && g_useObjectRecords[key].attempts.Ready(TortoiseBots::guid::Key(object->GetGUID()),now);
+        }
         return task;
     }
     return task;
@@ -1850,13 +1872,20 @@ bool BossTacticsUseObjectAction::Execute(Event&)
     if (!UseObjectClickReady(task.due,task.bossToObject,task.row->param,task.bossMoving,task.attemptReady))
         return false;
     uint32 const now=NowMs();
+    auto const key=UseObjectKeyOf(task.boss,*task.row);
     {
-        auto const key=UseObjectKeyOf(task.boss,*task.row);
         std::lock_guard<std::mutex> lock(g_useObjectMutex);
         if (!g_useObjectRecords[key].attempts.Take(TortoiseBots::guid::Key(task.object->GetGUID()),
                 TortoiseBots::guid::Key(bot->GetGUID()),TortoiseBots::guid::Key(bot->GetGUID()),now)) return false;
     }
-    return tbhost::UseGameObject(bot,task.object);
+    bool const used=tbhost::UseGameObject(bot,task.object);
+    if (used)
+    {
+        // The crystal can be used again next cycle; the click time stays so the row's timer runs from it.
+        std::lock_guard<std::mutex> lock(g_useObjectMutex);
+        g_useObjectRecords[key].attempts.CycleReset();
+    }
+    return used;
 }
 
 bool BossTacticsUseObjectTrigger::IsActive()
@@ -1880,17 +1909,22 @@ UseObjectAnchor FindBossUseObjectAnchor(PlayerbotAI* ai,Player* bot)
         for (Unit* unit:fight.units)
             if (unit->GetEntry()==row->bossEntry && unit->IsAlive() && unit->IsInCombat()) { boss=unit;break; }
         if (!boss || boss->GetVictim()!=bot) continue;
-        GameObject* object=boss->FindNearestGameObject(row->targetEntry,row->param);
-        if (!ObjectReady(object)) continue;
         auto const key=UseObjectKeyOf(boss,*row);
-        std::lock_guard<std::mutex> lock(g_useObjectMutex);
-        UseObjectRecord& record=g_useObjectRecords[key];
-        if (!record.seen) { record.seen=true;record.firstSeenMs=now; }
-        bool const bossHasAura=row->spellId!=0 && boss->HasAura(row->spellId);
-        uint32 const sinceClick=record.attempts.attempted?now-record.attempts.lastAttemptMs:0;
-        uint32 const sinceFirst=now-record.firstSeenMs;
-        uint32 const msToDue=UseObjectMsToDue(row->spellId!=0,bossHasAura,row->windowSec,
-            record.attempts.attempted,sinceClick,sinceFirst);
+        uint32 msToDue=0;
+        {
+            // The timer first: outside the lead the anchor could not be wanted, and the object search is a world scan.
+            std::lock_guard<std::mutex> lock(g_useObjectMutex);
+            UseObjectRecord& record=g_useObjectRecords[key];
+            if (!record.seen) { record.seen=true;record.firstSeenMs=now; }
+            bool const bossHasAura=row->spellId!=0 && boss->HasAura(row->spellId);
+            uint32 const sinceClick=record.attempts.attempted?now-record.attempts.lastAttemptMs:0;
+            uint32 const sinceFirst=now-record.firstSeenMs;
+            msToDue=UseObjectMsToDue(row->spellId!=0,bossHasAura,row->windowSec,
+                record.attempts.attempted,sinceClick,sinceFirst);
+        }
+        if (msToDue>kUseObjectLeadMs) continue;
+        GameObject* object=UseObjectNearBoss(boss,row->targetEntry);
+        if (!ObjectReady(object)) continue;
         float const bossToObject=boss->GetDistance(object);
         if (!TankAnchorWanted(true,msToDue,bossToObject,row->param)) continue;
         float x=0.0f,y=0.0f;
@@ -1922,7 +1956,9 @@ bool BossTacticsObjectAnchorAction::Execute(Event&)
     if (!anchor.valid) return false;
     float x=anchor.x,y=anchor.y,z=bot->GetPositionZ();
     if (!ClampMoveToBossAnchor(ai,bot,x,y,z)) return false;
-    CheckedMove move(ai);
+    // The drag is the one tactical move that crosses a room (Ossirian's pull to the crystal ring), so it takes the
+    // object search's length; the other checked moves stay at their short cap.
+    CheckedMove move(ai,kUseObjectSearchYd);
     return move.Run(x,y,z);
 }
 

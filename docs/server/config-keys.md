@@ -41,7 +41,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunKillFirstGrid` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunTotemFocus` | `0` | bool | yes | `ai/playerbot/strategy/triggers/BossTacticsTriggers.h` |
 | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.DungeonRunUseObject` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunUseObject` | `1` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunTankSwap` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunTankPost` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunAddCrew` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
