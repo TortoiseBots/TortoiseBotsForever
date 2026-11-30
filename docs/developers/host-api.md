@@ -66,6 +66,7 @@ BotMgr::Update(diff)            <- WorldScript::OnBeforeMapsUpdate
 Rules the manager enforces:
 
 - **One session per game account**, except owned bots of the same Battle.net account under the stated conditions. No caller can put two characters of an account into the world.
+- **A new character gets a rolled look.** `CreateCharacter` picks one valid choice for every customisation group the race and gender have (from ForeverCore's own DB2 tables), checks the set with the core's appearance check and keeps the default look if the check refuses. Only creation rolls; an existing character keeps the look it loaded.
 - **A bot is always a free bot when it has no master** and the engine is wanted: it grinds, loots and corpse-runs on its own. A masterless bot without the engine stands still.
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs out.

@@ -52,6 +52,7 @@
 #include "Log.h"
 #include "StringFormat.h"
 #include "DB2Stores.h"
+#include "host/TbBotAppearancePure.h"
 #include "host/TbEngineMapPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -981,6 +982,79 @@ void BotMgr::OnPlayerLogout(Player* player)
 #endif
 }
 
+namespace
+{
+// A new character's look, rolled inside the race's own customisation data
+// (ChrCustomizationOption/Choice, the same tables the client draws from) and put
+// in the set the core's own appearance check accepts. A group is skipped when
+// the race/gender does not have it or when every choice is ruled out for the
+// race and class; one choice is rolled per remaining group. The core's create
+// handler fixes a choice another choice rules out (Feather Color with
+// Feathers: None) and then checks the set, so this does the same before the
+// character is made. A set the check refuses is dropped: no appearance is the
+// core's own default look and what creation used before, never a failed
+// character or one the client cannot render.
+void RollAppearance(WorldSession& session, uint8 race, uint8 playerClass, uint8 gender,
+    WorldPackets::Character::CharacterCreateInfo& info)
+{
+    std::vector<ChrCustomizationOptionEntry const*> const* optionGroups = sDB2Manager.GetCustomiztionOptions(race, gender);
+    if (!optionGroups)
+        return;
+
+    Races const raceId = Races(race);
+    Classes const classId = Classes(playerClass);
+    std::vector<UF::ChrCustomizationChoice> const selectedSoFar;
+    auto meetsRequirement = [&](int32 reqId)
+    {
+        ChrCustomizationReqEntry const* req = sChrCustomizationReqStore.LookupEntry(reqId);
+        return !req || session.MeetsChrCustomizationReq(req, raceId, classId, false,
+            MakeChrCustomizationChoiceRange(selectedSoFar));
+    };
+
+    std::vector<tbhost::appearance::OptionChoices> groups;
+    groups.reserve(optionGroups->size());
+    for (ChrCustomizationOptionEntry const* option : *optionGroups)
+    {
+        if (!option || (option->Flags & static_cast<int32>(ChrCustomizationOptionFlag::Disabled)))
+            continue;
+        // An option's requirement can name a choice of another group (checked with dependencies off, since no set exists yet).
+        if (!meetsRequirement(option->ChrCustomizationReqID))
+            continue;
+
+        std::vector<ChrCustomizationChoiceEntry const*> const* choices = sDB2Manager.GetCustomiztionChoices(option->ID);
+        if (!choices)
+            continue;
+
+        tbhost::appearance::OptionChoices group;
+        group.optionId = option->ID;
+        for (ChrCustomizationChoiceEntry const* choice : *choices)
+            if (choice && meetsRequirement(choice->ChrCustomizationReqID))
+                group.choiceIds.push_back(choice->ID);
+        groups.push_back(std::move(group));
+    }
+
+    std::vector<tbhost::appearance::Choice> picked = tbhost::appearance::PickOnePerGroup(std::move(groups),
+        [](std::size_t count) { return std::size_t(urand(0, uint32(count - 1))); });
+    if (picked.empty() || picked.size() > info.Customizations.size())
+        return;
+
+    for (tbhost::appearance::Choice const& choice : picked)
+    {
+        UF::ChrCustomizationChoice& entry = info.Customizations.emplace_back();
+        entry.ChrCustomizationOptionID = choice.optionId;
+        entry.ChrCustomizationChoiceID = choice.choiceId;
+    }
+
+    session.NormalizeDependentChoices(raceId, classId, info.Customizations);
+    if (session.ValidateAppearance(raceId, classId, Gender(gender), MakeChrCustomizationChoiceRange(info.Customizations)))
+        return;
+
+    info.Customizations.clear();
+    TC_LOG_DEBUG("tortoisebots", "BotMgr: race {} gender {}: the appearance roll was refused by the core, using the default look",
+        uint32(race), uint32(gender));
+}
+} // namespace
+
 std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender,
     std::string const& surname)
 {
@@ -1026,6 +1100,8 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     // W0: a pool character is made in its race's own start position. The core's default is already false (CharacterPackets.h:67);
     // written out because the pool's gate depends on the normal (not the NPE) create position.
     info.UseNPE = false;
+    // A newly made bot looks unlike the last one of its race and gender; nothing reads or writes the look again after creation.
+    RollAppearance(*pending->session, race, playerClass, gender, info);
 
     // Made and destroyed the way the core's own character creation does it.
     pending->player = std::shared_ptr<Player>(new Player(pending->session.get()), [](Player* p)
