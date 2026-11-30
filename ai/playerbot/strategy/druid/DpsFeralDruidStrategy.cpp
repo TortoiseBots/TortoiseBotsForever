@@ -559,6 +559,14 @@ void DpsFeralDruidStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>
 {
     StealthStrategy::InitNonCombatTriggers(triggers);
 
+    // The prowl belongs to the approach, not only to the fight: an attack order enters the combat engine and starts
+    // the fight with the first swing, so a Prowl row armed only there lost the race to the mob's aggro (issue #561).
+    // Out of combat the cat prowls as soon as a fight target is inside Prowl's range (StealthTrigger), and the armed
+    // "stealthed" whitelist then keeps AttackAction from starting the fight until it is in position to open.
+    triggers.push_back(new TriggerNode(
+        "stealth",
+        NextAction::array(0, new NextAction("stealth", ACTION_HIGH), NULL)));
+
     triggers.push_back(new TriggerNode(
         "no stealth",
         NextAction::array(0, new NextAction("check stealth", ACTION_HIGH), NULL)));
@@ -666,11 +674,10 @@ void DpsFeralDruidStealthedStrategy::InitCombatMultipliers(std::list<Multiplier*
 
 void DpsFeralDruidStealthedStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)
 {
-    // No whitelist out of combat. The druid non-combat engine has no "stealth"
-    // strategy, so nothing there ever runs "check stealth" or "unstealth": a druid
-    // that left combat while prowling kept this whitelist, which blocks travel,
-    // grind and rpg, and stood still until the stall relog (~45 min). Prowl only
-    // gates combat openers, as in mod-playerbots, where prowl is a plain buff.
+    // No whitelist out of combat, even though the non-combat kit now arms the Prowl row: the whitelist blocks travel,
+    // grind and rpg, and a druid that left combat while prowling kept it and stood on its last action until the
+    // 45-minute stall relog. Prowl only gates the combat opener, as in mod-playerbots, where prowl is a plain buff
+    // out of combat.
 }
 
 void DpsFeralDruidPowershiftStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

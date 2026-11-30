@@ -469,10 +469,12 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
                     combatEngine->addStrategies("tank feral", "tank assist", "pull", "close", "tank face", "cure", "buff", "cc", "aoe", "boost", NULL);
                     return;
                 }
-                // Prowl opener: "dps feral" + "stealth" makes the class update action derive "stealth dps feral pve"
-                // (DruidActions.h), whose rows cast Prowl before the pull and open with Pounce or Ravage. The
-                // non-combat kit has no "stealth": out of combat the cat keeps its normal travel and grind rows.
-                combatEngine->addStrategies("dps feral", "dps assist", "close", "behind", "stealth", "cure", "buff", "cc", "aoe", "boost", NULL);
+                // Prowl opener: "stealth dps feral pve" is one of the class update action's derived kits
+                // (DruidActions.h), and it is armed here directly as well. The update action runs off the "in pve"
+                // trigger, which is checked once per 5 s (GenericTriggers.h): a cat that reached its mob in that
+                // window had no Prowl row at all and simply walked into the fight (issue #561, live round 2). The
+                // "stealth" placeholder stays because that update action requires it to keep the derived kit.
+                combatEngine->addStrategies("dps feral", "dps assist", "close", "behind", "stealth", "stealth dps feral pve", "cure", "buff", "cc", "aoe", "boost", NULL);
             }
             else if (tab == 0)
                 combatEngine->addStrategies("balance", "dps assist", "ranged", "flee", "oom melee", "cure", "buff", "cc", "aoe", "boost", NULL);
@@ -581,6 +583,12 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         // as the full build gates its rpg strategy.
         if (sPlayerbotAIConfig.autoDoQuests)
             nonCombatEngine->addStrategy("rpg");
+        // A free feral cat prowls out of combat like a commanded one. Its non-combat spec strategy is the class's
+        // healer placeholder (FreeKitPolicy.h), so nothing here derives "dps feral" + "stealth"; the class update
+        // action's non-combat stealth kit keys on "stealth" alone (DruidActions.h) and this is what arms it.
+        if (player->GetClass() == CLASS_DRUID && KitSpecTab(player, facade) == 1 &&
+            EffectiveRole(player, facade) != static_cast<uint8>(BOT_ROLE_TANK))
+            nonCombatEngine->addStrategies("stealth", "stealth dps feral pve", NULL);
         return;
     }
     if (!player)
@@ -606,6 +614,11 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             {
                 bool const tank = EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK);
                 nonCombatEngine->addStrategies(tank ? "tank feral" : "dps feral", tank ? "tank assist" : "dps assist", "follow", "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);
+                // The cat prowls out of combat, before it picks the fight: the attack order itself enters the combat
+                // engine and starts the fight, so the opener rows could never win that race (DpsFeralDruidStrategy.cpp,
+                // the stealth kit's non-combat Prowl row). The bear branch has none.
+                if (!tank)
+                    nonCombatEngine->addStrategies("stealth", "stealth dps feral pve", NULL);
                 return;
             }
             nonCombatEngine->addStrategies(tab == 0 ? "balance" : "restoration", "dps assist", "follow", "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);

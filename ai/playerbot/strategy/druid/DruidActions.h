@@ -533,6 +533,20 @@ namespace ai
                 return false;
             }
 
+            // Prowl needs cat form and the spell itself. Without these gates the out-of-combat row
+            // (DpsFeralDruidStrategy.cpp) queued it in caster form or untrained, where the cast fails - and Execute
+            // reports success either way, which ended the tick every time and starved travel, grind and food.
+            if (!ai->HasAura("cat form", bot) || !ai->HasSpell("prowl"))
+            {
+                return false;
+            }
+
+            // Prowl halves movement speed: a cat on a trip keeps its travel speed and prowls at the destination.
+            if (AI_VALUE(bool, "travel target traveling"))
+            {
+                return false;
+            }
+
             // do not use with WSG flag
             return !ai->HasAura(23333, bot) && !ai->HasAura(23335, bot);
         }
@@ -541,7 +555,7 @@ namespace ai
         {
             if (ai->CastSpell("prowl", bot))
             {
-                // Combat engine only: out of combat a prowling druid keeps its
+                // The whitelist armed here is the combat engine's only: out of combat a prowling druid keeps its
                 // normal non-combat actions (see DpsFeralDruidStealthedStrategy).
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
                 ai::LogCastCancel(ai, "druid_stealth", CURRENT_MELEE_SPELL);
@@ -795,6 +809,10 @@ namespace ai
 
             strategiesRequired = { "dps feral/cat", "stealth" };
             strategiesToUpdate.emplace_back(BotState::BOT_STATE_COMBAT, "stealth dps feral pve", strategiesRequired);
+            // Out of combat the kit needs only the "stealth" marker: a free druid's non-combat spec strategy is the
+            // class's healer placeholder (FreeKitPolicy.h), not "dps feral", and the cat still has to prowl before
+            // the pull rather than after the fight started (issue #561).
+            strategiesRequired = { "stealth" };
             strategiesToUpdate.emplace_back(BotState::BOT_STATE_NON_COMBAT, "stealth dps feral pve", strategiesRequired);
 
             strategiesRequired = { "dps feral/cat", "cure" };
