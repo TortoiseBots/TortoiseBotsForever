@@ -559,10 +559,11 @@ void DpsFeralDruidStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>
 {
     StealthStrategy::InitNonCombatTriggers(triggers);
 
-    // The prowl belongs to the approach, not only to the fight: an attack order enters the combat engine and starts
-    // the fight with the first swing, so a Prowl row armed only there lost the race to the mob's aggro (issue #561).
-    // Out of combat the cat prowls as soon as a fight target is inside Prowl's range (StealthTrigger), and the armed
-    // "stealthed" whitelist then keeps AttackAction from starting the fight until it is in position to open.
+    // The prowl belongs to the approach, not only to the fight: an attack order enters the combat engine at once, so
+    // a Prowl row armed only there lost the race to the mob's aggro (issue #561). Out of combat the cat prowls as soon
+    // as a fight target is inside Prowl's range (StealthTrigger). The attack order holds its first swing until the
+    // prowl lands (CatStealthOpenerPolicy), and the armed "stealthed" whitelist then keeps it stealthed until the
+    // Pounce/Ravage rows have opened.
     triggers.push_back(new TriggerNode(
         "stealth",
         NextAction::array(0, new NextAction("stealth", ACTION_HIGH), NULL)));

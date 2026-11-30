@@ -533,16 +533,12 @@ namespace ai
                 return false;
             }
 
-            // Prowl needs cat form and the spell itself. Without these gates the out-of-combat row
-            // (DpsFeralDruidStrategy.cpp) queued it in caster form or untrained, where the cast fails - and Execute
-            // reports success either way, which ended the tick every time and starved travel, grind and food.
-            if (!ai->HasAura("cat form", bot) || !ai->HasSpell("prowl"))
-            {
-                return false;
-            }
-
-            // Prowl halves movement speed: a cat on a trip keeps its travel speed and prowls at the destination.
-            if (AI_VALUE(bool, "travel target traveling"))
+            // No cat-form gate: the "stealth" action node carries cat form as
+            // its prerequisite (DruidStrategy.cpp), so the engine shifts first
+            // and prowls on the next tick. Refusing here hid that prerequisite
+            // and a free cat, which is in caster form out of combat, never
+            // prowled at all.
+            if (!ai->HasSpell("prowl"))
             {
                 return false;
             }
@@ -553,15 +549,23 @@ namespace ai
 
         virtual bool Execute(Event& event)
         {
-            if (ai->CastSpell("prowl", bot))
+            if (!CastBuffSpellAction::Execute(event))
             {
-                // The whitelist armed here is the combat engine's only: out of combat a prowling druid keeps its
-                // normal non-combat actions (see DpsFeralDruidStealthedStrategy).
-                ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
-                ai::LogCastCancel(ai, "druid_stealth", CURRENT_MELEE_SPELL);
-                bot->InterruptSpell(CURRENT_MELEE_SPELL);
+                // The engine tick must fall through to its other actions, not
+                // end here on a failed cast (cat form's GCD, a spell refusal).
+                return false;
             }
 
+            // The prowl is the pull: an auto-attack already armed on the
+            // ordered target swings at contact and breaks the stealth before
+            // the Pounce/Ravage rows get a tick.
+            bot->AttackStop();
+
+            // The whitelist armed here is the combat engine's only: out of combat a prowling druid keeps its
+            // normal non-combat actions (see DpsFeralDruidStealthedStrategy).
+            ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
+            ai::LogCastCancel(ai, "druid_stealth", CURRENT_MELEE_SPELL);
+            bot->InterruptSpell(CURRENT_MELEE_SPELL);
             return true;
         }
     };

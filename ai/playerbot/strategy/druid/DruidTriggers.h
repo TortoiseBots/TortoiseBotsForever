@@ -3,9 +3,43 @@
 #include "SharedDefines.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
+#include "playerbot/policy/class/CatStealthOpenerPolicy.h"
 
 namespace ai
 {
+    // The unit the cat is about to open on. The order values come last: a
+    // commanded pull only has "attack target" until the fight starts.
+    inline Unit* CatProwlTarget(PlayerbotAI* ai)
+    {
+        AiObjectContext* context = ai->GetAiObjectContext();
+        Unit* target = context->GetValue<Unit*>("enemy player target")->Get();
+        if (!target)
+            target = context->GetValue<Unit*>("grind target")->Get();
+        if (!target)
+            target = context->GetValue<Unit*>("dps target")->Get();
+        if (!target)
+        {
+            ObjectGuid guid = context->GetValue<ObjectGuid>("attack target")->Get();
+            if (!guid.IsEmpty())
+                target = ai->GetUnit(guid);
+        }
+        return target;
+    }
+
+    inline ProwlFacts MakeProwlFacts(PlayerbotAI* ai, Player* bot, Unit* target)
+    {
+        ProwlFacts facts;
+        facts.hasAura = ai->HasAura("prowl", bot);
+        facts.inCombat = sServerFacade.IsInCombat(bot);
+        facts.spellReady = sServerFacade.IsSpellReady(bot, 5215);
+        facts.hasFightTarget = target != nullptr;
+        facts.distance = target ? sServerFacade.GetDistance2d(bot, target) : 0.0f;
+        facts.targetHasVictim = target && target->GetVictim();
+        facts.targetMoving = target && sServerFacade.isMoving(target);
+        facts.inBattleground = bot->InBattleground();
+        return facts;
+    }
+
     class MarkOfTheWildOnPartyTrigger : public BuffOnPartyTrigger
     {
     public:
@@ -323,25 +357,27 @@ namespace ai
 
         bool IsActive() override
         {
-            if (ai->HasAura("prowl", bot) && !bot->InBattleground())
-            {
-                if (!AI_VALUE(bool, "has attackers") && !AI_VALUE(bool, "has enemy player targets"))
-                {
-                    if (AI_VALUE2(bool, "moving", "self target"))
-                    {
-                        if (ai->GetMaster())
-                        {
-                            return sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "master target"), 10.0f);
-                        }
-                        else
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
+            if (!ai->HasAura("prowl", bot) || bot->InBattleground())
+                return false;
 
-            return false;
+            if (AI_VALUE(bool, "has attackers") || AI_VALUE(bool, "has enemy player targets"))
+                return false;
+
+            if (!AI_VALUE2(bool, "moving", "self target"))
+                return false;
+
+            // Keep the prowl while the cat is still closing on the mob it is
+            // about to open on. Dropping it on the first step cancelled the
+            // approach for a masterless cat outright, and for a commanded one
+            // once the master fell 10 yd behind.
+            Unit* target = CatProwlTarget(ai);
+            if (target && ProwlTargetInRange(MakeProwlFacts(ai, bot, target)))
+                return false;
+
+            if (ai->GetMaster())
+                return sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "master target"), 10.0f);
+
+            return true;
         }
     };
 
@@ -353,42 +389,13 @@ namespace ai
         bool IsActive() override
         {
             if (ai->HasAura("prowl", bot) || sServerFacade.IsInCombat(bot) || !sServerFacade.IsSpellReady(bot, 5215))
-            {
                 return false;
-            }
 
-            Unit* target = AI_VALUE(Unit*, "enemy player target");
+            Unit* target = CatProwlTarget(ai);
             if (!target)
-            {
-                target = AI_VALUE(Unit*, "grind target");
-            }
-            if (!target)
-            {
-                target = AI_VALUE(Unit*, "dps target");
-            }
-            if (!target)
-            {
                 return false;
-            }
 
-            float distance = 30.0f;
-            if (target && target->GetVictim())
-            {
-                distance -= 10;
-            }
-
-            if (sServerFacade.isMoving(target) && target->GetVictim())
-            {
-                distance -= 10;
-            }
-
-            if (bot->InBattleground())
-            {
-                distance += 20;
-            }
-
-
-            return (target && sServerFacade.GetDistance2d(bot, target) < distance);
+            return ProwlTargetInRange(MakeProwlFacts(ai, bot, target));
         }
     };
 

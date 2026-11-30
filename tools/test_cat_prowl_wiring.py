@@ -91,14 +91,47 @@ class CatProwlWiringTest(unittest.TestCase):
         self.assertIn('creators["pounce"] = [](PlayerbotAI* ai) { return new CastPounceAction(ai); };', context)
         self.assertIn('creators["ravage"] = [](PlayerbotAI* ai) { return new CastRavageAction(ai); };', context)
 
-    def test_prowl_only_in_cat_form_and_not_while_travelling(self):
+    def test_prowl_row_shifts_to_cat_form_first(self):
+        # A free cat is in caster form out of combat. The action node must carry cat form as its prerequisite so the
+        # engine shifts and then prowls; a cat-form gate inside isUseful hid that prerequisite (live round 4a: the
+        # free cat fought in caster form and shifted only once in combat).
+        strategy = (ROOT / "ai/playerbot/strategy/druid/DruidStrategy.cpp").read_text()
+        self.assertIn('creators["stealth"] = &stealth;', strategy)
+        self.assertRegex(strategy, r'ACTION_NODE_P\(stealth, "stealth", "cat form"\);')
+
+    def test_prowl_action_casts_and_stops_the_swing(self):
         actions = DRUID_ACTIONS.read_text()
         body = actions[actions.index("class CastProwlAction"):actions.index("class DruidUnstealthAction")]
-        # A cast outside cat form (or without the spell) fails, and Execute reports success either way: an ungated
-        # row would end every tick.
-        self.assertIn('!ai->HasAura("cat form", bot) || !ai->HasSpell("prowl")', body)
-        # Prowl halves run speed, so a cat on a trip prowls at its destination, not on the way.
-        self.assertIn('AI_VALUE(bool, "travel target traveling")', body)
+        # No cat-form or travel gate: the prerequisite shifts, and a cat closing on a target prowls even while moving.
+        self.assertNotIn('HasAura("cat form"', body)
+        self.assertNotIn('travel target traveling', body)
+        # A failed cast must not end the tick (cat form's GCD), and a successful prowl must disarm an auto-attack the
+        # order already armed, or the first swing breaks the stealth before Pounce/Ravage.
+        self.assertIn("CastBuffSpellAction::Execute(event)", body)
+        self.assertIn("bot->AttackStop();", body)
+
+    def test_stealth_trigger_uses_the_policy_and_the_ordered_target(self):
+        triggers = (ROOT / "ai/playerbot/strategy/druid/DruidTriggers.h").read_text()
+        stealth = triggers[triggers.index("class StealthTrigger"):triggers.index("class PowershiftTrigger")]
+        self.assertIn("CatProwlTarget(ai)", stealth)
+        self.assertIn("ProwlTargetInRange(", stealth)
+        # A commanded pull only sets "attack target" until the fight starts; without it the prowl row never fired on
+        # an ordered cat (the trace showed no "prowl" candidate before contact).
+        self.assertIn('"attack target"', triggers)
+
+    def test_unstealth_keeps_the_prowl_while_closing(self):
+        triggers = (ROOT / "ai/playerbot/strategy/druid/DruidTriggers.h").read_text()
+        unstealth = triggers[triggers.index("class DruidUnstealthTrigger"):triggers.index("class StealthTrigger")]
+        # Moving used to cancel the prowl on the first step: a masterless cat outright, a commanded one once the
+        # master was 10 yd behind. It must stay while a fight target is still inside Prowl's range.
+        self.assertIn("CatProwlTarget(ai)", unstealth)
+        self.assertIn("ProwlTargetInRange(", unstealth)
+
+    def test_attack_order_holds_the_swing_while_the_prowl_is_pending(self):
+        attack = (ROOT / "ai/playerbot/strategy/actions/AttackAction.cpp").read_text()
+        self.assertIn('playerbot/policy/class/CatStealthOpenerPolicy.h', attack)
+        self.assertIn("HoldsSwingForStealth(openerFacts)", attack)
+        self.assertIn("!stealthOpenerPending", attack)
 
     def test_class_update_action_keys_the_non_combat_kit_on_stealth(self):
         actions = DRUID_ACTIONS.read_text()
