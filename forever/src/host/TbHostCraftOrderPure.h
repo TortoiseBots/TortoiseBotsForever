@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/GuildOrderContract.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
@@ -34,28 +36,60 @@ struct CraftReagentDecision
     CraftReagentAction action = CraftReagentAction::MissingReagents;
     uint32_t reagentItemId = 0;
     uint32_t missingCount = 0;
+    // Materials no leg could source this tick, with the count still missing
+    // for the whole order. They go on the need list while the action above
+    // works a different material.
+    std::vector<TortoiseBots::GuildOrders::NeedItem> blocked;
 };
 
 // Decide the next step for a craft order given the target recipe's reagents:
 // craft target if all reagents are in bags, else acquire the first missing
-// reagent via sub-craft -> auction house -> local gather. A craft's own farm
-// is its last resort: buying is one trip against a node search.
-inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequirement> const& reagents)
+// reagent that has a leg via sub-craft -> auction house -> local gather. A
+// material with no leg is skipped (it joins the need list) instead of
+// stopping the other reagents, and only a recipe with no sourceable material
+// left answers MissingReagents. A craft's own farm is its last resort: buying
+// is one trip against a node search.
+inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequirement> const& reagents,
+    uint32_t outputCount = 1)
 {
+    CraftReagentDecision decision;
+    uint64_t const crafts = outputCount ? outputCount : 1u;
     for (ReagentRequirement const& r : reagents)
     {
         if (r.needPerCraft == 0 || r.inBags >= r.needPerCraft)
             continue;
         uint32_t const missing = r.needPerCraft - r.inBags;
-        if (r.canCraftSub)
-            return { CraftReagentAction::CraftSub, r.itemId, missing };
-        if (r.canBuyAh)
-            return { CraftReagentAction::BuyAh, r.itemId, missing };
-        if (r.canGather)
-            return { CraftReagentAction::Gather, r.itemId, missing };
-        return { CraftReagentAction::MissingReagents, r.itemId, missing };
+        if (r.canCraftSub || r.canBuyAh || r.canGather)
+        {
+            if (decision.action != CraftReagentAction::MissingReagents)
+                continue;
+            decision.reagentItemId = r.itemId;
+            decision.missingCount = missing;
+            if (r.canCraftSub)
+                decision.action = CraftReagentAction::CraftSub;
+            else if (r.canBuyAh)
+                decision.action = CraftReagentAction::BuyAh;
+            else
+                decision.action = CraftReagentAction::Gather;
+            continue;
+        }
+        uint64_t const totalNeed = uint64_t(r.needPerCraft) * crafts;
+        uint64_t const totalMissing = totalNeed > r.inBags ? totalNeed - r.inBags : 0;
+        uint32_t const count = uint32_t(std::min<uint64_t>(totalMissing, UINT32_MAX));
+        decision.blocked.push_back({ r.itemId, count });
+        if (decision.reagentItemId == 0)
+        {
+            decision.reagentItemId = r.itemId;
+            decision.missingCount = count;
+        }
     }
-    return { CraftReagentAction::CraftTarget, 0, 0 };
+    if (decision.action == CraftReagentAction::MissingReagents && decision.blocked.empty())
+    {
+        decision.action = CraftReagentAction::CraftTarget;
+        decision.reagentItemId = 0;
+        decision.missingCount = 0;
+    }
+    return decision;
 }
 
 struct CraftAhBudget

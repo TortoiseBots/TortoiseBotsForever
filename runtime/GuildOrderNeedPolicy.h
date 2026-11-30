@@ -212,6 +212,33 @@ inline void PruneNeedItems(std::vector<NeedItem>& need, std::vector<NeedItem> co
     need.resize(kept);
 }
 
+// What one craft tick does to the row's need list. `blockedNow` holds the
+// recipe materials no leg could source this tick, with the count still missing
+// for the whole order; `sourceableLeft` says another missing material still
+// has a leg (an intermediate to craft, a listing to buy, a node in reach), so
+// the row keeps working instead of parking. An entry the walk no longer names
+// leaves the list (the player brought it, or the bot sourced it another way),
+// so a parked row resumes as soon as the material arrives.
+struct NeedListUpdate
+{
+    std::vector<NeedItem> items;
+    bool changed = false;
+    bool park = false;
+};
+
+inline NeedListUpdate UpdateNeedList(std::vector<NeedItem> const& current,
+    std::vector<NeedItem> const& blockedNow, bool sourceableLeft)
+{
+    NeedListUpdate out;
+    out.items = current;
+    PruneNeedItems(out.items, blockedNow);
+    for (NeedItem const& item : blockedNow)
+        MergeNeedItem(out.items, item.itemId, item.count);
+    out.changed = !NeedItemsEqual(current, out.items);
+    out.park = !sourceableLeft && !out.items.empty();
+    return out;
+}
+
 // What a craft order does with what is left: supplyable work first, then a
 // running sub-order (work, not the player's items), then a park, and a plan
 // with nothing left to wait for goes back to the ladder.
