@@ -161,7 +161,7 @@ nodes:
   - id: world-social
     path: world/social.md
     category: world
-    summary: How pool bots greet players, buff them, group for shared quests, join and run guilds, answer a whisper asking a bot-run guild for an invite, and trade with their owner.
+    summary: How pool bots greet players, buff them, group for shared quests, join and run guilds, answer a whisper asking a bot-run guild for an invite, and trade with players under the configured pool mode.
   - id: world-queues
     path: world/queues.md
     category: world

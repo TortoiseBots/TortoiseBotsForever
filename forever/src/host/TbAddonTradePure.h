@@ -83,6 +83,9 @@ struct TradeTickInput
     std::uint64_t serial = 0;
     bool awaitingProposerBusy = false;
     bool traderAllowed = false;
+    // False = the mode forbids this side of the transfer (buy-only/sell-only):
+    // the bot completes nothing and the window is cancelled instead.
+    bool settleAllowed = true;
     bool hisAccepted = false;
     bool myAccepted = false;
     std::uint32_t hisServerStateIndex = 0;
@@ -134,6 +137,13 @@ inline TradeTickDecision DecideTradeTick(TradeTickInput const& in, TradeBotState
 
     if (in.hisAccepted && !in.myAccepted)
     {
+        if (!in.settleAllowed)
+        {
+            out.action = TradeTickAction::Cancel;
+            out.nextState = state;
+            return out;
+        }
+
         bool const alreadyTriedThisState = state.hasAcceptAttempt &&
             state.lastAcceptSerial == in.serial &&
             state.lastAcceptStateIndex == in.hisServerStateIndex;

@@ -97,6 +97,37 @@ inline bool PoolBotTradeSettleAllowed(PoolBotTradeMode mode, bool isPoolBot,
     return false;
 }
 
+// Host trade-window gate: the window with `trader` may stay open. The
+// ordinary owner rule (`traderTrusted`) always passes. A masterless pool
+// bot additionally admits a group member or, under an open mode, a
+// stranger; every other bot stays exactly on the ordinary rule.
+inline bool PoolBotTradeWindowAllowed(PoolBotTradeMode mode, bool masterlessPoolBot,
+    bool traderTrusted, bool traderInGroup)
+{
+    if (traderTrusted)
+        return true;
+    if (!masterlessPoolBot)
+        return false;
+    return PoolBotTradeAllowed(mode, true, false, traderInGroup, false);
+}
+
+// Host completion gate: trusted traders and group members complete as
+// before; a stranger to a masterless pool bot must pass the mode's
+// buy/sell direction rule. Non-pool bots stay on the ordinary rule.
+inline bool PoolBotTradeCompletionAllowed(PoolBotTradeMode mode, bool masterlessPoolBot,
+    bool traderTrusted, bool traderInGroup, bool botGives, bool playerGives)
+{
+    if (traderTrusted)
+        return true;
+    if (!masterlessPoolBot)
+        return false;
+    if (traderInGroup)
+        return true;
+    if (!PoolBotTradeAllowed(mode, true, false, false, false))
+        return false;
+    return PoolBotTradeSettleAllowed(mode, true, botGives, playerGives);
+}
+
 // Excluded-prefix guard (donor TradeAction parity): addon chatter
 // (Questie/DBM/RPLL-style prefixes) never drives the trade action, even
 // when the bot is mentioned. Empty entries never match.

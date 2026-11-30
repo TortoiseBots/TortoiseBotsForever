@@ -107,6 +107,29 @@ int main()
         ok(d3.action == TradeTickAction::AcceptTrade);
     }
 
+    // 7. A mode that forbids the direction cancels an accepted trade
+    // instead of completing it; the same window completes when allowed.
+    {
+        TradeTickInput in;
+        in.hasTrade = true;
+        in.hasPartnerTrade = true;
+        in.serial = 88;
+        in.awaitingProposerBusy = true;
+        in.traderAllowed = true;
+        in.settleAllowed = false;
+        in.hisAccepted = true;
+        in.myAccepted = false;
+        in.hisServerStateIndex = 2001;
+
+        TradeTickDecision const d = DecideTradeTick(in, TradeBotState{});
+        ok(d.action == TradeTickAction::Cancel);
+        ok(d.nextState.lastAcceptSerial == 0);
+
+        in.settleAllowed = true;
+        TradeTickDecision const accepted = DecideTradeTick(in, TradeBotState{});
+        ok(accepted.action == TradeTickAction::AcceptTrade);
+    }
+
     std::cout << "PASS test_addon_trade (" << checks << " checks)\n";
     return 0;
 }
