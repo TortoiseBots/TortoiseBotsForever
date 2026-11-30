@@ -20,30 +20,35 @@
 // money looting and its "loot response" event; live test observation k has both bots open their corpse), its combat set is unchanged. A strategy name the
 // context does not know is skipped by the engine, and logged once by the guard (SliceMissingKeyGuard.h).
 // Slice 3 (FOREVER-SLICE3-SPEC section 3, lead decisions D1/D2): the warrior has a ROLE, read from the forced role (`.tb role` sets the player-wide
-// stored role and the bot's own; PlayerbotAI::ResetStrategies re-runs this file afterwards). tank (AiFactory.cpp:727, :1445, without "pull back"):
-// combat "protection", "tank assist", "pull", "close", "tank face"; non-combat "protection", "tank assist", "follow", "food", "default". Any other
+// stored role and the bot's own; PlayerbotAI::ResetStrategies re-runs this file afterwards). tank (AiFactory.cpp:727, :1445, with "pull back"):
+// combat "protection", "tank assist", "pull", "pull back", "close", "tank face", "buff", "cc", "aoe", "boost"; non-combat "protection", "tank assist", "follow", "buff",
+// "food", "loot", "roll", "default", "boost". "buff" keeps Battle Shout on the party, applies a weapon stone outside combat, and its flag makes the spec's
+// "buff protection pve" kit apply (the "protection/tank" + "buff" rule in WarriorActions.h). Any other
 // warrior (dps): the arms kit as before plus "threat" (where KeepsPartyThreatBackoff says so) and non-combat "food". The priest gets "threat" the same
-// way. Left out on purpose (spec): "pull back", "behind", "aoe", "cc", "boost", "should pull" (autonomous pulls), "chat".
+// way. An ungrouped pool warrior or rogue, or one with no real player master, also gets the generic "flee" in combat
+// (AiPlayerbot.PoolMeleeHoldGround takes it back for the two melee classes), as the full factory grants it outside the
+// class kits; the caster kits name "flee" themselves.
+// Left out on purpose (spec): "behind", "should pull" (autonomous pulls), "chat".
 // Slice 8 (FOREVER-SLICE-MAGE-ROGUE-SPEC sections 2 and 6, lead decisions D1-D5; forever/docs/SLICE8-H-NOTES.md): a mage and a rogue get their own contexts
 // (MageAiObjectContext, RogueAiObjectContext, compiled as they are), the talent tab 1 the full factory gives them without talents (AiFactory.cpp:169-185: mage fire,
 // rogue combat), a damage role, and these kits. Mage: combat "fire", "dps assist", "ranged", "cc", "buff", "boost" (+ "threat" where KeepsPartyThreatBackoff says so);
 // non-combat "fire", "dps assist", "follow", "buff", "food", "default"; reaction "fire". Rogue: combat "combat", "dps assist", "close", "behind", "cc", "buff", "boost" (+ "threat");
-// non-combat "combat", "dps assist", "follow", "buff", "food", "default"; reaction "combat". Left out on purpose (the spec's list): the full kits' "flee", "cure", "aoe" (both),
-// the mage's "loot", and for the rogue "stealth", "poisons" (D4: stealth is measured by a toggle, poisons need level 20). The rogue KEEPS "cc" (G8 kit decision, M8 live test e): Kick and
+// non-combat "combat", "dps assist", "follow", "buff", "food", "default"; reaction "combat". Left out on purpose (the spec's list): the full kits' "cure", "aoe" (both),
+// the mage's "flee" and "loot" (the rogue gets the pool "flee" described above), and for the rogue "stealth", "poisons" (D4: stealth is measured by a toggle, poisons need level 20). The rogue KEEPS "cc" (G8 kit decision, M8 live test e): Kick and
 // Kick on enemy healer live in RogueCcStrategy; its Sap rows need a real player master (D3: no Sap in this slice) and stay silent in a bot-led run.
 // Slice 10 (FOREVER-SLICE10-HYBRIDS-SPEC sections 2 and 7, lead decisions D1-D6; forever/docs/SLICE10-H-NOTES.md): a druid, a paladin and a shaman get their own contexts
 // (DruidAiObjectContext, PaladinAiObjectContext, ShamanAiObjectContext, compiled as they are), a talent tab read from the ORDERED role (the slice never reads talents:
 // druid tank 1 feral / otherwise 2 restoration; paladin tank 1 protection / otherwise 0 holy; shaman 2 restoration), a healer role when none was ordered, and these kits
-// (HybridKitOf below). Bear druid (forced role tank): combat "tank feral", "tank assist", "pull", "close", "tank face", "cure", "buff"; non-combat "tank feral", "tank assist",
+// (HybridKitOf below). Bear druid (forced role tank): combat "tank feral", "tank assist", "pull", "pull back", "close", "tank face", "cure", "buff"; non-combat "tank feral", "tank assist",
 // "follow", "cure", "buff", "food", "default"; reaction "tank feral". Restoration druid: combat "restoration", "dps assist", "ranged", "cure", "buff", "cast time", "heal interrupt";
 // non-combat "restoration", "dps assist", "follow", "cure", "buff", "food", "default"; reaction "restoration". Holy paladin: combat "holy", "dps assist", "ranged", "cure", "buff", "aura",
 // "blessing", "cast time", "heal interrupt"; non-combat "holy", "dps assist", "follow", "cure", "buff", "food", "default", "aura", "blessing"; reaction "holy". Protection paladin
-// (recorded only, D1): combat "protection", "tank assist", "pull", "close", "tank face", "cure", "aura", "blessing", "buff"; non-combat "protection", "tank assist" + the same tail; reaction
+// (recorded only, D1): combat "protection", "tank assist", "pull", "pull back", "close", "tank face", "cure", "aura", "blessing", "buff"; non-combat "protection", "tank assist" + the same tail; reaction
 // "protection". Restoration shaman: combat "restoration", "dps assist", "ranged", "cure", "totems", "buff", "cast time", "heal interrupt"; non-combat "restoration", "dps assist", "follow",
 // "cure", "totems", "buff", "food", "default"; reaction "restoration". A tank kit (bear, protection) returns before the threat rule, as
 // the warrior's does (a tank never backs off the threat it holds; the spec's lists name "threat" in the two tank kits, but KeepsPartyThreatBackoff is false for a tank, so the strategy was
 // never added to the warrior's; the kits here follow the warrior's). The three healer kits get "threat" from KeepsPartyThreatBackoff as the priest does. Left out on purpose (the spec's
-// list): the full kits' "aoe", "cc", "boost", "flee", "pull back", "offheal"/"offdps", "stealth", "oom melee", the druid's under-level-10 "leveling" kit, every cat, balance, retribution,
+// list): the full kits' "aoe", "cc", "boost", "flee", "offheal"/"offdps", "stealth", "oom melee", the druid's under-level-10 "leveling" kit, every cat, balance, retribution,
 // enhancement and elemental kit, and the Turtle shaman tank kit (a shaman ordered to tank keeps the restoration kit: `.tb role <shaman> tank` is not supported in this slice).
 // Slice 11 (FOREVER-SLICE11-PETS-SPEC sections 2 and 10, lead decisions D1-D6; forever/docs/SLICE11-NOTES.md): a hunter and a warlock get their own contexts
 // (HunterAiObjectContext, WarlockAiObjectContext, compiled as they are), a damage role, and these kits. Hunter on tab 1 (marksmanship, the tab the full factory's
@@ -58,6 +63,7 @@
 #include "host/TbBotSay.h"
 #include "host/TbResistHelpers.h"
 #include "playerbot/AiFactory.h"
+#include "playerbot/SurvivePolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/ReactionEngine.h"
 #include "playerbot/strategy/warrior/WarriorAiObjectContext.h"
@@ -91,6 +97,7 @@
 #include "playerbot/strategy/generic/OffSpecPolicy.h"
 #include "playerbot/policy/world/FreeKitPolicy.h"
 #include "host/TbRaidConsumables.h"
+#include "host/TbStrategyReapply.h"
 #include "SliceMissingKeyGuard.h"
 
 // Slice 10: the role policy (SliceHybridPolicy.h) names the core's classes by number so it stays core-free; these are the ids it means.
@@ -441,11 +448,73 @@ void AddDefaultOffSpecStrategy(Player* player, PlayerbotAI* const facade, Engine
     if (char const* const strategy = ai::DefaultOffSpecStrategy(player->GetClass(), tab, tank, sPlayerbotAIConfig.enableOffSpecStrategies))
         combatEngine->addStrategy(strategy);
 }
+
+// The four configured strategy lists (AiPlayerbot.CombatStrategies and its siblings) and the pool's four
+// (RandomBot*Strategies), applied after the class and spec kit as TB does (AiFactory.cpp:1001, :1619, :1972, :2179).
+// A free pool bot takes the pool list; every other bot takes the generic one. A bot whose kit a forced role or a
+// real player's party built keeps it: the pool list is not applied, the same rule the timed rotation uses
+// (runtime/StrategyReapplyPolicy.h).
+bool UsesPoolStrategyList(Player* player, PlayerbotAI* const facade)
+{
+    if (!player || !sRandomBotFacade.IsFreeBot(player))
+        return false;
+    return !TortoiseBots::StrategyReapplyHoldsKit(TortoiseBots::StrategyReapplyInputsFor(player, facade));
+}
+
+void ChangeStrategyList(Engine* engine, std::string const& list)
+{
+    if (engine && !list.empty())
+        engine->ChangeStrategy(list);
+}
+
+// "tank assist" and "dps assist" are siblings (Engine::addStrategy drops one for the other), so a list carrying
+// "+dps assist" must not leave a tank picking targets like dps. "threat" is the party back-off: the shipped pool
+// list carries "-threat", and a player's `.bot behavior <bot> threat off` must survive a re-apply, so only a
+// back-off the bot already holds goes back.
+void ChangeCombatStrategyList(Player* player, PlayerbotAI* const facade, Engine* engine, std::string const& list)
+{
+    if (!engine)
+        return;
+    bool const tankAssist = engine->HasStrategy("tank assist");
+    bool const threat = engine->HasStrategy("threat") && AiFactory::KeepsPartyThreatBackoff(player, facade);
+    ChangeStrategyList(engine, list);
+    if (tankAssist && !engine->HasStrategy("tank assist") && engine->HasStrategy("dps assist"))
+        engine->addStrategy("tank assist");
+    if (threat && !engine->HasStrategy("threat"))
+        engine->addStrategy("threat");
+}
+
+void ApplyConfiguredCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* combatEngine)
+{
+    bool const pool = UsesPoolStrategyList(player, facade);
+    ChangeCombatStrategyList(player, facade, combatEngine,
+        pool ? sPlayerbotAIConfig.randomBotCombatStrategies : sPlayerbotAIConfig.combatStrategies);
+}
+
+void ApplyConfiguredNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
+{
+    bool const pool = UsesPoolStrategyList(player, facade);
+    ChangeStrategyList(nonCombatEngine,
+        pool ? sPlayerbotAIConfig.randomBotNonCombatStrategies : sPlayerbotAIConfig.nonCombatStrategies);
+}
+
+void ApplyConfiguredDeadStrategies(Player* player, PlayerbotAI* const facade, Engine* deadEngine)
+{
+    bool const pool = UsesPoolStrategyList(player, facade);
+    ChangeStrategyList(deadEngine, pool ? sPlayerbotAIConfig.randomBotDeadStrategies : sPlayerbotAIConfig.deadStrategies);
+}
+
+void ApplyConfiguredReactionStrategies(Player* player, PlayerbotAI* const facade, Engine* reactionEngine)
+{
+    bool const pool = UsesPoolStrategyList(player, facade);
+    ChangeStrategyList(reactionEngine, pool ? sPlayerbotAIConfig.randomBotReactStrategies : sPlayerbotAIConfig.reactStrategies);
+}
 } // namespace
 
 void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* combatEngine)
 {
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });
+    AtScopeExit const configuredKit([&] { ApplyConfiguredCombatStrategies(player, facade, combatEngine); });
     if (!player)
         return;
     // TBF #335: the generic say rows are a player's opt-in (TortoiseBots.Chat.Say, off by default); the action checks
@@ -461,6 +530,13 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     // combat kit of every bot outside a battleground (AiFactory.cpp:664-671).
     if (!player->InBattleground())
         combatEngine->addStrategy("duel");
+    // A pool warrior or rogue breaks off a losing fight: ungrouped, or with no real player master,
+    // it answers to itself or its own bot party. AiPlayerbot.PoolMeleeHoldGround (off) keeps the
+    // rage/energy classes fighting instead; the caster kits name "flee" themselves.
+    bool const meleeClass = player->GetClass() == CLASS_WARRIOR || player->GetClass() == CLASS_ROGUE;
+    if (meleeClass && ai::ShouldGrantPoolMeleeFlee(!player->GetGroup(), facade->HasRealPlayerMaster(),
+            sPlayerbotAIConfig.poolMeleeHoldGround))
+        combatEngine->addStrategy("flee");
     int const tab = KitSpecTab(player, facade);
 
     switch (player->GetClass())
@@ -490,7 +566,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             {
                 if (EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK))
                 {
-                    combatEngine->addStrategies("tank feral", "tank assist", "pull", "close", "tank face", "cure", "buff", "cc", "aoe", "boost", NULL);
+                    combatEngine->addStrategies("tank feral", "tank assist", "pull", "pull back", "close", "tank face", "cure", "buff", "cc", "aoe", "boost", NULL);
                     return;
                 }
                 combatEngine->addStrategies("dps feral", "dps assist", "close", "behind", "cure", "buff", "cc", "aoe", "boost", NULL);
@@ -512,7 +588,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         {
             if (tab == 1)
             {
-                combatEngine->addStrategies("protection", "tank assist", "pull", "close", "tank face", "cure", "aura", "blessing", "buff protection pve", "cc", "aoe", "boost", NULL);
+                combatEngine->addStrategies("protection", "tank assist", "pull", "pull back", "close", "tank face", "cure", "aura", "blessing", "buff protection pve", "cc", "aoe", "boost", NULL);
                 return;
             }
             if (tab == 2)
@@ -563,7 +639,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         {
             if (tab == 2)
             {
-                combatEngine->addStrategies("protection", "tank assist", "pull", "close", "tank face", "cc", "aoe", "boost", NULL);
+                combatEngine->addStrategies("protection", "tank assist", "pull", "pull back", "close", "tank face", "buff", "cc", "aoe", "boost", NULL);
                 return;
             }
             combatEngine->addStrategies(tab == 1 ? "fury" : "arms", "dps assist", "close", "behind", "buff", "cc", "aoe", "boost", NULL);
@@ -602,6 +678,13 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             nonCombatEngine->addStrategy("raid consumables");
     });
     AtScopeExit const resistGearKit([&] { ApplyResistGearNonCombatKit(player, nonCombatEngine); });
+    AtScopeExit const configuredKit([&] { ApplyConfiguredNonCombatStrategies(player, facade, nonCombatEngine); });
+    // Configured world buffs: with no AiPlayerbot.WorldBuff line the strategy's
+    // trigger sees an empty list, so the only cost is one check every five seconds.
+    AtScopeExit const worldBuffKit([&] {
+        if (nonCombatEngine)
+            nonCombatEngine->addStrategy("wbuff");
+    });
     if (nonCombatEngine)
     {
         nonCombatEngine->addStrategy("maintenance");
@@ -694,7 +777,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         default:
         {
             if (tab == 2)
-                nonCombatEngine->addStrategies("protection", "tank assist", followStrategy, "food", "loot", "roll", "default", "boost", NULL);
+                nonCombatEngine->addStrategies("protection", "tank assist", followStrategy, "buff", "food", "loot", "roll", "default", "boost", NULL);
             else
                 nonCombatEngine->addStrategies(tab == 1 ? "fury" : "arms", "dps assist", followStrategy, "food", "loot", "roll", "default", "boost", NULL);
             return;
@@ -702,8 +785,9 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
     }
 }
 
-void AiFactory::AddDefaultDeadStrategies(Player* /*player*/, PlayerbotAI* const /*facade*/, Engine* deadEngine)
+void AiFactory::AddDefaultDeadStrategies(Player* player, PlayerbotAI* const facade, Engine* deadEngine)
 {
+    AtScopeExit const configuredKit([&] { ApplyConfiguredDeadStrategies(player, facade, deadEngine); });
     // Slice 4 (FOREVER-SLICE4-SPEC section 2): the dead engine runs "dead" only (the full factory adds "dead stay default follow group",
     // AiFactory.cpp:1776; the stay, follow and group parts are the corpse run, which is out of the slice). "dead" fires `auto release`
     // (the dungeon-crew rule: runtime/RunReleaseHold.h); `accept resurrect` is called by the host when the core's resurrection request arrives
@@ -716,6 +800,7 @@ void AiFactory::AddDefaultDeadStrategies(Player* /*player*/, PlayerbotAI* const 
 
 void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const facade, ReactionEngine* reactionEngine)
 {
+    AtScopeExit const configuredKit([&] { ApplyConfiguredReactionStrategies(player, facade, reactionEngine); });
     // The class strategy's reaction triggers are the
     // ones that move the bot between the engines ("combat start" -> "set combat state", "combat end" -> "set non combat state",
     // "death" -> "set dead state": ClassStrategy::InitReactionTriggers), exactly as the full factory adds it (AiFactory.cpp:2085,
@@ -757,6 +842,17 @@ void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const 
             break;
     }
     reactionEngine->addStrategy(spec);
+}
+
+void AiFactory::ReapplyPoolStrategies(Player* player, PlayerbotAI* const facade)
+{
+    if (!player || !facade)
+        return;
+    ChangeCombatStrategyList(player, facade, facade->GetEngineByState(BotState::BOT_STATE_COMBAT),
+        sPlayerbotAIConfig.randomBotCombatStrategies);
+    ChangeStrategyList(facade->GetEngineByState(BotState::BOT_STATE_NON_COMBAT), sPlayerbotAIConfig.randomBotNonCombatStrategies);
+    ChangeStrategyList(facade->GetEngineByState(BotState::BOT_STATE_DEAD), sPlayerbotAIConfig.randomBotDeadStrategies);
+    ChangeStrategyList(facade->GetEngineByState(BotState::BOT_STATE_REACTION), sPlayerbotAIConfig.randomBotReactStrategies);
 }
 
 Engine* AiFactory::createCombatEngine(Player* player, PlayerbotAI* const facade, AiObjectContext* AiObjectContext)

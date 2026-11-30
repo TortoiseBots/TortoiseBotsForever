@@ -898,6 +898,33 @@ namespace ai
             return it == plans_.end() ? nullptr : &it->second;
         }
 
+        // Loading only: every plan, sorted by name, for the data check that runs before the seal. Empty after the seal.
+        std::vector<const DungeonPlan*> UnsealedPlans() const
+        {
+            std::vector<const DungeonPlan*> out;
+            if (Sealed())
+                return out;
+            for (const auto& entry : plans_)
+                out.push_back(&entry.second);
+            std::sort(out.begin(), out.end(), [](const DungeonPlan* a, const DungeonPlan* b) { return a->name < b->name; });
+            return out;
+        }
+
+        // Loading only: drop a plan the data check refused, with its step keys (the plan table the run never sees).
+        // False after the seal or for an unknown name.
+        bool RemovePlan(const std::string& name)
+        {
+            if (Sealed())
+                return false;
+            auto it = plans_.find(name);
+            if (it == plans_.end())
+                return false;
+            steps_ -= it->second.steps.size();
+            plans_.erase(it);
+            stepKeys_.erase(name);
+            return true;
+        }
+
         // Every plan, sorted by name. Empty before the seal.
         std::vector<const DungeonPlan*> All() const
         {

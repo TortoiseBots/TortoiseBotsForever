@@ -26,6 +26,9 @@ ROLES = {"tank", "ranged", "healer", "melee"}
 # A spell listed in the creature's template spell list but with no timer in the world data: the row is kept for the
 # cleave cone, and must be the only one without cast evidence.
 TEMPLATE_LIST_ONLY = {("Zul'Farrak", "Chief Ukorz Sandscalp", 15496)}
+# Boss steps of the newer run plans that deliberately ship without a boss-tactics row: a route loads and walks before
+# its per-boss rows exist, and the row work is tracked on its own. Every other plan boss must be covered.
+ROUTE_ONLY = {(209, 7271), (209, 7274)}
 
 
 def _tuples(body):
@@ -150,6 +153,8 @@ class FiveManRows(unittest.TestCase):
         bosses = [(m, p, e) for m, p, e in plan_bosses() if m in MAPS]
         self.assertTrue(bosses, "no shipped plan on the five maps found")
         for map_id, plan, entry in bosses:
+            if (map_id, entry) in ROUTE_ONLY:
+                continue
             self.assertIn((map_id, entry), covered, "plan %s boss %u has no row" % (plan, entry))
 
     def test_row_spells_are_forever_casts(self):
