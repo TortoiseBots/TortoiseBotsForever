@@ -105,8 +105,16 @@ Unit* EngagedRaidBoss(PlayerbotAI* ai,Player* bot)
         for (ObjectGuid guid:ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>(key)->Get())
         {
             Unit* unit=ai->GetUnit(guid);
-            if (!unit || !seen.insert(guid).second || !Engaged(bot,unit)) continue;
-            if (RaidBossUnit(unit,bot->GetMapId())) return unit;
+            if (!unit || !seen.insert(guid).second) continue;
+            // A hovering raid boss clears its target and stops chasing (`classic_boss_onyxia.cpp`), so a bot whose own
+            // combat refs have lapsed still counts as engaged while both sides are in the fight on the same map.
+            bool const direct=Engaged(bot,unit);
+            Creature* creature=unit->ToCreature();
+            bool const alive=RaidBossEncounterAlive(direct,unit->IsInCombat(),bot->IsInCombat(),
+                unit->GetMap()==bot->GetMap(),bot->IsValidAttackTarget(unit),bot->GetDistance(unit),
+                !creature || creature->IsInEvadeMode());
+            if (!alive || !RaidBossUnit(unit,bot->GetMapId())) continue;
+            return unit;
         }
     return nullptr;
 }

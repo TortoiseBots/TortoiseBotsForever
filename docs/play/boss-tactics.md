@@ -2,7 +2,7 @@
 id: play-boss-tactics
 title: Boss Tactics
 category: play
-summary: Per-boss rules for the classic five-mans, Molten Core and Blackwing Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out) and the stand seats that move a party to ground the boss cannot sweep.
+summary: Per-boss rules for the classic five-mans, Molten Core, Blackwing Lair and Onyxia's Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out), the stand seats that move a party to ground the boss cannot sweep, and Onyxia's air phase.
 tags: [guide, dungeon, boss, tactics]
 relates_to:
   - play-dungeons-and-raids
@@ -13,10 +13,11 @@ relates_to:
 # Boss Tactics
 
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
-combat. They run on the classic five-mans, Molten Core and Blackwing Lair. The raid rule engine arms a bot's raid
-strategy on entering Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair, and the shared
-boss-fight strategy starts and stops with each encounter that carries rows. Molten Core's and Blackwing Lair's rows
-ship now; the other raids' rows arrive with their own tickets, so a raid without rows still runs no rule.
+combat. They run on the classic five-mans, Molten Core and Blackwing Lair, with Onyxia's Lair air phase below. The raid
+rule engine arms a bot's raid strategy on entering Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or
+Onyxia's Lair, and the shared boss-fight strategy starts and stops with each encounter that carries rows. Molten
+Core's, Blackwing Lair's and Onyxia's Lair's rows ship now; the other raids' rows arrive with their own tickets, so a
+raid without rows still runs no rule.
 
 ## What a party sees
 
@@ -40,7 +41,7 @@ ship now; the other raids' rows arrive with their own tickets, so a raid without
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
   boss. A seat is given up after three refused moves, and the bot falls back to its ordinary reach.
 
-## Which dungeons have rows
+## Which dungeons and raids have rows
 
 | Dungeon | Map | Tactic rows | Stand rows |
 |:---|:---|:---|:---|
@@ -51,22 +52,21 @@ ship now; the other raids' rows arrive with their own tickets, so a raid without
 | Zul'Farrak | 209 | 8 | 9 |
 | Scholomance | 289 | 8 | 37 |
 | Stratholme | 329 | 8 | 11 |
+| Molten Core | 409 | 8 | 11 |
+| Blackwing Lair | 469 | 8 | — |
+| Onyxia's Lair | 249 | 2 | — |
 
 A map without a row plays exactly as before. The five-mans' rows are
 `forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations.
+The raids' rows are `forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_molten_core.sql`,
+`forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql` and
+`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_onyxia.sql`.
 Every row's boss entry and spell id is ForeverCore's own world data (verified against the client DB2 and the world
 `smart_scripts`/classic scripts); a spell ForeverCore does not carry is not listed.
 
 ## Which raids have rows
 
-Molten Core and Blackwing Lair are the first raids with rows:
-`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_molten_core.sql` and
-`forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql`.
-
-| Raid | Map | Tactic rows | Stand rows | What runs |
-|:---|:---|:---|:---|:---|
-| Molten Core | 409 | 8 | 11 | Magmadar, Garr, Shazzrah, Golemagg, Baron Geddon |
-| Blackwing Lair | 469 | 8 | — | Razorgore, Vaelastrasz, Broodlord, Chromaggus and Nefarian |
+Molten Core, Blackwing Lair and Onyxia's Lair are the first raids with rows. Per-boss detail:
 
 ### Molten Core
 
@@ -150,13 +150,14 @@ seats leaves the extra bot unseated (it keeps the reactive dodge).
 Bots run boss tactics when all of these hold:
 
 - `AiPlayerbot.DungeonTactics` is on (default 1), or the bot is in a group a remote commander has bound.
-- The bot is on a map with rows (a five-man or a raid map; a map without rows pays nothing).
+- The bot is on a map with rows (the five-mans or a raid such as Molten Core, Blackwing Lair or Onyxia's Lair; a map
+  without rows pays nothing).
 - The bot has the `boss tactics` strategy in combat, which the dungeon strategy adds on that map.
 
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides
 in combat, so a threat wipe does not cost a bot its seat.
 
-## Raids
+## The shared raid kinds
 
 The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
@@ -176,10 +177,44 @@ The optional kinds keep their own keys, off by default:
 either beyond the boss tactics switch. The Blackwing Lair strategy's suppression, sand, Ice Block and step-out rows
 also run without a per-kind key.
 
+## Onyxia's Lair
+
+Onyxia's Lair is map 249 and Onyxia is ForeverCore's 10184. Entering the lair arms `onyxia's lair`; engaging her arms
+`raid boss fight`, and the fight strategy drops when she dies, the raid wipes or the bot leaves. The encounter follows
+her three phases:
+
+- **Ground (100-65% and 40-0%)**: ordinary combat. A GameMaster driving the test path keeps the `onyxia ground` action
+  in charge with `.tb onyxia <bot> ground <boss-guid> <tank>`; the fight strategy adds nothing there and does not
+  duplicate that path.
+- **Air (65-40%)**: the core marks the flight with the Hover aura 17131 (and the usual `IsFlying()` transition). While
+  she hovers:
+  - **Deep Breath**: on the warning (she stands still with no target for the 5 s cast) every bot runs to the nearest of
+    the two safe pockets on its own side of the breath lane. The lane comes from the breath spell or from the direction
+    she faces; a bot already inside the 5 yd pocket holds.
+  - **Whelps**: the AoE-capable ranged damage dealers (hunter, mage, warlock, shaman, druid) take the nearest live
+    whelp (11262) within 40 yd, and keep it against the generic re-pick. A whelp standing inside an egg's trigger
+    circle is left alone.
+  - **Eggs**: a bot inside the 12 yd danger circle of an unbroken Onyxia Egg (176511: a 10 yd trap plus margin) walks
+    out to the nearest cave mouth before the trap hatches whelps.
+  - **Boss duty**: ranged damage dealers that are not on the whelp crew put Onyxia back as their target; melee cannot
+    reach her in the air and keep to the adds.
+- **Landing**: the Hover aura goes and the air rows stand down; ground behaviour resumes.
+
+`AiPlayerbot.OnyxiaWhelpsAndEggs` (default 1) gates the whelp and egg work. The two rows the encounter carries are
+`spread` (9 yd, Fireball splash) behind `AiPlayerbot.DungeonRunBossSpread` and `ranged_only` (10 yd up) behind
+`AiPlayerbot.DungeonRunRangedOnly`.
+
+No stand rows ship for the lair: the safe pockets depend on the breath lane the core picks at cast time, so they are
+computed by the fight rows instead of being a static `ai_boss_stand` set.
+
+The GameMaster test path still works on top of the same state: `.tb onyxia <bot> observe <boss-guid>` follows the
+phases in the log, `.tb onyxia <bot> ground <boss-guid> <tank>` drives the ground phase, and `status`/`off` report or
+forget it.
+
 ## Not on ForeverCore yet
 
-The other five raids' boss rows (Naxxramas, Ahn'Qiraj ruins and temple, Zul'Gurub and Onyxia's Lair) arrive with
-their own tickets, along with `add_crew`, pull gates, the seek walk-out and meet ladder, spread ring slots, and the
+The other raids' boss rows (Naxxramas, Ahn'Qiraj ruins and temple and Zul'Gurub) arrive per raid, along with
+`add_crew`, pull gates, the seek walk-out and meet ladder, spread ring slots, and the
 `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
 
 ## Checks
@@ -194,5 +229,7 @@ their own tickets, along with `add_crew`, pull gates, the seek walk-out and meet
 - `forever/tools/test_boss_tactics_blackwing_lair.py` holds the BWL rows to the core scripts' ability and add data and
   checks the code answers the rows cannot express.
 - `tools/test_blackwing_lair_policy.cpp` feeds the BWL rows through the table and checks the raid's decisions.
+- `tools/test_onyxia_air_policy.cpp` covers the phase switch, the Deep Breath lane and safe pocket, the whelp crew,
+  the egg step-out and the boss duty, and holds the lair's world rows.
 - `tools/test_boss_stand_reader.cpp` seats a multi-bot set, slides a window into its hold and releases it, and
   `tools/test_boss_stand_policy.cpp` covers the seat planner.

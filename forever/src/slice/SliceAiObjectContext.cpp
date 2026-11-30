@@ -64,6 +64,7 @@
 #include "playerbot/strategy/actions/MoveToRpgTargetAction.h"
 #include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/actions/OnyxiaAirActions.h"
 #include "playerbot/strategy/actions/OutfitAction.h"
 #include "playerbot/strategy/actions/PoolGearTopUpAction.h"
 #include "playerbot/strategy/actions/PositionAction.h"
@@ -179,6 +180,7 @@
 #include "playerbot/strategy/triggers/GuildTriggers.h"
 #include "playerbot/strategy/triggers/HealthTriggers.h"
 #include "playerbot/strategy/triggers/LootTriggers.h"
+#include "playerbot/strategy/triggers/OnyxiaAirTriggers.h"
 #include "playerbot/strategy/triggers/PullTriggers.h"
 #include "playerbot/strategy/triggers/PvpTriggers.h"
 #include "playerbot/strategy/triggers/RaidConsumableTrigger.h"
@@ -437,7 +439,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (193 of its keys)
+    // the registry of ActionContext (197 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -624,6 +626,10 @@ namespace slice
             creators["use hourglass sand"] = [](PlayerbotAI* ai) { return new UseHourglassSandAction(ai); };
             creators["back off razorgore"] = [](PlayerbotAI* ai) { return new RazorgoreBackOffAction(ai); };
             creators["move away from broodlord"] = [](PlayerbotAI* ai) { return new BroodlordMoveAwayAction(ai); };
+            creators["onyxia breath safe zone"] = [](PlayerbotAI* ai) { return new OnyxiaBreathSafeZoneAction(ai); };
+            creators["onyxia kill whelps"] = [](PlayerbotAI* ai) { return new OnyxiaKillWhelpsAction(ai); };
+            creators["onyxia avoid eggs"] = [](PlayerbotAI* ai) { return new OnyxiaAvoidEggsAction(ai); };
+            creators["onyxia attack boss"] = [](PlayerbotAI* ai) { return new OnyxiaAttackBossAction(ai); };
             creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
             creators["world buff"] = [](PlayerbotAI* ai) { return new WorldBuffAction(ai); };
             creators["set return position"] = [](PlayerbotAI* ai) { return new SetReturnPositionAction(ai); };
@@ -755,7 +761,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (216 of its keys)
+    // the registry of TriggerContext (220 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -967,6 +973,10 @@ namespace slice
             creators["nefarian wild magic"] = [](PlayerbotAI* ai) { return new NefarianWildMagicTrigger(ai); };
             creators["razorgore ranged"] = [](PlayerbotAI* ai) { return new RazorgoreRangedTrigger(ai); };
             creators["broodlord ranged"] = [](PlayerbotAI* ai) { return new BroodlordRangedTrigger(ai); };
+            creators["onyxia deep breath"] = [](PlayerbotAI* ai) { return new OnyxiaDeepBreathTrigger(ai); };
+            creators["onyxia whelps"] = [](PlayerbotAI* ai) { return new OnyxiaWhelpsTrigger(ai); };
+            creators["onyxia eggs near"] = [](PlayerbotAI* ai) { return new OnyxiaEggsNearTrigger(ai); };
+            creators["onyxia airborne"] = [](PlayerbotAI* ai) { return new OnyxiaAirborneTrigger(ai); };
             creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
             creators["force rebuff pending"] = [](PlayerbotAI* ai) { return new ForceRebuffPendingTrigger(ai); };
             creators["need world buff"] = [](PlayerbotAI* ai) { return new NeedWorldBuffTrigger(ai); };
@@ -1387,7 +1397,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 107, kActions = 291, kTriggers = 312, kValues = 283;
+    constexpr unsigned kStrategies = 107, kActions = 295, kTriggers = 316, kValues = 283;
 }
 }
 

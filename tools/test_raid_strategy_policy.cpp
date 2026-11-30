@@ -81,6 +81,18 @@ int main()
     assert(!RaidBossFightLeaveDue(false, false, true, false));
     assert(!RaidBossFightLeaveDue(true, true, true, false));
 
+    // A hovering boss clears its target and stops chasing (Onyxia's phase 2). A bot whose own combat reference to it
+    // lapsed is still in the encounter while both sides are in the fight within reach, and the fight strategy stays.
+    assert(RaidBossEncounterAlive(true, true, true, true, true, 80.0f, false));    // direct engagement
+    assert(RaidBossEncounterAlive(false, true, true, true, true, 80.0f, false));   // air phase, no direct ref
+    assert(!RaidBossEncounterAlive(false, false, true, true, true, 10.0f, false)); // boss out of combat
+    assert(!RaidBossEncounterAlive(false, true, false, true, true, 10.0f, false)); // bot out of combat
+    assert(!RaidBossEncounterAlive(false, true, true, false, true, 10.0f, false)); // another map
+    assert(!RaidBossEncounterAlive(false, true, true, true, false, 10.0f, false)); // not attackable
+    assert(!RaidBossEncounterAlive(false, true, true, true, true, 80.1f, false));  // out of reach
+    assert(!RaidBossEncounterAlive(false, true, true, true, true, 10.0f, true));   // evading: the fight is over
+    assert(!RaidBossEncounterAlive(true, true, true, true, true, 10.0f, true));    // evading outranks direct combat
+
     std::cout << "PASS: raid strategies enter and leave with their map, the fight strategy follows the encounter\n";
     return 0;
 }

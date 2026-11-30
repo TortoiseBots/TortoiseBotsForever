@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 581 keys, 572 with a literal default, 9 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
-# 136 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 582 keys, 573 with a literal default, 9 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
+# 135 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -1660,6 +1660,9 @@ AiPlayerbot.ProtPaladinDungeonWisdom = 1
 
 # AiPlayerbot.HolyPaladinMeleeWeave  (bool, PlayerbotAIConfig.cpp:1506)
 AiPlayerbot.HolyPaladinMeleeWeave = 1
+
+# AiPlayerbot.OnyxiaWhelpsAndEggs  (bool, PlayerbotAIConfig.cpp:1507)
+AiPlayerbot.OnyxiaWhelpsAndEggs = 1
 
 # AiPlayerbot.DungeonTactics  (bool, PlayerbotAIConfig.cpp:1508)
 AiPlayerbot.DungeonTactics = 1
