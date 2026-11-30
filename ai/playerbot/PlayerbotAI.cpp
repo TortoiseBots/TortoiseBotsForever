@@ -810,6 +810,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             {
                 PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
             }
+            // The item cheat also hands a rogue or warrior the level's thrown
+            // weapon; a bow/gun holder keeps its ammo instead.
+            PlayerbotFactory(bot, bot->GetLevel(), 0).InitThrown();
         }
         // Never-empty kit rations (owner addendum): pool-only sibling of the
         // ammo refill above. The cheat eat/drink runs on spells, so the stack

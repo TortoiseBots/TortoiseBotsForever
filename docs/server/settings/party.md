@@ -435,9 +435,3 @@ Turn single triggers on or off.
 ### `TortoiseBots.RaidChat.BotCooldownSeconds`, `.GroupGapSeconds`, `.GroupPerMinute`
 The two gaps and the group cap: per-bot seconds (2-120), the shortest gap in a group in seconds (1-30), and the most lines in a group in any minute (1-30).
 **Default:** `8` / `3` / `6` · **Restart:** not needed (`.reload config`)
-
-## Not in this build
-
-These settings from the Turtle WoW version have no effect in the ForeverCore build:
-
-- **Cheat flags** (`BotCheats`, `RndBotCheats`): bots play by normal game rules here; none of the cheat keywords is applied.
