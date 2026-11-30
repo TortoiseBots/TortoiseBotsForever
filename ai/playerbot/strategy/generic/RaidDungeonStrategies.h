@@ -60,8 +60,9 @@ namespace ai
         AhnqirajTempleDungeonStrategy(PlayerbotAI* ai) : RaidDungeonStrategy(ai, "ahn'qiraj temple") {}
     };
 
-    // The per-encounter layer every raid strategy switches on while an engaged boss has live rule rows. It is empty
-    // until a raid ticket adds its fight rows; the switch itself is what a raid's encounter work hooks into.
+    // The per-encounter layer every raid strategy switches on while an engaged boss has live rule rows. Its Onyxia's
+    // Lair rows are the air phase (the fight switch itself is what a raid's encounter work hooks into); another raid's
+    // rows arrive with its own ticket.
     class RaidBossFightStrategy : public Strategy
     {
     public:
@@ -69,7 +70,10 @@ namespace ai
         std::string getName() override { return "raid boss fight"; }
 
     private:
+        void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitDeadTriggers(std::list<TriggerNode*>& triggers) override;
+        void InitReactionTriggers(std::list<TriggerNode*>& triggers) override;
+        void InitCombatMultipliers(std::list<Multiplier*>& multipliers) override;
     };
 }

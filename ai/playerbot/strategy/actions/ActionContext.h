@@ -85,6 +85,7 @@
 #include "WorldBuffTravelActions.h"
 
 #include "OnyxiasLairDungeonActions.h"
+#include "OnyxiaAirActions.h"
 #include "BossTacticsActions.h"
 #include "MoltenCoreDungeonActions.h"
 #include "BlackwingLairDungeonActions.h"
@@ -390,6 +391,10 @@ namespace ai
             creators["disable raid dungeon strategy"] = [](PlayerbotAI* ai) { return new RaidDungeonLeaveStrategyAction(ai); };
             creators["enable raid boss fight strategy"] = [](PlayerbotAI* ai) { return new RaidBossFightEnableStrategyAction(ai); };
             creators["disable raid boss fight strategy"] = [](PlayerbotAI* ai) { return new RaidBossFightDisableStrategyAction(ai); };
+            creators["onyxia breath safe zone"] = [](PlayerbotAI* ai) { return new OnyxiaBreathSafeZoneAction(ai); };
+            creators["onyxia kill whelps"] = [](PlayerbotAI* ai) { return new OnyxiaKillWhelpsAction(ai); };
+            creators["onyxia avoid eggs"] = [](PlayerbotAI* ai) { return new OnyxiaAvoidEggsAction(ai); };
+            creators["onyxia attack boss"] = [](PlayerbotAI* ai) { return new OnyxiaAttackBossAction(ai); };
             creators["enable boss tactics strategy"] = [](PlayerbotAI* ai) { return new BossTacticsEnableStrategyAction(ai); };
             creators["disable boss tactics strategy"] = [](PlayerbotAI* ai) { return new BossTacticsDisableStrategyAction(ai); };
             creators["boss tactics interrupt"] = [](PlayerbotAI* ai) { return new BossTacticsInterruptAction(ai); };
