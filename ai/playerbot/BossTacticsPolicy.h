@@ -1504,12 +1504,28 @@ namespace ai
     }
 
     // With no exit found, whether the walk under way at least has to stop: its current leg (the bot to the spline's next
-    // point) ends nearer to the caster than the bot stands now, so it carries the bot deeper into the blast.
+    // point) starts toward the caster (the leg's direction against the caster-to-bot direction), so it carries the bot
+    // deeper into the blast, also when the leg ends beyond him on the far side (review of 3aab9a25e, medium 3).
     inline bool LegHeadsDeeper(float casterX, float casterY, float botX, float botY, float nextX, float nextY)
     {
-        const float now = (botX - casterX) * (botX - casterX) + (botY - casterY) * (botY - casterY);
-        const float next = (nextX - casterX) * (nextX - casterX) + (nextY - casterY) * (nextY - casterY);
-        return next < now;
+        return (nextX - botX) * (botX - casterX) + (nextY - botY) * (botY - casterY) < 0.0f;
+    }
+
+    // How long a failed exit search is not repeated, and how far the bot or the caster has to move to search again
+    // sooner (review of 3aab9a25e, medium 1: every failed update planned all 36 routes again).
+    constexpr std::uint32_t kBlastExitRetryMs = 1000;
+    constexpr float kBlastExitRetryMoveYd = 2.0f;
+
+    // Whether a new exit search is due after the last failed one: none failed yet, the retry time passed (wrap-safe), or
+    // the bot or the caster moved at least kBlastExitRetryMoveYd since.
+    inline bool BlastExitSearchDue(bool failedBefore, std::uint32_t failedMs, std::uint32_t nowMs, float botMovedYd,
+                                   float casterMovedYd)
+    {
+        if (!failedBefore)
+            return true;
+        if (static_cast<std::uint32_t>(nowMs - failedMs) >= kBlastExitRetryMs)
+            return true;
+        return botMovedYd >= kBlastExitRetryMoveYd || casterMovedYd >= kBlastExitRetryMoveYd;
     }
 
     // Whether a walk under way has to stop because a worn blast now covers the bot: the bot stands within radius +
@@ -1528,11 +1544,13 @@ namespace ai
         return AuraBlastHoldsPath(blastX, blastY, radius, route);
     }
 
-    // Whether the walk under way is the escape the walk-out launched: it launched one (`escaping`) and the walk's end is
-    // that escape's end (within 1 yd). Only that walk is kept; any other walk or cast is broken off for a new escape.
-    inline bool EscapeWalkKept(bool escaping, float escapeX, float escapeY, float endX, float endY)
+    // Whether the walk under way is the escape the walk-out launched: it launched one (`escaping`), the running spline is
+    // that very spline (`sameSpline`: the core's spline id), and its end is still outside the blast where the caster
+    // stands now (`endOutsideNow`). Only that walk is kept; any other walk or cast is broken off for a new escape (review
+    // of 3aab9a25e, medium 2: an endpoint match alone accepted a later walk to an old escape point).
+    inline bool EscapeWalkKept(bool escaping, bool sameSpline, bool endOutsideNow)
     {
-        return escaping && (endX - escapeX) * (endX - escapeX) + (endY - escapeY) * (endY - escapeY) <= 1.0f;
+        return escaping && sameSpline && endOutsideNow;
     }
 
     // Whether a tank_hold row lists a creature of `casterEntry`: this caster's avoid_cast blast may be held by a tank

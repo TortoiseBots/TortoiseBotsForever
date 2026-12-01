@@ -524,12 +524,23 @@ static void InfernoMovesStayOut()
     // No exit at all: a walk whose next leg goes nearer him is stopped; one heading out is left alone.
     CHECK(LegHeadsDeeper(0.0f, 0.0f, 10.0f, 0.0f, 6.0f, 0.0f));
     CHECK(!LegHeadsDeeper(0.0f, 0.0f, 10.0f, 0.0f, 14.0f, 0.0f));
+    // Review of 3aab9a25e (medium 3): a leg from (10, 0) to (-15, 0) ends farther away but goes straight through him.
+    CHECK(LegHeadsDeeper(0.0f, 0.0f, 10.0f, 0.0f, -15.0f, 0.0f));
+    CHECK(!LegHeadsDeeper(0.0f, 0.0f, 10.0f, 0.0f, 10.0f, 8.0f));     // sideways along the ring: not deeper
+    // Review of 3aab9a25e (medium 1): a failed search waits a second, unless the bot or the caster moved 2 yd.
+    CHECK(BlastExitSearchDue(false, 0, 0, 0.0f, 0.0f));
+    CHECK(!BlastExitSearchDue(true, 1000, 1500, 0.5f, 0.0f));
+    CHECK(BlastExitSearchDue(true, 1000, 2000, 0.0f, 0.0f));
+    CHECK(BlastExitSearchDue(true, 1000, 1100, 2.0f, 0.0f));
+    CHECK(BlastExitSearchDue(true, 1000, 1100, 0.0f, 2.5f));
+    CHECK(BlastExitSearchDue(true, 0xFFFFFF00u, 0x00000400u, 0.0f, 0.0f));   // wrap-safe
 
-    // The walk under way is kept only when it is the escape the walk-out launched: same end within 1 yd. A reach whose
-    // end lies outside on the far side is not that escape, so it is broken off.
-    CHECK(EscapeWalkKept(true, 23.0f, 0.0f, 23.4f, 0.3f));
-    CHECK(!EscapeWalkKept(true, 23.0f, 0.0f, -25.0f, 0.0f));
-    CHECK(!EscapeWalkKept(false, 23.0f, 0.0f, 23.0f, 0.0f));
+    // Review of 3aab9a25e (medium 2): kept only as the very spline launched, and only while its end is outside the
+    // blast where he stands now; a later walk to the old escape point, or one he has since moved onto, is not.
+    CHECK(EscapeWalkKept(true, true, true));
+    CHECK(!EscapeWalkKept(true, false, true));     // another walk that happens to end at the old point
+    CHECK(!EscapeWalkKept(true, true, false));     // he moved: the old exit is inside the blast now
+    CHECK(!EscapeWalkKept(false, true, true));
 
     // A path judged leg by leg: a navmesh route around his far side ends outside but passes within 22 yd: held. The
     // same start and end by a wide route: free.

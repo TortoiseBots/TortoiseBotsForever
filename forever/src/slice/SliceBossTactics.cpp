@@ -1455,11 +1455,19 @@ bool BossTacticsAvoidCastAction::Execute(Event&)
     if (!bot->movespline->Finalized())
     {
         auto const& end=bot->movespline->FinalDestination();
-        if (EscapeWalkKept(escaping,escapeX,escapeY,end.x,end.y)) return true;
+        float const need=danger.radius+kAvoidBlastMargin;
+        bool const endOutside=(end.x-cx)*(end.x-cx)+(end.y-cy)*(end.y-cy)>=need*need;
+        if (EscapeWalkKept(escaping,bot->movespline->GetId()==escapeSplineId,endOutside)) return true;
     }
     escaping=false;
     CheckedMove move(ai);
     if (!move.Allowed()) return false;
+    // A search that found no exit is not repeated for a second unless the bot or the caster moved (review of 3aab9a25e,
+    // medium 1); the walk under way is still stopped if it goes deeper (below).
+    uint32 const nowMs=WorldTimer::getMSTime();
+    bool const searchDue=BlastExitSearchDue(exitFailed,exitFailedMs,nowMs,
+        std::hypot(bot->GetPositionX()-exitFailedBotX,bot->GetPositionY()-exitFailedBotY),
+        std::hypot(cx-exitFailedCasterX,cy-exitFailedCasterY));
     // Ranked exits (review of 9415daea2, high): ring by ring (radius + 3, + 6, + 10), every direction from straight out
     // round, each planned on the navmesh; the route with the least length inside the blast wins (PickBlastExit), so a
     // short turn inward around terrain is taken when it is the quickest way out. A wider ring is planned only when no
@@ -1467,9 +1475,9 @@ bool BossTacticsAvoidCastAction::Execute(Event&)
     float const away=std::atan2(bot->GetPositionY()-cy,bot->GetPositionX()-cx);
     for (float ring:kBlastExitRingsYd)
     {
+        if (!searchDue) break;
         std::vector<Movement::PointsArray> planned;
         std::vector<std::vector<BlastPoint>> routes;
-        std::vector<std::pair<float,float>> ends;
         for (int k=0;k<kBlastExitDirections;++k)
         {
             float const turn=float((k+1)/2)*(6.2831853f/kBlastExitDirections)*((k%2)?1.0f:-1.0f);
@@ -1481,15 +1489,20 @@ bool BossTacticsAvoidCastAction::Execute(Event&)
             for (auto const& p:points) route.push_back({p.x,p.y});
             planned.push_back(points);
             routes.push_back(route);
-            ends.push_back({points.back().x,points.back().y});   // the walk's own end (EscapeWalkKept)
         }
         int const pick=PickBlastExit(cx,cy,danger.radius,routes);
         if (pick<0) continue;
         if (bot->IsNonMeleeSpellCast(false)) bot->InterruptNonMeleeSpells(false);
         bot->GetMotionMaster()->Clear();
         move.Launch(planned[pick]);
-        escaping=true;escapeX=ends[pick].first;escapeY=ends[pick].second;
+        escaping=true;escapeSplineId=bot->movespline->GetId();exitFailed=false;
         Note(bot,"avoid-cast",danger.caster);return true;
+    }
+    if (searchDue)
+    {
+        exitFailed=true;exitFailedMs=nowMs;
+        exitFailedBotX=bot->GetPositionX();exitFailedBotY=bot->GetPositionY();
+        exitFailedCasterX=cx;exitFailedCasterY=cy;
     }
     // No exit could start: at least stop a walk carrying the bot deeper in (review of 9415daea2, high).
     if (!bot->movespline->Finalized())

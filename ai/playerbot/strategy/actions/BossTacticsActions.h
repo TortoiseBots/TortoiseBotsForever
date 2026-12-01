@@ -464,8 +464,11 @@ namespace ai
     private:
         // The escape this action launched last (EscapeWalkKept): only that walk is left running.
         bool escaping = false;
-        float escapeX = 0.0f;
-        float escapeY = 0.0f;
+        std::uint32_t escapeSplineId = 0;   // the core's id of the escape spline launched (EscapeWalkKept)
+        // The last exit search that found nothing (BlastExitSearchDue): when, and where the bot and the caster stood.
+        bool exitFailed = false;
+        std::uint32_t exitFailedMs = 0;
+        float exitFailedBotX = 0.0f, exitFailedBotY = 0.0f, exitFailedCasterX = 0.0f, exitFailedCasterY = 0.0f;
     };
 
     // The bot walks to its seat of the stand set that applies now (ai_boss_stand), once.
