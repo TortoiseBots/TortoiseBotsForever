@@ -330,14 +330,24 @@ BossInterruptScan FindBossInterrupt(PlayerbotAI* ai,Player*,BossTacticsFight con
 Unit* FindBossKillFirst(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight)
 {
     if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot) || Ordered(ai)) return nullptr;
-    Unit* best=nullptr;unsigned priority=256;
-    for (auto* row:fight.rows)
-        if (row->kind==BossTacticKind::KillFirst)
-            for (Unit* unit:fight.units)
-                if (unit->GetEntry()==row->targetEntry && !unit->HasBreakableByDamageCrowdControlAura() &&
-                    (row->priority<priority || (row->priority==priority && (!best || unit->GetGUID()<best->GetGUID()))))
-                { best=unit;priority=row->priority; }
-    return best;
+    FiveManKillFirstPick pick;
+    for (size_t i=0;i<fight.units.size();++i)
+    {
+        Unit* unit=fight.units[i];
+        if (unit->HasBreakableByDamageCrowdControlAura()) continue;
+        int priority=256;
+        for (auto* row:fight.rows)
+            if (row->kind==BossTacticKind::KillFirst && TacticSubjectEntry(*row)==unit->GetEntry() &&
+                int(row->priority)<priority)
+                priority=int(row->priority);
+        if (priority>=256) continue;
+        Unit* victim=unit->GetVictim();
+        Player* victimPlayer=victim?victim->GetCharmerOrOwnerPlayerOrPlayerItself():nullptr;
+        bool const victimIsHealer=victimPlayer && bot->GetGroup() && victimPlayer->GetGroup()==bot->GetGroup() &&
+            PlayerbotAI::IsHeal(victimPlayer);
+        ConsiderFiveManKillFirst(pick,int(i),{priority,bot->GetDistance(unit),victimIsHealer});
+    }
+    return pick.index>=0?fight.units[size_t(pick.index)]:nullptr;
 }
 Unit* FindBossFrontDanger(PlayerbotAI*,Player* bot,BossTacticsFight const& fight)
 {
@@ -367,11 +377,16 @@ bool HoldsCasterCast(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight,U
     Player* victimPlayer=victim?victim->ToPlayer():nullptr;
     bool const onBot=victim==bot;
     bool const onNonTank=victimPlayer && !PlayerbotAI::IsTank(victimPlayer);
-    bool const targetsCaster=ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get()==caster;
     bool const tankHoldRow=HasTankHold(fight.rows,caster->GetEntry());
-    // A worn blast (avoid_cast `aura`) clears the tanks too, as an `all` row does.
-    bool const allRow=AvoidCastAllRow(fight.rows,caster->GetEntry(),CastId(caster,CURRENT_GENERIC_SPELL),
-        CastId(caster,CURRENT_CHANNELED_SPELL)) || AuraBlastOf(fight,caster)>0;
+    // A hold can leave "current target" behind, so a tank whose "tank target" is the caster counts too; the value is read
+    // only for a caster a tank_hold row lists.
+    bool const targetsCaster=ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get()==caster ||
+        (tankHoldRow && ai->GetAiObjectContext()->GetValue<Unit*>("tank target")->Get()==caster);
+    // An `all` cast row sends the tanks out only with DungeonRunAvoidCastAll on (#541); a worn blast (avoid_cast `aura`,
+    // Inferno) always clears every role, tanks included: staying in it is no tank's job.
+    bool const allRow=(sPlayerbotAIConfig.dungeonRunAvoidCastAll &&
+        AvoidCastAllRow(fight.rows,caster->GetEntry(),CastId(caster,CURRENT_GENERIC_SPELL),
+            CastId(caster,CURRENT_CHANNELED_SPELL))) || AuraBlastOf(fight,caster)>0;
     return HoldsCaster(true,onBot,onNonTank,targetsCaster,tankHoldRow,allRow);
 }
 BossCastDanger FindBossCastDanger(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight)

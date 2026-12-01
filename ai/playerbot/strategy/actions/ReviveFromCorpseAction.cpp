@@ -20,6 +20,9 @@
 #include "Phasing/PhasingHandler.h"
 #include "TbBotMgr.h"
 
+#include <algorithm>
+#include <utility>
+
 using namespace ai;
 
 namespace
@@ -119,12 +122,91 @@ static constexpr float kSpiritHealerStallProgressYd = 5.0f;
 static constexpr float kSpiritStepYd = 10.0f;
 
 
-// The core's managed-bot repop hook (BotPlayerAdapter::GetBotRepopEntrance): no door is picked here, so the core keeps
-// GetMapEntranceTrigger (0 = no answer; the core re-checks the id it gets back).
+// The door into the corpse's map whose destination lies nearest the corpse
+// (CorpseEntrancePolicy.h): a map with several doors (Scarlet Monastery's four
+// wings) is entered where the body lies, not by the door nearest the ghost.
+// Only external entrances count: a trigger on an open-world map that leads onto
+// another map (never an intra-instance teleport, never a door inside another
+// instance). `rules` say which of those may be taken. None: false, the caller
+// keeps its fallback.
+static bool FindEntranceTriggerByRules(uint32 corpseMapId, WorldPosition const& botPos,
+    WorldPosition const& corpsePos, CorpseEntranceRules const& rules,
+    AreaTriggerEntry const*& outAtEntry, AreaTriggerTeleport const*& outAt)
+{
+    outAtEntry = nullptr;
+    outAt = nullptr;
+    std::vector<CorpseEntranceCandidate> candidates;
+    std::vector<std::pair<AreaTriggerEntry const*, AreaTriggerTeleport const*>> doors;
+
+    for (uint32 i = 0; i < sAreaTriggerStore.GetNumRows(); ++i)
+    {
+        AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(i);
+        if (!atEntry)
+            continue;
+
+        AreaTriggerTeleport const* at = sObjectMgr->GetAreaTrigger(i);
+        if (!at || at->Loc.GetMapId() != corpseMapId)
+            continue;
+
+        uint32 const atMap = atEntry->ContinentID;
+        MapEntry const* sourceMap = sMapStore.LookupEntry(atMap);
+        bool const onGhostMap = atMap == rules.ghostMap;
+        CorpseEntranceCandidate c;
+        c.triggerId = i;
+        c.sourceMap = atMap;
+        c.sourceInstanceable = !sourceMap || sourceMap->Instanceable(); // unknown map: never a door
+        c.destX = at->Loc.GetPositionX();
+        c.destY = at->Loc.GetPositionY();
+        c.destZ = at->Loc.GetPositionZ();
+        c.ghostSqYd = onGhostMap ? botPos.sqDistance2d(WorldPosition(atMap, atEntry->Pos.X, atEntry->Pos.Y, atEntry->Pos.Z)) : -1.0f;
+        candidates.push_back(c);
+        doors.emplace_back(atEntry, at);
+    }
+
+    int const pick = PickCorpseEntrance(candidates, corpsePos.getX(), corpsePos.getY(), corpsePos.getZ(), rules);
+    if (pick < 0)
+        return false;
+    outAtEntry = doors[static_cast<size_t>(pick)].first;
+    outAt = doors[static_cast<size_t>(pick)].second;
+    return true;
+}
+
+// The corpse run: the walk takes the doors on the ghost's own map; the 300 s
+// timeout (it teleports) those on the ghost's map or on the map the instance is
+// entered from (MapEntry::CorpseMapID, the ghost-mode entrance map).
+static bool FindInstanceEntranceTrigger(uint32 corpseMapId, uint32 botMapId, WorldPosition const& botPos,
+    WorldPosition const& corpsePos, bool timeout,
+    AreaTriggerEntry const*& outAtEntry, AreaTriggerTeleport const*& outAt)
+{
+    CorpseEntranceRules rules;
+    rules.destMap = corpseMapId;
+    rules.ghostMap = botMapId;
+    rules.timeout = timeout;
+    if (MapEntry const* corpseMap = sMapStore.LookupEntry(corpseMapId))
+        rules.entranceMap = corpseMap->CorpseMapID;
+    return FindEntranceTriggerByRules(corpseMapId, botPos, corpsePos, rules, outAtEntry, outAt);
+}
+
+// The core's managed-bot repop hook: a bot released inside dungeon `dungeonMapId`
+// revives at the door nearest its corpse (RepopEntranceRules), on validated maps
+// only. 0: no answer, the core keeps GetMapEntranceTrigger. The return is the
+// world_safe_locs id of that door's destination, the id InstanceScript stores.
 uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, float corpseY, float corpseZ)
 {
-    (void)bot; (void)dungeonMapId; (void)corpseX; (void)corpseY; (void)corpseZ;
-    return 0;
+    if (!bot || !RepopDoorMapValidated(dungeonMapId))
+        return 0;
+    MapEntry const* dungeonMap = sMapStore.LookupEntry(dungeonMapId);
+    if (!dungeonMap)
+        return 0;
+    AreaTriggerEntry const* atEntry = nullptr;
+    AreaTriggerTeleport const* at = nullptr;
+    WorldPosition const corpsePos(dungeonMapId, corpseX, corpseY, corpseZ);
+    if (!FindEntranceTriggerByRules(dungeonMapId, WorldPosition(bot), corpsePos,
+            RepopEntranceRules(dungeonMapId, dungeonMap->CorpseMapID), atEntry, at))
+        return 0;
+    sLog.outDetail("[BOT REPOP] %s: released in map %u at %.1f %.1f %.1f, revives at entrance trigger %u (world_safe_locs %u)",
+        (bot->GetName().c_str()), dungeonMapId, corpseX, corpseY, corpseZ, atEntry->ID, at->ID);
+    return at->ID;
 }
 
 bool ReviveFromCorpseAction::Execute(Event& event)
@@ -304,13 +386,70 @@ bool FindCorpseAction::Execute(Event& event)
         }
     }
 
+    // Five minutes dead inside an instance without reaching the body: give up the
+    // corpse run, revive at the entrance nearest the body, and teleport the living
+    // bot there. The walk takes the doors on the ghost's own map; this timeout
+    // teleports, so it may also take a door on the map the instance is entered
+    // from (CorpseEntrancePolicy.h), with the core's own trigger as the fallback.
+    if (corpseInDungeon && deadTime >= 5 * MINUTE)
+    {
+        AreaTriggerEntry const* entranceTrigger = nullptr;
+        AreaTriggerTeleport const* entranceTeleport = nullptr;
+        if (!FindInstanceEntranceTrigger(dungeonMapId, botPos.GetMapId(), botPos, corpsePos, true, entranceTrigger, entranceTeleport))
+            entranceTeleport = sObjectMgr->GetMapEntranceTrigger(dungeonMapId);
+        if (entranceTeleport)
+        {
+            sLog.outBasic("[BOT CORPSE] %s: instance corpse run timeout (%llds >= 300s), appearing revived at dungeon entrance (map %u, trigger %u)",
+                (bot->GetName().c_str()), (long long)deadTime, dungeonMapId, entranceTrigger ? entranceTrigger->ID : 0u);
+            bot->GetMotionMaster()->Clear();
+            // Resurrect BEFORE the teleport. TeleportTo onto another map is async:
+            // the player is pulled off its map and m_currMap is null until the
+            // worldport ack lands next tick, and Player::ResurrectPlayer -> GetMap()
+            // asserts on a mapless player. Never resurrect a mapless bot.
+            if (!bot->FindMap())
+                return true;
+            bot->ResurrectPlayer(0.5f, false);
+            bot->SpawnCorpseBones();
+            bot->TeleportTo(entranceTeleport->Loc.GetMapId(), entranceTeleport->Loc.GetPositionX(),
+                entranceTeleport->Loc.GetPositionY(), entranceTeleport->Loc.GetPositionZ(),
+                entranceTeleport->Loc.GetOrientation());
+            bot->SaveToDB();
+            SET_AI_VALUE(bool, "corpse run", false);
+            return true;
+        }
+    }
+
     if (botPos.GetMapId() != corpsePos.GetMapId())
     {
-        // A corpse is never cross-map: the ghost stays where it is, and the host's rescue is the only way out of a body on
-        // another map.
-        sLog.outDetail("[BOT CORPSE] %s: find corpse - corpse on map %u, the bot on %u: a cross-map corpse is not walked",
-            (bot->GetName().c_str()), corpsePos.GetMapId(), botPos.GetMapId());
-        return false;
+        AreaTriggerEntry const* entranceTrigger = nullptr;
+        AreaTriggerTeleport const* entranceTeleport = nullptr;
+        if (FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos, corpsePos, false, entranceTrigger, entranceTeleport))
+        {
+            // Near the door: step into the instance. Otherwise walk to it on this map.
+            float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);
+            WorldPosition const portalPos(entranceTrigger->ContinentID, entranceTrigger->Pos.X, entranceTrigger->Pos.Y, entranceTrigger->Pos.Z);
+            float const distToPortal = botPos.fDist(portalPos);
+            if (distToPortal <= triggerRadius + 2.0f)
+            {
+                sLog.outBasic("[BOT CORPSE] %s: reached instance entrance portal %u (dist=%.1f <= %.1f), entering instance %u",
+                    (bot->GetName().c_str()), entranceTrigger->ID, distToPortal, triggerRadius + 2.0f, corpsePos.GetMapId());
+                bot->GetMotionMaster()->Clear();
+                bot->TeleportTo(entranceTeleport->Loc.GetMapId(), entranceTeleport->Loc.GetPositionX(),
+                    entranceTeleport->Loc.GetPositionY(), entranceTeleport->Loc.GetPositionZ(),
+                    entranceTeleport->Loc.GetOrientation());
+                return true;
+            }
+
+            sLog.outDetail("[BOT CORPSE] %s: find corpse - walking to entrance %u on map %u for a corpse on map %u",
+                (bot->GetName().c_str()), entranceTrigger->ID, botPos.GetMapId(), corpsePos.GetMapId());
+            moveToPos = portalPos;
+        }
+        else
+        {
+            sLog.outDetail("[BOT CORPSE] %s: find corpse - corpse on map %u but no entrance trigger from map %u",
+                (bot->GetName().c_str()), corpsePos.GetMapId(), botPos.GetMapId());
+            return false;
+        }
     }
     else
     {
@@ -483,6 +622,51 @@ bool FindCorpseAction::Execute(Event& event)
     }
     //Actual mobing part.
     bool moved = false;
+
+    // Ghost-stall hop, independent of the activity-priority gate: a ghost that
+    // stopped closing the distance to its corpse is not corpse-running any more
+    // (the per-tick re-dispatch below never advances - see the keep-riding guard
+    // there), so hop it toward the corpse instead of standing there until the
+    // long dead-time gates hand the run to the spirit healer. Fires on distance
+    // progress only: the anchor is armed here on real progress and reset by any
+    // 5+ yd gain, so a slow-but-moving run never trips it. Inside the core reclaim
+    // radius the reclaim path fires without walking, so it never counts. Owned or
+    // hired bots (active player master) keep today's handling, and only same-map
+    // legs hop (a cross-map leg walks to its door).
+    if (!ai->HasActivePlayerMaster() && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+        botPos.GetMapId() == corpsePos.GetMapId() &&
+        !corpse->IsWithinDistInMap(bot, (float)CORPSE_RECLAIM_RADIUS, true))
+    {
+        float const stallDist = WorldPosition(bot).fDist(corpse);
+        time_t const now = time(nullptr);
+        int32 bestDist = AI_VALUE2(int32, "manual int", "ghost stall best");
+        time_t anchor = AI_VALUE2(time_t, "manual time", "ghost stall anchor");
+
+        // An anchor from a previous death restarts the clock; so does progress.
+        if (anchor < corpse->GetGhostTime())
+        {
+            anchor = 0;
+            bestDist = 0;
+        }
+
+        if (bestDist <= 0 || stallDist < (float)bestDist - kGhostStallProgressYd)
+        {
+            SET_AI_VALUE2(int32, "manual int", "ghost stall best", (int32)stallDist);
+            SET_AI_VALUE2(time_t, "manual time", "ghost stall anchor", now);
+            anchor = now;
+        }
+
+        if (ShouldGhostStallTeleport(ai->HasActivePlayerMaster(),
+                corpse->IsWithinDistInMap(bot, (float)CORPSE_RECLAIM_RADIUS, true), anchor, now))
+        {
+            sLog.outDetail("[BOT CORPSE] %s: find corpse stalled %.1fy from the corpse for %us, hopping toward the corpse",
+                (bot->GetName().c_str()), stallDist, kGhostStallTeleportSec);
+            bot->GetMotionMaster()->Clear();
+            bot->TeleportTo(moveToPos.GetMapId(), moveToPos.getX(), moveToPos.getY(), moveToPos.getZ(), bot->GetOrientation());
+            SET_AI_VALUE2(time_t, "manual time", "ghost stall anchor", now); // re-arm, the walk resumes after the hop
+            return true;
+        }
+    }
 
     {
         if (bot->isMoving())

@@ -2,9 +2,9 @@
 // healer). Turtle side: ai/cmangos-compat-w1.h (same names and signatures; there each helper is the expression the bot always
 // made). Both are found through ai/playerbot/TbCompatW1.h (`__has_include`), so the shared shim headers stay untouched.
 //
-// The rules this pair carries (spec 1.4 and decision D2): the ONE teleport of W1 is the host's ghost rescue, so the corpse run
-// and the spirit-healer leg only walk; the spirit healer revives through the core's own handler (sickness, durability, bones);
-// a corpse is never cross-map; and the Turtle side keeps every legacy teleport because these helpers answer true there.
+// The rules this pair carries (spec 1.4 and decision D2): the spirit-healer leg only walks; the spirit healer revives through the
+// core's own handler (sickness, durability, bones); and the corpse run walks its door on the ghost's own map, revives at the
+// entrance after five minutes in an instance and hops a stopped ghost toward its body (CorpseEntrancePolicy.h, GhostStallPolicy.h).
 #pragma once
 
 #include <ctime>
@@ -152,7 +152,7 @@ inline uint32 MapGhostEntranceMapCompat(uint32 mapId)
 }
 
 // ===============================================================================================================
-// AREA TRIGGERS (the instance entrance scan: unreachable on F, W1 corpses are never cross-map)
+// AREA TRIGGERS (the instance entrance scan)
 // ===============================================================================================================
 
 inline uint32 AreaTriggerCountCompat()
@@ -212,20 +212,6 @@ inline float AreaTeleportOrientationCompat(AreaTriggerTeleport const* at)
 // ===============================================================================================================
 // DEATH AND REVIVAL (ReviveFromCorpseAction.cpp, DeadValues.cpp, ReleaseSpiritAction.h)
 // ===============================================================================================================
-
-// W1 cuts every corpse-run teleport (spec 1.4): the ghost walks, and the only remaining teleport is the host's rescue. Turtle
-// keeps its legacy hops.
-inline bool CorpseRunTeleportsEnabledCompat()
-{
-    return false;
-}
-
-// W1 corpses are never cross-map (spec 1.4: F revives inside dungeons at the entrance, so the instance-entrance scan and the
-// cross-map corpse walk are cut). Turtle keeps them.
-inline bool CorpseRunCrossMapEnabledCompat()
-{
-    return false;
-}
 
 // The core's reclaim handler, with F's typed packet (MiscHandler.cpp:472-505). True only when the bot is alive afterwards: the
 // core drops the request silently for a missing corpse, the reclaim delay or a ghost outside CORPSE_RECLAIM_RADIUS.

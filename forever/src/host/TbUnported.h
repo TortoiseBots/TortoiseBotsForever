@@ -390,7 +390,7 @@ inline bool TaxiInstantFinishCompat(Player* /*bot*/, uint32 /*destNode*/) { tbco
 
 
 // ===============================================================================================================
-// TRANSPORTS, GAME OBJECT PORTALS, NAVMESH PROBE (MovementActions.cpp)
+// TRANSPORTS, GAME OBJECT PORTALS, NAVMESH QUERY (MovementActions.cpp)
 // ===============================================================================================================
 // The spline of a bot standing on a transport. T: points are transport-local offsets and the spline is told which transport
 // (`SetTransport(guidLow)`), so the dispatch turns its world points into offsets just before launching. F: the spline turns
@@ -417,12 +417,6 @@ dtNavMeshQuery const* NavMeshQueryCompat(uint32 mapId, uint32 instanceId = 0);
 // The position a player reads on the zone map (T `Map2ZoneCoordinates`, F `DB2Manager::Map2ZoneCoordinates`: the UI map position). Defined in TbCompat_Unported.cpp.
 // DIFFERENT ANSWER, display only.
 void Map2ZoneCoordinatesCompat(float& x, float& y, uint32 zone);
-// The navmesh-island probe (MovementAction's ProbePlaceUnstickIsolated) needs the core's own walkable-poly pick (T
-// `PathInfo::FindWalkPoly`), which F's PathGenerator has no call for; the probe's query and poly pick are NOT proper. Failure values:
-// nullptr (the probe then answers "not isolated": no unstick teleport) and the invalid poly ref 0.
-inline dtNavMeshQuery const* NavMeshProbeQueryCompat(uint32 /*mapId*/) { tbcompat::Unported(tbcompat::Feature::NavmeshProbe); return nullptr; }
-template <class... Args>
-inline dtPolyRef NavMeshFindWalkPolyCompat(Args&&...) { tbcompat::Unported(tbcompat::Feature::NavmeshProbe); return 0; }
 
 
 // ===============================================================================================================
@@ -656,16 +650,6 @@ inline std::pair<ObjectGuid::LowType const, CreatureData> const* CreatureDataPai
 
 // The highest level of a creature template (T `level_max`). Failure value: 0 ("level unknown").
 inline uint32 CreatureMaxLevelCompat(CreatureTemplate const* /*info*/) { tbcompat::Unported(tbcompat::Feature::CreatureLevels); return 0; }
-
-// The steep-slope exclusion of a pathfinder (T `PathFinder::ExcludeSteepSlopes()`). Failure value: nothing excluded ("the path may use
-// steep ground").
-template <class PathFinderType>
-inline void ExcludeSteepSlopesCompat(PathFinderType& /*pathfinder*/) { tbcompat::Unported(tbcompat::Feature::NavmeshProbe); }
-
-// The checks that the legacy policy constants equal the core's path type and navmesh flag bits. T: compared. F: the bits mean other
-// things (R4M decision 8, UNPORTED.md "navmesh and path internals"), no equality is claimed.
-constexpr bool PathTypeBitsMatchCoreCompat(uint32, uint32, uint32, uint32, uint32, uint32, uint32, uint32) { return true; }
-constexpr bool NavFlagsMatchCoreCompat(uint32, uint32, uint32, uint32, uint32) { return true; }
 
 // PROPER: the navmesh flags a walkable-ground query excludes: magma, slime, water and steep slopes (F merges magma and slime).
 inline uint16 NavExcludeFlagsCompat() { return NAV_MAGMA_SLIME | NAV_WATER | NAV_GROUND_STEEP; }

@@ -2793,7 +2793,7 @@ TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, Wo
     // WorldObject as its source and the generator has no bot at startup.
     start.loadMapAndVMaps(end, 0);
 
-    tbhost::travel::GenNavMesh navMeshHolder(mapId, 0);
+    tbhost::travel::NavMeshQueryScope navMeshHolder(mapId, 0);
     if (!navMeshHolder.Ready())
         return out;
 

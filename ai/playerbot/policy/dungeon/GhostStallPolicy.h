@@ -39,13 +39,13 @@ namespace ai
 
     // Ghost walk that counts as "moving": a run that closes the distance to
     // the corpse slowly keeps its clock reset, only a stopped one trips.
-    // Matches the existing kGhostStallProgressYd in DeadValues.cpp.
+    // Matches kSpiritHealerStallProgressYd in ReviveFromCorpseAction.cpp.
     float const kGhostStallProgressYd = 5.0f;
 
     // A ghost that stops closing for this long is not corpse-running any
-    // more. Matches the existing kGhostStallSec in DeadValues.cpp (which
-    // hands the run to the spirit healer) and kSpiritHealerStallSec in
-    // ReviveFromCorpseAction.cpp (which teleports the GY walk).
+    // more: find corpse hops it toward the body and the run continues.
+    // Matches kSpiritHealerStallSec in ReviveFromCorpseAction.cpp (which
+    // teleports the GY walk).
     std::uint32_t const kGhostStallTeleportSec = 60;
 
     // A re-dispatch closer than this to the in-flight destination is the same

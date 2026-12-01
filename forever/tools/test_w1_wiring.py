@@ -1,10 +1,11 @@
-"""Wiring pins for the world-life slice W1 (grind and live): the free-bot host path, the free kit, the dead kit and the one teleport.
+"""Wiring pins for the world-life slice W1 (grind and live): the free-bot host path, the free kit, the dead kit and its teleports.
 
-The decisions themselves are exercised by standalone tests (forever/tools/test_ghost_rescue_policy.cpp); these pins read the
-sources and prove the ORDER and the CUTS stay where FOREVER-W1-W6A-SPEC 1.2-1.7 and the notes put them: a free bot is a host flag
-and has no master, its engine is built without one, the free kit is exactly the class spec plus the world kit, the corpse run and
-the spirit-healer leg never teleport (the host's five-minute rescue is the only one), revives go through the core's handlers, and
-`.tb state` carries the W1 keys.
+The decisions themselves are exercised by standalone tests (forever/tools/test_ghost_rescue_policy.cpp,
+tools/test_ghost_stall_policy.cpp, tools/test_corpse_entrance_policy.cpp); these pins read the sources and prove the ORDER and the
+CUTS stay where the spec, the notes and the corpse-run parity restore put them: a free bot is a host flag and has no master, its
+engine is built without one, the free kit is exactly the class spec plus the world kit, the corpse run keeps its entrance
+teleports and the stall hop (a body on another map walks its door, a five-minute instance run revives at the entrance, a stopped
+ghost is hopped), the spirit-healer leg only walks, revives go through the core's handlers, and `.tb state` carries the W1 keys.
 
 Run: python3 -m unittest forever/tools/test_w1_wiring.py
 """
@@ -103,24 +104,36 @@ class FreeHost(unittest.TestCase):
         self.assertIn("++bot.teleports;", track)     # the core's release teleport
 
 
-class OneTeleport(unittest.TestCase):
-    def test_the_rescue_is_the_only_teleport_of_the_corpse_run(self):
-        # Every legacy teleport of the corpse run and the spirit-healer leg is gone: the one teleport left is the host rescue,
-        # through the core's own repop.
-        self.assertNotIn("->TeleportTo(", REVIVE)
+class CorpseRunTeleports(unittest.TestCase):
+    def test_the_corpse_run_keeps_its_three_teleports(self):
+        # A body on another map is walked to its door on the ghost's map and stepped through; a run
+        # that outlives five minutes revives at the entrance; a stopped ghost is hopped toward the
+        # body. Those are the corpse run's three teleports; the host's five-minute rescue is the
+        # fourth and nothing else teleports.
+        self.assertEqual(REVIVE.count("->TeleportTo("), 3)
+        corpse = func(REVIVE, "bool FindCorpseAction::Execute(")
+        timeout = corpse.index("deadTime >= 5 * MINUTE")
+        revive = corpse.index("bot->ResurrectPlayer(", timeout)
+        teleport = corpse.index("bot->TeleportTo(", revive)
+        self.assertLess(revive, teleport)
+        self.assertIn("if (!bot->FindMap())", corpse[timeout:teleport])
+        # The legs are native ForeverCore code now: no dead do-nothing compat gates, and the
+        # entrance pick answers a real door.
         self.assertNotIn("CorpseRunTeleportsEnabledCompat", REVIVE)
         self.assertNotIn("CorpseRunCrossMapEnabledCompat", REVIVE)
-        self.assertIn("the host's rescue is the only way out", REVIVE)
-        self.assertIn("return false;", COMPAT_F.split("inline bool CorpseRunTeleportsEnabledCompat()")[1])
+        self.assertNotIn("CorpseRunTeleportsEnabledCompat", COMPAT_F)
+        self.assertNotIn("CorpseRunCrossMapEnabledCompat", COMPAT_F)
+        self.assertIn("PickRepopEntrance(", REVIVE)
 
     def test_the_spirit_healer_revives_through_the_core_handler(self):
         self.assertEqual(COMPAT_F.count("HandleSpiritHealerActivate("), 1)
         self.assertEqual(COMPAT_F.count("HandleReclaimCorpse("), 1)
-        # The engine now calls the core's handlers itself: one spirit-healer activation and one reclaim, no direct revive.
+        # The engine now calls the core's handlers itself: one spirit-healer activation and one reclaim. The
+        # one direct ResurrectPlayer is the five-minute instance timeout, behind the map check above.
         self.assertEqual(REVIVE.count("HandleSpiritHealerActivate("), 1)
         self.assertEqual(REVIVE.count("HandleReclaimCorpse("), 1)
+        self.assertEqual(REVIVE.count("ResurrectPlayer("), 1)
         self.assertNotIn("SpiritHealerCoreHandlerCompat", REVIVE)
-        self.assertNotIn("ResurrectPlayer(", REVIVE)
 
     def test_the_rescue_waits_for_the_policy_and_fires_once_per_death(self):
         rescue = func(MGR_CPP, "void BotMgr::GhostRescue(")

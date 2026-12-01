@@ -626,7 +626,8 @@ BOSS5_KEYS = {
               "boss tactics tank post, boss tactics tank post healer, boss tactics burn mana, boss tactics ranged only, "
               "boss tactics seek, boss tactics spread slot, boss tactics step behind, boss tactics avoid cast, "
               "boss tactics stand, boss protection potion, move to suppression device, disarm suppression device, "
-              "use hourglass sand, back off razorgore, move away from broodlord",
+              "use hourglass sand, back off razorgore, move away from broodlord, "
+              "immune boss victim escape, bop immune boss victim",
     "trigger": "enter raid dungeon, leave raid dungeon, raid boss fight start, raid boss fight end, "
                "enter boss tactics, leave boss tactics, boss tactics interrupt, boss tactics dispel sweep, "
                "boss tactics kill first, boss tactics carrier strike, boss tactics hold kill, boss tactics dps hold, "
@@ -636,7 +637,8 @@ BOSS5_KEYS = {
                "boss tactics seek, boss tactics spread slot, boss tactics front, boss tactics avoid cast, "
                "boss tactics stand, boss row protection potion ready, suppression device need stealth, "
                "suppression device in sight, suppression device close, chromaggus bronze affliction, "
-               "nefarian wild magic, razorgore ranged, broodlord ranged",
+               "nefarian wild magic, razorgore ranged, broodlord ranged, "
+               "immune boss victim, immune boss victim protect",
     "value": "",
 }
 

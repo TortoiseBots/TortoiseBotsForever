@@ -21,9 +21,16 @@ Lair's rows ship now; the other raids' rows arrive with their own tickets, so a 
 ## What a party sees
 
 - **Interrupt**: a bot with an interrupt known and ready answers a listed boss cast (a heal, a nuke, a fear).
-- **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win.
+- **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win. An add more
+  than 40 yards away is not worth the run, and of two adds at the same priority the one chewing on a healer comes first.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
-- **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs.
+- **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
+  holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out. A worn blast
+  (Baron Geddon's Inferno) sends every role out regardless.
+- **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
+  (`AiPlayerbot.DungeonRunCharmYield`).
+- **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
+  Divine Shield), or a paladin puts Hand of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
 - **Step out**: a ranged bot backs away from a boss's 15-18 yd self blast (Razorgore's War Stomp, Broodlord's Blast
   Wave) without the boss's victim moving.
 - **Suppression room**: a rogue with Stealth and Disarm Trap sneaks to each suppression device and disarms it. A party

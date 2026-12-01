@@ -5,6 +5,13 @@ rests and eats, and on an open-world death releases, runs back as a ghost and re
 fallback). One teleport is allowed: the host's rescue of a ghost that made no headway for five minutes. Zero core changes.
 Spec: `FOREVER-W1-W6A-SPEC.md` Part 1 (W1 only), plan row W1 of `FOREVER-WORLD-LIFE-PLAN.md`.
 
+> **Amendment (corpse-run parity restore).** The corpse-run cuts of section 2 no longer hold. The ghost run now walks a body inside
+> an instance to the door on its own map whose destination lies nearest the body and steps it through; a bot still dead in an
+> instance five minutes after death revives at the entrance; a release inside Scarlet Monastery or Uldaman revives at the door
+> nearest the body; and a ghost that makes no 5-yard headway for 60 s is hopped toward its body instead of being handed to the
+> spirit healer. The spirit-healer leg still only walks (the core's handler), and the host's five-minute rescue stays. The pins in
+> `tools/test_corpse_entrance_wiring.py` and `forever/tools/test_w1_wiring.py` describe the restored wiring.
+
 ## 1. What runs
 
 | Piece | Where |
@@ -28,7 +35,7 @@ kept between ticks: the rescue keeps two distances and a stall clock (`policy/de
 
 | Legacy | W1 |
 |---|---|
-| Ghost-stall hop, detailed-move teleport, 10-minute graveyard teleport, cross-map corpse resurrect + entrance teleport | never (`CorpseRunTeleportsEnabledCompat`/`CorpseRunCrossMapEnabledCompat` are false on F); the ghost walks |
+| Ghost-stall hop, detailed-move teleport, 10-minute graveyard teleport, cross-map corpse resurrect + entrance teleport | restored by the amendment above: the cross-map walk, the five-minute instance entrance revive and the stall hop run again; the detailed-move and 10-minute graveyard teleports stay out |
 | `RelocateHopelessBot`, `SendStrandedLowbieHome` after a revive | never (no-ops on F) |
 | Spirit healer by direct `ResurrectPlayer` + durability | the core's handler (sickness, durability, bones); the bot walks to the healer and activates it |
 | Ghost without corpse: repop + direct revive | activate a healer in reach, else walk to it, else stand (the host rescue covers a stuck ghost) |

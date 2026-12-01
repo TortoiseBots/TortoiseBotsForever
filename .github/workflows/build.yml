@@ -86,7 +86,7 @@ jobs:
         working-directory: core
         run: |
           cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
             -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 \
             -DTOOLS=0 -DBUILD_PLAYERBOT_V2=0 \
             -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON \
@@ -104,7 +104,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     env:
-      CMAKE_BUILD_TYPE: RelWithDebInfo
+      CMAKE_BUILD_TYPE: Release
       MYSQL_ROOT_DIR: C:/Program Files/MySQL/MySQL Server 8.0
       OPENSSL_ROOT_DIR: C:/libs/openssl
     steps:
@@ -191,12 +191,14 @@ jobs:
           BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT }}
         run: |
           cmake -S . -B build -G Ninja `
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_NINJA_FORCE_RESPONSE_FILE=1 `
             -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 `
             -DTOOLS=0 -DBUILD_PLAYERBOT_V2=0 `
             -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON `
             -DCMAKE_C_COMPILER_LAUNCHER=sccache `
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_FLAGS="/wd4100"
 
       - name: Build
         working-directory: core

@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 593 keys, 583 with a literal default, 10 computed; 18 reads with a non-literal key are not listed.
-# 124 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 595 keys, 585 with a literal default, 10 computed; 18 reads with a non-literal key are not listed.
+# 122 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -110,6 +110,9 @@ AiPlayerbot.DungeonRunBossProtectionPotion = 0
 # AiPlayerbot.DungeonRunHealReserve  (bool, PlayerbotAIConfig.cpp:203)
 AiPlayerbot.DungeonRunHealReserve = 0
 
+# AiPlayerbot.DungeonRunAvoidCastAll  (bool, PlayerbotAIConfig.cpp:205)
+AiPlayerbot.DungeonRunAvoidCastAll = 0
+
 # AiPlayerbot.DungeonRunBurnMana  (bool, PlayerbotAIConfig.cpp:206)
 AiPlayerbot.DungeonRunBurnMana = 0
 
@@ -130,6 +133,9 @@ AiPlayerbot.DungeonRunGateHold = 0
 
 # AiPlayerbot.DungeonRunCharmYield  (bool, PlayerbotAIConfig.cpp:216)
 AiPlayerbot.DungeonRunCharmYield = 0
+
+# AiPlayerbot.DungeonRunImmuneBossVictimEscape  (bool, PlayerbotAIConfig.cpp:217)
+AiPlayerbot.DungeonRunImmuneBossVictimEscape = 0
 
 # AiPlayerbot.DungeonRunCarrierStrike  (bool, PlayerbotAIConfig.cpp:218)
 AiPlayerbot.DungeonRunCarrierStrike = 0

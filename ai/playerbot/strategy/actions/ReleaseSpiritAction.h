@@ -16,6 +16,7 @@
 #include "SpellPackets.h"
 #include "SpellMgr.h"
 #include "InstanceScript.h"
+#include "Corpse.h"
 #include "Globals/ObjectMgr.h"
 #include "Map.h"
 #include "host/TbH3.h"
@@ -70,18 +71,38 @@ namespace ai
             WorldSession* const session = bot->GetSession();
             if (!session)
                 return false;
+            // A release inside a multi-door dungeon revives at the door nearest the body
+            // (CorpseEntrancePolicy.h; Scarlet Monastery and Uldaman only). A fresh death has
+            // no Corpse object yet (BuildPlayerRepop creates it during HandleRepopRequest), so
+            // fall back to the dead bot's own position when WakeStaleCorpseBones had no stale
+            // corpse to read. The core's repop reads the instance script's entrance, which is
+            // shared with every player in the instance, so swap in the pick for this release
+            // and clear it again: the same-map teleport has already copied its destination.
+            uint32 const door = repopDoor_
+                ? repopDoor_
+                : PickRepopEntrance(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+            InstanceScript* const script = door ? bot->GetInstanceScript() : nullptr;
+            if (script)
+                script->SetTemporaryEntranceLocation(door);
             WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };
             session->HandleRepopRequest(packet);
+            if (script)
+                script->SetTemporaryEntranceLocation(0);
+            repopDoor_ = 0;
             return bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
         }
 
         // A dead, non-ghost player with a corpse on its own map cannot release (BuildPlayerRepop refuses it): wake it as bones.
+        // The door pick runs first: SpawnCorpseBones clears the corpse and its location, so the body's position is only
+        // readable here.
         void WakeStaleCorpseBones()
         {
             if (!bot || bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !bot->HasCorpse())
                 return;
             if (bot->GetCorpseLocation().GetMapId() != bot->GetMapId())
                 return;
+            if (Corpse* const corpse = bot->GetCorpse())
+                repopDoor_ = PickRepopEntrance(bot, corpse->GetMapId(), corpse->GetPositionX(), corpse->GetPositionY(), corpse->GetPositionZ());
             bot->SpawnCorpseBones();
         }
 
@@ -94,6 +115,9 @@ namespace ai
             InstanceScript const* const script = bot->GetInstanceScript();
             return script && sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()) != nullptr;
         }
+
+        // The door this release revives at (world_safe_locs id, 0 = the instance's own entrance), picked before the corpse is woken.
+        uint32 repopDoor_ = 0;
     };
 
     class AutoReleaseSpiritAction : public ReleaseSpiritAction
