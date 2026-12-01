@@ -66,3 +66,11 @@ See `forever/docs/FIVE-MAN-TACTICS.md`; no raid or molten-pack rules are importe
 `world/2026_11_22_30_tortoisebots_boss_tactics_wc.sql` seeds Wailing Caverns (map 43): 17 interrupt rows
 (Druid of the Fang, Deviate Shambler, the four Fanglords, Skum, Verdan) and kill Druids of the Fang first,
 each backed by `forever/data/waterys/wc/wc-casts.csv`. Apply it after the plans file (which creates `ai_boss_tactic`).
+
+`world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql` seeds the five classic dungeons that had a plan but no
+rows (Deadmines 36, Uldaman 70, Zul'Farrak 209, Scholomance 289, Stratholme 329): 48 tactic rows and 126 stand rows,
+each spell checked against `forever/data/waterys/tactic-spells.csv`; it deletes its five maps' rows first.
+
+`world/2026_11_30_00_tortoisebots_boss_tactics_zg_aq20.sql` seeds Ruins of Ahn'Qiraj (map 509): Ossirian's crystal as
+one `use_object` row (crystal 180619, Strength 25176, 25 yd, 38 s, `tank_anchor`). Zul'Gurub (map 309) gets no row
+from it: that raid's strategy is the skeleton. Apply it after the plans file.

@@ -153,7 +153,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonRunTotemFocus = config.GetBoolDefault("AiPlayerbot.DungeonRunTotemFocus", false);
     dungeonRunPackFocusSparesTacticUnits =
         config.GetBoolDefault("AiPlayerbot.DungeonRunPackFocusSparesTacticUnits", false);
-    dungeonRunUseObject = config.GetBoolDefault("AiPlayerbot.DungeonRunUseObject", false);
+    dungeonRunUseObject = config.GetBoolDefault("AiPlayerbot.DungeonRunUseObject", true);
     dungeonRunTankSwap = config.GetBoolDefault("AiPlayerbot.DungeonRunTankSwap", false);
     dungeonRunTankPost = config.GetBoolDefault("AiPlayerbot.DungeonRunTankPost", false);
     dungeonRunAddCrew = config.GetBoolDefault("AiPlayerbot.DungeonRunAddCrew", false);

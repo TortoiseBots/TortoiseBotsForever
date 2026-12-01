@@ -905,8 +905,9 @@ public:
     bool dungeonRunPackFocusSparesTacticUnits = false;
     // The use_object boss-tactic kind (one bot clicks the ready game object nearest the boss; mode tank_anchor also
     // walks the boss over): on, the fight scan keeps the rows (its own key on top of the tactics gate). Off, the
-    // rows are ignored, so the table behaves exactly as before the kind (default off).
-    bool dungeonRunUseObject = false;
+    // rows are ignored. On by default: the Ossirian crystal is the encounter's own mechanic, not a tactic a group
+    // can skip.
+    bool dungeonRunUseObject = true;
     // The swap_on_aura boss-tactic kind (the tanks of the row's rotation trade the boss at a stack count, and the
     // swapped-off tank holds its threat): on, the rows are read (its own key on top of the aura-tactics and tactics
     // gates). Off, the rows are ignored, so the table behaves exactly as before the kind (default off).

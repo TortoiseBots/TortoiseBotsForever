@@ -101,9 +101,10 @@ inline bool UseObjectClickReady(bool due, float bossToObject, float maxYd, bool 
 }
 
 // The attempt window of one record (shared, instance-wide): at most two
-// attempts per object guid, at least 8000 ms between any two attempts, and
-// only the claimed clicker may take one. A successful Take frees the claim:
-// the next cycle picks again.
+// attempts per object in one due cycle, at least 8000 ms between any two
+// attempts, and only the claimed clicker may take one. A successful click
+// calls CycleReset, so the next due cycle gets two fresh attempts on a
+// reusable object (the Ossirian crystal is clicked again and again).
 struct UseObjectAttempts
 {
     std::uint64_t lastObject = 0;
@@ -162,7 +163,30 @@ struct UseObjectAttempts
         attempted = true;
         return true;
     }
+
+    // The click went out: the object's budget starts over for the next due cycle. The click time and the claim
+    // stay, so the row's timer still runs from this click.
+    void CycleReset()
+    {
+        firstObject = 0;
+        firstCount = 0;
+        secondObject = 0;
+        secondCount = 0;
+    }
 };
+
+// Where the object search starts: the object nearest the boss within this radius is the row's
+// candidate, even though the click itself waits for the boss to come within `param` yd. The
+// donor's Ossirian helper looks 200 yd for the nearest crystal: the raid kites the boss towards
+// it, and a search as short as the click range would find no crystal at the pull.
+inline constexpr float kUseObjectSearchYd = 200.0f;
+
+// Whether the search's nearest object counts: a real distance on the boss's map, inside the
+// search radius. A negative range is another map (FindNearestGameObject answers one there).
+inline bool UseObjectDiscovered(float bossToObject)
+{
+    return std::isfinite(bossToObject) && bossToObject >= 0.0f && bossToObject <= kUseObjectSearchYd;
+}
 
 // Whether the tank the boss is on walks it over: the row is nearly due and
 // the boss still stands too far from the object to click.
