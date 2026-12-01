@@ -27,6 +27,8 @@ class AhnQirajReviewFixes(unittest.TestCase):
         self.assertIn("PassiveKillFirstCandidate(", policy)
         self.assertIn('"possible targets no los"', tactics)
         self.assertIn("PassiveKillFirstCandidate(bot->IsInCombat(),engaged", tactics)
+        self.assertIn("PassiveKillFirstTarget(ai,bot,pick)", tactics)
+        self.assertIn("!ai->IsRanged(member)", tactics)
 
     def test_viscidus_spread_is_ranged_only_and_uses_one_distance(self):
         tactics = TACTICS.read_text()
@@ -41,8 +43,9 @@ class AhnQirajReviewFixes(unittest.TestCase):
         self.assertGreaterEqual(len(seats), 7)
         for i in range(len(seats)):
             for j in range(i + 1, len(seats)):
-                self.assertGreaterEqual(math.hypot(seats[i][0] - seats[j][0], seats[i][1] - seats[j][1]), 10.0,
-                                        "Viscidus spread seats %d and %d are closer than 10 yd" % (i, j))
+                # The trigger reads GetDistance2d, which subtracts 1.5 yd of reach from each player.
+                self.assertGreaterEqual(math.hypot(seats[i][0] - seats[j][0], seats[i][1] - seats[j][1]), 13.0,
+                                        "Viscidus spread seats %d and %d are closer than 10 yd measured" % (i, j))
 
 
 if __name__ == "__main__":

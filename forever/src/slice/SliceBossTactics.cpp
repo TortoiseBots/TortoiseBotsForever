@@ -256,6 +256,15 @@ static thread_local uint32 scanScopeEpoch=0;
 BossTacticsScanScope::BossTacticsScanScope() { if (!cache.depth++) { ++scanScopeEpoch;cache.ai=nullptr;cache.bot=nullptr;cache.fight={}; } }
 static bool ScanScopeOpen() { return cache.depth>0; }
 BossTacticsScanScope::~BossTacticsScanScope() { if (cache.depth && !--cache.depth) { cache.ai=nullptr;cache.bot=nullptr;cache.fight={}; } }
+bool PassiveKillFirstTarget(PlayerbotAI* ai,Player* bot,Unit* unit)
+{
+    if (!ai || !bot || !unit || !bot->IsInCombat() || unit->IsInCombat() || !unit->IsAlive() ||
+        unit->GetMap()!=bot->GetMap() || !bot->IsValidAttackTarget(unit)) return false;
+    for (BossTacticRow const& row:GetBossTactics().RowsOnMap(bot->GetMapId()))
+        if (row.kind==BossTacticKind::KillFirst && row.targetEntry==unit->GetEntry()) return true;
+    return false;
+}
+
 BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
 {
     BossTacticsFight fight;
@@ -270,7 +279,8 @@ BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
         for (ObjectGuid guid:ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>(key)->Get())
         {
             Unit* unit=ai->GetUnit(guid);
-            if (!unit || !seen.insert(guid).second || !Engaged(bot,unit)) continue;
+            if (!unit || seen.count(guid) || !Engaged(bot,unit)) continue;
+            seen.insert(guid);
             fight.units.push_back(unit);
             auto it=std::find(entries.begin(),entries.end(),unit->GetEntry());
             if (it==entries.end()) { entries.push_back(unit->GetEntry());entryUnits.push_back({unit}); }
@@ -291,7 +301,7 @@ BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
                 if (row.kind==BossTacticKind::KillFirst && row.targetEntry==unit->GetEntry())
                 { bossEntry=row.bossEntry;break; }
             if (!PassiveKillFirstCandidate(bot->IsInCombat(),engaged,bot->IsValidAttackTarget(unit),unit->IsAlive(),
-                    bossEntry!=0)) continue;
+                    bossEntry!=0) || !PassiveKillFirstTarget(ai,bot,unit)) continue;
             seen.insert(guid);
             fight.units.push_back(unit);
             if (std::find(entries.begin(),entries.end(),bossEntry)==entries.end())
@@ -1355,7 +1365,8 @@ bool BossTacticsInterruptAction::Execute(Event&)
 bool BossTacticsKillFirstAction::Execute(Event&)
 {
     Unit* pick=FindBossKillFirst(ai,bot,ScanBossTactics(ai,bot));
-    if (!pick || !Engaged(bot,pick) || !Attack(ai->GetMaster()?ai->GetMaster():bot,pick,100,true)) return false;
+    if (!pick || (!Engaged(bot,pick) && !PassiveKillFirstTarget(ai,bot,pick))) return false;
+    if (!Attack(ai->GetMaster()?ai->GetMaster():bot,pick,100,true)) return false;
     Note(bot,"kill-first",pick);return true;
 }
 namespace
@@ -2140,7 +2151,7 @@ bool BossSpreadLive(PlayerbotAI* ai,Player* bot)
 
 namespace
 {
-Player* NearestGroupMember(Player* bot,float& ydOut)
+Player* NearestGroupMember(PlayerbotAI* ai,Player* bot,float& ydOut)
 {
     Player* best=nullptr;
     float bestYd=0.0f;
@@ -2148,7 +2159,8 @@ Player* NearestGroupMember(Player* bot,float& ydOut)
     if (!group) { ydOut=0.0f;return nullptr; }
     for (Player* member:LiveGroupMembers(group))
     {
-        if (!member || member==bot || !member->IsAlive() || member->GetMapId()!=bot->GetMapId()) continue;
+        if (!member || member==bot || !member->IsAlive() || member->GetMapId()!=bot->GetMapId() ||
+            !ai->IsRanged(member)) continue;
         float const yd=bot->GetDistance2d(member);
         if (!best || yd<bestYd) { best=member;bestYd=yd; }
     }
@@ -2161,7 +2173,7 @@ bool BossTacticsSpreadSlotAction::isUseful()
 {
     if (!BossSpreadLive(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
     float yd=0.0f;
-    Player* member=NearestGroupMember(bot,yd);
+    Player* member=NearestGroupMember(ai,bot,yd);
     return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
         member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
 }
@@ -2175,7 +2187,7 @@ bool BossTacticsSpreadSlotAction::Execute(Event&)
 {
     if (!BossSpreadLive(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
     float yd=0.0f;
-    Player* member=NearestGroupMember(bot,yd);
+    Player* member=NearestGroupMember(ai,bot,yd);
     if (!member) return false;
     float const spread=BossSpreadYd(ai,bot,0.0f);
     if (SpreadSlotClear(yd,spread)) return false;
@@ -2197,7 +2209,7 @@ bool BossTacticsSpreadSlotTrigger::IsActive()
 {
     if (!BossSpreadLive(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
     float yd=0.0f;
-    Player* member=NearestGroupMember(bot,yd);
+    Player* member=NearestGroupMember(ai,bot,yd);
     return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
         member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
 }
