@@ -1364,30 +1364,6 @@ namespace ai
     // The walk-out's margin: a bot within radius + this of a blast is walked out of it (BossTacticsAvoidCastTrigger).
     constexpr float kAvoidBlastMargin = 2.0f;
 
-    // Whether a reach toward a target is held by a worn blast (an avoid_cast `aura` row) of `radius` yd around
-    // (blastX, blastY): the reach would stop inside radius + kAvoidBlastMargin, where the walk-out would only send the
-    // bot back out. The stop point is the target's position moved toward the bot by `stopDistance` (the reach's own
-    // range); a bot already within that range has nowhere to walk, and no blast (radius 0) holds nothing. A melee
-    // reach to the blast's own caster always stops inside it, so melee stand off for as long as the aura lasts, while
-    // a ranged reach that ends beyond the edge still runs.
-    inline bool AuraBlastHoldsReach(float blastX, float blastY, float radius, float botX, float botY, float targetX,
-                                    float targetY, float stopDistance)
-    {
-        if (!(radius > 0.0f))
-            return false;
-        const float tx = botX - targetX;
-        const float ty = botY - targetY;
-        const float d = std::sqrt(tx * tx + ty * ty);
-        if (d <= stopDistance)
-            return false;
-        const float stopX = targetX + tx / d * stopDistance;
-        const float stopY = targetY + ty / d * stopDistance;
-        const float bx = stopX - blastX;
-        const float by = stopY - blastY;
-        const float need = radius + kAvoidBlastMargin;
-        return bx * bx + by * by < need * need;
-    }
-
     // Whether a move from (fromX, fromY) to (toX, toY) is held by a worn blast of `radius` yd around (blastX, blastY): it
     // ends inside radius + kAvoidBlastMargin, or it starts outside that circle and its straight line passes through it
     // (a spread or seat walk from one side of the boss to the other). A move that starts inside is the walk-out's own
@@ -1415,13 +1391,39 @@ namespace ai
         return dist2(fromX + t * sx, fromY + t * sy) < need2;
     }
 
-    // Whether a walk already under way is an escape from a blast of `radius` yd around (casterX, casterY): its spline
-    // ends at or beyond radius + kAvoidBlastMargin. The walk-out keeps such a walk and breaks off any other (a reach,
-    // a chase, a heal walk) to start its own.
-    inline bool BlastEscapeUnderway(float casterX, float casterY, float radius, float endX, float endY)
+    // Whether a reach toward a target is held by a worn blast (an avoid_cast `aura` row) of `radius` yd around
+    // (blastX, blastY): the reach's stop point, the target's position moved toward the bot by `stopDistance` (the
+    // reach's own range), lies inside radius + kAvoidBlastMargin, or the straight walk there passes through it
+    // (AuraBlastHoldsMove: a reach to another enemy across the boss). A bot already within that range has nowhere to
+    // walk, and no blast (radius 0) holds nothing. A melee reach to the blast's own caster always stops inside it, so
+    // melee stand off for as long as the aura lasts, while a ranged reach that ends beyond the edge still runs.
+    inline bool AuraBlastHoldsReach(float blastX, float blastY, float radius, float botX, float botY, float targetX,
+                                    float targetY, float stopDistance)
+    {
+        if (!(radius > 0.0f))
+            return false;
+        const float tx = botX - targetX;
+        const float ty = botY - targetY;
+        const float d = std::sqrt(tx * tx + ty * ty);
+        if (d <= stopDistance)
+            return false;
+        const float stopX = targetX + tx / d * stopDistance;
+        const float stopY = targetY + ty / d * stopDistance;
+        return AuraBlastHoldsMove(blastX, blastY, radius, botX, botY, stopX, stopY);
+    }
+
+    // Whether a walk already under way, from the bot at (botX, botY) to its spline's end (endX, endY), is an escape from
+    // a blast of `radius` yd around (casterX, casterY): it ends at or beyond radius + kAvoidBlastMargin AND it heads
+    // away from the caster (the bot is already the nearest point of its straight line to him), so it never crosses
+    // the blast. The walk-out keeps such a walk and breaks off any other: a reach, a chase, a heal walk, or a walk that
+    // ends outside on the far side after passing through him.
+    inline bool BlastEscapeUnderway(float casterX, float casterY, float radius, float botX, float botY, float endX,
+                                    float endY)
     {
         const float need = radius + kAvoidBlastMargin;
-        return (endX - casterX) * (endX - casterX) + (endY - casterY) * (endY - casterY) >= need * need;
+        if ((endX - casterX) * (endX - casterX) + (endY - casterY) * (endY - casterY) < need * need)
+            return false;
+        return (endX - botX) * (botX - casterX) + (endY - botY) * (botY - casterY) >= 0.0f;
     }
 
     // Whether a tank_hold row lists a creature of `casterEntry`: this caster's avoid_cast blast may be held by a tank

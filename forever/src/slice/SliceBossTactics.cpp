@@ -1374,7 +1374,7 @@ bool BossTacticsAvoidCastAction::Execute(Event&)
     if (!bot->movespline->Finalized())
     {
         auto const& end=bot->movespline->FinalDestination();
-        if (BlastEscapeUnderway(cx,cy,danger.radius,end.x,end.y)) return true;
+        if (BlastEscapeUnderway(cx,cy,danger.radius,bot->GetPositionX(),bot->GetPositionY(),end.x,end.y)) return true;
     }
     float angle=std::atan2(bot->GetPositionY()-cy,bot->GetPositionX()-cx);
     CheckedMove move(ai);

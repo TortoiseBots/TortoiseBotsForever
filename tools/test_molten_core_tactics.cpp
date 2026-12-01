@@ -480,11 +480,24 @@ static void InfernoMovesStayOut()
     // No aura, no hold.
     CHECK(!AuraBlastHoldsMove(0.0f, 0.0f, 0.0f, 23.0f, 0.0f, 3.0f, 0.0f));
 
-    // A walk whose end lies outside radius + 2 is an escape and is kept; a reach or chase that ends at him is broken off.
-    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f));
-    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 0.0f, -22.0f));
-    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 2.0f, 0.0f));
-    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 21.9f, 0.0f));
+    // A walk out (from inside, heading away, ending beyond radius + 2) is an escape and is kept.
+    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 5.0f, 0.0f, 23.0f, 0.0f));
+    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 0.5f, -3.0f, 0.0f, -22.0f));
+    // A reach or chase that ends at him, or short of the edge, is broken off.
+    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 10.0f, 0.0f, 2.0f, 0.0f));
+    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 10.0f, 0.0f, 21.9f, 0.0f));
+    // The second review's case: a bot walking from (23, 0) to another enemy at (-25, 0), across him. Wherever Inferno
+    // finds it on the near side, the walk ends outside the blast but heads through him: not an escape, so the
+    // walk-out breaks it off.
+    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 15.0f, 0.0f, -25.0f, 0.0f));
+    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, -25.0f, 0.0f));
+    // Past him on the far side the rest of that walk does head out, and is kept.
+    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, -5.0f, 0.0f, -25.0f, 0.0f));
+
+    // And the reach toward that enemy is never launched from outside: its route crosses the blast.
+    CHECK(AuraBlastHoldsReach(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, -30.0f, 0.0f, 5.0f));
+    // A reach to an enemy beside the bot, outside the blast and not across it, still runs.
+    CHECK(!AuraBlastHoldsReach(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 24.0f, 20.0f, 5.0f));
 }
 
 int main()
