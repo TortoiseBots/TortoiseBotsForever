@@ -367,6 +367,9 @@ class NaxxRows(unittest.TestCase):
         # the Guardian add gets a tank_post post instead.
         self.assertFalse(stand(15990, "tank", x="3746.05"))
         self.assertTrue(has(15990, "tank_post", target_entry="16441", priority="1"))
+        # The Guardian tank fights ~50 yd from the KT healer seats, so the post
+        # carries its own healers (hold_spot + within-30-yd post healers).
+        self.assertTrue(has(15990, "tank_post", target_entry="16441", healers="2"))
 
         # Heigan: healers and ranged take the platform while the dance is on.
         self.assertTrue(stand(15936, "healer", window_spell="29350", window_signal="stopped_no_target"))

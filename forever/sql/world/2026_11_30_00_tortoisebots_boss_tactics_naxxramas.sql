@@ -20,69 +20,69 @@ DELETE FROM `ai_boss_stand` WHERE `map` = 533;
 
 INSERT INTO `ai_boss_tactic`
 (`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `priority`, `param`, `burn_order`, `hp_min`, `hp_max`,
- `tactic_mode`, `window_s`, `cycle_spell`, `cycle_s`, `spot_x`, `spot_y`, `spot_z`, `comment`) VALUES
+ `tactic_mode`, `window_s`, `cycle_spell`, `cycle_s`, `spot_x`, `spot_y`, `spot_z`, `healers`, `comment`) VALUES
 -- Anub'Rekhan: the Crypt Guards he summons die before the boss, the Corpse Scarabs after them.
-(533, 15956, 'kill_first', 16573, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 15956, 'kill_first', 16573, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Anub''Rekhan: Crypt Guard 16573 first (summoned by Locust Swarm 28785)'),
-(533, 15956, 'kill_first', 16698, 0, 3, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 15956, 'kill_first', 16698, 0, 3, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Anub''Rekhan: Corpse Scarabs 16698 after the guards'),
 -- Loatheb: spores die under the raid so their cloud spreads Fungal Creep; the non-tanks gather inside it.
-(533, 16011, 'kill_first', 16286, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 16011, 'kill_first', 16286, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Loatheb: Spore 16286 first; its death leaves the Fungal Creep cloud'),
-(533, 16011, 'seek_aura', 16286, 29232, 50, 5, '', 0, 100, '', 10, 29234, 20, 2877.57, -3967.00, 274.188,
+(533, 16011, 'seek_aura', 16286, 29232, 50, 5, '', 0, 100, '', 10, 29234, 20, 2877.57, -3967.00, 274.188, 0,
  'Loatheb: gather on the dying Spore for Fungal Creep 29232 (spawn cast 29234); spot is the tank hold'),
 -- Patchwerk: damage dealers stay under the highest off-tank threat, so the soakers keep second and third place.
-(533, 16028, 'threat_successor', 0, 0, 0, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 16028, 'threat_successor', 0, 0, 0, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Patchwerk: damage dealers capped at the highest off-tank threat so the soakers hold Hateful Strike 28308'),
-(533, 16028, 'tank_post', 16028, 0, 1, 10, '', 0, 100, '', 120, 0, 0, 3300.00, -3228.00, 294.24,
+(533, 16028, 'tank_post', 16028, 0, 1, 10, '', 0, 100, '', 120, 0, 0, 3300.00, -3228.00, 294.24, 0,
  'Patchwerk: soak tank waits at the lane beside the main tank, then engages'),
 -- Gluth: the chow never reaches him to heal, and the tanks trade the boss at five Mortal Wound stacks.
-(533, 15932, 'kill_first', 16360, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 15932, 'kill_first', 16360, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Gluth: Zombie Chow 16360 before it reaches the boss'),
-(533, 15932, 'swap_on_aura', 0, 25646, 5, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 15932, 'swap_on_aura', 0, 25646, 5, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Gluth: off-tank taunts at five Mortal Wound 25646 stacks'),
 -- Thaddius' two constructs must fall together: equalise their health, hold, then burn them in the same window.
-(533, 15929, 'linked_death', 15930, 0, 0, 5, '15929,15930', 0, 100, '', 5, 0, 0, 0, 0, 0,
+(533, 15929, 'linked_death', 15930, 0, 0, 5, '15929,15930', 0, 100, '', 5, 0, 0, 0, 0, 0, 0,
  'Thaddius: Stalagg 15929 and Feugen 15930 die together'),
-(533, 15930, 'linked_death', 15929, 0, 0, 5, '15930,15929', 0, 100, '', 5, 0, 0, 0, 0, 0,
+(533, 15930, 'linked_death', 15929, 0, 0, 5, '15930,15929', 0, 100, '', 5, 0, 0, 0, 0, 0, 0,
  'Thaddius: Feugen 15930 and Stalagg 15929 die together'),
 -- Grobbulus: melee leaves the Slime Spray front; the injection carrier runs clear of the raid.
-(533, 15931, 'behind', 0, 0, 0, 10, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 15931, 'behind', 0, 0, 0, 10, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Grobbulus: non-tanks leave the Slime Spray 28157 front cone'),
-(533, 15931, 'flee_on_aura', 0, 28169, 0, 15, '', 0, 100, 'away', 7, 0, 0, 0, 0, 0,
+(533, 15931, 'flee_on_aura', 0, 28169, 0, 15, '', 0, 100, 'away', 7, 0, 0, 0, 0, 0, 0,
  'Grobbulus: Mutating Injection 28169 carrier runs 15 yd clear of the group'),
 -- Sapphiron: the air-phase Life Drain is interrupted, and the raid spreads for the breath and blizzard.
-(533, 15989, 'interrupt', 0, 28542, 0, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 15989, 'interrupt', 0, 28542, 0, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Sapphiron: Life Drain 28542'),
-(533, 15989, 'spread', 0, 0, 0, 10, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 15989, 'spread', 0, 0, 0, 10, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Sapphiron: ranged keep 10 yd apart for Frost Breath 28524 and Blizzard 28560'),
 -- Kel'Thuzad: soldiers before weavers before abominations before guardians; Frost Blast carriers run out.
-(533, 16427, 'kill_first', 16427, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 16427, 'kill_first', 16427, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Kel''Thuzad: Soldiers of the Frozen Wastes 16427 first'),
-(533, 16429, 'kill_first', 16429, 0, 2, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 16429, 'kill_first', 16429, 0, 2, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Kel''Thuzad: Soul Weavers 16429 second'),
-(533, 16428, 'kill_first', 16428, 0, 3, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 16428, 'kill_first', 16428, 0, 3, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Kel''Thuzad: Unstoppable Abominations 16428 third'),
-(533, 16441, 'kill_first', 16441, 0, 4, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 16441, 'kill_first', 16441, 0, 4, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Kel''Thuzad: Guardians of Icecrown 16441 last'),
 -- Kel'Thuzad: a tank holds the Guardian add where it stands, then engages it. A per-boss stand row cannot do
 -- this: FindBossStand only seats a tank on the unit whose victim it already holds at melee range, so a Guardian
 -- seat on Kel'Thuzad's entry could only ever select his own tank.
-(533, 15990, 'tank_post', 16441, 0, 1, 10, '', 0, 100, '', 120, 0, 0, 3746.05, -5112.74, 142.031,
- 'Kel''Thuzad: tank holds the Guardian of Icecrown 16441 at its spawn, then engages'),
-(533, 15990, 'flee_on_aura', 0, 27808, 0, 10, '', 0, 100, 'away', 7, 0, 0, 0, 0, 0,
+(533, 15990, 'tank_post', 16441, 0, 1, 10, '', 0, 100, 'hold_spot', 120, 0, 0, 3746.05, -5112.74, 142.031, 2,
+ 'Kel''Thuzad: tank holds the Guardian of Icecrown 16441 at its spawn, then engages (hold_spot; 2 healers within 30 yd heal only this tank)'),
+(533, 15990, 'flee_on_aura', 0, 27808, 0, 10, '', 0, 100, 'away', 7, 0, 0, 0, 0, 0, 0,
  'Kel''Thuzad: Frost Blast 27808 carrier runs 10 yd clear'),
-(533, 15990, 'spread', 0, 0, 0, 10, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
+(533, 15990, 'spread', 0, 0, 0, 10, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Kel''Thuzad: ranged keep 10 yd apart for Frost Blast 27808 and Detonate Mana 27819'),
 -- Four Horsemen: their marks must never be cleansed; the rows also make each horseman a boss the fight switch sees
 -- (their world templates carry no dungeon-boss flag).
-(533, 16062, 'dispel_priority', 0, 28834, 0, 0, '', 0, 100, 'never', 7, 0, 0, 0, 0, 0,
+(533, 16062, 'dispel_priority', 0, 28834, 0, 0, '', 0, 100, 'never', 7, 0, 0, 0, 0, 0, 0,
  'Highlord Mograine: Mark of Mograine 28834 is never dispelled'),
-(533, 16063, 'dispel_priority', 0, 28835, 0, 0, '', 0, 100, 'never', 7, 0, 0, 0, 0, 0,
+(533, 16063, 'dispel_priority', 0, 28835, 0, 0, '', 0, 100, 'never', 7, 0, 0, 0, 0, 0, 0,
  'Sir Zeliek: Mark of Zeliek 28835 is never dispelled'),
-(533, 16064, 'dispel_priority', 0, 28832, 0, 0, '', 0, 100, 'never', 7, 0, 0, 0, 0, 0,
+(533, 16064, 'dispel_priority', 0, 28832, 0, 0, '', 0, 100, 'never', 7, 0, 0, 0, 0, 0, 0,
  'Thane Korth''azz: Mark of Korth''azz 28832 is never dispelled'),
-(533, 16065, 'dispel_priority', 0, 28833, 0, 0, '', 0, 100, 'never', 7, 0, 0, 0, 0, 0,
+(533, 16065, 'dispel_priority', 0, 28833, 0, 0, '', 0, 100, 'never', 7, 0, 0, 0, 0, 0, 0,
  'Lady Blaumeux: Mark of Blaumeux 28833 is never dispelled');
 
 INSERT INTO `ai_boss_stand`
