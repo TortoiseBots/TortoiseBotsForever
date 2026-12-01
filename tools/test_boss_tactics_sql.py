@@ -35,7 +35,7 @@ MODE_WORDS = {
     "dps_hold_after": {"engage", "blink", "until_tank"},
     "taunt_after_cast": {"engage", "blink", "until_tank"},
     "use_object": {"tank_anchor"},
-    "avoid_cast": {"all"},
+    "avoid_cast": {"all", "aura"},
     "threat_successor": {"strict"},
     "tank_post": {"hold_spot"},
 }

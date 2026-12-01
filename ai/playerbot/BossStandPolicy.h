@@ -641,6 +641,33 @@ namespace ai
     constexpr double kBossStandFarPenalty = 1000.0;
     constexpr double kBossStandUnseatedCost = 1000000.0;
 
+    // A blast the window's seats have to stay clear of: a circle of `radius` yd around the boss's CURRENT position
+    // (not the anchor's: a boss is "at" an anchor anywhere within its radius, and a blast around him moves with him).
+    // Baron Geddon's Inferno is the case: the avoid_cast `aura` row's radius, centred where he stands rooted. A radius
+    // of 0 is no blast and changes nothing.
+    struct StandBlast
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float radius = 0.0f;
+    };
+
+    // Yards a seat keeps beyond the blast's edge: the walk-out's own 2 yd margin (a bot nearer than radius + 2 is
+    // walked out, BossTacticsAvoidCastTrigger) plus kBossStandArrived, so a bot that stops anywhere it counts as
+    // arrived is still outside the walk-out's circle.
+    constexpr float kBossStandBlastMargin = 2.0f + kBossStandArrived;
+
+    // Whether a spot at (x, y) is clear of the blast (2D; on the margin counts as clear). Always true for no blast.
+    inline bool StandSpotClear(const StandBlast& blast, float x, float y)
+    {
+        if (!(blast.radius > 0.0f))
+            return true;
+        const float dx = x - blast.x;
+        const float dy = y - blast.y;
+        const float need = blast.radius + kBossStandBlastMargin;
+        return dx * dx + dy * dy >= need * need;
+    }
+
     // One bot's seat in a window's plan.
     struct StandSeat
     {
@@ -747,8 +774,10 @@ namespace ai
             float z = 0.0f;
         };
 
-        // The spots of a side: every slot of every point of that side, points in `points` order, slots 0..slots-1.
-        inline std::vector<StandSpot> SideSpots(const std::vector<const BossStandRow*>& points, std::uint8_t side)
+        // The spots of a side: every slot of every point of that side, points in `points` order, slots 0..slots-1,
+        // less the slots inside `blast` (StandSpotClear; no blast drops none).
+        inline std::vector<StandSpot> SideSpots(const std::vector<const BossStandRow*>& points, std::uint8_t side,
+                                                const StandBlast& blast = StandBlast())
         {
             std::vector<StandSpot> spots;
             for (const BossStandRow* point : points)
@@ -759,6 +788,8 @@ namespace ai
                 {
                     StandSpot spot;
                     SlotPosition(*point, slot, spot.x, spot.y);
+                    if (!StandSpotClear(blast, spot.x, spot.y))
+                        continue;
                     spot.z = point->z;
                     spots.push_back(spot);
                 }
@@ -807,7 +838,7 @@ namespace ai
         // reactive dodge). Writes plan[members[r]].
         inline void SeatSide(std::vector<StandSeat>& plan, const std::vector<StandBot>& bots,
                              const std::vector<std::size_t>& members, const std::vector<const BossStandRow*>& points,
-                             std::uint8_t side)
+                             std::uint8_t side, const StandBlast& blast = StandBlast())
         {
             if (members.empty())
                 return;
@@ -815,7 +846,7 @@ namespace ai
             sideBots.reserve(members.size());
             for (std::size_t index : members)
                 sideBots.push_back(bots[index]);
-            SeatBots(plan, members, sideBots, SideSpots(points, side));
+            SeatBots(plan, members, sideBots, SideSpots(points, side, blast));
         }
     }
 
@@ -827,8 +858,11 @@ namespace ai
     //    kBossStandFarPenalty beyond kBossStandReach; a side with more bots than seats leaves the rest unseated
     //    (kBossStandUnseatedCost). So the plan seats as many bots within reach as it can, then walks the least in total,
     //    and a seat beyond reach is still taken.
+    //  - A slot inside `blast` (StandSpotClear, measured from the boss's current position) is no seat at all: the plan
+    //    hands out the clear ones, and a bot left without one is unseated (the blast's radial walk-out covers it).
     inline std::vector<StandSeat> PlanStandSeats(const std::vector<const BossStandRow*>& points,
-                                                 const std::vector<StandBot>& bots, const StandLane& lane)
+                                                 const std::vector<StandBot>& bots, const StandLane& lane,
+                                                 const StandBlast& blast = StandBlast())
     {
         std::vector<StandBot> sorted(bots);
         std::stable_sort(sorted.begin(), sorted.end(), [](const StandBot& a, const StandBot& b) { return a.id < b.id; });
@@ -863,7 +897,7 @@ namespace ai
             for (std::size_t i = 0; i < sorted.size(); ++i)
                 if (side[i] == s)
                     members.push_back(i);
-            stand_detail::SeatSide(plan, sorted, members, points, s);
+            stand_detail::SeatSide(plan, sorted, members, points, s, blast);
         }
         return plan;
     }

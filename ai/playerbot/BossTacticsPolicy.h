@@ -93,6 +93,8 @@ namespace ai
         All = 12,      // avoid_cast: every bot leaves the blast while the spell is cast, tanks too (F4-A)
         Strict = 13,   // threat_successor: the row opts the boss into AiPlayerbot.DungeonRunThreatSuccessorStrict
         HoldSpot = 14, // tank_post: the post starts during another fight, latches its arrival and drags back
+        Aura = 15,     // avoid_cast: the blast is up while the caster WEARS spell_id (an instant self aura such as
+                       // Baron Geddon's Inferno), centred on the caster wherever it stands; every bot leaves, tanks too
     };
 
     inline bool IsAuraTacticKind(BossTacticKind kind)
@@ -138,6 +140,8 @@ namespace ai
             case BossTacticKind::AvoidCast:
                 if (text == "all")
                     return TacticMode::All;
+                if (text == "aura")
+                    return TacticMode::Aura;
                 break;
             case BossTacticKind::ThreatSuccessor:
                 if (text == "strict")
@@ -1323,7 +1327,7 @@ namespace ai
         float radius = 0.0f;
         for (const BossTacticRow* row : active)
         {
-            if (row->kind == BossTacticKind::AvoidCast && row->spellId == spellId &&
+            if (row->kind == BossTacticKind::AvoidCast && row->mode != TacticMode::Aura && row->spellId == spellId &&
                 TacticSubjectEntry(*row) == casterEntry && row->param > radius)
                 radius = row->param;
         }
@@ -1339,6 +1343,49 @@ namespace ai
     {
         return std::max(AvoidCastRadius(active, casterEntry, genericSpellId),
                         AvoidCastRadius(active, casterEntry, channeledSpellId));
+    }
+
+    // The radius to keep from a creature of `casterEntry` for its listed auras: the widest avoid_cast row in mode `aura`
+    // whose spell the creature wears now (`wears(spellId)`), or 0. The blast is centred on the creature's current
+    // position, so it holds wherever the creature stands when the aura lands (no anchor, no spawn point).
+    template <typename Wears>
+    float AvoidAuraRadius(const ActiveBossRows& active, std::uint32_t casterEntry, Wears wears)
+    {
+        float radius = 0.0f;
+        for (const BossTacticRow* row : active)
+        {
+            if (row->kind == BossTacticKind::AvoidCast && row->mode == TacticMode::Aura &&
+                TacticSubjectEntry(*row) == casterEntry && row->param > radius && wears(row->spellId))
+                radius = row->param;
+        }
+        return radius;
+    }
+
+    // The walk-out's margin: a bot within radius + this of a blast is walked out of it (BossTacticsAvoidCastTrigger).
+    constexpr float kAvoidBlastMargin = 2.0f;
+
+    // Whether a reach toward a target is held by a worn blast (an avoid_cast `aura` row) of `radius` yd around
+    // (blastX, blastY): the reach would stop inside radius + kAvoidBlastMargin, where the walk-out would only send the
+    // bot back out. The stop point is the target's position moved toward the bot by `stopDistance` (the reach's own
+    // range); a bot already within that range has nowhere to walk, and no blast (radius 0) holds nothing. A melee
+    // reach to the blast's own caster always stops inside it, so melee stand off for as long as the aura lasts, while
+    // a ranged reach that ends beyond the edge still runs.
+    inline bool AuraBlastHoldsReach(float blastX, float blastY, float radius, float botX, float botY, float targetX,
+                                    float targetY, float stopDistance)
+    {
+        if (!(radius > 0.0f))
+            return false;
+        const float tx = botX - targetX;
+        const float ty = botY - targetY;
+        const float d = std::sqrt(tx * tx + ty * ty);
+        if (d <= stopDistance)
+            return false;
+        const float stopX = targetX + tx / d * stopDistance;
+        const float stopY = targetY + ty / d * stopDistance;
+        const float bx = stopX - blastX;
+        const float by = stopY - blastY;
+        const float need = radius + kAvoidBlastMargin;
+        return bx * bx + by * by < need * need;
     }
 
     // Whether a tank_hold row lists a creature of `casterEntry`: this caster's avoid_cast blast may be held by a tank

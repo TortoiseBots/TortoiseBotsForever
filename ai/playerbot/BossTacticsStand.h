@@ -11,6 +11,7 @@
 
 class PlayerbotAI;
 class Player;
+class Unit;
 
 namespace ai
 {
@@ -27,4 +28,10 @@ namespace ai
     // invalid: no row applies (map, strategy, boss, role, window), or every
     // seat is taken. Invalid changes nothing for the bot.
     BossStandTarget FindBossStand(PlayerbotAI* ai, Player* bot);
+
+    // Whether a reach toward `target` that stops `stopDistance` yd short of it would end inside a blast a boss of the
+    // fight wears now (an avoid_cast row in mode `aura`, such as Baron Geddon's Inferno; AuraBlastHoldsReach). The
+    // blast is centred on the boss's current position, so it holds wherever the boss stands. False off the maps
+    // with avoid_cast rows.
+    bool BossBlastHoldsReach(PlayerbotAI* ai, Player* bot, Unit* target, float stopDistance);
 }

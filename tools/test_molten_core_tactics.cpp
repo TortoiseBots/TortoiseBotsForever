@@ -5,7 +5,9 @@
 // The rows themselves are guarded against the Forever data by forever/tools/test_boss_tactics_molten_core.py. This
 // test feeds the same rows through the pure decisions the slice runs: the table accepts them, the fight switch arms
 // for all five bosses, the spread and potion rows answer, Living Bomb moves the carrier out, the Lava Bomb trap circle
-// is stepped out of, and the Golemagg and Inferno seats land on the shipped points.
+// is stepped out of, and the Golemagg and Inferno seats land on the shipped points. Inferno is followed wherever Geddon
+// stands: the radial `aura` blast, the reach hold, and the seat filter measured from his current position, at and beyond
+// the anchor's 8 yd, displaced toward a seat, and with seven melee a side.
 #include "../ai/playerbot/AvoidAoePolicy.h"
 #include "../ai/playerbot/BombRunoutPolicy.h"
 #include "../ai/playerbot/BossStandReaderPolicy.h"
@@ -108,6 +110,7 @@ static void AddShippedRows(BossTacticTable& table)
     CHECK(table.Add(Tactic(kGolemagg, BossTacticKind::Spread, 0, kMagmaSplash, 15, 20.0f)));
     CHECK(table.Add(Tactic(kGeddon, BossTacticKind::Spread, 0, kLivingBomb, 15, 20.0f)));
     CHECK(table.Add(Tactic(kGeddon, BossTacticKind::FleeOnAura, 0, kLivingBomb, 0, 10.0f, TacticMode::Away)));
+    CHECK(table.Add(Tactic(kGeddon, BossTacticKind::AvoidCast, 0, kInfernoAura, 0, 20.0f, TacticMode::Aura)));
     table.Seal();
 }
 
@@ -134,9 +137,11 @@ static std::vector<BossStandRow> GeddonStandRows()
         float const x = side == 0 ? 636.585f : 598.65f;
         float const y = side == 0 ? -798.426f : -775.852f;
         float const z = side == 0 ? -208.449f : -207.261f;
-        rows.push_back(Stand(kGeddon, 614.043f, -806.284f, StandRole::Melee, x, y, z, side, 0, 3, kInfernoAura, 1000));
-        rows.push_back(Stand(kGeddon, 614.043f, -806.284f, StandRole::Ranged, x, y, z, side, 0, 3, kInfernoAura, 1000));
-        rows.push_back(Stand(kGeddon, 614.043f, -806.284f, StandRole::Healer, x, y, z, side, 0, 3, kInfernoAura, 1000));
+        // The shipped slot lines (dx, dy of the SQL rows).
+        float const dx = side == 0 ? -0.329f : 0.892f;
+        float const dy = side == 0 ? 0.944f : 0.451f;
+        for (StandRole role : {StandRole::Melee, StandRole::Ranged, StandRole::Healer})
+            rows.push_back(Stand(kGeddon, 614.043f, -806.284f, role, x, y, z, side, 0, 3, kInfernoAura, 1000, dx, dy));
     }
     return rows;
 }
@@ -145,8 +150,9 @@ static void TableAcceptsTheShippedRows()
 {
     BossTacticTable table;
     AddShippedRows(table);
-    CHECK(table.Size() == 8);
+    CHECK(table.Size() == 9);
     CHECK(table.HasMap(kMap));
+    CHECK(table.HasAvoidCastMap(kMap));
     CHECK(table.HasSpreadMap(kMap));
     CHECK(table.HasHoldMap(kMap));
     CHECK(table.HasAuraTacticMap(kMap));
@@ -271,6 +277,192 @@ static void GeddonInfernoSeats()
     CHECK(!released.valid);
 }
 
+// Geddon's spawn (the Inferno rows' anchor) and the 20 yd Inferno blast.
+static constexpr float kGeddonX = 614.043f;
+static constexpr float kGeddonY = -806.284f;
+static constexpr float kInfernoYd = 20.0f;
+
+static ActiveBossRows GeddonActive(BossTacticTable const& table)
+{
+    ActiveBossRows active;
+    for (BossTacticRow const& row : *table.Rows(kMap, kGeddon))
+        active.push_back(&row);
+    return active;
+}
+
+// The Inferno row is a worn blast: it is up while Geddon wears 19695 and nowhere else, a cast of the id is not it, and
+// its radius has no anchor (the slice centres it on his current position).
+static void InfernoBlastIsTheWornAura()
+{
+    CHECK(ParseTacticMode(BossTacticKind::AvoidCast, "aura") == TacticMode::Aura);
+    CHECK(ParseTacticMode(BossTacticKind::AvoidCast, "all") == TacticMode::All);
+    CHECK(ParseTacticMode(BossTacticKind::FleeOnAura, "aura") == TacticMode::Invalid);
+    BossTacticTable table;
+    AddShippedRows(table);
+    ActiveBossRows const active = GeddonActive(table);
+    CHECK(AvoidAuraRadius(active, kGeddon, InfernoAura) == kInfernoYd);
+    CHECK(AvoidAuraRadius(active, kGeddon, NoAura) == 0.0f);
+    CHECK(AvoidAuraRadius(active, kGolemagg, InfernoAura) == 0.0f);
+    // Not a cast row: the cast slots never open it, and the `all` lookup (the cast one) does not list it either.
+    CHECK(ListedCastRadius(active, kGeddon, kInfernoAura, 0) == 0.0f);
+    CHECK(!AvoidCastAllRow(active, kGeddon, kInfernoAura, 0));
+    // The slice passes the worn blast as an `all` cast: the tank Geddon is on does not hold him through it.
+    CHECK(!HoldsCaster(true, true, false, true, false, true));
+}
+
+// No melee reach walks back into the blast, wherever he stands: on his spawn, on the anchor's 8 yd edge, beyond it,
+// and far from the spawn (pulled away). A ranged reach that stops beyond the edge still runs.
+static void InfernoHoldsReachWhereverHeStands()
+{
+    float const places[][2] = {
+        {kGeddonX, kGeddonY},
+        {kGeddonX + 8.0f, kGeddonY},
+        {kGeddonX + 8.5f, kGeddonY},
+        {kGeddonX - 40.0f, kGeddonY + 25.0f},
+    };
+    for (auto const& place : places)
+    {
+        float const bx = place[0];
+        float const by = place[1];
+        // A melee bot walked out to 23 yd (the slice's walk-out stops at radius + 3): its 5 yd reach is held.
+        CHECK(AuraBlastHoldsReach(bx, by, kInfernoYd, bx + 23.0f, by, bx, by, 5.0f));
+        // A healer 35 yd out healing a member at the blast edge: its 30 yd reach stops at 24 yd from him, so it runs.
+        CHECK(!AuraBlastHoldsReach(bx, by, kInfernoYd, bx, by + 50.0f, bx, by + 20.0f, 30.0f));
+        // A mage with a 30 yd reach at 40 yd: the reach ends 30 yd from him, outside the blast.
+        CHECK(!AuraBlastHoldsReach(bx, by, kInfernoYd, bx - 40.0f, by, bx, by, 30.0f));
+        // Charge/Intercept (stop distance 0) lands on him: held.
+        CHECK(AuraBlastHoldsReach(bx, by, kInfernoYd, bx + 23.0f, by, bx, by, 0.0f));
+        // No aura, no hold.
+        CHECK(!AuraBlastHoldsReach(bx, by, 0.0f, bx + 23.0f, by, bx, by, 5.0f));
+    }
+    // A bot already within its reach range has nothing to walk.
+    CHECK(!AuraBlastHoldsReach(kGeddonX, kGeddonY, kInfernoYd, kGeddonX + 3.0f, kGeddonY, kGeddonX, kGeddonY, 5.0f));
+}
+
+// Every seat `members` get with Geddon wearing Inferno at (bx, by): each valid one is at least the blast plus the margin
+// from HIM (not from the anchor), and no two bots share one. Returns how many were seated.
+static std::size_t CheckInfernoSeats(StandRole role, float bx, float by, std::vector<StandCandidate> const& members)
+{
+    std::vector<BossStandRow> rows = GeddonStandRows();
+    std::size_t seated = 0;
+    std::vector<StandReadSeat> seats;
+    for (StandCandidate const& member : members)
+    {
+        StandHold hold;
+        StandReadSeat seat = ReadStandSeat(rows, role, bx, by, 0, InfernoAura, false, hold, 1000, members, member.id,
+                                           kInfernoYd);
+        if (!seat.valid)
+            continue;
+        ++seated;
+        CHECK(std::hypot(seat.x - bx, seat.y - by) >= kInfernoYd + kBossStandBlastMargin - 0.01f);
+        // Still outside the walk-out's circle when it stops anywhere it counts as arrived.
+        CHECK(std::hypot(seat.x - bx, seat.y - by) - kBossStandArrived >= kInfernoYd + kAvoidBlastMargin - 0.01f);
+        for (StandReadSeat const& other : seats)
+            CHECK(std::hypot(seat.x - other.x, seat.y - other.y) > 1.0f);
+        seats.push_back(seat);
+    }
+    return seated;
+}
+
+// The seats are validated against his CURRENT position: on his spawn the 24 yd point's first slot (23.9 yd) is no
+// seat, so the bot nearest it takes a clear slot; on the 8 yd edge displaced toward that point no slot of its side is
+// clear and its bots are unseated (the radial walk-out covers them) while the far side still seats; beyond 8 yd no row
+// applies at all and only the radial blast is left.
+static void InfernoSeatsFollowHisPosition()
+{
+    // The near point's own spot, the slot a lone bot standing on it would otherwise take.
+    std::vector<StandCandidate> one = {Candidate(1, 636.585f, -798.426f)};
+    CHECK(CheckInfernoSeats(StandRole::Ranged, kGeddonX, kGeddonY, one) == 1);
+    StandHold hold;
+    StandReadSeat seat = ReadStandSeat(GeddonStandRows(), StandRole::Ranged, kGeddonX, kGeddonY, 0, InfernoAura, false,
+                                       hold, 1000, one, 1, kInfernoYd);
+    CHECK(seat.valid);
+    CHECK(std::hypot(seat.x - 636.585f, seat.y + 798.426f) > 1.0f);
+    // Without the blast the plan is the old one (the anchor-only seat at 23.9 yd).
+    StandHold oldHold;
+    StandReadSeat old = ReadStandSeat(GeddonStandRows(), StandRole::Ranged, kGeddonX, kGeddonY, 0, InfernoAura, false,
+                                      oldHold, 1000, one, 1);
+    CHECK(old.valid && std::hypot(old.x - 636.585f, old.y + 798.426f) < 0.01f);
+
+    // Displaced 7.9 yd toward the near point (inside the anchor's 8 yd, so the rows still apply): the 7.9 yd the review
+    // measured put that seat 16 yd from him. Now its first two slots are no seats; only the outer slot (24.06 yd from
+    // him) is left, and CheckInfernoSeats holds it to the clear distance from his current position.
+    float const ux = (636.585f - kGeddonX) / 23.87f;
+    float const uy = (-798.426f - kGeddonY) / 23.87f;
+    float const nx = kGeddonX + 7.9f * ux;
+    float const ny = kGeddonY + 7.9f * uy;
+    std::vector<StandCandidate> nearSide;
+    for (std::uint64_t i = 1; i <= 3; ++i)
+        nearSide.push_back(Candidate(i, nx + (3.0f + float(i)) * ux, ny + (3.0f + float(i)) * uy));
+    CHECK(CheckInfernoSeats(StandRole::Melee, nx, ny, nearSide) == 1);
+    // Without the blast all three would be seated, the first 16 yd from him: the review's unsafe seat.
+    for (StandCandidate const& member : nearSide)
+    {
+        StandHold oldNear;
+        StandReadSeat unsafe = ReadStandSeat(GeddonStandRows(), StandRole::Melee, nx, ny, 0, InfernoAura, false,
+                                             oldNear, 1000, nearSide, member.id);
+        CHECK(unsafe.valid);
+    }
+    std::vector<StandCandidate> farSide = {Candidate(2, 600.0f, -785.0f)};
+    CHECK(CheckInfernoSeats(StandRole::Melee, nx, ny, farSide) == 1);
+
+    // On the 8 yd edge (7.99 yd: the rows still apply; float rounding decides exactly 8.0) and 8.5 yd out (no row
+    // applies).
+    float const ex = kGeddonX + 7.99f * ux;
+    float const ey = kGeddonY + 7.99f * uy;
+    CHECK(CheckInfernoSeats(StandRole::Melee, ex, ey, farSide) == 1);
+    float const fx = kGeddonX + 8.5f * ux;
+    float const fy = kGeddonY + 8.5f * uy;
+    CHECK(CheckInfernoSeats(StandRole::Melee, fx, fy, farSide) == 0);
+    // Beyond the anchor the blast still holds every melee reach (InfernoHoldsReachWhereverHeStands): nobody attacks
+    // through it.
+    CHECK(AuraBlastHoldsReach(fx, fy, kInfernoYd, fx + 23.0f, fy, fx, fy, 5.0f));
+}
+
+// Seven melee a side against three slots a side: each side seats only the clear slots it has, every seated bot is
+// clear of him, and the rest are unseated, so the radial walk-out takes them out to radius + 3 and the reach hold keeps
+// them there. No melee is left attacking inside the blast.
+static void InfernoSevenMeleeASide()
+{
+    std::vector<StandCandidate> melee;
+    float const side0x = (636.585f - kGeddonX) / 23.87f;
+    float const side0y = (-798.426f - kGeddonY) / 23.87f;
+    float const side1x = (598.65f - kGeddonX) / 34.1f;
+    float const side1y = (-775.852f - kGeddonY) / 34.1f;
+    for (std::uint64_t i = 0; i < 7; ++i)
+    {
+        float const spread = 0.3f * float(i) - 0.9f;
+        melee.push_back(Candidate(10 + i, kGeddonX + 4.0f * side0x + spread * side0y,
+                                  kGeddonY + 4.0f * side0y - spread * side0x));
+        melee.push_back(Candidate(20 + i, kGeddonX + 4.0f * side1x + spread * side1y,
+                                  kGeddonY + 4.0f * side1y - spread * side1x));
+    }
+    // In melee range every bot is nearer the 24 yd point than the 34 yd one, so all fourteen take side 0 (the side
+    // rule with no lane: the nearest point). On his spawn that side has two clear slots (25.5 and 29.9 yd; the 23.9 yd
+    // slot is no seat), so two are seated and twelve are not: the uneven crowd the review described.
+    std::size_t const seated = CheckInfernoSeats(StandRole::Melee, kGeddonX, kGeddonY, melee);
+    CHECK(seated == 2);
+    std::size_t const unseated = melee.size() - seated;
+    CHECK(unseated == 12);
+    // Every unseated melee is inside radius + 2 of him (in melee), so the walk-out fires for it, and the walk-out's
+    // ring (radius + 3, the slice's step) is outside that circle: it does not fire again once out.
+    for (StandCandidate const& member : melee)
+        CHECK(std::hypot(member.x - kGeddonX, member.y - kGeddonY) < kInfernoYd + kAvoidBlastMargin);
+    CHECK(kInfernoYd + 3.0f >= kInfernoYd + kAvoidBlastMargin);
+    // Out there, its reach back to him stays held while he wears the aura.
+    CHECK(AuraBlastHoldsReach(kGeddonX, kGeddonY, kInfernoYd, kGeddonX + 23.0f, kGeddonY, kGeddonX, kGeddonY, 5.0f));
+
+    // The same seven a side with him displaced 7.9 yd toward the near seat: one near-side slot is left (24.06 yd), and
+    // it is clear of where he stands; the other thirteen walk out radially.
+    float const nx = kGeddonX + 7.9f * side0x;
+    float const ny = kGeddonY + 7.9f * side0y;
+    CHECK(CheckInfernoSeats(StandRole::Melee, nx, ny, melee) == 1);
+    // Ranged bots spread on both sides keep the far side's three clear slots as well.
+    std::vector<StandCandidate> ranged = {Candidate(31, 640.0f, -790.0f), Candidate(32, 600.0f, -778.0f),
+                                          Candidate(33, 605.0f, -772.0f), Candidate(34, 612.0f, -768.0f)};
+    CHECK(CheckInfernoSeats(StandRole::Ranged, nx, ny, ranged) == 4);
+}
+
 int main()
 {
     TableAcceptsTheShippedRows();
@@ -280,6 +472,10 @@ int main()
     LavaBombTrapStepsOut();
     GolemaggSeats();
     GeddonInfernoSeats();
+    InfernoBlastIsTheWornAura();
+    InfernoHoldsReachWhereverHeStands();
+    InfernoSeatsFollowHisPosition();
+    InfernoSevenMeleeASide();
     std::cout << "PASS: Molten Core rows load, the fight switch arms, and the five rules answer\n";
     return 0;
 }

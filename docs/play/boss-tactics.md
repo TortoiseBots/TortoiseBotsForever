@@ -59,8 +59,12 @@ Molten Core's five bosses are the first raid rows:
 - **Shazzrah 12264**: Arcane Explosion 19712 is interrupted, and ranged keep 26 yd apart (a 20 yd blast).
 - **Golemagg the Incinerator 11988**: the main tank holds the donor camp, healers the midpoint, and ranged the two
   Core Rager spawns; the fire potion row names Magma Splash 13880 (his 13879 aura).
-- **Baron Geddon 12056**: a Living Bomb 20475 carrier runs 10 yd clear, and while he wears Inferno 19695 melee, ranged
-  and healers take seats 24-34 yd out until 1 s after the 8 s aura ends.
+- **Baron Geddon 12056**: a Living Bomb 20475 carrier runs 10 yd clear. While he wears Inferno 19695 every bot, tanks
+  included, keeps 20 yd from where he stands now (an `avoid_cast` row in mode `aura`), wherever he was pulled to: a bot
+  inside 22 yd walks out to 23 yd, and no reach, Charge or Intercept walks back in until the aura ends. Near his spawn
+  melee, ranged and healers prefer the seats 24-34 yd out (held 1 s after the 8 s aura). Each seat slot is measured
+  from his current position, and one nearer than 24 yd is no seat. A bot without a clear seat (a crowded side, or the
+  boss off his spawn) takes the radial walk-out instead.
 
 Known gaps in those five, deliberately not faked:
 
@@ -69,9 +73,6 @@ Known gaps in those five, deliberately not faked:
   so the spread keeps members apart instead.
 - Magmadar's donor "ranged stand 31 yd from the boss" is a distance from the boss, not a spacing; the spread row only
   keeps the ranged raid apart.
-- Inferno is an instant self aura with a 1 s periodic trigger, not a cast, so it is a stand window on the aura rather
-  than an `avoid_cast` row. A tank stand row only seats a tank that already holds the boss in melee, so it cannot pull
-  the tank out; the tank stays in the blast.
 - Lava Bomb and the Firesworn death explosions are game-object/triggered damage, not boss casts; the generic hazard
   step-away and the heal triage cover them, not a rule row.
 
@@ -86,6 +87,7 @@ Known gaps in those five, deliberately not faked:
 | `spell_id` | interrupt/avoid_cast/flee_on_aura: the spell; spread: the splash the potion school comes from |
 | `priority` | kill_first: lower is killed first; spread: a role mask for the protection potion (15 = every role) |
 | `param` | behind/avoid_cast: the radius in yards; spread: the spacing; flee_on_aura: the clear distance |
+| `tactic_mode` | the kind's mode word; avoid_cast: `all` (tanks leave the cast too) or `aura` (the blast is up while the caster wears `spell_id`, centred on where it stands, and every bot leaves it) |
 | `hp_min`, `hp_max`, `bot_aura` | optional gates (boss health band, an aura a bot must carry) |
 
 `ai_boss_stand` is the seat set. One anchor (the boss's stop point, with the radius the boss is "at" it) holds,

@@ -326,9 +326,16 @@ Unit* FindBossFrontDanger(PlayerbotAI*,Player* bot,BossTacticsFight const& fight
                     InsideBossFront(unit->GetPositionX(),unit->GetPositionY(),unit->GetOrientation(),bot->GetPositionX(),bot->GetPositionY(),row->param)) return unit;
     return nullptr;
 }
+// The blast of an avoid_cast `aura` row the unit wears now (Inferno), centred on the unit wherever it stands; 0 for none.
+static float AuraBlastOf(BossTacticsFight const& fight,Unit* unit)
+{
+    return unit?AvoidAuraRadius(fight.rows,unit->GetEntry(),[unit](std::uint32_t spell){return unit->HasAura(spell);}):0;
+}
 float CastDangerOf(BossTacticsFight const& fight,Unit* unit)
 {
-    return unit?ListedCastRadius(fight.rows,unit->GetEntry(),CastId(unit,CURRENT_GENERIC_SPELL),CastId(unit,CURRENT_CHANNELED_SPELL)):0;
+    if (!unit) return 0;
+    return std::max(ListedCastRadius(fight.rows,unit->GetEntry(),CastId(unit,CURRENT_GENERIC_SPELL),CastId(unit,CURRENT_CHANNELED_SPELL)),
+        AuraBlastOf(fight,unit));
 }
 bool HoldsCasterCast(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight,Unit* caster)
 {
@@ -339,8 +346,9 @@ bool HoldsCasterCast(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight,U
     bool const onNonTank=victimPlayer && !PlayerbotAI::IsTank(victimPlayer);
     bool const targetsCaster=ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get()==caster;
     bool const tankHoldRow=HasTankHold(fight.rows,caster->GetEntry());
+    // A worn blast (avoid_cast `aura`) clears the tanks too, as an `all` row does.
     bool const allRow=AvoidCastAllRow(fight.rows,caster->GetEntry(),CastId(caster,CURRENT_GENERIC_SPELL),
-        CastId(caster,CURRENT_CHANNELED_SPELL));
+        CastId(caster,CURRENT_CHANNELED_SPELL)) || AuraBlastOf(fight,caster)>0;
     return HoldsCaster(true,onBot,onNonTank,targetsCaster,tankHoldRow,allRow);
 }
 BossCastDanger FindBossCastDanger(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight)
@@ -424,8 +432,11 @@ BossStandTarget FindBossStand(PlayerbotAI* ai,Player* bot)
             members.push_back(candidateOf(member,memberMemory.hold));
         }
 
+    // A seat inside the boss's worn blast (avoid_cast `aura`, measured from where he stands now) is no seat: the plan
+    // hands out the clear ones, and a bot left without one walks out radially (the avoid-cast action).
+    float const blast=AuraBlastOf(ScanBossTactics(ai,bot),boss);
     StandReadSeat seat=ReadStandSeat(*rows,role,boss->GetPositionX(),boss->GetPositionY(),casting,
-        [boss](std::uint32_t aura){return boss->HasAura(aura);},stoppedNoTarget,memory.hold,now,members,self);
+        [boss](std::uint32_t aura){return boss->HasAura(aura);},stoppedNoTarget,memory.hold,now,members,self,blast);
     // A seat the mover refused three times in a row is given up on (the reach and the dodge take over) until the
     // window re-seats the bot.
     if (seat.valid && StandSeatGivenUp(memory.failure,seat.x,seat.y)) seat.valid=false;
@@ -433,6 +444,18 @@ BossStandTarget FindBossStand(PlayerbotAI* ai,Player* bot)
     else ForgetStandMemory(self);
     if (!seat.valid) return {};
     return {true,false,seat.x,seat.y,seat.z};
+}
+bool BossBlastHoldsReach(PlayerbotAI* ai,Player* bot,Unit* target,float stopDistance)
+{
+    if (!ai || !bot || !target || !GetBossTactics().HasAvoidCastMap(bot->GetMapId()) || !Ready(ai,bot)) return false;
+    BossTacticsFight const fight=ScanBossTactics(ai,bot);
+    for (Unit* unit:fight.units)
+    {
+        float const radius=AuraBlastOf(fight,unit);
+        if (radius>0 && AuraBlastHoldsReach(unit->GetPositionX(),unit->GetPositionY(),radius,bot->GetPositionX(),
+                bot->GetPositionY(),target->GetPositionX(),target->GetPositionY(),stopDistance)) return true;
+    }
+    return false;
 }
 namespace
 {

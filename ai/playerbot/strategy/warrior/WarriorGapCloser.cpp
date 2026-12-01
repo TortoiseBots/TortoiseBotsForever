@@ -46,7 +46,8 @@ namespace
         return false;
     }
 
-    // The target is a boss the tactics place the raid around: a pullback of it is running, or the bot has a stand seat.
+    // The target is a boss the tactics place the raid around: a pullback of it is running, the bot has a stand seat,
+    // or the boss wears a blast (avoid_cast `aura`, Inferno) that a Charge or Intercept would land the bot in.
     bool BossPullbackOrStand(PlayerbotAI* ai, Player* bot, Unit* target)
     {
         if (!IsBossUnit(target))
@@ -54,7 +55,7 @@ namespace
         PullStrategy const* pull = PullStrategy::Get(ai);
         if (pull && pull->IsCommandActive() && pull->IsCommandPullback() && pull->GetTarget() == target)
             return true;
-        return FindBossStand(ai, bot).valid;
+        return FindBossStand(ai, bot).valid || BossBlastHoldsReach(ai, bot, target, 0.0f);
     }
 }
 

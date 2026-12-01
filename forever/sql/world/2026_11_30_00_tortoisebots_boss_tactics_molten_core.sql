@@ -6,20 +6,25 @@
 -- (build 70959). The fire rows name fire-school spells (Spell.db2 SchoolMask 4): Lava Breath 19272, Living Bomb 20475
 -- and Magma Splash 13880 (the spell Golemagg's permanent 13879 aura triggers).
 --
--- The shared raid layer's kinds only: spread, hold_kill, one_at_a_time, interrupt, flee_on_aura and stand seats. What
--- the layer cannot express stays out rather than pretending:
+-- The shared raid layer's kinds only: spread, hold_kill, one_at_a_time, interrupt, flee_on_aura, avoid_cast and stand
+-- seats. What the layer cannot express stays out rather than pretending:
 --   * Lava Bomb is a game object trap (177704, spell 19428, 5 yd periodic fire) that the module's generic damaging-trap
 --     step-away handles, not a boss cast.
 --   * Garr's donor AoE-off multiplier has no kind; the Firesworn are paced one at a time and cleared ahead of Garr.
 --   * Golemagg's Magma Splash back-off is gated on 20 aura stacks, and no kind reads a stack count; the spread keeps
 --     members apart and names the fire potion instead.
---   * Inferno 19695 is an instant self aura (8 s, periodic trigger), not a cast, so a stand window on the aura empties
---     the 20 yd blast instead of an avoid_cast row.
+--   * Inferno 19695 is an instant self aura (8 s, periodic trigger), not a cast, so its avoid_cast row is in mode
+--     `aura`: while Geddon wears it every bot, tanks included, keeps 20 yd from where he stands now (he is rooted
+--     wherever he starts it, not at his spawn), and no reach or Charge/Intercept walks back in. The stand seats below
+--     are the preferred escape near his spawn; each slot is checked against his current position and a slot inside
+--     20 yd + 4 yd margin is no seat, so a bot without a clear seat (a crowded side, a boss pulled away from the
+--     anchor) takes the radial walk-out instead.
 --
 -- Stand seats: Golemagg's tank camp and healer midpoint are the donor's positions (GolemaggPolicy.h), the ranged seats
 -- are map409 creature spawn points of the same TDB, and Geddon's Inferno seats are map409 spawn points 24 and 34 yd
--- from his spawn. The Inferno rows hold for 1 s after the aura falls (hold_ms), so the raid returns as soon as the
--- blast ends.
+-- from his spawn (the 24 yd point's first slot is inside the 24 yd clear distance even with him on his spawn, so its
+-- outer slots seat instead). The Inferno rows hold for 1 s after the aura falls (hold_ms), so the raid returns as soon
+-- as the blast ends.
 --
 -- Idempotent: the five bosses' rows of both tables are deleted, then inserted; rows of the raid's other bosses are
 -- left alone. ai_boss_tactic and ai_boss_stand come from 2026_11_20_00_tortoisebots_plans.sql and
@@ -37,7 +42,8 @@ INSERT INTO `ai_boss_tactic`
 (409, 12264, 'spread', 0, 19712, 0, 26, '', 'Shazzrah: Arcane Explosion 19712 has a 20 yd radius; ranged keep 26 yd apart'),
 (409, 11988, 'spread', 0, 13880, 15, 20, '', 'Golemagg: Magma Splash 13880 fire (his 13879 aura triggers it); 20 yd spread and the fire potion'),
 (409, 12056, 'spread', 0, 20475, 15, 20, '', 'Baron Geddon: Living Bomb 20475 fire; ranged keep 20 yd apart and the fire potion'),
-(409, 12056, 'flee_on_aura', 0, 20475, 0, 10, 'away', 'Baron Geddon: a Living Bomb 20475 carrier runs 10 yd clear of the group');
+(409, 12056, 'flee_on_aura', 0, 20475, 0, 10, 'away', 'Baron Geddon: a Living Bomb 20475 carrier runs 10 yd clear of the group'),
+(409, 12056, 'avoid_cast', 0, 19695, 0, 20, 'aura', 'Baron Geddon: while he wears Inferno 19695 every bot, tanks too, keeps 20 yd from where he stands');
 
 INSERT INTO `ai_boss_stand`
 (`map`, `boss_entry`, `anchor`, `anchor_x`, `anchor_y`, `anchor_r`, `role`, `aura`, `side`, `seq`, `x`, `y`, `z`,

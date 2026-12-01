@@ -200,6 +200,10 @@ class MoltenCoreRows(unittest.TestCase):
                 self.assertEqual(row["target_entry"], 0, row)
             elif kind == "interrupt":
                 self.assertGreater(row["spell_id"], 0, row)
+            elif kind == "avoid_cast":
+                self.assertGreater(row["spell_id"], 0, row)
+                self.assertGreater(row["param"], 0.0, row)
+                self.assertIn(row["tactic_mode"], ("", "all", "aura"), row)
             else:
                 self.fail("unexpected kind %s" % kind)
 
@@ -217,6 +221,8 @@ class MoltenCoreRows(unittest.TestCase):
         self.assertTrue(has(11988, "spread", spell_id=13880, param=20.0), "Golemagg fire spread")
         self.assertTrue(has(12056, "spread", spell_id=20475, param=20.0), "Geddon fire spread")
         self.assertTrue(has(12056, "flee_on_aura", spell_id=20475, param=10.0), "Geddon Living Bomb runout")
+        self.assertTrue(has(12056, "avoid_cast", target_entry=0, spell_id=19695, param=20.0, tactic_mode="aura"),
+                        "Geddon Inferno: every bot keeps 20 yd from his current position while he wears the aura")
 
     def test_fire_potion_rows_name_fire_spells(self):
         masks = [row["priority"] for row in self.tactics if row["kind"] == "spread" and row["priority"]]
@@ -268,6 +274,10 @@ class MoltenCoreRows(unittest.TestCase):
             yd = math.hypot(row["x"] - row["anchor_x"], row["y"] - row["anchor_y"])
             self.assertGreater(yd, 20.0, "Inferno 19698 hits a 20 yd circle")
         self.assertEqual({row["role"] for row in rows}, {"melee", "ranged", "healer"})
+        # The seats are only the preferred escape near his spawn: the radial Inferno row covers him anywhere, and the
+        # seat filter measures from his current position (tools/test_molten_core_tactics.cpp).
+        self.assertTrue(any(row["kind"] == "avoid_cast" and row["spell_id"] == 19695 and row["tactic_mode"] == "aura"
+                            for row in self.tactics if row["boss_entry"] == 12056))
 
     def test_page_lists_molten_core(self):
         text = DOC.read_text()
