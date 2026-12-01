@@ -44,6 +44,19 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         self.assertIn("object->GetGoState() == GO_STATE_READY", strategy)
         self.assertIn("GO_FLAG_IN_USE", strategy)
 
+    def test_back_off_distance_uses_the_trigger_combat_reach_convention(self):
+        strategy = STRATEGY.read_text()
+        self.assertIn("distance + bot->GetCombatReach() + boss->GetCombatReach()", strategy)
+
+    def test_suppression_move_respects_a_stay_order(self):
+        strategy = STRATEGY.read_text()
+        start = strategy.index("bool MoveToSuppressionDeviceAction::isUseful")
+        end = strategy.index("bool DisarmSuppressionDeviceAction::isPossible", start)
+        block = strategy[start:end]
+        self.assertIn("MovementAction::isUseful()", block)
+        self.assertIn('ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT)', block)
+        self.assertIn("if (!isUseful())", block)
+
     def test_spread_slot_is_ranged_only(self):
         self.assertIn("BossSpreadSlotApplies(", BOSSPOLICY.read_text())
         text = BOSS_TACTICS.read_text()

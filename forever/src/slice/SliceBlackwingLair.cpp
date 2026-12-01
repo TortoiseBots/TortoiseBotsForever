@@ -145,8 +145,11 @@ bool StepAwayTarget(PlayerbotAI* ai, Player* bot, Unit* boss, float distance, fl
 {
     if (!ai || !bot || !boss)
         return false;
+    // The trigger measures GetDistance2d, which subtracts both combat reaches.
+    // Put the destination out by the same reaches so arriving clears the trigger.
+    float const centerDistance = distance + bot->GetCombatReach() + boss->GetCombatReach();
     return StepAwayPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), boss->GetPositionX(),
-        boss->GetPositionY(), boss->GetOrientation(), distance, x, y, z);
+        boss->GetPositionY(), boss->GetOrientation(), centerDistance, x, y, z);
 }
 }
 
@@ -159,11 +162,15 @@ bool MoveToSuppressionDeviceAction::isPossible()
 
 bool MoveToSuppressionDeviceAction::isUseful()
 {
-    return SappersAvailable(ai, bot) && ai->HasAura("stealth", bot) && FindApproachSuppressionDevice(ai, bot);
+    return MovementAction::isUseful() && !ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) &&
+        !ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && SappersAvailable(ai, bot) &&
+        ai->HasAura("stealth", bot) && FindApproachSuppressionDevice(ai, bot);
 }
 
 bool MoveToSuppressionDeviceAction::Execute(Event&)
 {
+    if (!isUseful())
+        return false;
     GameObject* const object = FindApproachSuppressionDevice(ai, bot);
     if (!object)
         return false;
