@@ -523,6 +523,15 @@ bool BossBlastBreaksWalk(PlayerbotAI* ai,Player* bot)
                 end.x,end.y)) return true;
     return false;
 }
+bool BossBlastAbortsWalk(PlayerbotAI* ai,Player* bot)
+{
+    if (!BossBlastBreaksWalk(ai,bot)) return false;
+    // The aborted reaction's own walk is stopped here, before the engine picks anything else: a carrier outside the
+    // blast stays outside, and one inside it is walked out by the avoid-cast escape (which breaks off any other walk).
+    bot->GetMotionMaster()->Clear();
+    bot->StopMoving();
+    return true;
+}
 namespace
 {
 uint32 NowMs() { return WorldTimer::getMSTime(); }

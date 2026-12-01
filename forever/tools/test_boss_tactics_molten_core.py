@@ -279,6 +279,22 @@ class MoltenCoreRows(unittest.TestCase):
         self.assertTrue(any(row["kind"] == "avoid_cast" and row["spell_id"] == 19695 and row["tactic_mode"] == "aura"
                             for row in self.tactics if row["boss_entry"] == 12056))
 
+    def test_inferno_aborts_a_running_runout(self):
+        # Fifth review: a runout held as a reaction when Inferno lands is ended AND its walk stopped, so the carrier
+        # does not carry on into the blast. The engine polls the hook; both runouts answer it with the stopping call.
+        engine = (ROOT / "ai/playerbot/strategy/ReactionEngine.cpp").read_text()
+        self.assertIn("ongoing->ReactionAborted()", engine)
+        slice_src = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        body = slice_src[slice_src.index("bool BossBlastAbortsWalk("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("if (!BossBlastBreaksWalk(ai,bot)) return false;", body)
+        self.assertLess(body.index("BossBlastBreaksWalk"), body.index("StopMoving()"))
+        self.assertIn("GetMotionMaster()->Clear()", body)
+        reactions = (ROOT / "forever/src/host/TbRaidReactions.cpp").read_text()
+        self.assertIn("bool ReactionAborted() override { return ai::BossBlastAbortsWalk(ai, bot); }", reactions)
+        actions = (ROOT / "ai/playerbot/strategy/actions/BossTacticsActions.h").read_text()
+        self.assertIn("bool ReactionAborted() override { return BossBlastAbortsWalk(ai, bot); }", actions)
+
     def test_page_lists_molten_core(self):
         text = DOC.read_text()
         self.assertIn("Molten Core", text)

@@ -126,7 +126,7 @@ namespace ai
         virtual bool ReactionYieldsToHealCast() const { return false; }
         // Polled every reaction update while this action runs as the ongoing reaction: true ends the reaction early
         // (ReactionEngine::Update), so a reaction held for its walk (WaitForReach) does not keep the bot walking into
-        // a danger that appeared after it started.
+        // a danger that appeared after it started. An action that returns true stops its own walk first.
         virtual bool ReactionAborted() { return false; }
 
 #ifdef GenerateBotHelp

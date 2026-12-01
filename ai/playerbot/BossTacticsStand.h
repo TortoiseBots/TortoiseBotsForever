@@ -42,4 +42,8 @@ namespace ai
     // Whether a worn blast now covers the bot or its walk under way (BlastBreaksWalk): a runout reaction that started
     // before the blast ends, so the walk-out can take over.
     bool BossBlastBreaksWalk(PlayerbotAI* ai, Player* bot);
+
+    // BossBlastBreaksWalk, and when it holds, the bot's walk is stopped (movement generator cleared, spline stopped):
+    // the ReactionAborted() of a runout reaction, so the aborted walk does not carry on into the blast.
+    bool BossBlastAbortsWalk(PlayerbotAI* ai, Player* bot);
 }

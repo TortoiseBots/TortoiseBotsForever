@@ -197,7 +197,7 @@ public:
     }
     bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
     // A runout held as a reaction (WaitForReach) ends when a boss's worn blast (Inferno) lands on the bot or its walk.
-    bool ReactionAborted() override { return ai::BossBlastBreaksWalk(ai, bot); }
+    bool ReactionAborted() override { return ai::BossBlastAbortsWalk(ai, bot); }
     // MoveTo interrupts any running cast only once a valid runout path is committed.
     bool ShouldReactionInterruptCast() const override { return false; }
     bool ShouldReactionInterruptMovement() const override { return false; }
