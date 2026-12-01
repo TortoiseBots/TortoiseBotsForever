@@ -354,7 +354,6 @@ class NaxxRows(unittest.TestCase):
         self.assertTrue(has(16441, "kill_first", priority="4"))
         self.assertTrue(has(15990, "flee_on_aura", spell_id="27808"))
         self.assertTrue(has(15990, "spread"))
-
         def stand(boss, role, **match):
             for row in self.stands:
                 if int(row["boss_entry"]) != boss or row["role"] != role:
@@ -363,17 +362,38 @@ class NaxxRows(unittest.TestCase):
                     return True
             return False
 
+        # Kel'Thuzad: no per-boss Guardian tank stand row (a tank seat only ever
+        # selects its current victim at melee range, so it could only pick KT's own tank);
+        # the Guardian add gets a tank_post post instead.
+        self.assertFalse(stand(15990, "tank", x="3746.05"))
+        self.assertTrue(has(15990, "tank_post", target_entry="16441", priority="1"))
+
         # Heigan: healers and ranged take the platform while the dance is on.
         self.assertTrue(stand(15936, "healer", window_spell="29350", window_signal="stopped_no_target"))
         self.assertTrue(stand(15936, "ranged", window_spell="29350", window_signal="stopped_no_target"))
-        # Sapphiron: hide seats are held by the air-phase Life Drain window.
-        self.assertTrue(stand(15989, "ranged", window_spell="28542"))
-        self.assertTrue(stand(15989, "healer", window_spell="28542"))
+        # Sapphiron: hide seats are held by the air-phase Frost Breath window
+        # (28524, the cast the air phase schedules; Life Drain 28542 only returns on landing).
+        self.assertTrue(stand(15989, "ranged", window_spell="28524"))
+        self.assertTrue(stand(15989, "healer", window_spell="28524"))
+        self.assertFalse(stand(15989, "ranged", window_spell="28542"))
+        self.assertFalse(stand(15989, "healer", window_spell="28542"))
+        self.assertFalse(stand(15989, "melee", window_spell="28542"))
         # Thaddius: a seat on each polarity side for melee and ranged.
         for role in ("melee", "ranged"):
             sides = {int(r["side"]) for r in self.stands
                      if int(r["boss_entry"]) == 15928 and r["role"] == role}
             self.assertEqual(sides, {0, 1}, role)
+        # Loatheb: the tank walks the boss 43.7 yd, past anchor 1's 12-yd radius, so the
+        # four seats are repeated on anchor 2 at the destination (2877.57, -3967.00).
+        for role in ("tank", "ranged", "healer", "melee"):
+            self.assertTrue(stand(16011, role, anchor="2", anchor_x="2877.57", anchor_y="-3967.00"),
+                            "no destination anchor for Loatheb %s" % role)
+        # Kel'Thuzad: two slots per point (20 and 29 yd out), so no valid seat strands a
+        # bot outside a 30-yd caster range of a boss held at the anchor.
+        for row in self.stands:
+            if int(row["boss_entry"]) == 15990 and row["role"] in ("ranged", "healer", "melee"):
+                self.assertLessEqual(int(row["slots"]), 2,
+                                     "KT seat row holds bots past spell range: %s" % (row,))
         # Four Horsemen: one corner set per horseman.
         for boss in (16062, 16063, 16064, 16065):
             roles = {r["role"] for r in self.stands if int(r["boss_entry"]) == boss}

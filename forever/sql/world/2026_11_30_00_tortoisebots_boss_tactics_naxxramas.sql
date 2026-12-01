@@ -65,6 +65,11 @@ INSERT INTO `ai_boss_tactic`
  'Kel''Thuzad: Unstoppable Abominations 16428 third'),
 (533, 16441, 'kill_first', 16441, 0, 4, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
  'Kel''Thuzad: Guardians of Icecrown 16441 last'),
+-- Kel'Thuzad: a tank holds the Guardian add where it stands, then engages it. A per-boss stand row cannot do
+-- this: FindBossStand only seats a tank on the unit whose victim it already holds at melee range, so a Guardian
+-- seat on Kel'Thuzad's entry could only ever select his own tank.
+(533, 15990, 'tank_post', 16441, 0, 1, 10, '', 0, 100, '', 120, 0, 0, 3746.05, -5112.74, 142.031,
+ 'Kel''Thuzad: tank holds the Guardian of Icecrown 16441 at its spawn, then engages'),
 (533, 15990, 'flee_on_aura', 0, 27808, 0, 10, '', 0, 100, 'away', 7, 0, 0, 0, 0, 0,
  'Kel''Thuzad: Frost Blast 27808 carrier runs 10 yd clear'),
 (533, 15990, 'spread', 0, 0, 0, 10, '', 0, 100, '', 7, 0, 0, 0, 0, 0,
@@ -106,6 +111,16 @@ INSERT INTO `ai_boss_stand`
  'Loatheb: healer spot'),
 (533, 16011, 1, 2909.00, -3997.41, 12, 'melee', 0, 0, 0, 0, 2905.00, -3993.00, 274.188, 6, 8000, 'cast',
  'Loatheb: melee stays on the boss'),
+-- The tank walks the boss 43.7 yd to the destination above; anchor 1 stops applying 12 yd out, so the same four
+-- seats are repeated on anchor 2 at the destination. The mover bridges the gap; the hold (8 s) carries the seat.
+(533, 16011, 2, 2877.57, -3967.00, 12, 'tank', 0, 0, 0, 0, 2877.57, -3967.00, 274.188, 1, 8000, 'cast',
+ 'Loatheb: tank spot holds at the destination once the boss arrives there'),
+(533, 16011, 2, 2877.57, -3967.00, 12, 'ranged', 0, 0, 0, 0, 2896.96, -3980.61, 274.188, 4, 8000, 'cast',
+ 'Loatheb: ranged spot holds at the destination once the boss arrives there'),
+(533, 16011, 2, 2877.57, -3967.00, 12, 'healer', 0, 0, 1, 0, 2896.96, -3980.61, 274.188, 4, 8000, 'cast',
+ 'Loatheb: healer spot holds at the destination once the boss arrives there'),
+(533, 16011, 2, 2877.57, -3967.00, 12, 'melee', 0, 0, 0, 0, 2905.00, -3993.00, 274.188, 6, 8000, 'cast',
+ 'Loatheb: melee stays on the boss at the destination once the boss arrives there'),
 -- Patchwerk: main tank at the boss, two melee lanes, ranged and healer behind them.
 (533, 16028, 1, 3308.46, -3232.08, 14, 'tank', 0, 0, 0, 0, 3308.46, -3232.08, 294.24, 1, 8000, 'cast',
  'Patchwerk: main tank at the boss'),
@@ -145,25 +160,30 @@ INSERT INTO `ai_boss_stand`
  'Thaddius: healer centre spot'),
 (533, 15928, 1, 3512.19, -2928.58, 15, 'healer', 0, 0, 1, 0, 3516.19, -2936.68, 304.02, 3, 8000, 'cast',
  'Thaddius: healer east spot'),
--- Sapphiron: the hide points sit behind the boss, away from the entrance. The window is the air-phase Life Drain.
-(533, 15989, 1, 3522.56, -5236.76, 25, 'ranged', 28542, 0, 0, 0, 3517.63, -5255.50, 137.626, 6, 10000, 'cast',
- 'Sapphiron: ranged hide point during the air phase (Life Drain 28542)'),
-(533, 15989, 1, 3522.56, -5236.76, 25, 'healer', 28542, 0, 1, 0, 3517.63, -5255.50, 137.626, 5, 10000, 'cast',
- 'Sapphiron: healer hide point during the air phase (Life Drain 28542)'),
-(533, 15989, 1, 3522.56, -5236.76, 25, 'melee', 28542, 0, 0, 0, 3522.56, -5246.76, 137.626, 6, 10000, 'cast',
- 'Sapphiron: melee hide point during the air phase (Life Drain 28542)'),
+-- Sapphiron: the hide points sit behind the boss, away from the entrance. The window is Frost Breath 28524, the
+-- cast the air phase schedules (Icebolt 28522 picks the iceblock targets alongside it); Life Drain 28542 is only
+-- scheduled again on landing, so it can never open an air-phase seat.
+(533, 15989, 1, 3522.56, -5236.76, 25, 'ranged', 28524, 0, 0, 0, 3517.63, -5255.50, 137.626, 6, 10000, 'cast',
+ 'Sapphiron: ranged hide point during the air phase (Frost Breath 28524)'),
+(533, 15989, 1, 3522.56, -5236.76, 25, 'healer', 28524, 0, 1, 0, 3517.63, -5255.50, 137.626, 5, 10000, 'cast',
+ 'Sapphiron: healer hide point during the air phase (Frost Breath 28524)'),
+(533, 15989, 1, 3522.56, -5236.76, 25, 'melee', 28524, 0, 0, 0, 3522.56, -5246.76, 137.626, 6, 10000, 'cast',
+ 'Sapphiron: melee hide point during the air phase (Frost Breath 28524)'),
 -- Kel'Thuzad: main tank and guardian tank anchors, the ranged ring and the healer spot (donor coordinates).
+-- Kel'Thuzad: main tank anchor, the ranged ring and the healer spot (donor coordinates). Seats stay inside a
+-- caster's range of a boss held at the anchor: two slots per point (20 and 29 yd out), so no valid seat strands
+-- a bot out of spell range. The guardian add has no stand row: FindBossStand only seats a tank on the unit whose
+-- victim it already holds at melee range, so a per-boss Guardian seat could only ever select Kel'Thuzad's own
+-- tank; the Guardian tank is covered by the Patchwerk-style tank_post post instead (added below).
 (533, 15990, 1, 3716.38, -5106.78, 40, 'tank', 0, 0, 0, 0, 3709.19, -5104.86, 142.031, 1, 8000, 'cast',
  'Kel''Thuzad: main tank anchor'),
-(533, 15990, 1, 3716.38, -5106.78, 40, 'tank', 0, 0, 1, 0, 3746.05, -5112.74, 142.031, 1, 8000, 'cast',
- 'Kel''Thuzad: guardian tank anchor'),
-(533, 15990, 1, 3716.38, -5106.78, 40, 'ranged', 0, 0, 0, 0, 3716.38, -5086.78, 142.031, 6, 8000, 'cast',
+(533, 15990, 1, 3716.38, -5106.78, 40, 'ranged', 0, 0, 0, 0, 3716.38, -5086.78, 142.031, 2, 8000, 'cast',
  'Kel''Thuzad: ranged ring north'),
-(533, 15990, 1, 3716.38, -5106.78, 40, 'ranged', 0, 0, 1, 0, 3736.38, -5106.78, 142.031, 6, 8000, 'cast',
+(533, 15990, 1, 3716.38, -5106.78, 40, 'ranged', 0, 0, 1, 0, 3736.38, -5106.78, 142.031, 2, 8000, 'cast',
  'Kel''Thuzad: ranged ring east'),
-(533, 15990, 1, 3716.38, -5106.78, 40, 'healer', 0, 0, 0, 0, 3696.38, -5106.78, 142.031, 3, 8000, 'cast',
+(533, 15990, 1, 3716.38, -5106.78, 40, 'healer', 0, 0, 0, 0, 3696.38, -5106.78, 142.031, 2, 8000, 'cast',
  'Kel''Thuzad: healer spot'),
-(533, 15990, 1, 3716.38, -5106.78, 40, 'melee', 0, 0, 0, 0, 3716.38, -5100.78, 142.031, 6, 8000, 'cast',
+(533, 15990, 1, 3716.38, -5106.78, 40, 'melee', 0, 0, 0, 0, 3716.38, -5100.78, 142.031, 2, 8000, 'cast',
  'Kel''Thuzad: melee spot'),
 -- Four Horsemen: one corner set per horseman, taken from its own spawn; the rotation listener moves the raid between
 -- them and these seats hold the raid at the corner it is fighting at.
