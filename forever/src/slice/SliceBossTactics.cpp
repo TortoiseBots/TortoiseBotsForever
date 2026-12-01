@@ -379,12 +379,14 @@ BossCastDanger FindBossCastDanger(PlayerbotAI* ai,Player* bot,BossTacticsFight c
     {
         float radius=CastDangerOf(fight,unit);
         if (radius<=0 || HoldsCasterCast(ai,bot,fight,unit)) continue;
-        if (bot->GetExactDist(unit)<radius+2)
-        {
-            // Which source sets the radius: a worn blast (Inferno) or a listed cast (review of 9415daea2, medium 1).
-            float const aura=AuraBlastOf(fight,unit);
-            return {unit,radius,aura>0 && aura>=radius};
-        }
+        // Which source sets the radius: a worn blast (Inferno) or a listed cast (review of 9415daea2, medium 1).
+        float const aura=AuraBlastOf(fight,unit);
+        bool const auraDanger=aura>0 && aura>=radius;
+        // A worn blast is judged in 2D, as every other worn-blast rule is (AuraBlastHoldsPath, BlastBreaksWalk, the
+        // exits): with the 3D distance a bot 21.8 yd out and 3 yd lower was out of the danger but inside the walk
+        // monitor, and stood stopped for the whole Inferno (review of f2b5c145c, medium). A cast row keeps its 3D check.
+        float const distance=auraDanger?bot->GetExactDist2d(unit):bot->GetExactDist(unit);
+        if (distance<radius+2) return {unit,radius,auraDanger};
     }
     return {};
 }

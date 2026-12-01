@@ -275,7 +275,13 @@ class MoltenCoreRows(unittest.TestCase):
         danger = src[src.index("BossCastDanger FindBossCastDanger("):]
         danger = danger[:danger.index("\n}\n")]
         self.assertIn("float const aura=AuraBlastOf(fight,unit);", danger)
-        self.assertIn("return {unit,radius,aura>0 && aura>=radius};", danger)
+        self.assertIn("bool const auraDanger=aura>0 && aura>=radius;", danger)
+        self.assertIn("return {unit,radius,auraDanger};", danger)
+        # Review of f2b5c145c (medium): a worn blast in 2D like the walk monitor; a cast row keeps the 3D distance.
+        self.assertIn("float const distance=auraDanger?bot->GetExactDist2d(unit):bot->GetExactDist(unit);", danger)
+        breaks = src[src.index("bool BossBlastBreaksWalk("):]
+        breaks = breaks[:breaks.index("\n}\n")]
+        self.assertIn("BlastBreaksWalk(blast.x,blast.y,blast.radius,bot->GetPositionX(),bot->GetPositionY(),route)", breaks)
 
     def test_slice_only_header_stays_behind_the_slice_guard(self):
         # Review of ed1b84827 (build blocker): TbRaidReactions.cpp is host code compiled with SLICE1 off too, where the
