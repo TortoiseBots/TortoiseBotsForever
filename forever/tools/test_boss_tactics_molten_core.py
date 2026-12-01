@@ -291,7 +291,13 @@ class MoltenCoreRows(unittest.TestCase):
         self.assertLess(body.index("BossBlastBreaksWalk"), body.index("StopMoving()"))
         self.assertIn("GetMotionMaster()->Clear()", body)
         reactions = (ROOT / "forever/src/host/TbRaidReactions.cpp").read_text()
-        self.assertIn("bool ReactionAborted() override { return ai::BossBlastAbortsWalk(ai, bot); }", reactions)
+        self.assertEqual(reactions.count("bool ReactionAborted() override { return ai::BossBlastAbortsWalk(ai, bot); }"), 2,
+                         "the bomb runout and the raid spread")
+        # Sixth review: every reaction step (runout and raid spread) is refused into or through a worn blast.
+        step = reactions[reactions.index("bool FindReactionStep("):]
+        step = step[:step.index("\n}\n")]
+        self.assertIn("ai::BossBlastHoldsMove(ai, bot, out.getX(), out.getY(), out.getZ())", step)
+        self.assertEqual(reactions.count("FindReactionStep(ai, bot,"), 2)
         actions = (ROOT / "ai/playerbot/strategy/actions/BossTacticsActions.h").read_text()
         self.assertIn("bool ReactionAborted() override { return BossBlastAbortsWalk(ai, bot); }", actions)
 

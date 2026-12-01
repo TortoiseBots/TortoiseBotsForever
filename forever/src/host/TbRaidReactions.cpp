@@ -44,6 +44,10 @@ bool FindReactionStep(PlayerbotAI* ai, Player* bot, ai::WorldPosition const& fro
         return false;
     if (!from.canPathTo(out, bot))
         return false;
+    // A step whose navmesh route ends in, or passes through, a boss's worn blast (Inferno) is no step: the bomb runout
+    // and the raid spread both take their candidates from here, and try the next angle.
+    if (ai::BossBlastHoldsMove(ai, bot, out.getX(), out.getY(), out.getZ()))
+        return false;
     std::list<ObjectGuid> const& units = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets")->Get();
     for (ObjectGuid const& guid : units)
     {
@@ -125,10 +129,8 @@ bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float 
         [&](std::size_t idx, float step)
         {
             float const angle = away + angles[idx];
-            // A step whose route ends in, or passes through, a boss's worn blast (Inferno) is not taken: the next
-            // angle is tried.
+            // FindReactionStep refuses a step into or through a boss's worn blast (Inferno): the next angle is tried.
             if (!FindReactionStep(ai, bot, botPos, angle, step, out) ||
-                ai::BossBlastHoldsMove(ai, bot, out.getX(), out.getY(), out.getZ()) ||
                 !mover.MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, mover.IsReaction(),
                     false, true, "group_runout"))
                 return false;
@@ -721,6 +723,9 @@ public:
     // Most spacing passes end in a no-op, so as a reaction it must not break a healer's heal at pick time. A step it
     // really starts still breaks the cast (MoveTo).
     bool ReactionYieldsToHealCast() const override { return true; }
+    // A spread step held as a reaction ends, and its walk stops, when a boss's worn blast (Inferno) lands on the bot
+    // or its walk.
+    bool ReactionAborted() override { return ai::BossBlastAbortsWalk(ai, bot); }
     bool Execute(Event& event) override
     {
         (void)event;

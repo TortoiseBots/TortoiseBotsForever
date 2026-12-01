@@ -529,12 +529,16 @@ static void InfernoMovesStayOut()
 
     // A runout already under way when Inferno lands (fourth review): the reaction ends when the bot stands in the blast,
     // or its walk heads into it; a walk along the outside, or a bot standing clear, keeps it.
-    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 15.0f, 0.0f, true, 20.0f, 0.0f, 30.0f, 0.0f));
-    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, true, 25.0f, 0.0f, 16.0f, 0.0f));
-    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, true, 30.0f, 5.0f, -30.0f, 5.0f));
-    CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, true, 30.0f, 10.0f, 28.0f, 20.0f));
-    CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, false, 30.0f, 0.0f, 30.0f, 0.0f));
-    CHECK(!BlastBreaksWalk(0.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, 0.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 15.0f, 0.0f, Line(15.0f, 0.0f, 30.0f, 0.0f)));
+    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, Line(30.0f, 0.0f, 16.0f, 0.0f)));
+    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, {{30.0f, 0.0f}, {30.0f, 5.0f}, {-30.0f, 5.0f}}));
+    CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, {{30.0f, 0.0f}, {30.0f, 10.0f}, {28.0f, 20.0f}}));
+    CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, {}));
+    CHECK(!BlastBreaksWalk(0.0f, 0.0f, 0.0f, 15.0f, 0.0f, Line(15.0f, 0.0f, 0.0f, 0.0f)));
+    // The sixth review's bent route around him, (23, 0) -> (23, 5) -> (23, 23) -> (5, 23), stays outside 22 yd and is
+    // not stopped; its chord (23, 5) -> (5, 23) would cross the circle and is (the abort reads the whole route).
+    CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, {{23.0f, 0.0f}, {23.0f, 5.0f}, {23.0f, 23.0f}, {5.0f, 23.0f}}));
+    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, {{23.0f, 0.0f}, {23.0f, 5.0f}, {5.0f, 23.0f}}));
 }
 
 int main()

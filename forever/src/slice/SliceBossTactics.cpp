@@ -515,12 +515,16 @@ bool BossBlastBreaksWalk(PlayerbotAI* ai,Player* bot)
 {
     std::vector<WornBlast> const blasts=WornBlasts(ai,bot);
     if (blasts.empty()) return false;
-    bool const walking=!bot->movespline->Finalized();
-    auto const next=walking?bot->movespline->CurrentDestination():G3D::Vector3(bot->GetPositionX(),bot->GetPositionY(),0);
-    auto const end=walking?bot->movespline->FinalDestination():next;
+    // The rest of the walk, re-planned to its end by the generator the launch check used (RouteTo): the core keeps the
+    // spline's own points private.
+    std::vector<BlastPoint> route;
+    if (!bot->movespline->Finalized())
+    {
+        auto const& end=bot->movespline->FinalDestination();
+        route=RouteTo(bot,end.x,end.y,end.z);
+    }
     for (WornBlast const& blast:blasts)
-        if (BlastBreaksWalk(blast.x,blast.y,blast.radius,bot->GetPositionX(),bot->GetPositionY(),walking,next.x,next.y,
-                end.x,end.y)) return true;
+        if (BlastBreaksWalk(blast.x,blast.y,blast.radius,bot->GetPositionX(),bot->GetPositionY(),route)) return true;
     return false;
 }
 bool BossBlastAbortsWalk(PlayerbotAI* ai,Player* bot)

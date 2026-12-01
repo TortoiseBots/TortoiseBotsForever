@@ -1457,18 +1457,20 @@ namespace ai
         return true;
     }
 
-    // Whether a running reaction walk (a bomb runout) has to end because a worn blast now covers the bot: the bot stands
-    // within radius + kAvoidBlastMargin, or its walk (`walking`: from the bot to the spline's next point, then to its
-    // end) passes into it. The reaction engine then drops the reaction, and the walk-out breaks the walk off.
-    inline bool BlastBreaksWalk(float blastX, float blastY, float radius, float botX, float botY, bool walking,
-                                float nextX, float nextY, float endX, float endY)
+    // Whether a running reaction walk (a bomb runout, a spread step) has to end because a worn blast now covers the
+    // bot: the bot stands within radius + kAvoidBlastMargin, or its walk passes into it. `route` is the walk from the
+    // bot to the spline's end, re-planned on the navmesh by the same path generator the launch check used (the core
+    // keeps the spline's own points private), so a walk the launch accepted around the blast is judged the same way;
+    // empty when the bot is not walking. The reaction engine then drops the reaction and the walk is stopped.
+    inline bool BlastBreaksWalk(float blastX, float blastY, float radius, float botX, float botY,
+                                const std::vector<BlastPoint>& route)
     {
         if (!(radius > 0.0f))
             return false;
         const float need = radius + kAvoidBlastMargin;
         if ((botX - blastX) * (botX - blastX) + (botY - blastY) * (botY - blastY) < need * need)
             return true;
-        return walking && AuraBlastHoldsPath(blastX, blastY, radius, { { botX, botY }, { nextX, nextY }, { endX, endY } });
+        return AuraBlastHoldsPath(blastX, blastY, radius, route);
     }
 
     // Whether the walk under way is the escape the walk-out launched: it launched one (`escaping`) and the walk's end is
