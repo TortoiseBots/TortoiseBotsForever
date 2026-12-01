@@ -131,5 +131,25 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         self.assertLess(execute.index("StepAwayTarget("), execute.index("MoveTo("))
 
 
+    def test_carrier_hold_stops_a_runout_already_under_way(self):
+        # Merge review (#535 + #534): the trigger and Execute read the Vaelastrasz hold before the run, but a runout
+        # held as a reaction (WaitForReach) kept walking when the boss turned to the carrier mid-run. The engine polls
+        # ReactionAborted() every update; both runouts must answer it with the hold, and the hold must stop the walk.
+        stand = (ROOT / "ai/playerbot/BossTacticsStand.h").read_text()
+        self.assertIn("bool BossCarrierHoldAbortsWalk(PlayerbotAI* ai, Player* bot);", stand)
+        src = BOSS_TACTICS.read_text()
+        body = block(src, "bool BossCarrierHoldAbortsWalk(", "\n}\n")
+        self.assertIn("kVictimHoldBombSpellIds", body)
+        self.assertIn("CarrierIsCurrentVictim(bot->getAttackers(),bot)", body)
+        self.assertLess(body.index("BombCarrierHolds("), body.index("StopMoving()"))
+        self.assertIn("GetMotionMaster()->Clear()", body)
+        runout = block(RAID_REACTIONS.read_text(), "class RaidBombRunoutAction", "\n};\n")
+        self.assertIn("bool ReactionAborted() override { return ai::BossCarrierHoldAbortsWalk(ai, bot) ||", runout)
+        flee = block((ROOT / "ai/playerbot/strategy/actions/BossTacticsActions.h").read_text(),
+                     "class BossTacticsFleeAction", "};")
+        self.assertIn("bool ReactionAborted() override { return BossCarrierHoldAbortsWalk(ai, bot) ||", flee)
+        engine = (ROOT / "ai/playerbot/strategy/ReactionEngine.cpp").read_text()
+        self.assertIn("bool const aborted = ongoing && ongoing->ReactionAborted();", engine)
+
 if __name__ == "__main__":
     unittest.main()

@@ -371,7 +371,7 @@ class MoltenCoreRows(unittest.TestCase):
         self.assertLess(body.index("BossBlastBreaksWalk"), body.index("StopMoving()"))
         self.assertIn("GetMotionMaster()->Clear()", body)
         reactions = (ROOT / "forever/src/host/TbRaidReactions.cpp").read_text()
-        self.assertEqual(reactions.count("bool ReactionAborted() override { return ai::BossBlastAbortsWalk(ai, bot); }"), 2,
+        self.assertEqual(reactions.count("ai::BossBlastAbortsWalk(ai, bot); }"), 2,
                          "the bomb runout and the raid spread")
         # Sixth review: every reaction step (runout and raid spread) is refused into or through a worn blast.
         step = reactions[reactions.index("bool FindReactionStep("):]
@@ -379,7 +379,7 @@ class MoltenCoreRows(unittest.TestCase):
         self.assertIn("ai::BossBlastHoldsMove(ai, bot, out.getX(), out.getY(), out.getZ())", step)
         self.assertEqual(reactions.count("FindReactionStep(ai, bot,"), 2)
         actions = (ROOT / "ai/playerbot/strategy/actions/BossTacticsActions.h").read_text()
-        self.assertIn("bool ReactionAborted() override { return BossBlastAbortsWalk(ai, bot); }", actions)
+        self.assertIn("|| BossBlastAbortsWalk(ai, bot); }", actions)
 
     def test_walk_out_watches_walks_into_the_blast(self):
         # Seventh review: after any reaction ends, the walk-out's trigger still fires for a walk whose real current leg

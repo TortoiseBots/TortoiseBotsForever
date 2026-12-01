@@ -548,6 +548,18 @@ bool BossBlastAbortsWalk(PlayerbotAI* ai,Player* bot)
     bot->StopMoving();
     return true;
 }
+bool BossCarrierHoldAbortsWalk(PlayerbotAI* ai,Player* bot)
+{
+    bool holdSpell=false;
+    for (uint32 spellId:kVictimHoldBombSpellIds)
+        if (ai->HasAura(spellId,bot)) holdSpell=true;
+    // The trigger and Execute read this before the run; a runout held as a reaction reads it every update, because the
+    // boss turns to the carrier mid-run when its tank dies or loses threat.
+    if (!BombCarrierHolds(holdSpell && CarrierIsCurrentVictim(bot->getAttackers(),bot),holdSpell)) return false;
+    bot->GetMotionMaster()->Clear();
+    bot->StopMoving();
+    return true;
+}
 namespace
 {
 uint32 NowMs() { return WorldTimer::getMSTime(); }

@@ -46,4 +46,9 @@ namespace ai
     // BossBlastBreaksWalk, and when it holds, the bot's walk is stopped (movement generator cleared, spline stopped):
     // the ReactionAborted() of a runout reaction, so the aborted walk does not carry on into the blast.
     bool BossBlastAbortsWalk(PlayerbotAI* ai, Player* bot);
+
+    // A Burning Adrenaline carrier that the boss has turned to (BombCarrierHolds) while its runout is under way: the walk
+    // is stopped (movement generator cleared, spline stopped) and the held runout reaction ends, so the carrier does not
+    // drag Vaelastrasz's breath and Cleave after it. The runouts' ReactionAborted(), next to BossBlastAbortsWalk.
+    bool BossCarrierHoldAbortsWalk(PlayerbotAI* ai, Player* bot);
 }
