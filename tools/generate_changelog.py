@@ -155,7 +155,7 @@ def update_or_prepend_changelog(date_str, summary_text):
     print(f"Added new release section for {date_str} in {CHANGELOG_PATH}")
 
 
-VERSION_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "VERSION")
+VERSION_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "VERSION.txt")
 
 BOT_COMMIT_AUTHOR = "github-actions[bot]"
 SKIP_CI_MARKER = "[skip ci]"
@@ -252,7 +252,7 @@ def main():
     parser.add_argument("--out-delta", help="Write delta release notes for current run only (useful for Discord notifications)")
     parser.add_argument("--dry-run", action="store_true", help="Print collected PRs without writing anything")
     parser.add_argument("--date", default=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"), help="Release date string (default: today)")
-    parser.add_argument("--out-version", help="Write the per-merge build version (<UTC date>-v<N>) to the given file (e.g. VERSION)")
+    parser.add_argument("--out-version", help="Write the per-merge build version (<UTC date>-v<N>) to the given file (e.g. VERSION.txt)")
     parser.add_argument("--out-build-number", help="Write the day's build number N to the given file")
     parser.add_argument("--version-date", help="UTC date for the build version (default: --date)")
     parser.add_argument("--tag", help="Release tag name (e.g. v1.0.0)")
