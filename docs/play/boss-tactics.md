@@ -2,7 +2,7 @@
 id: play-boss-tactics
 title: Boss Tactics
 category: play
-summary: Per-boss rules for the classic five-mans (interrupt, kill first, stay behind, avoid a blast) and the stand seats that move a party to ground the boss cannot sweep.
+summary: Per-boss rules for the classic five-mans (interrupt, kill first, stay behind, avoid a blast) and the raid rows and stand seats that move a party to ground the boss cannot sweep.
 tags: [guide, dungeon, boss, tactics]
 relates_to:
   - play-dungeons-and-raids
@@ -15,7 +15,8 @@ relates_to:
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
 combat. They run on the classic five-mans below. The raid rule engine is in the build too: a bot entering Molten Core,
 Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair arms that raid's strategy, and a boss-fight strategy
-starts and stops with each encounter. No raid boss rows ship yet, so in a raid no rule fires until those rows land.
+starts and stops with each encounter. Naxxramas ships the first raid rows; the other raids keep the fight switch and
+fire no rule until their rows land.
 
 ## What a party sees
 
@@ -37,11 +38,15 @@ starts and stops with each encounter. No raid boss rows ship yet, so in a raid n
 | Zul'Farrak | 209 | 8 | 9 |
 | Scholomance | 289 | 8 | 37 |
 | Stratholme | 329 | 8 | 11 |
+| Naxxramas | 533 | 24 | 61 |
 
 A map without a row plays exactly as before. The five-mans' rows are
 `forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations.
-Every row's boss entry and spell id is ForeverCore's own world data (verified against the client DB2 and the world
-`smart_scripts`/classic scripts); a spell ForeverCore does not carry is not listed.
+Naxxramas' rows are `forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_naxxramas.sql`. Every row's boss entry
+and spell id is ForeverCore's own world data (verified against the client DB2 and the world `smart_scripts`/classic
+scripts); a spell ForeverCore does not carry is not listed. Four Naxx spell ids are cast by the core scripts without a
+client-DB2 row in `forever/data/waterys/tactic-spells.csv` (Loatheb 29232/29234, Heigan 29350, Sapphiron 28524); they
+are in the rows because the script casts them.
 
 ## The tables
 
@@ -88,17 +93,36 @@ in combat, so a threat wipe does not cost a bot its seat.
 The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
 `heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
-`AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows.
+`AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows. The raid rule kinds keep their own
+opt-in keys, off by default: `AiPlayerbot.DungeonRunAuraTactics` (aura holds, flee and dispel rows),
+`AiPlayerbot.DungeonRunTankSwap`, `AiPlayerbot.DungeonRunTankPost`, `AiPlayerbot.DungeonRunLinkedDeath`,
+`AiPlayerbot.DungeonRunSeekAura` and `AiPlayerbot.DungeonRunBossSpread`. Kill-first, interrupt, behind and the stand
+seats need only `DungeonTactics`.
+
+Naxxramas uses them for: Anub'Rekhan's Crypt Guards and a centre seat during Locust Swarm; Heigan's platform hold while
+he dances; Loatheb's spore kill and Fungal Creep gather, with tank and ranged seats; Patchwerk's off-tank threat cap and
+soak lane; Gluth's chow kill and five-stack Mortal Wound swap; Stalagg and Feugen dying together; Grobbulus' Slime Spray
+front and Mutating Injection runout; Sapphiron's Life Drain interrupt, spread and air-phase hide seats; Kel'Thuzad's add
+order, Frost Blast runout, spread and the tank anchors; and the Four Horsemen's never-dispel marks with one corner set per
+horseman. The universal `react` rows still cover the room hazards, bomb carriers, spread and the Four Horsemen mark
+rotation when `AiPlayerbot.RaidReactions` is on.
+
+The rows do not move a bot along a scripted path or pick a side from a charge. Heigan's section walk, Thaddius' polarity
+side by charge and balcony descent, Sapphiron hiding behind an ice block, Razuvious' mind control of an understudy, and
+Patchwerk's legacy soaker stances stay out until their own movement rules land; the seats and the hazard dodge are what
+run today.
 
 ## Not on ForeverCore yet
 
-Raid boss rows (they arrive per raid), `add_crew`, pull gates, the seek walk-out and meet ladder, spread
-ring slots, and the `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
+`add_crew`, pull gates, the seek walk-out and meet ladder, spread ring slots, and the
+`BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
 
 ## Checks
 
 - `forever/tools/test_boss_tactics_data.py` holds the RFC and WC rows to their exported facts.
 - `forever/tools/test_boss_tactics_five_mans.py` holds the five-mans' spell ids to the Forever data, makes every
   shipped five-man plan boss have a row, and checks every stand row the table would load.
+- `forever/tools/test_boss_tactics_naxxramas.py` does the same for the Naxxramas rows, covers every listed encounter,
+  and replays the loader's row checks.
 - `tools/test_boss_stand_reader.cpp` seats a multi-bot set, slides a window into its hold and releases it, and
   `tools/test_boss_stand_policy.cpp` covers the seat planner.
