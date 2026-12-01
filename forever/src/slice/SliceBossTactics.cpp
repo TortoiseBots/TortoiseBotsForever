@@ -515,13 +515,12 @@ bool BossBlastBreaksWalk(PlayerbotAI* ai,Player* bot)
 {
     std::vector<WornBlast> const blasts=WornBlasts(ai,bot);
     if (blasts.empty()) return false;
-    // The rest of the walk, re-planned to its end by the generator the launch check used (RouteTo): the core keeps the
-    // spline's own points private.
+    // The walk's current leg as the spline really runs it: the bot to the spline's next point (BlastBreaksWalk).
     std::vector<BlastPoint> route;
     if (!bot->movespline->Finalized())
     {
-        auto const& end=bot->movespline->FinalDestination();
-        route=RouteTo(bot,end.x,end.y,end.z);
+        auto const& next=bot->movespline->CurrentDestination();
+        route={{bot->GetPositionX(),bot->GetPositionY()},{next.x,next.y}};
     }
     for (WornBlast const& blast:blasts)
         if (BlastBreaksWalk(blast.x,blast.y,blast.radius,bot->GetPositionX(),bot->GetPositionY(),route)) return true;
@@ -1420,12 +1419,17 @@ bool BossTacticsStepBehindAction::Execute(Event&)
     }
     return false;
 }
-bool BossTacticsAvoidCastAction::isUseful() { return FindBossCastDanger(ai,bot,ScanBossTactics(ai,bot)).caster!=nullptr; }
+// The walk-out also watches a walk that heads into a worn blast from outside (BossBlastBreaksWalk): whatever started it
+// (a reaction that has ended, a reach, a follow), it is stopped before the bot enters.
+bool BossTacticsAvoidCastAction::isUseful()
+{
+    return FindBossCastDanger(ai,bot,ScanBossTactics(ai,bot)).caster!=nullptr || BossBlastBreaksWalk(ai,bot);
+}
 bool BossTacticsAvoidCastAction::isPossible() { return Ready(ai,bot) && ai->CanMove(); }
 bool BossTacticsAvoidCastAction::Execute(Event&)
 {
     auto danger=FindBossCastDanger(ai,bot,ScanBossTactics(ai,bot));
-    if (!danger.caster) return false;
+    if (!danger.caster) return BossBlastAbortsWalk(ai,bot);
     float const cx=danger.caster->GetPositionX();
     float const cy=danger.caster->GetPositionY();
     // The escape this action launched is kept while it runs; any other walk (a reach, a chase, a heal walk, a walk
@@ -2498,7 +2502,10 @@ bool BossTacticsKillFirstTrigger::IsActive()
     return pick && (bot->GetVictim()!=pick || ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get()!=pick);
 }
 bool BossTacticsFrontTrigger::IsActive() { return FindBossFrontDanger(ai,bot,ScanBossTactics(ai,bot))!=nullptr; }
-bool BossTacticsAvoidCastTrigger::IsActive() { return FindBossCastDanger(ai,bot,ScanBossTactics(ai,bot)).caster!=nullptr; }
+bool BossTacticsAvoidCastTrigger::IsActive()
+{
+    return FindBossCastDanger(ai,bot,ScanBossTactics(ai,bot)).caster!=nullptr || BossBlastBreaksWalk(ai,bot);
+}
 bool BossTacticsStandTrigger::IsActive()
 {
     auto seat=FindBossStand(ai,bot);

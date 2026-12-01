@@ -535,10 +535,14 @@ static void InfernoMovesStayOut()
     CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, {{30.0f, 0.0f}, {30.0f, 10.0f}, {28.0f, 20.0f}}));
     CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, {}));
     CHECK(!BlastBreaksWalk(0.0f, 0.0f, 0.0f, 15.0f, 0.0f, Line(15.0f, 0.0f, 0.0f, 0.0f)));
-    // The sixth review's bent route around him, (23, 0) -> (23, 5) -> (23, 23) -> (5, 23), stays outside 22 yd and is
-    // not stopped; its chord (23, 5) -> (5, 23) would cross the circle and is (the abort reads the whole route).
-    CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, {{23.0f, 0.0f}, {23.0f, 5.0f}, {23.0f, 23.0f}, {5.0f, 23.0f}}));
-    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, {{23.0f, 0.0f}, {23.0f, 5.0f}, {5.0f, 23.0f}}));
+    // The sixth review's bent route around him, (23, 0) -> (23, 5) -> (23, 23) -> (5, 23): the monitor reads one real
+    // leg at a time, as each becomes current, and none of them enters 22 yd, so the walk is never stopped.
+    float const bent[][2] = {{23.0f, 0.0f}, {23.0f, 5.0f}, {23.0f, 23.0f}, {5.0f, 23.0f}};
+    for (int leg = 0; leg < 3; ++leg)
+        CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, bent[leg][0], bent[leg][1],
+                               Line(bent[leg][0], bent[leg][1], bent[leg + 1][0], bent[leg + 1][1])));
+    // A rewritten spline whose next leg bends in toward him (seventh review) is stopped at that leg's outside start.
+    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 23.0f, 5.0f, Line(23.0f, 5.0f, 12.0f, 12.0f)));
 }
 
 int main()

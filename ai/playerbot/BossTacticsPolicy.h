@@ -1457,11 +1457,11 @@ namespace ai
         return true;
     }
 
-    // Whether a running reaction walk (a bomb runout, a spread step) has to end because a worn blast now covers the
-    // bot: the bot stands within radius + kAvoidBlastMargin, or its walk passes into it. `route` is the walk from the
-    // bot to the spline's end, re-planned on the navmesh by the same path generator the launch check used (the core
-    // keeps the spline's own points private), so a walk the launch accepted around the blast is judged the same way;
-    // empty when the bot is not walking. The reaction engine then drops the reaction and the walk is stopped.
+    // Whether a walk under way has to stop because a worn blast now covers the bot: the bot stands within radius +
+    // kAvoidBlastMargin, or the walk's current leg passes into it. `route` is that leg as the spline really runs it:
+    // the bot, then the spline's next point (the core keeps the later points private, and a re-planned route can
+    // differ from the launched one after hazard rewriting). Read every tick, each leg is judged as it becomes the
+    // current one, while the bot still stands at its outside start; empty when the bot is not walking.
     inline bool BlastBreaksWalk(float blastX, float blastY, float radius, float botX, float botY,
                                 const std::vector<BlastPoint>& route)
     {

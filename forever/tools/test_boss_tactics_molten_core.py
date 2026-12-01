@@ -284,6 +284,9 @@ class MoltenCoreRows(unittest.TestCase):
         # does not carry on into the blast. The engine polls the hook; both runouts answer it with the stopping call.
         engine = (ROOT / "ai/playerbot/strategy/ReactionEngine.cpp").read_text()
         self.assertIn("ongoing->ReactionAborted()", engine)
+        # Seventh review: the abort is asked before the timer, so an expiring reaction still stops its walk.
+        self.assertLess(engine.index("bool const aborted = ongoing && ongoing->ReactionAborted();"),
+                        engine.index("if (ongoingReaction.Update(elapsed) || aborted)"))
         slice_src = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
         body = slice_src[slice_src.index("bool BossBlastAbortsWalk("):]
         body = body[:body.index("\n}\n")]
@@ -300,6 +303,19 @@ class MoltenCoreRows(unittest.TestCase):
         self.assertEqual(reactions.count("FindReactionStep(ai, bot,"), 2)
         actions = (ROOT / "ai/playerbot/strategy/actions/BossTacticsActions.h").read_text()
         self.assertIn("bool ReactionAborted() override { return BossBlastAbortsWalk(ai, bot); }", actions)
+
+    def test_walk_out_watches_walks_into_the_blast(self):
+        # Seventh review: after any reaction ends, the walk-out's trigger still fires for a walk whose real current leg
+        # heads into a worn blast, and stops it (BossBlastAbortsWalk) when the bot is still outside.
+        src = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        trigger = src[src.index("bool BossTacticsAvoidCastTrigger::IsActive()"):]
+        trigger = trigger[:trigger.index("\n}\n")]
+        self.assertIn("BossBlastBreaksWalk(ai,bot)", trigger)
+        self.assertIn("if (!danger.caster) return BossBlastAbortsWalk(ai,bot);", src)
+        breaks = src[src.index("bool BossBlastBreaksWalk("):]
+        breaks = breaks[:breaks.index("\n}\n")]
+        self.assertIn("CurrentDestination()", breaks)
+        self.assertNotIn("RouteTo(", breaks)
 
     def test_page_lists_molten_core(self):
         text = DOC.read_text()
