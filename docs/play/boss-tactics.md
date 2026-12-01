@@ -2,7 +2,7 @@
 id: play-boss-tactics
 title: Boss Tactics
 category: play
-summary: Per-boss rules for the classic five-mans and Blackwing Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out) and the stand seats that move a party to ground the boss cannot sweep.
+summary: Per-boss rules for the classic five-mans, Molten Core and Blackwing Lair (interrupt, kill first, stay behind, avoid a blast, spread, run out) and the stand seats that move a party to ground the boss cannot sweep.
 tags: [guide, dungeon, boss, tactics]
 relates_to:
   - play-dungeons-and-raids
@@ -13,10 +13,10 @@ relates_to:
 # Boss Tactics
 
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
-combat. They run on the classic five-mans and on Blackwing Lair's bosses below. The raid rule engine arms a bot's raid
-strategy on entering Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair, and the shared
-boss-fight strategy starts and stops with each encounter. Blackwing Lair's rows ship now; the other raids' rows arrive
-with their own tickets, so a raid without rows still runs no rule.
+combat. They run on the classic five-mans and on the Molten Core and Blackwing Lair bosses below. The raid rule engine
+arms a bot's raid strategy on entering Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair,
+and the shared boss-fight strategy starts and stops with each encounter that carries rows. Molten Core's and Blackwing
+Lair's rows ship now; the other raids' rows arrive with their own tickets, so a raid without rows still runs no rule.
 
 ## What a party sees
 
@@ -53,12 +53,45 @@ Every row's boss entry and spell id is ForeverCore's own world data (verified ag
 
 ## Which raids have rows
 
-Blackwing Lair is the first raid with rows:
+Molten Core and Blackwing Lair have rows:
+`forever/sql/world/2026_11_30_00_tortoisebots_boss_tactics_molten_core.sql` and
 `forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_blackwing_lair.sql`.
 
 | Raid | Map | Tactic rows | Stand rows | What runs |
 |:---|:---|:---|:---|:---|
+| Molten Core | 409 | 8 | 11 | Magmadar, Garr, Shazzrah, Golemagg, Baron Geddon |
 | Blackwing Lair | 469 | 8 | — | Razorgore, Vaelastrasz, Broodlord, Chromaggus and Nefarian |
+
+### Molten Core
+
+- **Magmadar 11982**: his Lava Bomb 19411 (the cast his script makes on this core) drops a 5 yd fire patch, game object
+  177704, at a random target: ranged keep 10 yd apart so one patch never covers two, and the generic step-away leaves
+  the patch. 19411 is not a fire-school spell, so the row asks for no potion.
+- **Garr 12057**: the Firesworn 12099 are paced one at a time and cleared before Garr while one is near.
+- **Shazzrah 12264**: Arcane Explosion 19712 is interrupted, and ranged keep 26 yd apart (a 20 yd blast).
+- **Golemagg the Incinerator 11988**: the main tank holds the donor camp, healers the midpoint, and ranged the two
+  Core Rager spawns; the fire potion row names Magma Splash 13880 (his 13879 aura).
+- **Baron Geddon 12056**: a Living Bomb 20475 carrier runs 10 yd clear. While he wears Inferno 19695 every bot, tanks
+  included, keeps 20 yd from where he stands now (an `avoid_cast` row in mode `aura`), wherever he was pulled to: a bot
+  inside 22 yd breaks off its cast or walk and takes the navmesh exit that keeps it least long in the blast (rings at 23,
+  26 and 30 yd, every direction; a walk carrying it deeper is stopped when no exit exists), and no
+  reach, Charge, Intercept, spread step, seat walk or Living Bomb runout whose route ends in or passes through the blast
+  is taken until the aura ends (a reach to him, melee or ranged, waits the 8 s out). Near his spawn
+  melee, ranged and healers prefer the seats 24-34 yd out (held 1 s after the 8 s aura). Each seat slot is measured
+  from his current position, and one nearer than 24 yd is no seat. A bot without a clear seat (a crowded side, or the
+  boss off his spawn) takes the radial walk-out instead.
+
+Known gaps in Molten Core, deliberately not faked:
+
+- Garr's donor AoE-off multiplier has no rule kind; the Firesworn pacing above is the add control that is expressible.
+- Golemagg's Magma Splash back-off starts at 20 aura stacks (and stops in the burn phase); no kind reads a stack count,
+  so the spread keeps members apart instead.
+- Magmadar's donor "ranged stand 31 yd from the boss" is a distance from the boss, not a spacing; the spread row only
+  keeps the ranged raid apart.
+- Lava Bomb and the Firesworn death explosions are game-object/triggered damage, not boss casts; the generic hazard
+  step-away and the heal triage cover them, not a rule row.
+
+### Blackwing Lair
 
 - **Razorgore the Untamed 12435**: non-tanks stay out of the 15 yd Cleave front, ranged keep 15 yd apart for War
   Stomp, and a ranged bot outside the cone inside 15 yd backs off. The orb's Possess phase stops the back-off.
@@ -73,7 +106,7 @@ Blackwing Lair is the first raid with rows:
   before the corrupted infernals 14668, and a mage carrying Wild Magic 23410 casts Ice Block. The fire nova totem
   14662 is left out because the core despawns it on its first update.
 
-Known gaps in this raid, deliberately not faked:
+Known gaps in Blackwing Lair, deliberately not faked:
 
 - Razorgore's off-tank hold/engage and the egg-phase add control have no row kind; the row engine handles the cone and
   the ranged spacing only.
@@ -88,11 +121,12 @@ Known gaps in this raid, deliberately not faked:
 
 | Column | Meaning |
 |:---|:---|
-| `kind` | `interrupt`, `kill_first`, `behind` or `avoid_cast` on the five-mans; a raid may also use `spread`, `flee_on_aura` and the other raid kinds below |
+| `kind` | `interrupt`, `kill_first`, `behind` or `avoid_cast` on the five-mans; a raid may also use `spread`, `hold_kill`, `one_at_a_time`, `flee_on_aura` and the other raid kinds below |
 | `target_entry` | the add or caster the rule is about; 0 = the boss itself |
-| `spell_id` | interrupt/avoid_cast: the spell |
-| `priority` | kill_first: lower is killed first |
-| `param` | behind/avoid_cast: the radius in yards |
+| `spell_id` | interrupt/avoid_cast/flee_on_aura: the spell; spread: the splash the potion school comes from |
+| `priority` | kill_first: lower is killed first; spread: a role mask for the protection potion (15 = every role) |
+| `param` | behind/avoid_cast: the radius in yards; spread: the spacing; flee_on_aura: the clear distance |
+| `tactic_mode` | the kind's mode word; avoid_cast: `all` (tanks leave the cast too) or `aura` (the blast is up while the caster wears `spell_id`, centred on where it stands, and every bot leaves it) |
 | `hp_min`, `hp_max`, `bot_aura` | optional gates (boss health band, an aura a bot must carry) |
 
 `ai_boss_stand` is the seat set. One anchor (the boss's stop point, with the radius the boss is "at" it) holds,
@@ -126,29 +160,40 @@ in combat, so a threat wipe does not cost a bot its seat.
 
 The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
-`heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
-`AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows.
+`heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns the
+table on with `AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows.
 
 The optional kinds keep their own keys, off by default:
 
-- `AiPlayerbot.DungeonRunAuraTactics` (0) — `flee_on_aura`, so Vaelastrasz's Burning Adrenaline carrier runs out.
-- `AiPlayerbot.DungeonRunBossSpread` (0) — the `spread` spacing, so Razorgore's ranged raid keeps 15 yd apart.
+- `AiPlayerbot.DungeonRunBossSpread` (0) — the `spread` seats and spacing, including Shazzrah's 26 yd and
+  Razorgore's 15 yd.
+- `AiPlayerbot.DungeonRunBossProtectionPotion` (0) — a live `spread` row's fire/shadow/nature potion for the roles its
+  `priority` masks. Molten Core's three fire rows ask every role for a Greater Fire Protection Potion.
+- `AiPlayerbot.DungeonRunAuraTactics` (0) — `flee_on_aura`, so Baron Geddon's Living Bomb and Vaelastrasz's Burning
+  Adrenaline carriers run out.
 - `AiPlayerbot.BossStandWholeRaid` (0) — the stand seats' "in the fight" test, described above.
 
+`hold_kill`, `one_at_a_time` and `interrupt` need no separate key. Stand seats need none either beyond the boss tactics
+switch.
+
 `behind`, `kill_first` and the Blackwing Lair strategy's suppression, sand, Ice Block and step-out rows need no
-separate key.
+separate key either.
 
 ## Not on ForeverCore yet
 
-The other six raids' boss rows (Molten Core, Naxxramas, Ahn'Qiraj ruins and temple, Zul'Gurub and Onyxia's Lair)
-arrive with their own tickets, along with `add_crew`, pull gates, the seek walk-out and meet ladder, spread ring
-slots, and the `BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
+The other five raids' boss rows (Naxxramas, Ahn'Qiraj ruins and temple, Zul'Gurub and Onyxia's Lair) arrive with
+their own tickets, along with `add_crew`, pull gates, the seek walk-out and meet ladder, spread ring slots, and the
+`BossStandEvents`/`BossStandOutranksBreathDodge` read-outs.
 
 ## Checks
 
 - `forever/tools/test_boss_tactics_data.py` holds the RFC and WC rows to their exported facts.
 - `forever/tools/test_boss_tactics_five_mans.py` holds the five-mans' spell ids to the Forever data, makes every
   shipped five-man plan boss have a row, and checks every stand row the table would load.
+- `forever/tools/test_boss_tactics_molten_core.py` holds Molten Core's rows to the Forever creature and spell data,
+  the kind constraints and the seats, and checks the page lists the raid.
+- `tools/test_molten_core_tactics.cpp` loads the shipped rows, arms the fight switch for the five bosses, and covers
+  the Lava Bomb step-away, Living Bomb runout, spread/potion rows and the Golemagg and Inferno seats.
 - `forever/tools/test_boss_tactics_blackwing_lair.py` holds the BWL rows to the core scripts' ability and add data and
   checks the code answers the rows cannot express.
 - `tools/test_blackwing_lair_policy.cpp` feeds the BWL rows through the table and checks the raid's decisions.

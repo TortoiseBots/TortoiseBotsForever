@@ -190,7 +190,10 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
     {
         if (IsReacting())
         {
-            if (ongoingReaction.Update(elapsed))
+            // The abort is asked first, so a reaction whose timer runs out on this update still stops its walk.
+            Action* const ongoing = ongoingReaction.GetAction();
+            bool const aborted = ongoing && ongoing->ReactionAborted();
+            if (ongoingReaction.Update(elapsed) || aborted)
             {
                 StopReaction();
                 reactionFinished = true;

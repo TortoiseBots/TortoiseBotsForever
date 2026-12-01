@@ -7,6 +7,8 @@
 #include "host/TbRaidReactions.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+// The worn-blast move checks (Inferno) are the slice's: the header and its definitions exist only in the SLICE1 build.
+#include "playerbot/BossTacticsStand.h"
 #include "SpellAuras.h"
 #include "Group.h"
 #include "Map.h"
@@ -42,6 +44,10 @@ bool FindReactionStep(PlayerbotAI* ai, Player* bot, ai::WorldPosition const& fro
     if (!bot->IsWithinLOS(out.getX(), out.getY(), out.getZ() + bot->GetCollisionHeight()))
         return false;
     if (!from.canPathTo(out, bot))
+        return false;
+    // A step whose navmesh route ends in, or passes through, a boss's worn blast (Inferno) is no step: the bomb runout
+    // and the raid spread both take their candidates from here, and try the next angle.
+    if (ai::BossBlastHoldsMove(ai, bot, out.getX(), out.getY(), out.getZ()))
         return false;
     std::list<ObjectGuid> const& units = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets")->Get();
     for (ObjectGuid const& guid : units)
@@ -124,6 +130,7 @@ bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float 
         [&](std::size_t idx, float step)
         {
             float const angle = away + angles[idx];
+            // FindReactionStep refuses a step into or through a boss's worn blast (Inferno): the next angle is tried.
             if (!FindReactionStep(ai, bot, botPos, angle, step, out) ||
                 !mover.MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, mover.IsReaction(),
                     false, true, "group_runout"))
@@ -207,6 +214,8 @@ public:
         return ai::RunOutFromGroup(*this, ai, bot, sPlayerbotAIConfig.bombRunoutDistance, false);
     }
     bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+    // A runout held as a reaction (WaitForReach) ends when a boss's worn blast (Inferno) lands on the bot or its walk.
+    bool ReactionAborted() override { return ai::BossBlastAbortsWalk(ai, bot); }
     // MoveTo interrupts any running cast only once a valid runout path is committed.
     bool ShouldReactionInterruptCast() const override { return false; }
     bool ShouldReactionInterruptMovement() const override { return false; }
@@ -730,6 +739,9 @@ public:
     // Most spacing passes end in a no-op, so as a reaction it must not break a healer's heal at pick time. A step it
     // really starts still breaks the cast (MoveTo).
     bool ReactionYieldsToHealCast() const override { return true; }
+    // A spread step held as a reaction ends, and its walk stops, when a boss's worn blast (Inferno) lands on the bot
+    // or its walk.
+    bool ReactionAborted() override { return ai::BossBlastAbortsWalk(ai, bot); }
     bool Execute(Event& event) override
     {
         (void)event;

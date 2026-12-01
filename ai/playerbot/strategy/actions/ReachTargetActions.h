@@ -442,6 +442,11 @@ namespace ai
         // a firing position (see ReachPullAction and issue #389).
         virtual bool MoveIntoRange(Unit* target, float distance)
         {
+            // A boss's worn blast (Baron Geddon's Inferno, an avoid_cast `aura` row) holds every reach that would
+            // stop inside it: the bot walked out of it, and walking back in would only be walked out again.
+            if (BossBlastHoldsReach(ai, bot, target, distance))
+                return false;
+
             if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance))
                 return true;
 

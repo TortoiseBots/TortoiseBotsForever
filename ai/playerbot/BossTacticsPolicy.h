@@ -93,6 +93,8 @@ namespace ai
         All = 12,      // avoid_cast: every bot leaves the blast while the spell is cast, tanks too (F4-A)
         Strict = 13,   // threat_successor: the row opts the boss into AiPlayerbot.DungeonRunThreatSuccessorStrict
         HoldSpot = 14, // tank_post: the post starts during another fight, latches its arrival and drags back
+        Aura = 15,     // avoid_cast: the blast is up while the caster WEARS spell_id (an instant self aura such as
+                       // Baron Geddon's Inferno), centred on the caster wherever it stands; every bot leaves, tanks too
     };
 
     inline bool IsAuraTacticKind(BossTacticKind kind)
@@ -138,6 +140,8 @@ namespace ai
             case BossTacticKind::AvoidCast:
                 if (text == "all")
                     return TacticMode::All;
+                if (text == "aura")
+                    return TacticMode::Aura;
                 break;
             case BossTacticKind::ThreatSuccessor:
                 if (text == "strict")
@@ -1323,7 +1327,7 @@ namespace ai
         float radius = 0.0f;
         for (const BossTacticRow* row : active)
         {
-            if (row->kind == BossTacticKind::AvoidCast && row->spellId == spellId &&
+            if (row->kind == BossTacticKind::AvoidCast && row->mode != TacticMode::Aura && row->spellId == spellId &&
                 TacticSubjectEntry(*row) == casterEntry && row->param > radius)
                 radius = row->param;
         }
@@ -1339,6 +1343,214 @@ namespace ai
     {
         return std::max(AvoidCastRadius(active, casterEntry, genericSpellId),
                         AvoidCastRadius(active, casterEntry, channeledSpellId));
+    }
+
+    // The radius to keep from a creature of `casterEntry` for its listed auras: the widest avoid_cast row in mode `aura`
+    // whose spell the creature wears now (`wears(spellId)`), or 0. The blast is centred on the creature's current
+    // position, so it holds wherever the creature stands when the aura lands (no anchor, no spawn point).
+    template <typename Wears>
+    float AvoidAuraRadius(const ActiveBossRows& active, std::uint32_t casterEntry, Wears wears)
+    {
+        float radius = 0.0f;
+        for (const BossTacticRow* row : active)
+        {
+            if (row->kind == BossTacticKind::AvoidCast && row->mode == TacticMode::Aura &&
+                TacticSubjectEntry(*row) == casterEntry && row->param > radius && wears(row->spellId))
+                radius = row->param;
+        }
+        return radius;
+    }
+
+    // The walk-out's margin: a bot within radius + this of a blast is walked out of it (BossTacticsAvoidCastTrigger).
+    constexpr float kAvoidBlastMargin = 2.0f;
+
+    // A point of a walk on the ground (2D), as the blast rules read a route: route[0] is the bot, the rest the navmesh
+    // path's points in order (the caller's PathGenerator), the last one the walk's end.
+    struct BlastPoint
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+
+    namespace blast_detail
+    {
+        // The squared distance from (px, py) to the segment a-b.
+        inline float SegmentDist2(float px, float py, const BlastPoint& a, const BlastPoint& b)
+        {
+            const float sx = b.x - a.x;
+            const float sy = b.y - a.y;
+            const float len2 = sx * sx + sy * sy;
+            float t = len2 > 0.0f ? ((px - a.x) * sx + (py - a.y) * sy) / len2 : 0.0f;
+            t = std::max(0.0f, std::min(1.0f, t));
+            const float dx = a.x + t * sx - px;
+            const float dy = a.y + t * sy - py;
+            return dx * dx + dy * dy;
+        }
+    }
+
+    // Whether a walk along `route` is held by a worn blast of `radius` yd around (blastX, blastY): it starts outside
+    // radius + kAvoidBlastMargin and some leg of it comes inside that circle (it ends inside, or it passes through on
+    // the way to the far side). A walk that starts inside is the walk-out's business and is judged by its end only. No
+    // blast, or a route of fewer than two points, holds nothing.
+    inline bool AuraBlastHoldsPath(float blastX, float blastY, float radius, const std::vector<BlastPoint>& route)
+    {
+        if (!(radius > 0.0f) || route.size() < 2)
+            return false;
+        const float need = radius + kAvoidBlastMargin;
+        const float need2 = need * need;
+        const auto dist2 = [blastX, blastY](const BlastPoint& p)
+        { return (p.x - blastX) * (p.x - blastX) + (p.y - blastY) * (p.y - blastY); };
+        if (dist2(route.front()) < need2)
+            return dist2(route.back()) < need2;
+        for (std::size_t i = 1; i < route.size(); ++i)
+            if (blast_detail::SegmentDist2(blastX, blastY, route[i - 1], route[i]) < need2)
+                return true;
+        return false;
+    }
+
+    // The straight-line form: a move from (fromX, fromY) to (toX, toY).
+    inline bool AuraBlastHoldsMove(float blastX, float blastY, float radius, float fromX, float fromY, float toX,
+                                   float toY)
+    {
+        return AuraBlastHoldsPath(blastX, blastY, radius, { { fromX, fromY }, { toX, toY } });
+    }
+
+    // Whether a reach is held by a worn blast: `route` runs from the bot to the reach's TARGET (the navmesh path to it).
+    // A bot already within `stopDistance` of the target AND in sight of it (`inSight`) has nothing to walk; one out of
+    // sight still walks to regain it, wherever that is, so it is judged like any other. Otherwise the whole route to
+    // the target is judged (AuraBlastHoldsPath), not a predicted stop point: the mover may stop nearer than the reach's range (a
+    // ranged walk that regains sight), so any reach whose way to the target passes through the blast waits the aura
+    // out. A melee or ranged reach to the blast's own caster is therefore held for as long as the aura lasts; a reach
+    // to someone clear of it still runs.
+    inline bool AuraBlastHoldsReach(float blastX, float blastY, float radius, const std::vector<BlastPoint>& route,
+                                    float stopDistance, bool inSight)
+    {
+        if (!(radius > 0.0f) || route.size() < 2)
+            return false;
+        const float dx = route.back().x - route.front().x;
+        const float dy = route.back().y - route.front().y;
+        if (inSight && dx * dx + dy * dy <= stopDistance * stopDistance)
+            return false;
+        return AuraBlastHoldsPath(blastX, blastY, radius, route);
+    }
+
+    // The rings a worn-blast exit is planned on, in yards past the blast's radius: the nearest first, wider ones only when
+    // no route reaches out of the blast from the nearer ring (review of 9415daea2, high: a single ring left a bot pulled
+    // near terrain without any exit).
+    constexpr float kBlastExitRingsYd[3] = { 3.0f, 6.0f, 10.0f };
+    // The directions tried on a ring: straight out from the caster first, then turned either way in 30 degree steps,
+    // all the way round.
+    constexpr int kBlastExitDirections = 12;
+
+    // The length of `route` (the bot, then the navmesh path) inside radius + kAvoidBlastMargin of the caster: the time
+    // an exit keeps the bot in the blast, at run speed. Segment by segment, the chord each one cuts in the circle.
+    inline float BlastRouteInsideLength(float casterX, float casterY, float radius, const std::vector<BlastPoint>& route)
+    {
+        const float need = radius + kAvoidBlastMargin;
+        float inside = 0.0f;
+        for (std::size_t i = 1; i < route.size(); ++i)
+        {
+            const float dx = route[i].x - route[i - 1].x;
+            const float dy = route[i].y - route[i - 1].y;
+            const float fx = route[i - 1].x - casterX;
+            const float fy = route[i - 1].y - casterY;
+            const float a = dx * dx + dy * dy;
+            if (!(a > 0.0f))
+                continue;
+            const float b = 2.0f * (fx * dx + fy * dy);
+            const float c = fx * fx + fy * fy - need * need;
+            const float disc = b * b - 4.0f * a * c;
+            if (!(disc > 0.0f))
+                continue;
+            const float root = std::sqrt(disc);
+            const float t1 = std::max(0.0f, (-b - root) / (2.0f * a));
+            const float t2 = std::min(1.0f, (-b + root) / (2.0f * a));
+            if (t2 > t1)
+                inside += (t2 - t1) * std::sqrt(a);
+        }
+        return inside;
+    }
+
+    // The exit to take among planned routes (each the bot, then its navmesh path): only a route that ends at or beyond
+    // radius + kAvoidBlastMargin counts; of those, the least length inside the blast (a short turn inward around
+    // terrain is taken when it is the quickest way out), then the shortest walk. -1 when none ends outside.
+    inline int PickBlastExit(float casterX, float casterY, float radius, const std::vector<std::vector<BlastPoint>>& routes)
+    {
+        const float need = radius + kAvoidBlastMargin;
+        int best = -1;
+        float bestInside = 0.0f;
+        float bestLength = 0.0f;
+        for (std::size_t i = 0; i < routes.size(); ++i)
+        {
+            const std::vector<BlastPoint>& route = routes[i];
+            if (route.size() < 2)
+                continue;
+            const BlastPoint& end = route.back();
+            if ((end.x - casterX) * (end.x - casterX) + (end.y - casterY) * (end.y - casterY) < need * need)
+                continue;
+            float length = 0.0f;
+            for (std::size_t k = 1; k < route.size(); ++k)
+                length += std::sqrt((route[k].x - route[k - 1].x) * (route[k].x - route[k - 1].x) +
+                                    (route[k].y - route[k - 1].y) * (route[k].y - route[k - 1].y));
+            const float inside = BlastRouteInsideLength(casterX, casterY, radius, route);
+            if (best < 0 || inside < bestInside - 0.01f || (std::fabs(inside - bestInside) <= 0.01f && length < bestLength))
+            {
+                best = static_cast<int>(i);
+                bestInside = inside;
+                bestLength = length;
+            }
+        }
+        return best;
+    }
+
+    // With no exit found, whether the walk under way at least has to stop: its current leg (the bot to the spline's next
+    // point) starts toward the caster (the leg's direction against the caster-to-bot direction), so it carries the bot
+    // deeper into the blast, also when the leg ends beyond him on the far side (review of 3aab9a25e, medium 3).
+    inline bool LegHeadsDeeper(float casterX, float casterY, float botX, float botY, float nextX, float nextY)
+    {
+        return (nextX - botX) * (botX - casterX) + (nextY - botY) * (botY - casterY) < 0.0f;
+    }
+
+    // How long a failed exit search is not repeated, and how far the bot or the caster has to move to search again
+    // sooner (review of 3aab9a25e, medium 1: every failed update planned all 36 routes again).
+    constexpr std::uint32_t kBlastExitRetryMs = 1000;
+    constexpr float kBlastExitRetryMoveYd = 2.0f;
+
+    // Whether a new exit search is due after the last failed one: none failed yet, the retry time passed (wrap-safe), or
+    // the bot or the caster moved at least kBlastExitRetryMoveYd since.
+    inline bool BlastExitSearchDue(bool failedBefore, std::uint32_t failedMs, std::uint32_t nowMs, float botMovedYd,
+                                   float casterMovedYd)
+    {
+        if (!failedBefore)
+            return true;
+        if (static_cast<std::uint32_t>(nowMs - failedMs) >= kBlastExitRetryMs)
+            return true;
+        return botMovedYd >= kBlastExitRetryMoveYd || casterMovedYd >= kBlastExitRetryMoveYd;
+    }
+
+    // Whether a walk under way has to stop because a worn blast now covers the bot: the bot stands within radius +
+    // kAvoidBlastMargin, or the walk's current leg passes into it. `route` is that leg as the spline really runs it:
+    // the bot, then the spline's next point (the core keeps the later points private, and a re-planned route can
+    // differ from the launched one after hazard rewriting). Read every tick, each leg is judged as it becomes the
+    // current one, while the bot still stands at its outside start; empty when the bot is not walking.
+    inline bool BlastBreaksWalk(float blastX, float blastY, float radius, float botX, float botY,
+                                const std::vector<BlastPoint>& route)
+    {
+        if (!(radius > 0.0f))
+            return false;
+        const float need = radius + kAvoidBlastMargin;
+        if ((botX - blastX) * (botX - blastX) + (botY - blastY) * (botY - blastY) < need * need)
+            return true;
+        return AuraBlastHoldsPath(blastX, blastY, radius, route);
+    }
+
+    // Whether the walk under way is the escape the walk-out launched: it launched one (`escaping`), the running spline is
+    // that very spline (`sameSpline`: the core's spline id), and its end is still outside the blast where the caster
+    // stands now (`endOutsideNow`). Only that walk is kept; any other walk or cast is broken off for a new escape (review
+    // of 3aab9a25e, medium 2: an endpoint match alone accepted a later walk to an old escape point).
+    inline bool EscapeWalkKept(bool escaping, bool sameSpline, bool endOutsideNow)
+    {
+        return escaping && sameSpline && endOutsideNow;
     }
 
     // Whether a tank_hold row lists a creature of `casterEntry`: this caster's avoid_cast blast may be held by a tank

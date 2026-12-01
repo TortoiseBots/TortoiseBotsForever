@@ -265,6 +265,9 @@ namespace ai
     {
         Unit* caster = nullptr;
         float radius = 0.0f;
+        // The danger is a blast the caster WEARS (an avoid_cast `aura` row, Inferno), not a cast in progress: only that one
+        // breaks off the bot's cast and walk for a ranked exit; a cast row keeps the walk-out it always had.
+        bool aura = false;
     };
 
     // The radius `unit` must be kept at right now (its current cast is listed), or 0.
@@ -376,6 +379,8 @@ namespace ai
         BossTacticsFleeAction(PlayerbotAI* ai) : MovementAction(ai, "boss tactics flee") {}
         bool Execute(Event& event) override;
         bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+        // A runout held as a reaction ends when a worn blast (Inferno) lands on the bot or its walk.
+        bool ReactionAborted() override { return BossBlastAbortsWalk(ai, bot); }
     };
 
     // Frozen: every action but the freeze action itself is held (FreezeHoldsAction). Registered on the combat,
@@ -455,6 +460,15 @@ namespace ai
         // itself, and only once a walk out is under way.
         bool ShouldReactionInterruptCast() const override { return false; }
         bool ShouldReactionInterruptMovement() const override { return false; }
+
+    private:
+        // The escape this action launched last (EscapeWalkKept): only that walk is left running.
+        bool escaping = false;
+        std::uint32_t escapeSplineId = 0;   // the core's id of the escape spline launched (EscapeWalkKept)
+        // The last exit search that found nothing (BlastExitSearchDue): when, and where the bot and the caster stood.
+        bool exitFailed = false;
+        std::uint32_t exitFailedMs = 0;
+        float exitFailedBotX = 0.0f, exitFailedBotY = 0.0f, exitFailedCasterX = 0.0f, exitFailedCasterY = 0.0f;
     };
 
     // The bot walks to its seat of the stand set that applies now (ai_boss_stand), once.
