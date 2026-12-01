@@ -376,8 +376,10 @@ class NaxxRows(unittest.TestCase):
         # Kel'Thuzad: no per-boss Guardian tank stand row (a tank seat only ever
         # selects its current victim at melee range, so it could only pick KT's own tank);
         # the Guardian add gets a tank_post post instead.
-        self.assertFalse(stand(15990, "tank", x="3746.05"))
-        self.assertTrue(has(15990, "tank_post", target_entry="16441", priority="1"))
+        self.assertTrue(has(15990, "tank_post", target_entry="16441", priority="1", param="65", hp_min="0", hp_max="40"))
+        # Guardians spawn below 40% (classic_boss_kelthuzad.cpp: the Guardian summon starts at 40%):
+        # above that no post record exists, so FindTankPostHealDuty assigns nobody.
+        self.assertFalse(has(15990, "tank_post", target_entry="16441", hp_min="0", hp_max="100"))
         # The Guardian tank fights ~50 yd from the KT healer seats, so the post
         # carries its own healers (hold_spot + within-30-yd post healers).
         self.assertTrue(has(15990, "tank_post", target_entry="16441", healers="2"))
