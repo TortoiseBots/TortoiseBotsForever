@@ -2187,6 +2187,9 @@ struct TankPostRecord
     std::uint32_t readMs=0;
     std::uint8_t healers=0;
     std::uint32_t bossEntry=0;
+    std::uint32_t mapId=0;
+    std::uint32_t targetEntry=0;
+    std::uint64_t bossGuid=0;
     bool done=false;
 };
 std::mutex g_tankPostMutex;
@@ -2246,13 +2249,25 @@ static BossTankPost FindBossTankPostRead(PlayerbotAI* ai,Player* bot,BossTactics
         }
         float const botToSpot=std::sqrt((bot->GetPositionX()-row->spotX)*(bot->GetPositionX()-row->spotX)+
             (bot->GetPositionY()-row->spotY)*(bot->GetPositionY()-row->spotY));
+        // Records are scoped to the live encounter: a retry (wipe then re-pull) reuses the same player guid, so a
+        // record whose identity (map, boss, entry, boss unit) no longer matches, or which went stale past the
+        // liveness window, is reset before it is read. Otherwise a done Patchwerk record blocks the retry's post
+        // forever (`if (subject) continue`), and a stale Kel'Thuzad record drags the old latch into the new fight.
+        std::uint64_t const bossKey=boss?TortoiseBots::guid::Key(boss->GetGUID()):0;
         TankPostRecord record;
         {
             std::lock_guard<std::mutex> lock(g_tankPostMutex);
             TankPostRecord& entry=g_tankPosts[TortoiseBots::guid::Key(bot->GetGUID())];
+            if (entry.startedMs!=0 && (entry.mapId!=bot->GetMapId() || entry.bossEntry!=row->bossEntry ||
+                entry.targetEntry!=row->targetEntry || entry.bossGuid!=bossKey ||
+                now-entry.readMs>kTankPostLiveMs))
+                entry=TankPostRecord();
             entry.readMs=now;
+            entry.mapId=bot->GetMapId();
             entry.healers=row->healers;
             entry.bossEntry=row->bossEntry;
+            entry.targetEntry=row->targetEntry;
+            entry.bossGuid=bossKey;
             if (entry.startedMs==0) entry.startedMs=now;
             // A post that ended restarts when its awaited unit is back (a new band or a second unit): a done record
             // without a living subject would else block the post for the rest of the instance.
@@ -2260,6 +2275,11 @@ static BossTankPost FindBossTankPostRead(PlayerbotAI* ai,Player* bot,BossTactics
             {
                 if (subject) continue;
                 entry=TankPostRecord();
+                entry.readMs=now;
+                entry.mapId=bot->GetMapId();
+                entry.targetEntry=row->targetEntry;
+                entry.bossGuid=bossKey;
+                entry.bossEntry=row->bossEntry;
                 entry.startedMs=now;
             }
             bool const arrived=subject && TankPostArrived(true,true,subject->isTargetableForAttack(),bestYd,row->param);
@@ -2516,6 +2536,38 @@ bool BossTacticsTankPostAction::Execute(Event&)
         return move.Run(x,y,z);
     }
     if (!task.subject || !task.subject->IsAlive()) return false;
+    // The intercept only works if the tank actually closes: Attack() with no maxDistance reports success while
+    // standing 65 yd off, consuming the ACTION_EMERGENCY+2 turn every tick. Walk the Engage step into melee reach
+    // first (the taunt then lands from range), and walk the Drag step back to the spot after the pickup.
+    if (task.step==TankPostDecision::Drag)
+    {
+        if (lastX==task.x && lastY==task.y) return false;
+        lastX=task.x;lastY=task.y;
+        hasLast=true;
+        float x=task.x,y=task.y,z=task.z;
+        if (!ClampMoveToBossAnchor(ai,bot,x,y,z)) return false;
+        CheckedMove move(ai);
+        return move.Run(x,y,z,task.subject);
+    }
+    if (!bot->IsWithinMeleeRange(task.subject))
+    {
+        float const reach=bot->GetCombatReach()+task.subject->GetCombatReach()+4.0f/3.0f;
+        float dx=bot->GetPositionX()-task.subject->GetPositionX();
+        float dy=bot->GetPositionY()-task.subject->GetPositionY();
+        float const len=std::hypot(dx,dy);
+        if (len>0.1f)
+        {
+            float x=task.subject->GetPositionX()+dx/len*reach*0.8f;
+            float y=task.subject->GetPositionY()+dy/len*reach*0.8f;
+            float z=task.subject->GetPositionZ();
+            if (lastX==x && lastY==y) return false;
+            lastX=x;lastY=y;
+            hasLast=true;
+            if (!ClampMoveToBossAnchor(ai,bot,x,y,z)) return false;
+            CheckedMove move(ai);
+            return move.Run(x,y,z,task.subject);
+        }
+    }
     if (sPlayerbotAIConfig.dungeonRunTankPostTaunts &&
         (!task.subject->GetVictim() || !PlayerbotAI::IsTank(task.subject->GetVictim()->GetCharmerOrOwnerPlayerOrPlayerItself())))
     {

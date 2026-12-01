@@ -69,7 +69,7 @@ INSERT INTO `ai_boss_tactic`
 -- this: FindBossStand only seats a tank on the unit whose victim it already holds at melee range, so a Guardian
 -- seat on Kel'Thuzad's entry could only ever select his own tank.
 (533, 15990, 'tank_post', 16441, 0, 1, 65, '', 0, 40, 'hold_spot', 120, 0, 0, 3746.05, -5112.74, 142.031, 2,
- 'Kel''Thuzad: slot-1 tank intercepts the Guardian of Icecrown 16441 (hold_spot; 65-yd arrival: Guardians spawn at 4 windows 63-86 yd out and run at random raid members, so no 10-yd porch wait can catch them; engage wherever the nearest live one stands, then drag back; 2 healers within 30 yd heal only this tank; 0-40% hp: Guardians spawn below 40%)'),
+ 'Kel''Thuzad: slot-1 tank intercepts the Guardian 16441 (hold_spot; 65-yd arrival covers the 4 window spawns; engage the nearest live one, then drag back; 2 healers within 30 yd; band 0-40%: spawn below 40%)'),
 (533, 15990, 'flee_on_aura', 0, 27808, 0, 10, '', 0, 100, 'away', 7, 0, 0, 0, 0, 0, 0,
  'Kel''Thuzad: Frost Blast 27808 carrier runs 10 yd clear'),
 (533, 15990, 'spread', 0, 0, 0, 10, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
