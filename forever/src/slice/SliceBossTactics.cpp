@@ -506,8 +506,21 @@ bool BossBlastHoldsReach(PlayerbotAI* ai,Player* bot,Unit* target,float stopDist
     if (blasts.empty()) return false;
     // The whole way to the target, not a predicted stop: the mover may stop nearer than the range (AuraBlastHoldsReach).
     std::vector<BlastPoint> const route=RouteTo(bot,target->GetPositionX(),target->GetPositionY(),target->GetPositionZ());
+    bool const inSight=bot->IsWithinLOSInMap(target,LINEOFSIGHT_ALL_CHECKS);
     for (WornBlast const& blast:blasts)
-        if (AuraBlastHoldsReach(blast.x,blast.y,blast.radius,route,stopDistance)) return true;
+        if (AuraBlastHoldsReach(blast.x,blast.y,blast.radius,route,stopDistance,inSight)) return true;
+    return false;
+}
+bool BossBlastBreaksWalk(PlayerbotAI* ai,Player* bot)
+{
+    std::vector<WornBlast> const blasts=WornBlasts(ai,bot);
+    if (blasts.empty()) return false;
+    bool const walking=!bot->movespline->Finalized();
+    auto const next=walking?bot->movespline->CurrentDestination():G3D::Vector3(bot->GetPositionX(),bot->GetPositionY(),0);
+    auto const end=walking?bot->movespline->FinalDestination():next;
+    for (WornBlast const& blast:blasts)
+        if (BlastBreaksWalk(blast.x,blast.y,blast.radius,bot->GetPositionX(),bot->GetPositionY(),walking,next.x,next.y,
+                end.x,end.y)) return true;
     return false;
 }
 namespace

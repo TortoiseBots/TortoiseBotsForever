@@ -38,4 +38,8 @@ namespace ai
     // Whether a move of `bot` to (x, y, z) is held by such a blast: its navmesh route ends in it or passes through it
     // (AuraBlastHoldsPath). The spread step, the seat walk and the bomb runout ask it.
     bool BossBlastHoldsMove(PlayerbotAI* ai, Player* bot, float x, float y, float z);
+
+    // Whether a worn blast now covers the bot or its walk under way (BlastBreaksWalk): a runout reaction that started
+    // before the blast ends, so the walk-out can take over.
+    bool BossBlastBreaksWalk(PlayerbotAI* ai, Player* bot);
 }

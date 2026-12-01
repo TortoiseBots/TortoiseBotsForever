@@ -289,9 +289,9 @@ static std::vector<BlastPoint> Line(float fromX, float fromY, float toX, float t
 }
 
 static bool ReachHeld(float bx, float by, float radius, float botX, float botY, float targetX, float targetY,
-                      float stopDistance)
+                      float stopDistance, bool inSight = true)
 {
-    return AuraBlastHoldsReach(bx, by, radius, Line(botX, botY, targetX, targetY), stopDistance);
+    return AuraBlastHoldsReach(bx, by, radius, Line(botX, botY, targetX, targetY), stopDistance, inSight);
 }
 
 static ActiveBossRows GeddonActive(BossTacticTable const& table)
@@ -341,8 +341,10 @@ static void InfernoHoldsReachWhereverHeStands()
         CHECK(ReachHeld(bx, by, kInfernoYd, bx + 23.0f, by, bx, by, 5.0f));
         // A mage 40 yd out with a 30 yd reach: the mover could stop nearer to regain sight, so the reach waits too.
         CHECK(ReachHeld(bx, by, kInfernoYd, bx - 40.0f, by, bx, by, 30.0f));
-        // A mage already at 25 yd, within its 30 yd: nothing to walk, nothing held.
+        // A mage already at 25 yd, within its 30 yd and in sight: nothing to walk, nothing held.
         CHECK(!ReachHeld(bx, by, kInfernoYd, bx - 25.0f, by, bx, by, 30.0f));
+        // The same mage behind terrain (fourth review): it would walk to regain sight, maybe inside the blast. Held.
+        CHECK(ReachHeld(bx, by, kInfernoYd, bx - 25.0f, by, bx, by, 30.0f, false));
         // A healer reaching a member who stands clear of him, by a route that stays clear: runs.
         CHECK(!ReachHeld(bx, by, kInfernoYd, bx, by + 50.0f, bx + 10.0f, by + 40.0f, 30.0f));
         // Charge/Intercept (stop distance 0) lands on him: held.
@@ -524,6 +526,15 @@ static void InfernoMovesStayOut()
     CHECK(AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 16.0f, 0.0f));
     // Turned 1 rad away from the group's pull, the step outward along the ring is free.
     CHECK(!AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 24.0f, 7.0f));
+
+    // A runout already under way when Inferno lands (fourth review): the reaction ends when the bot stands in the blast,
+    // or its walk heads into it; a walk along the outside, or a bot standing clear, keeps it.
+    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 15.0f, 0.0f, true, 20.0f, 0.0f, 30.0f, 0.0f));
+    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, true, 25.0f, 0.0f, 16.0f, 0.0f));
+    CHECK(BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, true, 30.0f, 5.0f, -30.0f, 5.0f));
+    CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, true, 30.0f, 10.0f, 28.0f, 20.0f));
+    CHECK(!BlastBreaksWalk(0.0f, 0.0f, kInfernoYd, 30.0f, 0.0f, false, 30.0f, 0.0f, 30.0f, 0.0f));
+    CHECK(!BlastBreaksWalk(0.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, 0.0f, 0.0f, 0.0f, 0.0f));
 }
 
 int main()

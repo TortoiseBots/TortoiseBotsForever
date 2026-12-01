@@ -190,7 +190,8 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
     {
         if (IsReacting())
         {
-            if (ongoingReaction.Update(elapsed))
+            Action* const ongoing = ongoingReaction.GetAction();
+            if (ongoingReaction.Update(elapsed) || (ongoing && ongoing->ReactionAborted()))
             {
                 StopReaction();
                 reactionFinished = true;

@@ -376,6 +376,8 @@ namespace ai
         BossTacticsFleeAction(PlayerbotAI* ai) : MovementAction(ai, "boss tactics flee") {}
         bool Execute(Event& event) override;
         bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+        // A runout held as a reaction ends when a worn blast (Inferno) lands on the bot or its walk.
+        bool ReactionAborted() override { return BossBlastBreaksWalk(ai, bot); }
     };
 
     // Frozen: every action but the freeze action itself is held (FreezeHoldsAction). Registered on the combat,
