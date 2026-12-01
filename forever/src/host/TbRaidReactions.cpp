@@ -29,6 +29,7 @@
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 namespace
@@ -221,7 +222,17 @@ public:
         // Re-read at execution: picked one update, run a later one; Vaelastrasz may have turned to the carrier.
         if (HoldsAsVictim(ai, bot))
             return false;
-        return ai::RunOutFromGroup(*this, ai, bot, sPlayerbotAIConfig.bombRunoutDistance, false);
+        if (!ai::RunOutFromGroup(*this, ai, bot, sPlayerbotAIConfig.bombRunoutDistance, false))
+            return false;
+        // The carrier's run-out (Living Bomb 20475 and the rest of kRaidBombSpellIds): which aura, how far it runs.
+        uint32 carried = 0;
+        for (uint32 spellId : ai::kRaidBombSpellIds)
+            if (!carried && ai->HasAura(spellId, bot))
+                carried = spellId;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "spell=%u radius=%.1f", carried, sPlayerbotAIConfig.bombRunoutDistance);
+        ai::NoteBossTacticEvery(bot, "bomb-runout", GetTarget(), buf);
+        return true;
     }
     bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
     // A runout held as a reaction (WaitForReach) ends, its walk stopped, when Vaelastrasz turns to the Burning Adrenaline
@@ -785,8 +796,10 @@ public:
         if (!nearest || nearestDist >= radius)
             return false;
         ai::WorldPosition const botPos(bot);
-        ai::WorldPosition const nearPos(nearest);
-        float const away = nearPos.GetAngleTo(botPos);
+        // Straight away from the nearest; a bot on its very point leaves in its own direction (SpreadAwayAngle: with
+        // atan2(0, 0) every stacked bot stepped the same way and landed stacked again).
+        float const away = ai::SpreadAwayAngle(bot->GetPositionX() - nearest->GetPositionX(),
+            bot->GetPositionY() - nearest->GetPositionY(), static_cast<uint64_t>(bot->GetGUID().GetCounter()));
         float const spread = std::min(radius + 1.0f, sPlayerbotAIConfig.hazardEvasionDistance);
         float const angles[] = { 0.0f, 0.6f, -0.6f, 1.2f, -1.2f, 3.1415926536f };
         ai::WorldPosition out(botPos);
@@ -798,6 +811,10 @@ public:
                     "raid_spread"))
             {
                 lastMove.lastSpreadStepMs = WorldTimer::getMSTime();
+                char buf[128];
+                std::snprintf(buf, sizeof(buf), "near_yd=%.1f near=%s radius=%.1f step_yd=%.1f", nearestDist,
+                    nearest->GetName().c_str(), radius, spread);
+                ai::NoteBossTacticEvery(bot, optIn ? "spread-optin" : "raid-spread", GetTarget(), buf);
                 return true;
             }
         }

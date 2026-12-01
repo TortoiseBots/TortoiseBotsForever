@@ -25,6 +25,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/ProtectionPotionPolicy.h"
 #include "playerbot/BombRunoutPolicy.h"
+#include "playerbot/CombatSpreadPolicy.h"
 #include "playerbot/HealReservePolicy.h"
 #include "runtime/CommandedGroupQuery.h"
 #include "runtime/PlayerbotAIStorage.h"
@@ -49,6 +50,7 @@
 #include <cmath>
 #include <iterator>
 #include <list>
+#include <cstdio>
 #include <map>
 #include <mutex>
 #include <set>
@@ -129,6 +131,30 @@ thread_local ScanCache cache;
 void Note(Player* bot,char const* rule,Unit* target)
 {
     sLog.outString("FiveMan tactic bot=%s map=%u rule=%s target=%u",bot->GetName().c_str(),bot->GetMapId(),rule,target?target->GetEntry():0);
+}
+// The same line with a detail tail, at most once per (key, rule) per kTacticNoteEveryMs (TacticNoteDue): the raid rows
+// that act every tick (spread, step-out, runout, boss position). `key` 0 is the bot.
+std::mutex g_noteEveryMutex;
+std::map<std::pair<std::uint64_t,std::string>,std::uint32_t> g_noteEvery;
+void NoteEvery(Player* bot,char const* rule,Unit* target,std::string const& detail,std::uint64_t key=0)
+{
+    if (!bot || !rule) return;
+    std::uint32_t const now=WorldTimer::getMSTime();
+    {
+        std::lock_guard<std::mutex> lock(g_noteEveryMutex);
+        auto const k=std::make_pair(key?key:GuidKeyCompat(bot->GetGUID()),std::string(rule));
+        auto const it=g_noteEvery.find(k);
+        if (!TacticNoteDue(it!=g_noteEvery.end(),now,it!=g_noteEvery.end()?it->second:0)) return;
+        g_noteEvery[k]=now;
+    }
+    sLog.outString("FiveMan tactic bot=%s map=%u rule=%s target=%u %s",bot->GetName().c_str(),bot->GetMapId(),rule,
+        target?target->GetEntry():0,detail.c_str());
+}
+std::string Yd(char const* name,float value)
+{
+    char buf[48];
+    std::snprintf(buf,sizeof(buf),"%s=%.1f",name,value);
+    return buf;
 }
 bool Ordered(PlayerbotAI* ai)
 {
@@ -265,6 +291,10 @@ bool RowKindKeyOff(BossTacticKind kind)
     }
 }
 }
+void NoteBossTacticEvery(Player* bot,char const* rule,Unit* target,std::string const& detail)
+{
+    NoteEvery(bot,rule,target,detail);
+}
 BossTacticsScanScope::BossTacticsScanScope() { if (!cache.depth++) { cache.ai=nullptr;cache.bot=nullptr;cache.fight={}; } }
 BossTacticsScanScope::~BossTacticsScanScope() { if (cache.depth && !--cache.depth) { cache.ai=nullptr;cache.bot=nullptr;cache.fight={}; } }
 BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
@@ -305,6 +335,17 @@ BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
         }
         int const gatePick=PickBossGateUnit(gateUnits);
         int const bossHpPct=gatePick<0?0:gateUnits[gatePick].hpPct;
+        // Where the boss stands while its tactics evaluate: one line per boss per kTacticNoteEveryMs raid-wide (keyed
+        // by the boss), so a live check can measure the bots against him (#664/#666 live checks had no boss position).
+        if (gatePick>=0)
+        {
+            Unit* const boss=entryUnits[i][gatePick];
+            char buf[160];
+            std::snprintf(buf,sizeof(buf),"x=%.1f y=%.1f z=%.1f hp=%d victim=%s bot_yd=%.1f",boss->GetPositionX(),
+                boss->GetPositionY(),boss->GetPositionZ(),bossHpPct,boss->GetVictim()?boss->GetVictim()->GetName().c_str():"-",
+                bot->GetDistance2d(boss));
+            NoteEvery(bot,"boss-pos",boss,buf,TortoiseBots::guid::Key(boss->GetGUID()));
+        }
         for (auto const& row:*rows)
         {
             if (!TacticKindRuns(map,row.kind) || RowKindKeyOff(row.kind)) continue;
@@ -1480,7 +1521,17 @@ bool BossTacticsFleeAction::Execute(Event&)
     // Re-read at execution: the reaction is picked one update and run a later one, and the boss may have turned to
     // the carrier in between (its tank died).
     if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),IsVictimHoldBombSpell(row->spellId))) return false;
-    return RunOutFromGroup(*this,ai,bot,radius,true);
+    if (!RunOutFromGroup(*this,ai,bot,radius,true)) return false;
+    // The carrier's run-out (Living Bomb 20475, Burning Adrenaline): the row's boss, the aura and where the walk ends.
+    Unit* boss=nullptr;
+    for (Unit* unit:fight.units)
+        if (unit && unit->GetEntry()==row->bossEntry) { boss=unit;break; }
+    char buf[96];
+    std::snprintf(buf,sizeof(buf),"spell=%u radius=%.1f step_yd=%.1f",row->spellId,radius,
+        bot->movespline->Finalized()?0.0f:bot->GetDistance2d(bot->movespline->FinalDestination().x,
+            bot->movespline->FinalDestination().y));
+    NoteEvery(bot,"flee-on-aura",boss,buf);
+    return true;
 }
 
 bool BossTacticsInterruptAction::Execute(Event&)
@@ -2377,14 +2428,13 @@ bool SpreadDestination(PlayerbotAI* ai,Player* bot,float& x,float& y,float& z)
     if (!member) return false;
     float const spread=BossSpreadYd(ai,bot,0.0f);
     if (SpreadSlotClear(yd,spread)) return false;
-    float dx=bot->GetPositionX()-member->GetPositionX();
-    float dy=bot->GetPositionY()-member->GetPositionY();
-    float const len=std::sqrt(dx*dx+dy*dy);
-    if (len<0.01f) { dx=1.0f;dy=0.0f; }
-    else { dx/=len;dy/=len; }
+    // Straight away from the member; a bot on the member's very point leaves in its own direction (SpreadAwayAngle:
+    // with one fixed heading every stacked bot landed on the same spot again).
+    float const away=SpreadAwayAngle(bot->GetPositionX()-member->GetPositionX(),bot->GetPositionY()-member->GetPositionY(),
+        GuidKeyCompat(bot->GetGUID()));
     float const centre=SpreadDestinationCentre(spread,bot->GetCombatReach(),member->GetCombatReach(),2.0f);
-    x=member->GetPositionX()+dx*centre;
-    y=member->GetPositionY()+dy*centre;
+    x=member->GetPositionX()+std::cos(away)*centre;
+    y=member->GetPositionY()+std::sin(away)*centre;
     z=bot->GetPositionZ();
     if (!ClampMoveToBossAnchor(ai,bot,x,y,z)) return false;
     return !BossBlastHoldsMove(ai,bot,x,y,z);
@@ -2412,8 +2462,20 @@ bool BossTacticsSpreadSlotAction::Execute(Event&)
     if (!BossSpreadLive(ai,bot)) return false;
     float x,y,z;
     if (!SpreadDestination(ai,bot,x,y,z)) return false;
+    float yd=0.0f;
+    Player* const member=NearestGroupMember(bot,yd);
     CheckedMove move(ai);
-    return move.Run(x,y,z);
+    if (!move.Run(x,y,z)) return false;
+    // The spread row's boss for the line's target (the widest live row sets the spacing).
+    BossTacticsFight const fight=ScanBossTactics(ai,bot);
+    Unit* boss=nullptr;
+    for (BossTacticRow const* row:fight.rows)
+        if (row->kind==BossTacticKind::Spread)
+            for (Unit* unit:fight.units)
+                if (!boss && unit && unit->GetEntry()==row->bossEntry) boss=unit;
+    NoteEvery(bot,"spread",boss,Yd("near_yd",yd)+" near="+(member?member->GetName():std::string("-"))+" "+
+        Yd("spacing",BossSpreadYd(ai,bot,0.0f))+" "+Yd("step_yd",bot->GetDistance2d(x,y)));
+    return true;
 }
 
 bool BossTacticsSpreadSlotTrigger::IsActive()

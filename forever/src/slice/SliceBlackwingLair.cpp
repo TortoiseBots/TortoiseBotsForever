@@ -22,6 +22,7 @@
 #include "SpellMgr.h"
 
 #include <cmath>
+#include <cstdio>
 #include <list>
 #include <string>
 #include <utility>
@@ -212,6 +213,18 @@ bool DisarmSuppressionDeviceAction::Execute(Event&)
     return ai->CastSpell(kDisarmTrapSpellId, object);
 }
 
+namespace
+{
+// The step-out's log line (rule=step-out), at most once per bot per kTacticNoteEveryMs: the boss, how close he was, the
+// distance the step keeps, and the step's length.
+void NoteStepOut(Player* bot, Unit* boss, float bossYd, float wantYd, float stepYd)
+{
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "boss_yd=%.1f want_yd=%.1f step_yd=%.1f", bossYd, wantYd, stepYd);
+    NoteBossTacticEvery(bot, "step-out", boss, buf);
+}
+}
+
 bool RazorgoreBackOffAction::isPossible()
 {
     return MovementAction::isPossible() && ai->CanMove();
@@ -225,7 +238,12 @@ bool RazorgoreBackOffAction::Execute(Event&)
     float x = 0.0f, y = 0.0f, z = 0.0f;
     if (!StepAwayTarget(ai, bot, boss, kRazorgoreRangedDistanceYd, x, y, z))
         return false;
-    return MoveTo(bot->GetMapId(), x, y, z, false, IsReaction(), false, true, "bwl_step_out");
+    float const bossYd = bot->GetDistance2d(boss);
+    float const stepYd = bot->GetDistance2d(x, y);
+    if (!MoveTo(bot->GetMapId(), x, y, z, false, IsReaction(), false, true, "bwl_step_out"))
+        return false;
+    NoteStepOut(bot, boss, bossYd, kRazorgoreRangedDistanceYd, stepYd);
+    return true;
 }
 
 bool BroodlordMoveAwayAction::isPossible()
@@ -241,7 +259,12 @@ bool BroodlordMoveAwayAction::Execute(Event&)
     float x = 0.0f, y = 0.0f, z = 0.0f;
     if (!StepAwayTarget(ai, bot, boss, kBroodlordRangedDistanceYd, x, y, z))
         return false;
-    return MoveTo(bot->GetMapId(), x, y, z, false, IsReaction(), false, true, "bwl_step_out");
+    float const bossYd = bot->GetDistance2d(boss);
+    float const stepYd = bot->GetDistance2d(x, y);
+    if (!MoveTo(bot->GetMapId(), x, y, z, false, IsReaction(), false, true, "bwl_step_out"))
+        return false;
+    NoteStepOut(bot, boss, bossYd, kBroodlordRangedDistanceYd, stepYd);
+    return true;
 }
 
 bool SuppressionDeviceNeedStealthTrigger::IsActive()

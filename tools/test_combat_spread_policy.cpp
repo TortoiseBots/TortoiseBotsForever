@@ -1,6 +1,8 @@
 #include "../ai/playerbot/CombatSpreadPolicy.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -606,6 +608,52 @@ int main()
     CHECK(!IsRaidSpreadStayExempt(true, false, true));
     CHECK(!IsRaidSpreadStayExempt(true, false, false));
     std::cout << "  [PASS] raid spread stay gate reads the key, the current-state stay and the live row\n";
+    // Magmadar live check on 0331b6fc8: four ranged bots stood at 0.0 yd from each other with DungeonRunBossSpread on.
+    // Bots on one point (a staging teleport put the raid there) have no "away": the old heading was atan2(0, 0) = 0 in
+    // the raid spread and a fixed +x in the boss spread, so every one stepped the same way and landed stacked again.
+    {
+        // Apart at all: the plain "straight away" heading.
+        CHECK(std::fabs(ai::SpreadAwayAngle(3.0f, 0.0f, 7) - 0.0f) < 1e-6f);
+        CHECK(std::fabs(ai::SpreadAwayAngle(0.0f, -2.0f, 7) - std::atan2(-2.0f, 0.0f)) < 1e-6f);
+        CHECK(std::fabs(ai::SpreadAwayAngle(0.02f, 0.0f, 7)) < 1e-6f);   // 2 cm apart is apart
+        // On one point: each bot its own heading, in (-PI, PI].
+        float const a = ai::SpreadAwayAngle(0.0f, 0.0f, 101);
+        float const b = ai::SpreadAwayAngle(0.0f, 0.0f, 102);
+        CHECK(a != b);
+        CHECK(a > -3.1416f && a <= 3.1416f);
+        // The scenario: four ranged bots (consecutive guids) on one point, 10 yd spacing (the Magmadar row), each
+        // stepping from its nearest member (on the same point) to member + heading * (spacing + reaches + 2 yd margin),
+        // all in the same tick. Old rule: four identical end points (0.0 yd). New rule: every pair well apart.
+        float const centre = 10.0f + 1.5f + 1.5f + 2.0f;   // SpreadDestinationCentre(10, 1.5, 1.5, 2)
+        float xs[4], ys[4], oldXs[4], oldYs[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            float const h = ai::SpreadAwayAngle(0.0f, 0.0f, 5000u + static_cast<std::uint64_t>(i));
+            xs[i] = std::cos(h) * centre;
+            ys[i] = std::sin(h) * centre;
+            oldXs[i] = std::cos(std::atan2(0.0f, 0.0f)) * centre;   // the old heading
+            oldYs[i] = std::sin(std::atan2(0.0f, 0.0f)) * centre;
+        }
+        float minNew = 1e9f, maxOld = 0.0f;
+        for (int i = 0; i < 4; ++i)
+            for (int j = i + 1; j < 4; ++j)
+            {
+                minNew = std::min(minNew, std::hypot(xs[i] - xs[j], ys[i] - ys[j]));
+                maxOld = std::max(maxOld, std::hypot(oldXs[i] - oldXs[j], oldYs[i] - oldYs[j]));
+            }
+        CHECK(maxOld == 0.0f);        // the defect: all four on one spot again
+        CHECK(minNew > 10.0f);        // fixed: every pair more than the 10 yd spacing apart
+        // Any 8 consecutive guids fan out: no two headings closer than 20 degrees.
+        for (std::uint64_t base : { 1ull, 4096ull, 123456ull })
+            for (std::uint64_t i = 0; i < 8; ++i)
+                for (std::uint64_t j = i + 1; j < 8; ++j)
+                {
+                    float d = std::fabs(ai::SpreadAwayAngle(0, 0, base + i) - ai::SpreadAwayAngle(0, 0, base + j));
+                    if (d > 3.14159265f) d = 6.2831853f - d;
+                    CHECK(d > 0.349f);
+                }
+        std::cout << "  [PASS] bots on one point spread in their own directions (Magmadar 0.0 yd stack)\n";
+    }
     std::cout << "TortoiseBots combat-spread policy tests passed.\n";
     return 0;
 }

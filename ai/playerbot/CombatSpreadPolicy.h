@@ -705,4 +705,21 @@ namespace ai
             return manualDistance;
         return isRanged ? kSpreadDistanceRangedYd : kSpreadDistanceMeleeYd;
     }
+    // Heading (radians, atan2 convention) of a spread step for a bot `dx,dy` from its nearest member (bot minus
+    // member). Bots on the very same point have no "away": atan2(0, 0) is 0 for every one of them, so each stacked bot
+    // stepped the same way, landed on the same spot and stood stacked again, every step after (Magmadar live check on
+    // 0331b6fc8: four ranged bots at 0.0 yd from each other with DungeonRunBossSpread on; a staging teleport, a shared
+    // follow point or a shared anchor clamp puts bots on one point). Then the heading is the bot's own: its id times the
+    // golden angle, so consecutive ids fan out evenly and every stacked bot leaves in its own direction. Two bots that
+    // are apart at all keep the plain "straight away" heading.
+    constexpr float kSpreadCoincidentYd = 0.01f;
+    inline float SpreadAwayAngle(float dx, float dy, std::uint64_t botId)
+    {
+        if (std::sqrt(dx * dx + dy * dy) >= kSpreadCoincidentYd)
+            return std::atan2(dy, dx);
+        double const golden = 2.399963229728653;   // pi * (3 - sqrt(5))
+        double const twoPi = 6.283185307179586;
+        double const turn = std::fmod(static_cast<double>(botId % 1000003u) * golden, twoPi);
+        return static_cast<float>(turn > 3.141592653589793 ? turn - twoPi : turn);
+    }
 } // namespace ai

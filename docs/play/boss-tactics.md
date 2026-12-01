@@ -191,6 +191,24 @@ separate key either.
 A pull wait (the join delay before damage dealers attack) never holds the raid's safety answers: a carrier's runout,
 Broodlord's step-out and the Hourglass Sand run even while the bot waits to attack.
 
+## Reading the log
+
+Every rule that acts writes one `FiveMan tactic bot=<name> map=<id> rule=<rule> target=<entry>` line to the
+worldserver log. The interrupt, kill-first, behind, avoid-cast and stand rules write one line each time they act. The
+raid moves that run every tick add a detail tail. They write at most one line per bot and rule every 5 seconds:
+
+| `rule=` | What moved | Tail |
+| :--- | :--- | :--- |
+| `spread` | a ranged bot stepping off its nearest member for a `spread` row (Magmadar, Shazzrah, Golemagg, Geddon) | `near_yd`, `near`, `spacing`, `step_yd` |
+| `raid-spread` | the raid-survival spread reaction (`AiPlayerbot.RaidReactions`) | `near_yd`, `near`, `radius`, `step_yd` |
+| `step-out` | a BWL ranged bot stepping away from Razorgore or Broodlord Lashlayer | `boss_yd`, `want_yd`, `step_yd` |
+| `flee-on-aura` | a `flee_on_aura` carrier running clear (Living Bomb 20475, Burning Adrenaline) | `spell`, `radius`, `step_yd` |
+| `bomb-runout` | the raid bomb runout reaction for the same carriers | `spell`, `radius` |
+| `boss-pos` | where a boss with rows stands while its rules evaluate, one line per boss every 5 seconds | `x`, `y`, `z`, `hp`, `victim`, `bot_yd` |
+
+When several bots stand on one point (after a teleport, for example), each spread step sends each bot in its own
+direction. Before, they all took the same direction and landed on one spot again.
+
 ## Not on ForeverCore yet
 
 The other five raids' boss rows (Naxxramas, Ahn'Qiraj ruins and temple, Zul'Gurub and Onyxia's Lair) arrive with
@@ -209,5 +227,8 @@ their own tickets, along with `add_crew`, pull gates, the seek walk-out and meet
 - `forever/tools/test_boss_tactics_blackwing_lair.py` holds the BWL rows to the core scripts' ability and add data and
   checks the code answers the rows cannot express.
 - `tools/test_blackwing_lair_policy.cpp` feeds the BWL rows through the table and checks the raid's decisions.
+- `forever/tools/test_raid_tactic_logs.py` checks that the raid moves above write their throttled line and that both
+  spread steps send stacked bots in their own directions. `tools/test_combat_spread_policy.cpp` spreads four bots
+  from one point, and `tools/test_boss_tactics_policy.cpp` checks the 5-second throttle.
 - `tools/test_boss_stand_reader.cpp` seats a multi-bot set, slides a window into its hold and releases it, and
   `tools/test_boss_stand_policy.cpp` covers the seat planner.

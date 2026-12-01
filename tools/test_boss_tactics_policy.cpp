@@ -5902,6 +5902,23 @@ int main()
         CHECK(!TankIgnoresUnit(true, std::vector<std::uint32_t>{}, engaged)); // no row
     }
 
+    // The raid tactic log throttle (#664/#666 live checks): the first line prints, then one per kTacticNoteEveryMs,
+    // across a WorldTimer wrap too.
+    {
+        CHECK(ai::TacticNoteDue(false, 0, 0));
+        CHECK(!ai::TacticNoteDue(true, 1000, 0));
+        CHECK(!ai::TacticNoteDue(true, ai::kTacticNoteEveryMs - 1, 0));
+        CHECK(ai::TacticNoteDue(true, ai::kTacticNoteEveryMs, 0));
+        CHECK(ai::TacticNoteDue(true, 2000, 0xFFFFFFFFu - 3500u));   // 5501 ms across the wrap
+        CHECK(!ai::TacticNoteDue(true, 100, 0xFFFFFFFFu - 100u));    // 201 ms across the wrap
+        // 100 ticks of 100 ms (10 s) of one bot stepping every tick: 2 lines, not 100.
+        bool seen = false;
+        std::uint32_t last = 0;
+        int lines = 0;
+        for (std::uint32_t t = 0; t < 10000; t += 100)
+            if (ai::TacticNoteDue(seen, t, last)) { seen = true; last = t; ++lines; }
+        CHECK(lines == 2);
+    }
     std::cout << "All boss tactics policy tests passed.\n";
     return 0;
 }

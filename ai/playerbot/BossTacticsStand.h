@@ -9,6 +9,8 @@
 // Declarations only, so the reach actions and the reactive boss dodge can ask
 // without pulling in the action headers.
 
+#include <string>
+
 class PlayerbotAI;
 class Player;
 class Unit;
@@ -28,6 +30,11 @@ namespace ai
     // invalid: no row applies (map, strategy, boss, role, window), or every
     // seat is taken. Invalid changes nothing for the bot.
     BossStandTarget FindBossStand(PlayerbotAI* ai, Player* bot);
+
+    // One "FiveMan tactic bot=.. map=.. rule=.. target=.. <detail>" log line, at most once per bot and rule per
+    // kTacticNoteEveryMs (BossTacticsPolicy.h TacticNoteDue): for the raid moves that act every tick (BWL step-outs,
+    // the raid spread and bomb runout reactions), so a live check sees them without a flood.
+    void NoteBossTacticEvery(Player* bot, char const* rule, Unit* target, std::string const& detail);
 
     // Whether a reach toward `target` (range `stopDistance`) is held by a blast a boss of the fight wears now (an
     // avoid_cast row in mode `aura`, such as Baron Geddon's Inferno): the navmesh route to the target passes through

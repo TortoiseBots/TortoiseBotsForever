@@ -3045,6 +3045,16 @@ namespace ai
         return out;
     }
 
+    // The FiveMan tactic log for raid rows that act every tick (a spread step, a step-out, a carrier runout, the boss
+    // position while a boss tactic evaluates): at most one line per key and rule per kTacticNoteEveryMs, so a 40-bot
+    // raid does not flood the log. The first line for a key always prints; the clock wraps (WorldTimer ms).
+    constexpr std::uint32_t kTacticNoteEveryMs = 5000;
+    inline bool TacticNoteDue(bool seenBefore, std::uint32_t nowMs, std::uint32_t lastMs,
+        std::uint32_t everyMs = kTacticNoteEveryMs)
+    {
+        return !seenBefore || static_cast<std::uint32_t>(nowMs - lastMs) >= everyMs;
+    }
+
     // The widest live spread row's spacing, never narrower than the fallback: the row widens a formation, it does not
     // crowd the raid back into the splash.
     inline float WidestSpreadYd(const std::vector<float>& params, float fallback)
