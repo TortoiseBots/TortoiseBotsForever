@@ -9,6 +9,7 @@
 #include "../ai/playerbot/BossTacticsPolicy.h"
 #include "../ai/playerbot/RaidStrategyPolicy.h"
 #include "../ai/playerbot/policy/raid/BlackwingLairPolicy.h"
+#include "../ai/playerbot/BombRunoutPolicy.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -125,6 +126,18 @@ static void BroodlordDecisions()
     CHECK(!ShouldBackOffBroodlord(true, false, 25.0f));
 }
 
+static void DistanceConventions()
+{
+    // The shared cone uses center distance; a bot just beyond 15 yd center is outside it.
+    CHECK(RazorgoreConeCovers(true, 15.0f, 15.0f));
+    CHECK(!RazorgoreConeCovers(true, 15.1f, 15.0f));
+    CHECK(!RazorgoreConeCovers(false, 10.0f, 15.0f));
+    // Vael's runout clears on center distance; 1.5 yd reaches do not change the 30 yd arrival.
+    CHECK(IsBombRunoutClear(30.0f, 30.0f));
+    CHECK(IsBombRunoutClear(31.0f, 30.0f));
+    CHECK(!IsBombRunoutClear(29.9f, 30.0f));
+}
+
 static void StepAwayPoints()
 {
     float x = 0.0f, y = 0.0f, z = 0.0f;
@@ -185,6 +198,7 @@ int main()
     FightStrategyArms();
     RazorgoreDecisions();
     BroodlordDecisions();
+    DistanceConventions();
     StepAwayPoints();
     SuppressionDecisions();
     ChromaggusAndNefarianDecisions();

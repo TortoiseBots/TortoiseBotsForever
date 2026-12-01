@@ -139,7 +139,7 @@ namespace ai
             float x = botX + std::cos(angle) * step;
             float y = botY + std::sin(angle) * step;
             float clear = DebuffEscapeClearance(x, y, members, count);
-            if (clear >= radius + kBombRunoutMarginYd)
+            if (IsBombRunoutClear(clear, radius + kBombRunoutMarginYd))
             {
                 if (sweep.clear < 0.0f)
                     sweep.clear = step;

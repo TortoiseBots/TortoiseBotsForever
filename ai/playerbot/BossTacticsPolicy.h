@@ -2850,6 +2850,19 @@ namespace ai
         return isRanged && !isTank && !seeking && memberClose;
     }
 
+    // The spread trigger reads GetDistance2d, which subtracts both combat reaches (pinned core
+    // src/server/game/Entities/Object/Object.cpp:450-454). The destination is center-to-center, so add
+    // both reaches back plus the arrival margin; SpreadSlotClear then reads the same measured distance.
+    inline float SpreadDestinationCentre(float spacingYd, float botReachYd, float memberReachYd, float marginYd)
+    {
+        return spacingYd + botReachYd + memberReachYd + marginYd;
+    }
+
+    inline bool SpreadSlotClear(float measuredDistanceYd, float spacingYd)
+    {
+        return measuredDistanceYd >= spacingYd;
+    }
+
     // One living creature of a kill_first entry within kBossTacticsEngageRange of the bot, as the grid search saw it
     // (the "kill first grid units" value). The fight decides who is pickable; this is only the search.
     struct KillFirstGridUnit

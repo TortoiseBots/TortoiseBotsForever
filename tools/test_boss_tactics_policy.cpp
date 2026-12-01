@@ -5269,6 +5269,12 @@ int main()
         CHECK(!BossSpreadSlotApplies(true, true, false, true));
         CHECK(!BossSpreadSlotApplies(true, false, true, true));
         CHECK(!BossSpreadSlotApplies(true, false, false, false));
+        // Razorgore spread with 1.5 yd reaches: a 15 yd row lands at 20 yd center, measured 17 yd.
+        float const spreadCentre = SpreadDestinationCentre(15.0f, 1.5f, 1.5f, 2.0f);
+        float const arrived = spreadCentre - 1.5f - 1.5f;
+        CHECK(arrived >= 15.0f);
+        CHECK(SpreadSlotClear(arrived, 15.0f));
+        CHECK(!BossSpreadSlotApplies(true, false, false, !SpreadSlotClear(arrived, 15.0f)));
     }
 
     // TestTauntAfterCastFiresOnTankBanish: Jin'do's Banish 24466 teleports a random player, the tank included, onto

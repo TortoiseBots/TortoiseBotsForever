@@ -47,7 +47,7 @@ class BlackwingLairReviewFixes(unittest.TestCase):
 
     def test_razorgore_cone_uses_the_shared_center_distance(self):
         strategy = STRATEGY.read_text()
-        self.assertIn("GetExactDist2d(bot) <= kRazorgoreConeRadiusYd", strategy)
+        self.assertIn("RazorgoreConeCovers(boss->HasInArc(float(M_PI), bot), boss->GetExactDist2d(bot)", strategy)
 
     def test_back_off_distance_uses_the_trigger_combat_reach_convention(self):
         strategy = STRATEGY.read_text()
@@ -64,7 +64,7 @@ class BlackwingLairReviewFixes(unittest.TestCase):
 
     def test_vael_flee_uses_the_runout_center_distance(self):
         text = BOSS_TACTICS.read_text()
-        self.assertIn("bot->GetExactDist2d(member)<radius", text)
+        self.assertIn("IsBombRunoutClear(bot->GetExactDist2d(member),radius)", text)
 
     def test_bronze_sand_also_runs_out_of_combat(self):
         strategy = STRATEGY.read_text()
@@ -73,6 +73,12 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         block = strategy[start:end]
         self.assertIn('"chromaggus bronze affliction"', block)
         self.assertIn('"use hourglass sand"', block)
+
+    def test_spread_trigger_and_destination_share_the_reach_convention(self):
+        text = BOSS_TACTICS.read_text()
+        self.assertIn("SpreadDestinationCentre(spread,bot->GetCombatReach(),member->GetCombatReach(),2.0f)", text)
+        self.assertIn("!SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f))", text)
+        self.assertIn("SpreadSlotClear(yd,spread)", text)
 
     def test_spread_slot_is_ranged_only(self):
         self.assertIn("BossSpreadSlotApplies(", BOSSPOLICY.read_text())

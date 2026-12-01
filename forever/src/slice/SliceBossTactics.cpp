@@ -24,6 +24,7 @@
 #include "host/TbGuidKey.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/ProtectionPotionPolicy.h"
+#include "playerbot/BombRunoutPolicy.h"
 #include "playerbot/HealReservePolicy.h"
 #include "runtime/CommandedGroupQuery.h"
 #include "runtime/PlayerbotAIStorage.h"
@@ -1407,9 +1408,9 @@ bool BossTacticsFleeTrigger::IsActive()
     for (Player* member:LiveGroupMembers(group))
     {
         if (!member || member==bot || !member->IsAlive() || member->GetMapId()!=bot->GetMapId()) continue;
-        // RunOutFromGroup's clearance is center-to-center; use the same distance so the trigger cannot
-        // fire in a band where the action already considers the carrier clear.
-        if (bot->GetExactDist2d(member)<radius) return true;
+        // RunOutFromGroup clears on center distance (pinned Position.h:117); IsBombRunoutClear is its
+        // arrival check, so the trigger reads the same center distance through the same helper.
+        if (!IsBombRunoutClear(bot->GetExactDist2d(member),radius)) return true;
     }
     return false;
 }
@@ -2083,7 +2084,7 @@ bool BossTacticsSpreadSlotAction::isUseful()
     float yd=0.0f;
     Player* member=NearestGroupMember(bot,yd);
     return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
-        member && yd<BossSpreadYd(ai,bot,0.0f));
+        member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
 }
 
 bool BossTacticsSpreadSlotAction::isPossible()
@@ -2098,14 +2099,15 @@ bool BossTacticsSpreadSlotAction::Execute(Event&)
     Player* member=NearestGroupMember(bot,yd);
     if (!member) return false;
     float const spread=BossSpreadYd(ai,bot,0.0f);
-    if (yd>=spread) return false;
+    if (SpreadSlotClear(yd,spread)) return false;
     float dx=bot->GetPositionX()-member->GetPositionX();
     float dy=bot->GetPositionY()-member->GetPositionY();
     float const len=std::sqrt(dx*dx+dy*dy);
     if (len<0.01f) { dx=1.0f;dy=0.0f; }
     else { dx/=len;dy/=len; }
-    float x=member->GetPositionX()+dx*(spread+2.0f);
-    float y=member->GetPositionY()+dy*(spread+2.0f);
+    float const centre=SpreadDestinationCentre(spread,bot->GetCombatReach(),member->GetCombatReach(),2.0f);
+    float x=member->GetPositionX()+dx*centre;
+    float y=member->GetPositionY()+dy*centre;
     float z=bot->GetPositionZ();
     if (!ClampMoveToBossAnchor(ai,bot,x,y,z)) return false;
     CheckedMove move(ai);
@@ -2118,7 +2120,7 @@ bool BossTacticsSpreadSlotTrigger::IsActive()
     float yd=0.0f;
     Player* member=NearestGroupMember(bot,yd);
     return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
-        member && yd<BossSpreadYd(ai,bot,0.0f));
+        member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
 }
 
 namespace

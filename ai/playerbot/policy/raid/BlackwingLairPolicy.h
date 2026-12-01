@@ -84,6 +84,13 @@ namespace ai
         return isRanged && !isVictim && distanceYd < radiusYd;
     }
 
+    // The shared behind row measures center-to-center (BossTacticsPolicy.h's
+    // InsideBossFront), so the cone defer uses the same convention.
+    inline bool RazorgoreConeCovers(bool hasArc, float centerDistanceYd, float radiusYd)
+    {
+        return hasArc && centerDistanceYd <= radiusYd;
+    }
+
     // Razorgore: the orb controller drives; the raid holds. A ranged bot inside
     // the cone is handled by the behind row, so this answer is for a ranged bot
     // outside the cone and inside 15 yd (War Stomp).

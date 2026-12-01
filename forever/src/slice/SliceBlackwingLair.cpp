@@ -129,7 +129,8 @@ bool RazorgoreBackOffDue(PlayerbotAI* ai, Player* bot, Unit** bossOut)
     float const distance = bot->GetDistance2d(boss);
     // The shared behind row measures center-to-center, so defer to it on the
     // same distance and do not leave a band where neither action moves.
-    bool const insideCone = boss->HasInArc(float(M_PI), bot) && boss->GetExactDist2d(bot) <= kRazorgoreConeRadiusYd;
+    bool const insideCone = RazorgoreConeCovers(boss->HasInArc(float(M_PI), bot), boss->GetExactDist2d(bot),
+        kRazorgoreConeRadiusYd);
     if (!ShouldBackOffRazorgore(true, boss->GetVictim() == bot, boss->HasAura(kRazorgorePossessSpellId), insideCone,
             distance))
         return false;
