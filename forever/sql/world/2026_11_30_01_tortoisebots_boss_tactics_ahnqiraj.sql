@@ -109,5 +109,5 @@ INSERT INTO `ai_boss_stand`
  'Viscidus: healer 20 yd from the boss'),
 (531, 15299, 1, -8000.18, 928.60, 25, 'healer', 0, 0, 0, 1, -8017.50, 938.60, -49.80, 0, 0, 1, 8000, 0, 'cast',
  'Viscidus: healer 20 yd from the boss'),
-(531, 15299, 1, -8000.18, 928.60, 25, 'healer', 0, 0, 0, 2, -8000.18, 908.60, -52.40, 0, 0, 1, 8000, 0, 'cast',
+(531, 15299, 1, -8000.18, 928.60, 25, 'healer', 0, 0, 0, 2, -8014.32, 914.46, -52.40, 0, 0, 1, 8000, 0, 'cast',
  'Viscidus: healer 20 yd from the boss');

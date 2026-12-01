@@ -2844,6 +2844,33 @@ namespace ai
         return best;
     }
 
+    // A spread row is for the ranged raid: melee keep their attack position.
+    inline bool BossSpreadSlotApplies(bool isRanged, bool isTank, bool seeking, bool memberClose)
+    {
+        return isRanged && !isTank && !seeking && memberClose;
+    }
+
+    // The spread trigger reads GetDistance2d, which subtracts both combat reaches (pinned core
+    // src/server/game/Entities/Object/Object.cpp:450-454). The destination is center-to-center, so add
+    // both reaches back plus the arrival margin; SpreadSlotClear then reads the same measured distance.
+    inline float SpreadDestinationCentre(float spacingYd, float botReachYd, float memberReachYd, float marginYd)
+    {
+        return spacingYd + botReachYd + memberReachYd + marginYd;
+    }
+
+    inline bool SpreadSlotClear(float measuredDistanceYd, float spacingYd)
+    {
+        return measuredDistanceYd >= spacingYd;
+    }
+
+    // A Viscidus glob is deliberately passive: it never enters combat, so the ordinary Engaged scan cannot see it.
+    // While the encounter is in combat, a kill_first row may select such an add directly; the row supplies the
+    // encounter context when the invisible boss is no longer in the target lists.
+    inline bool PassiveKillFirstCandidate(bool inCombat, bool engaged, bool validTarget, bool alive, bool rowTarget)
+    {
+        return inCombat && !engaged && validTarget && alive && rowTarget;
+    }
+
     // One living creature of a kill_first entry within kBossTacticsEngageRange of the bot, as the grid search saw it
     // (the "kill first grid units" value). The fight decides who is pickable; this is only the search.
     struct KillFirstGridUnit

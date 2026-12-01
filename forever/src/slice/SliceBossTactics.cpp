@@ -276,6 +276,28 @@ BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
             if (it==entries.end()) { entries.push_back(unit->GetEntry());entryUnits.push_back({unit}); }
             else entryUnits[it-entries.begin()].push_back(unit);
         }
+    // Viscidus' globs are passive and never enter combat, and the invisible boss may not be in either target list.
+    // Keep the encounter context through a kill_first row and select the attackable glob directly while in combat.
+    if (bot->IsInCombat())
+    {
+        auto const rowsOnMap=table.RowsOnMap(bot->GetMapId());
+        for (ObjectGuid guid:ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
+        {
+            Unit* unit=ai->GetUnit(guid);
+            if (!unit || seen.count(guid) || unit->GetMap()!=bot->GetMap()) continue;
+            bool const engaged=Engaged(bot,unit);
+            uint32 bossEntry=0;
+            for (BossTacticRow const& row:rowsOnMap)
+                if (row.kind==BossTacticKind::KillFirst && row.targetEntry==unit->GetEntry())
+                { bossEntry=row.bossEntry;break; }
+            if (!PassiveKillFirstCandidate(bot->IsInCombat(),engaged,bot->IsValidAttackTarget(unit),unit->IsAlive(),
+                    bossEntry!=0)) continue;
+            seen.insert(guid);
+            fight.units.push_back(unit);
+            if (std::find(entries.begin(),entries.end(),bossEntry)==entries.end())
+            { entries.push_back(bossEntry);entryUnits.push_back({}); }
+        }
+    }
     uint32 const map=bot->GetMapId();
     for (size_t i=0;i<entries.size();++i)
     {
@@ -2137,10 +2159,11 @@ Player* NearestGroupMember(Player* bot,float& ydOut)
 
 bool BossTacticsSpreadSlotAction::isUseful()
 {
-    if (!BossSpreadLive(ai,bot) || PlayerbotAI::IsTank(bot) || BossSeeking(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
+    if (!BossSpreadLive(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
     float yd=0.0f;
     Player* member=NearestGroupMember(bot,yd);
-    return member && yd<BossSpreadYd(ai,bot,0.0f);
+    return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
+        member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
 }
 
 bool BossTacticsSpreadSlotAction::isPossible()
@@ -2155,14 +2178,15 @@ bool BossTacticsSpreadSlotAction::Execute(Event&)
     Player* member=NearestGroupMember(bot,yd);
     if (!member) return false;
     float const spread=BossSpreadYd(ai,bot,0.0f);
-    if (yd>=spread) return false;
+    if (SpreadSlotClear(yd,spread)) return false;
     float dx=bot->GetPositionX()-member->GetPositionX();
     float dy=bot->GetPositionY()-member->GetPositionY();
     float const len=std::sqrt(dx*dx+dy*dy);
     if (len<0.01f) { dx=1.0f;dy=0.0f; }
     else { dx/=len;dy/=len; }
-    float x=member->GetPositionX()+dx*(spread+2.0f);
-    float y=member->GetPositionY()+dy*(spread+2.0f);
+    float const centre=SpreadDestinationCentre(spread,bot->GetCombatReach(),member->GetCombatReach(),2.0f);
+    float x=member->GetPositionX()+dx*centre;
+    float y=member->GetPositionY()+dy*centre;
     float z=bot->GetPositionZ();
     if (!ClampMoveToBossAnchor(ai,bot,x,y,z)) return false;
     CheckedMove move(ai);
@@ -2171,10 +2195,11 @@ bool BossTacticsSpreadSlotAction::Execute(Event&)
 
 bool BossTacticsSpreadSlotTrigger::IsActive()
 {
-    if (!BossSpreadLive(ai,bot) || PlayerbotAI::IsTank(bot) || BossSeeking(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
+    if (!BossSpreadLive(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
     float yd=0.0f;
     Player* member=NearestGroupMember(bot,yd);
-    return member && yd<BossSpreadYd(ai,bot,0.0f);
+    return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
+        member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
 }
 
 namespace
@@ -2431,11 +2456,14 @@ BossMoverClaims ReadBossMoverClaims(PlayerbotAI* ai,Player* bot)
     c.killPickReach=KillPickOutOfSeatReach(ai,bot,fight,seat);
     c.stand=seat.valid;
     if (c.killPickReach || c.stand) return c;
-    if (BossSpreadLive(ai,bot) && !PlayerbotAI::IsTank(bot))
+    // The spread walker's own eligibility (BossSpreadSlotApplies: ranged, not a tank, not seeking), so the claim never
+    // holds a bot the walker refuses (#538 made the spread ranged-only).
+    if (BossSpreadLive(ai,bot))
     {
         float yd=0.0f;
         Player* member=NearestGroupMember(bot,yd);
-        c.spread=member && yd<BossSpreadYd(ai,bot,0.0f);
+        c.spread=BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
+            member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
     }
     return c;
 }

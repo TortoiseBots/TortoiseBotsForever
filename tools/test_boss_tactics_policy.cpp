@@ -5264,6 +5264,23 @@ int main()
         CHECK(WidestSpreadYd({10.0f, 12.0f, 11.0f}, 10.0f) == 12.0f);
         CHECK(WidestSpreadYd({6.0f}, 10.0f) == 10.0f);
         CHECK(WidestSpreadYd({}, 10.0f) == 10.0f);
+        CHECK(BossSpreadSlotApplies(true, false, false, true));
+        CHECK(!BossSpreadSlotApplies(false, false, false, true));
+        CHECK(!BossSpreadSlotApplies(true, true, false, true));
+        CHECK(!BossSpreadSlotApplies(true, false, true, true));
+        CHECK(!BossSpreadSlotApplies(true, false, false, false));
+        // Viscidus 10 yd spread with 1.5 yd reaches: 15 yd center, measured 12 yd, so arrival clears.
+        float const spreadCentre = SpreadDestinationCentre(10.0f, 1.5f, 1.5f, 2.0f);
+        float const arrived = spreadCentre - 1.5f - 1.5f;
+        CHECK(arrived >= 10.0f);
+        CHECK(SpreadSlotClear(arrived, 10.0f));
+        CHECK(!BossSpreadSlotApplies(true, false, false, !SpreadSlotClear(arrived, 10.0f)));
+        CHECK(PassiveKillFirstCandidate(true, false, true, true, true));
+        CHECK(!PassiveKillFirstCandidate(false, false, true, true, true));
+        CHECK(!PassiveKillFirstCandidate(true, true, true, true, true));
+        CHECK(!PassiveKillFirstCandidate(true, false, false, true, true));
+        CHECK(!PassiveKillFirstCandidate(true, false, true, false, true));
+        CHECK(!PassiveKillFirstCandidate(true, false, true, true, false));
     }
 
     // TestTauntAfterCastFiresOnTankBanish: Jin'do's Banish 24466 teleports a random player, the tank included, onto
