@@ -17,6 +17,14 @@ POLICY = ROOT / "ai/playerbot/policy/raid/BlackwingLairPolicy.h"
 SPELLS = ROOT / "ai/playerbot/PlayerbotAISpells.cpp"
 BOSSPOLICY = ROOT / "ai/playerbot/BossTacticsPolicy.h"
 BOSS_TACTICS = ROOT / "forever/src/slice/SliceBossTactics.cpp"
+RAID_REACTIONS = ROOT / "forever/src/host/TbRaidReactions.cpp"
+ACTIONS = ROOT / "ai/playerbot/strategy/actions/BlackwingLairDungeonActions.h"
+BOMB = ROOT / "ai/playerbot/BombRunoutPolicy.h"
+
+
+def block(text, start, end):
+    a = text.index(start)
+    return text[a:text.index(end, a)]
 
 
 class BlackwingLairReviewFixes(unittest.TestCase):
@@ -85,6 +93,38 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         text = BOSS_TACTICS.read_text()
         self.assertGreaterEqual(text.count("BossSpreadSlotApplies(ai->IsRanged(bot)"), 2,
                                 "both the spread action and its trigger must require a ranged bot")
+
+
+    def test_vael_tank_carrier_holds_on_the_flee_row(self):
+        # #666 review (high): the away branch kept no victim check, so the tank Vael fights ran him into the raid.
+        text = BOSS_TACTICS.read_text()
+        hold = "BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),true)"
+        trigger = block(text, "bool BossTacticsFleeTrigger::IsActive()", "\n}\n")
+        action = block(text, "bool BossTacticsFleeAction::Execute(", "\n}\n")
+        self.assertIn(hold, trigger)
+        self.assertLess(trigger.index(hold), trigger.index("LiveGroupMembers(group)"))
+        self.assertIn(hold, action)
+        self.assertLess(action.index(hold), action.index("RunOutFromGroup("))
+
+    def test_vael_tank_carrier_holds_on_the_generic_bomb_reaction(self):
+        text = RAID_REACTIONS.read_text()
+        helper = block(text, "static bool HoldsAsVictim(", "\n}\n")
+        self.assertIn("ai::kVictimHoldBombSpellIds", helper)
+        self.assertIn("ai::CarrierIsCurrentVictim(bot->getAttackers(), bot)", helper)
+        trigger = block(text, "class RaidBombDebuffTrigger", "\n};\n")
+        action = block(text, "class RaidBombRunoutAction", "\n};\n")
+        self.assertIn("!HoldsAsVictim(ai, bot)", trigger)
+        self.assertIn("!HoldsAsVictim(ai, bot)", action)
+        self.assertIn("kVictimHoldBombSpellIds[] = { 23620, 18173 }", BOMB.read_text())
+
+    def test_razorgore_retreat_leaves_the_cast_and_spline_to_moveto(self):
+        # #666 review (medium): as a reaction it inherited MovementAction's interrupt-on-pick, losing a heal or a
+        # spline even when no retreat point existed.
+        cls = block(ACTIONS.read_text(), "class RazorgoreBackOffAction", "};")
+        self.assertIn("bool ShouldReactionInterruptCast() const override { return false; }", cls)
+        self.assertIn("bool ShouldReactionInterruptMovement() const override { return false; }", cls)
+        execute = block(STRATEGY.read_text(), "bool RazorgoreBackOffAction::Execute(", "\n}\n")
+        self.assertLess(execute.index("StepAwayTarget("), execute.index("MoveTo("))
 
 
 if __name__ == "__main__":

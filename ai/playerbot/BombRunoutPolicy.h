@@ -29,6 +29,37 @@ namespace ai
     constexpr std::uint32_t kRaidBombSpellIds[] = { 20475, 23620, 18173, 23478, 28169, 27819 };
     constexpr std::size_t kRaidBombSpellCount = sizeof(kRaidBombSpellIds) / sizeof(kRaidBombSpellIds[0]);
 
+    // Bombs a boss puts on the tank it is fighting: Vaelastrasz casts Burning Adrenaline (23620, classic 18173) on his
+    // current victim on the tank timer (pinned classic_boss_vaelastrasz.cpp:400-410) and keeps his Cleave and Flame
+    // Breath on that victim. A tank that runs out drags him, breath first, through the raid.
+    constexpr std::uint32_t kVictimHoldBombSpellIds[] = { 23620, 18173 };
+
+    inline bool IsVictimHoldBombSpell(std::uint32_t spellId)
+    {
+        for (std::uint32_t id : kVictimHoldBombSpellIds)
+            if (id == spellId)
+                return true;
+        return false;
+    }
+
+    // Whether a living attacker of `self` has it as its current victim. Any container of unit pointers with IsAlive()
+    // and GetVictim() (the core's getAttackers(), or a test fake).
+    template <class Attackers, class Self>
+    inline bool CarrierIsCurrentVictim(Attackers const& attackers, Self const* self)
+    {
+        for (auto const* attacker : attackers)
+            if (attacker && attacker->IsAlive() && attacker->GetVictim() == self)
+                return true;
+        return false;
+    }
+
+    // A bomb carrier that something is fighting right now stays put: the boss follows it. Once another tank has taken
+    // over, the carrier is nobody's victim and runs out as usual.
+    inline bool BombCarrierHolds(bool carrierIsCurrentVictim, bool holdApplies)
+    {
+        return carrierIsCurrentVictim && holdApplies;
+    }
+
     // Extra clearance aimed for past the radius, and the step search grain.
     constexpr float kBombRunoutMarginYd = 2.0f;
     constexpr float kBombRunoutStepYd = 2.0f;

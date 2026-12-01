@@ -48,6 +48,10 @@ namespace ai
         RazorgoreBackOffAction(PlayerbotAI* ai) : MovementAction(ai, "back off razorgore") {}
         bool Execute(Event& event) override;
         bool isPossible() override;
+        // A reaction: the engine would cut the cast and the spline on the pick, before Execute knows a retreat point
+        // exists (#666 review). MoveTo interrupts the cast itself once a path is committed.
+        bool ShouldReactionInterruptCast() const override { return false; }
+        bool ShouldReactionInterruptMovement() const override { return false; }
     };
 
     // Broodlord's Blast Wave (23331) is a 20 yd self blast held at 18 yd.

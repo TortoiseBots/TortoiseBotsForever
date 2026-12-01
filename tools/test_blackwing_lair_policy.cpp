@@ -192,8 +192,53 @@ static void ChromaggusAndNefarianDecisions()
     CHECK(!ShouldSwitchToClassCallAdd(0, 0));
 }
 
+// #666 review (high): Vaelastrasz puts Burning Adrenaline on the tank he is fighting. That carrier holds until another
+// tank has him; a caster carrier, or a tank he has left, runs out. Other bombs keep the plain runout.
+struct FakeUnit
+{
+    bool alive = true;
+    FakeUnit const* victim = nullptr;
+    bool IsAlive() const { return alive; }
+    FakeUnit const* GetVictim() const { return victim; }
+};
+
+static void VaelCarrierHolds()
+{
+    FakeUnit tank, offTank, caster, vael, whelp;
+    std::vector<FakeUnit const*> tankAttackers = { &vael };
+    std::vector<FakeUnit const*> casterAttackers;
+    vael.victim = &tank;
+
+    CHECK(IsVictimHoldBombSpell(23620));
+    CHECK(IsVictimHoldBombSpell(18173));
+    CHECK(!IsVictimHoldBombSpell(20475));   // Living Bomb: plain runout
+    CHECK(!IsVictimHoldBombSpell(28169));   // Mutating Injection: plain runout
+
+    // The current tank carrier holds.
+    CHECK(CarrierIsCurrentVictim(tankAttackers, &tank));
+    CHECK(BombCarrierHolds(CarrierIsCurrentVictim(tankAttackers, &tank), IsVictimHoldBombSpell(23620)));
+    // A caster carrier nobody attacks runs.
+    CHECK(!BombCarrierHolds(CarrierIsCurrentVictim(casterAttackers, &caster), IsVictimHoldBombSpell(23620)));
+    // The off-tank takes Vael: the old tank, still in his attacker list, is no longer his victim and runs.
+    vael.victim = &offTank;
+    CHECK(!CarrierIsCurrentVictim(tankAttackers, &tank));
+    CHECK(!BombCarrierHolds(CarrierIsCurrentVictim(tankAttackers, &tank), true));
+    // A dead attacker does not pin the carrier.
+    vael.victim = &tank;
+    vael.alive = false;
+    CHECK(!CarrierIsCurrentVictim(tankAttackers, &tank));
+    vael.alive = true;
+    // Any living attacker on the carrier counts (an add on the off-tank), null entries are skipped.
+    whelp.victim = &offTank;
+    std::vector<FakeUnit const*> offTankAttackers = { nullptr, &whelp };
+    CHECK(CarrierIsCurrentVictim(offTankAttackers, &offTank));
+    // A tank carrying a bomb that is not a victim-hold spell still runs on the generic path.
+    CHECK(!BombCarrierHolds(CarrierIsCurrentVictim(tankAttackers, &tank), IsVictimHoldBombSpell(20475)));
+}
+
 int main()
 {
+    VaelCarrierHolds();
     TableAcceptsTheShippedRows();
     FightStrategyArms();
     RazorgoreDecisions();

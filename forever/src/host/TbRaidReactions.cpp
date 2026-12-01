@@ -157,6 +157,17 @@ public:
 // Bomb/plague carrier: the spell ids are BombRunoutPolicy.h's one list (Living Bomb, Burning Adrenaline, Mutating
 // Injection, Emerald Rot, Detonate Mana). ReactionEngine::HasReactionAuraWork probes the same list, so the pass runs
 // for a bot whose only danger is the aura.
+// Burning Adrenaline on the tank Vaelastrasz is fighting: that carrier stays (BombRunoutPolicy.h, #666 review). Living
+// Bomb, Mutating Injection and the rest keep the plain runout.
+static bool HoldsAsVictim(PlayerbotAI* ai, Player* bot)
+{
+    bool holdSpell = false;
+    for (uint32 spellId : ai::kVictimHoldBombSpellIds)
+        if (ai->HasAura(spellId, bot))
+            holdSpell = true;
+    return ai::BombCarrierHolds(holdSpell && ai::CarrierIsCurrentVictim(bot->getAttackers(), bot), holdSpell);
+}
+
 class RaidBombDebuffTrigger : public ai::Trigger
 {
 public:
@@ -174,7 +185,7 @@ public:
                 break;
             }
         }
-        return hasBomb && NeedsBombRunout(bot, sPlayerbotAIConfig.bombRunoutDistance);
+        return hasBomb && !HoldsAsVictim(ai, bot) && NeedsBombRunout(bot, sPlayerbotAIConfig.bombRunoutDistance);
     }
 };
 
@@ -184,7 +195,8 @@ public:
     explicit RaidBombRunoutAction(PlayerbotAI* ai) : MovementAction(ai, "raid bomb runout") {}
     bool isUseful() override
     {
-        return MovementAction::isUseful() && NeedsBombRunout(bot, sPlayerbotAIConfig.bombRunoutDistance);
+        return MovementAction::isUseful() && !HoldsAsVictim(ai, bot) &&
+            NeedsBombRunout(bot, sPlayerbotAIConfig.bombRunoutDistance);
     }
     bool Execute(Event& event) override
     {

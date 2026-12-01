@@ -1289,6 +1289,7 @@ bool BossTacticsFleeAction::Execute(Event&)
         if (bot->GetDistance2d(tank)<=radius) return false;
         return MoveTo(tank,radius);
     }
+    if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),true)) return false;
     return RunOutFromGroup(*this,ai,bot,radius,true);
 }
 
@@ -1402,6 +1403,8 @@ bool BossTacticsFleeTrigger::IsActive()
         float const radius=row->param>0.0f?row->param:5.0f;
         return bot->GetDistance2d(tank)>radius;
     }
+    // Every away row: the carrier the boss is fighting keeps it in place until another tank takes over (#666 review).
+    if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),true)) return false;
     float const radius=row->param>0.0f?row->param:sPlayerbotAIConfig.bombRunoutDistance;
     Group* group=bot->GetGroup();
     if (!group) return false;

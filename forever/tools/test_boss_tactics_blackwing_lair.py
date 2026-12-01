@@ -135,16 +135,44 @@ class BlackwingLairRows(unittest.TestCase):
         cls.abilities = list(csv.DictReader(io.StringIO(ABILITIES.read_text())))
 
     def test_map_rows_replace_cleanly(self):
-        delete = re.search(
-            r"DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` IN \(([^)]*)\);", self.sql)
-        self.assertIsNotNone(delete)
-        deleted = {int(value) for value in delete.group(1).split(",")}
-        self.assertTrue({row["boss_entry"] for row in self.rows} <= deleted,
-                        "a re-run must clear every row the file inserts")
-        self.assertLess(self.sql.index(delete.group(0)), self.sql.index("INSERT INTO `ai_boss_tactic`"))
+        # #666 review: the file deletes exactly the primary keys it inserts, nothing else of these bosses.
+        deletes = re.findall(
+            r"DELETE FROM `ai_boss_tactic` WHERE `map` = (\d+) AND `boss_entry` = (\d+) AND `kind` = '(\w+)' AND "
+            r"`target_entry` = (\d+) AND `spell_id` = (\d+) AND `hp_min` = (\d+) AND `hp_max` = (\d+);", self.sql)
+        keys = {(row["map"], row["boss_entry"], row["kind"], row["target_entry"], row["spell_id"],
+                 row["hp_min"], row["hp_max"]) for row in self.rows}
+        deleted = {(int(m), int(b), k, int(t), int(sp), int(lo), int(hi)) for m, b, k, t, sp, lo, hi in deletes}
+        self.assertEqual(deleted, keys, "delete exactly the inserted keys")
+        self.assertEqual(self.sql.count("DELETE FROM `ai_boss_tactic`"), len(keys))
+        self.assertNotIn("`boss_entry` IN", self.sql)
+        self.assertLess(self.sql.rindex("DELETE FROM `ai_boss_tactic`"), self.sql.index("INSERT INTO `ai_boss_tactic`"))
         self.assertTrue(self.rows)
         self.assertEqual({row["map"] for row in self.rows}, {MAP})
         self.assertNotIn("ai_boss_stand", self.sql)   # no unverified seat points for this raid
+
+    def test_applying_twice_keeps_operator_rows(self):
+        # #666 review: replaying the migration must not erase rows it does not own (a custom Vael row, a Chromaggus
+        # row), and must not duplicate its own.
+        import sqlite3
+        db = sqlite3.connect(":memory:")
+        db.execute("""CREATE TABLE `ai_boss_tactic` (`map` INT NOT NULL, `boss_entry` INT NOT NULL, `kind` TEXT NOT NULL,
+            `target_entry` INT NOT NULL DEFAULT 0, `spell_id` INT NOT NULL DEFAULT 0, `priority` INT NOT NULL DEFAULT 0,
+            `param` REAL NOT NULL DEFAULT 0, `hp_min` INT NOT NULL DEFAULT 0, `hp_max` INT NOT NULL DEFAULT 100,
+            `tactic_mode` TEXT NOT NULL DEFAULT '', `comment` TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `hp_min`, `hp_max`))""")
+        custom = [(469, 13020, "spread", 0, 18435, 0, 100, "operator: Vael Flame Breath spread"),
+                  (469, 14020, "behind", 0, 0, 0, 100, "operator: Chromaggus behind"),
+                  (469, 11583, "kill_first", 14663, 0, 20, 100, "operator: same target, other health band")]
+        db.executemany("INSERT INTO `ai_boss_tactic` (`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, "
+                       "`hp_min`, `hp_max`, `comment`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", custom)
+        body = "\n".join(line for line in self.sql.splitlines() if not line.startswith("--"))
+        db.executescript(body)
+        db.executescript(body)
+        comments = {row[0] for row in db.execute("SELECT `comment` FROM `ai_boss_tactic`")}
+        for row in custom:
+            self.assertIn(row[-1], comments)
+        count = db.execute("SELECT COUNT(*) FROM `ai_boss_tactic`").fetchone()[0]
+        self.assertEqual(count, len(self.rows) + len(custom))
 
     def test_every_boss_is_a_forever_creature(self):
         forever = {int(row["forever_entry"]) for row in self.bosses

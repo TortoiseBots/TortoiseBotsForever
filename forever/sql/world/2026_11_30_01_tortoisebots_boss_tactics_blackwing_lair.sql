@@ -18,11 +18,19 @@
 -- Broodlord's distance-from-the-boss back-off, Chromaggus' hourglass sand and Nefarian's
 -- Wild Magic Ice Block.
 --
--- Idempotent: these five bosses' rows are deleted, then inserted; rows of the raid's other
--- entries are left alone. ai_boss_tactic comes from 2026_11_20_00_tortoisebots_plans.sql.
+-- Idempotent: only the eight primary keys inserted below are deleted first, so operator-authored
+-- rows for the same bosses (other kinds, spells, targets or health bands) are left alone.
+-- ai_boss_tactic comes from 2026_11_20_00_tortoisebots_plans.sql.
 -- Never edit this file once applied; add a newer migration.
 
-DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` IN (11583, 12017, 12435, 13020, 14020);
+DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` = 12435 AND `kind` = 'behind' AND `target_entry` = 0 AND `spell_id` = 0 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` = 12435 AND `kind` = 'spread' AND `target_entry` = 0 AND `spell_id` = 24375 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` = 13020 AND `kind` = 'flee_on_aura' AND `target_entry` = 0 AND `spell_id` = 23620 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` = 12017 AND `kind` = 'behind' AND `target_entry` = 0 AND `spell_id` = 0 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` = 11583 AND `kind` = 'kill_first' AND `target_entry` = 14663 AND `spell_id` = 0 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` = 11583 AND `kind` = 'kill_first' AND `target_entry` = 14664 AND `spell_id` = 0 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` = 11583 AND `kind` = 'kill_first' AND `target_entry` = 14666 AND `spell_id` = 0 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 469 AND `boss_entry` = 11583 AND `kind` = 'kill_first' AND `target_entry` = 14668 AND `spell_id` = 0 AND `hp_min` = 0 AND `hp_max` = 100;
 
 INSERT INTO `ai_boss_tactic`
 (`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `priority`, `param`, `tactic_mode`, `comment`) VALUES
