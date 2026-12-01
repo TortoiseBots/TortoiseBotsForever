@@ -63,4 +63,12 @@ inline bool FiveManPullWaitAllowed(std::string const& name)
 {
     return FiveManSafetyAction(name) || name=="boss tactics interrupt";
 }
+// Raid answers that only keep a bot alive and start no damage: a carrier's runout (flee_on_aura: Living Bomb, Burning
+// Adrenaline), Broodlord's Blast Wave step-out and Chromaggus' Hourglass Sand. A pull wait (WaitForAttackMultiplier)
+// never holds them, on any raid map and in any wait mode: the lead-keyed window now lasts the configured join delay when
+// that is longer than its 10 s cap (dev #708), which can outlast a boss's first blast.
+inline bool RaidPullWaitSafetyAction(std::string const& name)
+{
+    return name=="boss tactics flee" || name=="move away from broodlord" || name=="use hourglass sand";
+}
 }

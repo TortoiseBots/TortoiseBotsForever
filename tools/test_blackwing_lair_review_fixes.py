@@ -172,5 +172,21 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         self.assertLess(body.index("CarrierRunoutWalkStops("), body.index("StopMoving()"))
         self.assertIn("CarrierRunoutWalkStops(", BOMB.read_text())
 
+    def test_pull_wait_never_holds_the_raid_safety_answers(self):
+        # Dev merge review (#708): a lead-keyed pull window now lasts the configured join delay past its 10 s cap, and
+        # WaitForAttackMultiplier zeroes every combat action it does not list. Broodlord's step-out (combat engine
+        # only) and the carrier runout must pass it, ahead of the five-man-only exemption.
+        combat = (ROOT / "ai/playerbot/strategy/generic/CombatStrategy.cpp").read_text()
+        body = block(combat, "float WaitForAttackMultiplier::GetValue(", "\n}\n")
+        self.assertIn("if (RaidPullWaitSafetyAction(actionName)) return 1.0f;", body)
+        self.assertLess(body.index("RaidPullWaitSafetyAction("), body.index("WaitForAttackStrategy::ShouldWait(ai)"))
+        policy = (ROOT / "ai/playerbot/BossTacticsFiveManPolicy.h").read_text()
+        allowed = block(policy, "inline bool RaidPullWaitSafetyAction(", "\n}\n")
+        strategy = STRATEGY.read_text()
+        for name in ("move away from broodlord", "use hourglass sand"):
+            self.assertIn('"%s"' % name, allowed)
+            self.assertIn('new NextAction("%s"' % name, strategy)
+        self.assertIn('"boss tactics flee"', allowed)
+
 if __name__ == "__main__":
     unittest.main()

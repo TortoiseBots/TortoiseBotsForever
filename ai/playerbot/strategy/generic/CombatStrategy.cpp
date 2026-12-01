@@ -230,6 +230,7 @@ float WaitForAttackMultiplier::GetValue(Action* action)
     // Allow some movement and targeting actions
     const std::string& actionName = action->getName();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (RaidPullWaitSafetyAction(actionName)) return 1.0f;
     if (BossTacticsMap(ai->GetBot()->GetMapId()) && FiveManPullWaitAllowed(actionName) &&
         ai->HasStrategy("boss tactics",BotState::BOT_STATE_COMBAT) && ai->HasPullWindow() &&
         ai->PullWindowLeadKeyed() && !ai->HasEngagePullWindow() && !ai->PullWindowFightStart()) return 1.0f;

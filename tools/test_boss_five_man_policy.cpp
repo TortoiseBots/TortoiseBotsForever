@@ -21,6 +21,13 @@ int main()
     assert(FiveManPullWaitAllowed("boss tactics avoid cast"));
     assert(!FiveManPullWaitAllowed("boss tactics kill first"));
     assert(!FiveManPullWaitAllowed("melee"));
+
+    // Merge with dev #708 (review): the join delay can outlast the lead cap, so the raid safety answers pass any pull wait.
+    assert(RaidPullWaitSafetyAction("boss tactics flee"));
+    assert(RaidPullWaitSafetyAction("move away from broodlord"));
+    assert(RaidPullWaitSafetyAction("use hourglass sand"));
+    assert(!RaidPullWaitSafetyAction("boss tactics kill first"));
+    assert(!RaidPullWaitSafetyAction("melee"));
     assert(!FiveManSafetyAction("boss tactics interrupt"));   // the kill-first multiplier still treats it as its own action
     // The raid gate: seven classic raid maps join the five-man ones, the five-man kind filter stays exactly as it was.
     for (uint32_t map:{249u,309u,409u,469u,509u,531u,533u}) { assert(RaidTacticsMap(map)); assert(BossTacticsMap(map)); }

@@ -181,6 +181,9 @@ switch.
 `behind`, `kill_first` and the Blackwing Lair strategy's suppression, sand, Ice Block and step-out rows need no
 separate key either.
 
+A pull wait (the join delay before damage dealers attack) never holds the raid's safety answers: a carrier's runout,
+Broodlord's step-out and the Hourglass Sand run even while the bot waits to attack.
+
 ## Not on ForeverCore yet
 
 The other five raids' boss rows (Naxxramas, Ahn'Qiraj ruins and temple, Zul'Gurub and Onyxia's Lair) arrive with
