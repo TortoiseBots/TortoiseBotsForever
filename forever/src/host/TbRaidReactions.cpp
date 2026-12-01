@@ -201,6 +201,9 @@ public:
     bool Execute(Event& event) override
     {
         (void)event;
+        // Re-read at execution: picked one update, run a later one; Vaelastrasz may have turned to the carrier.
+        if (HoldsAsVictim(ai, bot))
+            return false;
         return ai::RunOutFromGroup(*this, ai, bot, sPlayerbotAIConfig.bombRunoutDistance, false);
     }
     bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }

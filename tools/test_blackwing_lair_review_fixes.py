@@ -98,7 +98,8 @@ class BlackwingLairReviewFixes(unittest.TestCase):
     def test_vael_tank_carrier_holds_on_the_flee_row(self):
         # #666 review (high): the away branch kept no victim check, so the tank Vael fights ran him into the raid.
         text = BOSS_TACTICS.read_text()
-        hold = "BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),true)"
+        hold = "BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),IsVictimHoldBombSpell(row->spellId))"
+        self.assertNotIn("CarrierIsCurrentVictim(bot->getAttackers(),bot),true)", text)  # other away rows still run
         trigger = block(text, "bool BossTacticsFleeTrigger::IsActive()", "\n}\n")
         action = block(text, "bool BossTacticsFleeAction::Execute(", "\n}\n")
         self.assertIn(hold, trigger)
@@ -115,6 +116,9 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         action = block(text, "class RaidBombRunoutAction", "\n};\n")
         self.assertIn("!HoldsAsVictim(ai, bot)", trigger)
         self.assertIn("!HoldsAsVictim(ai, bot)", action)
+        execute = block(action, "bool Execute(", "\n    }\n")
+        self.assertLess(execute.index("if (HoldsAsVictim(ai, bot))"), execute.index("RunOutFromGroup("),
+                        "re-read at execution: the boss can turn to the carrier between pick and run")
         self.assertIn("kVictimHoldBombSpellIds[] = { 23620, 18173 }", BOMB.read_text())
 
     def test_razorgore_retreat_leaves_the_cast_and_spline_to_moveto(self):

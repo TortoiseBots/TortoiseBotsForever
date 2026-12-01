@@ -1289,7 +1289,9 @@ bool BossTacticsFleeAction::Execute(Event&)
         if (bot->GetDistance2d(tank)<=radius) return false;
         return MoveTo(tank,radius);
     }
-    if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),true)) return false;
+    // Re-read at execution: the reaction is picked one update and run a later one, and the boss may have turned to
+    // the carrier in between (its tank died).
+    if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),IsVictimHoldBombSpell(row->spellId))) return false;
     return RunOutFromGroup(*this,ai,bot,radius,true);
 }
 
@@ -1403,8 +1405,9 @@ bool BossTacticsFleeTrigger::IsActive()
         float const radius=row->param>0.0f?row->param:5.0f;
         return bot->GetDistance2d(tank)>radius;
     }
-    // Every away row: the carrier the boss is fighting keeps it in place until another tank takes over (#666 review).
-    if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),true)) return false;
+    // A Burning Adrenaline away row: the carrier the boss is fighting keeps it in place until another tank takes over
+    // (#666 review). Other away rows (Living Bomb and the like) still run.
+    if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),IsVictimHoldBombSpell(row->spellId))) return false;
     float const radius=row->param>0.0f?row->param:sPlayerbotAIConfig.bombRunoutDistance;
     Group* group=bot->GetGroup();
     if (!group) return false;

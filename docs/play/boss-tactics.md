@@ -62,7 +62,7 @@ Blackwing Lair is the first raid with rows:
 
 - **Razorgore the Untamed 12435**: non-tanks stay out of the 15 yd Cleave front, ranged keep 15 yd apart for War
   Stomp, and a ranged bot outside the cone inside 15 yd backs off. The orb's Possess phase stops the back-off.
-- **Vaelastrasz the Corrupt 13020**: a Burning Adrenaline 23620 carrier runs 30 yd clear of the group, except the tank he is fighting: that carrier holds until another tank takes him (any `away` row, and the generic bomb runout for 23620/18173).
+- **Vaelastrasz the Corrupt 13020**: a Burning Adrenaline 23620 carrier runs 30 yd clear of the group, except the tank he is fighting: that carrier holds until another tank takes him (a Burning Adrenaline `away` row and the generic bomb runout, read again when the run starts; other bombs still run).
 - **Broodlord Lashlayer 12017**: non-tanks stay out of the Cleave front within 18 yd, and a ranged non-victim inside
   18 yd steps out (Blast Wave).
 - **Suppression room**: a rogue with Stealth and Disarm Trap walks to each ready suppression device 179784 and
