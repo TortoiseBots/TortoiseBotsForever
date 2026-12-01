@@ -1407,7 +1407,9 @@ bool BossTacticsFleeTrigger::IsActive()
     for (Player* member:LiveGroupMembers(group))
     {
         if (!member || member==bot || !member->IsAlive() || member->GetMapId()!=bot->GetMapId()) continue;
-        if (bot->GetDistance2d(member)<radius) return true;
+        // RunOutFromGroup's clearance is center-to-center; use the same distance so the trigger cannot
+        // fire in a band where the action already considers the carrier clear.
+        if (bot->GetExactDist2d(member)<radius) return true;
     }
     return false;
 }

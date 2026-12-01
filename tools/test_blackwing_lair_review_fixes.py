@@ -62,6 +62,18 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         self.assertIn('ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT)', block)
         self.assertIn("if (!isUseful())", block)
 
+    def test_vael_flee_uses_the_runout_center_distance(self):
+        text = BOSS_TACTICS.read_text()
+        self.assertIn("bot->GetExactDist2d(member)<radius", text)
+
+    def test_bronze_sand_also_runs_out_of_combat(self):
+        strategy = STRATEGY.read_text()
+        start = strategy.index("void BlackwingLairDungeonStrategy::InitNonCombatTriggers")
+        end = strategy.index("void BlackwingLairDungeonStrategy::InitReactionTriggers", start)
+        block = strategy[start:end]
+        self.assertIn('"chromaggus bronze affliction"', block)
+        self.assertIn('"use hourglass sand"', block)
+
     def test_spread_slot_is_ranged_only(self):
         self.assertIn("BossSpreadSlotApplies(", BOSSPOLICY.read_text())
         text = BOSS_TACTICS.read_text()

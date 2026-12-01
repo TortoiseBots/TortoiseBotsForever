@@ -293,6 +293,10 @@ void BlackwingLairDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>
 {
     triggers.push_back(new TriggerNode("suppression device need stealth",
         NextAction::array(0, new NextAction("stealth", ACTION_HIGH + 3), nullptr)));
+    // Chromaggus marks the encounter complete without removing Brood Affliction. A survivor can leave
+    // combat still carrying Bronze (and its stun), so the sand answer must also run out of combat.
+    triggers.push_back(new TriggerNode("chromaggus bronze affliction",
+        NextAction::array(0, new NextAction("use hourglass sand", ACTION_EMERGENCY + 5), nullptr)));
     triggers.push_back(new TriggerNode("suppression device in sight",
         NextAction::array(0, new NextAction("move to suppression device", ACTION_HIGH + 2), nullptr)));
     triggers.push_back(new TriggerNode("suppression device close",
