@@ -2844,6 +2844,12 @@ namespace ai
         return best;
     }
 
+    // A spread row is for the ranged raid: melee keep their attack position.
+    inline bool BossSpreadSlotApplies(bool isRanged, bool isTank, bool seeking, bool memberClose)
+    {
+        return isRanged && !isTank && !seeking && memberClose;
+    }
+
     // One living creature of a kill_first entry within kBossTacticsEngageRange of the bot, as the grid search saw it
     // (the "kill first grid units" value). The fight decides who is pickable; this is only the search.
     struct KillFirstGridUnit

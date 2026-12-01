@@ -2077,10 +2077,11 @@ Player* NearestGroupMember(Player* bot,float& ydOut)
 
 bool BossTacticsSpreadSlotAction::isUseful()
 {
-    if (!BossSpreadLive(ai,bot) || PlayerbotAI::IsTank(bot) || BossSeeking(ai,bot)) return false;
+    if (!BossSpreadLive(ai,bot)) return false;
     float yd=0.0f;
     Player* member=NearestGroupMember(bot,yd);
-    return member && yd<BossSpreadYd(ai,bot,0.0f);
+    return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
+        member && yd<BossSpreadYd(ai,bot,0.0f));
 }
 
 bool BossTacticsSpreadSlotAction::isPossible()
@@ -2111,10 +2112,11 @@ bool BossTacticsSpreadSlotAction::Execute(Event&)
 
 bool BossTacticsSpreadSlotTrigger::IsActive()
 {
-    if (!BossSpreadLive(ai,bot) || PlayerbotAI::IsTank(bot) || BossSeeking(ai,bot)) return false;
+    if (!BossSpreadLive(ai,bot)) return false;
     float yd=0.0f;
     Player* member=NearestGroupMember(bot,yd);
-    return member && yd<BossSpreadYd(ai,bot,0.0f);
+    return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
+        member && yd<BossSpreadYd(ai,bot,0.0f));
 }
 
 namespace

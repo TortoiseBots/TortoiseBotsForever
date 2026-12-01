@@ -1540,6 +1540,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
         targets.SetDst(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), 0.0f);
     }
 
+    targets.SetGOTarget(goTarget);
     spell->m_targets.SetGOTarget(goTarget);
     spell->m_CastItem = itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellId)->Get();
     targets.SetItemTarget(spell->m_targets.GetItemTarget());

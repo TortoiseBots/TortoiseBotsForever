@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 #include "runtime/AutoToolsKitPolicy.h"
@@ -100,6 +101,29 @@ namespace ai
         return !isVictim && insideCone;
     }
 
+    // One step directly away from the boss, to `distanceYd` + 2 yd, keeping the
+    // bot's height. Pure point only: the action calls the protected
+    // MovementAction::MoveTo itself, so this helper has no core or action type.
+    inline bool StepAwayPoint(float botX, float botY, float botZ, float bossX, float bossY, float bossOrientation,
+        float distanceYd, float& x, float& y, float& z)
+    {
+        float dx = botX - bossX;
+        float dy = botY - bossY;
+        float length = std::sqrt(dx * dx + dy * dy);
+        if (length < 0.5f)
+        {
+            float const angle = bossOrientation + float(M_PI);
+            dx = std::cos(angle);
+            dy = std::sin(angle);
+            length = 1.0f;
+        }
+        float const reach = distanceYd + 2.0f;
+        x = bossX + dx / length * reach;
+        y = bossY + dy / length * reach;
+        z = botZ;
+        return true;
+    }
+
     // Broodlord: ranged non-victims inside 18 yd step out (Blast Wave).
     inline bool ShouldBackOffBroodlord(bool isRanged, bool isVictim, float distanceYd)
     {
@@ -113,7 +137,14 @@ namespace ai
         return isRogue && knowsStealth && knowsDisarmTrap;
     }
 
-    // A device is worked only while it is ready and the rogue can reach it.
+    // A disarmed device keeps loot state GO_READY; the script marks it with
+    // GO_STATE_ACTIVE and GO_FLAG_IN_USE. Only an armed device is selected.
+    inline bool SuppressionDeviceArmed(bool lootReady, bool gameObjectReady, bool inUse)
+    {
+        return lootReady && gameObjectReady && !inUse;
+    }
+
+    // A device is worked only while it is armed and the rogue can reach it.
     inline bool SuppressionDeviceWorkable(bool ready, float distanceYd)
     {
         return ready && distanceYd <= 5.0f;

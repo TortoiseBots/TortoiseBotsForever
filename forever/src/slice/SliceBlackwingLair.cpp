@@ -56,7 +56,8 @@ GameObject* FindSuppressionDevice(PlayerbotAI* ai, Player* bot, bool closeOnly)
         GameObject* object = ai->GetGameObject(guid);
         if (!object || !object->IsInWorld() || object->GetMapId() != bot->GetMapId())
             continue;
-        if (object->getLootState() != GO_READY)
+        if (!SuppressionDeviceArmed(object->getLootState() == GO_READY,
+                object->GetGoState() == GO_STATE_READY, object->HasFlag(GO_FLAG_IN_USE)))
             continue;
         float const distance = bot->GetDistance2d(object);
         if (closeOnly)
@@ -138,26 +139,14 @@ bool BroodlordBackOffDue(PlayerbotAI* ai, Player* bot, Unit** bossOut)
     return true;
 }
 
-// One step directly away from the boss, to `distance` + 2 yd, with the bot's
-// current height kept. The move goes through MovementAction::MoveTo, so pathing
-// and the engine's usual stuck handling apply.
-bool StepAwayFrom(PlayerbotAI* ai, Player* bot, MovementAction& mover, Unit* boss, float distance, const char* site)
+// The point one step directly away from the boss. The action itself calls the
+// protected MovementAction::MoveTo, so this free helper only computes the point.
+bool StepAwayTarget(PlayerbotAI* ai, Player* bot, Unit* boss, float distance, float& x, float& y, float& z)
 {
     if (!ai || !bot || !boss)
         return false;
-    float dx = bot->GetPositionX() - boss->GetPositionX();
-    float dy = bot->GetPositionY() - boss->GetPositionY();
-    float length = std::sqrt(dx * dx + dy * dy);
-    if (length < 0.5f)
-    {
-        float const angle = boss->GetOrientation() + float(M_PI);
-        dx = std::cos(angle);
-        dy = std::sin(angle);
-        length = 1.0f;
-    }
-    float const reach = distance + 2.0f;
-    return mover.MoveTo(bot->GetMapId(), boss->GetPositionX() + dx / length * reach,
-        boss->GetPositionY() + dy / length * reach, bot->GetPositionZ(), false, mover.IsReaction(), false, true, site);
+    return StepAwayPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), boss->GetPositionX(),
+        boss->GetPositionY(), boss->GetOrientation(), distance, x, y, z);
 }
 }
 
@@ -210,7 +199,10 @@ bool RazorgoreBackOffAction::Execute(Event&)
     Unit* boss = nullptr;
     if (!RazorgoreBackOffDue(ai, bot, &boss))
         return false;
-    return StepAwayFrom(ai, bot, *this, boss, kRazorgoreRangedDistanceYd, "bwl_step_out");
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    if (!StepAwayTarget(ai, bot, boss, kRazorgoreRangedDistanceYd, x, y, z))
+        return false;
+    return MoveTo(bot->GetMapId(), x, y, z, false, IsReaction(), false, true, "bwl_step_out");
 }
 
 bool BroodlordMoveAwayAction::isPossible()
@@ -223,7 +215,10 @@ bool BroodlordMoveAwayAction::Execute(Event&)
     Unit* boss = nullptr;
     if (!BroodlordBackOffDue(ai, bot, &boss))
         return false;
-    return StepAwayFrom(ai, bot, *this, boss, kBroodlordRangedDistanceYd, "bwl_step_out");
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    if (!StepAwayTarget(ai, bot, boss, kBroodlordRangedDistanceYd, x, y, z))
+        return false;
+    return MoveTo(bot->GetMapId(), x, y, z, false, IsReaction(), false, true, "bwl_step_out");
 }
 
 bool SuppressionDeviceNeedStealthTrigger::IsActive()

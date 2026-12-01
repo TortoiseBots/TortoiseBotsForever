@@ -5264,6 +5264,11 @@ int main()
         CHECK(WidestSpreadYd({10.0f, 12.0f, 11.0f}, 10.0f) == 12.0f);
         CHECK(WidestSpreadYd({6.0f}, 10.0f) == 10.0f);
         CHECK(WidestSpreadYd({}, 10.0f) == 10.0f);
+        CHECK(BossSpreadSlotApplies(true, false, false, true));
+        CHECK(!BossSpreadSlotApplies(false, false, false, true));
+        CHECK(!BossSpreadSlotApplies(true, true, false, true));
+        CHECK(!BossSpreadSlotApplies(true, false, true, true));
+        CHECK(!BossSpreadSlotApplies(true, false, false, false));
     }
 
     // TestTauntAfterCastFiresOnTankBanish: Jin'do's Banish 24466 teleports a random player, the tank included, onto

@@ -10,6 +10,7 @@
 #include "../ai/playerbot/RaidStrategyPolicy.h"
 #include "../ai/playerbot/policy/raid/BlackwingLairPolicy.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -124,12 +125,27 @@ static void BroodlordDecisions()
     CHECK(!ShouldBackOffBroodlord(true, false, 25.0f));
 }
 
+static void StepAwayPoints()
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    // Bot at (10, 0, 3), boss at the origin: 17 yd out along +x, same height.
+    CHECK(StepAwayPoint(10.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 15.0f, x, y, z));
+    CHECK(std::fabs(x - 17.0f) < 0.01f && std::fabs(y) < 0.01f && std::fabs(z - 3.0f) < 0.01f);
+    // Standing on the boss: use the opposite of the boss's facing, never divide by zero.
+    CHECK(StepAwayPoint(0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 0.0f, 10.0f, x, y, z));
+    CHECK(std::fabs(x + 12.0f) < 0.01f && std::fabs(y) < 0.01f && std::fabs(z - 2.0f) < 0.01f);
+}
+
 static void SuppressionDecisions()
 {
     CHECK(IsSuppressionSapper(true, true, true));
     CHECK(!IsSuppressionSapper(false, true, true));
     CHECK(!IsSuppressionSapper(true, false, true));
     CHECK(!IsSuppressionSapper(true, true, false));
+    CHECK(SuppressionDeviceArmed(true, true, false));
+    CHECK(!SuppressionDeviceArmed(true, false, false));
+    CHECK(!SuppressionDeviceArmed(true, true, true));
+    CHECK(!SuppressionDeviceArmed(false, true, false));
     CHECK(SuppressionDeviceWorkable(true, 4.9f));
     CHECK(SuppressionDeviceWorkable(true, 5.0f));
     CHECK(!SuppressionDeviceWorkable(false, 2.0f));
@@ -173,6 +189,7 @@ int main()
     FightStrategyArms();
     RazorgoreDecisions();
     BroodlordDecisions();
+    StepAwayPoints();
     SuppressionDecisions();
     ChromaggusAndNefarianDecisions();
     std::cout << "PASS: Blackwing Lair rows load, the fight follows the boss, the BWL decisions answer\n";
