@@ -548,14 +548,58 @@ bool BossBlastAbortsWalk(PlayerbotAI* ai,Player* bot)
     bot->StopMoving();
     return true;
 }
-bool BossCarrierHoldAbortsWalk(PlayerbotAI* ai,Player* bot)
+namespace
+{
+bool CarrierHoldsNow(PlayerbotAI* ai,Player* bot)
 {
     bool holdSpell=false;
     for (uint32 spellId:kVictimHoldBombSpellIds)
         if (ai->HasAura(spellId,bot)) holdSpell=true;
+    return BombCarrierHolds(holdSpell && CarrierIsCurrentVictim(bot->getAttackers(),bot),holdSpell);
+}
+// Each bot's last runout spline (NoteRunoutWalk). One entry per bot, overwritten by its next runout; a stale id never
+// matches a later spline.
+std::mutex g_runoutWalkMutex;
+std::map<std::uint64_t,uint32> g_runoutWalks;
+}
+bool BossCarrierHoldAbortsWalk(PlayerbotAI* ai,Player* bot)
+{
     // The trigger and Execute read this before the run; a runout held as a reaction reads it every update, because the
     // boss turns to the carrier mid-run when its tank dies or loses threat.
-    if (!BombCarrierHolds(holdSpell && CarrierIsCurrentVictim(bot->getAttackers(),bot),holdSpell)) return false;
+    if (!CarrierHoldsNow(ai,bot)) return false;
+    bot->GetMotionMaster()->Clear();
+    bot->StopMoving();
+    return true;
+}
+void NoteRunoutWalk(Player* bot)
+{
+    if (!bot || bot->movespline->Finalized()) return;
+    std::lock_guard<std::mutex> lock(g_runoutWalkMutex);
+    g_runoutWalks[GuidKeyCompat(bot->GetGUID())]=bot->movespline->GetId();
+}
+bool BossCarrierHoldStopsRunout(PlayerbotAI* ai,Player* bot)
+{
+    uint32 noted=0;
+    {
+        std::lock_guard<std::mutex> lock(g_runoutWalkMutex);
+        auto const it=g_runoutWalks.find(GuidKeyCompat(bot->GetGUID()));
+        if (it==g_runoutWalks.end()) return false;
+        noted=it->second;
+    }
+    bool const running=!bot->movespline->Finalized();
+    bool const same=running && bot->movespline->GetId()==noted;
+    if (!same)
+    {
+        // That walk is over or replaced: nothing of the runout is left to stop.
+        std::lock_guard<std::mutex> lock(g_runoutWalkMutex);
+        g_runoutWalks.erase(GuidKeyCompat(bot->GetGUID()));
+        return false;
+    }
+    if (!CarrierRunoutWalkStops(CarrierHoldsNow(ai,bot),running,same)) return false;
+    {
+        std::lock_guard<std::mutex> lock(g_runoutWalkMutex);
+        g_runoutWalks.erase(GuidKeyCompat(bot->GetGUID()));
+    }
     bot->GetMotionMaster()->Clear();
     bot->StopMoving();
     return true;
@@ -1618,8 +1662,13 @@ bool BossTacticsFleeTrigger::IsActive()
         return bot->GetDistance2d(tank)>radius;
     }
     // A Burning Adrenaline away row: the carrier the boss is fighting keeps it in place until another tank takes over
-    // (#666 review). Other away rows (Living Bomb and the like) still run.
-    if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),IsVictimHoldBombSpell(row->spellId))) return false;
+    // (#666 review). Other away rows (Living Bomb and the like) still run. A runout walk that outlived its reaction is
+    // stopped here (BossCarrierHoldStopsRunout).
+    if (BombCarrierHolds(CarrierIsCurrentVictim(bot->getAttackers(),bot),IsVictimHoldBombSpell(row->spellId)))
+    {
+        BossCarrierHoldStopsRunout(ai,bot);
+        return false;
+    }
     float const radius=row->param>0.0f?row->param:sPlayerbotAIConfig.bombRunoutDistance;
     Group* group=bot->GetGroup();
     if (!group) return false;

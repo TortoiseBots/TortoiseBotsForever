@@ -236,9 +236,37 @@ static void VaelCarrierHolds()
     CHECK(!BombCarrierHolds(CarrierIsCurrentVictim(tankAttackers, &tank), IsVictimHoldBombSpell(20475)));
 }
 
+// Merge review (#535 + #534): the runout's walk outlives its capped reaction. A caster carrier runs out; after the
+// reaction has ended, its tank dies and Vael turns to the still-walking carrier: that walk (the noted spline) stops.
+// A walk that already ended or was replaced (a tank's own chase) is left alone, and no hold means no stop.
+static void CarrierRunoutWalkStopsOnlyItsOwnWalk()
+{
+    FakeUnit tank, caster, vael;
+    std::vector<FakeUnit const*> casterAttackers = { &vael };
+    vael.victim = &tank;
+    uint32_t const runoutSpline = 41;
+    uint32_t spline = runoutSpline;
+    bool running = true;
+    auto stops = [&]() {
+        bool const holds = BombCarrierHolds(CarrierIsCurrentVictim(casterAttackers, &caster), IsVictimHoldBombSpell(23620));
+        return CarrierRunoutWalkStops(holds, running, running && spline == runoutSpline);
+    };
+    CHECK(!stops());                 // Vael on the tank: the carrier keeps running out
+    vael.victim = &caster;           // the tank died: Vael turns to the walking carrier
+    CHECK(stops());
+    spline = 42;                     // a different walk (its own reposition): not the runout's
+    CHECK(!stops());
+    spline = runoutSpline;
+    running = false;                 // the runout already arrived: nothing to stop
+    CHECK(!stops());
+    running = true;
+    CHECK(!CarrierRunoutWalkStops(BombCarrierHolds(true, IsVictimHoldBombSpell(20475)), true, true));  // Living Bomb runs
+}
+
 int main()
 {
     VaelCarrierHolds();
+    CarrierRunoutWalkStopsOnlyItsOwnWalk();
     TableAcceptsTheShippedRows();
     FightStrategyArms();
     RazorgoreDecisions();

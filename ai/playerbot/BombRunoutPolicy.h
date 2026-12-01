@@ -60,6 +60,14 @@ namespace ai
         return carrierIsCurrentVictim && holdApplies;
     }
 
+    // A runout walk the carrier started stops once the boss turns to it (BombCarrierHolds): only that walk, while its
+    // spline still runs, never a tank's own chase or reposition (another spline). The reaction holding the runout is
+    // capped (MaxWaitForMove), so the walk can outlive it; the carrier's triggers keep asking this until it ends.
+    inline bool CarrierRunoutWalkStops(bool carrierHolds, bool splineRunning, bool sameSpline)
+    {
+        return carrierHolds && splineRunning && sameSpline;
+    }
+
     // Extra clearance aimed for past the radius, and the step search grain.
     constexpr float kBombRunoutMarginYd = 2.0f;
     constexpr float kBombRunoutStepYd = 2.0f;

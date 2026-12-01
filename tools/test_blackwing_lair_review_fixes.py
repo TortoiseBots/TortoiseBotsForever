@@ -114,7 +114,10 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         self.assertIn("ai::CarrierIsCurrentVictim(bot->getAttackers(), bot)", helper)
         trigger = block(text, "class RaidBombDebuffTrigger", "\n};\n")
         action = block(text, "class RaidBombRunoutAction", "\n};\n")
-        self.assertIn("!HoldsAsVictim(ai, bot)", trigger)
+        # The trigger returns false on the hold (after stopping a runout walk that outlived its reaction).
+        held = block(trigger, "if (HoldsAsVictim(ai, bot))", "}")
+        self.assertIn("return false;", held)
+        self.assertLess(trigger.index("if (HoldsAsVictim(ai, bot))"), trigger.index("return NeedsBombRunout("))
         self.assertIn("!HoldsAsVictim(ai, bot)", action)
         execute = block(action, "bool Execute(", "\n    }\n")
         self.assertLess(execute.index("if (HoldsAsVictim(ai, bot))"), execute.index("RunOutFromGroup("),
@@ -138,10 +141,11 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         stand = (ROOT / "ai/playerbot/BossTacticsStand.h").read_text()
         self.assertIn("bool BossCarrierHoldAbortsWalk(PlayerbotAI* ai, Player* bot);", stand)
         src = BOSS_TACTICS.read_text()
+        holds = block(src, "bool CarrierHoldsNow(", "\n}\n")
+        self.assertIn("kVictimHoldBombSpellIds", holds)
+        self.assertIn("BombCarrierHolds(holdSpell && CarrierIsCurrentVictim(bot->getAttackers(),bot),holdSpell)", holds)
         body = block(src, "bool BossCarrierHoldAbortsWalk(", "\n}\n")
-        self.assertIn("kVictimHoldBombSpellIds", body)
-        self.assertIn("CarrierIsCurrentVictim(bot->getAttackers(),bot)", body)
-        self.assertLess(body.index("BombCarrierHolds("), body.index("StopMoving()"))
+        self.assertLess(body.index("if (!CarrierHoldsNow(ai,bot)) return false;"), body.index("StopMoving()"))
         self.assertIn("GetMotionMaster()->Clear()", body)
         runout = block(RAID_REACTIONS.read_text(), "class RaidBombRunoutAction", "\n};\n")
         self.assertIn("bool ReactionAborted() override { return ai::BossCarrierHoldAbortsWalk(ai, bot) ||", runout)
@@ -150,6 +154,23 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         self.assertIn("bool ReactionAborted() override { return BossCarrierHoldAbortsWalk(ai, bot) ||", flee)
         engine = (ROOT / "ai/playerbot/strategy/ReactionEngine.cpp").read_text()
         self.assertIn("bool const aborted = ongoing && ongoing->ReactionAborted();", engine)
+
+    def test_carrier_hold_stops_a_runout_walk_that_outlived_its_reaction(self):
+        # Merge review 2: WaitForReach is capped (MaxWaitForMove), so the runout's walk can outlive the reaction and
+        # ReactionAborted is no longer asked. RunOutFromGroup notes the launched spline; both carrier triggers stop
+        # exactly that spline when the hold applies.
+        reactions = RAID_REACTIONS.read_text()
+        runout = block(reactions, "bool RunOutFromGroup(", "\n}\n")
+        self.assertLess(runout.index("mover.MoveTo("), runout.index("NoteRunoutWalk(bot);"))
+        trigger = block(reactions, "class RaidBombDebuffTrigger", "\n};\n")
+        self.assertLess(trigger.index("if (HoldsAsVictim(ai, bot))"), trigger.index("ai::BossCarrierHoldStopsRunout(ai, bot);"))
+        src = BOSS_TACTICS.read_text()
+        flee = block(src, "bool BossTacticsFleeTrigger::IsActive()", "\n}\n")
+        self.assertIn("BossCarrierHoldStopsRunout(ai,bot);", flee)
+        body = block(src, "bool BossCarrierHoldStopsRunout(", "\n}\n")
+        self.assertIn("bot->movespline->GetId()==noted", body)
+        self.assertLess(body.index("CarrierRunoutWalkStops("), body.index("StopMoving()"))
+        self.assertIn("CarrierRunoutWalkStops(", BOMB.read_text())
 
 if __name__ == "__main__":
     unittest.main()

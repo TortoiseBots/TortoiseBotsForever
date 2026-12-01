@@ -51,4 +51,10 @@ namespace ai
     // is stopped (movement generator cleared, spline stopped) and the held runout reaction ends, so the carrier does not
     // drag Vaelastrasz's breath and Cleave after it. The runouts' ReactionAborted(), next to BossBlastAbortsWalk.
     bool BossCarrierHoldAbortsWalk(PlayerbotAI* ai, Player* bot);
+
+    // The runout's walk outlives its reaction (WaitForReach is capped at MaxWaitForMove): RunOutFromGroup notes the
+    // spline it launched, and the carrier's triggers (bomb debuff, flee) stop exactly that spline once the boss turns
+    // to the carrier (CarrierRunoutWalkStops). True when a walk was stopped.
+    void NoteRunoutWalk(Player* bot);
+    bool BossCarrierHoldStopsRunout(PlayerbotAI* ai, Player* bot);
 }

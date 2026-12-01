@@ -135,6 +135,8 @@ bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float 
                 !mover.MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, mover.IsReaction(),
                     false, true, "group_runout"))
                 return false;
+            // The walk may outlive the (capped) reaction: note its spline, so a carrier hold can stop it later.
+            NoteRunoutWalk(bot);
             // Hold the reaction until the carrier arrives, so it is not re-planned every tick on the way out.
             if (mover.IsReaction())
                 mover.WaitForReach(step);
@@ -192,7 +194,15 @@ public:
                 break;
             }
         }
-        return hasBomb && !HoldsAsVictim(ai, bot) && NeedsBombRunout(bot, sPlayerbotAIConfig.bombRunoutDistance);
+        if (!hasBomb)
+            return false;
+        if (HoldsAsVictim(ai, bot))
+        {
+            // The boss turned to the carrier: a runout walk that outlived its reaction stops here.
+            ai::BossCarrierHoldStopsRunout(ai, bot);
+            return false;
+        }
+        return NeedsBombRunout(bot, sPlayerbotAIConfig.bombRunoutDistance);
     }
 };
 
