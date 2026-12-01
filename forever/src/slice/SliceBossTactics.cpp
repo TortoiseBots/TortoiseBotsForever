@@ -137,9 +137,12 @@ class CheckedMove : public MovementAction
 {
 public:
     explicit CheckedMove(PlayerbotAI* ai):MovementAction(ai,"five-man checked move") { }
-    bool Run(float x,float y,float z,Unit* facing=nullptr)
+    // `breakOff`: an escape. A cast or a walk in progress does not refuse it; once the route is checked, the cast is
+    // interrupted and the movement generator cleared, then the escape is launched.
+    bool Run(float x,float y,float z,Unit* facing=nullptr,bool breakOff=false)
     {
-        if (!ai->CanMove() || bot->IsNonMeleeSpellCast(false) || !bot->movespline->Finalized()) return false;
+        if (!ai->CanMove()) return false;
+        if (!breakOff && (bot->IsNonMeleeSpellCast(false) || !bot->movespline->Finalized())) return false;
         if (ai->HasStrategy("stay",BotState::BOT_STATE_COMBAT) && !ai->HasPullWindow()) return false;
         if (ai->HasStrategy("passive",BotState::BOT_STATE_COMBAT)) return false;
         float height=bot->GetMap()->GetHeight(bot->GetPhaseShift(),x,y,z+3);
@@ -161,6 +164,11 @@ public:
                 if (!IsMovingAllowed(bot->GetMapId(),p.x,p.y,p.z) ||
                     IsHazardNearPosition(WorldPosition(bot->GetMapId(),p.x,p.y,p.z))) return false;
             }
+        }
+        if (breakOff)
+        {
+            if (bot->IsNonMeleeSpellCast(false)) bot->InterruptNonMeleeSpells(false);
+            bot->GetMotionMaster()->Clear();
         }
         Movement::MoveSplineInit move(bot);
         move.MovebyPath(points);move.SetWalk(false);
@@ -444,6 +452,19 @@ BossStandTarget FindBossStand(PlayerbotAI* ai,Player* bot)
     else ForgetStandMemory(self);
     if (!seat.valid) return {};
     return {true,false,seat.x,seat.y,seat.z};
+}
+// Whether a move of `bot` to (x, y) is held by a blast a boss of the fight wears now (AuraBlastHoldsMove).
+static bool BossBlastHoldsMove(PlayerbotAI* ai,Player* bot,float x,float y)
+{
+    if (!ai || !bot || !GetBossTactics().HasAvoidCastMap(bot->GetMapId()) || !Ready(ai,bot)) return false;
+    BossTacticsFight const fight=ScanBossTactics(ai,bot);
+    for (Unit* unit:fight.units)
+    {
+        float const radius=AuraBlastOf(fight,unit);
+        if (radius>0 && AuraBlastHoldsMove(unit->GetPositionX(),unit->GetPositionY(),radius,bot->GetPositionX(),
+                bot->GetPositionY(),x,y)) return true;
+    }
+    return false;
 }
 bool BossBlastHoldsReach(PlayerbotAI* ai,Player* bot,Unit* target,float stopDistance)
 {
@@ -1347,9 +1368,18 @@ bool BossTacticsAvoidCastAction::Execute(Event&)
 {
     auto danger=FindBossCastDanger(ai,bot,ScanBossTactics(ai,bot));
     if (!danger.caster) return false;
-    float angle=std::atan2(bot->GetPositionY()-danger.caster->GetPositionY(),bot->GetPositionX()-danger.caster->GetPositionX());
+    float const cx=danger.caster->GetPositionX();
+    float const cy=danger.caster->GetPositionY();
+    // An escape already under way (its walk ends outside the blast) is kept; any other walk or cast is broken off.
+    if (!bot->movespline->Finalized())
+    {
+        auto const& end=bot->movespline->FinalDestination();
+        if (BlastEscapeUnderway(cx,cy,danger.radius,end.x,end.y)) return true;
+    }
+    float angle=std::atan2(bot->GetPositionY()-cy,bot->GetPositionX()-cx);
     CheckedMove move(ai);
-    if (!move.Run(danger.caster->GetPositionX()+(danger.radius+3)*std::cos(angle),danger.caster->GetPositionY()+(danger.radius+3)*std::sin(angle),bot->GetPositionZ())) return false;
+    if (!move.Run(cx+(danger.radius+3)*std::cos(angle),cy+(danger.radius+3)*std::sin(angle),bot->GetPositionZ(),nullptr,true))
+        return false;
     Note(bot,"avoid-cast",danger.caster);return true;
 }
 bool BossTacticsStandAction::isPossible() { return Ready(ai,bot) && ai->CanMove(); }
@@ -1357,6 +1387,8 @@ bool BossTacticsStandAction::Execute(Event&)
 {
     auto seat=FindBossStand(ai,bot);
     if (!seat.valid || bot->GetExactDist(seat.x,seat.y,seat.z)<1.5f) return false;
+    // A seat walk that would cross a boss's worn blast waits outside it (the seat itself is clear, FindBossStand).
+    if (BossBlastHoldsMove(ai,bot,seat.x,seat.y)) return false;
     Unit* boss=nullptr;
     if (PlayerbotAI::IsTank(bot))
     {
@@ -2098,22 +2130,13 @@ Player* NearestGroupMember(Player* bot,float& ydOut)
 }
 }
 
-bool BossTacticsSpreadSlotAction::isUseful()
+namespace
 {
-    if (!BossSpreadLive(ai,bot) || PlayerbotAI::IsTank(bot) || BossSeeking(ai,bot)) return false;
-    float yd=0.0f;
-    Player* member=NearestGroupMember(bot,yd);
-    return member && yd<BossSpreadYd(ai,bot,0.0f);
-}
-
-bool BossTacticsSpreadSlotAction::isPossible()
+// The spread step's destination: spread + 2 yd from the nearest member, straight away from it, clamped to the boss
+// anchor. False when no step is due, or the step would end in or cross a boss's worn blast (Inferno): a bot held
+// outside the blast does not spread back through it.
+bool SpreadDestination(PlayerbotAI* ai,Player* bot,float& x,float& y,float& z)
 {
-    return MovementAction::isPossible() && ai->CanMove();
-}
-
-bool BossTacticsSpreadSlotAction::Execute(Event&)
-{
-    if (!BossSpreadLive(ai,bot)) return false;
     float yd=0.0f;
     Player* member=NearestGroupMember(bot,yd);
     if (!member) return false;
@@ -2124,10 +2147,31 @@ bool BossTacticsSpreadSlotAction::Execute(Event&)
     float const len=std::sqrt(dx*dx+dy*dy);
     if (len<0.01f) { dx=1.0f;dy=0.0f; }
     else { dx/=len;dy/=len; }
-    float x=member->GetPositionX()+dx*(spread+2.0f);
-    float y=member->GetPositionY()+dy*(spread+2.0f);
-    float z=bot->GetPositionZ();
+    x=member->GetPositionX()+dx*(spread+2.0f);
+    y=member->GetPositionY()+dy*(spread+2.0f);
+    z=bot->GetPositionZ();
     if (!ClampMoveToBossAnchor(ai,bot,x,y,z)) return false;
+    return !BossBlastHoldsMove(ai,bot,x,y);
+}
+}
+
+bool BossTacticsSpreadSlotAction::isUseful()
+{
+    if (!BossSpreadLive(ai,bot) || PlayerbotAI::IsTank(bot) || BossSeeking(ai,bot)) return false;
+    float x,y,z;
+    return SpreadDestination(ai,bot,x,y,z);
+}
+
+bool BossTacticsSpreadSlotAction::isPossible()
+{
+    return MovementAction::isPossible() && ai->CanMove();
+}
+
+bool BossTacticsSpreadSlotAction::Execute(Event&)
+{
+    if (!BossSpreadLive(ai,bot)) return false;
+    float x,y,z;
+    if (!SpreadDestination(ai,bot,x,y,z)) return false;
     CheckedMove move(ai);
     return move.Run(x,y,z);
 }
@@ -2135,9 +2179,8 @@ bool BossTacticsSpreadSlotAction::Execute(Event&)
 bool BossTacticsSpreadSlotTrigger::IsActive()
 {
     if (!BossSpreadLive(ai,bot) || PlayerbotAI::IsTank(bot) || BossSeeking(ai,bot)) return false;
-    float yd=0.0f;
-    Player* member=NearestGroupMember(bot,yd);
-    return member && yd<BossSpreadYd(ai,bot,0.0f);
+    float x,y,z;
+    return SpreadDestination(ai,bot,x,y,z);
 }
 
 namespace
@@ -2389,7 +2432,8 @@ bool BossTacticsAvoidCastTrigger::IsActive() { return FindBossCastDanger(ai,bot,
 bool BossTacticsStandTrigger::IsActive()
 {
     auto seat=FindBossStand(ai,bot);
-    return seat.valid && bot->GetExactDist(seat.x,seat.y,seat.z)>=1.5f && bot->movespline->Finalized();
+    return seat.valid && bot->GetExactDist(seat.x,seat.y,seat.z)>=1.5f && bot->movespline->Finalized() &&
+        !BossBlastHoldsMove(ai,bot,seat.x,seat.y);
 }
 float BossTacticsFreezeMultiplier::GetValue(Action* action)
 {

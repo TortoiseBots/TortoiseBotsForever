@@ -463,6 +463,30 @@ static void InfernoSevenMeleeASide()
     CHECK(CheckInfernoSeats(StandRole::Ranged, nx, ny, ranged) == 4);
 }
 
+// The walk-out breaks off what the bot was doing and keeps an escape already under way; no spread or seat walk takes an
+// escaped bot back through the blast.
+static void InfernoMovesStayOut()
+{
+    // The review's case, Geddon at (0, 0): an escaped bot at (23, 0) whose nearest member is at (25, 0) would spread to
+    // 25 - (20 + 2) = (3, 0), inside the blast. Held.
+    CHECK(AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 3.0f, 0.0f));
+    // A step that ends outside but walks through the blast (one side to the other): held.
+    CHECK(AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, -23.0f, 1.0f));
+    // A step along the outside of the ring: free.
+    CHECK(!AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 25.0f, 10.0f));
+    // A move that starts inside is judged by its end: the walk out to 23 yd runs, a walk to another spot inside does not.
+    CHECK(!AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 5.0f, 0.0f, 23.0f, 0.0f));
+    CHECK(AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 5.0f, 0.0f, 10.0f, 5.0f));
+    // No aura, no hold.
+    CHECK(!AuraBlastHoldsMove(0.0f, 0.0f, 0.0f, 23.0f, 0.0f, 3.0f, 0.0f));
+
+    // A walk whose end lies outside radius + 2 is an escape and is kept; a reach or chase that ends at him is broken off.
+    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f));
+    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 0.0f, -22.0f));
+    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 2.0f, 0.0f));
+    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 21.9f, 0.0f));
+}
+
 int main()
 {
     TableAcceptsTheShippedRows();
@@ -476,6 +500,7 @@ int main()
     InfernoHoldsReachWhereverHeStands();
     InfernoSeatsFollowHisPosition();
     InfernoSevenMeleeASide();
+    InfernoMovesStayOut();
     std::cout << "PASS: Molten Core rows load, the fight switch arms, and the five rules answer\n";
     return 0;
 }

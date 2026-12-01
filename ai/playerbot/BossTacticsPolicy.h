@@ -1388,6 +1388,42 @@ namespace ai
         return bx * bx + by * by < need * need;
     }
 
+    // Whether a move from (fromX, fromY) to (toX, toY) is held by a worn blast of `radius` yd around (blastX, blastY): it
+    // ends inside radius + kAvoidBlastMargin, or it starts outside that circle and its straight line passes through it
+    // (a spread or seat walk from one side of the boss to the other). A move that starts inside is the walk-out's own
+    // business and is judged by its end only. No blast holds nothing.
+    inline bool AuraBlastHoldsMove(float blastX, float blastY, float radius, float fromX, float fromY, float toX,
+                                   float toY)
+    {
+        if (!(radius > 0.0f))
+            return false;
+        const float need = radius + kAvoidBlastMargin;
+        const float need2 = need * need;
+        const auto dist2 = [blastX, blastY](float x, float y)
+        { return (x - blastX) * (x - blastX) + (y - blastY) * (y - blastY); };
+        if (dist2(toX, toY) < need2)
+            return true;
+        if (dist2(fromX, fromY) < need2)
+            return false;
+        const float sx = toX - fromX;
+        const float sy = toY - fromY;
+        const float len2 = sx * sx + sy * sy;
+        if (!(len2 > 0.0f))
+            return false;
+        float t = ((blastX - fromX) * sx + (blastY - fromY) * sy) / len2;
+        t = std::max(0.0f, std::min(1.0f, t));
+        return dist2(fromX + t * sx, fromY + t * sy) < need2;
+    }
+
+    // Whether a walk already under way is an escape from a blast of `radius` yd around (casterX, casterY): its spline
+    // ends at or beyond radius + kAvoidBlastMargin. The walk-out keeps such a walk and breaks off any other (a reach,
+    // a chase, a heal walk) to start its own.
+    inline bool BlastEscapeUnderway(float casterX, float casterY, float radius, float endX, float endY)
+    {
+        const float need = radius + kAvoidBlastMargin;
+        return (endX - casterX) * (endX - casterX) + (endY - casterY) * (endY - casterY) >= need * need;
+    }
+
     // Whether a tank_hold row lists a creature of `casterEntry`: this caster's avoid_cast blast may be held by a tank
     // while the caster is on a non-tank (the row means "a tank may stay in this caster's blast", see HoldsCaster). The
     // subject is the row's target_entry, or its boss_entry when that is 0, so the row is keyed by the caster's entry.
