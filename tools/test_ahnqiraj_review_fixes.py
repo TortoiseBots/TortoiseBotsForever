@@ -26,8 +26,11 @@ class AhnQirajReviewFixes(unittest.TestCase):
         tactics = TACTICS.read_text()
         self.assertIn("PassiveKillFirstCandidate(", policy)
         self.assertIn('"possible targets no los"', tactics)
-        self.assertIn("PassiveKillFirstCandidate(bot->IsInCombat(),engaged", tactics)
+        self.assertIn("PassiveKillFirstCandidate(bot->IsInCombat(),bot->IsValidAttackTarget(unit),unit->IsAlive()", tactics)
         self.assertIn("PassiveKillFirstTarget(ai,bot,pick)", tactics)
+        self.assertIn("PassiveKillFirstAdd(row.map,row.bossEntry,row.targetEntry)", tactics)
+        self.assertIn("ViscidusEncounterActive(bot)", tactics)
+        self.assertIn('"attackers","possible targets no los"', tactics)
         self.assertIn("!ai->IsRanged(member)", tactics)
 
     def test_viscidus_spread_is_ranged_only_and_uses_one_distance(self):

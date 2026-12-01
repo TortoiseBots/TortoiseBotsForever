@@ -2866,9 +2866,9 @@ namespace ai
     // A Viscidus glob is deliberately passive: it never enters combat, so the ordinary Engaged scan cannot see it.
     // While the encounter is in combat, a kill_first row may select such an add directly; the row supplies the
     // encounter context when the invisible boss is no longer in the target lists.
-    inline bool PassiveKillFirstCandidate(bool inCombat, bool engaged, bool validTarget, bool alive, bool rowTarget)
+    inline bool PassiveKillFirstCandidate(bool inCombat, bool validTarget, bool alive, bool rowTarget)
     {
-        return inCombat && !engaged && validTarget && alive && rowTarget;
+        return inCombat && validTarget && alive && rowTarget;
     }
 
     // One living creature of a kill_first entry within kBossTacticsEngageRange of the bot, as the grid search saw it

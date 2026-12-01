@@ -256,12 +256,32 @@ static thread_local uint32 scanScopeEpoch=0;
 BossTacticsScanScope::BossTacticsScanScope() { if (!cache.depth++) { ++scanScopeEpoch;cache.ai=nullptr;cache.bot=nullptr;cache.fight={}; } }
 static bool ScanScopeOpen() { return cache.depth>0; }
 BossTacticsScanScope::~BossTacticsScanScope() { if (cache.depth && !--cache.depth) { cache.ai=nullptr;cache.bot=nullptr;cache.fight={}; } }
+// The one explicitly supported passive add: Viscidus' glob while its encounter is in progress. The glob's empty
+// AttackStart never starts combat, but the instance data still names the live encounter when the invisible boss is
+// missing from the target lists.
+constexpr uint32 kAq40MapId = 531;
+constexpr uint32 kViscidusEntry = 15299;
+constexpr uint32 kViscidusGlobEntry = 15667;
+constexpr uint32 kViscidusEncounterType = 7;   // classic_temple_of_ahnqiraj.h TYPE_VISCIDUS
+
+bool PassiveKillFirstAdd(uint32 map,uint32 bossEntry,uint32 targetEntry)
+{
+    return map==kAq40MapId && bossEntry==kViscidusEntry && targetEntry==kViscidusGlobEntry;
+}
+
+bool ViscidusEncounterActive(Player* bot)
+{
+    InstanceScript* script=bot?bot->GetInstanceScript():nullptr;
+    return script && script->GetData(kViscidusEncounterType)==IN_PROGRESS;
+}
+
 bool PassiveKillFirstTarget(PlayerbotAI* ai,Player* bot,Unit* unit)
 {
-    if (!ai || !bot || !unit || !bot->IsInCombat() || unit->IsInCombat() || !unit->IsAlive() ||
-        unit->GetMap()!=bot->GetMap() || !bot->IsValidAttackTarget(unit)) return false;
+    if (!ai || !bot || !unit || !bot->IsInCombat() || !unit->IsAlive() || unit->GetMap()!=bot->GetMap() ||
+        !bot->IsValidAttackTarget(unit) || !ViscidusEncounterActive(bot)) return false;
     for (BossTacticRow const& row:GetBossTactics().RowsOnMap(bot->GetMapId()))
-        if (row.kind==BossTacticKind::KillFirst && row.targetEntry==unit->GetEntry()) return true;
+        if (row.kind==BossTacticKind::KillFirst && PassiveKillFirstAdd(row.map,row.bossEntry,row.targetEntry) &&
+            row.targetEntry==unit->GetEntry()) return true;
     return false;
 }
 
@@ -286,27 +306,31 @@ BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
             if (it==entries.end()) { entries.push_back(unit->GetEntry());entryUnits.push_back({unit}); }
             else entryUnits[it-entries.begin()].push_back(unit);
         }
-    // Viscidus' globs are passive and never enter combat, and the invisible boss may not be in either target list.
-    // Keep the encounter context through a kill_first row and select the attackable glob directly while in combat.
-    if (bot->IsInCombat())
+    // Viscidus' globs are passive and the invisible boss may be missing from both target lists. Only the explicit
+    // Viscidus glob row gets this fallback, and only while its instance encounter is in progress. It applies whether
+    // the glob is untouched or already in combat: either way the boss row supplies the encounter context.
+    if (bot->IsInCombat() && ViscidusEncounterActive(bot))
     {
         auto const rowsOnMap=table.RowsOnMap(bot->GetMapId());
-        for (ObjectGuid guid:ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
-        {
-            Unit* unit=ai->GetUnit(guid);
-            if (!unit || seen.count(guid) || unit->GetMap()!=bot->GetMap()) continue;
-            bool const engaged=Engaged(bot,unit);
-            uint32 bossEntry=0;
-            for (BossTacticRow const& row:rowsOnMap)
-                if (row.kind==BossTacticKind::KillFirst && row.targetEntry==unit->GetEntry())
-                { bossEntry=row.bossEntry;break; }
-            if (!PassiveKillFirstCandidate(bot->IsInCombat(),engaged,bot->IsValidAttackTarget(unit),unit->IsAlive(),
-                    bossEntry!=0) || !PassiveKillFirstTarget(ai,bot,unit)) continue;
-            seen.insert(guid);
-            fight.units.push_back(unit);
-            if (std::find(entries.begin(),entries.end(),bossEntry)==entries.end())
-            { entries.push_back(bossEntry);entryUnits.push_back({}); }
-        }
+        std::set<ObjectGuid> passiveSeen;
+        for (char const* key:{"attackers","possible targets no los"})
+            for (ObjectGuid guid:ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>(key)->Get())
+            {
+                if (!passiveSeen.insert(guid).second) continue;
+                Unit* unit=ai->GetUnit(guid);
+                if (!unit || unit->GetMap()!=bot->GetMap()) continue;
+                uint32 bossEntry=0;
+                for (BossTacticRow const& row:rowsOnMap)
+                    if (row.kind==BossTacticKind::KillFirst && PassiveKillFirstAdd(row.map,row.bossEntry,row.targetEntry) &&
+                        row.targetEntry==unit->GetEntry())
+                    { bossEntry=row.bossEntry;break; }
+                if (!PassiveKillFirstCandidate(bot->IsInCombat(),bot->IsValidAttackTarget(unit),unit->IsAlive(),
+                        bossEntry!=0) || !PassiveKillFirstTarget(ai,bot,unit)) continue;
+                if (std::find(fight.units.begin(),fight.units.end(),unit)==fight.units.end())
+                    fight.units.push_back(unit);
+                if (std::find(entries.begin(),entries.end(),bossEntry)==entries.end())
+                { entries.push_back(bossEntry);entryUnits.push_back({}); }
+            }
     }
     uint32 const map=bot->GetMapId();
     for (size_t i=0;i<entries.size();++i)

@@ -5275,12 +5275,12 @@ int main()
         CHECK(arrived >= 10.0f);
         CHECK(SpreadSlotClear(arrived, 10.0f));
         CHECK(!BossSpreadSlotApplies(true, false, false, !SpreadSlotClear(arrived, 10.0f)));
-        CHECK(PassiveKillFirstCandidate(true, false, true, true, true));
-        CHECK(!PassiveKillFirstCandidate(false, false, true, true, true));
-        CHECK(!PassiveKillFirstCandidate(true, true, true, true, true));
-        CHECK(!PassiveKillFirstCandidate(true, false, false, true, true));
-        CHECK(!PassiveKillFirstCandidate(true, false, true, false, true));
-        CHECK(!PassiveKillFirstCandidate(true, false, true, true, false));
+        CHECK(PassiveKillFirstCandidate(true, true, true, true));
+        CHECK(!PassiveKillFirstCandidate(false, true, true, true));
+        CHECK(!PassiveKillFirstCandidate(true, false, true, true));
+        CHECK(!PassiveKillFirstCandidate(true, true, false, true));
+        CHECK(!PassiveKillFirstCandidate(true, true, true, false));
+        CHECK(!PassiveKillFirstCandidate(true, true, true, false));
     }
 
     // TestTauntAfterCastFiresOnTankBanish: Jin'do's Banish 24466 teleports a random player, the tank included, onto
