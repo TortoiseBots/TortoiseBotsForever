@@ -816,6 +816,14 @@ public:
             tbhost::mountshop::SyncMounts(player, "login");
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
+        // A fresh install ships with the module off; the first GameMaster to log in is told what to switch on.
+        if (!BotMgr::Instance().IsBot(player->GetGUID()) && player->GetSession() &&
+            player->GetSession()->GetSecurity() >= SEC_GAMEMASTER && !BotMgr::Instance().Enabled())
+        {
+            ChatHandler(player->GetSession()).PSendSysMessage(
+                "TortoiseBots: off, so no bots log in. Set TortoiseBots.Enable = 1 (free bots also need "
+                "TortoiseBots.Pool.Enable = 1 and .tb pool start).");
+        }
         // A GM can open the dashboard that this server runs; the port is the one it actually picked (the next free one
         // when another program holds the configured port).
         if (!BotMgr::Instance().IsBot(player->GetGUID()) && player->GetSession() &&
