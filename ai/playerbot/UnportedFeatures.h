@@ -17,7 +17,7 @@
     X(Companions, "companions", "spells with the summon critter effect (1.12 SPELL_EFFECT_SUMMON_CRITTER); ForeverCore has no such effect") \
     X(IncomingTaxi, "incoming: legacy taxi packet rows", "the legacy incoming activate-taxi and learn/clear-node packet handlers; a bot flight starts through the core's own typed ActivateTaxi handler (host/TbHostTaxi.cpp), so the legacy handler rows are not registered and nothing else in taxi input is missing") \
     X(IncomingGroup, "incoming: group and party", "group invite, uninvite, set leader, party command, summon request and duel request packets") \
-    X(IncomingTradeAndItems, "incoming: trade and item errors", "trade status, buy errors, item push, inventory change failure, master use item packets") \
+    X(IncomingTradeAndItems, "incoming: trade and item errors", "trade status, buy errors, item push and inventory change failure packets; the master's item use reaches the mimic row through a PlayerScript item-use hook") \
     X(IncomingBattleground, "incoming: battleground status", "the battleground status packet") \
     X(IncomingExperience, "incoming: experience and honor", "level up, xp gain and honor gain packets") \
     X(IncomingEmotes, "incoming: emotes", "text emote and emote packets") \
@@ -28,8 +28,8 @@
     X(GuidPositionWire, "wire form of a GuidPosition", "writing a GuidPosition into a packet buffer (1.12 layout)") \
     X(BattlegroundQueue, "battleground queue", "battleground template id from a queue type id (BattleGroundMgr::BGTemplateId); ForeverCore's queue type id is a struct and the mapping is not ported") \
     X(ChatLinks, "quest link: waits for D3", "extracting a quest id from a chat link (1.12 ChatHandler helper ExtractKeyFromLink); its link branch waits for D3, the spell and item halves are real since S1-R1") \
-    X(GameObjectUse, "game object use", "using a game object by the use packet (lightwell, party portal, ritual objects); ForeverCore uses typed packets and a different interact check") \
-    X(ItemCasts, "item and totem casts", "casting an item spell with no owned Item, the item cheat's hand-built Spell (a poison on a weapon, a potion the bot does not carry) and the lock check that reads Spell internals; an owned item's on-use spell casts through the core's Player::CastItemUseSpell") \
+    X(GameObjectUse, "game object use", "the 1.12 use-packet form of a game object use; the engine's lightwell and ritual callers, the host's object use and the party-portal follow all send the core's typed packet instead") \
+    X(ItemCasts, "item and totem casts", "the item cheat's hand-built Spell (a poison on a weapon, a potion the bot does not carry) and the lock check that reads Spell internals; an owned item's on-use spell casts through the core's Player::CastItemUseSpell, and a mimicked consumable the bot does not carry through PlayerbotAI::CastSpell") \
     X(Skills, "skills", "skill lines ForeverCore does not name (thrown) and skill writes (SetSkill with the 1.12 argument list)") \
     X(Taxi, "taxi: player-flight follow and instant arrival", "graph flights through flight masters: learning the master's node, quoting the fare and flying the core's own ActivateTaxi path (host/TbHostTaxi.cpp), real since W5. Still absent: the legacy taxi endpoint lookups (TaxiSourceDestinationCompat, TaxiNodePositionCompat: a bot following its player's flight) and the instant-flight test shortcut (TaxiInstantFinishCompat, AiPlayerbot.BotInstantFlight)") \
     X(TransportBoarding, "transports: legacy boarding and follow", "boat, zeppelin and tram rides through the host ride seam (tbhost::ride: board a stopped transport, ride it across the map and leave at the destination dock, real since W5) and the walker's lifts (MesaLiftPolicy.h). Still absent: the legacy move-on/move-off-transport path and following a unit across a transport (FollowOnTransport answers no)") \

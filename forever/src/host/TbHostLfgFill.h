@@ -1,15 +1,15 @@
-// the dungeon-finder fill, its `.tb lfg` command and, for the player surface, `.bot lfg`.
+// the Group Finder fill, its `.tb lfg` command and, for the player surface, `.bot lfg`.
 //
-// The queue is the module's own: ForeverCore's dungeon finder cannot be reached from the 1.60 client (LFGHandler.cpp
-// answers the dungeon list empty) and its role data admits no damage spec, so a port on sLFGMgr is a core project. The
-// fill observes nothing and owns the party instead: it takes free host bots one at a time and groups them with the
-// player who queued (BotMgr::GroupWith), sets the group's LFG role bits and forces the bot's kit role, then lets them
-// go when the player leaves. AiPlayerbot.RandomBotLft* are TB's keys and defaults.
+// The fill takes free host bots one at a time and groups them with the player who waits (BotMgr::GroupWith), sets the
+// group's LFG role bits and forces the bot's kit role, then lets them go when the player leaves. A Group Finder listing
+// arms the same fill's timer; the manual `.bot lfg` shortcut starts it without a listing. The keys are
+// AiPlayerbot.RandomBotLft*.
 //
 // The decisions are pure (host/TbLfgFillPure.h); this header is the live side. Everything runs on the world thread.
 #pragma once
 
 #include "ChatCommand.h"
+#include "host/TbLfgFillPure.h"
 
 #include <cstdint>
 #include <string>
@@ -33,6 +33,28 @@ bool HandlePlayerLfg(Player* who, std::string_view tail);
 
 // The WorldScript that runs one fill pass per AiPlayerbot.RandomBotLftUpdateInterval.
 void RegisterScripts();
+
+// A Group Finder listing a player posted: arm the fill timer for that player's group. `activity` is the client's plain
+// activity id (the table lives in host/TbGroupFinderPure.h); `role` is the player's own role. The timer starts at zero,
+// so real players who apply before it runs out are in the group first.
+struct ListingFill
+{
+    bool ok = false;
+    std::string code;
+    std::string detail;
+    std::string dungeonName;
+    std::vector<std::string> need;
+};
+
+ListingFill StartListingFill(Player* player, std::uint32_t activity, std::string const& dungeonName, std::uint8_t role,
+    std::uint8_t size);
+
+// The listing came down: stop the timer. Bots already grouped stay with the player; the entry keeps watching them so
+// they are released when the player leaves the party or the world.
+void CancelListingFill(Player* player);
+
+// The candidate facts of one host bot, shared with the bot-led listings of host/TbHostGroupFinder.cpp.
+lfgfill::CandidateFacts BotFacts(Player* bot, std::uint32_t playerTeam, bool claimed, bool owned);
 
 // The queued players, for the two command entries.
 struct JoinResult

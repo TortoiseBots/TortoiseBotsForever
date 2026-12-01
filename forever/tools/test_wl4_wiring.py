@@ -10,7 +10,8 @@ Round A2: TravelMgr.cpp and TravelValues.cpp. The decisions themselves are exerc
 and the CUTS stay where FOREVER-W0-W4-SPEC 2.3 and the notes put them: the two shared files read the core only through the WL4
 pair, the loader reads its three data sets through the pair (the shared values are not registered on this core), the area-level
 resolution asks the parent zone before the DBC level and has no sub-area average, no module table is read outside the guard, the
-fish locations and the taxi zones do less, and the Turtle side keeps the legacy expressions verbatim.
+fish locations are real, the taxi node zone cache is built once at startup, and the Turtle side keeps the legacy
+expressions verbatim.
 
 Run: python3 -m unittest forever/tools/test_wl4_wiring.py
 """
@@ -136,7 +137,10 @@ class AreaLevels(unittest.TestCase):
         area = func(MGR, "int32 TravelMgr::GetAreaLevel(")
         self.assertNotIn("= point->GetArea();", area)
         self.assertNotIn("WorldPosition().GetArea()", area)
-        self.assertNotIn("sTerrainMgr", MGR)
+        # The one terrain read is the startup taxi-node zone cache: a single boot pass, never a travel tick.
+        taxi = func(MGR, "void TravelMgr::LoadTaxiNodeZones()")
+        self.assertIn("sTerrainMgr.GetZoneAndAreaId(", taxi)
+        self.assertNotIn("sTerrainMgr", MGR.replace(taxi, ""))
 
 
 class PurposeGate(unittest.TestCase):
@@ -176,7 +180,7 @@ class TurtleSide(unittest.TestCase):
 
 
 class FishAndTaxi(unittest.TestCase):
-    def test_fishing_is_real_and_taxi_does_less_on_fervercore(self):
+    def test_fishing_is_real_and_taxi_zones_are_built_on_forevercore(self):
         # TBF #155: the fish-location store is loaded on ForeverCore too; the
         # classic area flag in the FISH_LOCATION rows is mapped to an area id
         # (the store's key on this core) through the area table once.
@@ -190,8 +194,9 @@ class FishAndTaxi(unittest.TestCase):
         self.assertIn("skill_fishing_base_level", COMPAT_F)
         self.assertIn("tbhost::travel::FishingBaseSkill(", MGR)
         self.assertNotIn("sObjectMgr.GetFishingBaseSkillLevel(", MGR)
-        self.assertIn("taxiNodeZones.clear();", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
-        self.assertIn("zones.clear();", COMPAT_F)
+        self.assertIn("sTerrainMgr.GetZoneAndAreaId(", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
+        self.assertIn("sTaxiNodesStore", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
+        self.assertIn("taxiNodeZones.Record(", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
 
 
 class NodeStore(unittest.TestCase):
@@ -227,8 +232,8 @@ class LinkTypes(unittest.TestCase):
 
     def test_the_f_side_routes_taxis_and_transports_and_turtle_keeps_all(self):
         f = COMPAT_FN
-        # Taxi and transport links are routes (W5T); teleport-spell and static-portal links stay refused (D4);
-        # the rule is the tested policy.
+        # Every known link type is a route (W5T added flight/transport; the teleport edges and portals came back with the
+        # parity round); the per-bot refusals live in getCost and the rule is the tested policy.
         self.assertIn("return ai::travel_graph::LinkUsableOnForever(pathType);", f)
         # The A* is the only user: every link cost goes through getCost.
         route = func(TRAVEL, "TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal")
@@ -248,12 +253,24 @@ class LinkTypes(unittest.TestCase):
         self.assertIn("tbhost::travel::RideBoard(ai, entry, nullptr)", move)
         self.assertIn("tbhost::ride::StartRide(bot, entry, &fail)", COMPAT_FN)
         self.assertNotIn("TravelTransportTeleportCompat()", move)
+        # Spellcaster portals are clicked through the core's typed game-object use instead of being refused.
+        self.assertIn("tbhost::UseGameObject(bot, go)", move)
+        self.assertIn("GAMEOBJECT_TYPE_SPELLCASTER", move)
 
-    def test_the_a_star_adds_no_portal_edge_on_f(self):
+    def test_the_a_star_adds_the_portal_edges_on_forevercore(self):
         route = func(TRAVEL, "TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal")
+        # The hearthstone trip home and each known class teleport become per-search edges at the baseline costs.
+        self.assertIn("new PortalNode", route)
+        self.assertIn("SetPortal(start, homeNode, ai::travel_link::kHearthstoneSpell)", route)
+        self.assertIn("ai::travel_link::HearthstoneSeconds(AI_VALUE(uint32, \"death count\"))", route)
+        self.assertIn("for (uint32 spellId : ai::travel_link::kTeleportSpells)", route)
+        self.assertIn("ai::travel_link::kTeleportSpellSeconds", route)
         self.assertNotIn("TravelTeleportLinksCompat", route)
-        self.assertNotIn("new PortalNode", route)
-        self.assertIn("return false;", func(COMPAT_FN, "inline bool TravelTeleportLinksCompat()"))
+        self.assertIn("return true;", func(COMPAT_FN, "inline bool TravelTeleportLinksCompat()"))
+        # The per-bot checks that can still refuse one are in getCost.
+        cost = func(TRAVEL, "float TravelNodePath::getCost(TravelCostContext& context")
+        self.assertIn("ai::travel_link::TeleportUsable(facts)", cost)
+        self.assertIn("GAMEOBJECT_TYPE_SPELLCASTER", cost)
 
 
 class Generator(unittest.TestCase):
@@ -439,9 +456,10 @@ class ReviewFixes(unittest.TestCase):
         transfers = func(MGR, "void TravelMgr::LoadMapTransfers()")
         self.assertIn("ai::travel_graph::MapTransferWanted(ai::travel_graph::LinkUsableOnForever(uint8(path->getPathType()))", transfers)
         self.assertLess(transfers.index("MapTransferWanted"), transfers.index("AddMapTransfer("))
-        # Teleport-spell and static-portal links stay refused (D4; W5T wires flights and transports instead); the tram exit is gone.
+        # Every known link type is a route candidate; the per-bot checks (teleport cast, portal template, area-trigger
+        # conditions) live in getCost. The tram exit is still gone.
         allow = func(GRAPH_POLICY, "inline bool LinkUsableOnForever(")
-        self.assertIn("return type == kWalk || type == kAreaTrigger || type == kTransport || type == kFlightPath;", allow)
+        self.assertIn("return LinkTypeKnown(type);", allow)
         self.assertNotIn("LeaveDeeprunTram", TRAVEL)
         self.assertIn("return false;", func(COMPAT_FN, "inline bool TravelTramExitAllowedCompat()"))
 

@@ -1,12 +1,15 @@
-// the module-owned dungeon-finder queue and its fill, see host/TbHostLfgFill.h.
+// the Group Finder fill and its list of waiting players, see host/TbHostLfgFill.h.
 //
-// The pass is TortoiseBots' LFT fill cadence (runtime/LftBotFillService.cpp:594-596,653,946): one timer clamped to
-// 5-60 s, and at most AiPlayerbot.RandomBotLftMaxFillsPerInterval bots per pass. A bot is picked by the pure policy,
-// grouped with the player through BotMgr::GroupWith (the core's own invite/accept path), given the group's LFG role bit
-// (Group::SetLfgRoles, the write LFGMgr::MakeNewGroup makes) and the kit role (h3::SetBotRole, the `.tb role` commit).
-// Nothing here reads or writes sLFGMgr: the 1.60 client has no dungeon list, so the queue is the module's.
+// A Group Finder listing and the manual `.bot lfg` shortcut share one fill: a listing arms its timer when it is posted
+// and the same pass tops up every due entry, at most AiPlayerbot.RandomBotLftMaxFillsPerInterval bots per pass. A bot is
+// picked by the pure policy, grouped with the player through BotMgr::GroupWith (the core's own invite/accept path), given
+// the group's LFG role bit (Group::SetLfgRoles, the write LFGMgr::MakeNewGroup makes) and the kit role (h3::SetBotRole,
+// the `.tb role` commit). Nothing here reads or writes sLFGMgr: the listing board is the core's, the fill and its timer
+// are the module's.
 #include "host/TbHostLfgFill.h"
+#include "host/TbGroupFinderPure.h"
 #include "host/TbH3.h"
+#include "host/TbHostGroupFinder.h"
 #include "host/TbLfgFillPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/player/TbPlayerCmd.h"
@@ -45,6 +48,7 @@ struct Claim
 {
     ObjectGuid bot;
     std::uint8_t role = 0;
+    bool owned = false;   // the player's own bot: release keeps its master, it does not become a free pool bot
 };
 
 // The queue of one player. A player has one entry: joining again is refused (`already-queued`).
@@ -52,10 +56,13 @@ struct Entry
 {
     ObjectGuid player;
     std::string playerName;
-    std::uint32_t dungeon = 0;
+    std::uint32_t dungeon = 0;       // the LFG dungeon id, or the Group Finder activity id
     std::string dungeonName;
     std::uint8_t role = 0;
+    std::uint8_t size = 5;
+    bool listing = false;            // the entry came from a Group Finder listing
     bool complete = false;
+    groupfinder::FillTimer timer;
     std::vector<Claim> claims;
     std::set<std::uint8_t> reported;   // roles whose "no candidate" or refusal was already logged, so the pass is not noisy
 };
@@ -83,7 +90,7 @@ State& S()
 // same line to the server log (forever-compat-shim.h, CmangosLogProxy). The text is an argument, never a format.
 void LogLine(std::string const& text)
 {
-    sLog.outString("%s", ("TortoiseBots: LFG fill: " + text).c_str());
+    sLog.outString("%s", ("TortoiseBots: Group Finder fill: " + text).c_str());
 }
 
 std::string ClassName(Player* bot)
@@ -100,19 +107,60 @@ std::string BotName(ObjectGuid guid)
     return bot ? bot->GetName() : guid.ToString();
 }
 
-std::vector<std::uint8_t> FilledRoles(Entry const& entry)
+// The role of one member who is not the listing's player: the group's own LFG bit first, then the bot's own spec, then
+// the player's specialization. A missing role counts as damage, so a partial group never asks for a fifth member.
+std::uint8_t MemberRole(Group* group, ObjectGuid guid, Entry const& entry)
+{
+    for (Claim const& claim : entry.claims)
+        if (claim.bot == guid)
+            return claim.role;
+    if (group)
+        if (std::uint8_t const core = lfgfill::EngineRoleOfCore(group->GetLfgRoles(guid)))
+            return core;
+    if (Player* member = ObjectAccessor::FindPlayer(guid))
+    {
+        if (BotMgr::Instance().IsBot(guid))
+        {
+            std::uint8_t const natural = h3::BotNaturalRoles(member);
+            if (natural & lfgfill::RoleTank)
+                return lfgfill::RoleTank;
+            if (natural & lfgfill::RoleHealer)
+                return lfgfill::RoleHealer;
+            if (natural & lfgfill::RoleDps)
+                return lfgfill::RoleDps;
+        }
+        if (ChrSpecializationEntry const* spec = member->GetPrimarySpecializationEntry())
+            return groupfinder::RoleOfSpecializationRole(spec->Role);
+    }
+    return lfgfill::RoleDps;
+}
+
+// The roles the other members already hold. A real player who joined while the listing's timer ran is counted here, so
+// the fill never adds a bot the player's own group already has.
+std::vector<std::uint8_t> FilledRoles(Entry const& entry, Player* player)
 {
     std::vector<std::uint8_t> filled;
-    filled.reserve(entry.claims.size());
-    for (Claim const& claim : entry.claims)
-        filled.push_back(claim.role);
+    if (!player)
+    {
+        filled.reserve(entry.claims.size());
+        for (Claim const& claim : entry.claims)
+            filled.push_back(claim.role);
+        return filled;
+    }
+    Group* group = player->GetGroup();
+    if (!group)
+        return filled;
+    filled.reserve(group->GetMembersCount());
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (slot.guid != entry.player)
+            filled.push_back(MemberRole(group, slot.guid, entry));
     return filled;
 }
 
-std::vector<std::string> NeedNames(Entry const& entry)
+std::vector<std::string> NeedNames(Entry const& entry, Player* player)
 {
     std::vector<std::string> names;
-    for (std::uint8_t role : lfgfill::MissingSlots(entry.role, FilledRoles(entry)))
+    for (std::uint8_t role : lfgfill::MissingSlots(entry.role, FilledRoles(entry, player)))
         names.push_back(lfgfill::RoleName(role));
     return names;
 }
@@ -153,33 +201,6 @@ bool EnsureConfigured()
     return s.configured;
 }
 
-lfgfill::CandidateFacts FactsOf(Player* bot, std::uint32_t playerTeam, bool claimed)
-{
-    lfgfill::CandidateFacts facts;
-    ObjectGuid const guid = bot->GetGUID();
-    facts.inWorld = bot->IsInWorld();
-    facts.free = BotMgr::Instance().IsFreePoolBot(guid);   // a player's alt is never drafted into a stranger's dungeon
-    facts.grouped = bot->GetGroup() != nullptr;
-    facts.hasMaster = !BotMgr::Instance().MasterOf(guid).IsEmpty();
-    bool away = false, blocked = false, hasBrain = false;
-    std::uint32_t awaySeconds = 0;
-    std::string blockedWhy;
-    BotMgr::Instance().FollowStatus(guid, away, awaySeconds, blocked, blockedWhy, hasBrain);
-    facts.hasBrain = hasBrain;
-    facts.inBattleground = bot->InBattleground();
-    facts.inBattlegroundQueue = bot->InBattlegroundQueue();
-    facts.teleporting = bot->IsBeingTeleported();
-    facts.flying = bot->IsInFlight();
-    facts.inCombat = bot->IsInCombat();
-    facts.alive = bot->IsAlive();
-    facts.level = bot->GetLevel();
-    facts.team = std::uint32_t(bot->GetTeam());
-    facts.naturalRoles = h3::BotNaturalRoles(bot);
-    facts.classId = unsigned(bot->GetClass());
-    facts.claimed = claimed;
-    return facts;
-}
-
 bool ClaimedByAnother(ObjectGuid bot, Entry const& self)
 {
     for (auto const& [key, entry] : S().entries)
@@ -216,14 +237,32 @@ void LogComplete(Entry const& entry)
 // plays free again. A bot someone else took over meanwhile is left alone.
 void ReleaseClaims(Entry& entry, char const* why)
 {
+    Player* player = ObjectAccessor::FindPlayer(entry.player);
+    Group* playerGroup = player ? player->GetGroup() : nullptr;
     for (Claim const& claim : entry.claims)
     {
         Player* bot = ObjectAccessor::FindPlayer(claim.bot);
         if (!bot || !bot->IsInWorld())
             continue;
+        // A bot that left for another party keeps it; only the role this fill forced is cleared.
+        if (playerGroup && bot->GetGroup() && bot->GetGroup() != playerGroup)
+        {
+            std::string how;
+            h3::RestoreBotRole(claim.bot, 0, how);
+            continue;
+        }
+        // BotMgr::Ungroup clears the master, so an owned bot's has to be put back.
+        ObjectGuid const master = BotMgr::Instance().MasterOf(claim.bot);
         std::string code, detail;
         h3::SetBotRole(bot, 0, code, detail);
         BotMgr::Instance().Ungroup(claim.bot);
+        if (claim.owned)
+        {
+            if (!master.IsEmpty())
+                BotMgr::Instance().SetMaster(claim.bot, master);
+            LogLine("released " + bot->GetName() + " back to its owner (" + why + ")");
+            continue;
+        }
         if (!bot->GetGroup() && !BotMgr::Instance().MasterOf(claim.bot).IsEmpty())
             BotMgr::Instance().SetMaster(claim.bot, ObjectGuid::Empty);
         std::string const refusal = BotMgr::Instance().SetFree(claim.bot, true);
@@ -269,10 +308,14 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
 
     // Bots in guid order, so two bots at the same level gap always resolve the same way (PickCandidate's index tie-break).
     std::vector<ObjectGuid> guids = BotMgr::Instance().BotGuids();
+    for (Player* own : BotMgr::Instance().BotsOfMaster(entry.player))
+        if (own && !own->GetGroup())
+            guids.push_back(own->GetGUID());
     std::sort(guids.begin(), guids.end(), [](ObjectGuid const& left, ObjectGuid const& right)
     {
         return left.GetCounter() < right.GetCounter();
     });
+    guids.erase(std::unique(guids.begin(), guids.end()), guids.end());
     std::vector<ObjectGuid> pool;
     std::vector<lfgfill::CandidateFacts> facts;
     std::uint32_t const playerTeam = std::uint32_t(player->GetTeam());
@@ -281,13 +324,14 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
         Player* bot = BotMgr::Instance().FindBot(guid);
         if (!bot)
             continue;
+        bool const owned = BotMgr::Instance().MasterOf(guid) == entry.player;
         pool.push_back(guid);
-        facts.push_back(FactsOf(bot, playerTeam, ClaimedByAnother(guid, entry)));
+        facts.push_back(BotFacts(bot, playerTeam, ClaimedByAnother(guid, entry), owned));
     }
 
     while (budget)
     {
-        std::vector<std::uint8_t> const missing = lfgfill::MissingSlots(entry.role, FilledRoles(entry));
+        std::vector<std::uint8_t> const missing = lfgfill::MissingSlots(entry.role, FilledRoles(entry, player));
         if (missing.empty())
             break;
         std::uint8_t const need = missing.front();
@@ -317,7 +361,10 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
             if (entry.reported.insert(need).second)
                 LogLine(BotName(botGuid) + " cannot play " + std::string(lfgfill::RoleName(need)) + ": " + code + " (" + detail + ")");
             BotMgr::Instance().Ungroup(botGuid);
-            BotMgr::Instance().SetFree(botGuid, true);
+            if (facts[index].owned)
+                BotMgr::Instance().SetMaster(botGuid, entry.player);
+            else
+                BotMgr::Instance().SetFree(botGuid, true);
             pool.erase(pool.begin() + std::ptrdiff_t(index));
             facts.erase(facts.begin() + std::ptrdiff_t(index));
             continue;
@@ -328,7 +375,7 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
             group->SetLfgRoles(botGuid, lfgfill::CoreRoleBits(need));
             group->SetLfgRoles(entry.player, lfgfill::CoreRoleBits(entry.role) | lfgfill::CoreRoleLeader);
         }
-        entry.claims.push_back(Claim{ botGuid, need });
+        entry.claims.push_back(Claim{ botGuid, need, facts[index].owned });
         entry.complete = false;
         entry.reported.clear();
         --budget;
@@ -354,6 +401,8 @@ void Update(std::uint32_t diff)
         s.elapsedMs = 0;
         return;
     }
+    for (auto& [key, entry] : s.entries)
+        groupfinder::AdvanceTimer(entry.timer, diff);
     s.elapsedMs += diff;
     if (s.elapsedMs < s.intervalMs)
         return;
@@ -376,7 +425,18 @@ void Update(std::uint32_t diff)
             continue;
         }
         DropLostClaims(entry, player);
-        if (budget)
+        // The listing belongs to the player's group as it was when posted. If the player joined another group and does
+        // not lead it, stop filling; the entry stays to release the bots it already grouped when the player leaves.
+        if (entry.listing && player->GetGroup() && !player->GetGroup()->IsLeader(entry.player))
+        {
+            entry.listing = false;
+            groupfinder::CancelTimer(entry.timer);
+            LogLine(entry.playerName + " no longer leads the group its listing named; the fill stopped");
+            ++itr;
+            continue;
+        }
+        // A posted listing waits its timer out, so a real player who applies meanwhile takes the seat first.
+        if (budget && groupfinder::TimerDue(entry.timer))
             Fill(entry, player, budget);
         ++itr;
     }
@@ -409,7 +469,7 @@ public:
         if (!engine::Built() || !BotMgr::Instance().Enabled())
             return;
         if (!engine::ConfigReady())
-            sLog.outError("%s", "TortoiseBots: LFG fill: the engine configuration is not loaded; the fill is off until it is");
+            sLog.outError("%s", "TortoiseBots: Group Finder fill: the engine configuration is not loaded; the fill is off until it is");
         else
             LoadConfig();
     }
@@ -425,6 +485,159 @@ public:
     }
 };
 } // namespace
+
+lfgfill::CandidateFacts BotFacts(Player* bot, std::uint32_t playerTeam, bool claimed, bool owned)
+{
+    lfgfill::CandidateFacts facts;
+    ObjectGuid const guid = bot->GetGUID();
+    facts.inWorld = bot->IsInWorld();
+    facts.free = BotMgr::Instance().IsFreePoolBot(guid);
+    facts.owned = owned;
+    facts.grouped = bot->GetGroup() != nullptr;
+    facts.hasMaster = !BotMgr::Instance().MasterOf(guid).IsEmpty();
+    bool away = false, blocked = false, hasBrain = false;
+    std::uint32_t awaySeconds = 0;
+    std::string blockedWhy;
+    BotMgr::Instance().FollowStatus(guid, away, awaySeconds, blocked, blockedWhy, hasBrain);
+    facts.hasBrain = hasBrain;
+    facts.inBattleground = bot->InBattleground();
+    facts.inBattlegroundQueue = bot->InBattlegroundQueue();
+    facts.teleporting = bot->IsBeingTeleported();
+    facts.flying = bot->IsInFlight();
+    facts.inCombat = bot->IsInCombat();
+    facts.alive = bot->IsAlive();
+    facts.level = bot->GetLevel();
+    facts.team = playerTeam ? playerTeam : std::uint32_t(bot->GetTeam());
+    facts.naturalRoles = h3::BotNaturalRoles(bot);
+    facts.classId = unsigned(bot->GetClass());
+    facts.claimed = claimed;
+    return facts;
+}
+
+ListingFill StartListingFill(Player* player, std::uint32_t activity, std::string const& dungeonName, std::uint8_t role,
+    std::uint8_t size)
+{
+    ListingFill result;
+    if (!EnsureConfigured())
+    {
+        result.code = "not-ready";
+        result.detail = "the engine configuration is not loaded yet; the fill cannot start";
+        return result;
+    }
+    if (!S().enabled)
+    {
+        result.code = "disabled";
+        result.detail = "the fill is off (AiPlayerbot.RandomBotLftEnabled = 0)";
+        return result;
+    }
+    if (!player || !player->IsInWorld() || !player->GetSession())
+    {
+        result.code = "not-in-world";
+        result.detail = "the player must be in the world";
+        return result;
+    }
+    if (role != lfgfill::RoleTank && role != lfgfill::RoleHealer && role != lfgfill::RoleDps)
+    {
+        result.code = "bad-role";
+        result.detail = "the player's role is not known";
+        return result;
+    }
+    if (size != 5)
+    {
+        result.code = "not-a-party";
+        result.detail = "only a five-player dungeon is filled";
+        return result;
+    }
+    Group* group = player->GetGroup();
+    if (group)
+    {
+        if (group->isRaidGroup())
+        {
+            result.code = "raid";
+            result.detail = "raids are not filled: a party holds five";
+            return result;
+        }
+        if (!group->IsLeader(player->GetGUID()))
+        {
+            result.code = "not-leader";
+            result.detail = "the player must lead the party the bots join";
+            return result;
+        }
+        if (group->GetMembersCount() >= MAX_GROUP_SIZE)
+        {
+            result.code = "party-full";
+            result.detail = "the party already holds five";
+            return result;
+        }
+    }
+
+    result.dungeonName = dungeonName;
+    auto itr = S().entries.find(player->GetGUID().GetCounter());
+    if (itr != S().entries.end())
+    {
+        Entry& entry = itr->second;
+        if (entry.listing)
+        {
+            result.code = "already-listed";
+            result.detail = "that listing already has a fill timer";
+            return result;
+        }
+        // A manual `.bot lfg` entry becomes the listing's fill: the bots already grouped stay.
+        entry.dungeon = activity;
+        entry.dungeonName = dungeonName;
+        entry.role = role;
+        entry.size = 5;
+        entry.listing = true;
+        entry.complete = false;
+        entry.reported.clear();
+        groupfinder::ArmTimer(entry.timer, S().intervalMs);
+        result.need = NeedNames(entry, player);
+        result.ok = true;
+        std::string need;
+        for (std::string const& name : result.need)
+            need += (need.empty() ? "" : ", ") + name;
+        LogLine(player->GetName() + " listed activity " + std::to_string(activity) + " (" + dungeonName + "); fill in " +
+            std::to_string(S().intervalMs) + " ms; need " + need);
+        return result;
+    }
+
+    Entry entry;
+    entry.player = player->GetGUID();
+    entry.playerName = player->GetName();
+    entry.dungeon = activity;
+    entry.dungeonName = dungeonName;
+    entry.role = role;
+    entry.size = 5;
+    entry.listing = true;
+    groupfinder::ArmTimer(entry.timer, S().intervalMs);
+    result.need = NeedNames(entry, player);
+    S().entries.emplace(entry.player.GetCounter(), entry);
+
+    std::string need;
+    for (std::string const& name : result.need)
+        need += (need.empty() ? "" : ", ") + name;
+    LogLine(entry.playerName + " listed activity " + std::to_string(activity) + " (" + dungeonName + "); fill in " +
+        std::to_string(S().intervalMs) + " ms; need " + need);
+    result.ok = true;
+    return result;
+}
+
+void CancelListingFill(Player* player)
+{
+    if (!player)
+        return;
+    auto itr = S().entries.find(player->GetGUID().GetCounter());
+    if (itr == S().entries.end() || !itr->second.listing)
+        return;
+    itr->second.listing = false;
+    groupfinder::CancelTimer(itr->second.timer);
+    if (itr->second.claims.empty())
+    {
+        S().entries.erase(itr);
+        return;
+    }
+    LogLine(player->GetName() + " delisted; the bots already grouped stay until the player leaves");
+}
 
 bool IsQueued(Player* player)
 {
@@ -499,8 +712,10 @@ JoinResult Join(Player* player, std::uint32_t dungeonId, std::uint8_t role)
     entry.dungeon = dungeonId;
     entry.dungeonName = dungeon->Name[LOCALE_enUS] ? dungeon->Name[LOCALE_enUS] : std::to_string(dungeonId);
     entry.role = role;
+    entry.size = 5;
+    groupfinder::ArmTimer(entry.timer, S().intervalMs);
     result.dungeonName = entry.dungeonName;
-    result.need = NeedNames(entry);
+    result.need = NeedNames(entry, player);
     S().entries.emplace(entry.player.GetCounter(), entry);
 
     std::string need;
@@ -539,7 +754,7 @@ std::vector<StatusRow> Rows()
         row.dungeonName = entry.dungeonName;
         row.role = entry.role;
         row.complete = entry.complete;
-        row.need = NeedNames(entry);
+        row.need = NeedNames(entry, ObjectAccessor::FindPlayer(entry.player));
         for (Claim const& claim : entry.claims)
             row.filled.push_back(std::string(lfgfill::RoleName(claim.role)) + ":" + BotName(claim.bot));
         rows.push_back(row);
@@ -741,6 +956,7 @@ bool HandlePlayerLfg(Player* who, std::string_view tail)
 void RegisterScripts()
 {
     new LfgFillWorldScript();
+    groupfinder::RegisterScripts();
 }
 } // namespace lfg
 } // namespace TortoiseBots

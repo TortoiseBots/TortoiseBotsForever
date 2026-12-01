@@ -137,12 +137,11 @@ inline bool MmapTileLoadCompat(uint32 mapId, uint32 instanceId, int x, int y)
 // THE LINK TYPES THE ROUTE MAY USE (TravelNodePath::getCost, the A* of TravelNodeMap::getRoute)
 // ===============================================================================================================
 // `pathType` is TravelNodePathType as its number (0 none, 1 walk, 2 areaTrigger, 3 transport, 4 flightPath, 5 teleportSpell,
-// 6 staticPortal). On ForeverCore walks, area triggers, transport legs and flight paths are routes
-// (ai::travel_graph::LinkUsableOnForever): flights board through tbhost::taxi::Fly and rides through tbhost::ride (never
-// instant flight or teleport), and decision D4 allows no travel teleport but the host's logged rescue, so the
-// teleport-spell and static-portal links stay refused. A route that needs one is refused so the bot picks another target
-// (does less), and reachability (TravelNode::getNodeMap) and the map transfers (TravelMgr::LoadMapTransfers) ask the
-// same rule. On Turtle every type stays usable, as it always was.
+// 6 staticPortal). On ForeverCore every known type is a route candidate (ai::travel_graph::LinkUsableOnForever): flights
+// board through tbhost::taxi::Fly, rides through tbhost::ride, area triggers only when their record, map, conditions and
+// tram rule pass, teleport spells only when the bot can cast them, and static portals through the core's typed game-object
+// use. Those per-bot checks live in TravelNodePath::getCost; reachability (TravelNode::getNodeMap) and the map transfers
+// (TravelMgr::LoadMapTransfers) ask the bot-less type rule. On Turtle every type stays usable, as it always was.
 inline bool TravelLinkUsableCompat(uint8 pathType)
 {
     return ai::travel_graph::LinkUsableOnForever(pathType);
@@ -170,12 +169,11 @@ inline bool TravelTramExitAllowedCompat()
     return false;
 }
 
-// Decision D4: the only travel teleport of the slice is the host's rescue of a stuck free bot, so the A* adds no portal
-// edge here (the hearthstone edge and the teleport-spell edges are cut; the bot walks or refuses the target). Turtle keeps
-// its portal edges.
+// The A* adds the hearthstone edge and the class-teleport edges for a bot that can take them (their baseline minute and
+// (10 - deaths) minute costs), and spellcaster portals are clicked through the core's typed game-object use.
 inline bool TravelTeleportLinksCompat()
 {
-    return false;
+    return true;
 }
 
 // ===============================================================================================================
@@ -189,17 +187,10 @@ inline void AreaTriggerBoxPosCompat(AreaTriggerEntry const* entry, float& x, flo
     z = entry ? entry->Pos.Z : 0.0f;
 }
 
-// May the bot use this area trigger teleport? F's WorldSafeLocsEntry (ObjectMgr.h:886, the transport destination of an area
-// trigger) carries no condition, and the core checks its own conditions when the bot crosses the trigger; nothing is refused
-// here (does less: the route may try a trigger the bot cannot use, and AreaTriggerAction closes that edge then). Turtle keeps
-// the legacy condition check.
-inline bool AreaTriggerConditionAllowsCompat(AreaTriggerTeleport const* /*at*/, Player* /*bot*/, Map* /*map*/)
-{
-    return true;
-}
-
-// Is there a record for this area trigger id? ForeverCore has the DBC entries (sAreaTriggerStore) and looks the teleport up in
-// the world-thread handler; Turtle keeps the legacy teleport-record lookup of the path code.
+// Does the DBC know this area trigger id? ForeverCore's teleport needs both this entry and the world DB's
+// areatrigger_teleport row (ObjectMgr::GetAreaTrigger). The bot's own conditions are asked at planning time in
+// TravelCostContext::canUseAreaTrigger (CONDITION_SOURCE_TYPE_AREATRIGGER_CLIENT_TRIGGERED, the source the core checks
+// when the bot crosses the trigger). Turtle keeps the legacy teleport-record lookup of the path code.
 inline bool AreaTriggerKnownCompat(uint32 id)
 {
     return sAreaTriggerStore.LookupEntry(id) != nullptr;
@@ -244,8 +235,9 @@ inline bool NpcFlagIsSpiritGuideCompat(uint64 /*flags*/) { return false; }
 // ===============================================================================================================
 // GAME OBJECTS (the static portal and transport generators)
 // ===============================================================================================================
-// Whether a static portal may be used by this bot: T reads the template's faction, F's GameObjectTemplate has no faction (the
-// core checks the use of the game object itself), so nothing is refused (does less). Turtle keeps the legacy check.
+// Whether a static portal may be used by this bot: T reads the template's faction, F's GameObjectTemplate has no faction.
+// The planner only checks that the object is still a spellcaster; the core's interaction and use handlers refuse a bot that
+// may not click it, and the move fails then. Turtle keeps the legacy faction check.
 inline bool GameObjectFactionAllowsCompat(GameObjectTemplate const* /*data*/, Player* /*bot*/) { return true; }
 
 // The spell of a GAMEOBJECT_TYPE_SPELLCASTER: T `spellcaster.spellId`, F `spellCaster.spell` (GameObjectData.h:412).
@@ -286,10 +278,10 @@ inline bool TaxiPathNodePresentCompat(TaxiPathNodeList const& nodes, std::size_t
 // ===============================================================================================================
 class PlayerbotAI;
 
-// A stored flight link may carry this bot only when it knows both ends and can pay the fare: the from node (the bot
-// boards there, so Turtle's destination-only check is not enough), the faction of each end (the mount a team can use)
-// and the classic maps (the runtime flight links W5 builds) feed the pure per-link decision; the fare is the path's own
-// price, like the legacy check below it in getCost. A refused link costs -1 and the A* routes around it (cannot: travel).
+// A stored flight link may carry this bot when it knows the destination and can pay the fare; the departure node need not be
+// known (the executor learns it from the flight master), while both factions and the classic maps are still checked. The
+// fare is the path's own price, like the legacy check below it in getCost. A refused link costs -1 and the A* routes around
+// it (cannot: travel).
 inline bool TravelFlightLinkUsableCompat(Player* bot, TaxiPathEntry const* taxiPath, uint32 cGold)
 {
     if (!bot || !taxiPath)
@@ -301,7 +293,6 @@ inline bool TravelFlightLinkUsableCompat(Player* bot, TaxiPathEntry const* taxiP
     bool const cheater = bot->isTaxiCheater();
     uint32 const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
     ai::FlightLinkAccess access;
-    access.fromKnown = cheater || PlayerTaxiMaskKnowsCompat(bot, fromId);
     access.toKnown = cheater || PlayerTaxiMaskKnowsCompat(bot, toId);
     access.fareCopper = TaxiPathPriceCompat(taxiPath);
     access.botMoneyCopper = cGold;

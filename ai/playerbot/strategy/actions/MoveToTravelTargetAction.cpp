@@ -646,57 +646,47 @@ void ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
     if (tripDistance < ai::FLIGHT_TRANSPORT_MIN_TRIP_YD)
         return;
 
+    uint32 const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
+
     uint32 const fromNode = sObjectMgr->GetNearestTaxiNode(botLocation.getX(), botLocation.getY(),
         botLocation.getZ(), botLocation.GetMapId(), bot->GetTeam());
-    if (!fromNode || !bot->m_taxi.IsTaximaskNodeKnown(fromNode))
-        return;
-
-    TaxiNodesEntry const* fromEntry = sTaxiNodesStore.LookupEntry(fromNode);
-    if (!fromEntry || !fromEntry->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0])
-        return;
-    if (fromEntry->ContinentID != botLocation.GetMapId())
-        return;
+    TaxiNodesEntry const* fromEntry = fromNode ? sTaxiNodesStore.LookupEntry(fromNode) : nullptr;
 
     uint32 const toNode = sObjectMgr->GetNearestTaxiNode(location.getX(), location.getY(),
         location.getZ(), location.GetMapId(), bot->GetTeam());
-    if (!toNode || toNode == fromNode)
-        return;
-    if (!bot->m_taxi.IsTaximaskNodeKnown(toNode))
-        return;
-
-    TaxiNodesEntry const* toEntry = sTaxiNodesStore.LookupEntry(toNode);
-    if (!toEntry || !toEntry->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0])
-        return;
+    TaxiNodesEntry const* toEntry = toNode ? sTaxiNodesStore.LookupEntry(toNode) : nullptr;
 
     uint32 taxiPath = 0;
     uint32 fare = 0;
-    sObjectMgr->GetTaxiPath(fromNode, toNode, taxiPath, fare);
-    if (!taxiPath)
-        return;
+    if (fromNode && toNode)
+        sObjectMgr->GetTaxiPath(fromNode, toNode, taxiPath, fare);
 
     // Zone ids AND area levels both come from startup caches: the node-zone
     // cache (DBC node -> zone, built from loaded terrain at startup) and the
     // validated zone-level table. No WorldPosition::GetArea, no vmap load.
-    uint32 const destZoneId = sTravelMgr.GetTaxiNodeZoneId(toNode);
-    if (!destZoneId)
-        return;
+    uint32 const destZoneId = toNode ? sTravelMgr.GetTaxiNodeZoneId(toNode) : 0;
     int32 destAreaLevel = 0;
-    if (!sTravelMgr.TryGetValidatedAreaLevel(destZoneId, destAreaLevel) || destAreaLevel <= 0)
-        return;
-    AreaTableEntry const* destZone = sAreaTableStore.LookupEntry(destZoneId);
+    bool const destZoneLevel = destZoneId &&
+        sTravelMgr.TryGetValidatedAreaLevel(destZoneId, destAreaLevel) && destAreaLevel > 0;
+    AreaTableEntry const* destZone = destZoneId ? sAreaTableStore.LookupEntry(destZoneId) : nullptr;
     bool const destZoneIsCapital = destZone && (destZone->Flags[0] & uint32(AreaFlags::LinkedChat)) != 0;
-    uint32 const botLevel = bot->GetLevel();
     // Bot's own tile is always resident (the bot stands on it): no vmap load.
     bool const botInCapital = botLocation.HasAreaFlag(AreaFlags::LinkedChat);
-    if (!ai::FlightTransportDestinationUsable(botLevel, botInCapital, destAreaLevel, destZoneIsCapital))
-        return;
 
-    WorldPosition const landPos(toEntry->ContinentID, toEntry->Pos.X, toEntry->Pos.Y, toEntry->Pos.Z);
-    if (!ai::FlightTransportLegWorthwhile(tripDistance, botLocation.distance(location), landPos.distance(location)))
-        return;
-
+    ai::FlightPlanFacts facts;
+    facts.boardingMaster = fromNode && fromEntry && fromEntry->MountCreatureID[teamIdx] &&
+        fromEntry->ContinentID == botLocation.GetMapId();
+    facts.destinationNode = toNode && toEntry && toNode != fromNode && toEntry->MountCreatureID[teamIdx];
+    facts.destinationKnown = toNode && bot->m_taxi.IsTaximaskNodeKnown(toNode);
+    facts.route = taxiPath != 0;
+    facts.destinationUsable = destZoneLevel &&
+        ai::FlightTransportDestinationUsable(bot->GetLevel(), botInCapital, destAreaLevel, destZoneIsCapital);
+    facts.legWorthwhile = toEntry && ai::FlightTransportLegWorthwhile(tripDistance, tripDistance,
+        WorldPosition(toEntry->ContinentID, toEntry->Pos.X, toEntry->Pos.Y, toEntry->Pos.Z).distance(location));
     uint32 const trainerReserve = AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
-    if (!ai::FlightTransportAffordable(bot->GetMoney(), fare, trainerReserve))
+    facts.affordable = ai::FlightTransportAffordable(bot->GetMoney(), fare, trainerReserve);
+
+    if (!ai::DecideFlightTransportPlan(facts).planned)
         return;
 
     SET_AI_VALUE2(int32, "manual int", "flight from node", (int32)fromNode);
@@ -729,7 +719,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
         ClearFlightPlan(ai);
         return false;
     }
-    if (!bot->m_taxi.IsTaximaskNodeKnown(fromNode) || !bot->m_taxi.IsTaximaskNodeKnown(toNode))
+    if (!bot->m_taxi.IsTaximaskNodeKnown(toNode))
     {
         ClearFlightPlan(ai);
         return false;
@@ -1077,11 +1067,11 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             return true;
 
         TaxiNodesEntry const* stageEntry = sTaxiNodesStore.LookupEntry(planFrom);
-        if (!stageEntry || stageEntry->ContinentID != botLocation.GetMapId() ||
-            !bot->m_taxi.IsTaximaskNodeKnown(planFrom))
+        if (!stageEntry || stageEntry->ContinentID != botLocation.GetMapId())
         {
-            // Stale plan (unlearned node, cross-map master): drop it so the
-            // walk below resumes toward the final destination.
+            // Stale plan (cross-map master): drop it so the walk below resumes
+            // toward the final destination. An unlearned boarding node is not
+            // stale: the executor learns it at the flight master.
             ClearFlightPlan(ai);
         }
         else

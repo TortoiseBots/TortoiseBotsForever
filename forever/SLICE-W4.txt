@@ -507,3 +507,16 @@ ai/playerbot/strategy/actions/WorldBuffAction.cpp
 # The player talent command and the whisper `talents` word: the action runs the module's own talent
 # build table (host/TbTalents.cpp). Registered keys: TALENTS_KEYS in forever/tools/slice_gen_context.py.
 ai/playerbot/strategy/actions/ChangeTalentsAction.cpp
+# Queue formation and the group-leader dungeon gate: the "line target" value QueueFormation::GetTargetName names,
+# which `follow target` reads, so each follower in `.bot formation queue` walks behind the party member ahead of
+# it. The order is pure (ai/playerbot/policy/group/LineTargetPolicy.h). LINE_KEYS in
+# forever/tools/slice_gen_context.py registers it together with "near leader" (IsNearLeaderValue in
+# GroupValues.cpp, already on this list).
+ai/playerbot/strategy/values/LineTargetValue.cpp
+# Player toggles: the nowar and return strategies with their two actions, and the mimic consumable action. Each
+# header sits beside the class it defines; the faction action registers with the chat actions (its creator is in
+# ChatActionContext.h) and the mimic action with the packet actions. The master's item use reaches the bot through
+# forever/src/host/TbHostMimic.*; the keys are TOGGLE_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/generic/ReturnStrategy.cpp
+ai/playerbot/strategy/actions/FactionAction.cpp
+ai/playerbot/strategy/actions/MimicConsumableAction.cpp

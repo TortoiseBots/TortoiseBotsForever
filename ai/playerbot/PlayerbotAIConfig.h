@@ -451,10 +451,11 @@ public:
     {
         return zoneOrAreaId == 5536 || zoneOrAreaId == 5225 || zoneOrAreaId == 2040;
     }
-    // Relocate a random bot that keeps dying where its level cannot survive:
-    // after a successful rez, if the validated zone level exceeds bot level + 5
-    // with 2+ deaths and no master/group, teleport once to a validated
-    // level-fitting point and reset the death count. Default on; fail-closed.
+    // Relocate a pool (or otherwise masterless) bot that keeps dying where its level cannot survive: after a
+    // successful rez, if the validated level of the area it stands in exceeds its own by more than 5 (or it is in a
+    // guarded hostile town, a town death loop, or an isolated start zone) with the deaths the rule needs and no
+    // master/real-player group, teleport once to a validated level-fitting point and reset the death count. A sub-10
+    // bot woken outside its band goes home instead. Default on; fail-closed.
     bool relocateHopelessDeaths = true;
     // Random pause in seconds (min..max) before a free bot releases spirit after dying (0 disables).
     uint32 deathReleasePauseMinSec = 3;
@@ -562,18 +563,19 @@ public:
     // touched. 1.0 = off (no extra roll at all).
     float botLootRateUncommon = 1.0f;
     float botLootRateRare = 1.0f;
-    // Default-on bounded LFT fill: observe native queue (GetQueuedPlayers),
-    // identify human groups/instances and missing 1/1/3 roles, filter in-memory
-    // Headless random candidates by authoritative Turtle client LFT ranges,
-    // team/hardcore/state/role (AiFactory), and call core QueuePlayer through
-    // native offers. Unknown ranges fail closed; no role hook or DB tick scan.
+    // Default-on bounded Group Finder fill: a player's listing starts the timer,
+    // the same pass tops up the missing 1/1/3 roles from free pool bots (or the
+    // player's own bots), and a search posts bot-led listings. No per-tick world
+    // scan and nothing writes sLFGMgr.
     bool randomBotLftEnabled = true;
     uint32 randomBotLftUpdateInterval = 15000;
     uint32 randomBotLftMaxFillsPerInterval = 1;
-    // Issue #189: LFT role borrowing (respec a bot into a missing role) is
-    // opt-in and default-off. Default keeps each bot's own spec; a missing
+    // Role borrowing (respec a bot into a missing role) is opt-in and default-off. Default keeps each bot's own spec; a missing
     // role stays empty with a logged reason.
     bool randomBotLftAllowRoleBorrow = false;
+    // The Classical Group Finder: how many bot-led listings one faction may have on the board at once. A search tops the
+    // board up to this bound; 0 turns bot-led listings off while the player listing fill stays on.
+    uint32 groupFinderMaxBotListings = 2;
     // Issue #192: on-demand companion hiring (.bot hire + <Mercenary Hire>
     // recruiters). All costs are data, never hardcoded; the calculator in
     // runtime/HireCost.h is the single formula (party escalation for hires

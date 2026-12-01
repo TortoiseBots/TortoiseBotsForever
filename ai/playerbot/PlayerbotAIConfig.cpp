@@ -1018,6 +1018,7 @@ bool PlayerbotAIConfig::Initialize()
     randomBotLftUpdateInterval = config.GetIntDefault("AiPlayerbot.RandomBotLftUpdateInterval", 15000);
     randomBotLftMaxFillsPerInterval = config.GetIntDefault("AiPlayerbot.RandomBotLftMaxFillsPerInterval", 1);
     randomBotLftAllowRoleBorrow = config.GetBoolDefault("AiPlayerbot.RandomBotLftAllowRoleBorrow", false);
+    groupFinderMaxBotListings = config.GetIntDefault("AiPlayerbot.GroupFinderMaxBotListings", 2);
     // Issue #192: on-demand companion hiring (see PlayerbotAIConfig.h). All
     // bounds keep the level-scaled copper math inside 32 bits (multiplier x
     // base x level/60 can never overflow a uint32 at sane values).

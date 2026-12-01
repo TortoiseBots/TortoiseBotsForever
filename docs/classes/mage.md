@@ -82,7 +82,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - **Interrupts:** Casts *Counterspell* immediately upon detecting dangerous enemy spell casts, locking the school.
 - **Food & Drink Conjuration:** Conjures food and water out of combat for itself when it has none. You can also order conjuration with `.bot service <Name> conjure <food|water>` and trade it through the addon.
 - **Portals:** `.bot service <Name>` lists the portals the mage knows, and `.bot service <Name> portal <spellId>` casts one (the addon's service action does the same). Out of combat only, rune is free. Only the mage's group can use the portal, so invite the bot first.
-- **Portal Follow:** Not on ForeverCore yet.
+- **Portal Follow:** When you step through a party mage's city portal, your bots follow on their own: each walks to the portal and uses it, out of combat and with the follow strategy, and a mage bot that cast it goes last (at least five seconds). If the portal closes first, or forty-five seconds pass, the bot asks for the summon to you instead.
 - **Mana Gems & Runes:** Consumes the strongest mana gem held (Ruby down to Agate) below 40% mana in combat, re-conjuring gems between pulls. Uses *Dark Rune* below 40% mana when no ready gem is held (requires level 50).
 - **Party Buffs:** Maintains *Arcane Intellect* (and *Arcane Brilliance*), refreshing expiring buffs (under 15 seconds) and coordinating buff claims with other mages.
 - **Defensive Wards:** Casts *Mana Shield* at low health (also requires mana above medium) and *Ice Block* at critical health.

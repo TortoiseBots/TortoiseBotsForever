@@ -29,6 +29,7 @@
 #include "CinematicMgr.h"       // EndCinematicIfWatchingCompat (a core type: the table-only includers do not need it)
 #include "InstanceLockMgr.h"    // CanEnterAreaCompat (InstanceLock, MapDb2Entries)
 #include "MiscPackets.h"        // WorldPackets::Misc::MountSpecial (MountSpecialAnimCompat; TbCompat_D4.h pulls the same header)
+#include "host/TbGameObjectUse.h" // UsePortalObjectCompat: the core's interact check and the typed use packet
 #endif
 
 namespace tbcompat
@@ -400,11 +401,19 @@ template <class Init>
 inline void SplineSetTransportCompat(Init& /*init*/, Transport* /*transport*/) {}
 inline void SplinePointToTransportCompat(Transport* /*transport*/, float& /*x*/, float& /*y*/, float& /*z*/) {}
 
-// The game object portal of a travel path node: the spell id of a spellcaster game object entry (T: `spellcaster.spellId`, only for
-// GAMEOBJECT_TYPE_SPELLCASTER). Failure value: false ("not a portal object").
-inline bool PortalSpellOfGameObjectCompat(uint32 /*entry*/, uint32& /*spellId*/) { tbcompat::Unported(tbcompat::Feature::GameObjectUse); return false; }
-// Use the portal object if the bot can interact with it (T: GetGameObjectIfCanInteractWith, then the use packet). Failure value: false.
-inline bool UsePortalObjectCompat(Player* /*bot*/, GameObject* /*object*/) { tbcompat::Unported(tbcompat::Feature::GameObjectUse); return false; }
+// PROPER: the spell id of a spellcaster game object entry (T: `spellcaster.spellId`, only for GAMEOBJECT_TYPE_SPELLCASTER).
+// Failure value: false ("not a portal object").
+inline bool PortalSpellOfGameObjectCompat(uint32 entry, uint32& spellId)
+{
+    GameObjectTemplate const* info = sObjectMgr->GetGameObjectTemplate(entry);
+    if (!info || info->type != GAMEOBJECT_TYPE_SPELLCASTER)
+        return false;
+    spellId = info->spellCaster.spell;
+    return true;
+}
+// PROPER: use the portal object once the core's own interact check passes (T: GetGameObjectIfCanInteractWith, then the use
+// packet; F: tbhost::UseGameObject, the same check and the typed packet). Failure value: false ("could not use it").
+inline bool UsePortalObjectCompat(Player* bot, GameObject* object) { return tbhost::UseGameObject(bot, object); }
 
 // Where the flight the player is on ends (T: the last point of Taxi::Map of the player's taxi path). Failure value: false ("no known
 // destination").
@@ -565,12 +574,42 @@ inline void SendAddonMessageCompat(Player& /*to*/, char const* /*prefix*/, std::
 template <class Facade>
 inline void SendAddonChatCompat(Facade& /*facade*/, Player* /*from*/, Player* /*to*/, std::string const& /*text*/) { tbcompat::Unported(tbcompat::Feature::AddonChat); }
 
-// Party portal game objects (the mage portal the bot follows). Failure values: not a portal object / not blocked / cannot interact.
-inline bool PartyPortalSpellOfObjectCompat(GameObject* /*go*/, uint32& /*spellId*/) { tbcompat::Unported(tbcompat::Feature::GameObjectUse); return false; }
-// R9: "blocked" (true) when the flag cannot be read: the original answers true for an object the bot may not touch, so an unknown object is not touched.
-inline bool GameObjectNoInteractCompat(GameObject* /*go*/) { tbcompat::Unported(tbcompat::Feature::GameObjectUse); return true; }
-inline bool GameObjectCanInteractCompat(Player* /*bot*/, GameObject* /*go*/) { tbcompat::Unported(tbcompat::Feature::GameObjectUse); return false; }
-inline void SendGameObjectUseCompat(Player* /*bot*/, GameObject* /*go*/) { tbcompat::Unported(tbcompat::Feature::GameObjectUse); }
+// PROPER: party portal game objects (the mage portal the bot follows): a spellcaster object whose template is party-only and whose
+// spell, or a spell that spell triggers, teleports. Failure value: false ("not a party portal").
+inline bool PartyPortalSpellOfObjectCompat(GameObject* go, uint32& spellId)
+{
+    if (!go || !go->GetGOInfo())
+        return false;
+    GameObjectTemplate const* info = go->GetGOInfo();
+    if (info->type != GAMEOBJECT_TYPE_SPELLCASTER || !info->spellCaster.partyOnly)
+        return false;
+    if (!PortalSpellOfGameObjectCompat(info->entry, spellId))
+        return false;
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!spell)
+        return false;
+    if (spell->HasEffect(SPELL_EFFECT_TELEPORT_UNITS))
+        return true;
+    for (SpellEffectInfo const& effect : spell->GetEffects())
+    {
+        if (!effect.TriggerSpell)
+            continue;
+        SpellInfo const* triggered = sSpellMgr->GetSpellInfo(effect.TriggerSpell, DIFFICULTY_NONE);
+        if (triggered && triggered->HasEffect(SPELL_EFFECT_TELEPORT_UNITS))
+            return true;
+    }
+    return false;
+}
+// PROPER: "blocked" when the object carries the classic no-interact bit 0x10, this core's GO_FLAG_NOT_SELECTABLE: the client
+// cannot click such an object, so a bot steps through no portal it is not shown. Failure value: false ("not blocked").
+inline bool GameObjectNoInteractCompat(GameObject* go) { return go && go->HasFlag(GO_FLAG_NOT_SELECTABLE); }
+// PROPER: whether the core lets this bot use the object (its own world, flight and distance checks). Failure value: false.
+inline bool GameObjectCanInteractCompat(Player* bot, GameObject* go)
+{
+    return bot && go && bot->GetGameObjectIfCanInteractWith(go->GetGUID()) != nullptr;
+}
+// The use itself: this core has no unchecked send, so the interact check and the typed packet are one act.
+inline void SendGameObjectUseCompat(Player* bot, GameObject* go) { (void)UsePortalObjectCompat(bot, go); }
 
 // Taxi follow. Failure values: no endpoints / no node position.
 inline bool TaxiSourceDestinationCompat(Player* /*player*/, uint32& /*src*/, uint32& /*dst*/) { tbcompat::Unported(tbcompat::Feature::Taxi); return false; }

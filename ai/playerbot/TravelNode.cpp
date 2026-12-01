@@ -5,6 +5,7 @@
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/policy/travel/TravelGraphPolicy.h"
+#include "playerbot/policy/travel/TravelLinkPolicy.h"
 #include "playerbot/policy/travel/TravelWalkLegCachePolicy.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
@@ -18,6 +19,7 @@
 #include <regex>
 
 #include "ObjectMgr.h"
+#include "ConditionMgr.h"
 #include "PlayerbotAI.h"
 #include "SpellMgr.h"
 #include "host/TbSpellHelpers.h"
@@ -149,30 +151,35 @@ bool TravelCostContext::hasRealPlayerMaster()
     return realPlayerMaster == 1;
 }
 
-bool TravelCostContext::canUseAreaTrigger(uint32 triggerId)
+bool TravelCostContext::canUseAreaTrigger(uint32 triggerId, uint32 routeMapId)
 {
     auto const cached = areaTriggerUsable.find(triggerId);
     if (cached != areaTriggerUsable.end())
         return cached->second;
 
-    bool usable = true;
-
     AreaTriggerTeleport const* at = ObjectMgr::instance()->GetAreaTrigger(triggerId);
+    AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(triggerId);
 
-    if (usable && ai)
+    ai::travel_link::AreaTriggerFacts facts;
+    facts.recordKnown = at != nullptr;
+    facts.onRouteMap = atEntry && atEntry->ContinentID == routeMapId;
+    facts.destinationIsTram = at && at->Loc.GetMapId() == MAP_DEEPRUN_TRAM;
+    facts.hasRealPlayerMaster = hasRealPlayerMaster();
+
+    if (ai)
     {
         // Closed by AreaTriggerAction after the server refused to teleport this bot.
-        if (ai->GetAiObjectContext()->GetValue<time_t>("manual time", "area trigger refused::" + std::to_string(triggerId))->Get() > now)
-            usable = false;
-
-        // The Deeprun Tram is crossed by riding the train, which bots
-        // cannot board: a bot routed through it stood on the platform
-        // for good (13 of 2000 pool bots, live 2026-10-09). Masterless
-        // bots walk or fly between Stormwind and Ironforge instead.
-        if (usable && at && at->Loc.GetMapId() == MAP_DEEPRUN_TRAM && !hasRealPlayerMaster())
-            usable = false;
+        facts.refusedEarlier =
+            ai->GetAiObjectContext()->GetValue<time_t>("manual time", "area trigger refused::" + std::to_string(triggerId))->Get() > now;
     }
 
+    // The core checks these same non-grouped conditions when the bot crosses the trigger; asking them here skips the
+    // leg while planning instead of after the bot walked to it.
+    if (bot && facts.recordKnown && facts.onRouteMap)
+        facts.conditionPasses = sConditionMgr->IsObjectMeetingNotGroupedConditions(
+            CONDITION_SOURCE_TYPE_AREATRIGGER_CLIENT_TRIGGERED, triggerId, bot);
+
+    bool const usable = ai::travel_link::AreaTriggerUsable(facts);
     areaTriggerUsable.emplace(triggerId, usable);
     return usable;
 }
@@ -186,8 +193,7 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
 
 float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
 {
-    // The A* takes walks, area triggers, transport legs and flight paths; teleport-spell and static-portal links are no
-    // route here (the host's logged rescue is the only travel teleport), and an unknown type is no route either.
+    // Every known link type is a route candidate; an unknown one is no route.
     if (!ai::travel_graph::LinkUsableOnForever(uint8(getPathType())))
         return -1;
 
@@ -203,8 +209,46 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
         //Check if we can use this area trigger.
         if (getPathType() == TravelNodePathType::areaTrigger && pathObject)
         {
-            if (!context.canUseAreaTrigger(getPathObject()))
+            uint32 const routeMapId = path.empty() ? context.mapId : path.front().GetMapId();
+            if (!context.canUseAreaTrigger(getPathObject(), routeMapId))
                 return -1;
+        }
+
+        if (getPathType() == TravelNodePathType::staticPortal)
+        {
+            // The link is a spellcaster game object; the core decides whether this bot may click it. A stored link whose
+            // template is gone is no route.
+            GameObjectTemplate const* data = pathObject ? sObjectMgr->GetGameObjectTemplate(pathObject) : nullptr;
+
+            if (!data || data->type != GAMEOBJECT_TYPE_SPELLCASTER)
+                return -1;
+        }
+
+        if (getPathType() == TravelNodePathType::teleportSpell)
+        {
+            if (pathObject == ai::travel_link::kHearthstoneSpell)
+            {
+                // An item use to the bind point: no spell-book entry, cooldown or fixed destination to ask about. The
+                // edge is only added when the hearthstone action is useful.
+                if (!bot->IsAlive())
+                    return -1;
+            }
+            else
+            {
+                ai::travel_link::TeleportFacts facts;
+                facts.alive = bot->IsAlive();
+                facts.inCombat = bot->IsInCombat();
+                facts.knowsSpell = pathObject && bot->HasSpell(pathObject);
+                facts.spellReady = pathObject && sServerFacade.IsSpellReady(bot, pathObject);
+                facts.hasDestination = pathObject && sSpellMgr->GetSpellTargetPosition(pathObject, EFFECT_0) != nullptr;
+
+                if (context.ai)
+                    facts.hasReagents = pathObject &&
+                        context.ai->GetAiObjectContext()->GetValue<uint32>("has reagents for", pathObject)->Get() > 0;
+
+                if (!ai::travel_link::TeleportUsable(facts))
+                    return -1;
+            }
         }
 
         if (getPathType() == TravelNodePathType::flightPath && pathObject)
@@ -217,8 +261,9 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
             if (!taxiPath)
                 return -1;
 
-            // A flight link carries the bot only when it knows both ends and can pay the fare (faction and classic maps
-            // feed the same pure decision); the route refuses the link and picks another target otherwise.
+            // A flight link carries the bot only when it knows the destination and can pay the fare (faction and classic
+            // maps feed the same pure decision; the executor learns the boarding node at the flight master); the route
+            // refuses the link and picks another target otherwise.
             if (!tbhost::travel::FlightLinkUsable(bot, taxiPath, cGold))
                 return -1;
 
@@ -240,6 +285,8 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
         return -1;
 
 
+    // The portal stub of the A* already carries the teleport leg's time (a minute for a class teleport, the hearthstone's
+    // (10 - deaths) minutes); the link itself costs its baseline 0.1 s like every other non-walk link.
     if (getPathType() != TravelNodePathType::walk)
         timeCost = extraCost * modifier;
     else
@@ -1663,9 +1710,6 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
     if (start == goal)
         return TravelNodeRoute();
 
-    if(!start->hasRouteTo(goal))
-        return TravelNodeRoute();
-
     //Basic A* algoritm
     std::unordered_map<TravelNode*, TravelNodeStub> m_stubs;
 
@@ -1689,6 +1733,8 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
     };
 
     std::vector<TravelNode*> portNodes;
+    // Where the per-bot teleport edges land: the only nodes outside `start` they can enter the static graph through.
+    std::vector<TravelNode*> teleportLandings;
 
     // Everything the edge costs need to know about the bot, resolved once for
     // the whole search instead of on every edge.
@@ -1740,9 +1786,99 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
         }
         else
             startStub->currentGold = bot->GetMoney();
+
+        // A bot close to home may as well walk; the hearthstone leg costs (10 - deaths) minutes, so it wins only for a
+        // long trip. The edge starts at the bot's own node and lands at the home-bind node.
+        if (ai)
+        {
+            AiObjectContext* context = ai->GetAiObjectContext();
+
+            if (AI_VALUE2(bool, "action useful", "hearthstone") && bot->IsAlive())
+            {
+                TravelNode* homeNode = sTravelNodeMap.GetNode(AI_VALUE(WorldPosition, "home bind"), nullptr, 50.0f);
+                if (homeNode)
+                {
+                    PortalNode* portNode = new PortalNode(start);
+                    portNode->SetPortal(start, homeNode, ai::travel_link::kHearthstoneSpell);
+
+                    childNode = &m_stubs.insert(std::make_pair(portNode, TravelNodeStub(portNode))).first->second;
+
+                    childNode->currentGold = startStub->currentGold;
+                    childNode->m_g = float(ai::travel_link::HearthstoneSeconds(AI_VALUE(uint32, "death count")));
+                    childNode->m_h = childNode->dataNode->fDist(goal) / unitSpeed;
+                    childNode->m_f = childNode->m_g + childNode->m_h;
+
+                    open.emplace_back(childNode->m_f, childNode);
+                    std::push_heap(open.begin(), open.end(), openLess);
+                    childNode->open = true;
+                    portNodes.push_back(portNode);
+                    teleportLandings.push_back(homeNode);
+                }
+            }
+        }
+
+        // A class teleport the bot knows is an edge to the node at its landing point. It costs a minute, so a short walk
+        // stays on foot; the cast itself is checked per edge in getCost.
+        for (uint32 spellId : ai::travel_link::kTeleportSpells)
+        {
+            if (!bot->IsAlive() || bot->IsInCombat())
+                continue;
+
+            if (!bot->HasSpell(spellId))
+                continue;
+
+            if (!sServerFacade.IsSpellReady(bot, spellId))
+                continue;
+
+            SpellTargetPosition const* telePos = sSpellMgr->GetSpellTargetPosition(spellId, EFFECT_0);
+            if (!telePos)
+                continue;
+
+            if (ai)
+            {
+                AiObjectContext* context = ai->GetAiObjectContext();
+                if (AI_VALUE2(uint32, "has reagents for", spellId) == 0)
+                    continue;
+            }
+
+            WorldPosition telePosition(telePos);
+            TravelNode* landingNode = sTravelNodeMap.GetNode(telePosition, nullptr, 10.0f);
+            if (!landingNode)
+                continue;
+
+            PortalNode* portNode = new PortalNode(start);
+            portNode->SetPortal(start, landingNode, spellId);
+
+            childNode = &m_stubs.insert(std::make_pair(portNode, TravelNodeStub(portNode))).first->second;
+
+            childNode->currentGold = startStub->currentGold;
+            childNode->m_g = float(ai::travel_link::kTeleportSpellSeconds);
+            childNode->m_h = childNode->dataNode->fDist(goal) / unitSpeed;
+            childNode->m_f = childNode->m_g + childNode->m_h;
+
+            open.emplace_back(childNode->m_f, childNode);
+            std::push_heap(open.begin(), open.end(), openLess);
+            childNode->open = true;
+            portNodes.push_back(portNode);
+            teleportLandings.push_back(landingNode);
+        }
     }
 
-    if (open.size() == 0 && !start->hasRouteTo(goal))
+    // The node walk cannot see the per-bot teleport edges, so the goal counts as reachable when the static walk reaches
+    // it or when one of their landing nodes does. Settling that first keeps an unreachable goal from expanding the start
+    // continent's graph in the A* for nothing.
+    bool reachable = start->hasRouteTo(goal);
+    if (!reachable)
+    {
+        for (TravelNode* landing : teleportLandings)
+            if (landing == goal || landing->hasRouteTo(goal))
+            {
+                reachable = true;
+                break;
+            }
+    }
+
+    if (!reachable)
     {
         sLog.outDetail("TortoiseBots: Travel route unreachable from '%s' to '%s': no connected route",
             start->getName().c_str(), goal->getName().c_str());
@@ -2002,6 +2138,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                     {
                         endPath.clear();
                         badEndNodes.push_back(endNode);
+                        route.cleanTempNodes();
                         break;
                     }
                 }
@@ -2080,6 +2217,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
             }
 
             badStartNodes.push_back(startNode);
+            route.cleanTempNodes();
         }
     }
 
@@ -2110,17 +2248,20 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
             for (auto& endNode : endNodes)
             {
                 TravelNodeRoute route = getRoute(botNode, endNode, bot);
+
+                if (route.isEmpty())
+                    continue;
+
                 route.addTempNodes({botNode});
 
-                if (!route.isEmpty())
-                {
-                    std::vector<WorldPosition> routePoints;
-                    for (auto& p : route.GetNodes())
-                        routePoints.push_back(*p->getPosition());
-                    testPathToLoop(startPos, endPos, unit, uid, routePoints, "route");
-                    return route;
-                }
+                std::vector<WorldPosition> routePoints;
+                for (auto& p : route.GetNodes())
+                    routePoints.push_back(*p->getPosition());
+                testPathToLoop(startPos, endPos, unit, uid, routePoints, "route");
+                return route;
             }
+
+            delete botNode;
         }
     }
 

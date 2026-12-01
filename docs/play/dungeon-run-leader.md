@@ -143,7 +143,7 @@ A player can ask the server to fill his own group with bots:
 .bot lfg leave
 ```
 
-The caller becomes the party's leader and the module adds bots one at a time, on its own timer (`AiPlayerbot.RandomBotLftUpdateInterval`, default `15000` ms, clamped 5000–60000 ms) at most `AiPlayerbot.RandomBotLftMaxFillsPerInterval` per pass (default 1), while `AiPlayerbot.RandomBotLftEnabled` is on (default 1). `status` names the dungeon, the role, the slots still open and the bots already added; `leave` releases them. This is not the run leader: a bot LFG group with its own leader is not on ForeverCore yet.
+The caller becomes the party's leader and the module adds bots one at a time, after `AiPlayerbot.RandomBotLftUpdateInterval` (default `15000` ms, clamped 5000–60000 ms) and at most `AiPlayerbot.RandomBotLftMaxFillsPerInterval` per pass (default 1), while `AiPlayerbot.RandomBotLftEnabled` is on (default 1). `status` names the dungeon, the role, the slots still open and the bots already added; `leave` releases them. This is not the run leader. A Group Finder listing uses the same fill with the timer started by the listing, and a bot-led listing joins you to a group that already has four bots.
 
 ## Run leader
 

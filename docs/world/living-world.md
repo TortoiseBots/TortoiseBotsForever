@@ -51,7 +51,7 @@ With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bo
 
 | Activity | How it works |
 | :--- | :--- |
-| **Zone travel** | Free bots walk (and swim) to their destination, fly a flight path from a flight master, board a boat, a zeppelin or the Deeprun Tram, and ride the lifts. A destination area may be at most five levels above the bot; a trip whose walk crosses a hostile-faction town or a far-higher area is refused before it starts. |
+| **Zone travel** | Free bots walk (and swim) to their destination, fly a flight path from a flight master, board a boat, a zeppelin or the Deeprun Tram, ride the lifts, and use the shortcuts they have: a mage's or druid's class teleport, a hearthstone trip home, a spellcaster portal, or an area trigger whose conditions the bot meets. A destination area may be at most five levels above the bot; a trip whose walk crosses a hostile-faction town or a far-higher area is refused before it starts. |
 | **Grinding** | Bots pick level-appropriate creatures within sight distance and fight them with their class rotation. |
 | **Grind-spot ladder** | A grind destination's creatures sit between two levels below and one level above the bot (two above from level 10), so a bot moves on as it outgrows an area. |
 | **Questing** | Bots accept level-appropriate quests, do the objectives and turn them in. See the rules below. |
@@ -68,13 +68,13 @@ With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bo
 <details>
 <summary>Travel & getting unstuck in detail</summary>
 
-Bots choose a destination, then walk it. Three rescues cover the cases walking cannot:
+Bots choose a destination, then travel to it. Three rescues cover the cases travel cannot:
 
 - A bot that fails three times at the same spot within 20 minutes is rescued by its unstuck escape: a hearthstone back to its bind point, or a repop.
 - A trip that makes no progress until the retry limit is given up on with a teleport instead: with [`AiPlayerbot.StuckTravelTeleport`](../server/settings/world-population.md#aiplayerbotstucktravelteleport) on (it is), a masterless bot with no real player within 150 yards of either end is placed next to its destination, at most once every ten minutes.
 - A bot trapped off the walking graph (an island or a floor pocket) is moved to the nearest route node instead, under the same "nobody watching" rule.
 
-Teleports are never routine movement. Travel out of the box is on foot (and by swimming), by flight path from a flight master, by boat or zeppelin, on the Deeprun Tram, and by the lifts; the travel graph chooses among them. Not every errand is a travel destination yet: an auction house, mailbox, boss or gathering node is not chosen, and the city, guild-meeting, mount-vendor and pet/trade-trainer trips are still reduced (see [#302](https://github.com/TortoiseBots/TortoiseBotsForever/issues/302) and [#583](https://github.com/TortoiseBots/TortoiseBotsForever/issues/583)).
+Travel out of the box is on foot (and by swimming), by flight path from a flight master, by boat or zeppelin, on the Deeprun Tram, and by the lifts; the travel graph chooses among them. It also knows the magical shortcuts, all costed in travel time so a short walk still wins: a class teleport the bot knows (the six mage city teleports and the druid's Moonglade) costs a minute, a hearthstone trip home costs ten minutes minus the bot's deaths (never less than the two-second floor), and a spellcaster portal adds a small fixed cost to the walk to it. Area-trigger legs are planned only when the trigger has a teleport record, is on the bot's map, its conditions pass for the bot, and (for the Deeprun Tram) the bot has a real player master; a leg that fails is skipped while planning, not after the walk. Not every errand is a travel destination yet: an auction house, mailbox, boss or gathering node is not chosen, and the city, guild-meeting, mount-vendor and pet/trade-trainer trips are still reduced (see [#302](https://github.com/TortoiseBots/TortoiseBotsForever/issues/302) and [#583](https://github.com/TortoiseBots/TortoiseBotsForever/issues/583)).
 
 </details>
 
@@ -147,14 +147,14 @@ With the grant off (or for what it does not cover), the purchase path remains: a
 Bots keep themselves going between fights:
 
 - **Eating and drinking at once:** out of combat a resting bot eats and drinks in one sitting.
-- **Stop lines:** a resting bot eats and drinks until 50% health and 85% mana, the lines the engine uses when it has no item cheat (pool bots on this build never get the cheat). A rest order tops it to 100%.
+- **Stop lines:** a resting bot eats and drinks until 50% health and 85% mana, the lines the engine uses when it has no item cheat (a pool bot with the item cheat, on by default, eats and drinks to full). A rest order tops it to 100%.
 - **Interruption:** a resting bot stands up and fights when something attacks it; entering combat also ends a rest order.
 - **Food supply:** pool bots receive level-fitting food and water on login and on level-up (`TortoiseBots.AutoFood`); your own alts buy theirs.
 - **Mage conjuration:** a mage bot in a group conjures food and water and trades it to members who have none, when its own mana allows.
 
 ## Not on ForeverCore yet
 
-- The full travel destination and errand set: auction-house, mailbox, boss and gathering-node destinations, and the city, guild-meeting, mount-vendor and pet/trade-trainer trips, are not chosen by the travel brain yet ([#302](https://github.com/TortoiseBots/TortoiseBotsForever/issues/302), [#583](https://github.com/TortoiseBots/TortoiseBotsForever/issues/583)); walking, flight paths, boats, zeppelins, the tram and lifts work.
+- The full travel destination and errand set: auction-house, mailbox, boss and gathering-node destinations, and the city, guild-meeting, mount-vendor and pet/trade-trainer trips, are not chosen by the travel brain yet ([#302](https://github.com/TortoiseBots/TortoiseBotsForever/issues/302), [#583](https://github.com/TortoiseBots/TortoiseBotsForever/issues/583)); walking, flight paths, boats, zeppelins, the tram, lifts and the magical shortcuts work.
 - The Turtle starting kit's thrown-weapon seeding. (A fresh pool bot does get the module's own one-time spawn kit and its four bag slots, above.)
 - Camping sessions with a tent; the "stay at an inn hub" leisure trip exists, the camp kit does not.
 - Offline AHBot stocking and buying; online free bots use the auction house directly when `TortoiseBots.World.Auction = 1` (see [Bot economy](economy.md)).

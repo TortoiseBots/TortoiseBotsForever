@@ -414,6 +414,19 @@ void ApplyBattlegroundCombatKit(Player* player, PlayerbotAI* const facade, Engin
         combatEngine->removeStrategy("follow");
 }
 
+// A feral cat prowls out of combat, before it picks the fight: an attack order enters the combat engine and starts
+// the fight, so a Prowl row only in that engine loses the race to the mob's aggro. Out of combat the kit needs only
+// the "stealth" marker: a free druid's non-combat spec strategy is the class's healer placeholder (FreeKitPolicy.h),
+// not "dps feral". The bear kit gets nothing.
+void ApplyDruidCatProwlKit(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
+{
+    if (!player || !nonCombatEngine || player->GetClass() != CLASS_DRUID)
+        return;
+    if (KitSpecTab(player, facade) != 1 || EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK))
+        return;
+    nonCombatEngine->addStrategies("stealth", "stealth dps feral pve", NULL);
+}
+
 // "battleground" is the strategy PlayerbotAI::UpdateAIGroupMaster looks for in the non-combat engine of a bot inside a match (it resets the
 // strategies on every tick without it). A free bot has no grind in a battleground.
 void ApplyBattlegroundNonCombatKit(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
@@ -569,7 +582,12 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
                     combatEngine->addStrategies("tank feral", "tank assist", "pull", "pull back", "close", "tank face", "cure", "buff", "cc", "aoe", "boost", NULL);
                     return;
                 }
-                combatEngine->addStrategies("dps feral", "dps assist", "close", "behind", "cure", "buff", "cc", "aoe", "boost", NULL);
+                // Prowl opener: "stealth dps feral pve" is one of the class update action's derived kits
+                // (DruidActions.h), and it is armed here directly as well. The update action runs off the "in pve"
+                // trigger, which is checked once per 5 s (GenericTriggers.h): a cat that reached its mob in that
+                // window had no Prowl row at all and simply walked into the fight. The "stealth" placeholder stays
+                // because that update action requires it to keep the derived kit.
+                combatEngine->addStrategies("dps feral", "dps assist", "close", "behind", "stealth", "stealth dps feral pve", "cure", "buff", "cc", "aoe", "boost", NULL);
                 AddDefaultOffSpecStrategy(player, facade, combatEngine, tab);
             }
             else if (tab == 0)
@@ -692,6 +710,8 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         // The mount toggle: without it CheckMountStateAction::isUseful refuses every
         // unmounted bot, so a bot that owns a mount would never ride it.
         nonCombatEngine->addStrategy("mount");
+        // Steps a bot off a real player it overlaps; the trigger reads nothing else and stays quiet otherwise.
+        nonCombatEngine->addStrategy("collision");
         // TB gives every bot outside a battleground the duel strategy (AiFactory.cpp:1489-1495): its rows answer the
         // challenge and take the duel's own opponent as the target, for a free bot and a hired one alike.
         if (player && !player->InBattleground())
@@ -707,6 +727,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         // as the full build gates its rpg strategy.
         if (sPlayerbotAIConfig.autoDoQuests)
             nonCombatEngine->addStrategy("rpg");
+        ApplyDruidCatProwlKit(player, facade, nonCombatEngine);
         return;
     }
     if (!player)
@@ -745,6 +766,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             {
                 bool const tank = EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK);
                 nonCombatEngine->addStrategies(tank ? "tank feral" : "dps feral", tank ? "tank assist" : "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);
+                ApplyDruidCatProwlKit(player, facade, nonCombatEngine);
                 return;
             }
             nonCombatEngine->addStrategies(tab == 0 ? "balance" : "restoration", "dps assist", followStrategy, "cure", "buff", "food", "loot", "roll", "default", "boost", "aoe", "cc", NULL);

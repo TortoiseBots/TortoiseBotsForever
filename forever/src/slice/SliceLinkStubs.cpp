@@ -30,7 +30,6 @@
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/Talentspec.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
-#include "playerbot/strategy/actions/CheatAction.h"
 #include "playerbot/strategy/actions/EquipAction.h"
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/strategy/actions/FankrissRaidActions.h"
@@ -188,8 +187,6 @@ void EndFishingSession(PlayerbotAI*, char const*) { NoteMisc(); }
 // BotAreaTriggers.cpp
 void UpdateBotAreaTriggers(Player*, BotAreaTriggerState&, std::vector<uint32_t> const*) { NoteMisc(); }
 
-// CheatAction.cpp: the mask of cheats a config string names. 0 = none (the cheat actions are not in the slice).
-BotCheatMask CheatAction::GetCheatMask(std::string) { NoteMisc(); return BotCheatMask(0); }
 // UseMeetingStoneAction.cpp: no spot found beside the summoner.
 bool SummonAction::FindSpotBeside(Player*, Player*, float, float, float&, float&, float&) { NoteMisc(); return false; }
 // ItemUsageValue.cpp: the reagent and vendor tables are not built.
@@ -277,7 +274,7 @@ bool TalentSpec::CheckTalentLink(std::string, std::ostringstream*) { NoteSpecs()
 uint32 TalentSpec::LeveltoPoints(uint32) { NoteSpecs(); return 0; }
 void TalentSpec::SetPublicNote(Player*) { NoteSpecs(); }
 
-// PlayerbotFactory.cpp: the five pet and ammo members are real since slice 11 (forever/src/host/TbHostPetFactory.cpp).
+// PlayerbotFactory.cpp: the five pet and ammo members are real since slice 11 (forever/src/host/TbHostPetFactory.cpp); InitThrown is real there too now.
 
 // PlayerbotDbStore.cpp: real implementation lives in forever/src/slice/SliceDbStore.cpp.
 

@@ -2078,6 +2078,9 @@ bool AtWarTrigger::IsActive()
         if (repState->Flags.HasFlag(ReputationFlags::Hidden))
             continue;
 
+        if (repState->Flags.HasFlag(ReputationFlags::Header))
+            continue;
+
         if (repState->Flags.HasFlag(ReputationFlags::Peaceful))
             continue;
 

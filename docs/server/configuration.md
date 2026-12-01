@@ -72,7 +72,7 @@ Every setting is documented in a settings page:
 | [World population & immersion](settings/world-population.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Pool sizing, wander limits, greetings, guilds, and gear upkeep. |
 | [Economy & auction house](settings/economy.md) | `aiplayerbot.conf` | The bot-run Auction House market, vendor trips, mounts and gear upkeep. |
 | [Guild orders](settings/guild-orders.md) | `tortoisebots.conf` | The shared bot rank and guild bank access. |
-| [Dungeon finder & battlegrounds](settings/queues.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Dungeon-party fill (`.bot lfg`) and battleground queues. |
+| [Group Finder & battlegrounds](settings/queues.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Group Finder fill, bot-led listings and battleground queues. |
 | [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf` + `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
 | [Diagnostic logging](settings/logging.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Module log levels, telemetry streams, CSV logs, and per-bot action log rotation. |
 

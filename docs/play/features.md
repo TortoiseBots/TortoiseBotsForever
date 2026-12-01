@@ -143,7 +143,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free bots who are in a guild mail surplus gold and materials to guildmates | Yes | `TortoiseBots.World.GuildMail = 1` | [Social](../world/social.md) |
 | Free bots seek world PvP | Yes | `AiPlayerbot.WorldPvpSeek = 2`, `AiPlayerbot.WorldPvpSeekBotPercent = 25` | [PvP](../world/queues.md) |
 | Free bots chase rare spawns | Yes | `AiPlayerbot.HuntRares = 1` | [Living world](../world/living-world.md) |
-| Free bots pick a destination and travel there by foot, flight path, boat, zeppelin, tram or lift | Always | — (`AiPlayerbot.GenerateTravelNodes = 1` builds and saves the graph) | [Travel](../world/living-world.md) |
+| Free bots pick a destination and travel there by foot, flight path, boat, zeppelin, tram or lift, a known class teleport, a hearthstone trip home or a spellcaster portal | Always | — (`AiPlayerbot.GenerateTravelNodes = 1` builds and saves the graph) | [Travel](../world/living-world.md) |
 | Travel for quests, grind spots, towns, vendors and repairs, and leaving an outgrown zone | Yes | — | [Living world](../world/living-world.md) |
 | Free bots travel to a class trainer that teaches them a spell they can learn and pay for | Yes | — | [Living world](../world/living-world.md) |
 | Travel to the auction house, mail, bosses or gathering nodes as a destination | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
@@ -192,8 +192,9 @@ These are the party orders both the `.tb order` console command and the addon's 
 
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
-| `.bot lfg join <dungeon id> <tank\|healer\|dps>` fills your group with free bots | Yes | `AiPlayerbot.RandomBotLftEnabled = 1` | [Dungeon fill](../world/queues.md) |
-| Bots keep the role they have; no borrowing a role | Yes | `AiPlayerbot.RandomBotLftAllowRoleBorrow = 0` | [Dungeon fill](../world/queues.md) |
+| Group Finder listings are filled with free bots, and searches show bot-led groups | Yes | `AiPlayerbot.RandomBotLftEnabled = 1` | [Group Finder](../world/queues.md) |
+| `.bot lfg join <dungeon id> <tank\|healer\|dps>` runs the same fill manually | Yes | `AiPlayerbot.RandomBotLftEnabled = 1` | [Group Finder](../world/queues.md) |
+| Bots keep the role they have; no borrowing a role | Yes | `AiPlayerbot.RandomBotLftAllowRoleBorrow = 0` | [Group Finder](../world/queues.md) |
 | Battleground fill for human WSG, AB and (opt-in) AV queues | No | `TortoiseBots.Bg.Enable = 0` | [Battlegrounds](../world/queues.md) |
 | Bot-only battleground matches | No | `TortoiseBots.Bg.Autonomous = 0` | [Battlegrounds](../world/queues.md) |
 | Alterac Valley fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `av`) | [Battlegrounds](../world/queues.md) |

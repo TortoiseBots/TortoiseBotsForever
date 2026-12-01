@@ -33,6 +33,7 @@ public:
         creators["dire bear form"] = &dire_bear_form;
         creators["cat form"] = &cat_form;
         creators["travel form"] = &travel_form;
+        creators["stealth"] = &stealth;
     }
 
 private:
@@ -100,6 +101,11 @@ private:
     ACTION_NODE_P(cat_form, "cat form", "caster form");
 
     ACTION_NODE_P(travel_form, "travel form", "caster form");
+
+    // Prowl is a cat-form ability: a caster-form cat shifts first (the engine
+    // runs the prerequisite and the prowl lands on a later tick), so the
+    // out-of-combat prowl row works for a free bot too.
+    ACTION_NODE_P(stealth, "stealth", "cat form");
 };
 
 DruidStrategy::DruidStrategy(PlayerbotAI* ai) : ClassStrategy(ai)

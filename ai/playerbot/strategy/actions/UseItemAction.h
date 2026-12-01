@@ -13,8 +13,8 @@
 namespace ai
 {
     // The hand-built Spell of the Turtle item-cheat paths (a lock opened without its key, a poison cast onto the weapon).
-    // ForeverCore casts an item through Player::CastItemUseSpell, so no such Spell exists here and no compiled path builds
-    // one: the call sites that still name it (the poison item cheat, the mimic consumable) answer "not cast" first.
+    // ForeverCore casts an owned item through Player::CastItemUseSpell, so no such Spell exists here: the poison item
+    // cheat answers "not cast" first.
     class BotUseItemSpell;
 
     class UseAction : public ChatCommandAction, public Qualified

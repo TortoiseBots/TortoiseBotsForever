@@ -48,7 +48,7 @@ inline constexpr std::array<KindInfo, static_cast<size_t>(TKinds)> kTripKinds = 
     { "flight", "Flight paths taken", "Flight paths taken", 700, true, "" },
     { "hearth", "Times hearthed", "Times hearthed", 280, true, "" },
     { "summon", "Summons accepted", "Summons accepted", 9, false, "a summon request is answered (host/TbHostSummonFlow.cpp), but the bot that accepts is one a player drives, and the baseline counts only bots playing on their own" },
-    { "portal", "Mage portals taken", "Mage portals taken", 7, false, "ForeverCore has no portal-use handler for a bot (ai/playerbot/strategy/actions/MovementActions.cpp, portal leg refused)" },
+    { "portal", "Mage portals taken", "Mage portals taken", 7, false, "a portal is taken only by a bot its player master leads through, and the baseline counts only bots playing on their own" },
 } };
 
 inline constexpr std::array<KindInfo, static_cast<size_t>(IKinds)> kItemKinds = { {

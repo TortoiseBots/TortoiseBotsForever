@@ -6,19 +6,19 @@
 #include <cstdint>
 #include <vector>
 
-// Which links of the travel node graph count as a route (W4 review fixes, decisions 1 and 2 of the W4 A1+A2 round,
-// plus W5T: flight and transport legs are routes too, flown and ridden through the W5 host seams).
+// Which links of the travel node graph count as a route.
 //
-// The graph loads every link the node store holds (walk, area trigger, transport, flight path, teleport spell, static portal), but
-// on ForeverCore the A* (TravelNodePath::getCost) only takes some of them: decision D4 allows
-// no travel teleport but the host's logged rescue, so the teleport-spell and static-portal links are refused. A link
-// the A* refuses is not a route, and nothing that asks "can I get there" may count it:
+// The graph loads every link the node store holds (walk, area trigger, transport, flight path, teleport spell, static
+// portal), and the A* (TravelNodePath::getCost) may take all of them. A link the A* refuses is not a route, and nothing
+// that asks "can I get there" may count it:
 //  * TravelNode::getNodeMap (hasRouteTo, getRouteSize) skips it, so a goal that only a refused link reaches is unreachable;
 //  * TravelMgr::LoadMapTransfers adds no map transfer for it, so MapTransDistance does not call a cross-continent goal
 //    "finite" because of a link nobody can take (the bot would re-pick that destination on every pick).
-// A flight link is usable only for a bot that knows both ends and can pay the fare, a transport link is boarded through
-// tbhost::ride: those per-bot checks live in getCost (TravelFlightLinkUsableCompat), this gate only names the types the
-// A* may take at all. Turtle answers every type usable, as it always did.
+// A flight link is usable for a bot that knows the destination node and can pay the fare (the departure node need not be
+// known: the executor learns it at the flight master), an area trigger only when its record, map, conditions and tram rule
+// pass for the bot, a teleport spell only when the bot can cast it, and a static portal only when the object is still a
+// spellcaster: those per-bot checks live in getCost (TravelFlightLinkUsableCompat / TravelLinkPolicy.h). This gate only
+// names the types the A* may take at all, because reachability and map transfers are asked without a bot.
 // `type` is TravelNodePathType as its number.
 namespace ai
 {
@@ -32,18 +32,18 @@ namespace ai
         constexpr std::uint8_t kTeleportSpell = 5;
         constexpr std::uint8_t kStaticPortal = 6;
 
-        // ForeverCore: walks, area triggers, transport legs and flight paths (the core teleports the bot when it crosses
-        // the trigger itself; flights and rides go through the W5 host seams, never instant flight or teleport).
-        // An allowlist: none (0) and any out-of-range database value are not routes either.
-        inline bool LinkUsableOnForever(std::uint8_t type)
-        {
-            return type == kWalk || type == kAreaTrigger || type == kTransport || type == kFlightPath;
-        }
-
         // A link type the graph knows (walk .. static portal). The loader refuses the rest (0 and out of range) on ForeverCore.
         inline bool LinkTypeKnown(std::uint8_t type)
         {
             return type >= kWalk && type <= kStaticPortal;
+        }
+
+        // Every known link is a route candidate (walk, area trigger, transport, flight path, teleport spell, static
+        // portal); the per-bot checks that refuse one live in getCost. An allowlist: none (0) and any out-of-range
+        // database value are not routes either.
+        inline bool LinkUsableOnForever(std::uint8_t type)
+        {
+            return LinkTypeKnown(type);
         }
 
         // A link becomes a map transfer (a cross-map shortcut of MapTransDistance) only when it joins two maps and may be used.

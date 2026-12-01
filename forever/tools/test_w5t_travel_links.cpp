@@ -1,5 +1,5 @@
-// W5T: the W4 travel graph uses W5 flight and transport links (forever/docs/REVIEW-W5T-NOTES.md).
-// Step 1 (fails before the wiring): the static link gate must let flight and transport links count as routes.
+// The travel graph's static link gate: every known link type counts as a route candidate, and the per-bot checks that
+// can still refuse one live in TravelNodePath::getCost (TravelLinkPolicy.h).
 // Build & run from repo root:
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. -Iai forever/tools/test_w5t_travel_links.cpp -o /tmp/test_w5t_travel_links && /tmp/test_w5t_travel_links
 #include "ai/playerbot/policy/travel/TaxiChoicePolicy.h"
@@ -25,28 +25,25 @@ int main()
     assert(ai::travel_graph::LinkUsableOnForever(ai::travel_graph::kAreaTrigger));
     ++passed;
 
-    // Teleports stay refused (decision D4: the host's logged rescue is the only travel teleport).
-    assert(!ai::travel_graph::LinkUsableOnForever(ai::travel_graph::kTeleportSpell));
-    assert(!ai::travel_graph::LinkUsableOnForever(ai::travel_graph::kStaticPortal));
+    // Teleport spells (the hearthstone and the class teleports) and spellcaster portals are route candidates too.
+    assert(ai::travel_graph::LinkUsableOnForever(ai::travel_graph::kTeleportSpell));
+    assert(ai::travel_graph::LinkUsableOnForever(ai::travel_graph::kStaticPortal));
     ++passed;
 
-    // One stored flight link: unknown from or to node refuses, even with money and faction.
+    // One stored flight link: an unknown destination node refuses, even with money and faction. The departure
+    // node need not be known (the executor learns it at the flight master).
     {
         ai::FlightLinkAccess ok;
-        ok.fromKnown = ok.toKnown = true;
+        ok.toKnown = true;
         ok.fareCopper = 50;
         ok.botMoneyCopper = 1000;
         ok.fromFactionOk = ok.toFactionOk = true;
         ok.fromClassic = ok.toClassic = true;
         assert(ai::DecideFlightLinkUsable(ok).action == ai::TaxiChoiceResult::Fly);
 
-        ai::FlightLinkAccess unknownFrom = ok;
-        unknownFrom.fromKnown = false;
-        assert(ai::DecideFlightLinkUsable(unknownFrom).action == ai::TaxiChoiceResult::Walk);
-        assert(ai::DecideFlightLinkUsable(unknownFrom).refuseCode == "unknown-node");
-
         ai::FlightLinkAccess unknownTo = ok;
         unknownTo.toKnown = false;
+        assert(ai::DecideFlightLinkUsable(unknownTo).action == ai::TaxiChoiceResult::Walk);
         assert(ai::DecideFlightLinkUsable(unknownTo).refuseCode == "unknown-node");
         ++passed;
     }
@@ -54,7 +51,7 @@ int main()
     // Faction and classic maps refuse before the fare is even asked.
     {
         ai::FlightLinkAccess base;
-        base.fromKnown = base.toKnown = true;
+        base.toKnown = true;
         base.fareCopper = 0;
         base.botMoneyCopper = 0;
         base.fromFactionOk = base.toFactionOk = true;
@@ -74,7 +71,7 @@ int main()
     // A fare above the bot's copper refuses with money; an exact fare still flies.
     {
         ai::FlightLinkAccess base;
-        base.fromKnown = base.toKnown = true;
+        base.toKnown = true;
         base.fromFactionOk = base.toFactionOk = true;
         base.fromClassic = base.toClassic = true;
 

@@ -5,6 +5,8 @@
 // hunter loyalty and training-point rules (Pet.h:108-124), `Unit::CreateTamedPetFrom` (Unit.cpp:11817) and the four steps of `Spell::EffectTameCreature`
 // (SpellEffects.cpp:2765-2782). Core read only at the pin; no core change. The ForeverCore team's own bot setup does the same for its hunters (~/ref-wfb,
 // BotSetupPipeline.cpp:735-830) and is the reference for the order of the steps and for why the pet number is written at once: read, never copied.
+// The ammo and thrown members are here because they share the bot's ranged slot: InitThrown hands a random-pool rogue or warrior
+// the level's thrown weapon when the item cheat is on, and leaves a bow, gun or crossbow holder its ammo.
 //
 // Rules this file keeps (forever/docs/SLICE1-FINDINGS.md): a call that cannot be made does LESS (no pet, nothing learned), never something else, and the answer a
 // caller gets is read back from the world after the change.
@@ -23,7 +25,12 @@
 #include "runtime/HunterPetPolicy.h"
 #include "runtime/policy/class/HunterStarterAmmoPolicy.h"
 #include "runtime/policy/class/ShamanStarterTotemPolicy.h"
+#include "runtime/policy/fieldkit/FieldKitPolicy.h"
 #include "runtime/policy/pet/PetSpellRankPolicy.h"
+#include "playerbot/strategy/ItemVisitors.h"
+
+#include "Item.h"
+#include "ItemDefines.h"
 
 #include <algorithm>
 #include <functional>
@@ -280,13 +287,66 @@ void EnsureShamanStarterTotems(Player* bot)
 }
 
 // =====================================================================================================================
-// The five PlayerbotFactory members the slice used to stand in for (SliceLinkStubs.cpp, slice 1). The declarations are the legacy ones
-// (ai/playerbot/PlayerbotFactory.h:155,178-187); the Turtle bodies are in ai/playerbot/PlayerbotFactory.cpp.
+// The five pet and ammo PlayerbotFactory members the slice used to stand in for (SliceLinkStubs.cpp, slice 1), and InitThrown. The declarations are the legacy ones
+// (ai/playerbot/PlayerbotFactory.h:155-159,178-187); the Turtle bodies are in ai/playerbot/PlayerbotFactory.cpp.
 // =====================================================================================================================
 
 void PlayerbotFactory::InitAmmo()
 {
     TortoiseBots::p11::EnsureHunterStarterAmmo(bot);
+}
+
+void PlayerbotFactory::InitThrown()
+{
+    if (!bot || !ai)
+        return;
+    if (!TortoiseBots::fieldkit::ItemCheatSeedsThrown(bot->GetClass(), sRandomBotFacade.IsRandomBot(bot), ai->HasCheat(BotCheatMask::item)))
+        return;
+
+    Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    ItemTemplate const* rangedTpl = ranged ? ranged->GetTemplate() : nullptr;
+    if (rangedTpl && rangedTpl->GetClass() == ITEM_CLASS_WEAPON && rangedTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)
+        return;
+
+    uint32 const entry = TortoiseBots::fieldkit::ThrownForLevel(bot->GetLevel());
+    ItemTemplate const* tierTpl = entry ? sObjectMgr->GetItemTemplate(entry) : nullptr;
+    if (!tierTpl)
+        return;
+
+    // Retire strictly worse spares from the bags; a gift or raid drop at or
+    // above the tier stays.
+    {
+        ai::FindThrownVisitor spares(bot);
+        ai->InventoryIterateItems(&spares, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
+        for (Item* spare : spares.GetResult())
+        {
+            ItemTemplate const* spareTpl = spare ? spare->GetTemplate() : nullptr;
+            if (!spareTpl || spare->GetEntry() == entry)
+                continue;
+            if (spareTpl->GetBaseRequiredLevel() < tierTpl->GetBaseRequiredLevel())
+                bot->DestroyItem(spare->GetBagSlot(), spare->GetSlot(), true);
+        }
+    }
+
+    if (bot->GetItemCount(entry) == 0)
+    {
+        // A worn bow, gun or crossbow is never replaced: the stack goes to
+        // the bags and is left there while that weapon holds the slot.
+        if (!bot->StoreNewItemInBestSlots(entry, 1, ItemContext::NONE))
+            return;
+    }
+    if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+        return;
+
+    ai::FindItemByIdVisitor visitor(entry);
+    ai->InventoryIterateItems(&visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
+    if (visitor.GetResult().empty())
+        return;
+    Item* thrown = visitor.GetResult().front();
+    uint16 dest = 0;
+    if (thrown && bot->CanEquipItem(NULL_SLOT, dest, thrown, true) == EQUIP_ERR_OK &&
+        (dest & 0xFF) == EQUIPMENT_SLOT_RANGED)
+        bot->SwapItem(thrown->GetPos(), dest);
 }
 
 void PlayerbotFactory::InitPet(bool saveToDb)

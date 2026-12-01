@@ -9,16 +9,22 @@
 
 #include "playerbot/TravelMgr.h"
 #include "playerbot/TravelNode.h"
+#include "playerbot/BotState.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
+#include "playerbot/policy/rpg/ZoneMigratePolicy.h"
 #include "playerbot/policy/travel/TravelPurposeGatePolicy.h"
+#include "host/TbHostGuildOrders.h"
 
 #include "Maps/TerrainMgr.h"
 
+#include <ctime>
 #include <mutex>
 #include <set>
+#include <typeinfo>
 
 
 using namespace ai;
@@ -478,9 +484,67 @@ namespace ai
         }
     }
 
-    // Outgrown-zone trigger on this core: the bot's zone level against its own level, pool bots only. The legacy
-    // quest/hand-in yields, the targetless-leave latch and the grind dry-streak are W3's and W0's concerns; without them
-    // the rule fires on the zone alone (LESS: a bot with a pending hand-in leaves with it).
+    namespace
+    {
+        // A finished quest the bot can hand in now. Anything else would pin the leave rule in the zone forever: an
+        // unrewardable quest, a dungeon quest without a group that fights bosses, or a bot without the quest strategy
+        // (its quest travel never starts).
+        bool HasHandInAbleQuest(PlayerbotAI* ai, Player* bot)
+        {
+            AiObjectContext* context = ai->GetAiObjectContext();
+            if (!context || !ai->HasStrategy("rpg quest", BotState::BOT_STATE_NON_COMBAT))
+                return false;
+
+            bool const canFightBoss = AI_VALUE(bool, "can fight boss");
+            for (auto& [questId, questStatus] : bot->getQuestStatusMap())
+            {
+                if (questStatus.Status != QUEST_STATUS_COMPLETE)
+                    continue;
+
+                Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+                if (!quest)
+                    continue;
+                if (quest->GetQuestTag() && *quest->GetQuestTag() == QuestTagType::Dungeon && !canFightBoss)
+                    continue;
+                if (!bot->CanRewardQuest(quest, false))
+                    continue;
+                return true;
+            }
+            return false;
+        }
+
+        // Does a service errand this core serves still stand in the capital? Trainer, auction, mail, vendor and
+        // repair: each answers false while its value is not registered, so a capital with no real business for this
+        // bot lets it go.
+        bool CapitalErrand(PlayerbotAI* ai)
+        {
+            AiObjectContext* context = ai->GetAiObjectContext();
+            if (!context)
+                return false;
+
+            if (AI_VALUE2(bool, "should travel named", "trainer class"))
+                return true;
+            if (AI_VALUE2(bool, "should travel named", "trainer mount"))
+                return true;
+            if (AI_VALUE2(bool, "should travel named", "trainer trade"))
+                return true;
+            if (AI_VALUE2(bool, "should travel named", "mount"))
+                return true;
+            if (AI_VALUE2(bool, "need travel purpose", std::to_string((uint32)TravelDestinationPurpose::AH)))
+                return true;
+            if (AI_VALUE2(bool, "need travel purpose", std::to_string((uint32)TravelDestinationPurpose::Mail)))
+                return true;
+            if (AI_VALUE2(bool, "need travel purpose", std::to_string((uint32)TravelDestinationPurpose::Vendor)))
+                return true;
+            if (AI_VALUE2(bool, "need travel purpose", std::to_string((uint32)TravelDestinationPurpose::Repair)))
+                return true;
+            return false;
+        }
+    }
+
+    // Outgrown-zone leave for pool bots: the zone's level against the bot's own, plus the holds (guild order,
+    // targetless latch, hand-in quest, capital service, grind dry streak). Every hold is bounded: a bot whose errand
+    // never starts a trip still leaves, or the rule would wait forever.
     bool TravelLeaveOutgrownCompat(PlayerbotAI* ai)
     {
         Player* bot = ai ? ai->GetBot() : nullptr;
@@ -493,14 +557,81 @@ namespace ai
         if (!bot->IsAlive() || bot->GetLevel() < 10)
             return false;
 
-        AreaTableEntry const* botArea = WorldPosition(bot).GetArea();
-        uint32 const zoneId = botArea ? (AreaZoneIdCompat(botArea) ? AreaZoneIdCompat(botArea) : AreaIdWL4(botArea)) : 0;
-
-        int32 zoneLevel = 0;
-        if (!zoneId || !sTravelMgr.TryGetValidatedAreaLevel(zoneId, zoneLevel) || zoneLevel <= 0)
+        AiObjectContext* context = ai->GetAiObjectContext();
+        if (!context)
             return false;
 
-        return zoneLevel + 5 < int32(bot->GetLevel());
+        // A guild order owns the bot's travel: its legs pick their own zones.
+        if (tbhost::guild_orders::HasOpenOrder(bot->GetGUID().GetCounter()))
+            return false;
+
+        time_t const now = time(0);
+
+        // The targetless latch: two minutes of back-to-back target resets mean no errand below is going to start, so
+        // the holds no longer keep the bot. A trip the leave rule itself started keeps the rule on for its whole walk.
+        bool targetlessTrip = AI_VALUE2(bool, "manual bool", "targetless leave trip");
+        if (targetlessTrip)
+        {
+            TravelTarget* const trip = AI_VALUE(TravelTarget*, "travel target");
+            TravelDestination* const tripDest = trip ? trip->GetDestination() : nullptr;
+            TravelStatus const tripStatus = trip ? trip->GetStatus() : TravelStatus::TRAVEL_STATUS_NONE;
+            if (!tripDest || typeid(*tripDest) == typeid(NullTravelDestination) ||
+                (tripStatus != TravelStatus::TRAVEL_STATUS_READY &&
+                 tripStatus != TravelStatus::TRAVEL_STATUS_TRAVEL &&
+                 tripStatus != TravelStatus::TRAVEL_STATUS_WORK))
+            {
+                SET_AI_VALUE2(bool, "manual bool", "targetless leave trip", false);
+                targetlessTrip = false;
+            }
+        }
+
+        time_t targetlessLatchUntil = AI_VALUE2(time_t, "manual time", "targetless leave until");
+        if (!targetlessTrip && targetlessLatchUntil <= now)
+        {
+            time_t const targetlessSince = AI_VALUE2(time_t, "manual time", "targetless since");
+            if (ai::TargetlessLeaveDue(targetlessSince, now))
+            {
+                targetlessLatchUntil = now + ai::TARGETLESS_LEAVE_LATCH_SECONDS;
+                SET_AI_VALUE2(time_t, "manual time", "targetless leave until", targetlessLatchUntil);
+                sPlayerbotAIConfig.logEvent(ai, "TargetlessLeave", WorldPosition(bot).GetAreaName(true, true),
+                    std::to_string((long long)(now - targetlessSince)));
+            }
+        }
+
+        // Zone level, not sub-area: sub-areas scatter around their zone, and the Grind floor below is a zone-level
+        // test, so the trigger must be one too or the two disagree on what "outgrown" means.
+        AreaTableEntry const* const botArea = WorldPosition(bot).GetArea();
+        // A spot the area table does not cover has no zone level: nothing to leave.
+        uint32 const zoneId = botArea ? AreaZoneIdOrSelfWL4(botArea) : 0;
+
+        int32 zoneLevel = 0;
+        bool const zoneKnown = zoneId && sTravelMgr.TryGetValidatedAreaLevel(zoneId, zoneLevel) && zoneLevel > 0;
+
+        ai::OutgrownLeaveFacts facts;
+        facts.outgrown = zoneKnown && zoneLevel + 5 < int32(bot->GetLevel());
+        facts.now = now;
+        facts.targetlessTrip = targetlessTrip;
+        facts.targetlessLatchUntil = targetlessLatchUntil;
+
+        facts.outgrownSince = AI_VALUE2(time_t, "manual time", "outgrown since");
+        if (facts.outgrown)
+        {
+            if (!facts.outgrownSince)
+            {
+                facts.outgrownSince = now;
+                SET_AI_VALUE2(time_t, "manual time", "outgrown since", facts.outgrownSince);
+            }
+        }
+        else if (facts.outgrownSince)
+            SET_AI_VALUE2(time_t, "manual time", "outgrown since", (time_t)0);
+
+        facts.capital = WorldPosition(bot).HasAreaFlag(AreaFlags::LinkedChat);
+        facts.handInAbleQuest = HasHandInAbleQuest(ai, bot);
+        facts.capitalErrand = facts.capital && CapitalErrand(ai);
+        facts.grindEmptyStreak = AI_VALUE2(int32, "manual int", "grind empty streak");
+        facts.grindEmptyAt = AI_VALUE2(time_t, "manual time", "grind empty at");
+
+        return ai::DecideOutgrownLeave(facts) != ai::OutgrownLeaveReason::Stay;
     }
 
     bool TravelQuestStageActiveCompat(Player* bot, std::string const& qualifier)

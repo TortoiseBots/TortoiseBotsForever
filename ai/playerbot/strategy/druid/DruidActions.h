@@ -2,6 +2,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/policy/class/BearRagePolicy.h"
+#include "playerbot/policy/class/CatStealthOpenerPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
@@ -533,21 +534,39 @@ namespace ai
                 return false;
             }
 
+            // No cat-form gate: the "stealth" action node carries cat form as
+            // its prerequisite (DruidStrategy.cpp), so the engine shifts first
+            // and prowls on the next tick. Refusing here hid that prerequisite
+            // and a free cat, which is in caster form out of combat, never
+            // prowled at all.
+            if (!ai->HasSpell("prowl"))
+            {
+                return false;
+            }
+
             // do not use with WSG flag
             return !ai->HasAura(23333, bot) && !ai->HasAura(23335, bot);
         }
 
         virtual bool Execute(Event& event)
         {
-            if (ai->CastSpell("prowl", bot))
+            if (!CastBuffSpellAction::Execute(event))
             {
-                // Combat engine only: out of combat a prowling druid keeps its
-                // normal non-combat actions (see DpsFeralDruidStealthedStrategy).
-                ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
-                ai::LogCastCancel(ai, "druid_stealth", CURRENT_MELEE_SPELL);
-                bot->InterruptSpell(CURRENT_MELEE_SPELL);
+                // The engine tick must fall through to its other actions, not
+                // end here on a failed cast (cat form's GCD, a spell refusal).
+                return false;
             }
 
+            // The prowl is the pull: an auto-attack already armed on the
+            // ordered target swings at contact and breaks the stealth before
+            // the Pounce/Ravage rows get a tick.
+            bot->AttackStop();
+
+            // The whitelist armed here is the combat engine's only: out of combat a prowling druid keeps its
+            // normal non-combat actions (see DpsFeralDruidStealthedStrategy).
+            ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
+            ai::LogCastCancel(ai, "druid_stealth", CURRENT_MELEE_SPELL);
+            bot->InterruptSpell(CURRENT_MELEE_SPELL);
             return true;
         }
     };
@@ -569,6 +588,135 @@ namespace ai
 
             return false;
         }
+    };
+
+    inline ProwlApproachFacts MakeProwlApproachFacts(Player* bot, Unit* target)
+    {
+        ProwlApproachFacts facts;
+        facts.targetX = target->GetPositionX();
+        facts.targetY = target->GetPositionY();
+        facts.targetOrientation = target->GetOrientation();
+        facts.botX = bot->GetPositionX();
+        facts.botY = bot->GetPositionY();
+        facts.behind = !target->HasInArc(kCatStealthPi, bot);
+        facts.inMelee = bot->IsWithinMeleeRange(target);
+        facts.meetDistance = bot->GetMeleeRange(target) * 0.8f;
+        facts.orbitDistance = facts.meetDistance + 4.0f;
+        facts.stepRadians = 0.5f;
+        return facts;
+    }
+
+    // The prowled cat's way in: circle to the target's back at a safe radius,
+    // then walk straight in, so the stealth opener (Ravage/Pounce) lands. The
+    // rows it replaces walk to the nearest point of the melee ring - the front
+    // - where the mob notices the cat, turns with it, and no cat opener can
+    // cast any more (they are behind-only on this core).
+    class ProwlBehindAction : public MovementAction
+    {
+    public:
+        ProwlBehindAction(PlayerbotAI* ai) : MovementAction(ai, "prowl behind") {}
+
+        bool isUseful() override
+        {
+            if (!MovementAction::isUseful() || !ai->HasAura("prowl", bot))
+            {
+                ResetApproach();
+                return false;
+            }
+
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || !sServerFacade.IsAlive(target) || sServerFacade.IsFriendlyTo(bot, target))
+            {
+                ResetApproach();
+                return false;
+            }
+
+            // A mob that already has the cat as its victim turns with it, so its
+            // back is gone; the fight goes on from the front as before.
+            if (target->GetVictim() && target->GetVictim()->GetGUID() == bot->GetGUID())
+            {
+                ResetApproach();
+                return false;
+            }
+
+            ProwlFacts range;
+            range.hasFightTarget = true;
+            range.distance = sServerFacade.GetDistance2d(bot, target);
+            range.targetHasVictim = target->GetVictim() != nullptr;
+            range.targetMoving = sServerFacade.isMoving(target);
+            range.inBattleground = bot->InBattleground();
+            if (!ProwlTargetInRange(range))
+            {
+                ResetApproach();
+                return false;
+            }
+
+            ProwlApproachFacts const facts = MakeProwlApproachFacts(bot, target);
+            if (ProwlApproachDone(facts))
+            {
+                ResetApproach();
+                return false;
+            }
+
+            // The clock below starts on arrival at the orbit ring: Prowl moves
+            // at 60%, so the run in from its edge is part of the approach.
+            if (range.distance > facts.orbitDistance + 2.0f)
+            {
+                ResetApproach();
+                return true;
+            }
+
+            // A cat that cannot get around a spinning or patrolling mob fights
+            // from the front instead of circling it forever.
+            uint32 const nowMs = WorldTimer::getMSTime();
+            if (approachTarget != target->GetGUID())
+            {
+                approachTarget = target->GetGUID();
+                approachSinceMs = nowMs;
+                gaveUp = false;
+            }
+            if (gaveUp)
+                return false;
+            if (nowMs - approachSinceMs > kApproachBudgetMs)
+            {
+                gaveUp = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        bool isPossible() override { return MovementAction::isPossible(); }
+
+        bool Execute(Event& event) override
+        {
+            (void)event;
+
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target)
+                return false;
+
+            ProwlApproachPoint const point = ProwlApproachStep(MakeProwlApproachFacts(bot, target));
+            float z = target->GetPositionZ();
+            bot->UpdateGroundPositionZ(point.x, point.y, z);
+            return MoveTo(target->GetMapId(), point.x, point.y, z);
+        }
+
+    private:
+        // Prowl moves at 60% speed: half a circle at the orbit radius is a few
+        // seconds of stalking, then the cat stops trying to take this one's back.
+        static uint32 const kApproachBudgetMs = 8000;
+
+        void ResetApproach()
+        {
+            approachTarget.Clear();
+            approachSinceMs = 0;
+            gaveUp = false;
+        }
+
+        ObjectGuid approachTarget;
+        uint32 approachSinceMs = 0;
+        bool gaveUp = false;
     };
 
     class CheckStealthAction : public Action
@@ -795,6 +943,10 @@ namespace ai
 
             strategiesRequired = { "dps feral/cat", "stealth" };
             strategiesToUpdate.emplace_back(BotState::BOT_STATE_COMBAT, "stealth dps feral pve", strategiesRequired);
+            // Out of combat the kit needs only the "stealth" marker: a free druid's non-combat spec strategy is the
+            // class's healer placeholder (FreeKitPolicy.h), not "dps feral", and the cat still has to prowl before
+            // the pull rather than after the fight started.
+            strategiesRequired = { "stealth" };
             strategiesToUpdate.emplace_back(BotState::BOT_STATE_NON_COMBAT, "stealth dps feral pve", strategiesRequired);
 
             strategiesRequired = { "dps feral/cat", "cure" };

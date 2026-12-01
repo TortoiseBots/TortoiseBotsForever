@@ -25,7 +25,7 @@ Unported / both-core helpers** in `TbCompat_Unported.h`.
   allowed), `StayWalkDueNow` (stand-in gone: `PositionAction.cpp` joined the slice), `GrindTargetValue::IsAllowedInstanceTarget` (false -> true outside a grouped
   dungeon), `TravelMgr::MapTransDistance` (0.0 -> FLT_MAX across maps, real same-map distance), `TravelMgr::CollectMapTransferPortals`,
   `TravelNodeMap::getMapOffset`, `EnemyPlayerValue::GetMaxAttackDistance` (0 -> 60 outside a battleground), `ChatFilter::Filter` (real strip), `PlayerbotTextMgr::GetBotText`
-  (key -> empty), `GetLocalePriority` (0 -> -1).
+  (key -> empty), `GetLocalePriority` (0 -> -1), `CheatAction::GetCheatMask` (0 -> the configured words).
 * **One permit that cannot be fixed from the module: `ExcludeSteepSlopesCompat`.** T excludes steep ground from a plan; F's `PathGenerator` has no exclude call
   (its filter is private and only penalises slope), so the bot may plan over steeper ground than on T. `NavExcludeFlagsCompat` still excludes steep ground
   for the corrected-point query. Next slice: a core-side exclude or a slope check on the returned path.
@@ -129,7 +129,7 @@ Kind: `same` = the stand-in equals the real function's "feature absent" answer; 
 | 214 | `LogCastCancelStop` | a log line when AiPlayerbot cast-cancel logging is on | no-op | MovementActions.cpp:2751 | neutral: diagnostics only | noop |
 | 216 | `EndFishingSession` | writes the fish-session values | no-op | PlayerbotAI.cpp:532 | neutral: no fishing | noop |
 | 218 | `UpdateBotAreaTriggers` | walks a grouped bot in a dungeon through area triggers; clears state otherwise | no-op | PlayerbotAI.cpp:425 | bots never take an area trigger by themselves (less) | less |
-| 221 | `CheatAction::GetCheatMask` | the mask of the configured cheat names (default repair, breath; rnd also item) | 0 = none | PlayerbotAIConfig.cpp:1335, PlayerbotAIConfig.cpp:1337 | no cheat is enabled (less than the real default) | less |
+| 221 | `CheatAction::GetCheatMask` | the mask of the configured cheat names (default repair, breath; rnd also item) | 0 -> the real word parser (runtime/policy/infra/CheatMaskPolicy.h; forever/src/slice/SliceCheatMask.cpp) | PlayerbotAIConfig.cpp:1374, PlayerbotAIConfig.cpp:1376 | was: no cheat was enabled (less than the real default); the configured words are honoured now | fixed |
 | 223 | `EmoteActionBase::GetNumberOfEmoteVariants` | per race and gender table; at least 1 | 1 | PlayerbotAI.cpp:4193 | neutral: only the plain variant (urand(0,0)) | same |
 | 225 | `MountValue::IsMountSpell` | true for mount auras, travel form, ghost wolf | false | PlayerbotAISpells.cpp:585, GenericSpellActions.cpp:385 | a mounted bot refuses non-ride-safe casts (blocks more, never fewer); bots do not mount in slice 1 | less |
 | 227 | `GrindTargetValue::IsAllowedInstanceTarget` | TRUE outside a grouped dungeon with a real player master; inside one only ordered/marked/engaged targets | false -> real prefix (R9) | ChooseTargetActions.cpp:129 | was: no target allowed anywhere (a bot would grind nothing); now true outside a grouped dungeon, inside one only the explicit attack target | fixed |
@@ -213,7 +213,7 @@ Kind: `same` = the stand-in equals the real function's "feature absent" answer; 
 | 345 | `RandomBotFacade::LoadBattleMastersCache` | reads named locations / battlemasters / auction prices | no-op | PlayerbotAIConfig.cpp:1609 | neutral: caches stay empty | noop |
 | 346 | `RandomBotFacade::LoadAuctionPrices` | reads named locations / battlemasters / auction prices | no-op | PlayerbotAIConfig.cpp:1610 | neutral: caches stay empty | noop |
 
-Counts: 161 rows: same 70, less 20, fixed 15, noop 56.
+Counts: 161 rows: same 70, less 19, fixed 16, noop 56.
 
 ### 1b. The Unported helpers and both-core helpers of forever/src/compat/TbCompat_Unported.h, 109 rows
 

@@ -2,7 +2,7 @@
 id: world-queues
 title: Dungeon & battleground queues
 category: world
-summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch, Arathi Basin and Alterac Valley.
+summary: How pool bots take part in the Classic Group Finder, fill a player's dungeon party, and play Warsong Gulch, Arathi Basin and Alterac Valley.
 tags: [world, queues, dungeons, battlegrounds, pvp]
 relates_to:
   - world-living-world
@@ -12,28 +12,56 @@ relates_to:
 
 # Dungeon & battleground queues
 
-This page explains how free pool bots fill a player's dungeon party and how they take part in battlegrounds. Their settings live in `aiplayerbot.conf` and `tortoisebots.conf`; see [Queue settings](../server/settings/queues.md).
+This page explains how free pool bots take part in the Classic Group Finder, fill a player's dungeon party, and take part in battlegrounds. Their settings live in `aiplayerbot.conf` and `tortoisebots.conf`; see [Queue settings](../server/settings/queues.md).
 
-<a id="looking-for-turtles-lft-dungeon-autofill"></a>
-## Dungeon fill: `.bot lfg`
+<a id="group-finder-and-dungeon-fill"></a>
+## Group Finder and the dungeon fill
 
-The client has no dungeon-finder window. The module runs its own queue, and you fill it from chat:
+ForeverCore's Classic **Group Finder** is the listing board: post a group for an activity, other players search it and
+apply, and joining is a normal group invite. There is no queue, role check or teleport. The module takes part in it.
+
+### Post a listing and wait
+- Post a listing for a dungeon activity. The module starts a fill timer for your group
+  ([`AiPlayerbot.RandomBotLftUpdateInterval`](../server/settings/queues.md#aiplayerbotrandombotlftupdateinterval), 15 s by
+  default). **Real players first:** anyone who applies and joins before the timer runs out takes the place, and the bots
+  only fill what is still missing afterwards.
+- When the timer runs out, the missing tank, healer and damage places are filled from the free pool of your faction. The
+  bots come from the same pool, with the same eligibility and role rules as the manual fill below. Your own bots already
+  in the party count toward the composition; a free bot of yours that is not grouped is used before a pool bot.
+- Delist and the timer stops. Bots already grouped stay with you until you leave the party or the world.
+- Only five-player dungeons are filled. A raid listing is shown on the board but gets no bots.
+
+### Bot-led groups in a search
+- When you search the Group Finder, the module tops up your faction's bot-led listings up to
+  [`AiPlayerbot.GroupFinderMaxBotListings`](../server/settings/queues.md#aiplayerbotgroupfindermaxbotlistings) (2 by
+  default). A listing holds four free bots of your faction in the activity's level band, one tank, one healer and two
+  damage bots, with the fifth seat for you.
+- Search a dungeon activity of your level and the matching bot group appears. Apply to it, or invite one of its members,
+  and you join it: you become the leader and the bots follow and fight for you into the instance.
+- A bot-led listing disappears when the group fills, the group enters the instance, a member is lost, the group breaks
+  up, or the fill is switched off. The number listed per faction never exceeds the bound above.
+
+### Manual shortcut: `.bot lfg`
+The chat command starts the same fill without posting a board listing. Use it when you know the group you want and do
+not need other players to find it.
 
 | Command | What it does |
 | :--- | :--- |
-| `.bot lfg join <dungeon id> <tank\|healer\|dps>` | Puts **you** in the fill queue for that dungeon. You must lead your party (or be alone); a raid and a full party of five are refused. |
+| `.bot lfg join <dungeon id> <tank\|healer\|dps>` | Starts the fill for that dungeon on **your** character. You must lead your party (or be alone); a raid and a full party of five are refused. |
 | `.bot lfg status` | Shows your entry: dungeon, role, the slots still missing and the bots already with you. |
-| `.bot lfg leave` | Leaves the queue and sends every bot it grouped with you back to its free life. |
+| `.bot lfg leave` | Leaves the fill and sends every bot it grouped with you back to its free life. |
 
 GameMasters have the same three verbs as `.tb lfg join|status|leave`; `.tb lfg status` shows every waiting player.
 
-Filling is demand-driven: with nobody waiting in the queue, no bot is grouped. The service is on by default ([`AiPlayerbot.RandomBotLftEnabled`](../server/settings/queues.md#aiplayerbotrandombotlftenabled)) and evaluates the queue every 15 s by default, taking at most one bot per pass.
+Filling is demand-driven: with no listing and nobody waiting, no bot is grouped. The service is on by default
+([`AiPlayerbot.RandomBotLftEnabled`](../server/settings/queues.md#aiplayerbotrandombotlftenabled)) and takes at most one
+bot per pass ([`AiPlayerbot.RandomBotLftMaxFillsPerInterval`](../server/settings/queues.md#aiplayerbotrandombotlftmaxfillsperinterval)).
 
 ### What the fill builds
-- A party is one tank, one healer and three damage dealers. Your own chosen role takes its slot, so a solo damage dealer gets a tank, a healer and two other damage bots.
-- Bots come from the free pool of **your faction**: masterless, ungrouped, alive, level 10 or more, standing in the world, not in a battleground or its queue, not teleporting, not on a flight and not in combat.
+- A party is one tank, one healer and three damage dealers. Your own role takes its slot, so a solo damage dealer gets a tank, a healer and two other damage bots.
+- Bots come from the free pool of **your faction**: masterless, ungrouped, alive, level 10 or more, standing in the world, not in a battleground or its queue, not teleporting, not on a flight and not in combat. A bot of yours needs none of the masterless rules.
 - A bot fills a role its own spec covers: a tanking spec for the tank slot, a healing spec for the healer slot, anything for damage. With [`AiPlayerbot.RandomBotLftAllowRoleBorrow`](../server/settings/queues.md#aiplayerbotrandombotlftallowroleborrow) on, any class that has the kit may be pulled into a missing role instead.
-- The bot joins through the core's own invite and accept, wears the group's role bit, and is rebuilt into the role's kit (the same rebuild `.tb role` runs). When the party breaks up or you leave the queue, its role and group are cleared again.
+- The bot joins through the core's own invite and accept, wears the group's role bit, and is rebuilt into the role's kit (the same rebuild `.tb role` runs). When the party breaks up or you leave, its role and group are cleared again. Your own bots keep their master and are not sent back to the pool.
 
 The fill never teleports anyone: the party walks to the instance portal. To bring a straggler, use [`.bot summon`](../play/commands/roster-and-hiring.md#bot-summon).
 
@@ -65,7 +93,6 @@ Your own bots (alts) queue the normal way through the battlemaster's **Join as G
 <a id="autonomous-bot-only-matches"></a>
 ## Not on ForeverCore yet
 
-- The Looking for Turtles dungeon tool; the module's `.bot lfg` queue replaces it.
 - Bot-only battleground matches with no real player in the queue.
 - Warsong Gulch flag roles and Arathi Basin node strategies.
 - Alterac Valley's mines, captains, wing commanders and the map's quest turn-ins; the towers, graveyards, Snowfall and the generals are played.

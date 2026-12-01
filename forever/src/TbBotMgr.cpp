@@ -28,6 +28,7 @@
 #include "host/TbHostSummonFlow.h"
 #include "host/TbHostShareMobs.h"
 #include "host/TbHostQuestOffer.h"
+#include "host/TbHostRelocate.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
 #include "AreaTriggerDataStore.h"
@@ -1943,6 +1944,9 @@ void BotMgr::TrackLife(Bot& bot, Player* me)
             bot.ghostRescue.Reset();
             bot.ghostYd = -1.0f;
         }
+        // The one place every revive ends (corpse reclaim, spirit healer, ghost rescue): a masterless bot that keeps
+        // dying where its level cannot survive is moved once, and a stranded lowbie goes home.
+        relocate::PostRevive(me);
     }
     if (bot.runBack && (!follow || (follow->GetMap() == me->GetMap() && me->IsWithinDist(follow, 20.0f))))
         bot.runBack = false;

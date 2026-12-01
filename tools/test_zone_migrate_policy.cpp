@@ -17,6 +17,9 @@ using ai::TargetlessLeaveDue;
 using ai::TargetlessLeaveTripStarts;
 using ai::TargetlessSinceAfterReset;
 using ai::LevelFittingTeleportAllowsZone;
+using ai::DecideOutgrownLeave;
+using ai::OutgrownLeaveFacts;
+using ai::OutgrownLeaveReason;
 int main()
 {
     std::cout << "Starting TortoiseBots zone migration policy tests...\n";
@@ -110,6 +113,80 @@ int main()
     CHECK(!TargetlessLeaveTripStarts(false, true, false, true));
     CHECK(!TargetlessLeaveTripStarts(false, true, true, false));
     std::cout << "  [PASS] targetless leave trip starts only on its own Grind pick\n";
+
+    // The leave decision: a finished, hand-in-able quest holds an outgrown bot for ten minutes, then lets it go.
+    {
+        OutgrownLeaveFacts f;
+        f.outgrown = true;
+        f.handInAbleQuest = true;
+        f.now = 100000;
+        f.outgrownSince = f.now;                    // just became outgrown
+        CHECK(DecideOutgrownLeave(f) == OutgrownLeaveReason::Stay);
+        f.outgrownSince = f.now - 601;              // more than ten minutes outgrown
+        CHECK(DecideOutgrownLeave(f) == OutgrownLeaveReason::Outgrown);
+        // The grace is not a trigger: an outgrown bot without a quest leaves at once.
+        f.outgrownSince = f.now;
+        f.handInAbleQuest = false;
+        CHECK(DecideOutgrownLeave(f) == OutgrownLeaveReason::Outgrown);
+        // Nor is it a hold outside an outgrown zone.
+        f.outgrown = false;
+        f.handInAbleQuest = true;
+        CHECK(DecideOutgrownLeave(f) == OutgrownLeaveReason::Stay);
+        std::cout << "  [PASS] hand-in quest holds an outgrown bot for ten minutes\n";
+
+        // A capital holds a bot with a service errand and lets one without go; the quest hold comes first.
+        OutgrownLeaveFacts c;
+        c.now = 100000;
+        c.capital = true;
+        c.capitalErrand = true;
+        CHECK(DecideOutgrownLeave(c) == OutgrownLeaveReason::Stay);
+        c.capitalErrand = false;
+        CHECK(DecideOutgrownLeave(c) == OutgrownLeaveReason::CapitalIdle);
+        c.handInAbleQuest = true;
+        CHECK(DecideOutgrownLeave(c) == OutgrownLeaveReason::Stay);
+        std::cout << "  [PASS] capital holds only a bot with an errand\n";
+
+        // The targetless trip and its latch outrank every hold, including a capital errand.
+        OutgrownLeaveFacts t;
+        t.now = 100000;
+        t.capital = true;
+        t.capitalErrand = true;
+        t.handInAbleQuest = true;
+        t.targetlessTrip = true;
+        CHECK(DecideOutgrownLeave(t) == OutgrownLeaveReason::TargetlessTrip);
+        t.targetlessTrip = false;
+        t.targetlessLatchUntil = t.now + 1;
+        CHECK(DecideOutgrownLeave(t) == OutgrownLeaveReason::TargetlessLatch);
+        t.targetlessLatchUntil = t.now;             // expired
+        CHECK(DecideOutgrownLeave(t) == OutgrownLeaveReason::Stay);
+        std::cout << "  [PASS] targetless trip and latch outrank the holds\n";
+
+        // A zone that even fits is left after two empty Grind searches inside ten minutes.
+        OutgrownLeaveFacts d;
+        d.now = 100000;
+        d.grindEmptyStreak = 2;
+        d.grindEmptyAt = d.now - 599;
+        CHECK(DecideOutgrownLeave(d) == OutgrownLeaveReason::GrindDry);
+        d.grindEmptyAt = d.now - 600;               // exactly ten minutes: window closed
+        CHECK(DecideOutgrownLeave(d) == OutgrownLeaveReason::Stay);
+        // A stamp ahead of the clock (a clock step back) still counts while it is inside the window.
+        d.grindEmptyAt = d.now + 1;
+        CHECK(DecideOutgrownLeave(d) == OutgrownLeaveReason::GrindDry);
+        d.grindEmptyAt = d.now - 10;
+        d.grindEmptyStreak = 1;
+        CHECK(DecideOutgrownLeave(d) == OutgrownLeaveReason::Stay);
+        std::cout << "  [PASS] grind dry streak leaves a fitting zone\n";
+
+        // A dry streak inside an outgrown zone reports the outgrown reason only when the streak window closed.
+        OutgrownLeaveFacts o;
+        o.now = 100000;
+        o.outgrown = true;
+        o.outgrownSince = o.now - 601;
+        o.grindEmptyStreak = 2;
+        o.grindEmptyAt = o.now - 10;
+        CHECK(DecideOutgrownLeave(o) == OutgrownLeaveReason::GrindDry);
+        std::cout << "  [PASS] outgrown leave decision order\n";
+    }
 
     // Level-fitting teleport: +-5 window clamped to 1..60, capitals never.
     CHECK(LevelFittingTeleportAllowsZone(10, 12, false));

@@ -2,7 +2,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_lfg_fill_policy.cpp -o /tmp/test_lfg_fill_policy && /tmp/test_lfg_fill_policy
 //
 // The cases are the ones a live fill depends on: the party the core's finder asks for (1 tank, 1 healer, 3 damage), the
-// eligibility list of TortoiseBots' LFT fill, the two role layers, the natural-spec rule and its borrowing switch, the
+// eligibility list of the Group Finder fill, the two role layers, the natural-spec rule and its borrowing switch, the
 // preference order of two eligible bots, and when the fill lets a party go.
 #include "forever/src/host/TbLfgFillPure.h"
 
@@ -172,6 +172,18 @@ int main()
         CHECK(lfg::ShouldRelease(player));
         CHECK(!lfg::PartyComplete(4));
         CHECK(lfg::PartyComplete(5));
+    }
+
+
+    // ---- a player's own bot may fill a slot without becoming free ----
+    {
+        lfg::CandidateFacts own = EligibleBot();
+        own.free = false;
+        own.hasMaster = true;
+        own.owned = true;
+        CHECK(lfg::CandidateRefusal(own, lfg::RoleTank, 469, false) == lfg::Refusal::None);
+        own.owned = false;
+        CHECK(lfg::CandidateRefusal(own, lfg::RoleTank, 469, false) == lfg::Refusal::NotFree);
     }
 
     if (g_fail)

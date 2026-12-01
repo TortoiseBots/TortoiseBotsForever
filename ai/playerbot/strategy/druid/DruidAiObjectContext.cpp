@@ -374,6 +374,7 @@ namespace ai
                 creators["lacerate"] = [](PlayerbotAI* ai) { return new CastLacerateAction(ai); };
                 creators["wild growth"] = [](PlayerbotAI* ai) { return new CastWildGrowthAction(ai); };
                 creators["stealth"] = [](PlayerbotAI* ai) { return new CastProwlAction(ai); };
+                creators["prowl behind"] = [](PlayerbotAI* ai) { return new ProwlBehindAction(ai); };
                 creators["unstealth"] = [](PlayerbotAI* ai) { return new DruidUnstealthAction(ai); };
                 creators["check stealth"] = [](PlayerbotAI* ai) { return new CheckStealthAction(ai); };
                 creators["update pve strats"] = [](PlayerbotAI* ai) { return new UpdateDruidPveStrategiesAction(ai); };

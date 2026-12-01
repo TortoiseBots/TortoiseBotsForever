@@ -24,10 +24,6 @@ private:
 
     ACTION_NODE_A(shred, "shred", "claw");
 
-    ACTION_NODE_A(pounce, "pounce", "ravage");
-
-    ACTION_NODE_A(ravage, "ravage", "shred");
-
     ACTION_NODE_C(powershift, "caster form", "cat form");
 };
 
@@ -49,9 +45,14 @@ public:
 private:
     ACTION_NODE_A(shred, "shred", "claw");
 
-    ACTION_NODE_A(pounce, "pounce", "ravage");
+    // Every cat opener needs the target's rear on this core. Ravage is the
+    // stronger one; Pounce (learned earlier) opens when Ravage is not
+    // known or on cooldown. Falling from Ravage to Shred instead reached Claw
+    // for a cat without Ravage, because Shred needs the same rear Ravage just
+    // failed on.
+    ACTION_NODE_A(pounce, "pounce", "shred");
 
-    ACTION_NODE_A(ravage, "ravage", "shred");
+    ACTION_NODE_A(ravage, "ravage", "pounce");
 };
 
 DpsFeralDruidStealthStrategy::DpsFeralDruidStealthStrategy(PlayerbotAI* ai) : StealthStrategy(ai)
@@ -538,13 +539,24 @@ void DpsFeralDruidStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
         "no stealth",
         NextAction::array(0, new NextAction("check stealth", ACTION_EMERGENCY), NULL)));
 
+    // The prowling cat takes the target's back first: every cat opener needs the
+    // rear, and "set behind" cannot get there once the mob has noticed the cat
+    // (it turns with its victim). This row outranks "reach melee", so the
+    // approach itself circles behind instead of walking into the mob's face.
+    triggers.push_back(new TriggerNode(
+        "not behind target",
+        NextAction::array(0, new NextAction("prowl behind", ACTION_MOVE + 1), NULL)));
+
+    // Behind: Ravage (the stronger opener). Not behind: Pounce, the opener a
+    // lower-level cat still has (the trigger reads the bot's facing; the core
+    // reads its position, so an aligned-but-turned cat still opens here).
     triggers.push_back(new TriggerNode(
         "behind target",
-        NextAction::array(0, new NextAction("pounce", ACTION_NORMAL + 3), NULL)));
+        NextAction::array(0, new NextAction("ravage", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
         "not behind target",
-        NextAction::array(0, new NextAction("ravage", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("pounce", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "kick",
@@ -558,6 +570,15 @@ void DpsFeralDruidStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 void DpsFeralDruidStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     StealthStrategy::InitNonCombatTriggers(triggers);
+
+    // The prowl belongs to the approach, not only to the fight: an attack order enters the combat engine at once, so
+    // a Prowl row armed only there loses the race to the mob's aggro. Out of combat the cat prowls as soon as a fight
+    // target is inside Prowl's range (StealthTrigger). The attack order holds its first swing until the prowl lands
+    // (StealthOpenerPolicy), and the armed "stealthed" whitelist then keeps it stealthed until the Pounce/Ravage
+    // rows have opened.
+    triggers.push_back(new TriggerNode(
+        "stealth",
+        NextAction::array(0, new NextAction("stealth", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "no stealth",
@@ -635,6 +656,7 @@ public:
             (actionName == "follow") ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
+            (actionName == "prowl behind") ||
             (actionName == "set behind") ||
             (actionName == "set combat state") ||
             (actionName == "set non combat state") ||
@@ -666,11 +688,9 @@ void DpsFeralDruidStealthedStrategy::InitCombatMultipliers(std::list<Multiplier*
 
 void DpsFeralDruidStealthedStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)
 {
-    // No whitelist out of combat. The druid non-combat engine has no "stealth"
-    // strategy, so nothing there ever runs "check stealth" or "unstealth": a druid
-    // that left combat while prowling kept this whitelist, which blocks travel,
-    // grind and rpg, and stood still until the stall relog (~45 min). Prowl only
-    // gates combat openers, as in mod-playerbots, where prowl is a plain buff.
+    // No whitelist out of combat: the whitelist blocks travel, grind and rpg, and a druid that left combat while
+    // prowling kept it and stood on its last action until the 45-minute stall relog. Prowl only gates the combat
+    // opener, as in mod-playerbots, where prowl is a plain buff out of combat.
 }
 
 void DpsFeralDruidPowershiftStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

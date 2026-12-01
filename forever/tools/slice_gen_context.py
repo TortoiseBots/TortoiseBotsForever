@@ -196,8 +196,8 @@ SLICE9_KEYS = {
 # `disenchant random item` / `enchant random item` stay out on purpose: TbHostProfessionUpkeep already does both for the bots the
 # design gives the upkeep to (free bots, gated by TortoiseBots.World.Disenchant / .EnchantGear), while the slice gives `maintenance`
 # to every bot, so the legacy rows would also dismantle a commanded player's loot and spend its reagents outside those switches (TB
-# adds maintenance only to a bot without a live master; their isUseful has no master gate). The enchant row would also need
-# `has reagents for` (CraftValues.cpp, not on the list) before it could score a spell at all.
+# adds maintenance only to a bot without a live master; their isUseful has no master gate). The enchant row's `has reagents for`
+# read is served by REAGENT_KEYS; the exclusion still stands on the upkeep rule above.
 W6_KEYS = {
     "strategy": "maintenance",
     "action": "equip upgrades, pool gear top up",
@@ -206,10 +206,10 @@ W6_KEYS = {
 }
 # Two more keys the compiled strategies fire stay out for a proved reason, not by oversight.
 # `auto complete quest` (AutoCompleteQuestAction.cpp): its completing list holds only the placeholder quest 0, so it can act only
-# through the `quest` cheat, and no bot can hold that cheat here (CheatAction::GetCheatMask is the slice stub that answers 0; the
-# per-bot SetCheat lives in the uncompiled CheatAction.cpp). The quest objective credits it calls (the flat ReqItemId/
-# ReqCreatureOrGOId arrays, CastedCreatureOrGO, KilledMonster(CreatureInfo*)) are not ForeverCore APIs either; the debug quest
-# command's Forever stub says the same. A creator registered for it would do nothing on this build.
+# through the `quest` cheat. The slice never registers the action (its key is not in SliceActionContext), and the quest objective
+# credits it calls (the flat ReqItemId/ReqCreatureOrGOId arrays, CastedCreatureOrGO, KilledMonster(CreatureInfo*)) are not
+# ForeverCore APIs either; the debug quest command's Forever stub says the same. A creator registered for it would do nothing on
+# this build.
 # `check mail` (CheckMailAction.cpp): its guild branch takes mail straight into the bags with no mailbox, but every compiled mail
 # take and send goes through the core's session handlers, which require an interactable mailbox (WorldSession::CanOpenMailBox,
 # MailHandler.cpp:34). It would also take the disenchant and lockbox service mail the host chains own (TbHostGuildOrderDisenchant's
@@ -377,10 +377,10 @@ PULL_KEYS = {
     "trigger": "should pull",
     "value": "",
 }
-# The collision row: the bot unstacked itself from a real player in TB. The full factory adds the strategy to every
-# random and real-player bot (AiFactory.cpp:1546, :1588, :1631); the slice kit does not, so the strategy stays a
-# player add (.bot nc collision) and the keys below only make that add work. The action is useful only when the
-# bot overlaps a unit and a non-bot player is within reach (MovementActions.cpp:5492).
+# The collision row: the bot unstacked itself from a real player. SliceAiFactory adds the strategy to every
+# non-combat kit (the one common block near the top of AddDefaultNonCombatStrategies, so free, grouped and hired
+# bots all get it); the keys below make a player's own `.bot nc collision` work too. The action is useful only
+# when the bot overlaps a unit and a non-bot player is within reach (MovementActions.cpp:5492).
 COLLISION_KEYS = {
     "strategy": "collision",
     "action": "move out of collision",
@@ -702,6 +702,18 @@ GATHER_KEYS = {
     "trigger": "",
     "value": "",
 }
+# The reagent-count answer ("has reagents for") that the compiled group-buff upgrade (GenericSpellActions.cpp)
+# and greater-buff trigger (GenericTriggers.cpp) read. The value answers the casts the bot's bags pay for, so a
+# priest, mage or druid upgrades to the group buff only when its reagent is carried. Implemented in
+# forever/src/slice/SliceCraftValues.cpp on top of policy/item/ReagentCountPolicy.h. The rest of CraftValues.h
+# stays unported: its keys (`craft spells`, `enchant spells`, `can craft spell`, `should craft spell`) remain
+# unregistered and answer as before.
+REAGENT_KEYS = {
+    "strategy": "",
+    "action": "",
+    "trigger": "",
+    "value": "has reagents for",
+}
 # Server-configured world buffs: the strategy, its trigger and the self-apply action the AiPlayerbot.WorldBuff
 # lines feed. The action (WorldBuffAction.cpp) is a slice file; the strategy and trigger were already compiled.
 WORLDBUFF_KEYS = {
@@ -750,7 +762,32 @@ TALENTS_KEYS = {
     "trigger": "talents",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, GATHER_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, CAST_KEYS, TALENTS_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS)
+# Queue formation and the group-leader dungeon travel gate: `line target` is the party member each queue follower
+# walks behind (QueueFormation::GetTargetName, read by `follow target`), `near leader` is what the dungeon travel
+# step ANDs into every member's group check. Unregistered, the missing-key stand-in answers both: a null unit ends
+# every follower's column, and a false value refuses the leader's step into a dungeon in sight. `group and` needs
+# no key of its own: it ANDs the qualifier over the party.
+LINE_KEYS = {
+    "strategy": "",
+    "action": "",
+    "trigger": "",
+    "value": "line target, near leader",
+}
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, GATHER_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, CAST_KEYS, TALENTS_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS, LINE_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, GATHER_KEYS, REAGENT_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, CAST_KEYS, TALENTS_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS)
+# The everyday toggles a player adds: `nowar` clears every at-war flag it can, `return` walks a bot back to the
+# departure spot, and `mimic` copies the master's consumable. The faction and return actions were already compiled
+# (PositionAction.cpp, the nowar and return rows of NonCombatStrategy.cpp); this block registers their creators.
+# The mimic action reads the master's used item from the host's item-use hook (host/TbHostMimic.*), not from a packet
+# the bot never receives. The rogue poison upkeep stays out (the apply-poison actions are not compiled), so a rogue's
+# weapon-imbue mimic does nothing from level 20 on.
+TOGGLE_KEYS = {
+    "strategy": "nowar, return",
+    "action": "faction, set return position, return, mimic consumable",
+    "trigger": "at war, return, master use item",
+    "value": "",
+}
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, GATHER_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, CAST_KEYS, TALENTS_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS, TOGGLE_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")

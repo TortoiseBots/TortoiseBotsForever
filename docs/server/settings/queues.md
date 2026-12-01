@@ -2,7 +2,7 @@
 id: server-settings-queues
 title: Queue settings (dungeon fill & battlegrounds)
 category: server
-summary: Settings for the module's dungeon-party fill and the Warsong Gulch, Arathi Basin and Alterac Valley bot round.
+summary: Settings for the module's Classic Group Finder fill and the Warsong Gulch, Arathi Basin and Alterac Valley bot round.
 tags: [config, queues, dungeon, battlegrounds, pvp]
 relates_to:
   - world-queues
@@ -10,9 +10,9 @@ relates_to:
   - server-configuration
 ---
 
-# Queue Settings (Dungeon Fill & Battlegrounds)
+# Queue Settings (Group Finder & Battlegrounds)
 
-These settings configure the bot fill for a player's dungeon party and the battleground round that queues bots into Warsong Gulch, Arathi Basin and (when an operator lists it) Alterac Valley. The first four live in `aiplayerbot.conf`, the rest in `tortoisebots.conf`; see [How configuration works](../configuration.md).
+These settings configure the bot fill for the Classic Group Finder (a player's listing and the bot-led listings a search shows) and the battleground round that queues bots into Warsong Gulch, Arathi Basin and (when an operator lists it) Alterac Valley. The first five live in `aiplayerbot.conf`, the rest in `tortoisebots.conf`; see [How configuration works](../configuration.md).
 
 For what the bots do, see [Dungeon & battleground queues](../../world/queues.md).
 
@@ -20,10 +20,11 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 
 | Setting | File | Default | What it does |
 | :--- | :--- | :---: | :--- |
-| [`AiPlayerbot.RandomBotLftEnabled`](#aiplayerbotrandombotlftenabled) | `aiplayerbot.conf` | `1` | Enables the dungeon-party fill. |
-| [`AiPlayerbot.RandomBotLftUpdateInterval`](#aiplayerbotrandombotlftupdateinterval) | `aiplayerbot.conf` | `15000` | Milliseconds between fill passes. |
-| [`AiPlayerbot.RandomBotLftMaxFillsPerInterval`](#aiplayerbotrandombotlftmaxfillsperinterval) | `aiplayerbot.conf` | `1` | Most bots queued into a party per pass. |
+| [`AiPlayerbot.RandomBotLftEnabled`](#aiplayerbotrandombotlftenabled) | `aiplayerbot.conf` | `1` | Enables the Group Finder fill. |
+| [`AiPlayerbot.RandomBotLftUpdateInterval`](#aiplayerbotrandombotlftupdateinterval) | `aiplayerbot.conf` | `15000` | The listing fill timer and the interval between fill passes. |
+| [`AiPlayerbot.RandomBotLftMaxFillsPerInterval`](#aiplayerbotrandombotlftmaxfillsperinterval) | `aiplayerbot.conf` | `1` | Most bots grouped into a party per pass. |
 | [`AiPlayerbot.RandomBotLftAllowRoleBorrow`](#aiplayerbotrandombotlftallowroleborrow) | `aiplayerbot.conf` | `0` | Lets the fill pull a bot into a role its own spec does not cover. |
+| [`AiPlayerbot.GroupFinderMaxBotListings`](#aiplayerbotgroupfindermaxbotlistings) | `aiplayerbot.conf` | `2` | Most bot-led listings per faction on the Group Finder board. |
 | [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `0` | Turns the battleground round on. |
 | [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps the round plays (`wsg`, `ab`, `av`). |
 | [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots into a real player's WSG/AB queue. |
@@ -35,31 +36,37 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`TortoiseBots.Bg.MaxMinutes`](#tortoisebotsbgmaxminutes) | `tortoisebots.conf` | `45` | Longest stay of one bot in one instance. |
 | [`TortoiseBots.Bg.Autonomous`](#tortoisebotsbgautonomous) | `tortoisebots.conf` | `0` | Whether bot-only matches may start. Keep it `0`. |
 
-## Dungeon fill
+## Group Finder fill
 
 ### `AiPlayerbot.RandomBotLftEnabled`
-Enables the dungeon-party fill.
+Enables the Group Finder fill.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-The fill only answers a player who queues with `.bot lfg join`; it never queues a bot on its own. With the key at `0` the queue refuses joins and no bot is grouped.
+The fill answers a player's Group Finder listing and the manual `.bot lfg join` shortcut; it never queues a bot on its own. A search also does not list bot-led groups while it is off. With the key at `0` the fill refuses joins and no bot is grouped or listed.
 
 ### `AiPlayerbot.RandomBotLftUpdateInterval`
-Milliseconds between fill passes.
+The listing fill timer, and the milliseconds between fill passes.
 **Default:** `15000` · **Values:** 5000 to 60000 (a value outside is clamped) · **Restart:** needed
 
-Each pass tops up every waiting player by at most the per-pass budget below. The pass also runs at once when a player queues.
+A posted listing waits this long before bots fill its missing places, so real players who apply first take the seat. Each pass then tops up every waiting player by at most the per-pass budget below.
 
 ### `AiPlayerbot.RandomBotLftMaxFillsPerInterval`
 Most bots the fill groups per pass.
 **Default:** `1` · **Values:** 0 to 5 (a larger value is read as 5) · **Restart:** needed
 
-`0` keeps the queue running but groups nobody.
+`0` keeps the fill running but groups nobody.
 
 ### `AiPlayerbot.RandomBotLftAllowRoleBorrow`
 Lets the fill pull a bot into a role its own spec does not cover.
 **Default:** `0` · **Values:** `0` strict, `1` allow borrowing · **Restart:** needed
 
 At `0` a bot fills only a slot its spec covers. At `1` a missing tank may be a warrior, protection paladin or druid, and a missing healer a paladin, priest, shaman or druid; the bot is rebuilt into that role's kit and gets its own kit back when the party ends. Only the bot's own spec is a natural fit either way.
+
+### `AiPlayerbot.GroupFinderMaxBotListings`
+Most bot-led groups one faction may have listed on the Group Finder board.
+**Default:** `2` · **Values:** 0 to 10 (a larger value is read as 10) · **Restart:** needed
+
+A search tops the board up to this bound with four-bot groups in the searched player's level band, so a player has a group to apply to. `0` turns bot-led listings off while a player's own listing is still filled.
 
 ## Battlegrounds
 

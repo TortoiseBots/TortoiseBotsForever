@@ -1,12 +1,12 @@
-// the decisions of the dungeon-finder fill, with no core type and no engine header, so
+// The decisions of the Group Finder fill, with no core type and no engine header, so
 // forever/tools/test_lfg_fill_policy.cpp runs them standalone.
 //
-// The fill takes free (masterless) host bots one at a time and groups them with the player who queued, until the party
-// has the composition the core's own finder asks for: 1 tank, 1 healer, 3 damage (DungeonFinding/LFG.h:28-33). The
-// player's declared role takes one of those slots. The eligibility list is TortoiseBots' LFT fill (runtime/
-// LftBotFillService.cpp:126-147): in the world, a free bot, ungrouped, not in a battleground or its queue, not
-// teleporting, not on a taxi, not in combat, alive, level 10 or more. `IsFreeBot` is the hold against taking a bot that
-// is already commanded or grouped (BotMgr::BindMaster clears free, TbBotMgr.cpp:493-506).
+// The fill takes free host bots one at a time and groups them with the player who waits, until the party has the
+// composition the core's own finder asks for: 1 tank, 1 healer, 3 damage (DungeonFinding/LFG.h:28-33). The player's
+// declared role takes one of those slots. The eligibility list: in the world, a free bot, ungrouped, not in a
+// battleground or its queue, not teleporting, not on a taxi, not in combat, alive, level 10 or more, or the player's own
+// bot, which keeps its master. `IsFreeBot` is the hold against taking a bot that is already commanded or grouped
+// (BotMgr::BindMaster clears free, TbBotMgr.cpp:493-506).
 #pragma once
 
 #include <cstddef>
@@ -151,6 +151,7 @@ struct CandidateFacts
     bool inCombat = false;
     bool alive = false;
     bool claimed = false;            // another queued player's fill already took it
+    bool owned = false;              // the player's own bot, not a free pool bot: allowed even though it has a master
     std::uint32_t level = 0;
     std::uint32_t team = 0;
     std::uint8_t naturalRoles = 0;
@@ -208,7 +209,8 @@ inline Refusal CandidateRefusal(CandidateFacts const& bot, std::uint8_t role, st
         return Refusal::WrongRole;
     if (!bot.inWorld)
         return Refusal::NotInWorld;
-    if (!bot.free || bot.hasMaster)
+    // A player's own bot keeps its master; free pool bots must have none.
+    if (!bot.owned && (!bot.free || bot.hasMaster))
         return Refusal::NotFree;
     if (bot.grouped)
         return Refusal::Grouped;

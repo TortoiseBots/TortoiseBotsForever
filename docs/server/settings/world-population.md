@@ -41,6 +41,7 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 | `AiPlayerbot.LineagePoolCeiling` | `10` | Pool-size ceiling as a multiple of `TargetOnline`: at or above it no alt is rolled (and nothing is deleted). |
 | `AiPlayerbot.LineageJoinParentGuild` | `1` | An alt joins its parent's guild when every member of that guild is a pool character; a real player's guild is never joined unasked. |
 | `AiPlayerbot.GuildMaxBotLimit` | `1000` | A guild at or above this many members takes no new lineage alt. |
+| `AiPlayerbot.RelocateHopelessDeaths` | `1` | `aiplayerbot.conf`: a masterless bot that keeps dying where its level cannot survive is moved once to level-fitting ground after a revival, and a sub-10 bot woken outside its band is sent home. `0` turns both off. |
 | `TortoiseBots.Pool.Reset` | `"off"` | Rebuilds the pool on world startup. Read only at startup. |
 
 The scheduler logs in one bot per second at most, alternates factions and takes the bot that has been offline longest first. The level ladder (on by default) puts the band with the largest shortfall first and the highest level inside it, with the level cap's band held to its percent of the target as a reserve of offline max-level characters; `LevelLadder = 0` turns it off. One session per account is the rule, so the online count is capped by the number of accounts the pool sits on. A bot that gets a master leaves the count and is never logged out by the pool. A lowered target logs out the newest sessions first, never a dead or fighting bot. Characters, commands and the reset's safety checks are in [The bot pool](../bot-pool.md). `.reload config` re-reads every pool key except `TortoiseBots.Pool.Reset`, which is read only at world startup.
@@ -160,6 +161,26 @@ Assigns a race-flavoured surname (`Name Surname`) to pool bots and lineage alts 
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed for startup backfill
 
 Surnames are drawn from per-race lore-flavoured pools (whole surnames and race compounds; orcs and trolls may occasionally have no surname, and undead mix grim surnames with former human ones). Real Blizzard named-character surnames are excluded. Only registered pool characters are ever touched; with `Classic.CharacterSurnames = 0` or this key at `0`, the module writes nothing.
+
+## Cheats (`aiplayerbot.conf`)
+
+Two settings list small quality-of-life cheats, one word per comma. `AiPlayerbot.RndBotCheats` (default `repair,breath,item`) answers for a random-pool bot; `AiPlayerbot.BotCheats` (default `repair,breath`) answers for every other bot (an owned companion, a hire, an alt, a free bot the pool did not start). Give a key an empty value to turn its cheats off. A word this build does not know enables nothing and is logged at startup. Both keys are read at startup: restart the world after changing them.
+
+| Word | What it does here |
+| :--- | :--- |
+| `repair` | Repairs all worn equipment for free whenever a piece is below full durability. |
+| `breath` | Accepted but inert: ForeverCore has no per-bot water-breathing interval. |
+| `item` | Refills the equipped ammo stack on every update, keeps a pool bot's food and drink full, keeps the tools its fights need stocked, and hands a pool rogue or warrior the level's thrown weapon (equipped when the ranged slot is empty; a worn bow, gun or crossbow is never replaced). |
+| `health` | Sets health to maximum on every update. |
+| `mana` / `power` | Sets mana (or the bot's non-mana power) to maximum on every update. |
+| `cooldown` | Clears all spell cooldowns on every update. |
+| `movespeed` | Walk, run and swim speed are ten times normal. |
+| `attackspeed` | Test switch: a successful bot cast sets its action delay to one second. It applies no haste aura here. |
+| `taxi` | Lets the bot use flight paths it has not learned. |
+| `gold` | Vendor buys, trainer training and repairs are made without spending the bot's money (the purse is put back after the call). |
+| `quest` | Accepted but inert: the quest auto-complete action is not part of this build. |
+
+`item` also answers for an owner's autonomous alt (a character the module plays with no master), so its ammo, reagents and free casts work without a key; that path does not hand out thrown weapons or pool rations. Hired companions receive their own field kit, including a rogue's or warrior's thrown weapon, so they do not need the cheat.
 
 ## Follow mode
 
@@ -472,7 +493,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotEvenStartZones` | The pool's character composition decides race and start zone. |
 | `AiPlayerbot.RandomBotStartZoneWeights` | See `RandomBotEvenStartZones`. |
 | `AiPlayerbot.RandomBotFactionRatio` | Pool composition balances the factions. |
-| `AiPlayerbot.RelocateHopelessDeaths` | Does nothing. |
 | `AiPlayerbot.AmmoStacksNonHunter` | There is no ammo kit on this build. |
 | `AiPlayerbot.RandomBotInvitePlayer` | The engine's own invite row is not part of the build; bots form quest parties through `TortoiseBots.World.GroupQuests`. |
 | `AiPlayerbot.RandomBotGroupNearby` | Same reason as `RandomBotInvitePlayer`. |
@@ -493,7 +513,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomGearProgression` | Nothing acts on it. |
 | `AiPlayerbot.RandomGearSeedEpicChance` | The spawn kit never includes epics. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
-| `AiPlayerbot.RndBotCheats` | The cheat mask is compiled as a stub that always answers "no cheats", so no bot receives a repair, breath or item cheat. |
 | `AiPlayerbot.CampEnabled` | Nothing acts on it: the camp action is not part of the build. The "stay at an inn hub" leisure trip still exists. |
 | `AiPlayerbot.CampChancePct` | See `CampEnabled`. |
 | `AiPlayerbot.CampNightChancePct` | See `CampEnabled`. |

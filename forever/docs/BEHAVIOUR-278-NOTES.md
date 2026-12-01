@@ -15,7 +15,7 @@ note, and `GET /api/v1/behaviour` serves the same block. Nothing here changes wh
 | Decision | Why |
 | :--- | :--- |
 | Player per mille = `pct` x 10 exactly as published, never renormalised | The site rounds; the csv sums to 99-101 % per group and the module keeps that. |
-| Bot share = count(kind) / sum of the group's *wired* kinds | A kind the engine cannot produce (`summon`, `portal`) must not dilute the shares. |
+| Bot share = count(kind) / sum of the group's *wired* kinds | A kind outside the counted set (`summon`, `portal`) must not dilute the shares. |
 | A kind is judged only from 50 events in its group | A share from a handful of deaths says nothing. |
 | Far off = 10 points of share, or (for a kind players use at 5 %+) below a third / above triple | Named in the spec; both rules required, the absolute one catches kinds under the 5 % floor. |
 | A death's cause is read in the order environment → player → inside an instance → monster | Matches the published categories, with "dungeons and raids" read as "died inside an instance", so a player kill in a dungeon stays "other players". |
@@ -41,8 +41,10 @@ note, and `GET /api/v1/behaviour` serves the same block. Nothing here changes wh
 | Any bagged item use | `ai/playerbot/strategy/actions/UseItemAction.cpp`, `UseAction::UseItemInternal` | Inside `if (successCasts > 0)`, directly before `RESET_AI_VALUE2(uint32, "item count", itemId)` |
 | Free meal | `ai/playerbot/strategy/actions/UseItemAction.h`, `DrinkAction::Execute` / `EatAction::Execute` | The six meal starts in the `HasCheat(BotCheatMask::item)` branches only: the cast, the "eat and drink at the same time" aura, and the seated-over-the-other-meal aura; each records the kind of the aura it adds (`24005` food, `24355` drink), so a combined meal is one food and one drink |
 
-Summon and mage portal have no hook: `AcceptSummonAction` has no body and no handler answers a bot's summon request, and ForeverCore has
-no bot portal-use handler. Both stay in the table as `wired = false` with that reason, and the page shows "not possible on this build".
+Summon and mage portal have no counting hook: the summon service answers a bot a player drives (the accept-on-group-invite
+hook and `.bot summon`), and a portal is followed only by a bot with an active player master; the counted-bot rule excludes
+those bots, so neither event can be counted by a bot playing on its own. Both stay in the table as `wired = false`, and the
+page shows "not possible on this build" (meaning "not measured here").
 
 ## Known limits
 
@@ -53,8 +55,9 @@ no bot portal-use handler. Both stay in the table as `wired = false` with that r
   `RunsOnForever`), so a low potion share can mean "did not use" as much as "held none".
 - Pool bots walk to their destinations (`FlightErrandPolicy`), so flights are expected far below the players' 70 %.
 - A bot following its master's flight is not counted (the route requires an active player master), so a party that flies together adds no trip for its bot members.
-- The three findings the endpoint shows from day one, before any live run: summon and portal are not possible on this build; potion
-  counts depend on what bots hold (above); flights are expected far below because pool bots walk.
+- The three findings the endpoint shows from day one, before any live run: summon and portal are not counted on this build (both
+  are taken only by a master-led bot); potion counts depend on what bots hold (above); flights are expected far below because
+  pool bots walk.
 
 ## Live check
 

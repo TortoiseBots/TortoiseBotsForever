@@ -6,7 +6,8 @@ forever/tools/test_alt_level_zone_pure.cpp, which this file builds and runs. The
 
   * TortoiseBots.AltBots.LevelZone ships as 1, is read with default true, and is documented;
   * TryMove answers its refusals in one order: the switch, teleport/alive/combat/flight, an instance, the minimum level, a
-    real player in the group, the engine's zone level, then the teleport;
+    real player in the group, the engine's zone level, then the shared spot move (the guarded-town skip and the
+    pet-preserving teleport both moves use);
   * the file reads no database and no translation-layer header, and carries no zone, map or safe-loc id of its own (the
     data is the generated table);
   * TbScripts.cpp loads the key and builds the index inside the slice guard, after the engine's config read has filled
@@ -74,7 +75,7 @@ ORDER = [
     "kMinBotLevel",
     "GroupedWithPlayer(bot)",
     "TryGetValidatedAreaLevel",
-    "TeleportTo",
+    "MoveToSpot(bot, spot, teleportRefused)",
 ]
 
 GROUP_GUARD = "if (!TortoiseBots::BotMgr::Instance().IsBot(member->GetGUID()))"
@@ -115,6 +116,16 @@ def check_group_guard(cpp):
     guard = body(cpp, "bool GroupedWithPlayer(Player* bot)")
     assert GROUP_GUARD in guard, "a group member that is not a module bot refuses the move"
     assert "return true;" in guard
+
+
+def check_shared_move(cpp):
+    move = body(cpp, "bool MoveToSpot(Player* bot, pure::Spot const& spot, bool& teleportRefused)")
+    assert "TortoiseBots::engine::AvoidHostileTowns()" in move, "a guarded hostile-town point is skipped"
+    assert "TELE_TO_NOT_UNSUMMON_PET" in move, "the move keeps the bot's pet"
+    assert "bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation())" in move
+    for signature in ("bool TryMove(Player* bot)", "bool TryRelocate(Player* bot)"):
+        assert "MoveToSpot(bot, spot, teleportRefused)" in body(cpp, signature), \
+            f"{signature} must go through the one spot move"
 
 
 def check_world_level(cpp):
@@ -197,9 +208,7 @@ class TheMove(unittest.TestCase):
         check_group_guard(CPP)
 
     def test_the_teleport_keeps_a_pet(self):
-        move = body(CPP, "bool TryMove(Player* bot)")
-        self.assertIn("TELE_TO_NOT_UNSUMMON_PET", move)
-        self.assertIn("bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation())", move)
+        check_shared_move(CPP)
 
     def test_the_host_file_reads_no_database_and_no_translation_layer(self):
         check_no_compat_or_db(CPP)

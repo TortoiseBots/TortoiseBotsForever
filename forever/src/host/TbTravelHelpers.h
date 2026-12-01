@@ -9,8 +9,8 @@
 //  * the three travel data sets TravelMgr reads through the shared value context on Turtle (`entry guidps`, `entry travel
 //    purpose`, `entry quest relation`): on ForeverCore they are built here from the core's own stores and the module's own
 //    SQL, through WorldQueryCompat (TbCompat_S5.h), so a missing table answers "no rows" instead of aborting the server;
-//  * the travel graph load, the run-log opening, the taxi zone cache and the fish locations, which are separate rounds
-//    (W4-A1, W4-B, W5, W7) and answer "not there" here so travel runs without them (it then picks no target - LESS);
+//  * the travel graph load and the run-log opening, which are separate rounds (W4-A1, W4-B) and answer "not there" here
+//    so travel runs without them (it then picks no target - LESS);
 //  * the out-of-slice services the legacy destination rules read (guild orders, alt/hire lifecycle, trainer and vendor
 //    needs): their symbols are answered with the "no such service" value by forever/src/slice/SliceLinkStubs.cpp, exactly
 //    like the other slices' absent services.
@@ -379,9 +379,6 @@ void TravelGraphLoadCompat();
 // The run logs the legacy loader opens (writes into the bot's log folder, truncating every boot). W4 does not need them;
 // the W1 event log is opened by PlayerbotAIConfig.
 inline void TravelOpenRunLogsCompat() {}
-
-// The taxi-node zone cache (W5 flight): flights are refused on this core, so no cache is built.
-inline void TravelLoadTaxiZonesCompat(std::unordered_map<uint32, uint32>& zones) { zones.clear(); }
 
 // Fishing locations (W7): the legacy store, loaded (ForeverCore has the shipped
 // FISH_LOCATION rows and a travel graph). The rows carry the classic area

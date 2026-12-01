@@ -809,6 +809,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             {
                 PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
             }
+            // The item cheat also hands a rogue or warrior the level's thrown
+            // weapon; a bow/gun holder keeps its ammo instead.
+            PlayerbotFactory(bot, bot->GetLevel(), 0).InitThrown();
         }
         // Never-empty kit rations (owner addendum): pool-only sibling of the
         // ammo refill above. The cheat eat/drink runs on spells, so the stack
@@ -2251,7 +2254,7 @@ void PlayerbotAI::OnDeath()
             // check only covers named route nodes, never the graveyard leg or a
             // short hop. Count deaths within 120 yd of hostile guards (neutral-town
             // bruisers excluded); the post-rez rescue moves the bot away at
-            // kHostileTownLoopDeaths (BotManager::RelocateHopelessBot).
+            // kHostileTownLoopDeaths (the host's relocation).
             if (sPlayerbotAIConfig.avoidHostileTowns && WorldPosition(bot).IsGuardedHostileTownFor(bot, 120.0f, false))
             {
                 uint32 const nowTownMs = WorldTimer::getMSTime();
@@ -3571,12 +3574,169 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     explicitActivityOverride = previousActivityOverride;
 }
 
-// Mage-portal follow: the portal object's spell and interact answers are not read on this core (the game-object use
-// path is not ported), so no party portal is ever followed.
-
+// Mage-portal follow: a bot whose real-player master stepped through a party mage's portal walks to the portal and uses
+// it, so a master-led party keeps together without being walked through or summoned by hand. The rules are the pure ones
+// in PortalFollowPolicy.h; this function only reads the world and issues the walk, the use and the fallback summon.
 void PlayerbotAI::UpdatePortalFollow(Player* master, Group* group)
 {
-    // The party-portal scan needs the game-object reads above: nothing to follow.
+    uint32 const nowMs = WorldTimer::getMSTime();
+
+    bool const followStrategy = HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
+        !HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) &&
+        !HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+    bool const masterAway = master && master->IsInWorld() && !master->IsBeingTeleported();
+    bool const crossMap = masterAway && bot->GetMapId() != master->GetMapId();
+    float const masterDistance = masterAway && !crossMap ? sServerFacade.GetDistance2d(bot, master) : 0.0f;
+    bool const masterGone = masterAway && ai::PortalFollowMasterGone(crossMap, masterDistance);
+    bool const atMaster = masterAway && ai::PortalFollowAtMaster(crossMap, masterDistance);
+    // The one gate both paths share: the master is away and this bot may follow it of its own accord.
+    bool const leading = bot->IsInWorld() && masterAway && group && group == master->GetGroup() &&
+        HasActivePlayerMaster() && ai::PortalFollowEligible(IsRealPlayer(master), masterGone, bot->IsAlive(),
+            bot->IsInCombat(), followStrategy, TortoiseBots::BotManager::Instance().IsRandomBot(bot->GetGUID()));
+
+    // A portal belongs to the bot or to a member of its group; any other portal is not a party portal.
+    auto ownerInGroup = [this, group](GameObject* go)
+    {
+        if (!go)
+            return false;
+        ObjectGuid const owner = go->GetOwnerGUID();
+        if (owner.IsEmpty())
+            return false;
+        return owner == bot->GetGUID() || (group && group->IsMember(owner));
+    };
+    // The summon that brings a bot its master is the server-side convenience service; it may refuse (its binding, a
+    // fight, the destination), so a refusal is logged with the service's own words as the miss.
+    auto summonAfterMiss = [this, master, masterGone](char const* reason)
+    {
+        if (!masterGone || !bot->IsAlive() || bot->IsInCombat())
+            return;
+        TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
+            TortoiseBots::PlayerConvenience::Instance().RequestSummon(master, bot);
+        if (outcome)
+            sLog.outString("TortoiseBots: bringing bot %s to master %s %s", bot->GetName().c_str(),
+                master->GetName().c_str(), reason);
+        else
+            sLog.outString("TortoiseBots: bot %s missed the mage portal and was not summoned to master %s (%s)",
+                bot->GetName().c_str(), master->GetName().c_str(),
+                outcome.text.empty() ? outcome.code.c_str() : outcome.text.c_str());
+    };
+
+    if (!m_portalFollowGuid.IsEmpty())
+    {
+        uint32 const elapsed = nowMs - m_portalFollowStartMs;
+        bool const windowExpired = ai::PortalFollowWindowExpired(elapsed);
+        if (!leading || atMaster || windowExpired)
+        {
+            // Only a follow that ran out of time asks for the summon; a bot that stopped following, or that is back
+            // with the master, ends the episode quietly.
+            if (leading && windowExpired)
+                summonAfterMiss("after missing the mage portal");
+            m_portalFollowGuid.Clear();
+            return;
+        }
+
+        Map* map = bot->GetMap();
+        GameObject* portal = map ? map->GetGameObject(m_portalFollowGuid) : nullptr;
+        uint32 spellId = 0;
+        if (!portal || !portal->IsInWorld() || !portal->isSpawned() || portal->GetMapId() != m_portalFollowMap ||
+            portal->GetGoState() != GO_STATE_READY || portal->getLootState() == GO_ACTIVATED ||
+            GameObjectNoInteractCompat(portal) || !ownerInGroup(portal) ||
+            !PartyPortalSpellOfObjectCompat(portal, spellId))
+        {
+            summonAfterMiss("after the mage portal closed");
+            m_portalFollowGuid.Clear();
+            return;
+        }
+
+        // The caster goes last: it waits while another eligible follower is not yet with the master, and then the short
+        // delay after the last of them settled there.
+        if (bot->GetClass() == CLASS_MAGE && portal->GetOwnerGUID() == bot->GetGUID())
+        {
+            bool othersPending = false;
+            for (Player* member : LiveGroupMembers(group))
+            {
+                if (!member || member == bot || member == master || !member->IsInWorld() ||
+                    member->IsInCombat() || !member->IsAlive())
+                    continue;
+                PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+                if (!memberAi || memberAi->IsRealPlayer())
+                    continue;
+                bool const memberCrossMap = member->GetMapId() != master->GetMapId();
+                if (ai::PortalFollowAtMaster(memberCrossMap,
+                        memberCrossMap ? 0.0f : sServerFacade.GetDistance2d(member, master)))
+                    continue;
+                othersPending = true;
+                break;
+            }
+            if (othersPending)
+                m_portalFollowMageClearMs = 0;
+            else if (!m_portalFollowMageClearMs)
+                m_portalFollowMageClearMs = nowMs;
+            uint32 const settledMs = m_portalFollowMageClearMs ? nowMs - m_portalFollowMageClearMs : 0;
+            if (ai::PortalFollowMageWaits(othersPending, settledMs))
+                return;
+        }
+
+        // The core measures its own interact range differently from the distance to the object: a bot that stopped at
+        // the edge of the reach keeps walking to the portal's centre until the core lets it use the portal.
+        if (ai::PortalFollowReached(bot->GetDistance(portal)) && GameObjectCanInteractCompat(bot, portal))
+        {
+            if (!ai::PortalFollowMayUse(nowMs, m_portalFollowUsedMs))
+                return;
+            m_portalFollowUsedMs = nowMs;
+            UsePortalObjectCompat(bot, portal);
+            return;
+        }
+
+        if (!CanMove())
+            return;
+        if (!bot->isMoving() || nowMs - m_portalFollowMoveMs >= ai::kPortalFollowMoveIntervalMs)
+        {
+            m_portalFollowMoveMs = nowMs;
+            MovementAction::LaunchLandWalk(bot, WorldPosition(portal->GetMapId(),
+                portal->GetPositionX(), portal->GetPositionY(), portal->GetPositionZ()));
+        }
+        return;
+    }
+
+    // No episode: scan the ground around the bot for a party portal, at most every couple of seconds while the master
+    // is away. The grid visit is the only expensive step; an episode only re-reads its stored portal.
+    if (!leading || (m_portalFollowScanMs && nowMs - m_portalFollowScanMs < ai::kPortalFollowScanIntervalMs))
+        return;
+    m_portalFollowScanMs = nowMs;
+
+    float const range = sPlayerbotAIConfig.sightDistance;
+    std::list<GameObject*> objects;
+    Trinity::GameObjectInRangeCheck rangeCheck(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), range, 0);
+    Trinity::GameObjectListSearcher<Trinity::GameObjectInRangeCheck> searcher(bot, objects, rangeCheck);
+    Cell::VisitGridObjects(bot, searcher, range);
+
+    GameObject* portal = nullptr;
+    float bestDistance = range + 1.0f;
+    for (GameObject* candidate : objects)
+    {
+        uint32 spellId = 0;
+        if (!candidate || !candidate->isSpawned() || !candidate->InSamePhase(bot) ||
+            candidate->GetGoState() != GO_STATE_READY || candidate->getLootState() == GO_ACTIVATED ||
+            GameObjectNoInteractCompat(candidate) || !ownerInGroup(candidate) ||
+            !PartyPortalSpellOfObjectCompat(candidate, spellId))
+            continue;
+        float const distance = bot->GetDistance(candidate);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            portal = candidate;
+        }
+    }
+    if (!portal)
+        return;
+
+    m_portalFollowGuid = portal->GetGUID();
+    m_portalFollowMap = portal->GetMapId();
+    m_portalFollowStartMs = nowMs;
+    m_portalFollowUsedMs = 0;
+    m_portalFollowMoveMs = 0;
+    m_portalFollowMageClearMs = 0;
 }
 
 void PlayerbotAI::StartPartyFlight()

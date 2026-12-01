@@ -47,7 +47,7 @@ player levels and gears up at their own pace, and bots fill the world and their 
   grind, level and travel on their own.
 - [Guild Orders](docs/play/features.md#guild-orders): Bots in your guild farm or craft items for the guild.
 - [Economy](docs/play/features.md#economy-auction-house): Free bots sell their own loot on the Auction House.
-- [Dungeon Fill & Battlegrounds](docs/play/features.md#dungeon-fill--battlegrounds): `.bot lfg join` fills missing roles
+- [Group Finder & Battlegrounds](docs/play/features.md#dungeon-fill--battlegrounds): Group Finder listings are filled after a timer, searches show bot-led groups, and `.bot lfg join` fills missing roles
   with free bots; battleground fill for Warsong Gulch and Arathi Basin.
 - [Server & Monitoring](docs/play/features.md#server--monitoring): Live browser map, bot roster and character sheets.
 
