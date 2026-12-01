@@ -386,6 +386,21 @@ int main()
     }
     std::cout << "  [PASS] lead_keyed_cap_releases\n";
 
+    // lead_keyed_cap_never_beats_the_join_delay: a server that raises the
+    // configured delay past the 10 s cap still gets the longer wait.
+    {
+        ai::PullLeadFacts f;
+        f.landed = true; f.minSeconds = 15; f.tankAlive = true;
+        f.packUnits = 3; f.packOnTank = 0;
+        f.elapsedSeconds = 10;
+        CHECK(!ai::PullLeadReleases(f));
+        f.elapsedSeconds = 14;
+        CHECK(!ai::PullLeadReleases(f));
+        f.elapsedSeconds = 15;
+        CHECK(std::string(ai::PullLeadReleaseReason(f)) == "cap");
+    }
+    std::cout << "  [PASS] lead_keyed_cap_never_beats_the_join_delay\n";
+
     // lead_keyed_waits_the_join_delay
     {
         ai::PullLeadFacts f;

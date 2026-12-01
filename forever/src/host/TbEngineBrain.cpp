@@ -58,6 +58,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBotIdentityPolicy.h"
 #include "TbBotMgr.h"
@@ -593,6 +594,9 @@ void Tick(Brain* brain, uint32 diff)
     // World thread, from BotMgr::Update (WorldScript::OnBeforeMapsUpdate): the maps are not updating at this moment.
     if (!Usable(brain))
         return;
+    // On every world pass, not only on a full engine step: a summon or Call Pet cast finished inside the last maps update, and
+    // the pet's own update in this pass would act on a spawn the bot cannot use. The step below is throttled; this is not.
+    BotManager::CheckNewPetSpawn(brain->bot, brain->ai);
     brain->pendingMs += diff;
     if (brain->pendingMs < kMinEngineStepMs)
         return;

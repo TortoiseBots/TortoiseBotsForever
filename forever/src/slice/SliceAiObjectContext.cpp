@@ -710,7 +710,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (205 of its keys)
+    // the registry of TriggerContext (207 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -859,6 +859,7 @@ namespace slice
             creators["wander far"] = [](PlayerbotAI* ai) { return new WanderFarTrigger(ai); };
             creators["wander medium"] = [](PlayerbotAI* ai) { return new WanderMediumTrigger(ai); };
             creators["wander near"] = [](PlayerbotAI* ai) { return new WanderNearTrigger(ai); };
+            creators["mounted"] = [](PlayerbotAI* ai) { return new IsMountedTrigger(ai); };
             creators["move stuck"] = [](PlayerbotAI* ai) { return new MoveStuckTrigger(ai); };
             creators["move long stuck"] = [](PlayerbotAI* ai) { return new MoveLongStuckTrigger(ai); };
             creators["combat stuck"] = [](PlayerbotAI* ai) { return new CombatStuckTrigger(ai); };
@@ -921,6 +922,7 @@ namespace slice
             creators["broodlord ranged"] = [](PlayerbotAI* ai) { return new BroodlordRangedTrigger(ai); };
             creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
             creators["need world buff"] = [](PlayerbotAI* ai) { return new NeedWorldBuffTrigger(ai); };
+            creators["out of react range"] = [](PlayerbotAI* ai) { return new OutOfReactRangeTrigger(ai); };
         }
     };
 
@@ -1031,7 +1033,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (278 of its keys)
+    // the registry of ValueContext (279 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1220,6 +1222,7 @@ namespace slice
             creators["pet dead"] = [](PlayerbotAI* ai) { return new PetIsDeadValue(ai); };
             creators["pet happy"] = [](PlayerbotAI* ai) { return new PetIsHappyValue(ai); };
             creators["active spell"] = [](PlayerbotAI* ai) { return new ActiveSpellValue(ai); };
+            creators["nearest stealthed unit"] = [](PlayerbotAI* ai) { return new NearestStealthedSingleUnitValue(ai); };
             creators["active rolls"] = [](PlayerbotAI* ai) { return new ActiveRolls(ai); };
             creators["seen need rolls"] = [](PlayerbotAI* ai) { return new SeenNeedRolls(ai); };
             creators["pending won loot"] = [](PlayerbotAI* ai) { return new PendingWonLoot(ai); };
@@ -1319,7 +1322,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 102, kActions = 267, kTriggers = 294, kValues = 278;
+    constexpr unsigned kStrategies = 102, kActions = 267, kTriggers = 296, kValues = 279;
 }
 }
 

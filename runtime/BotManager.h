@@ -119,11 +119,11 @@ public:
     void OnPlayerLogin(Player* player);
     void OnPlayerBeforeLogout(Player* player);
     void OnPlayerLogout(Player* player);
-    // Issue #1043: checks the bot's current pet once per pet guid and moves a
-    // pet that appeared out of the bot's sight, on another floor or far away
-    // onto the bot (runtime/PetSpawnPolicy.h). Called on the world thread after
-    // the bot's AI turn and, for a clearly misplaced pet, from the map-thread
-    // player update hook; the two never run at the same time.
+    // Checks the bot's current pet once per pet guid and moves a pet that
+    // appeared out of the bot's sight, on another floor or far away onto the
+    // bot (runtime/policy/pet/PetSpawnPolicy.h). Called on the world thread at
+    // the start of every engine pass, before the maps update, so a pet a cast
+    // created in the previous maps update is moved before its own update.
     static void CheckNewPetSpawn(::Player* bot, ::PlayerbotAI* ai);
     // Any thread: queue wanted guild public-note text for a bot (key = bot
     // guid raw). Map threads call this after computing the text; the world

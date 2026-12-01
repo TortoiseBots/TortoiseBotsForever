@@ -260,8 +260,12 @@ def check_interrupt_probe_in_range(src):
 
 def check_pullback_default_hold(src):
     body = function_body(strip_comments(src), "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
-    if "option.hasSeconds ? option.seconds : kPullJoinDelaySeconds;" not in body or "PausePartyPullHold(bot, holdDelay," not in body:
-        raise AssertionError("a default pullback no longer keeps the 3 s party hold")
+    start = body.find('if (o.verb == "pullback")')
+    if start < 0:
+        raise AssertionError("TbOrders.cpp lost the pullback verb")
+    block = body[start:]
+    if "uint32 const delay = PullJoinDelay(true, option);" not in block or "PausePartyPullHold(bot, delay," not in block:
+        raise AssertionError("a pullback no longer holds the party for its configured join delay")
 
 
 def check_cmd_interrupt(src):
@@ -616,7 +620,7 @@ MUTATIONS = [
     ("reverse-interrupt-order", "tactics_pure", lambda s: s.replace('"counterspell", "silence", "kick"', '"kick", "silence", "counterspell"', 1), check_interrupt_action_order),
     ("ignore-in-range-interrupt", "tactics_pure", lambda s: s.replace("pass == 0 ? probes[i].inRange : probes[i].actions", "probes[i].actions", 1), check_interrupt_prefers_in_range),
     ("drop-range-probe", "tactics", lambda s: s.replace("probe.inRange.push_back(key)", "(void)key", 1), check_interrupt_probe_in_range),
-    ("pullback-hold-config-delay", "orders", lambda s: s.replace("PausePartyPullHold(bot, holdDelay,", "PausePartyPullHold(bot, delay,", 1), check_pullback_default_hold),
+    ("pullback-hold-hardcoded-delay", "orders", lambda s: s.replace("PullJoinDelay(true, option)", "option.hasSeconds ? option.seconds : 3", 1), check_pullback_default_hold),
     ("drop-direct-interrupt-cast", "tactics", lambda s: s.replace("return ai->CastSpell(action, target);", "return false;", 1), check_interrupt_cast_path),
     ("drop-own-cast-stop", "tactics", lambda s: s.replace("bot->InterruptNonMeleeSpells(false);", "", 1), check_interrupt_cast_path),
     ("drop-pick-reset", "tactics", lambda s: s.replace("pick->Reset();", "", 1), check_interrupt_cast_path),

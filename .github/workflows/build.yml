@@ -1,0 +1,203 @@
+name: Build
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: 'Karrz1/ForeverCore branch, tag or commit'
+        default: 'forever-bots'
+      module_ref:
+        description: 'TortoiseBotsForever ref to build (empty = the selected branch)'
+        default: ''
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CORE_REPO: Karrz1/ForeverCore
+  CORE_REF: ${{ inputs.core_ref || 'forever-bots' }}
+
+jobs:
+  dashboard:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout module
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.module_ref || github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Test and build dashboard binaries
+        working-directory: tools/observability
+        run: |
+          go vet ./...
+          go test ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o tortoise-observability-linux-amd64 ./cmd/server
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o tortoise-observability-windows-amd64.exe ./cmd/server
+
+  linux:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout ForeverCore
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CORE_REPO }}
+          ref: ${{ env.CORE_REF }}
+          path: core
+
+      - name: Checkout module
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.module_ref || github.sha }}
+          path: core/src/modules/TortoiseBots
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build ccache lld pkg-config \
+            libboost-dev libboost-filesystem-dev libboost-locale-dev \
+            libboost-program-options-dev libboost-regex-dev libboost-thread-dev \
+            default-libmysqlclient-dev libssl-dev libreadline-dev zlib1g-dev libbz2-dev
+
+      # PCH is off so ccache can reuse object files across runs.
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: forever-linux-${{ env.CORE_REF }}
+          max-size: 2G
+
+      - name: Configure
+        working-directory: core
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 \
+            -DTOOLS=0 -DBUILD_PLAYERBOT_V2=0 \
+            -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld
+
+      - name: Build
+        working-directory: core
+        run: cmake --build build -j"$(nproc)"
+
+  windows:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CMAKE_BUILD_TYPE: RelWithDebInfo
+      MYSQL_ROOT_DIR: C:/Program Files/MySQL/MySQL Server 8.0
+      OPENSSL_ROOT_DIR: C:/libs/openssl
+    steps:
+      - name: Checkout ForeverCore
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CORE_REPO }}
+          ref: ${{ env.CORE_REF }}
+          path: core
+
+      - name: Checkout module
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.module_ref || github.sha }}
+          path: core/src/modules/TortoiseBots
+
+      - name: Avoid NTFS clash between module VERSION file and C++20 <version>
+        shell: pwsh
+        run: |
+          if (Test-Path core/src/modules/TortoiseBots/VERSION) {
+            Remove-Item -Force core/src/modules/TortoiseBots/VERSION
+          }
+
+      - name: Get current OpenSSL version
+        id: openssl-info
+        shell: pwsh
+        run: |
+          $VersionsUrl = "https://api.github.com/repos/slproweb/opensslhashes/contents/win32_openssl_hashes.json"
+          $Headers = @{
+            Accept = "application/vnd.github.raw+json"
+            Authorization = "Bearer ${{ secrets.GITHUB_TOKEN }}"
+          }
+          $openSSL = (Invoke-RestMethod $VersionsUrl -Headers $Headers).files.PSObject.Properties |
+            Select-Object -ExpandProperty Value |
+            Where-Object { $_.arch -eq 'INTEL' } |
+            Where-Object { $_.bits -eq '64' } |
+            Where-Object { $_.light -eq $false } |
+            Where-Object { $_.installer -eq 'exe' } |
+            Sort-Object -Descending @{ Expression = { [version]$_.basever } } |
+            Select-Object -First 1
+          [System.String]::Format("cache-key=openssl-{0}-win-{1}-{2}", $openSSL.basever, $openSSL.arch, $openSSL.bits) >> $env:GITHUB_OUTPUT
+          [System.String]::Format("url={0}", $openSSL.url) >> $env:GITHUB_OUTPUT
+
+      - name: Cache OpenSSL
+        id: cache-openssl
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OPENSSL_ROOT_DIR }}
+          key: ${{ steps.openssl-info.outputs.cache-key }}
+
+      - name: Download and install OpenSSL 3.x
+        if: ${{ steps.cache-openssl.outputs.cache-hit != 'true' }}
+        shell: pwsh
+        run: |
+          (New-Object System.Net.WebClient).DownloadFile("${{ steps.openssl-info.outputs.url }}", "${{ env.TEMP }}\openssl.exe")
+          Start-Process -Wait -FilePath "${{ env.TEMP }}\openssl.exe" "/SILENT","/SP-","/SUPPRESSMSGBOXES",/DIR=${{ env.OPENSSL_ROOT_DIR }}
+
+      - name: Download and install Boost
+        uses: MarkusJx/install-boost@v2
+        id: install-boost
+        with:
+          boost_version: 1.84.0
+          link: static
+          platform_version: 2022
+          toolset: msvc
+
+      - name: Initialize Visual Studio Environment
+        uses: egor-tensin/vs-shell@v2
+        with:
+          arch: x64
+
+      # PCH is off so sccache can cache MSVC object files under Ninja.
+      - name: sccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          variant: sccache
+          key: forever-windows-${{ env.CORE_REF }}
+          max-size: 2G
+
+      - name: Configure
+        working-directory: core
+        shell: pwsh
+        env:
+          BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT }}
+        run: |
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo `
+            -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 `
+            -DTOOLS=0 -DBUILD_PLAYERBOT_V2=0 `
+            -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+
+      - name: Build
+        working-directory: core
+        run: cmake --build build

@@ -165,12 +165,12 @@ namespace ai
         }
     };
 
-    constexpr unsigned kPullLeadCapSeconds = 10;   // a lead-keyed window ends this long after the landing at the latest
     constexpr unsigned kFightStartHoldSeconds = 4; // a fight-start hold ends this long after the fight starts at the latest
     constexpr unsigned kFightStartMinSeconds = 3;  // a fight-start hold keeps the DPS this long before "tank-first" (ta265 r4: the victim flips to the tank on its first swing, its threat lead is one hit; the elapsed clock counts whole seconds, so this releases 2.0-3.0 s after the start)
     static_assert(kFightStartMinSeconds < kFightStartHoldSeconds, "the minimum must fit in the hold");
     constexpr float kPullLeadPackYd = 30.0f;       // hostiles this close to the tank are "the pack"
     constexpr unsigned kPullLeadPanicHpPct = 60;   // tank below this: release (the kill matters more than the threat)
+    constexpr unsigned kPullLeadCapSeconds = 10;   // a lead-keyed window ends this long after the landing at the latest, or the join delay when that is longer
 
     struct PullLeadFacts
     {
@@ -185,11 +185,14 @@ namespace ai
     };
 
     // Why a lead-keyed window may end now, or nullptr to keep holding.
+    // The cap never releases before the configured join delay: a server that
+    // raises the setting past the cap still waits it out.
     inline const char* PullLeadReleaseReason(PullLeadFacts const& f)
     {
         if (!f.landed)
             return nullptr;
-        if (f.elapsedSeconds >= kPullLeadCapSeconds)
+        unsigned const cap = f.minSeconds > kPullLeadCapSeconds ? f.minSeconds : kPullLeadCapSeconds;
+        if (f.elapsedSeconds >= cap)
             return "cap";
         if (!f.tankAlive)
             return "tank-dead";

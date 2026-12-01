@@ -86,9 +86,15 @@ void RestampPullParty(Player* tank, uint32 waitSeconds, bool narrowWindow, bool 
                 memberAi->PullWindowLeadKeyed()
                     ? static_cast<uint8>(std::min<uint32>(std::max<uint32>(waitSeconds, ai::kPullLeadCapSeconds), 255))
                     : static_cast<uint8>(waitSeconds));
-        else if (landedNow && memberAi->PullWindowLeadKeyed() &&
-            memberAi->GetAiObjectContext()->GetValue<uint8>("wait for attack time")->Get() < ai::kPullLeadCapSeconds)
-            memberAi->GetAiObjectContext()->GetValue<uint8>("wait for attack time")->Set(ai::kPullLeadCapSeconds);
+        else if (landedNow && memberAi->PullWindowLeadKeyed())
+        {
+            // The landed window's ceiling is the lead cap, but never shorter
+            // than the configured join delay: a raised setting must still be
+            // waited out.
+            uint32 const floor = std::min<uint32>(std::max<uint32>(ai::kPullLeadCapSeconds, memberAi->PullWindowMinSeconds()), 255);
+            if (memberAi->GetAiObjectContext()->GetValue<uint8>("wait for attack time")->Get() < floor)
+                memberAi->GetAiObjectContext()->GetValue<uint8>("wait for attack time")->Set(static_cast<uint8>(floor));
+        }
         memberAi->GetAiObjectContext()->GetValue<time_t>("combat start time")->Set(time(0));
         // The window's own clock ("pull hold expired").
         memberAi->RestampPullWindow(landedNow);

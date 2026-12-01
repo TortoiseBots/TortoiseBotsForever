@@ -60,6 +60,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 <summary>Pet management and lifecycle details</summary>
 
 - **Lifecycle:** Hunters obtain their pet at level 10; pool hunters logging in below level 10 give up any previously seeded pet, while player-owned or adopted hunters keep theirs.
+- A newly summoned pet that appears more than 30 yards away, more than 5 yards above or below the hunter, or out of the hunter's sight is moved beside the hunter once. A normal summon is left alone, and a replacement pet is checked again.
 - Automatically summons, feeds, and revives pets out of combat.
 - Sends pets to attack the primary target, holding them back for about two seconds after the group enters combat so a grouped tank can build a lead first (solo hunters and tankless groups send the pet in at once).
 - Casts *Mend Pet* below 40% in combat (channeled, below rotation shots in priority) and below 70% out of combat.
@@ -88,6 +89,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - **Combat Traps:**
   - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* via *Feign Death*, avoiding melee suicide walks.
 - **Snares:** Uses *Concussive Shot* and *Wing Clip* to slow fleeing or pursuing enemies.
+- **Flare:** a hunter with *Flare* learned casts it at a hidden enemy within 30 yards — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid.
 
 ---
 

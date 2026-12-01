@@ -45,8 +45,14 @@ separate buy package; this note covers the ride decision.
   `playerbot/MountDismountPolicy.h`, `policy/travel/MountShopPolicy.h` and the
   new `policy/travel/MountBreakEvenPolicy.h` need no port.
 - Registered keys (slice context): strategy `mount`, action and trigger
-  `check mount state`, values `mount list`, `current mount speed`,
+  `check mount state`, trigger `mounted`, values `mount list`, `current mount speed`,
   `max mount speed`, `travel target traveling`, `travel target working`.
+- `mounted` is the trigger of that name, read by the class and combat strategies:
+  while it holds (the bot is mounted) they schedule `check mount state` at
+  90 on the class strategy (`ACTION_EMERGENCY`) and 88 on the combat one,
+  so a bot already in the saddle when a fight starts dismounts instead of
+  fighting from it. The value of the same name was registered earlier; the
+  trigger was not, so those rows could not fire.
 - Every non-combat kit gets the `mount` strategy
   (`forever/src/slice/SliceAiFactory.cpp`), which
   `CheckMountStateAction::isUseful` requires before an unmounted bot may mount.

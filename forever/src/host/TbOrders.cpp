@@ -26,6 +26,7 @@
 #include "host/TbOrderQueuePure.h"
 #include "host/TbOrderRingPure.h"
 #include "host/TbOrderOutcomePure.h"
+#include "host/TbPullJoinPure.h"
 #include "host/TbTactics.h"
 #include "host/TbTacticsPure.h"
 #include "host/cmd/TbCmdBinding.h"
@@ -83,8 +84,14 @@ namespace
 {
 constexpr uint32 OrderMaxAgeMs = 15000;     // an order the engine could not run within this long (no tick: the bot is teleporting, away) expires
 constexpr size_t OrderQueueMax = 16;
-constexpr uint32 kPullJoinDelaySeconds = 3;       // L2: the held bots' minimum wait after the pull landed (lead decision: 3 s)
 constexpr uint32 kPullApproachWindowSeconds = 15; // L2: how long the hold lasts when the pull never lands (AiPlayerbot.PullBackMaxReturnTime's default)
+
+// The held party's join delay: the order's own [seconds], else the configured
+// delay for the verb (AiPlayerbot.PullDpsJoinDelay / PullBackDpsJoinDelay).
+uint32 PullJoinDelay(bool pullback, ai::PullOrderOption const& option)
+{
+    return PullJoinSeconds(pullback, { sPlayerbotAIConfig.pullDpsJoinDelay, sPlayerbotAIConfig.pullBackDpsJoinDelay }, option);
+}
 
 uint32 NowMs()
 {
@@ -601,7 +608,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         // request refuses.
         ai::PullOrderOption option;
         ai::ParsePullOrderOption(o.arg, option);
-        uint32 const delay = option.hasSeconds ? option.seconds : kPullJoinDelaySeconds;
+        uint32 const delay = PullJoinDelay(false, option);
         bool const command = option.ranged || option.body;
         ai::PullStrategy* const pullStrategy = ai::PullStrategy::Get(ai);
         // A plain pull order is not a pullback: the tank attacks at the pack even when its kit carries "pull back" for
@@ -651,8 +658,9 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         // L2 (package L): `pull my target` places no hold (only the chat `pullback` and the command layer's PausePartyDpsForPull do), so the damage
         // bots and the healer's damage spells opened on a mob the tank had not reached (M package, observation d). The same party hold as the
         // legacy chat pull, lead-keyed: damage warriors stay on the commander's anchor, every member's window opens only after the pull LANDED
-        // (PullActions.cpp RestampPullParty) and ends when the whole pack is on the tank (the order's seconds, 3 s by default, and 10 s at the
-        // latest), at once when a mob hits a held bot or the tank is under 60 %, and at the latest 15 s after the order if the pull never lands.
+        // (PullActions.cpp RestampPullParty) and ends when the whole pack is on the tank (the order's seconds, AiPlayerbot.PullDpsJoinDelay by
+        // default, and the lead cap at the latest), at once when a mob hits a held bot or the tank is under 60 %, and at the latest 15 s after the
+        // order if the pull never lands.
         RelaxTankForPull(bot, ai, o.fromRun);
         ai::PausePartyPullHold(bot, delay, true, kPullApproachWindowSeconds);
         if (o.fromRun)
@@ -873,8 +881,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
         ai::PullOrderOption option;
         ai::ParsePullOrderOption(o.arg, option);
-        uint32 const delay = option.hasSeconds ? option.seconds : sPlayerbotAIConfig.pullBackDpsJoinDelay;
-        uint32 const holdDelay = option.hasSeconds ? option.seconds : kPullJoinDelaySeconds;   // review fix: no seconds, the hold keeps its 3 s
+        uint32 const delay = PullJoinDelay(true, option);
         bool const hadPullBack = ai->HasStrategy("pull back", BotState::BOT_STATE_COMBAT) || ai->HasStrategy("pull back", BotState::BOT_STATE_NON_COMBAT);
         ai::PullStrategy::CommandState commandBefore;
         bool hasCommandBefore = false;
@@ -900,7 +907,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:pullback";
         }
         RelaxTankForPull(bot, ai, o.fromRun);
-        ai::PausePartyPullHold(bot, holdDelay, true, kPullApproachWindowSeconds);   // L2: the same lead-keyed hold as `pull`, from the order's seconds
+        ai::PausePartyPullHold(bot, delay, true, kPullApproachWindowSeconds);   // L2: the same lead-keyed hold as `pull`, from the order's seconds or AiPlayerbot.PullBackDpsJoinDelay
         if (o.fromRun)
         {
             AnchorPullHoldOnTank(bot);
