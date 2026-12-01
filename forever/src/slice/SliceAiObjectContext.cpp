@@ -190,6 +190,7 @@
 #include "playerbot/strategy/values/CcTargetValue.h"
 #include "playerbot/strategy/values/CollisionValue.h"
 #include "playerbot/strategy/values/CombatStartTimeValue.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/CurrentCcTargetValue.h"
 #include "playerbot/strategy/values/CurrentTargetValue.h"
 #include "playerbot/strategy/values/DeadValues.h"
@@ -221,6 +222,7 @@
 #include "playerbot/strategy/values/LastSpellCastTimeValue.h"
 #include "playerbot/strategy/values/LastSpellCastValue.h"
 #include "playerbot/strategy/values/LeastHpTargetValue.h"
+#include "playerbot/strategy/values/LineTargetValue.h"
 #include "playerbot/strategy/values/LogLevelValue.h"
 #include "playerbot/strategy/values/LootStrategyValue.h"
 #include "playerbot/strategy/values/LootValues.h"
@@ -1036,7 +1038,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (279 of its keys)
+    // the registry of ValueContext (282 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1321,11 +1323,14 @@ namespace slice
             creators["enemy flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, false, true); };
             creators["team flag carrier"] = [](PlayerbotAI* ai) { return new FlagCarrierValue(ai, true, true); };
             creators["outfit list"] = [](PlayerbotAI* ai) { return new OutfitListValue(ai); };
+            creators["line target"] = [](PlayerbotAI* ai) { return new LineTargetValue(ai); };
+            creators["near leader"] = [](PlayerbotAI* ai) { return new IsNearLeaderValue(ai); };
+            creators["has reagents for"] = [](PlayerbotAI* ai) { return new HasReagentsForValue(ai); };
         }
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 104, kActions = 268, kTriggers = 294, kValues = 279;
+    constexpr unsigned kStrategies = 104, kActions = 268, kTriggers = 294, kValues = 282;
 }
 }
 
