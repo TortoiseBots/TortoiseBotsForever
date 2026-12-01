@@ -68,6 +68,17 @@ int main()
             "TBM:ACTION_ERR|nonsense|unsupported|not available on this server yet");
         CHECK(pure::ErrLine("", "unsupported", "no|A") == "TBM:ACTION_ERR|-|unsupported|no A");
     }
+    // The two live lines before a slow order's ACK/ERR (Commander.cpp
+    // ResolveOrderGuid and LaunchCommanderTask).
+    {
+        CHECK(pure::TargetLine("cmd loot", "bot:Mage", "123456789", 1592) ==
+            "TBM:ACTION_TARGET|cmd loot|bot:Mage|123456789|1592");
+        CHECK(pure::TargetLine("cmd use|open", "bot:Mage", "1|2", 0) ==
+            "TBM:ACTION_TARGET|cmd use open|bot:Mage|1 2|0");
+        CHECK(pure::PendingLine("cmd loot", "bot:Mage", 60, "123456789") ==
+            "TBM:ACTION_PENDING|cmd loot|bot:Mage|60|123456789");
+        CHECK(pure::PendingLine("", "", 5, "") == "TBM:ACTION_PENDING|-|-|5|-");
+    }
 
     // 5. Send splits one message per non-empty line; truncation is 255 bytes.
     {

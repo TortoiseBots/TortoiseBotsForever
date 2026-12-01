@@ -21,6 +21,7 @@
 #include "runtime/RunReleaseHold.h"
 #include "host/TbH3.h"
 #include "host/TbHostGuildOrderDisenchant.h"
+#include "host/gear/TbGearMode.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRun.h"                 // #313 (c): a live run's member or leader holds the Dungeon lease
@@ -30,17 +31,26 @@
 
 namespace TortoiseBots
 {
-// ---- BotGearService (runtime/BotGearService.cpp): no pinned gear cap. ----
+// ---- BotGearService (runtime/BotGearService.cpp): the pin is the remembered gear mode (host/gear/TbGearMode.cpp). ----
 BotGearService& BotGearService::Instance()
 {
     static BotGearService instance;
     return instance;
 }
 
-uint32_t BotGearService::PinnedCap(uint32_t /*guidLow*/) const
+bool BotGearService::IsPinned(uint32_t guidLow) const
 {
-    tbcompat::Unported(tbcompat::Feature::PoolServices);
-    return 0;
+    return gear::HasGearMode(guidLow);
+}
+
+uint32_t BotGearService::PinnedCap(uint32_t guidLow) const
+{
+    return gear::GearModeOf(guidLow).ilvlCap;
+}
+
+void BotGearService::UnpinBot(uint32_t guidLow)
+{
+    gear::ForgetGearMode(guidLow);
 }
 
 // ---- BotActivityLeaseManager (runtime/BotActivityLease.cpp): no bot holds a lease, every bot is Idle, except a COMMANDED bot (H4). ----
@@ -238,6 +248,12 @@ bool IsRunKillFirst(Player* bot, uint32_t entry)
 std::vector<uint32_t> const* RunArmedAreaTriggers(Player* bot)
 {
     return run::BotRunArmedTriggers(bot);
+}
+
+// A run-armed trigger's script ran: the run disarms it for good.
+void NoteRunAreaTriggerFired(Player* bot, uint32_t id)
+{
+    run::BotRunNoteTriggerFired(bot, id);
 }
 
 // 0 = "no bound run plan".

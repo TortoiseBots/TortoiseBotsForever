@@ -91,6 +91,12 @@ bool BuffAction::Execute(Event& event)
     FindBuffVisitor visitor(bot);
     ai->InventoryIterateItems(&visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
 
+    if (visitor.items.empty())
+    {
+        ai->TellPlayer(requester, "I carry no buff items");
+        return true;
+    }
+
     uint32 oldSubClass = -1;
     for (std::map<uint32, std::list<Item*> >::iterator i = visitor.items.begin(); i != visitor.items.end(); ++i)
     {

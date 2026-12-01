@@ -12,6 +12,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbReadyCheck.h"
 #include "host/TbHostMimic.h"
+#include "host/TbFeedback.h"
 #endif
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollVote.h"
@@ -57,6 +58,12 @@ inline void PollPacketEventCompat(Player* bot, std::string const& name, TriggerT
     if (name == "master use item")
     {
         tbhost::mimic::Poll(bot, trigger);
+        return;
+    }
+    // The failed buy / equip the session copied for this bot, one trigger per row.
+    if (tbhost::feedback::PollFor(name.c_str()) != tbhost::feedback::FailurePoll::None)
+    {
+        tbhost::feedback::Poll(bot, name, trigger);
         return;
     }
 #endif

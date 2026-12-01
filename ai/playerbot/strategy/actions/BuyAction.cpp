@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/TbFeedback.h"
 #include "BuyAction.h"
 #include "SellAction.h"
 #include "host/TbTownHelpers.h"
@@ -43,6 +44,7 @@ bool BuyAction::Execute(Event& event)
     std::list<ObjectGuid> vendors = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest npcs")->Get();
     bool vendored = false, result = false;
     bool boughtWeapon = false;
+    bool moneyNoted = false;   // one "cannot afford" notice per run, whatever number of vendors the bot visits
 
     UsageBoughtList bought;
 
@@ -206,7 +208,16 @@ bool BuyAction::Execute(Event& event)
                     RESET_AI_VALUE2(uint32, "free money for", moneyKey);
                     uint32 money = AI_VALUE2(uint32, "free money for", moneyKey);
                     if (price > money)
+                    {
+                        // The bot decided it wants this and has not got the gold: the failure the tell row reports. The
+                        // purchase never reaches the core (the budget gate stops it), so the notice is queued here.
+                        if (!moneyNoted)
+                        {
+                            tbhost::feedback::NoteBuyFailure(bot, BUY_ERR_NOT_ENOUGHT_MONEY);
+                            moneyNoted = true;
+                        }
                         break;
+                    }
 
 
                     if (usage == ItemUsage::ITEM_USAGE_USE && ItemUsageValue::CurrentStacks(ai, proto) >= 1)

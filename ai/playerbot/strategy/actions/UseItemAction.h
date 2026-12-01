@@ -4,6 +4,7 @@
 #include "playerbot/policy/combat/BandageSafetyPolicy.h"
 #include "playerbot/policy/combat/HealerItemPolicy.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
+#include "playerbot/policy/combat/NamedCombatItemPolicy.h"
 #include "GenericActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomItemMgr.h"
@@ -384,11 +385,15 @@ namespace ai
     {
     public:
         UseGoblinSapperChargeAction(PlayerbotAI* ai) : UseItemIdAction(ai, "goblin sapper") {}
-        virtual bool isUseful() override { return DamageItemAllowed(ai->IsHeal(bot)) && UseItemIdAction::isUseful() && bot->GetSkillValue(202) >= 205 && bot->GetHealth() > 1000; }
+        virtual bool isUseful() override
+        {
+            return UseItemIdAction::isUseful() && nameditem::GoblinSapperChargeUseful(
+                ai->IsHeal(bot), bot->GetSkillValue(SKILL_ENGINEERING), bot->GetHealth());
+        }
 
         virtual uint32 GetItemId() override
         {
-            return 10646;
+            return nameditem::kGoblinSapperChargeItemId;
         }
     };
 
@@ -420,10 +425,11 @@ namespace ai
         UseStoneshieldPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "stoneshield potion") {}
         virtual bool isUseful() override
         {
-            return UseItemIdAction::isUseful() && bot->GetLevel() >= 46 && !ai->HasAura(17540, bot);
+            return UseItemIdAction::isUseful() && nameditem::StoneshieldPotionUseful(
+                bot->GetLevel(), ai->HasAura(nameditem::kStoneshieldAuraSpellId, bot));
         }
 
-        virtual uint32 GetItemId() override { return 13455; }
+        virtual uint32 GetItemId() override { return nameditem::kStoneshieldPotionItemId; }
     };
 
     // Thistle Tea: a rogue's energy refill, only at the level cap.
@@ -433,10 +439,11 @@ namespace ai
         UseThistleTeaAction(PlayerbotAI* ai) : UseItemIdAction(ai, "thistle tea") {}
         virtual bool isUseful() override
         {
-            return UseItemIdAction::isUseful() && bot->GetClass() == CLASS_ROGUE && bot->GetLevel() >= 60;
+            return UseItemIdAction::isUseful() && nameditem::ThistleTeaUseful(
+                bot->GetClass() == CLASS_ROGUE, bot->GetLevel());
         }
 
-        virtual uint32 GetItemId() override { return 7676; }
+        virtual uint32 GetItemId() override { return nameditem::kThistleTeaItemId; }
     };
 
     class UseBgBannerAction : public UseItemIdAction
@@ -449,29 +456,33 @@ namespace ai
             if (!UseItemIdAction::isUseful())
                 return false;
 
-            if (!bot->InBattleground() || bot->GetLevel() < 60 || !bot->IsInCombat())
+            if (!nameditem::BgBannerUseful(bot->InBattleground(), bot->GetLevel(), bot->IsInCombat()))
                 return false;
 
             std::list<ObjectGuid> units = *context->GetValue<std::list<ObjectGuid> >("nearest npcs no los");
+            bool hordeBannerNear = false;
+            bool allianceBannerNear = false;
             for (std::list<ObjectGuid>::iterator i = units.begin(); i != units.end(); i++)
             {
                 Unit* unit = ai->GetUnit(*i);
                 if (!unit)
                     continue;
 
-                if (bot->GetTeam() == HORDE && unit->GetEntry() == 14466)
-                    return false;
+                if (unit->GetEntry() == nameditem::kHordeBannerNpcEntry)
+                    hordeBannerNear = true;
 
-                if (bot->GetTeam() == ALLIANCE && unit->GetEntry() == 14465)
-                    return false;
+                if (unit->GetEntry() == nameditem::kAllianceBannerNpcEntry)
+                    allianceBannerNear = true;
             }
 
-            return true;
+            return !nameditem::OwnBannerNear(bot->GetTeam() == HORDE, hordeBannerNear, allianceBannerNear);
         }
 
         virtual uint32 GetItemId() override
         {
-            return bot->GetTeam() == ALLIANCE ? 18606 : 18607;
+            return bot->GetTeam() == ALLIANCE
+                ? nameditem::kAllianceBattleStandardItemId
+                : nameditem::kHordeBattleStandardItemId;
         }
 
         // Used when this action is executed as a reaction
@@ -488,7 +499,8 @@ namespace ai
             if(!UseItemIdAction::isUseful())
                 return false;
 
-            if (ai->HasAnyAuraOf(bot, "sprint", "speed", "goblin rocket boots", "dash", NULL))
+            if (!nameditem::RocketBootsUseful(
+                ai->HasAnyAuraOf(bot, "sprint", "speed", "goblin rocket boots", "dash", NULL)))
                 return false;
 
             return true;
@@ -496,7 +508,7 @@ namespace ai
 
         virtual uint32 GetItemId() override
         {
-            return 7189;
+            return nameditem::kGoblinRocketBootsItemId;
         }
     };
 
@@ -688,11 +700,10 @@ namespace ai
             if (!UseItemIdAction::isUseful())
                 return false;
 
-            if (bot->GetLevel() < 20 || bot->HasAura(6615))
-                return false;
-
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!target || !target->IsPlayer())
+            bool const hasPlayerTarget = target && target->IsPlayer();
+            if (!nameditem::FreeActionPotionUseful(
+                bot->GetLevel(), bot->HasAura(nameditem::kFreeActionAuraSpellId), hasPlayerTarget))
                 return false;
 
             if (!bot->InBattleground() && urand(0, 1))
@@ -701,7 +712,7 @@ namespace ai
             return true;
         }
 
-        virtual uint32 GetItemId() override { return 5634; }
+        virtual uint32 GetItemId() override { return nameditem::kFreeActionPotionItemId; }
     };
 
     // Eating and drinking rest the bot between fights (#133). Sitting down

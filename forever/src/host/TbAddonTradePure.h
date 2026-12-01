@@ -84,6 +84,9 @@ struct TradeTickInput
     bool awaitingProposerBusy = false;
     bool traderAllowed = false;
     bool awaitingTradePick = false;   // a stored Pick Lock is not yet in this side's trade data
+    // False = the mode forbids this side of the transfer (buy-only/sell-only):
+    // the bot completes nothing and the window is cancelled instead.
+    bool settleAllowed = true;
     bool hisAccepted = false;
     bool myAccepted = false;
     std::uint32_t hisServerStateIndex = 0;
@@ -145,6 +148,13 @@ inline TradeTickDecision DecideTradeTick(TradeTickInput const& in, TradeBotState
     // pick), so the player's next accept gets a fresh attempt.
     if (!in.hisAccepted)
         state.hasAcceptAttempt = false;
+
+    if (in.hisAccepted && !in.myAccepted && !in.settleAllowed)
+    {
+        out.action = TradeTickAction::Cancel;
+        out.nextState = state;
+        return out;
+    }
 
     if (in.hisAccepted && !in.myAccepted && !in.awaitingTradePick)
     {

@@ -42,6 +42,7 @@ void Update(uint32_t diffMs);
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
 bool BotRunKillFirst(Player* bot, uint32_t entry);              // BotCommands::IsRunKillFirst (the plan's kill_first list)
 std::vector<uint32_t> const* BotRunArmedTriggers(Player* bot);  // BotCommands::RunArmedAreaTriggers (null: none armed)
+void BotRunNoteTriggerFired(Player* bot, uint32_t id);          // BotCommands::NoteRunAreaTriggerFired (the run disarms it for good)
 uint32_t BotRunPlanMap(Player* bot);                            // BotCommands::BoundRunPlanMap (0: no bound run)
 
 // TBF-B1 review finding 7: a bot that leaves the world (BotMgr::OnPlayerLogout) takes its ENDED run record with it: the record otherwise

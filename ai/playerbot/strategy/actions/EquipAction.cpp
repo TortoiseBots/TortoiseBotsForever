@@ -25,7 +25,9 @@
 #include "host/TbPoolBags.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbPoolGearHost.h"
+#include "host/TbUnitHelpers.h"
 #include "host/TbGuidKey.h"
+#include "../../../../runtime/policy/gear/GearProgressionPolicy.h"
 
 using namespace ai;
 
@@ -530,6 +532,20 @@ bool EquipUpgradesAction::Execute(Event& event)
             TortoiseBots::EffectiveHireGearTier(
                 sPlayerbotAIConfig.hireGearTiersEnabled, sPlayerbotAIConfig.hireGearStartTier)))
         return false;
+    // The milestone table (AiPlayerbot.GearProgressionSystem.Enable) dresses a
+    // level-60 pool bot that plays with a real player; a bag upgrade that scores
+    // higher must not swap pieces straight back out of the curated set. An
+    // explicit gear order runs with its own flag and is not held back.
+    if (!tbs_w6::ExplicitEquipOrderFlag())
+    {
+        Player* milestoneMaster = ai->GetMaster();
+        if (TortoiseBots::gear::GearProgressionEligible(
+                sPlayerbotAIConfig.gearProgressionSystemEnabled, sPlayerbotAIConfig.randomGearProgression,
+                tbs_poolgear::IsPoolBot(bot), tbs_poolgear::IsHired(bot), isClaimed,
+                milestoneMaster && isRealPlayer_Helper(milestoneMaster),
+                milestoneMaster && IsInGroup_Helper(bot, milestoneMaster), bot->GetLevel()))
+            return false;
+    }
     // Worn gear is never touched in combat. This action is reachable from the
     // combat engine - WorldPacketHandlerStrategy::InitCombatTriggers installs
     // the same node list as the non-combat one, and bots ding on the killing

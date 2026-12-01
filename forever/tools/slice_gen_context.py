@@ -180,8 +180,9 @@ def _join(*ds):
 # host poll (forever/src/host/TbRollWon.*): it remembers the bot's open rolls and raises the event once when a roll disappears with the bot as
 # winner, so `log roll won` logs the win and the already-registered `equip upgrades` action equips it when it is an upgrade. Still left out on
 # purpose (each one does less): `delayed roll`, `equip upgrades` (fed by the maintenance strategy, W6_KEYS), `item push result` (fed by the same
-# strategy's bag-generation poll); the item usage value's own dependencies (mount list, craft spells, should craft spell, free money for): their
-# absence reads as the empty value, so no mount, craft or purchase is planned.
+# strategy's bag-generation poll); the item usage value's own dependencies (mount list, free money for): their absence
+# reads as the empty value, so no mount or purchase is planned. Its craft keys (`craft spells`, `should craft spell`)
+# are registered with the town role-play steps in RPG_TOWN_KEYS.
 SLICE9_KEYS = {
     "strategy": "roll",
     "action": "loot start roll, loot vote, loot roll, auto loot roll, roll, release loot, log roll won",
@@ -202,6 +203,16 @@ W6_KEYS = {
     "strategy": "maintenance",
     "action": "equip upgrades, pool gear top up",
     "trigger": "equipment audit, item push result",
+    "value": "",
+}
+# The milestone gear table (`AiPlayerbot.GearProgressionSystem.Enable`, off by default) rides the same
+# `equipment audit` row. The action is one of the two the maintenance strategy fires against it; its gate
+# (level 60 pool bot, real-player master, grouped, not a hire or a claimed bot) is in
+# runtime/policy/gear/GearProgressionPolicy.h, so the other bots pay one cheap check per audit.
+GEAR_PROGRESSION_KEYS = {
+    "strategy": "",
+    "action": "update gear",
+    "trigger": "",
     "value": "",
 }
 # Two more keys the compiled strategies fire stay out for a proved reason, not by oversight.
@@ -301,6 +312,18 @@ COMBAT_ITEMS_KEYS = {
     "trigger": "has poison debuff, use trinket",
     "value": "party member to soulstone",
 }
+# The named class and battleground item rows: a rogue's Thistle Tea, an engineer's Goblin Sapper Charge, the tanks'
+# Stoneshield Potion, the PvP Free Action Potion, and the battleground Goblin Rocket Boots and Battle Standard.
+# `protection potion` is not a key in either build: the boss and fire potions are their own `boss protection potion` /
+# `fire protection potion` rows. A pool bot's item cheat covers a non-equipment row it carries no item for; the field
+# kit (host/TbFieldKit) stocks the real item for the bots without the cheat, so the row fires either way. The
+# battleground rows fire only where their tactics are compiled.
+NAMED_COMBAT_ITEMS_KEYS = {
+    "strategy": "",
+    "action": "thistle tea, goblin sapper, stoneshield potion, free action potion, rocket boots, bg banner",
+    "trigger": "",
+    "value": "",
+}
 CLASS_EXTRAS_KEYS = {
     "strategy": "",
     "action": "tame, use lightwell, reach party member for totem",
@@ -395,13 +418,14 @@ SIT_KEYS = {
     "trigger": "sit",
     "value": "",
 }
-# Combat/movement port: the chat `jump` word, the melee kit's `jump::chase` row and the `follow jump` marker that makes
-# a following bot take a jump shortcut, now that JumpAction drives the core's jump spline instead of the 1.12 jump
-# packets (earlier slices left `jump` out because the jump did nothing).
+# Combat/movement port: the chat `jump` word, the `jump::chase` and `jump::random` rows of the melee and rpg jump
+# strategies, the `follow jump` marker that makes a following bot take a jump shortcut, and the `random jump` trigger
+# that fires the rpg hop, now that JumpAction drives the core's jump spline instead of the 1.12 jump packets (earlier
+# slices left `jump` out because the jump did nothing). The `very often` trigger of `chase jump` is registered already.
 JUMP_KEYS = {
-    "strategy": "follow jump",
+    "strategy": "follow jump, chase jump, rpg jump",
     "action": "jump",
-    "trigger": "jump",
+    "trigger": "jump, random jump",
     "value": "",
 }
 # TBF #569 (the default follow spread): TB's `wander` strategy (strategy/generic/WanderStrategy.cpp) is
@@ -474,7 +498,12 @@ STUCK_KEYS = {
 # AiPlayerbot.AutoDoQuests is on, as the full build does. Left unregistered on purpose (each row then does less; a
 # missing trigger reads as null in RpgAction's next-action search): `rpg camp`, `rpg heal`, `rpg gossip talk`,
 # `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`, `rpg trade useful`,
-# `rpg enchant`, `rpg duel`, `rpg spell`, `rpg craft`, `rpg item`, `rpg guild`, `castnc`, `random jump`, `destroy all gray`
+# `rpg enchant`, `rpg duel`, `rpg spell`, `rpg craft`, `rpg item`, `rpg guild`, `castnc`, `destroy all gray`
+# AiPlayerbot.AutoDoQuests is on, as the full build does. The town role-play rows (`rpg spell`, `rpg craft`,
+# `rpg gossip talk`) are RPG_TOWN_KEYS below. Left unregistered on purpose (each row then does less; a missing
+# trigger reads as null in RpgAction's next-action search): `rpg camp`, `rpg heal`, `rpg repeat quest`, `rpg taxi`,
+# `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`, `rpg trade useful`, `rpg enchant`, `rpg duel`,
+# `rpg item`, `rpg guild`, `castnc`, `random jump`, `destroy all gray`
 # (no build has a creator for it) and the shared-context values (`vendor map`, `item vendor list`, `entry quest relation`,
 # `quest guidp map`, `quest givers`, `trainable spell map`), which have no LOCAL mapping below.
 LIFE_RPG_KEYS = {
@@ -494,13 +523,19 @@ LIFE_RPG_KEYS = {
 # The value answers through the bot's own party, so a free bot with no master is its own authority (PartyFollowPolicy.h);
 # the key itself must exist, or the gate reads the inert false and every quest destination is inactive - no bot walks to
 # a giver, a taker or an objective, and the quest search parks with "rejected[inactive=...]".
+# `can fight boss` (CanFightBossValue, next to `can fight elite` in MaintenanceValues.h) is the group answer the free
+# bot's accept gate passes to QuestAcceptSoloCapable: four or more members, every one able to fight an equal-level mob
+# and following, nobody leaving for a vendor (AcceptQuestAction.cpp). Unregistered it read as the inert false, so a
+# masterless bot turned down every group and dungeon quest; the travel quest rows read the same answer through
+# PlayerTravelInfo.
 LIFE_QUEST_KEYS = {
     "strategy": "",
     "action": "",
     "trigger": "",
     "value": "following party, free quest log slots, has rewardable finished quest, dialog status, dialog status quest, "
              "can accept quest npc, can accept quest low level npc, need quest reward, can turn in quest npc, "
-             "can repeat quest npc, need quest objective, can use item on, need for quest, has nearby quest taker",
+             "can repeat quest npc, need quest objective, can use item on, need for quest, has nearby quest taker, "
+             "can fight boss",
 }
 # Town verbs (package C): the bag-pressure destroy action, the quest-log-near-full trigger whose upkeep rows are inert
 # for host bots (IsRandomBot is false), and the vendor/repair/mail/nearby-service values.
@@ -510,6 +545,18 @@ LIFE_TOWN_KEYS = {
     "trigger": "quest log nearly full",
     "value": "can sell, can buy, can repair, should repair, should sell, can get mail, vendor has useful item, "
              "nearby service target, should service nearby npc, nearby service fail parks",
+}
+# Town role-play: the three small steps a free bot takes while it idles at an rpg target - a random buff cast, a craft
+# at the bench it stands at, and the NPC's gossip. The rows are RpgCraftStrategy's and RpgQuestStrategy's (RpgStrategy.h);
+# each calls one action of the same name. The cast and craft classes live in CastCustomSpellAction.h/.cpp (the craft
+# values in strategy/values/CraftValues.cpp, whose `has reagents for` stays with REAGENT_KEYS), the gossip in
+# GossipHelloAction.h; `rpg craft` is added to a free bot's kit by SliceAiFactory next to `rpg`. Left out on purpose:
+# `rpg item` and the `castnc` row (their triggers stay unregistered).
+RPG_TOWN_KEYS = {
+    "strategy": "rpg craft",
+    "action": "rpg spell, rpg craft, rpg gossip talk, cast random spell, craft random item, gossip hello",
+    "trigger": "rpg spell, rpg craft, rpg gossip talk",
+    "value": "craft spells, can craft spell, should craft spell",
 }
 # TBF #156 (guild participation): the owner's `speak` chat word. Its action is the legacy SayAction, whose `/g` branch
 # calls PlayerbotAI::SayToGuild, now backed by the real guild speak right (forever/src/host/TbAiHelpers.h). The trigger
@@ -542,12 +589,9 @@ R3A_KEYS = {
 # one emote at a real player within AiPlayerbot.TooCloseDistance (EmoteAction::GetTarget skips bots, so an audience of bots
 # means no emote) and `last emote` keeps TB's 5-25 second cooldown between them; a `random` row plays the mount-special
 # animation of a mounted, still bot. A commanded bot keeps TB's quiet gate (it gets neither the emote nor the talk row).
-# Left out on purpose: `seldom` -> `talk` (idle chatter) and
-# `receive text emote` / `receive emote` -> `emote`. The two receive triggers exist in the full build, but the Forever
-# slice registers no legacy packet handler table (RegisterPacketHandlersCompat) and polls only the three loot and quest
-# events (PollPacketEventCompat), so no emote packet ever reaches a trigger and the rows could not fire. `talk target` is
-# the book the compiled TalkAction writes; registered so that action never reads a missing ObjectGuid, even though no row
-# creates it.
+# The two receive rows (`receive text emote` / `receive emote`) are FEEDBACK_KEYS below. Left out on purpose: `seldom` ->
+# `talk` (idle chatter). `talk target` is the book the compiled TalkAction writes; registered so that action never reads a
+# missing ObjectGuid, even though no row creates it.
 EMOTE_KEYS = {
     "strategy": "",
     "action": "emote, mount anim",
@@ -700,9 +744,9 @@ GATHER_KEYS = {
 # The reagent-count answer ("has reagents for") that the compiled group-buff upgrade (GenericSpellActions.cpp)
 # and greater-buff trigger (GenericTriggers.cpp) read. The value answers the casts the bot's bags pay for, so a
 # priest, mage or druid upgrades to the group buff only when its reagent is carried. Implemented in
-# forever/src/slice/SliceCraftValues.cpp on top of policy/item/ReagentCountPolicy.h. The rest of CraftValues.h
-# stays unported: its keys (`craft spells`, `enchant spells`, `can craft spell`, `should craft spell`) remain
-# unregistered and answer as before.
+# forever/src/slice/SliceCraftValues.cpp on top of policy/item/ReagentCountPolicy.h, because the rest of CraftValues.h
+# (CraftValues.cpp, on forever/SLICE-W4.txt) is built for the town role-play steps and must not define the answer twice.
+# `enchant spells` is the one key of that header still unregistered.
 REAGENT_KEYS = {
     "strategy": "",
     "action": "",
@@ -768,6 +812,19 @@ LINE_KEYS = {
     "trigger": "",
     "value": "line target, near leader",
 }
+# The free-bot social kit: the group and guild strategies a free pool bot ran in TortoiseBots, plus the rows
+# they need. `group` invites a nearby real player on `often` and a guildmate on `random`, and leaves a party whose leader
+# is AFK or far away on `seldom`/`leader is afk` (LeaveFarAwayAction, already compiled for the "leave" chat word);
+# `guild` invites an unguilded player into the bot's guild on `random` and buys the guild tabard when the trigger fires;
+# the purchase wears the tabard through the compiled equipment audit. Left out on purpose: the charter and
+# guild-order rows of TortoiseBots's GuildStrategy (their files are not in the slice), and the guild leave row (the
+# host's guild join tick leaves an overfull guild; see TbHostGuildJoin.cpp).
+FREE_SOCIAL_KEYS = {
+    "strategy": "group, guild",
+    "action": "invite nearby, invite guild, guild manage nearby, buy tabard, leave far away",
+    "trigger": "seldom, leader is afk, buy tabard",
+    "value": "",
+}
 # The everyday toggles a player adds: `nowar` clears every at-war flag it can, `return` walks a bot back to the
 # departure spot, and `mimic` copies the master's consumable. The faction and return actions were already compiled
 # (PositionAction.cpp, the nowar and return rows of NonCombatStrategy.cpp); this block registers their creators.
@@ -780,8 +837,44 @@ TOGGLE_KEYS = {
     "trigger": "at war, return, master use item",
     "value": "",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, GATHER_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, CAST_KEYS, TALENTS_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS, LINE_KEYS, REAGENT_KEYS, TOGGLE_KEYS)
-
+# Bot feedback: the answer to an emote and the words a bot says when its own action failed.
+# * Emote replies: the core's PlayerScript::OnTextEmote reaches the bot through host/TbEmoteIn.cpp, which builds the
+#   session packet and raises `receive text emote`; the `emote` action (already registered) answers. `receive emote` is
+#   registered too, but ForeverCore never sends SMSG_EMOTE, so it stays inert until a producer exists.
+# * Failure whispers: the session keeps the core's SMSG_BUY_FAILED / SMSG_INVENTORY_CHANGE_FAILURE (TbBotSession.cpp)
+#   and the tell triggers take them through host/TbFeedback.h. `tell not enough money`/`tell not enough reputation` are
+#   TellMasterAction.h and `tell cannot equip`/`inventory change failure` are InventoryChangeFailureAction.cpp (on
+#   forever/SLICE-W4.txt). `cannot equip` is registered with the same action as `inventory change failure`.
+# * Target announcements: the `tell target` strategy (generic/TellTargetStrategy.cpp) fires `tell target` on
+#   `target changed` in combat; a player adds it with `.bot strategy +tell target`.
+FEEDBACK_KEYS = {
+    "strategy": "tell target",
+    "action": "tell target, tell not enough money, tell not enough reputation, tell cannot equip, inventory change failure",
+    "trigger": "receive text emote, receive emote, target changed, not enough money, not enough reputation, cannot equip, "
+               "inventory change failure",
+    "value": "",
+}
+# The rest of the Turtle whisper vocabulary: pass-through triggers of the compiled chat strategy, whose action rows fire
+# the strategy's own mapping (`ll`, `trade`, `query quest`, `gossip hello`, ...). The small action files are on
+# forever/SLICE-W4.txt. Words a larger feature of their own owns (bank/gbank, mail, craft/wts, unlock traded item,
+# cast/portal, keep/outfit/destroy, talents, dungeon finder, battleground, wander, cheat, ready check) are registered by
+# their own key blocks.
+WHISPER_KEYS = {
+    "strategy": "",
+    "action": "buff, emote, guard, stance, wait for attack time, grind chat shortcut, runaway chat shortcut, "
+              "pull my target, move style, chat, ll, ss, trade, query quest, query item usage, gossip hello, "
+              "doquest, skill, home, taxi, go, where, faction, ra, give leader, focus heal targets, "
+              "buff targets, boost targets, revive targets, pullback my target, pull rti target, join, invite, "
+              "save ai, load ai, list ai",
+    "trigger": "buff, chat, emote, grind, guard, move style, pull back, runaway, stance, wait for attack time, "
+               "ll, ss, t, nt, q, talk, doquest, skill, home, taxi, go, where, warning, faction, ra, self res, "
+               "give leader, focus heal, buff target, boost target, revive target, pullback, pull rti, join, invite, "
+               "save ai, load ai, list ai",
+    "value": "chat",
+}
+# Every key block above, in one list: a block left out here is never registered, so its strategies, actions,
+# triggers and values read the missing-key stand-ins. _join keeps one entry per key and kind.
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, W1_KEYS, WL0_KEYS, SLICE9_KEYS, W6_KEYS, GEAR_PROGRESSION_KEYS, W2_KEYS, W3_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, W8_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, RPG_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, CAST_KEYS, GATHER_KEYS, REAGENT_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, TALENTS_KEYS, LINE_KEYS, FREE_SOCIAL_KEYS, TOGGLE_KEYS, FEEDBACK_KEYS, WHISPER_KEYS)
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
 BASE_T = {"strategy": "Strategy", "action": "Action", "trigger": "Trigger", "value": "UntypedValue"}

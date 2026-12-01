@@ -59,9 +59,12 @@ void MaintenanceStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &trigger
     // audit: a ding on a killing blow cannot change gear in combat, so the
     // next out-of-combat audit handles the level instead. isUseful is a
     // facade read once the level is done, so the audit stays cheap.
+    // The milestone table (AiPlayerbot.GearProgressionSystem.Enable) rides it
+    // too; only a level-60 pool bot grouped with a real player does work.
     triggers.push_back(new TriggerNode(
         "equipment audit",
-        NextAction::array(0, new NextAction("equip upgrades", 5.0f), new NextAction("pool gear top up", 5.0f), NULL)));
+        NextAction::array(0, new NextAction("update gear", 5.1f), new NextAction("equip upgrades", 5.0f),
+            new NextAction("pool gear top up", 5.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "random",

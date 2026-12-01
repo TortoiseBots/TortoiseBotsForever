@@ -103,6 +103,41 @@ int main()
     CHECK(IsBotAreaTriggerPartyAllowed(true, true));
     CHECK(!IsBotAreaTriggerPartyAllowed(false, false)); // follower alone, no run
 
+    // Dispatch gates: the player opcode's own checks. A bot inside the trigger's
+    // geometry but outside its phase, or failing the trigger's client-triggered
+    // conditions, never reaches the callback; a trigger already done in this
+    // instance is skipped, and a fresh instance (no record) runs it again.
+    CHECK(DecideBotAreaTriggerDispatch(true, true, false) == BotAreaTriggerDispatch::Run);
+    CHECK(DecideBotAreaTriggerDispatch(false, true, false) == BotAreaTriggerDispatch::NotInside);
+    CHECK(DecideBotAreaTriggerDispatch(true, false, false) == BotAreaTriggerDispatch::ConditionsFailed);
+    CHECK(DecideBotAreaTriggerDispatch(true, true, true) == BotAreaTriggerDispatch::AlreadyDone);
+    CHECK(DecideBotAreaTriggerDispatch(false, false, false) == BotAreaTriggerDispatch::NotInside);
+    CHECK(DecideBotAreaTriggerDispatch(true, false, true) == BotAreaTriggerDispatch::ConditionsFailed);
+    {
+        // Two bots enter the same listed trigger in one instance: the first runs the
+        // script and the record makes the second skip it. A human's OnlyOnce script
+        // may have set the record before either bot; a fresh instance starts empty.
+        bool done = false;
+        int callback = 0;
+        auto enter = [&]()
+        {
+            if (DecideBotAreaTriggerDispatch(true, true, done) == BotAreaTriggerDispatch::Run)
+            {
+                ++callback;
+                done = true;
+            }
+        };
+        enter(); // bot 1
+        enter(); // bot 2
+        CHECK(callback == 1);
+        done = true; // a human's OnlyOnce trigger already ran in this instance
+        enter();
+        CHECK(callback == 1);
+        done = false; // a fresh instance: the core's record starts empty
+        enter();
+        CHECK(callback == 2);
+    }
+
     // Edge detection: fires once on entry, not while inside, again after leaving.
     BotAreaTriggerState st;
     CHECK(st.Update(209, 7, {}, {}).empty());
@@ -126,6 +161,63 @@ int main()
     st.Clear();
     e = st.Update(209, 8, {962}, {962});
     CHECK(e.size() == 1 && e[0] == 962);
+
+    // A bot on the rim: the core's inside test says outside (it has stepped past the
+    // shape), but the leave margin still sees it there. The caller must feed the
+    // margin hit anyway, or the state machine sees a leave and an entry on every
+    // 0.5 s check: a refused script loses its 2 s pacing and, where the map has no
+    // instance record, a listed trigger whose script ran fires again.
+    {
+        BotAreaTriggerShape const rim = Sphere(962, 0.0f, 0.0f, 0.0f, 10.0f);
+        std::vector<uint32_t> in, near;
+        NoteBotAreaTriggerHit(rim, false, 10.5f, 0.0f, 0.0f, in, near);
+        CHECK(in.empty());
+        CHECK(near.size() == 1 && near[0] == 962);
+
+        // Oscillating on the edge with no instance record: dispatches once.
+        BotAreaTriggerState sway;
+        int dispatched = 0;
+        auto check = [&](bool coreInside, float px)
+        {
+            std::vector<uint32_t> i, n;
+            NoteBotAreaTriggerHit(rim, coreInside, px, 0.0f, 0.0f, i, n);
+            for (uint32_t id : sway.Step(209, 9, i, n, []() { return true; }))
+            {
+                CHECK(id == 962);
+                if (DecideBotAreaTriggerDispatch(true, true, false) == BotAreaTriggerDispatch::Run)
+                    ++dispatched;
+            }
+        };
+        check(true, 0.0f);   // entered
+        check(false, 10.5f); // rim: outside the core shape, still near
+        check(true, 9.0f);   // back inside: not a new entry
+        check(false, 10.5f);
+        check(true, 9.0f);
+        CHECK(dispatched == 1);
+
+        // A refused script is tried again after four checks (~2 s), not on the next
+        // crossing of the rim.
+        BotAreaTriggerState refused;
+        int tries = 0;
+        auto retryCheck = [&](bool coreInside, float px)
+        {
+            std::vector<uint32_t> i, n;
+            NoteBotAreaTriggerHit(rim, coreInside, px, 0.0f, 0.0f, i, n);
+            for (uint32_t id : refused.Step(209, 10, i, n, []() { return true; }))
+            {
+                ++tries;
+                refused.Refused(id);
+            }
+        };
+        retryCheck(true, 0.0f);
+        CHECK(tries == 1);
+        retryCheck(false, 10.5f); // rim: no re-entry, the wait counts down
+        retryCheck(true, 9.0f);
+        CHECK(tries == 1);
+        retryCheck(false, 10.5f);
+        retryCheck(true, 9.0f); // the fourth check after the refusal: try again
+        CHECK(tries == 2);
+    }
 
     // Step: 962 fires for an all-bot run party ...
     {

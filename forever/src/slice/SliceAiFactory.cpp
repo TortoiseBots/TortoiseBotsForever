@@ -94,6 +94,7 @@
 #include <unordered_map>
 #include "SliceHybridPolicy.h"
 #include "SliceSpecPolicy.h"
+#include "playerbot/JumpPolicy.h"
 #include "playerbot/strategy/generic/OffSpecPolicy.h"
 #include "playerbot/policy/world/FreeKitPolicy.h"
 #include "host/TbRaidConsumables.h"
@@ -442,6 +443,37 @@ void ApplyBattlegroundNonCombatKit(Player* player, PlayerbotAI* const facade, En
     }
 }
 
+// The automatic hops of the class kit. The combat side is `chase jump` behind JumpChase for every bot, plus the
+// `rpg jump` melee roll (only a free bot or an AI-driven player, a melee kit, and the master/battleground gate);
+// the non-combat side is the `rpg jump` roll and `follow jump` outside a battleground behind JumpFollow. Both
+// strategies only hold triggers or a marker: JumpAction and FollowActions still refuse automatic hops in dungeons
+// and raids (JumpPolicy.h).
+void ApplyJumpCombatKit(Player* player, PlayerbotAI* const facade, Engine* combatEngine)
+{
+    if (!player || !facade || !combatEngine)
+        return;
+    if (sPlayerbotAIConfig.jumpChase)
+        combatEngine->addStrategy("chase jump");
+    if (!(facade->IsRealPlayer() || sRandomBotFacade.IsFreeBot(player)) || !combatEngine->HasStrategy("close"))
+        return;
+    if (ai::JumpKitAllowed(facade->HasRealPlayerMaster(), player->InBattleground(),
+                           sPlayerbotAIConfig.jumpWithPlayer, sPlayerbotAIConfig.jumpInBg) &&
+        ai::JumpChancePasses(sPlayerbotAIConfig.jumpMeleeInCombatChance, frand(0.0f, 1.0f)))
+        combatEngine->addStrategy("rpg jump");
+}
+
+void ApplyJumpNonCombatKit(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
+{
+    if (!player || !facade || !nonCombatEngine)
+        return;
+    if (ai::JumpKitAllowed(facade->HasRealPlayerMaster(), player->InBattleground(),
+                           sPlayerbotAIConfig.jumpWithPlayer, sPlayerbotAIConfig.jumpInBg) &&
+        ai::JumpChancePasses(sPlayerbotAIConfig.jumpNoCombatChance, frand(0.0f, 1.0f)))
+        nonCombatEngine->addStrategy("rpg jump");
+    if (!player->InBattleground() && sPlayerbotAIConfig.jumpFollow)
+        nonCombatEngine->addStrategy("follow jump");
+}
+
 // #20 round 2: the resistance-gear rows, given only while the host's key is on (the swap refuses a key that is off, but
 // these rows walk a bot's bags, so a realm that never turned the feature on does not get them). The kit is built at
 // login and on every role/master change, which is when a bot picks the rows up.
@@ -527,6 +559,8 @@ void ApplyConfiguredReactionStrategies(Player* player, PlayerbotAI* const facade
 void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* combatEngine)
 {
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });
+    // A scope guard so the tank kits' early returns still pick up the jump rows, as the full factory's shared tail does.
+    AtScopeExit const jumpKit([&] { ApplyJumpCombatKit(player, facade, combatEngine); });
     AtScopeExit const configuredKit([&] { ApplyConfiguredCombatStrategies(player, facade, combatEngine); });
     if (!player)
         return;
@@ -536,6 +570,9 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         combatEngine->addStrategy("say");
     combatEngine->addStrategy("dungeon");
     combatEngine->addStrategy("racials");
+    // The answer to a text emote aimed at the bot works in combat too (the emote strategy's combat half is only the two
+    // receive rows; the ambient emote, talk and suggestion rows stay non-combat).
+    combatEngine->addStrategy("emote");
     // TB gives every bot `pvp` (AiFactory.cpp:664-671). Outside a battleground its `enemy player near` row only sees
     // players already attacking the bot unless it holds the world-PvP seek role (EnemyPlayersValue.cpp).
     combatEngine->addStrategy("pvp");
@@ -671,8 +708,8 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
 }
 
 // W1 (spec D4): a free bot's non-combat kit is its class spec strategy plus the world kit, both from the pure policy
-// (policy/world/FreeKitPolicy.h; forever/tools/test_free_kit_policy.cpp). No follow, no wander, no rpg, quests, vendors,
-// or group/guild strategy; travel is the one world move a free bot makes.
+// (policy/world/FreeKitPolicy.h; forever/tools/test_free_kit_policy.cpp). No follow, no wander, no rpg, quests or vendors;
+// the group and guild social strategies are in the kit, and travel is the one world move a free bot makes.
 static_assert(TortoiseBots::world::ClassWarrior == CLASS_WARRIOR, "FreeKitPolicy.h: warrior id");
 static_assert(TortoiseBots::world::ClassPaladin == CLASS_PALADIN, "FreeKitPolicy.h: paladin id");
 static_assert(TortoiseBots::world::ClassHunter == CLASS_HUNTER, "FreeKitPolicy.h: hunter id");
@@ -686,6 +723,9 @@ static_assert(TortoiseBots::world::ClassDruid == CLASS_DRUID, "FreeKitPolicy.h: 
 void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
 {
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });
+    // The jump rows sit in the full factory's shared tail; a scope guard gives them the same reach past the free-bot
+    // branch's return and every class kit.
+    AtScopeExit const jumpKit([&] { ApplyJumpNonCombatKit(player, facade, nonCombatEngine); });
     nonCombatEngine->addStrategy("dungeon");
     // #22 round 2: the raid-consumables row, only when an operator turned the key on (TortoiseBots.RaidConsumables 1 or 2).
     // A scope guard, so it lands after whichever class kit the switches below return with. The trigger gates everything else
@@ -724,9 +764,13 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         for (char const* const* kit = TortoiseBots::world::FreeWorldKit(); *kit; ++kit)
             nonCombatEngine->addStrategy(*kit);
         // Questing is the owner's config: with AiPlayerbot.AutoDoQuests off a free bot only grinds and travels, exactly
-        // as the full build gates its rpg strategy.
+        // as the full build gates its rpg strategy. `rpg craft` carries the town role-play rows (a random buff cast and
+        // a craft at a bench); the full build's default random-bot list carries "+rpg craft" too.
         if (sPlayerbotAIConfig.autoDoQuests)
+        {
             nonCombatEngine->addStrategy("rpg");
+            nonCombatEngine->addStrategy("rpg craft");
+        }
         ApplyDruidCatProwlKit(player, facade, nonCombatEngine);
         return;
     }

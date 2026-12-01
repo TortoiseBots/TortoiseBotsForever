@@ -20,13 +20,13 @@ struct OwnerScope;
 }
 namespace choice
 {
-// `.bot totem <bot|party> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | mode <auto|prepull|manual> | status`
+// `.bot totem <bot|party|raid> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | mode <auto|prepull|manual> | status`
 bool HandleTotem(Player* player, player::Caller const& caller, player::OwnerScope const& scope, std::string_view tail);
-// `.bot behavior <bot|party> <toggle> <on|off> | status`
+// `.bot behavior <bot|party|raid> <toggle> <on|off> | status`
 bool HandleBehavior(Player* player, player::Caller const& caller, player::OwnerScope const& scope, std::string_view tail);
-// `.bot blessing <bot|party> <class> <blessing|auto> | player <name> <blessing|auto> | status`
+// `.bot blessing <bot|party|raid> <class> <blessing|auto> | player <name> <blessing|auto> | status`
 bool HandleBlessing(Player* player, player::Caller const& caller, player::OwnerScope const& scope, std::string_view tail);
-// `.bot choice <bot|party> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto> | status`
+// `.bot choice <bot|party|raid> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto> | status`
 bool HandleChoice(Player* player, player::Caller const& caller, player::OwnerScope const& scope, std::string_view tail);
 // `.bot service <bot|party> [portal <spellId> | conjure <food|water|healthstone>]`
 bool HandleService(Player* player, player::Caller const& caller, player::OwnerScope const& scope, std::string_view tail);

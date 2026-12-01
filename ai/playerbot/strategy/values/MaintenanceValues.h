@@ -8,6 +8,7 @@
 #include "runtime/policy/provision/NearbyServicePolicy.h"
 #include "runtime/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/policy/gear/VendorTripPolicy.h"
+#include "playerbot/policy/group/GroupFightReadinessPolicy.h"
 #include "playerbot/FollowUrgencyPolicy.h"
 
 
@@ -274,14 +275,36 @@ namespace ai
     {
     public:
         CanFightEliteValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can fight elite", 2) {}
-        virtual bool Calculate() override { return bot->GetGroup() && AI_VALUE2(bool, "group and", "can fight equal") && AI_VALUE2(bool, "group and", "following party") && !ShouldSellValue::GroupMemberLeavingForVendor(ai); };
+        virtual bool Calculate() override
+        {
+            Group* group = bot->GetGroup();
+            if (!group)
+                return false;
+            bool const canFightEqual = AI_VALUE2(bool, "group and", "can fight equal");
+            bool const followingParty = AI_VALUE2(bool, "group and", "following party");
+            // The party scan is pointless once the two answers above already say no.
+            bool const leavingForVendor = canFightEqual && followingParty &&
+                ShouldSellValue::GroupMemberLeavingForVendor(ai);
+            return GroupCanFight(group->GetMembersCount(), 1, canFightEqual, followingParty, leavingForVendor);
+        }
     };
 
     class CanFightBossValue : public BoolCalculatedValue
     {
     public:
         CanFightBossValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can fight boss", 2) {}
-        virtual bool Calculate() override { return bot->GetGroup() && bot->GetGroup()->GetMembersCount() > 3 && AI_VALUE2(bool, "group and", "can fight equal") && AI_VALUE2(bool, "group and", "following party") && !ShouldSellValue::GroupMemberLeavingForVendor(ai); };
+        virtual bool Calculate() override
+        {
+            Group* group = bot->GetGroup();
+            if (!group)
+                return false;
+            bool const canFightEqual = AI_VALUE2(bool, "group and", "can fight equal");
+            bool const followingParty = AI_VALUE2(bool, "group and", "following party");
+            // The party scan is pointless once the two answers above already say no.
+            bool const leavingForVendor = canFightEqual && followingParty &&
+                ShouldSellValue::GroupMemberLeavingForVendor(ai);
+            return GroupCanFight(group->GetMembersCount(), 4, canFightEqual, followingParty, leavingForVendor);
+        }
     };
 
     // Set when a drink starts; cleared once mana reaches the stop line or a

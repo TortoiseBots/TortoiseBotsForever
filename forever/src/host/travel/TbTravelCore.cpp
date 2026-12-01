@@ -308,6 +308,9 @@ namespace
                     for (auto const& [questId, flag] : relation->second)
                         purpose |= flag;
 
+                // A herb or ore node (#302), only with TortoiseBots.World.Professions = 1 (the host gathers on arrival).
+                purpose |= tbhost::travel::GameObjectPurposes(info);
+
                 if (purpose > 0)
                     out[-int32(entry)] = purpose;
             }

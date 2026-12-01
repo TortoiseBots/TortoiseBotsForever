@@ -77,6 +77,14 @@ namespace ai
     // (req 1) even when outleveled, or it would have nowhere to skill up.
     inline constexpr std::uint32_t OUTGROWN_GATHER_NEXT_TIER_SKILL = 65;
 
+    // The outgrown floor on a mining or herbalism point, by the bot's skill in that profession: the node rule
+    // (GatherTravelDestination::IsPossibleAt) and the location rule (TravelMgr::IsLocationLevelValid) both ask this, so
+    // the location rule cannot refuse the starter node the node rule keeps for a low-skill bot.
+    inline bool GatherOutgrownFloorApplies(std::uint32_t gatherSkill)
+    {
+        return gatherSkill >= OUTGROWN_GATHER_NEXT_TIER_SKILL;
+    }
+
     // Targetless leave. A pool bot with no travel target runs
     // `reset travel target` every few seconds while every request row is
     // parked, skip-rolled or yields to a need whose own trip never starts

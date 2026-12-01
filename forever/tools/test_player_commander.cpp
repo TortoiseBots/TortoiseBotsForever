@@ -749,6 +749,8 @@ int main()
     // case: read_cmd_reply_tasks
     {
         c::CmdOutcome const loot = c::ReadCmdReply({
+            "TBM:ACTION_TARGET|cmd loot|bot:Mage|123456789|1592",
+            "TBM:ACTION_PENDING|cmd loot|bot:Mage|60|123456789",
             "cmd-begin #l1",
             "cmd verb=loot bot=Mage status=accepted target=0000000000000000F130002C4A000001 #l1",
             "cmd-end count=1 records=1 verb=loot ok=1 refused=0 #l1" });
@@ -756,6 +758,9 @@ int main()
         CHECK(loot.verb == "loot");
         CHECK(loot.scope == "bot:Mage");
         CHECK(loot.count == 1);
+        CHECK(loot.wire.size() == 2);
+        CHECK(loot.wire[0] == "TBM:ACTION_TARGET|cmd loot|bot:Mage|123456789|1592");
+        CHECK(loot.wire[1] == "TBM:ACTION_PENDING|cmd loot|bot:Mage|60|123456789");
 
         c::CmdOutcome const state = c::ReadCmdReply({
             "cmd-begin #s1",

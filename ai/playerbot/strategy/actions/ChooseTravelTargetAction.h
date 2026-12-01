@@ -25,6 +25,10 @@ namespace ai
     bool SharedRouteIsSurvivable(Player* bot, WorldPosition* position, std::string& blocker,
         int avoidTownsOverride = -1);
 
+    // SharedRouteIsSurvivable's live cached verdict only, never a search: 1 ok, 0 blocked (blocker set), -1 none cached.
+    int SharedRouteVerdictCached(Player* bot, WorldPosition* position, std::string& blocker,
+        int avoidTownsOverride = -1);
+
     // A companion standing inside a dungeon or raid must not run autonomous
     // travel selection (issue #388): a real player master bypasses activity
     // throttling, so its travel strategy - granted in the open world and never

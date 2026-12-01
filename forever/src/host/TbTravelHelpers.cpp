@@ -355,6 +355,10 @@ namespace
             return travel_purpose::Group::Repair;
         case TravelDestinationPurpose::GenericRpg:
             return travel_purpose::Group::Town;
+        case TravelDestinationPurpose::Explore:
+            // A zone walk with no service key behind it, like the town visit: keep it out of the quest-key gate so a bot
+            // with questing off can still wander.
+            return travel_purpose::Group::Town;
         case TravelDestinationPurpose::Grind:
             return travel_purpose::Group::Grind;
         default:
@@ -477,6 +481,8 @@ namespace ai
                 bool const tripNeeded = registered.vendorKeys && AI_VALUE(bool, "vendor trip needed");
                 return travel_purpose::VendorErrandNeeded(registered, tripNeeded);
             }
+        case TravelDestinationPurpose::Explore:
+            return ai->HasStrategy("explore", BotState::BOT_STATE_NON_COMBAT);
         case TravelDestinationPurpose::Repair:
             return AI_VALUE2(bool, "has strategy", "maintenance") && AI_VALUE(bool, "should repair") && AI_VALUE(bool, "can repair");
         default:

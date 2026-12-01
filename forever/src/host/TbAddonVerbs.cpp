@@ -1,9 +1,11 @@
 // The passthrough `.bot` verbs over the addon channel (TBF #130 piece f-verbs): the verbs the player layer answers
-// (add/logout/remove/summon/stats/who/maintenance/autogear/armory/role/talents) run through player::Dispatch with the reply sink set, so no
-// command text changes; the captured lines are mirrored verbatim and folded into one Ack/Err. `remove` keeps its sent word
-// as the intent while the layer prints `logout` lines; `who` and `armory` ack the roster scope with their row count; `add`
-// joins the party, so its Ack is party-scoped. A declined Dispatch sends nothing (the engine is off: the core answers over
-// chat); a Dispatch with no terminal line is an `unknown` Err so the addon status line always resolves.
+// (add/logout/remove/summon/stats/who/maintenance/autogear/armory/role/talents and the restored
+// status/lease/command/cc/ready/loot/focus/release/corpse/corpserun/learn words) run through player::Dispatch with the
+// reply sink set, so no command text changes; the captured lines are mirrored verbatim and folded into one Ack/Err.
+// `remove` keeps its sent word as the intent while the layer prints `logout` lines; `who` and `armory` ack the roster
+// scope with their row count; `add` joins the party, so its Ack is party-scoped. A declined Dispatch sends nothing (the
+// engine is off: the core answers over chat); a Dispatch with no terminal line is an `unknown` Err so the addon status
+// line always resolves.
 #include "host/TbAddonVerbs.h"
 #include "host/TbAddonVerbsPure.h"
 
@@ -64,6 +66,17 @@ void HandleDowntime(Player* requester, std::string_view args) { RunVerb("downtim
 void HandleArmory(Player* requester, std::string_view args) { RunVerb("armory", requester, args); }
 void HandleRole(Player* requester, std::string_view args) { RunVerb("role", requester, args); }
 void HandleTalents(Player* requester, std::string_view args) { RunVerb("talents", requester, args); }
+void HandleStatus(Player* requester, std::string_view args) { RunVerb("status", requester, args); }
+void HandleLease(Player* requester, std::string_view args) { RunVerb("lease", requester, args); }
+void HandleCommand(Player* requester, std::string_view args) { RunVerb("command", requester, args); }
+void HandleCc(Player* requester, std::string_view args) { RunVerb("cc", requester, args); }
+void HandleReady(Player* requester, std::string_view args) { RunVerb("ready", requester, args); }
+void HandleLoot(Player* requester, std::string_view args) { RunVerb("loot", requester, args); }
+void HandleFocus(Player* requester, std::string_view args) { RunVerb("focus", requester, args); }
+void HandleRelease(Player* requester, std::string_view args) { RunVerb("release", requester, args); }
+void HandleCorpse(Player* requester, std::string_view args) { RunVerb("corpse", requester, args); }
+void HandleCorpseRun(Player* requester, std::string_view args) { RunVerb("corpserun", requester, args); }
+void HandleLearn(Player* requester, std::string_view args) { RunVerb("learn", requester, args); }
 
 } // namespace
 
@@ -86,8 +99,21 @@ void RegisterAddonVerbsPassthrough()
     addon::RegisterVerb("armory", &HandleArmory);
     addon::RegisterVerb("role", &HandleRole);
     addon::RegisterVerb("talents", &HandleTalents);
+    addon::RegisterVerb("status", &HandleStatus);
+    addon::RegisterVerb("lease", &HandleLease);
+    addon::RegisterVerb("command", &HandleCommand);
+    addon::RegisterVerb("cc", &HandleCc);
+    addon::RegisterVerb("ready", &HandleReady);
+    addon::RegisterVerb("loot", &HandleLoot);
+    addon::RegisterVerb("focus", &HandleFocus);
+    addon::RegisterVerb("release", &HandleRelease);
+    addon::RegisterVerb("corpse", &HandleCorpse);
+    addon::RegisterVerb("corpserun", &HandleCorpseRun);
+    addon::RegisterVerb("learn", &HandleLearn);
     // The Armory tab lights once this server answers its verb (host/TbArmory.cpp).
     addon::AdvertiseCap("armory");
+    // The Camp chore `.bot downtime` (host/player/TbPlayerOps.cpp -> host/TbHostDowntime.h).
+    addon::AdvertiseCap("downtime");
 }
 
 } // namespace addonverbs

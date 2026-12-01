@@ -2,8 +2,9 @@
 
 // The companion field kit without the core: the per-class reagent table, the level potion ladder, First Aid
 // bandages, the rogue/warrior thrown ladder, the class-consumable lines `.bot maintenance` stocks (weapon oils by
-// class and spec, sharpening stones and weightstones, the rogue poisons), the bounded stack targets and the hourly
-// top-up interval. TortoiseBots restocks a hire from PlayerbotFactory::RestockCompanion and seeds the same kit in
+// class and spec, sharpening stones and weightstones, the rogue poisons), the named combat items (Thistle Tea, the
+// Sapper Charge, Stoneshield and Free Action potions), the bounded stack targets and the hourly top-up interval.
+// TortoiseBots restocks a hire from PlayerbotFactory::RestockCompanion and seeds the same kit in
 // ProvisionSpellsAndGear; this is the Forever catalog both paths share, so the hire provisioner, the hourly hire
 // sweep and `.bot maintenance` can never drift apart.
 //
@@ -16,6 +17,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+
+#include "runtime/policy/combat/NamedCombatItems.h"
 
 namespace TortoiseBots
 {
@@ -265,6 +268,16 @@ inline constexpr LevelItem kMindPoisons[] = {
     { 52, 9186 },    // Mind-numbing Poison III
 };
 
+// The named combat items the class and battleground kits fire: a rogue's Thistle Tea, the engineer's Goblin Sapper
+// Charge, the tanks' Greater Stoneshield Potion and the PvP Free Action Potion. A pool bot's item cheat still covers a
+// row it carries no item for; the field kit stocks a small bounded count at the gate each row itself asks for, so a
+// hire, a maintained bot or a free bot without the cheat carries the real item. The ids and gates are
+// runtime/policy/combat/NamedCombatItems.h, the same catalog the action layer reads; stacks are ItemSparse.db2's (tea
+// and sapper 10, the two potions 5). The rocket boots and the battleground banner are not supplied: their carrier rows
+// need the battleground tactics.
+inline constexpr std::uint32_t kCombatItemKeepCount = 5;
+inline constexpr std::uint32_t kCombatPotionKeepCount = 2;
+
 // The reagent applies to this class and level. A row with an upper gate belongs to one bracket only (the druid seed
 // families and the Holy Candle, which a level-60 priest no longer uses).
 inline bool ReagentApplies(ReagentRow const& row, std::uint8_t classId, std::uint8_t level)
@@ -316,6 +329,7 @@ enum class KitKind : std::uint8_t
     Thrown,
     DarkRune,
     ClassConsumable,
+    CombatItem,
 };
 
 // One bounded top-up: grant up to `want`, and only while the held count is below `threshold`. A full kit and an hourly
@@ -334,6 +348,9 @@ struct KitFacts
     std::uint8_t level = 1;
     bool manaUser = false;
     std::uint16_t firstAidSkill = 0;
+    std::uint16_t engineeringSkill = 0;
+    bool tank = false;
+    bool healer = false;
 };
 
 inline constexpr std::size_t kKitPlanSlots = 10;
@@ -446,6 +463,42 @@ inline ConsumablePlan BuildConsumables(std::uint8_t classId, std::uint8_t level,
         default:
             break;
     }
+    return plan;
+}
+
+// The named combat items for one bot, at the gate the row itself asks for: Thistle Tea to a level-60 rogue, the Sapper
+// Charge to a non-healer engineer with Engineering 205, the Greater Stoneshield Potion to a tank spec from the potion's
+// own level 46, and the Free Action Potion to anyone past its required level. `maxStack(itemId)` prunes an id the core
+// does not carry, as in BuildKit; the count is bounded well below a full stack.
+inline constexpr std::size_t kCombatPlanSlots = 4;
+
+struct CombatPlan
+{
+    std::array<KitSlot, kCombatPlanSlots> slots{};
+    std::size_t count = 0;
+};
+
+template <typename MaxStackFn>
+inline CombatPlan BuildCombatItems(KitFacts const& facts, MaxStackFn&& maxStackOf)
+{
+    CombatPlan plan;
+    auto add = [&plan, &maxStackOf](std::uint32_t itemId, std::uint32_t keep)
+    {
+        std::uint32_t const maxStack = maxStackOf(itemId);
+        if (!itemId || !maxStack)
+            return;
+        std::uint32_t const want = maxStack < keep ? maxStack : keep;
+        detail::AddSlot(plan, KitSlot{ KitKind::CombatItem, itemId, want, want });
+    };
+
+    if (facts.classId == kClassRogue && facts.level >= combatitems::kThistleTeaMinLevel)
+        add(combatitems::kThistleTeaItemId, kCombatItemKeepCount);
+    if (!facts.healer && facts.engineeringSkill >= combatitems::kGoblinSapperMinEngineering)
+        add(combatitems::kGoblinSapperChargeItemId, kCombatItemKeepCount);
+    if (facts.tank && facts.level >= combatitems::kStoneshieldMinLevel)
+        add(combatitems::kStoneshieldPotionItemId, kCombatPotionKeepCount);
+    if (facts.level >= combatitems::kFreeActionMinLevel)
+        add(combatitems::kFreeActionPotionItemId, kCombatPotionKeepCount);
     return plan;
 }
 

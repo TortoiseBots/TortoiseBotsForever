@@ -423,6 +423,19 @@ TortoiseBots.Dashboard.Behaviour = 1
 TortoiseBots.World.Professions = 1
 
 #
+#    TortoiseBots.World.GatherTrips
+#        Description: Herb and ore trips (#302): a free bot of level 10+ with Mining or Herbalism (below its
+#                     rank's maximum, with its tool) travels to a node up to 2500 yd away and gathers it there
+#                     like any node it passes. Needs TortoiseBots.World.Professions = 1. Turning it on needs a
+#                     restart: the node list and every node's area are read at start (about 2.5 s for the two
+#                     continents); turning it off stops the trips on reload. Each decision is logged as a
+#                     "[W7] gather-need" line.
+#        Default:     0
+#
+
+TortoiseBots.World.GatherTrips = 0
+
+#
 #    TortoiseBots.World.Fishing
 #        Description: Allow free bots (`free`) to fish an occasional session at a fishing hole or nearby open water
 #                     (one session per hour, at most 5 casts / 5 minutes). The bot walks to the bank, casts with its
@@ -456,11 +469,12 @@ TortoiseBots.World.EnchantGear = 1
 #    TortoiseBots.World.Auction
 #        Description: Allow bots to use the faction auction house: `.tb order ... ah`, and — while
 #                     AiPlayerbot.AhMarketEnabled is on — free bots posting their own loot at a nearby
-#                     auctioneer and buying upgrades there.
-#        Default:     0
+#                     auctioneer (or lifted onto one they are already heading for or near) and buying
+#                     upgrades there.
+#        Default:     1
 #
 
-TortoiseBots.World.Auction = 0
+TortoiseBots.World.Auction = 1
 
 #
 #    TortoiseBots.World.GroupQuests

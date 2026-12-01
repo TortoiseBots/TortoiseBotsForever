@@ -4,6 +4,8 @@
 // The world half (forever/src/host/TbHostTravelPurposes.cpp) reads the facts from ObjectMgr and the bot, then asks here.
 
 #include <cstdint>
+#include <cmath>
+#include <vector>
 
 namespace tbhost
 {
@@ -53,7 +55,7 @@ inline bool TrainerTripNeeded(TrainerTripFacts const& f)
 struct TrainerStateKey
 {
     uint32_t level = 0;
-    uint32_t knownSpells = 0;
+    std::vector<uint32_t> knownSpells;
     uint64_t requiredSkills = 0;
 
     bool operator==(TrainerStateKey const& o) const
@@ -61,6 +63,54 @@ struct TrainerStateKey
         return level == o.level && knownSpells == o.knownSpells && requiredSkills == o.requiredSkills;
     }
 };
+
+template <class HasSpell>
+inline std::vector<uint32_t> TrainerSpellKnowledge(std::vector<uint32_t> const& relevant, HasSpell hasSpell)
+{
+    std::vector<uint32_t> known;
+    for (uint32_t id : relevant)
+        if (hasSpell(id))
+            known.push_back(id);
+    return known;
+}
+
+// What the core charges (Trainer::TeachSpell, TrainerSpellPrice): floor of the float product. 1000 x 0.95f is 950
+// here, 949 in double; the trip must never think a rank is cheaper than the charge.
+inline uint32_t TrainerTripPrice(uint32_t listPrice, float discount)
+{
+    return uint32_t(std::floor(float(listPrice) * discount));
+}
+
+// The need probe's reach answer over the search's points, nearest partition first. It never computes a route: the host
+// verdict reads the route cache only (ClassTrainerPointRejection with routeCacheOnly), and a point whose route verdict is
+// not cached is Cold. Cold, or more active points than the budget, answers yes and hands the pick to the sliced chooser
+// (SetBestTargetSliced: deadline + resume), which computes and caches the route. Reject moves on; Accept answers yes.
+enum class TrainerPointVerdict { Accept, Reject, Cold };
+
+constexpr int kTrainerProbeGateBudget = 4;
+inline constexpr char kTrainerRouteCold[] = "routecold";   // one address in every TU (C++17 inline variable)
+
+template <class Points, class IsActive, class Verdict>
+inline bool TrainerReachProbe(Points const& points, IsActive isActive, Verdict verdict, int budget = kTrainerProbeGateBudget)
+{
+    int gated = 0;
+    for (auto const& point : points)
+    {
+        if (!isActive(point))
+            continue;
+        if (gated++ >= budget)
+            return true;
+        switch (verdict(point))
+        {
+            case TrainerPointVerdict::Accept:
+            case TrainerPointVerdict::Cold:
+                return true;
+            case TrainerPointVerdict::Reject:
+                break;
+        }
+    }
+    return false;
+}
 
 // The cached list is rebuilt only when there is none yet or the key moved.
 inline bool TrainerStateStale(bool cached, TrainerStateKey const& had, TrainerStateKey const& now)

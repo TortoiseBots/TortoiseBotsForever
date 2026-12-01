@@ -104,6 +104,20 @@ def check_targets_decide(cpp):
     assert "GetMemberSlots()" in body, "the party scope is the caller's group"
 
 
+def check_raid_scope(cpp, pure):
+    assert "Raid" in pure, "the scope enum has no Raid kind"
+    assert "inline bool IsGroupScope(" in pure, "the group-scope rule is the pure one"
+    assert "inline std::string_view ScopeWord(" in pure, "the reply names the typed scope"
+    assert "inline ParsedScope ParseScope(std::string_view word, bool raidScope = true)" in pure, \
+        "raid is a scope word only where the grammar offers it"
+    body = function_body(cpp, TARGETS_SIG)
+    assert "if (IsGroupScope(parsed.kind))" in body, "raid and party must share the group resolution path"
+    assert cpp.count("<bot|party|raid>") == 6, "the four usages (totem's three lines included) must offer raid"
+    service = function_body(cpp, SERVICE_SIG)
+    assert "ParseScope(words[0], false)" in service, "service keeps its two scopes"
+    assert "<bot|party>" in service and "<bot|party|raid>" not in service, "service keeps its two scopes"
+
+
 def check_totem_rules(cpp):
     body = function_body(cpp, TOTEM_SIG)
     assert '"usage"' in body, "totem refusal code usage missing"
@@ -396,6 +410,9 @@ class Wiring(unittest.TestCase):
     def test_targets_decide_with_the_pure_rule(self):
         check_targets_decide(self.cpp)
 
+    def test_raid_is_a_group_scope(self):
+        check_raid_scope(self.cpp, self.pure)
+
     def test_totem_rules(self):
         check_totem_rules(self.cpp)
 
@@ -488,6 +505,9 @@ PURE_MUTANTS = [
     ("aoe-not-inverted", CHOICE_PURE,
      '{ "aoe", "no aoe", ToggleState::Combat, true },',
      '{ "aoe", "no aoe", ToggleState::Combat, false },'),
+    ("raid-read-as-bot", CHOICE_PURE,
+     '    if (word == "raid")\n        return ParsedScope{ ScopeKind::Raid, std::string() };\n',
+     ''),
 ]
 
 TEXT_MUTANTS = [

@@ -1,9 +1,11 @@
 #include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
+#include "host/TbHostTravelPurposes.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
+#include "host/TbFieldKit.h"
 #include "host/TbHostGroupQuestPure.h"
 #include "host/TbRaidGroupsPure.h"
 #include "host/TbRaidLayout.h"
@@ -29,6 +31,7 @@
 #include "host/TbHostShareMobs.h"
 #include "host/TbHostQuestOffer.h"
 #include "host/TbHostRelocate.h"
+#include "host/TbHostSocial.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
 #include "AreaTriggerDataStore.h"
@@ -541,6 +544,18 @@ bool BotMgr::Logout(ObjectGuid characterGuid, char const* reason)
     return true;
 }
 
+bool BotMgr::LoginPending(ObjectGuid characterGuid) const
+{
+    auto itr = _bots.find(characterGuid);
+    return itr != _bots.end() && itr->second.session && itr->second.session->LoginPending();
+}
+
+bool BotMgr::LogoutRequested(ObjectGuid characterGuid) const
+{
+    auto itr = _bots.find(characterGuid);
+    return itr != _bots.end() && itr->second.session && itr->second.session->LogoutRequested();
+}
+
 void BotMgr::LogoutAll(char const* reason)
 {
     for (auto& [guid, bot] : _bots)
@@ -944,11 +959,13 @@ void BotMgr::OnPlayerLogout(Player* player)
     // still owed ends `fail:logged-out` here, while the errand state it names still exists.
     h3::ForgetBotRecords(player);
     tbhost::prof::ClearBotErrands(leaving);
+    tbhost::travel::ForgetGatherProbes(leaving.GetCounter());   // #302: its gather probe results go with it
     tbhost::errands::ClearBotCapitalErrands(leaving);
     tbhost::downtime::OnBotLogout(leaving);
     tbhost::ah_market::ClearBotAhMarket(leaving);
     tbhost::guild_mail::ClearBotGuildMail(leaving);
     tbhost::guildjoin::ForgetBot(leaving);
+    tbhost::social::ForgetBot(leaving);
     tbhost::altguild::Forget(leaving);
     tbhost::thievery::ForgetBot(leaving.GetCounter());
     tbhost::sharemobs::ForgetBot(leaving.GetCounter());
@@ -2277,6 +2294,10 @@ void BotMgr::Update(uint32 diff)
         // founding key is on) founds its own guild. Cheap while no invite stands and forming is off.
         if (_guildsEnabled && freePool)
             tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);
+        // A bot whose own master left its party leaves with him (the engine's `party command` row has no packet on
+        // this host; the rule is FreeSocialPolicy.h, the cleanup is LeaveGroupAction's).
+        if (!bot.master.IsEmpty())
+            tbhost::social::Tick(me);
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickBotOrder(me);
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
@@ -2362,11 +2383,13 @@ void BotMgr::Update(uint32 diff)
         // Normally gone already (OnPlayerLogout, or the pending-logout check above); never leave one behind.
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::prof::ClearBotErrands(guid);
+        tbhost::travel::ForgetGatherProbes(guid.GetCounter());
         tbhost::errands::ClearBotCapitalErrands(guid);
         tbhost::downtime::OnBotLogout(guid);
         tbhost::ah_market::ClearBotAhMarket(guid);
         tbhost::guild_mail::ClearBotGuildMail(guid);
         tbhost::guildjoin::ForgetBot(guid);
+        tbhost::social::ForgetBot(guid);
         tbhost::altguild::Forget(guid);
         tbhost::thievery::ForgetBot(guid.GetCounter());
         tbhost::sharemobs::ForgetBot(guid.GetCounter());
@@ -2572,6 +2595,9 @@ void BotMgr::Think(Bot& bot, Player* me)
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
     // master and no pool record, so the free-bot path below never reached it.
     autofood::TickTopUp(me);
+    // A pool or free bot never sees `.bot maintenance` or a hire's sweep: keep the named combat item its class kit fires
+    // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
+    fieldkit::TickTopUp(me);
     // W1: a free bot has no master and no host steering: its engine plays the world (grind, food, loot, roll, buff) and the
     // dead kit (release, corpse run, spirit healer). Think only builds the brain once and otherwise stays out of the way.
     if (bot.free)

@@ -14,6 +14,8 @@ Run:
 import pathlib
 import re
 import unittest
+import subprocess
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HOST = (ROOT / "forever/src/host/TbHostTravelPurposes.cpp").read_text()
@@ -26,8 +28,11 @@ CHOOSER = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").
 
 
 def function(text, signature):
+    # The body ends at the first closing brace at the class-member or file level, whichever comes first (searching the
+    # whole rest of the file for the member-level one cut a free function at an unrelated later block).
     fn = text[text.index(signature):]
-    return fn[:fn.index("\n    }\n") if "\n    }\n" in fn else fn.index("\n}\n")]
+    ends = [fn.index(mark) for mark in ("\n    }\n", "\n}\n") if mark in fn]
+    return fn[:min(ends)]
 
 
 class TravelTrainerWiring(unittest.TestCase):
@@ -65,7 +70,7 @@ class TravelTrainerWiring(unittest.TestCase):
         self.assertIn("TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS)", need)
         self.assertNotIn("GetMoney()", HOST)
         self.assertIn("return TrainerTripNeeded(facts);", need)
-        self.assertIn("RankFitsPurse(row.cost, spendable)", HOST)
+        self.assertIn("RankFitsPurse(ReadRow(bot, row).cost, spendable)", HOST)
         self.assertIn("!f.freeBot || f.realPlayerMaster || f.parked || !f.anyLearnable", PLAN)
 
     def test_chooser_trainer_branch_reads_the_host(self):
@@ -110,9 +115,60 @@ class TravelTrainerWiring(unittest.TestCase):
         self.assertNotIn("TaughtSpell(", rows)
         key = function(HOST, "TrainerStateKey KeyOf(")
         self.assertIn("key.level = bot->GetLevel();", key)
-        self.assertIn("key.knownSpells = uint32_t(bot->GetSpellMap().size());", key)
+        self.assertIn("TrainerSpellKnowledge(table.relevantSpells,", key)
+        self.assertIn("bot->HasSpell(id)", key)
+        self.assertNotIn("GetSpellMap().size()", key)
         self.assertIn("bot->GetSkillValue(skill)", key)
         self.assertIn("return !cached || !(had == now);", PLAN)
+
+    def test_discount_is_native_and_used_by_both_affordability_checks(self):
+        row = function(HOST, "TrainerRowFacts ReadRow(")
+        self.assertIn("TrainerTripPrice(spell.cost,", row)
+        self.assertIn("bot->GetReputationPriceDiscount(sFactionTemplateStore.LookupEntry(spell.faction))", row)
+        self.assertIn("row.faction = tmpl->faction;", HOST)
+        self.assertIn("RankFitsPurse(ReadRow(bot, row).cost, spendable)", HOST)
+        self.assertIn("FoldTrainerRow(facts, ReadRow(bot, row))", HOST)
+        self.assertIn("relevant.insert(row.spellId)", HOST)
+        self.assertIn("relevant.insert(row.taught)", HOST)
+        self.assertIn("relevant.insert(row.reqAbility[i])", HOST)
+
+    def test_probe_and_pick_share_the_remaining_point_gates(self):
+        need = HOST[HOST.index("bool NamedPurposeNeeded("):]
+        # PR #723 review: the probe reads route verdicts from the cache only and hands cold ones to the chooser.
+        self.assertIn("return TrainerReachProbe(ordered,", need)
+        self.assertIn("ClassTrainerPointRejection(ai, bot, std::get<0>(*point), std::get<1>(*point), true)", need)
+        self.assertIn("reason == kTrainerRouteCold ? TrainerPointVerdict::Cold : TrainerPointVerdict::Reject", need)
+        self.assertNotIn("SharedRouteIsSurvivable", need)
+        self.assertIn("constexpr int kTrainerProbeGateBudget = 4;", PLAN)
+        self.assertIn("inline constexpr char kTrainerRouteCold[]", PLAN)
+        self.assertIn("std::floor(float(listPrice) * discount)", PLAN)
+        pick = CHOOSER[CHOOSER.index("ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced("):]
+        self.assertIn("tbhost::travel::ClassTrainerPointRejection(ai, bot, destination, position)", pick)
+        self.assertIn("destination->GetPurpose() == TravelDestinationPurpose::Trainer", pick)
+        gate = CHOOSER[CHOOSER.index("char const* tbhost::travel::ClassTrainerPointRejection("):]
+        gate = gate[:gate.index("\n}\n")]
+        cache_only = gate[gate.index("if (routeCacheOnly)"):gate.index("else if (!SharedRouteIsSurvivable(")]
+        self.assertIn("ai::SharedRouteVerdictCached(bot, position, blocker)", cache_only)
+        self.assertIn("return kTrainerRouteCold;", cache_only)
+        self.assertNotIn("SharedRouteIsSurvivable", cache_only)
+        peek = CHOOSER[CHOOSER.index("int ai::SharedRouteVerdictCached("):]
+        peek = peek[:peek.index("\n}\n")]
+        self.assertNotIn("RouteIsSurvivableUncached", peek)  # a peek never searches
+        self.assertIn("CachedRouteVerdict(", peek)
+        for required in ("IsErrandParked", "IsEnemyHomeZoneFor", "IsGuardedHostileTownFor",
+                         "IsIsolatedCustomZone", "GetAreaLevel", "SharedRouteIsSurvivable", "DestinationPointOnMesh"):
+            self.assertIn(required, gate)
+        # A point without a position keeps skipping the gates, as the chooser did before the shared helper.
+        self.assertIn("if (!position)\n        return nullptr;", gate)
+        self.assertIn('"Skipping " + destination->GetTitle() + " - trainer gate " + reason', pick)
+
+    def test_trip_price_and_spell_state_regressions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = pathlib.Path(tmp) / "trainer-trip"
+            subprocess.run(["g++", "-std=c++17", "-I.", "-Iforever/src",
+                            "forever/tools/test_trainer_trip_plan.cpp", "-o", str(binary)], cwd=ROOT, check=True,
+                           capture_output=True, text=True)
+            subprocess.run([str(binary)], check=True, capture_output=True, text=True)
 
     def test_need_asks_for_an_active_trainer_in_reach(self):
         # Review of 1da79fe7b (medium 1): the Turtle need's activeTrainerProbe: an active trainer of the payable entries

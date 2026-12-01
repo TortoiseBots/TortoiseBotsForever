@@ -102,7 +102,7 @@ jobs:
   windows:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       CMAKE_BUILD_TYPE: Release
       MYSQL_ROOT_DIR: C:/Program Files/MySQL/MySQL Server 8.0
@@ -115,11 +115,27 @@ jobs:
           ref: ${{ env.CORE_REF }}
           path: core
 
+      # Pin ForeverCore file mtimes to its commit timestamp so Ninja reuses cached core objects
+      # across runs while always recompiling the freshly checked-out TortoiseBots module.
+      - name: Pin ForeverCore mtimes and SHA
+        id: core-info
+        shell: pwsh
+        run: |
+          $sha = (git -C core rev-parse HEAD).Trim()
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+          python -c "import os, subprocess; ts = int(subprocess.check_output(['git', '-C', 'core', 'log', '-1', '--format=%ct'])); [os.utime(os.path.join(r, f), (ts, ts)) for r, dirs, files in os.walk('core') if '.git' not in r.split(os.sep) for f in files]"
+
       - name: Checkout module
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.module_ref || github.sha }}
           path: core/src/modules/TortoiseBots
+
+      - name: Cache ForeverCore build directory
+        uses: actions/cache@v4
+        with:
+          path: core/build
+          key: forever-win-core-build-${{ steps.core-info.outputs.sha }}-v1
 
       - name: Avoid NTFS clash between module VERSION file and C++20 <version>
         shell: pwsh
@@ -176,14 +192,8 @@ jobs:
         with:
           arch: x64
 
-      # PCH is off so sccache can cache MSVC object files under Ninja.
-      - name: sccache
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          variant: sccache
-          key: forever-windows-${{ env.CORE_REF }}
-          max-size: 2G
-
+      # PCH stays on and core scripts are skipped (-DSCRIPTS=none): our module still compiles and links into
+      # worldserver.exe on MSVC, without burning an hour on ~1,600 untouched expansion boss scripts.
       - name: Configure
         working-directory: core
         shell: pwsh
@@ -193,13 +203,19 @@ jobs:
           cmake -S . -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_NINJA_FORCE_RESPONSE_FILE=1 `
-            -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 `
+            -DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1 `
+            -DSCRIPTS=none `
             -DTOOLS=0 -DBUILD_PLAYERBOT_V2=0 `
             -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON `
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
-            -DCMAKE_CXX_FLAGS="/wd4100"
+            -DCMAKE_CXX_FLAGS="/EHsc /wd4100"
 
       - name: Build
         working-directory: core
         run: cmake --build build
+
+      # Keep the cached core/build small: drop module objects and final executables before cache save.
+      - name: Trim module outputs from build cache
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force core/build/src/server/modules/TortoiseBots -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force core/build/bin -ErrorAction SilentlyContinue

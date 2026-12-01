@@ -45,6 +45,22 @@ Prints the count and one line per online bot you may order: name, level, class, 
 
 Without a name: one fleet line with the online bots you can see, how many you own, and how many run an engine. With a name: the bot's level, class, health and mana percent, money, zone, alive/dead and movement.
 
+### `.bot status`
+
+```text
+.bot status <bot>
+```
+
+One line about one bot: its lifecycle stage (`in world`, `teleporting` or `not in world`), whether an AI is attached (`ai 1` or `ai 0`), its movement word, the raid mark it focuses (`focus skull`, `focus moon`, or `none`) and its master (`you`, `another player` or `none`). The order tier applies: a bot's master, its commander and the leader of its party may read it too. The focus value is the one `.bot focus` writes, so this is the way to check what a bot attacks first.
+
+### `.bot lease`
+
+```text
+.bot lease [status]
+```
+
+The activity lease each online bot holds, from the host's own table: `Idle`, `Dungeon` (a commanded bot in an instance, or a live run's member) or `PlayerMaster` (a commanded bot with no instance entrance to release into). The first line counts them for the world (`Idle 12, Dungeon 4, PlayerMaster 1 (online 17)`), then one line per non-idle bot you may see (`TortoiseBots: lease Tank: Dungeon`). Any player may ask; the counts are world population, and the rows name only bots you may order.
+
 ### `.bot armory`
 
 ```text
@@ -146,24 +162,26 @@ The addon request replays the last 24 hours of loot and roll rows for the bots i
 
 ## Behaviours
 
+`party` and `raid` both mean the caller's group. **Raids and raid subgroups** are covered: both scopes resolve every member slot of the group, so a raid line reaches the whole raid roster, not only the caller's subgroup. Any other first word is a bot name.
+
 ```text
-.bot behavior <bot|party> <key> <on|off>
-.bot behavior <bot|party> status
+.bot behavior <bot|party|raid> <key> <on|off>
+.bot behavior <bot|party|raid> status
 ```
 
 Keys: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps`. `offheal` and `offdps` exist only on paladins, priests, shamans and druids (other classes answer `class`); a strategy this build does not register answers `not-in-build`, and a change the engine does not hold answers `failed`. Values live until logout.
 
-The addon's behavior verb takes `bot`, `party` or `raid` (raid means the same party scope) and refreshes each changed bot's `TBM:BOTSTATE` line.
+The addon's behavior verb takes `bot`, `party` or `raid` and refreshes each changed bot's `TBM:BOTSTATE` line.
 
 Area-of-effect fears are a strategy, not a behaviour key: the priest's *Psychic Scream*, the warlock's *Howl of Terror* and the warrior's *Intimidating Shout* stay off inside dungeons and raids and with a real player master until that bot holds `aoe fear`. Set it with `.bot strategy +aoe fear` (the addon's AoE Fear tactic sends the same change) and clear it with `.bot strategy -aoe fear`.
 
 ## Totems
 
 ```text
-.bot totem <bot|party> <earth|fire|water|air> <totem|auto|none>
-.bot totem <bot|party> set <earth>,<fire>,<water>,<air>
-.bot totem <bot|party> mode <auto|prepull|manual>
-.bot totem <bot|party> status
+.bot totem <bot|party|raid> <earth|fire|water|air> <totem|auto|none>
+.bot totem <bot|party|raid> set <earth>,<fire>,<water>,<air>
+.bot totem <bot|party|raid> mode <auto|prepull|manual>
+.bot totem <bot|party|raid> status
 ```
 
 A shaman's per-slot orders; `auto` keeps the automatic pick, `none` leaves the slot to the automatic pick. `set` validates all four slots before changing any. A totem the bot has not trained is refused `not-known`. Values live until logout.
@@ -173,9 +191,9 @@ The addon's totem verb adds `drop`, which queues the configured totems now, and 
 ## Blessings
 
 ```text
-.bot blessing <bot|party> <class> <blessing|auto>
-.bot blessing <bot|party> player <name> <blessing|auto>
-.bot blessing <bot|party> status
+.bot blessing <bot|party|raid> <class> <blessing|auto>
+.bot blessing <bot|party|raid> player <name> <blessing|auto>
+.bot blessing <bot|party|raid> status
 ```
 
 Classes are `warrior`, `paladin`, `hunter`, `rogue`, `priest`, `shaman`, `mage`, `warlock`, `druid`; blessings are `might`, `wisdom`, `kings`, `salvation`, `sanctuary`, `light` or `auto`. A non-paladin is refused `not-paladin`; an untrained blessing is refused `not-known` and not stored. A `player` exception wins over that character's class row and is capped at 20 exceptions per paladin. Values live until logout.
@@ -185,8 +203,8 @@ The addon's blessing verb also accepts `raid` as a party scope and reads `TBM:BL
 ## Choices
 
 ```text
-.bot choice <bot|party> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto>
-.bot choice <bot|party> status
+.bot choice <bot|party|raid> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto>
+.bot choice <bot|party|raid> status
 ```
 
 | Kind | Values |
@@ -232,4 +250,4 @@ The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Schema, files and the 
 
 ## Not on ForeverCore Yet
 
-`.bot status`, `.bot lease`, `.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and no persistence for behaviour, totem, blessing or choice values across a logout.
+`.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and no persistence for behaviour, totem, blessing or choice values across a logout.

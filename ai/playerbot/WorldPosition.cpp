@@ -978,14 +978,20 @@ size_t WorldPosition::GetHostileTownIndexGuards()
 
 bool WorldPosition::isGuardedHostileTownFor(Player const* bot, float radius, bool neutralTowns) const
 {
-    // O(1)-ish lock-free cell lookup after the one-time build: the query cell
-    // + neighbours within radius, exact 2D distance per guard, then the live
-    // hostility check below. No level gate: same-level enemy towns (Lakeshire
-    // 55s, Splintertree 40s) kill too. No spawn-table walk, no DB, no map
-    // loads, no per-query allocation.
     if (!bot)
         return false;
-    Team team = bot->GetTeam();
+    FactionTemplateEntry const* botFaction = bot->GetFactionTemplateEntry();
+    return IsGuardedHostileTownForFaction(bot->GetTeam(), botFaction ? botFaction->ID : 0, radius, neutralTowns);
+}
+
+bool WorldPosition::IsGuardedHostileTownForFaction(Team team, uint32 factionTemplateId, float radius, bool neutralTowns) const
+{
+    // O(1)-ish lock-free cell lookup after the one-time build: the query cell
+    // + neighbours within radius, exact 2D distance per guard, then the
+    // hostility check below. No level gate: same-level enemy towns (Lakeshire
+    // 55s, Splintertree 40s) kill too. No spawn-table walk, no DB, no map
+    // loads, no per-query allocation. Static data only (the index is built
+    // once under call_once): safe from a background search.
     if (team != ALLIANCE && team != HORDE)
         return false;
     EnsureHostileTownIndex();
@@ -995,7 +1001,7 @@ bool WorldPosition::isGuardedHostileTownFor(Player const* bot, float radius, boo
     int32 minCY = HostileTownCellCoord(y - radius);
     int32 maxCY = HostileTownCellCoord(y + radius);
     float const radiusSq = radius * radius;
-    FactionTemplateEntry const* botFaction = bot->GetFactionTemplateEntry();
+    FactionTemplateEntry const* botFaction = sFactionTemplateStore.LookupEntry(factionTemplateId);
     auto const& cells = s_hostileTownCells[teamIdx];
     for (int32 cx = minCX; cx <= maxCX; ++cx)
         for (int32 cy = minCY; cy <= maxCY; ++cy)
@@ -1018,22 +1024,15 @@ bool WorldPosition::isGuardedHostileTownFor(Player const* bot, float radius, boo
                         return true;
                     continue;
                 }
-                // Live check per the rule: hostile to the bot only if the bot is
-                // hostile to the guard's faction. Static template reaction first
-                // (covers the indexed opposing-faction case with zero reputation
-                // traffic), then the bot's live standing: forced-rank override,
-                // else at-war state — the same two calls the core's GetReactionTo
-                // consults before the mask math.
+                // Hostile to the bot when the bot's faction template is hostile to
+                // the guard's. (The live standing calls the Player version made -
+                // forced rank, at war - also answered "guarded", so the answer was
+                // always this static one.)
                 FactionTemplateEntry const* guardFaction = sFactionTemplateStore.LookupEntry(guard.factionTemplate);
                 if (!guardFaction || !botFaction)
                     continue;
                 if (!botFaction->IsHostileTo(guardFaction))
                     continue;
-                if (bot->GetReputationMgr().GetForcedRankIfAny(guardFaction) != nullptr)
-                    return true;
-                if (FactionEntry const* factionEntry = sFactionStore.LookupEntry(guardFaction->Faction))
-                    if (bot->GetReputationMgr().IsAtWar(factionEntry))
-                        return true;
                 return true;
             }
         }

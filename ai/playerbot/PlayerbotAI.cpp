@@ -2461,9 +2461,10 @@ void PlayerbotAI::HandleCommands()
         Player* owner = holder.GetOwner();
         if (!helper.ParseChatCommand(command, owner) && holder.GetType() == CHAT_MSG_WHISPER)
         {
-            //ostringstream out; out << "Unknown command " << command;
-            //TellPlayer(out);
-            //helper.ParseChatCommand("help");
+            // A real player's unrecognized whisper answers; bot-to-bot orders and
+            // party chatter stay quiet.
+            if (owner && owner != bot && owner->GetSession() && !owner->GetSession()->IsBot())
+                TellPlayer(owner, "I do not understand that command.");
         }
 
         chatCommands.pop();

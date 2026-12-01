@@ -2,8 +2,8 @@
 """Wiring pins for the travel chooser and walker (TBF #146, round W4-A3).
 
 The travel manager and its values were compiled by W4-A2; this round compiles the actions and the strategy that
-pick a destination and walk to it, registers their keys through forever/tools/slice_gen_context.py, adds `travel`
-to a free bot's kit and ships the config keys the files read. The pins:
+pick a destination and walk to it, registers their keys through forever/tools/slice_gen_context.py, adds `travel` and its
+`explore` marker to a free bot's kit and ships the config keys the files read. The pins:
 
   * the five sources stay on the slice list the Forever build reads;
   * every travel key stays in the generator and the generated SliceAiObjectContext.cpp registers it with the full
@@ -191,9 +191,17 @@ class Pair(unittest.TestCase):
 
 class FreeKitAndConfig(unittest.TestCase):
     def test_a_free_bot_has_the_travel_strategy(self):
-        self.assertIn('"grind", "travel", "food"', read(KIT))
-        self.assertIn('"grind", "travel", "food"', read(KIT_TEST))
+        self.assertIn('"grind", "group", "guild", "travel", "explore", "food"', read(KIT))
+        self.assertIn('"grind", "group", "guild", "travel", "explore", "food"', read(KIT_TEST))
         self.assertNotIn('"travel", "tfish"', read(KIT_TEST))
+
+    def test_a_free_bot_can_request_an_explore_trip(self):
+        # The explore request trigger reads "need travel purpose::262144"; the answer is the explore marker strategy, and
+        # the free kit must carry that marker or the purpose never enters the leisure roll.
+        self.assertIn('"travel", "explore", "food"', read(KIT))
+        self.assertIn('"travel", "explore", "food"', read(KIT_TEST))
+        helper = read("forever/src/host/TbTravelHelpers.cpp")
+        self.assertIn("case TravelDestinationPurpose::Explore:\n            return ai->HasStrategy(\"explore\", BotState::BOT_STATE_NON_COMBAT);", helper)
 
     def test_the_new_config_keys_ship(self):
         conf = read(CONF)

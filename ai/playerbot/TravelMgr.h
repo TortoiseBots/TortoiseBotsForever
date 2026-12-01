@@ -168,6 +168,7 @@ namespace ai
 		float DistanceTo(const WorldPosition& pos) const { return sqrt(sqDistance(pos)); }
 
 		float GetRadiusMin() { return radiusMin; }
+		float GetRadiusMax() const { return radiusMax; }
 
 		virtual bool IsPossible(const PlayerTravelInfo& info) const { return false; }
 		virtual bool IsActive(Player* bot, const PlayerTravelInfo& info) const { return false; }
@@ -357,6 +358,13 @@ namespace ai
 		GatherTravelDestination(TravelDestinationPurpose purpose, uint32 /*id*/, int32 entry) : EntryTravelDestination(purpose, entry) {}
 
 		virtual bool IsPossible(const PlayerTravelInfo& info) const override;
+		// IsPossible judged at one spawn instead of the closest one: the skill, grey and lock rules, then the area
+		// ceiling, outgrown-zone and low-level distance rules at `point`. A null point runs the node rules only.
+		bool IsPossibleAt(const PlayerTravelInfo& info, WorldPosition const* point) const;
+		// IsActive judged at one spawn (review of 64145bd1f, medium 2): IsPossibleAt there, then the same live node check.
+		bool IsActiveAt(Player* bot, const PlayerTravelInfo& info, WorldPosition const* point) const;
+		// A herb or ore node: judged per spawn in the chooser and on the trip, never by its closest spawn.
+		static GatherTravelDestination const* AsNode(TravelDestination const* destination);
 		virtual bool IsActive(Player* bot, const PlayerTravelInfo& info) const override;
 		virtual std::string GetTitle() const override;
 	};
@@ -495,9 +503,6 @@ namespace ai
 		bool IsUnreachablePointRefused(WorldPosition const& pos) const;
 
 		void LoadFishLocations();
-		void GetFishLocations();
-		void GetFishLocations(uint32 mapId);
-		void SaveFishLocations();
 
 		WorldPosition* GetFishSpot(WorldPosition start, bool onlyNearestGrid = false);
 
@@ -574,6 +579,20 @@ namespace ai
 		// Bounded validated level for login scatter: cached table first (with parent-zone
 		// cached fallback), then immutable DBC AreaTable AreaLevel / parent AreaLevel.
 		// No creature scan, no DB write, no lazy GetAreaLevel mutation.
+		// The area-level table no longer changes (FreezeAreaLevels at boot): safe to read from a worker.
+		bool AreaLevelsFrozen() const { return areaLevelsFrozen; }
+		// Every spawn of every destination of `purposeMask`, read-only (the boot fill of the gather spawn areas,
+		// TbHostTravelPurposes.cpp FillGatherSpawnAreasAtBoot). On the loading thread, before bots run.
+		template <typename Visit>
+		void ForEachDestinationPoint(uint32 purposeMask, Visit&& visit) const
+		{
+			for (auto const& [purpose, entryDests] : destinationMap)
+				if ((uint32)purpose & purposeMask)
+					for (auto const& [entry, dests] : entryDests)
+						for (TravelDestination* dest : dests)
+							for (WorldPosition* point : dest->GetPoints())
+								visit(point);
+		}
 		bool TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const;
 		// Taxi-node zone cache (#426): DBC TaxiNodes coordinates carry no zone id,
 		// and resolving one via WorldPosition::GetArea would load that tile's

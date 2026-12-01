@@ -9,6 +9,9 @@
 #include "host/TbHostGuildRequestPure.h"
 #include "host/TbText.h"
 #include "TbBotMgr.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "playerbot/PlayerbotAIConfig.h"
+#endif
 
 #include "CharacterCache.h"
 #include "CellImpl.h"
@@ -177,7 +180,11 @@ void LeaveOversizedGuild(Player* bot)
     if (!guildId)
         return;
     Guild const* guild = sGuildMgr->GetGuildById(guildId);
-    if (!guild || !ShouldLeaveOversized(guild->GetMembersCount()))
+    uint32_t memberLimit = GuildMemberLimit;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    memberLimit = sPlayerbotAIConfig.guildMaxBotLimit;
+#endif
+    if (!guild || !ShouldLeaveOversized(guild->GetMembersCount(), memberLimit))
         return;
 
     std::string why;

@@ -13,5 +13,18 @@ bool RemoveAuraAction::Execute(Event& event)
         spell = event.GetParam();
     }
 
-    return ai->RemoveAura(spell);
+    bool removed = ai->RemoveAura(spell);
+
+    // Only the whispered `ra` has an owner; the strategy rows fire with none and stay quiet.
+    if (event.GetOwner())
+    {
+        if (spell.empty())
+            ai->TellPlayer(event.GetOwner(), "Tell me which aura to remove");
+        else if (removed)
+            ai->TellPlayer(event.GetOwner(), "Removed " + spell);
+        else
+            ai->TellPlayer(event.GetOwner(), "I do not have " + spell);
+    }
+
+    return removed;
 }

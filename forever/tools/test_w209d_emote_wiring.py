@@ -38,13 +38,12 @@ ROWS = [
     ("talk action book", "value", "talk target"),
 ]
 
-# Left out on purpose: no Forever packet handler table is registered and no emote packet is polled, so these would be
-# inert rows; `talk` is idle chatter TB gates off for a commanded bot.
+# Left out on purpose: `talk` is idle chatter TB gates off for a commanded bot, and `seldom` only fires it. The two
+# receive-emote triggers are registered instead (the text-emote hook feeds `receive text emote`; `receive emote` stays
+# inert until the core sends SMSG_EMOTE, but the row is registered with the other half of the pair).
 LEFT_OUT = [
-    ("trigger", "seldom"),
+    # `seldom` is registered by the free-bot group kit; the emote strategy's own seldom -> talk row stays out.
     ("action", "talk"),
-    ("trigger", "receive text emote"),
-    ("trigger", "receive emote"),
 ]
 
 

@@ -51,6 +51,12 @@ void Send(Player* to, std::string_view line);
 void Ack(Player* to, std::string_view intent, std::string_view scope, std::uint32_t count, std::string_view detail);
 // TBM:ACTION_ERR|intent|code|message (TB's SendActionError shape).
 void Err(Player* to, std::string_view intent, std::string_view code, std::string_view message);
+// TBM:ACTION_TARGET|intent|scope|guid|entry (TB's ResolveOrderGuid shape): the
+// unit a by-entry order resolved to, sent before its ACK/ERR.
+std::string TargetLine(std::string_view intent, std::string_view scope, std::string_view guid, std::uint32_t entry);
+// TBM:ACTION_PENDING|intent|scope|seconds|detail (TB's LaunchCommanderTask
+// shape): a long task was accepted and is still running, sent before its ACK/ERR.
+std::string PendingLine(std::string_view intent, std::string_view scope, std::uint32_t seconds, std::string_view detail);
 // TB's ProtocolSafe: '|' CR LF become blanks, empty becomes "-".
 std::string Safe(std::string_view field);
 // Registers the hook and the drain. Nothing with the engine off.

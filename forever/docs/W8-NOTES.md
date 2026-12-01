@@ -20,7 +20,7 @@ Branch: `feat/w8-auction` (based on `main`, commit `495ffd943`).
    - `tbhost::ah::UnitValue`: calls `AuctionBotVanilla::UnitValue(proto)` (verified to link into `worldserver` from the module).
    - `tbhost::ah::PostItem`, `PostCommodity`, `BuyItem`, `BuyCommodity` (quote + confirm), `Cancel`: dispatch through `WorldSession::HandleAuctionSellItem`, `HandleAuctionSellCommodity`, `HandleAuctionPlaceBid`, `HandleAuctionGetCommodityQuote`, `HandleAuctionConfirmCommoditiesPurchase`, `HandleAuctionRemoveItem`.
    - `ConfirmPendingPosts`: confirms async-committed posts on the next tick via `BuildListOwnedItems` and logs `[W8] post ... result=ok`.
-   - `IsWorldAuctionEnabled()`: reads `TortoiseBots.World.Auction` (default `0`).
+   - `IsWorldAuctionEnabled()`: reads `TortoiseBots.World.Auction` (shipped as `1`).
    - Structured `[W8]` log lines: `[W8] post|buy|cancel bot= item= count= price= deposit= result=`.
 
 3. **Compat pair & legacy slice (`ai/playerbot/TbCompatWL8.h`, `forever/src/compat/TbCompat_WL8.h`, `ai/cmangos-compat-wl8.h`, `forever/src/compat/TbCompat_S9.h`, `forever/src/compat/TbCompat_Unported.h`, `ai/playerbot/strategy/actions/AhAction.cpp`)**:

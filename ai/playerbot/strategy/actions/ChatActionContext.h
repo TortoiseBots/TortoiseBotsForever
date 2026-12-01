@@ -70,7 +70,7 @@
 #include "GuildCraftOrderAction.h"
 #include "GuildEnchantOrderAction.h"
 #include "WtsAction.h"
-#include "PassLeadershipToMasterAction.h"
+#include "GiveLeaderAction.h"
 #include "CheatAction.h"
 #include "GuildManagementActions.h"
 #include "BattleGroundJoinAction.h"
@@ -210,6 +210,7 @@ namespace ai
             creators["unlock traded item"] = [](PlayerbotAI* ai) { return new UnlockTradedItemAction(ai); };
 
             creators["follow target"] = [](PlayerbotAI* ai) { return new SetFollowTargetAction(ai); };
+            creators["focus heal targets"] = [](PlayerbotAI* ai) { return new SetFocusHealTargetsAction(ai); };
             creators["boost targets"] = [](PlayerbotAI* ai) { return new SetBoostTargetsAction(ai); };
             creators["revive targets"] = [](PlayerbotAI* ai) { return new SetReviveTargetsAction(ai); };
             creators["buff targets"] = [](PlayerbotAI* ai) { return new SetBuffTargetsAction(ai); };

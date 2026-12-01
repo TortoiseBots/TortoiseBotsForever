@@ -21,3 +21,4 @@ Consequences, kept short. Never rewrite an old record: write a new one that supe
 - [0005 No shaman tanks on Forever](0005-no-shaman-tanks.md)
 - [0006 Pool logins at TB's pace, with no database waits on the world thread](0006-pool-login-pace.md)
 - [0007 Travel may take a hearthstone, a class teleport and a spellcaster portal](0007-travel-teleports.md)
+- [0008 The living auction house ships on; the offline seller keeps the owner's defaults](0008-living-auction-house-defaults.md)

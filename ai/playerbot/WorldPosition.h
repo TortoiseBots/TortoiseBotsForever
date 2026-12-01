@@ -338,6 +338,9 @@ namespace ai
         // routes and destinations pass false; fight checks keep the default.
         bool isGuardedHostileTownFor(Player const* bot, float radius = 60.0f, bool neutralTowns = true) const;
         bool IsGuardedHostileTownFor(Player const* bot, float radius = 60.0f, bool neutralTowns = true) const { return isGuardedHostileTownFor(bot, radius, neutralTowns); }
+        // The same check from the bot's team and faction template alone (static data: the answer never depends on live
+        // reputation), so a background search can run it from a snapshot (#473, review of a024157fd).
+        bool IsGuardedHostileTownForFaction(Team team, uint32 factionTemplateId, float radius = 60.0f, bool neutralTowns = true) const;
         // Test hook + diagnostics: index state without a bot. Built flag is
         // atomic (release on build, acquire on read); cell/guard counts only
         // meaningful after Built() returns true.

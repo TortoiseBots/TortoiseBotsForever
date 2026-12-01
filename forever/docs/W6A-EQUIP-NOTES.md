@@ -17,7 +17,7 @@ Branch: `feat/w6a-equip` (base `main`).
   - Extended `PollPacketEventCompat` with `"item push result"` via `tbs9::PollItemPush`, tracking per-bot bag item GUIDs and emitting a push event when a new `WEAPON`, `ARMOR`, `CONTAINER`, or `QUIVER` item enters the bags.
 - **Unported stand-ins (`forever/src/host/TbHostOwnership.cpp`, `forever/src/slice/SliceLinkStubs.cpp`, `ai/playerbot/UnportedFeatures.h`, `forever/docs/UNPORTED.md`):**
   - Removed the `SliceLinkStubs.cpp` stand-in for `ai::EquipAction::EquipItem`.
-  - Added stand-ins that do LESS: `ClaimLifecycle::IsClaimed` (`false`, `Feature::PoolServices`), `BotGearService::PinnedCap` (`0`, `Feature::PoolServices`), and `PlayerbotDbStore::Save` (no-op, `Feature::MiscLegacyServices`).
+  - Added stand-ins that do LESS: `ClaimLifecycle::IsClaimed` (`false`, `Feature::PoolServices`), `BotGearService::PinnedCap` (`0`, `Feature::PoolServices`), and `PlayerbotDbStore::Save` (no-op, `Feature::MiscLegacyServices`). The `PinnedCap` stand-in is gone: the cap now reads the remembered gear mode (`host/gear/TbGearMode.cpp`) so `.bot autogear ... ilvl=` holds against loot.
 - **Wiring test (`forever/tools/test_w6a_equip_wiring.py`):**
   - Pins both-core header parity, Turtle original expressions, typed `AutoEquipItem`, proficiency check, push poll + slice registration, and the TB commanded-equip rule (compat gate combines `IsInCommandedGroup`, the `ClaimedBotSelfEquip` bridge and the explicit-order flag through the `TbCommandedEquipPure.h` truth table, with `--mutate` failing non-zero).
 

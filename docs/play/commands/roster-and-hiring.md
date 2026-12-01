@@ -48,6 +48,8 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 
 Prints the count, then one line per online bot you may order: name, level, class, map id, movement (`follow`, `stay` or `free`) and brain (`engine` or `spike`). A GameMaster's `.bot who all` lists every bot in the world.
 
+`.bot status <bot>` reads one bot in more detail (lifecycle, AI, movement, focus mark and master), and `.bot lease [status]` shows the activity lease each online bot holds; both are on the [Bot Panel](bot-panel.md#bot-status) page.
+
 The addon's Roster window asks `roster` over the addon channel and gets the same visible bots as structured rows: location, class, grouped flag, the free bots, the crowd-control assignments, and each grouped bot's movement state. It also gets an empty claimed-guild list, because the Forever build has no claimed-bot store.
 
 The addon's `alts` request answers one away-summary line per alt of yours that is playing on its own, plus the `ALTBOTS` name list the Roster window reads.
@@ -142,7 +144,7 @@ Your own alts are never guild bots: they stay yours only.
 
 A bot takes part in a group the way a player does:
 
-- **A party invite from your client.** Invite the bot as you would invite a player. It answers at the next world tick: it accepts when the invite is allowed (its owner, a guild bot's officers, the party it is already in, or a GameMaster; see `AiPlayerbot.RandomBotGroupNearby` for pool bots inviting each other) and declines otherwise. On joining it takes the inviter as its master and follows.
+- **A party invite from your client.** Invite the bot as you would invite a player. It answers at the next world tick: it accepts when the invite is allowed (its owner, a guild bot's officers, the party it is already in, or a GameMaster; see `TortoiseBots.World.GroupQuests` for how free bots form their own quest parties) and declines otherwise. On joining it takes the inviter as its master and follows.
 - **Summon on the invite.** With `AiPlayerbot.OwnedBotSummonWhenGroup = 1`, a bot of your own (or a hire) that is on your map and farther than `AiPlayerbot.SightDistance` is summoned to you on the accept. The five condition switches above apply, plus `AiPlayerbot.OwnedBotSummonCooldown` as its own per-bot wait. Off by default.
 - **A summon request.** A warlock's Ritual of Summoning, or any spell that sends a summon request, brings the bot to the summon point: it accepts like a client would, and its live pet comes with it. A bot that is dead or in combat declines.
 - **A meeting stone or a summoning ritual you use.** Using a summoning object with a bot of yours selected (or, with nothing selected, a bot of your party) lets that bot answer: it comes to you; a meeting stone beside you also lets it come; a meeting stone beside the bot brings **you** to the bot (`Welcome!`). Both meeting-stone routes need the stone within `AiPlayerbot.SightDistance`. With `AiPlayerbot.SummonAtInnkeepersEnabled = 1` (default) an innkeeper beside one of you does the same, and the character that moves spends its hearthstone cooldown (`You have no hearthstone`, `My hearthstone is not ready`). `AiPlayerbot.NonGmFreeSummon = 1` gives a non-GameMaster the instant summon without a stone. When nothing applies the bot says `Not enough place to summon`.
@@ -292,11 +294,11 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Other Character Actions
 
-- Release a dead bot: `.tb order <bot> release` (refused `no-entrance` inside an instance without an entrance point), or `.tb cmd revive party` to raise bound bots.
-- Corpse run: `.tb cmd corpserun [bot]`.
-- Train at a trainer: `.tb order <bot> train`.
-- Trade: the addon's trade verb (`trade [<bot>]`).
+- Release a dead bot: `.bot release [bot]` acts on the named bot or the current scope (`.tb order <bot> release` still answers `no-entrance` inside an instance without an entrance point), and `.tb cmd revive party` raises bound bots.
+- Corpse run: `.bot corpse run [bot]` (or `.bot corpserun [bot]`), `.tb cmd corpserun [bot]`.
+- Train at a trainer: `.bot learn [bot]`, or `.tb order <bot> train`.
+- Trade: `.bot trade [bot]` or the addon's `trade` verb.
 
 ## Not on ForeverCore Yet
 
-Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot uninvite`, `.bot gear` tier and preset names, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot uninvite`, `.bot gear` tier and preset names and role spec ids are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.

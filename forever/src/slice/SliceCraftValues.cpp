@@ -1,10 +1,8 @@
 // The reagent-count answer ("has reagents for").
 //
-// CraftValues.cpp is not on the slice list (its other values `craft spells`,
-// `enchant spells`, `can craft spell`, `should craft spell` stay unregistered
-// and answer through the missing-key guard), so this file defines only the
-// one answer the compiled party-buff upgrade and greater-buff trigger read.
-// The arithmetic lives in policy/item/ReagentCountPolicy.h.
+// CraftValues.cpp is on the slice list for the town role-play steps (`craft spells`, `can craft spell`,
+// `should craft spell`); this file keeps the one answer the compiled party-buff upgrade and greater-buff trigger
+// read, so that value is implemented once. The arithmetic lives in policy/item/ReagentCountPolicy.h.
 
 #include "playerbot/playerbot.h"
 #include "playerbot/policy/item/ReagentCountPolicy.h"

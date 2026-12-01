@@ -9,6 +9,7 @@
 //   /tmp/test_pool_bot_trade
 
 #include "../runtime/PoolBotTradePolicy.h"
+#include "../forever/src/host/TbAddonTradePure.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -21,8 +22,10 @@
 } while (0)
 
 using TortoiseBots::PoolBotTradeAllowed;
+using TortoiseBots::PoolBotTradeCompletionAllowed;
 using TortoiseBots::PoolBotTradeMode;
 using TortoiseBots::PoolBotTradeSettleAllowed;
+using TortoiseBots::PoolBotTradeWindowAllowed;
 using TortoiseBots::ParsePoolBotTradeMode;
 using TortoiseBots::TradeTextExcluded;
 
@@ -57,10 +60,6 @@ int main()
     std::cout << "  [PASS] safe modes keep strangers out, masters in\n";
 
     // 4. Open modes let strangers open a window (settle gate restricts).
-    // Review regression pin: TradeStatusAction reconciles this with the
-    // legacy master/group shouldTrade block, so modes 2/3/4 and ungrouped
-    // owners/hire-masters actually reach CheckTrade instead of being
-    // cancelled by the legacy block.
     CHECK(PoolBotTradeAllowed(PoolBotTradeMode::BuyOnly, true, false, false, false));
     CHECK(PoolBotTradeAllowed(PoolBotTradeMode::SellOnly, true, false, false, false));
     CHECK(PoolBotTradeAllowed(PoolBotTradeMode::On, true, false, false, false));
@@ -82,12 +81,76 @@ int main()
     CHECK(PoolBotTradeSettleAllowed(PoolBotTradeMode::On, true, true, true));
     std::cout << "  [PASS] settle gate follows the mode\n";
 
+    // 6. Host gate per mode: non-pool bots keep the ordinary owner rule,
+    // a pool bot's master/group always passes, and open modes admit a
+    // stranger. Completion follows the same split.
+    for (PoolBotTradeMode const mode : { PoolBotTradeMode::Off, PoolBotTradeMode::Trusted,
+             PoolBotTradeMode::BuyOnly, PoolBotTradeMode::SellOnly, PoolBotTradeMode::On })
+    {
+        CHECK(!PoolBotTradeWindowAllowed(mode, false, false, false));
+        CHECK(!PoolBotTradeWindowAllowed(mode, false, false, true));
+        CHECK(!PoolBotTradeCompletionAllowed(mode, false, false, false, true, true));
+        CHECK(!PoolBotTradeCompletionAllowed(mode, false, false, true, true, true));
+        CHECK(PoolBotTradeWindowAllowed(mode, false, true, false));
+        CHECK(PoolBotTradeCompletionAllowed(mode, false, true, false, true, true));
+
+        CHECK(PoolBotTradeWindowAllowed(mode, true, true, false));
+        CHECK(PoolBotTradeCompletionAllowed(mode, true, true, false, true, true));
+        CHECK(PoolBotTradeWindowAllowed(mode, true, false, true));
+        CHECK(PoolBotTradeCompletionAllowed(mode, true, false, true, true, true));
+    }
+
+    CHECK(!PoolBotTradeWindowAllowed(PoolBotTradeMode::Off, true, false, false));
+    CHECK(!PoolBotTradeWindowAllowed(PoolBotTradeMode::Trusted, true, false, false));
+    CHECK(!PoolBotTradeCompletionAllowed(PoolBotTradeMode::Off, true, false, false, true, false));
+    CHECK(!PoolBotTradeCompletionAllowed(PoolBotTradeMode::Trusted, true, false, false, false, true));
+
+    CHECK(PoolBotTradeWindowAllowed(PoolBotTradeMode::BuyOnly, true, false, false));
+    CHECK(PoolBotTradeCompletionAllowed(PoolBotTradeMode::BuyOnly, true, false, false, false, true));
+    CHECK(!PoolBotTradeCompletionAllowed(PoolBotTradeMode::BuyOnly, true, false, false, true, false));
+    CHECK(!PoolBotTradeCompletionAllowed(PoolBotTradeMode::BuyOnly, true, false, false, true, true));
+
+    CHECK(PoolBotTradeWindowAllowed(PoolBotTradeMode::SellOnly, true, false, false));
+    CHECK(PoolBotTradeCompletionAllowed(PoolBotTradeMode::SellOnly, true, false, false, true, false));
+    CHECK(!PoolBotTradeCompletionAllowed(PoolBotTradeMode::SellOnly, true, false, false, false, true));
+    CHECK(!PoolBotTradeCompletionAllowed(PoolBotTradeMode::SellOnly, true, false, false, true, true));
+
+    CHECK(PoolBotTradeWindowAllowed(PoolBotTradeMode::On, true, false, false));
+    CHECK(PoolBotTradeCompletionAllowed(PoolBotTradeMode::On, true, false, false, true, true));
+    CHECK(PoolBotTradeCompletionAllowed(PoolBotTradeMode::BuyOnly, true, false, false, false, false));
+    CHECK(PoolBotTradeCompletionAllowed(PoolBotTradeMode::On, true, false, false, false, false));
+    CHECK(!PoolBotTradeCompletionAllowed(PoolBotTradeMode::Off, true, false, false, false, false));
+    CHECK(!PoolBotTradeCompletionAllowed(PoolBotTradeMode::Trusted, true, false, false, false, false));
+    std::cout << "  [PASS] host open/settle gate follows the mode\n";
+
     // 7. Excluded prefixes: addon chatter never drives the trade action.
     CHECK(TradeTextExcluded("Questie: need [item]", "Questie"));
     CHECK(!TradeTextExcluded("WTS [item]", "Questie"));
     CHECK(!TradeTextExcluded("hi", "Questie: long prefix"));
     CHECK(!TradeTextExcluded("anything", ""));
     std::cout << "  [PASS] excluded prefixes match at the start only\n";
+
+    // 8. The tick acts on the completion gate: a side the mode forbids is
+    // cancelled, never accepted.
+    {
+        TortoiseBots::trade::TradeTickInput in;
+        in.hasTrade = true;
+        in.hasPartnerTrade = true;
+        in.awaitingProposerBusy = true;
+        in.traderAllowed = true;
+        in.hisAccepted = true;
+        in.myAccepted = false;
+        in.settleAllowed = false;
+        TortoiseBots::trade::TradeTickDecision const refused =
+            TortoiseBots::trade::DecideTradeTick(in, TortoiseBots::trade::TradeBotState{});
+        CHECK(refused.action == TortoiseBots::trade::TradeTickAction::Cancel);
+
+        in.settleAllowed = true;
+        TortoiseBots::trade::TradeTickDecision const accepted =
+            TortoiseBots::trade::DecideTradeTick(in, TortoiseBots::trade::TradeBotState{});
+        CHECK(accepted.action == TortoiseBots::trade::TradeTickAction::AcceptTrade);
+    }
+    std::cout << "  [PASS] tick cancels a forbidden completion\n";
 
     std::cout << "pool-bot trade policy: OK\n";
     return 0;

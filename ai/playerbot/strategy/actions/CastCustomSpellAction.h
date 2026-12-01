@@ -5,6 +5,7 @@
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "GenericActions.h"
 #include "playerbot/RandomItemMgr.h"
+#include "playerbot/policy/rpg/TownRoleplayPolicy.h"
 #include "host/TbSpellHelpers.h"
 
 namespace ai
@@ -40,14 +41,13 @@ namespace ai
 
         virtual bool AcceptSpell(SpellInfo const* pSpellInfo)
         {
-            bool isTradeSkill = !pSpellInfo->GetEffects().empty() &&
-                pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_CREATE_ITEM &&
-                pSpellInfo->ReagentCount[0] > 0 &&
-                TbSpellHelpers::SchoolId(pSpellInfo->SchoolMask) == 0;
+            bool const createsItem = !pSpellInfo->GetEffects().empty() &&
+                pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_CREATE_ITEM;
 
-            bool hasCost = TbSpellHelpers::ManaCost(pSpellInfo) > 0;
-
-            return hasCost && !isTradeSkill && (pSpellInfo->GetRecoveryTime() < MINUTE * IN_MILLISECONDS || !ai->HasActivePlayerMaster());
+            return rpgtown::AcceptsRandomCast(TbSpellHelpers::ManaCost(pSpellInfo) > 0, createsItem,
+                createsItem && pSpellInfo->ReagentCount[0] > 0 ? uint32(pSpellInfo->ReagentCount[0]) : 0,
+                TbSpellHelpers::SchoolId(pSpellInfo->SchoolMask), pSpellInfo->GetRecoveryTime(),
+                ai->HasActivePlayerMaster());
         }
 
         virtual uint32 GetSpellPriority(SpellInfo const* pSpellInfo) { return 1; }

@@ -23,5 +23,11 @@ namespace travel
 ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai::PlayerTravelInfo const& info,
     std::vector<int32> const& entries, float window);
 
+// Null means the normal chooser accepts the point; otherwise its rejection reason.
+// World-thread reads of the bot's memory and route gates, shared with the need probe.
+// routeCacheOnly (the need probe): read the route verdict from the cache only; none cached returns kTrainerRouteCold.
+char const* ClassTrainerPointRejection(PlayerbotAI* ai, Player* bot,
+    ai::TravelDestination* destination, ai::WorldPosition* position, bool routeCacheOnly = false);
+
 } // namespace travel
 } // namespace tbhost

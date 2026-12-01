@@ -123,7 +123,8 @@ void AppendItemsFromResult(Player const* bot, AuctionHouseObject* house,
 
 bool IsWorldAuctionEnabled()
 {
-    return sConfigMgr->GetBoolDefault("TortoiseBots.World.Auction", false);
+    // On: a fresh server ships the living auction house; the key turns it off.
+    return sConfigMgr->GetBoolDefault("TortoiseBots.World.Auction", true);
 }
 
 bool IsFactionAuctionHouse(Creature const* auctioneer)

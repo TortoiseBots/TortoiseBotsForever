@@ -88,12 +88,15 @@ def check_jump(movement, playerbot_ai, features, unported):
 
 
 def check_registry(generator, context):
-    for needle in ('"strategy": "follow jump"', '"action": "jump"', '"trigger": "jump"'):
+    for needle in ('"strategy": "follow jump, chase jump, rpg jump"', '"action": "jump"', '"trigger": "jump, random jump"'):
         if needle not in generator:
             raise AssertionError("the generator does not list the jump keys")
     for needle in ('creators["follow jump"] = [](PlayerbotAI* ai) { return new FollowJumpStrategy(ai); };',
+                   'creators["chase jump"] = [](PlayerbotAI* ai) { return new ChaseJumpStrategy(ai); };',
+                   'creators["rpg jump"] = [](PlayerbotAI* ai) { return new RpgJumpStrategy(ai); };',
                    'creators["jump"] = [](PlayerbotAI* ai) { return new JumpAction(ai); };',
-                   'creators["jump"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "jump"); };'):
+                   'creators["jump"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "jump"); };',
+                   'creators["random jump"] = [](PlayerbotAI* ai) { return new RandomJumpTrigger(ai); };'):
         if needle not in context:
             raise AssertionError("the generated slice registry misses " + needle)
 

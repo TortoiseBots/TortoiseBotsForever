@@ -227,6 +227,16 @@ void Err(Player* to, std::string_view intent, std::string_view code, std::string
     Send(to, pure::ErrLine(intent, code.empty() ? "rejected" : code, message.empty() ? "request rejected" : message));
 }
 
+std::string TargetLine(std::string_view intent, std::string_view scope, std::string_view guid, std::uint32_t entry)
+{
+    return pure::TargetLine(intent, scope, guid, entry);
+}
+
+std::string PendingLine(std::string_view intent, std::string_view scope, std::uint32_t seconds, std::string_view detail)
+{
+    return pure::PendingLine(intent, scope, seconds, detail);
+}
+
 void AddScripts()
 {
     new tortoisebots_addon();

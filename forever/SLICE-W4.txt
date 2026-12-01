@@ -5,6 +5,7 @@
 # Round W4-A2 (destinations and zone levels): TravelMgr.cpp, TravelValues.cpp.
 # One path per line. Used by: FOREVER_SLOT=7 FOREVER_CENSUS_LIST=forever/SLICE-W4.txt forever/tools/vm-census.sh "" 14
 ai/playerbot/BotActionLog.cpp
+ai/playerbot/BotAreaTriggers.cpp
 ai/playerbot/BotDiagnostics.cpp
 ai/playerbot/BotLog.cpp
 ai/playerbot/ChatHelper.cpp
@@ -426,6 +427,10 @@ runtime/PassingBuffsService.cpp
 # skipped. The masters/pool split is GreetAction's own (RandomBotGreet gates pool bots).
 ai/playerbot/strategy/actions/GreetAction.cpp
 ai/playerbot/strategy/generic/EmoteStrategy.cpp
+# Bot feedback: the failed-buy and failed-equip lines the tell/inventory rows whisper (the rows live in
+# WorldPacketHandlerStrategy) and the opt-in `tell target` announcement strategy.
+ai/playerbot/strategy/actions/InventoryChangeFailureAction.cpp
+ai/playerbot/strategy/generic/TellTargetStrategy.cpp
 # Say rows (TBF #335): the four generic rows of the Turtle build, opt-in with TortoiseBots.Chat.Say. The action gets the
 # line from host/TbBotSay.cpp and the strategy is added by the slice factory only while that key is on. The hunter's two
 # ammo rows in HunterStrategy.cpp use the same action.
@@ -494,6 +499,13 @@ ai/playerbot/strategy/actions/CastCustomSpellAction.cpp
 # PlayerbotDbStore). The word's parser is header-only (forever/src/host/cmd/TbOutfitCommandPure.h), so it needs no line.
 ai/playerbot/strategy/actions/OutfitAction.cpp
 ai/playerbot/strategy/values/OutfitListValue.cpp
+# Town role-play steps: the rpg rows' `rpg spell`, `rpg craft` and `rpg gossip talk` were compiled but every key they
+# call was unregistered, so a free bot idled through them. The two cast actions live in CastCustomSpellAction.cpp; the
+# gossip step opens the NPC menu through the core's own hello handler (the bot has no client packet), and the craft
+# values (`craft spells`, `can craft spell`, `should craft spell`) are re-derived on ForeverCore's spell data.
+# Registered keys: RPG_TOWN_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/GossipHelloAction.cpp
+ai/playerbot/strategy/values/CraftValues.cpp
 # TBF #569 (the default follow spread): the `wander` movement strategy, added after
 # the W1 list so that list stays a prefix. Registered keys: WANDER_KEYS in
 # forever/tools/slice_gen_context.py; the factory picks the mode per bot
@@ -520,3 +532,38 @@ ai/playerbot/strategy/values/LineTargetValue.cpp
 ai/playerbot/strategy/generic/ReturnStrategy.cpp
 ai/playerbot/strategy/actions/FactionAction.cpp
 ai/playerbot/strategy/actions/MimicConsumableAction.cpp
+# The milestone gear table pass (AiPlayerbot.GearProgressionSystem.Enable), fired by the maintenance
+# equipment audit; appended after the W1 list so that list stays a prefix. Registered keys: GEAR_PROGRESSION_KEYS
+# in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/UpdateGearAction.cpp
+
+# The free-bot social kit: the group and guild strategies a free pool bot runs again, and the rows they need.
+# The invite, guild-management and tabard rows are reduced to real-player invites, the guild invite behind the rank
+# right, and the tabard purchase/wear; the leave rules are the already-compiled LeaveFarAwayAction and LeaveGroupAction.
+# The staying rules are pure in ai/playerbot/policy/world/FreeSocialPolicy.h. Registered keys:
+# FREE_SOCIAL_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/generic/GroupStrategy.cpp
+ai/playerbot/strategy/generic/GuildStrategy.cpp
+ai/playerbot/strategy/actions/InviteToGroupAction.cpp
+ai/playerbot/strategy/actions/GuildManagementActions.cpp
+ai/playerbot/strategy/actions/GuildCreateActions.cpp
+ai/playerbot/strategy/triggers/GuildTriggers.cpp
+
+# The rest of the Turtle whisper vocabulary: the small actions the restored words fire. `ll` and `ss` are the loot and
+# spell-skip lists; `q` is the quest and item-usage query; `t`/`nt` the trade window; `talk` the gossip greeting;
+# `doquest` is FocusTravelTargetAction (already in ChooseTravelTargetAction.cpp); `skill`, `home`, `taxi`, `go`/`where`,
+# `chat`, `move style`, `give leader` and `invite`/`join` are their own small actions, and `buff`, `emote`, `guard`,
+# `stance`, `wait for attack time`, `pull back`, `grind`, `runaway`, `warning`, `ra`, `self res`, `focus heal`,
+# `buff/boost/revive target` and `pullback`/`pull rti` reuse actions already on this list. Registered keys:
+# WHISPER_KEYS in forever/tools/slice_gen_context.py.
+ai/playerbot/strategy/actions/ChangeChatAction.cpp
+ai/playerbot/strategy/actions/GoAction.cpp
+ai/playerbot/strategy/actions/LootStrategyAction.cpp
+ai/playerbot/strategy/actions/MoveStyleAction.cpp
+ai/playerbot/strategy/actions/QueryItemUsageAction.cpp
+ai/playerbot/strategy/actions/QueryQuestAction.cpp
+ai/playerbot/strategy/actions/SetHomeAction.cpp
+ai/playerbot/strategy/actions/SkillAction.cpp
+ai/playerbot/strategy/actions/SkipSpellsListAction.cpp
+ai/playerbot/strategy/actions/TaxiAction.cpp
+ai/playerbot/strategy/actions/TradeAction.cpp

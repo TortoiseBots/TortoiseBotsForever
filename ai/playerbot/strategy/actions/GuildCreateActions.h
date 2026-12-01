@@ -11,6 +11,9 @@ namespace ai
 {
     class TravelTarget;
 
+    // The guild tabard decision, gathered from the bot once for the trigger and the action (GuildCreateActions.cpp).
+    bool WantsGuildTabard(PlayerbotAI* ai, Player* bot);
+
     class BuyPetitionAction : public Action
     {
     public:

@@ -601,21 +601,18 @@ bool EmoteAction::Execute(Event& event)
     if (!p.empty() && p.GetOpcode() == SMSG_TEXT_EMOTE)
     {
         isReact = true;
+        // STextEmote::Write (ForeverCore src/server/game/Server/Packets/ChatPackets.cpp:263-272): SourceGUID,
+        // SourceAccountGUID, int32 EmoteID, int32 SoundIndex, TargetGUID. The host builds this packet itself for a text
+        // emote aimed at the bot (host/TbEmoteIn.cpp), so it is the one layout that arrives here.
         ObjectGuid source;
-        uint32 text_emote;
-        uint32 emote_num;
-        uint32 namlen;
-        std::string nam;
+        ObjectGuid sourceAccount;
+        ObjectGuid target;
+        int32 text_emote = 0;
+        int32 emote_num = 0;
         p.rpos(0);
-        p >> source >> text_emote >> emote_num >> namlen;
-        if (namlen > 1) {
-            // Penqle's ByteBuffer::read takes uint8*, not std::string.
-            std::vector<char> buf(namlen);
-            p.read((uint8*)buf.data(), namlen);
-            nam.assign(buf.data(), namlen);
-        }
+        p >> source >> sourceAccount >> text_emote >> emote_num >> target;
 
-        isTarget = nam.find(bot->GetName()) != std::string::npos;
+        isTarget = !target.IsEmpty() && target == bot->GetGUID();
 
         pSource = ObjectAccessor::FindPlayer(source);
 
@@ -695,27 +692,22 @@ bool EmoteAction::Execute(Event& event)
     // less often emotes
     if (isReact && pSource)
     {
-        // try to always reply to real player
         time_t lastEmote = AI_VALUE2(time_t, "last emote", qualifier);
         bool isPaused = time(0) < lastEmote;
-        bool shouldReply = true;
-        bool isRandomBot = false;
-        uint32 accountId = pSource->GetSession()->GetAccountId();
-        isRandomBot = sPlayerbotAIConfig.IsInRandomAccountList(accountId);
 
-        // random bot speaks, emote CD
-        if (isRandomBot && isPaused)
-            shouldReply = false;
+        // A player who aims the emote at this bot gets the answer; the host delivers only targeted text emotes, within
+        // the emote range (host/TbEmoteIn.cpp). The old random chance was licensed for an emote the bot merely overheard,
+        // where hundreds of pool bots answering one player would be a wall of waves; it also silenced a bot whose master
+        // is a real player - which is exactly the bot an owner waves at here. The `last emote` stamp still spaces replies.
+        bool shouldReply = isTarget && !isPaused;
 
-        if (ai->HasRealPlayerMaster())
-            shouldReply = false;
-
-        if (isRandomBot && urand(0, 20))
-            shouldReply = false;
-
-        if (!((isRandomBot && !isPaused && (!urand(0, 30)) || (!isRandomBot && (isTarget || !urand(0, 4))))))
+        if (!isTarget && !isPaused)
         {
-            shouldReply = false;
+            bool const isRandomBot = sPlayerbotAIConfig.IsInRandomAccountList(pSource->GetSession()->GetAccountId());
+            if (isRandomBot)
+                shouldReply = !urand(0, 20) && !urand(0, 30);
+            else
+                shouldReply = !ai->HasRealPlayerMaster() && !urand(0, 4);
         }
 
         if (!shouldReply)

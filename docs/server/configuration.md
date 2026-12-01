@@ -69,7 +69,7 @@ Every setting is documented in a settings page:
 | [Class behaviour](settings/class-behaviour.md) | `aiplayerbot.conf` | Class-specific AI rules for hunters, paladins, rogues, warlocks, and warriors. |
 | [Dungeons & raids](settings/dungeons-raids.md) | `aiplayerbot.conf` | Creature aura hazards, crowd control, bomb runout, raid reactions, and the fight monitor. |
 | [Combat & reaction thresholds](settings/combat.md) | `aiplayerbot.conf` | Health and mana lines, follow distances, casting pacing, and commanded pulls. |
-| [World population & immersion](settings/world-population.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Pool sizing, wander limits, greetings, guilds, and gear upkeep. |
+| [World population & immersion](settings/world-population.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Pool sizing, wander limits, greetings, guilds, trading and gear upkeep. |
 | [Economy & auction house](settings/economy.md) | `aiplayerbot.conf` | The bot-run Auction House market, vendor trips, mounts and gear upkeep. |
 | [Guild orders](settings/guild-orders.md) | `tortoisebots.conf` | The shared bot rank and guild bank access. |
 | [Group Finder & battlegrounds](settings/queues.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Group Finder fill, bot-led listings and battleground queues. |
@@ -140,7 +140,7 @@ Raid diagnostics stay opt-in through
 | `TortoiseBots.AutoHunterPet` | `1` | Hunter bots at level 10 without a pet get their race's starter pet and the pet-control spells; an existing pet is never replaced. |
 | `TortoiseBots.AutoFood` | `1` | Pool bots, free bots and hired companions carry level-fitting food (and water for mana users), topped up when they run low. |
 | `TortoiseBots.World.Professions` | `1` | Every bot's automatic gathering: a herb or ore node it passes (for a bot under a player, one near that player) goes onto its loot list and is harvested with its own gathering skill and tool. A node beyond the gathering distance is left alone, as is one with a hostile pack on it, and a bot without the skill or the tool never picks it up. Off, no bot gathers on its own; an ordered gather still works. |
-| `TortoiseBots.World.Auction` | `0` | Lets bots use the Auction House: posting, buying and the bot-run market. Off, the market sweep and the buyer do nothing. |
+| `TortoiseBots.World.Auction` | `1` | Lets bots use the Auction House: posting, buying and the bot-run market. Off, the market sweep and the buyer do nothing. |
 | `TortoiseBots.World.PoolShareMobs` | `0` | Pool bots leave real players' camps and quest mobs alone while the player is actually working them (the mob tagged, fighting there for a few seconds, or holding the quest): no new fight within `NearYd` of such a player, no quest mob he needs within `FarYd`, no grind spot he works, and a cap on bots at one quest spot. Never for owned bots, hires or a bot grouped with a player, and never in a dungeon, raid, battleground or arena. A mob already fighting the bot is still answered. See [World population](settings/world-population.md#pool-bots-and-the-real-players-camps). |
 | `TortoiseBots.World.PoolShareMobs.NearYd` | `30` | The ring a working real player stands in, in yards (5-100): inside it a pool bot opens no new fight and leaves a grind spot it holds (once per cooldown, and only with another free spawn point). |
 | `TortoiseBots.World.PoolShareMobs.FarYd` | `60` | The wider ring in yards (never tighter than `NearYd`, at most 150): inside it a pool bot leaves a mob the player's open quests still need, and picks no grind spot he works. |

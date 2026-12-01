@@ -76,11 +76,14 @@ FROM_STEPS = {
 
 
 def shipped():
-    """{plan: (path, map)}: the newest file of every plan (an older file is superseded by name order)."""
+    """{plan: (path, map)}: the newest file of every plan (an older file is superseded by name order).
+    A later migration that only updates a plan's rows (no ai_dungeon_plan row of its own) is not a plan."""
     out = {}
     for path in PLAN_FILES:
         text = open(path, encoding='utf-8').read()
         table = P.parse_sql(text)
+        if 'ai_dungeon_plan' not in table:
+            continue
         row = table['ai_dungeon_plan'][1][0]
         name = row['plan']
         if name not in out or path > out[name][0]:
@@ -307,6 +310,59 @@ def test_from_steps_reproduces(shipped_files, work):
     return problems
 
 
+def test_zulfarrak_trigger_is_armed_by_the_shipped_migrations():
+    """The shipped Zul'Farrak plan's walk-in move names trigger 962 after every migration.
+
+    The generated plan writes the move with entry 0 (the Turtle route's hand-set UPDATE is not an
+    INSERT, so --from-steps cannot carry it), and AiPlayerbot.BotAreaTriggers defaults to empty. A
+    later migration must arm 962, or an all-bot run never starts at_zumrah."""
+    files = sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*_tortoisebots_plan_*.sql')))
+    inserting = None
+    rows = {}
+    for path in files:
+        text = open(path, encoding='utf-8').read()
+        if re.search(r"INSERT INTO `ai_dungeon_step`.*?\('zulfarrak',", text, re.S):
+            inserting = path
+            table = P.parse_sql(text)
+            rows = {(int(s['leg']), int(s['seq'])): dict(s)
+                    for s in table['ai_dungeon_step'][1] if s['plan'] == 'zulfarrak'}
+    if inserting is None or not rows:
+        return 'no migration inserts the zulfarrak steps'
+    leg, seq = 11, 101
+    row = rows.get((leg, seq))
+    if row is None:
+        return f'zulfarrak: no step at leg {leg} seq {seq}'
+    if row['kind'] != 'move':
+        return f'zulfarrak: leg {leg} seq {seq} is {row["kind"]}, not move'
+    applied = None
+    for path in files:
+        if path <= inserting:
+            continue
+        text = open(path, encoding='utf-8').read()
+        for m in re.finditer(r"UPDATE `ai_dungeon_step` SET `entry` = (\d+)(.*?)WHERE ([^;]*);", text, re.S):
+            where = m.group(3)
+            if not (re.search(r"`plan` = 'zulfarrak'", where) and re.search(r"`leg` = %d" % leg, where) and
+                    re.search(r"`seq` = %d" % seq, where)):
+                continue
+            row['entry'] = m.group(1)
+            comment = re.search(r"`comment` = '((?:[^']|'')*)'", m.group(2))
+            if comment:
+                row['comment'] = comment.group(1).replace("''", "'")
+            applied = path
+    if row['entry'] != '962':
+        return f'zulfarrak: leg {leg} seq {seq} entry is {row["entry"]}, not 962'
+    if 'needs AiPlayerbot.BotAreaTriggers' in row['comment']:
+        return f'zulfarrak: leg {leg} seq {seq} still asks for the allowlist'
+    if applied is None:
+        return 'no migration after the insert arms 962'
+    # A later re-insert would write entry 0 over it.
+    for path in files:
+        if path > applied and re.search(r"INSERT INTO `ai_dungeon_step`.*?\('zulfarrak',",
+                                      open(path, encoding='utf-8').read(), re.S):
+            return f'{os.path.basename(path)} re-inserts the zulfarrak steps after the trigger update'
+    return ''
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -343,6 +399,11 @@ def main():
         for problem in test_from_steps_reproduces(files, work):
             print('reproduce:', problem)
             bad += 1
+    problem = test_zulfarrak_trigger_is_armed_by_the_shipped_migrations()
+    print('zulfarrak trigger:', 'PASS' if not problem else 'FAIL')
+    if problem:
+        print('   ', problem)
+        bad += 1
     print('PASS' if not bad else f'FAIL ({bad} plans/checks)')
     return 1 if bad else 0
 

@@ -91,8 +91,8 @@ class FreeHost(unittest.TestCase):
         self.assertIn("TortoiseBots::world::FreeWorldKit()", kit)
         self.assertIn("for (char const* const* kit = TortoiseBots::world::FreeWorldKit(); *kit; ++kit)", kit)
         policy = (ROOT / "ai/playerbot/policy/world/FreeKitPolicy.h").read_text()
-        self.assertIn('{ "grind", "travel", "food", "loot", "gather", "roll", "default", "buff", "emote", nullptr }', policy)
-        for absent in ('"follow"', '"wander"', '"rpg"', '"maintenance"', '"guild"'):
+        self.assertIn('{ "grind", "group", "guild", "travel", "explore", "food", "loot", "gather", "roll", "default", "buff", "emote", nullptr }', policy)
+        for absent in ('"follow"', '"wander"', '"rpg"', '"maintenance"'):
             self.assertNotIn(absent, policy, absent)
         self.assertIn("return;", kit)
 
@@ -183,7 +183,9 @@ class Registry(unittest.TestCase):
                     "idle wander", "find corpse", "revive from corpse", "spirit healer", "no target",
                     "dangerous elite near", "corpse near", "val", "graveyard", "best graveyard", "should spirit healer", "can move around"):
             self.assertIn(key, block)
-        self.assertIn("SLICE9_KEYS, W1_KEYS", GEN)
+        keys_line = [line for line in GEN.splitlines() if line.startswith("KEYS = _join(")][-1]
+        self.assertIn("SLICE9_KEYS,", keys_line)
+        self.assertIn("W1_KEYS,", keys_line)
         self.assertIn('creators["grind"]', CTX)
         self.assertIn('creators["grind target"]', CTX)
         self.assertIn('creators["should spirit healer"]', CTX)

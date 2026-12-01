@@ -155,4 +155,4 @@ See [Configuration](configuration.md) for the files and their install rules.
 
 ## Commands from the Turtle build that do not exist here
 
-`.bot pool ...`, `.bot camp ...`, `.bot command ...`, `.bot trace ...` and the bare `.ahbot ...` are not registered on ForeverCore. Use the `.tb` commands above; player commands are `.bot` and are listed by `.bot help`, including `.bot ah ...` for the auction house.
+`.bot pool ...`, `.bot camp ...`, `.bot trace ...` and the bare `.ahbot ...` are not registered on ForeverCore. Use the `.tb` commands above; player commands are `.bot` and are listed by `.bot help`, including `.bot ah ...` for the auction house.

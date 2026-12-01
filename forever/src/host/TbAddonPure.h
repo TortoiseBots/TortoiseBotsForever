@@ -95,6 +95,25 @@ inline std::string ErrLine(std::string_view intent, std::string_view code, std::
     return "TBM:ACTION_ERR|" + Safe(intent) + "|" + Safe(code) + "|" + Safe(message);
 }
 
+// TB's SendActionTarget shape (commands/Commander.cpp ResolveOrderGuid): the
+// unit an order resolved to, before its ACK/ERR.
+inline std::string TargetLine(std::string_view intent, std::string_view scope, std::string_view guid,
+    std::uint32_t entry)
+{
+    return "TBM:ACTION_TARGET|" + Safe(intent) + "|" + Safe(scope) + "|" + Safe(guid) + "|" +
+        std::to_string(entry);
+}
+
+// TB's SendActionPending shape (commands/Commander.cpp LaunchCommanderTask):
+// the order was accepted and is still running; the seconds are how long it may
+// take and the detail names its target.
+inline std::string PendingLine(std::string_view intent, std::string_view scope, std::uint32_t seconds,
+    std::string_view detail)
+{
+    return "TBM:ACTION_PENDING|" + Safe(intent) + "|" + Safe(scope) + "|" + std::to_string(seconds) + "|" +
+        Safe(detail);
+}
+
 // One addon message per non-empty line (TB's AddonReplyHandler splits the
 // reply on '\n' the same way).
 inline std::vector<std::string> SplitLines(std::string_view text)

@@ -9,9 +9,10 @@ non-combat kit and to a free bot's kit. The pins:
   * every key stays in the generator and the generated SliceAiObjectContext.cpp registers it with the full build's own
     creator; slice_registry_check.py (a) is empty and none of the keys is left in (b);
   * the strategy is in a commanded bot's non-combat kit and in the free kit (the free kit test pins the array too);
-  * only the rows that need no packet are live: the greeting row and (TBF #209 round 3) the periodic emote and the mount
-    animation (their pins are in test_w209d_emote_wiring.py). `talk` and the two `receive * emote` rows name triggers no
-    Forever code feeds, so the engine skips them, and a bot that a real player owns stays quiet;
+  * only the rows that need no packet are live in the greeting round: the greeting row and the periodic emote and the
+    mount animation (their pins are in test_w209d_emote_wiring.py). `talk` names a trigger no Forever code feeds, so the
+    engine skips it, and a bot that a real player owns stays quiet on the ambient rows. The two `receive * emote` rows
+    are registered and fed by the text-emote hook (host/TbEmoteIn.cpp);
   * the three config keys ship with the code's defaults: EnableGreet on, GreetCooldown 600 s, RandomBotGreet off (TB
     parity), and the shipped file equals the code fallbacks;
   * the guards that make the behaviour safe stay in the sources: EnableGreet gates the strategy row, GreetAction's own
@@ -105,13 +106,14 @@ class Registered(unittest.TestCase):
         registered = chk.slice_registry()
         self.assertIn("new player nearby", registered["trigger"])
         self.assertIn("new player nearby", registered["value"])
-        # The greeting row, and the two rows that need no packet (the periodic emote and the mount animation). The rest
-        # name triggers nothing on Forever feeds (no legacy packet handler table, no emote poll), so the engine skips
-        # those rows; a bot with a real master also keeps the strategy's own quiet gate on the ambient rows.
-        for kind, key in (("action", "greet"), ("action", "emote"), ("action", "mount anim")):
-            self.assertIn(key, registered[kind], "%s '%s' must stay registered" % (kind, key))
-        for kind, key in (("action", "talk"), ("trigger", "seldom"),
+        # The greeting row, the two rows that need no packet (the periodic emote and the mount animation), and the two
+        # answers to an emote aimed at the bot (host/TbEmoteIn.cpp raises `receive text emote`).
+        for kind, key in (("action", "greet"), ("action", "emote"), ("action", "mount anim"),
                           ("trigger", "receive text emote"), ("trigger", "receive emote")):
+            self.assertIn(key, registered[kind], "%s '%s' must stay registered" % (kind, key))
+        # `seldom` is registered by the free-bot group kit; the greeting rows still name no such trigger.
+        self.assertIn("seldom", registered["trigger"])
+        for kind, key in (("action", "talk"),):
             self.assertNotIn(key, registered[kind], "%s '%s' must stay unregistered" % (kind, key))
 
 

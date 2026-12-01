@@ -3,7 +3,8 @@
 
 Ports TortoiseBots/commands/Inventory.cpp HandleLootLog: the feed is the
 bot_events.csv rows the slice actions already write, the reply is TB-exact
-TBM:LOOT_BEGIN/LOOT/LOOT_END with the loot-log cap. Poll only, no live push.
+TBM:LOOT_BEGIN/LOOT/LOOT_END with the loot-log cap. The paged verb polls; the
+loot and roll actions also push each new row live through LootAddonPush.h.
 """
 import os
 import subprocess
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 SRC = ROOT / "forever" / "src"
 HOST = SRC / "host"
 TOOLS = ROOT / "forever" / "tools"
+AI_ACTIONS = ROOT / "ai" / "playerbot" / "strategy" / "actions"
 PURE = HOST / "TbAddonLootLogPure.h"
 IMPL = HOST / "TbAddonLootLog.cpp"
 HDR = HOST / "TbAddonLootLog.h"
@@ -67,9 +69,21 @@ class Wiring(unittest.TestCase):
         ):
             self.assertIn(token, self.cpp, f"TbAddonLootLog.cpp missing {token}")
 
-    def test_no_live_push(self):
+    def test_verb_does_not_push(self):
         self.assertNotIn("SendAddonMessage", self.cpp)
         self.assertNotIn("NotifyOwnerOfLoot", self.cpp)
+
+    def test_actions_push_live_rows(self):
+        # The live row goes through the same formatter the paged verb uses and
+        # reaches only real players in the bot's group.
+        push = read(AI_ACTIONS / "LootAddonPush.h")
+        for token in ("TbAddonLootLogPure.h", "FormatLootLine(", "GetMemberSlots()",
+                      "IsRealPlayer(", "addon::Send("):
+            self.assertIn(token, push, f"LootAddonPush.h missing {token}")
+        for name in ("LootAction.cpp", "LootRollAction.cpp"):
+            action = read(AI_ACTIONS / name)
+            self.assertIn('#include "LootAddonPush.h"', action, f"{name} does not include the push")
+            self.assertIn("PushLootAddonRow(ai, std::move(wire))", action, f"{name} does not push the row")
 
     def test_scripts_wires_verb_and_gm_command(self):
         for token in (

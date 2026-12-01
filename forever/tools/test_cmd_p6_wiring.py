@@ -23,6 +23,12 @@ def check(scripts: str, cmd_tasks: str, run_tasks: str, run_cpp: str) -> list[st
     for sym in ("run::tasks::BeginCommander", "run::tasks::SetLootMethodForParty", "run::tasks::BotStatesOf"):
         if sym not in cmd_tasks:
             errs.append(f"TbCmdTasks.cpp missing shared task call {sym}")
+    # The two live lines before a slow order's ACK/ERR: the resolved target
+    # (32-hex guid, the same text the reply's target= field uses) and the
+    # accepted-then-running pending line.
+    for token in ("addon::TargetLine(", "addon::PendingLine(", "h3::GuidText(target)", "kTaskCapMs / 1000"):
+        if token not in cmd_tasks:
+            errs.append(f"TbCmdTasks.cpp missing live task line {token}")
     for forbidden in ("HandleGameObjectUseOpcode", "HandleGossipHelloOpcode", "HandleGossipSelectOptionOpcode", "HandleSetLootMethodOpcode"):
         if forbidden in cmd_tasks:
             errs.append(f"TbCmdTasks.cpp calls {forbidden} directly instead of through TbRunTasks")
