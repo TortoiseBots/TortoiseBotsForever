@@ -455,6 +455,12 @@ namespace ai
         // itself, and only once a walk out is under way.
         bool ShouldReactionInterruptCast() const override { return false; }
         bool ShouldReactionInterruptMovement() const override { return false; }
+
+    private:
+        // The escape this action launched last (EscapeWalkKept): only that walk is left running.
+        bool escaping = false;
+        float escapeX = 0.0f;
+        float escapeY = 0.0f;
     };
 
     // The bot walks to its seat of the stand set that applies now (ai_boss_stand), once.

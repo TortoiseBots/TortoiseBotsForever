@@ -5,6 +5,7 @@
 // the live map, never a per-boss branch or a Turtle-only id.
 #include "host/TbCoreGlue.h"
 #include "host/TbRaidReactions.h"
+#include "playerbot/BossTacticsStand.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "SpellAuras.h"
@@ -124,7 +125,10 @@ bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float 
         [&](std::size_t idx, float step)
         {
             float const angle = away + angles[idx];
+            // A step whose route ends in, or passes through, a boss's worn blast (Inferno) is not taken: the next
+            // angle is tried.
             if (!FindReactionStep(ai, bot, botPos, angle, step, out) ||
+                ai::BossBlastHoldsMove(ai, bot, out.getX(), out.getY(), out.getZ()) ||
                 !mover.MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, mover.IsReaction(),
                     false, true, "group_runout"))
                 return false;

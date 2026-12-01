@@ -61,7 +61,9 @@ Molten Core's five bosses are the first raid rows:
   Core Rager spawns; the fire potion row names Magma Splash 13880 (his 13879 aura).
 - **Baron Geddon 12056**: a Living Bomb 20475 carrier runs 10 yd clear. While he wears Inferno 19695 every bot, tanks
   included, keeps 20 yd from where he stands now (an `avoid_cast` row in mode `aura`), wherever he was pulled to: a bot
-  inside 22 yd walks out to 23 yd, and no reach, Charge or Intercept walks back in until the aura ends. Near his spawn
+  inside 22 yd breaks off its cast or walk and goes out to 23 yd by a navmesh route that heads away from him, and no
+  reach, Charge, Intercept, spread step, seat walk or Living Bomb runout whose route ends in or passes through the blast
+  is taken until the aura ends (a reach to him, melee or ranged, waits the 8 s out). Near his spawn
   melee, ranged and healers prefer the seats 24-34 yd out (held 1 s after the 8 s aura). Each seat slot is measured
   from his current position, and one nearer than 24 yd is no seat. A bot without a clear seat (a crowded side, or the
   boss off his spawn) takes the radial walk-out instead.

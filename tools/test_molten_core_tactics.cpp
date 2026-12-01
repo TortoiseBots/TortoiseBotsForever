@@ -282,6 +282,18 @@ static constexpr float kGeddonX = 614.043f;
 static constexpr float kGeddonY = -806.284f;
 static constexpr float kInfernoYd = 20.0f;
 
+// A straight two-point route, as RouteTo falls back to.
+static std::vector<BlastPoint> Line(float fromX, float fromY, float toX, float toY)
+{
+    return { { fromX, fromY }, { toX, toY } };
+}
+
+static bool ReachHeld(float bx, float by, float radius, float botX, float botY, float targetX, float targetY,
+                      float stopDistance)
+{
+    return AuraBlastHoldsReach(bx, by, radius, Line(botX, botY, targetX, targetY), stopDistance);
+}
+
 static ActiveBossRows GeddonActive(BossTacticTable const& table)
 {
     ActiveBossRows active;
@@ -310,8 +322,9 @@ static void InfernoBlastIsTheWornAura()
     CHECK(!HoldsCaster(true, true, false, true, false, true));
 }
 
-// No melee reach walks back into the blast, wherever he stands: on his spawn, on the anchor's 8 yd edge, beyond it,
-// and far from the spawn (pulled away). A ranged reach that stops beyond the edge still runs.
+// No reach walks into the blast, wherever he stands: on his spawn, on the anchor's 8 yd edge, beyond it, and far from
+// the spawn (pulled away). The whole way to the target is judged, so a reach to him waits the 8 s out, melee or ranged;
+// a reach to someone clear of him still runs.
 static void InfernoHoldsReachWhereverHeStands()
 {
     float const places[][2] = {
@@ -324,19 +337,19 @@ static void InfernoHoldsReachWhereverHeStands()
     {
         float const bx = place[0];
         float const by = place[1];
-        // A melee bot walked out to 23 yd (the slice's walk-out stops at radius + 3): its 5 yd reach is held.
-        CHECK(AuraBlastHoldsReach(bx, by, kInfernoYd, bx + 23.0f, by, bx, by, 5.0f));
-        // A healer 35 yd out healing a member at the blast edge: its 30 yd reach stops at 24 yd from him, so it runs.
-        CHECK(!AuraBlastHoldsReach(bx, by, kInfernoYd, bx, by + 50.0f, bx, by + 20.0f, 30.0f));
-        // A mage with a 30 yd reach at 40 yd: the reach ends 30 yd from him, outside the blast.
-        CHECK(!AuraBlastHoldsReach(bx, by, kInfernoYd, bx - 40.0f, by, bx, by, 30.0f));
+        // A melee bot walked out to 23 yd: its reach back to him is held.
+        CHECK(ReachHeld(bx, by, kInfernoYd, bx + 23.0f, by, bx, by, 5.0f));
+        // A mage 40 yd out with a 30 yd reach: the mover could stop nearer to regain sight, so the reach waits too.
+        CHECK(ReachHeld(bx, by, kInfernoYd, bx - 40.0f, by, bx, by, 30.0f));
+        // A mage already at 25 yd, within its 30 yd: nothing to walk, nothing held.
+        CHECK(!ReachHeld(bx, by, kInfernoYd, bx - 25.0f, by, bx, by, 30.0f));
+        // A healer reaching a member who stands clear of him, by a route that stays clear: runs.
+        CHECK(!ReachHeld(bx, by, kInfernoYd, bx, by + 50.0f, bx + 10.0f, by + 40.0f, 30.0f));
         // Charge/Intercept (stop distance 0) lands on him: held.
-        CHECK(AuraBlastHoldsReach(bx, by, kInfernoYd, bx + 23.0f, by, bx, by, 0.0f));
+        CHECK(ReachHeld(bx, by, kInfernoYd, bx + 23.0f, by, bx, by, 0.0f));
         // No aura, no hold.
-        CHECK(!AuraBlastHoldsReach(bx, by, 0.0f, bx + 23.0f, by, bx, by, 5.0f));
+        CHECK(!ReachHeld(bx, by, 0.0f, bx + 23.0f, by, bx, by, 5.0f));
     }
-    // A bot already within its reach range has nothing to walk.
-    CHECK(!AuraBlastHoldsReach(kGeddonX, kGeddonY, kInfernoYd, kGeddonX + 3.0f, kGeddonY, kGeddonX, kGeddonY, 5.0f));
 }
 
 // Every seat `members` get with Geddon wearing Inferno at (bx, by): each valid one is at least the blast plus the margin
@@ -416,7 +429,7 @@ static void InfernoSeatsFollowHisPosition()
     CHECK(CheckInfernoSeats(StandRole::Melee, fx, fy, farSide) == 0);
     // Beyond the anchor the blast still holds every melee reach (InfernoHoldsReachWhereverHeStands): nobody attacks
     // through it.
-    CHECK(AuraBlastHoldsReach(fx, fy, kInfernoYd, fx + 23.0f, fy, fx, fy, 5.0f));
+    CHECK(ReachHeld(fx, fy, kInfernoYd, fx + 23.0f, fy, fx, fy, 5.0f));
 }
 
 // Seven melee a side against three slots a side: each side seats only the clear slots it has, every seated bot is
@@ -450,7 +463,7 @@ static void InfernoSevenMeleeASide()
         CHECK(std::hypot(member.x - kGeddonX, member.y - kGeddonY) < kInfernoYd + kAvoidBlastMargin);
     CHECK(kInfernoYd + 3.0f >= kInfernoYd + kAvoidBlastMargin);
     // Out there, its reach back to him stays held while he wears the aura.
-    CHECK(AuraBlastHoldsReach(kGeddonX, kGeddonY, kInfernoYd, kGeddonX + 23.0f, kGeddonY, kGeddonX, kGeddonY, 5.0f));
+    CHECK(ReachHeld(kGeddonX, kGeddonY, kInfernoYd, kGeddonX + 23.0f, kGeddonY, kGeddonX, kGeddonY, 5.0f));
 
     // The same seven a side with him displaced 7.9 yd toward the near seat: one near-side slot is left (24.06 yd), and
     // it is clear of where he stands; the other thirteen walk out radially.
@@ -480,24 +493,37 @@ static void InfernoMovesStayOut()
     // No aura, no hold.
     CHECK(!AuraBlastHoldsMove(0.0f, 0.0f, 0.0f, 23.0f, 0.0f, 3.0f, 0.0f));
 
-    // A walk out (from inside, heading away, ending beyond radius + 2) is an escape and is kept.
-    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 5.0f, 0.0f, 23.0f, 0.0f));
-    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 0.5f, -3.0f, 0.0f, -22.0f));
-    // A reach or chase that ends at him, or short of the edge, is broken off.
-    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 10.0f, 0.0f, 2.0f, 0.0f));
-    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 10.0f, 0.0f, 21.9f, 0.0f));
-    // The second review's case: a bot walking from (23, 0) to another enemy at (-25, 0), across him. Wherever Inferno
-    // finds it on the near side, the walk ends outside the blast but heads through him: not an escape, so the
-    // walk-out breaks it off.
-    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 15.0f, 0.0f, -25.0f, 0.0f));
-    CHECK(!BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, -25.0f, 0.0f));
-    // Past him on the far side the rest of that walk does head out, and is kept.
-    CHECK(BlastEscapeUnderway(0.0f, 0.0f, kInfernoYd, -5.0f, 0.0f, -25.0f, 0.0f));
+    // An escape route heads out: from inside, straight out to 23 yd, or around a navmesh corner that never comes
+    // nearer to him than the start (1 yd slack).
+    CHECK(BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, Line(5.0f, 0.0f, 23.0f, 0.0f)));
+    CHECK(BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, {{5.0f, 0.0f}, {8.0f, 6.0f}, {20.0f, 12.0f}}));
+    // Not an escape: short of the edge, or through him to the far side (the second review's walk to an enemy at
+    // (-25, 0)), or a bent route whose end is outside but that first doubles back toward him (the third review).
+    CHECK(!BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, Line(10.0f, 0.0f, 21.9f, 0.0f)));
+    CHECK(!BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, Line(15.0f, 0.0f, -25.0f, 0.0f)));
+    CHECK(!BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, {{15.0f, 0.0f}, {4.0f, 3.0f}, {25.0f, 0.0f}}));
 
-    // And the reach toward that enemy is never launched from outside: its route crosses the blast.
-    CHECK(AuraBlastHoldsReach(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, -30.0f, 0.0f, 5.0f));
+    // The walk under way is kept only when it is the escape the walk-out launched: same end within 1 yd. A reach whose
+    // end lies outside on the far side is not that escape, so it is broken off.
+    CHECK(EscapeWalkKept(true, 23.0f, 0.0f, 23.4f, 0.3f));
+    CHECK(!EscapeWalkKept(true, 23.0f, 0.0f, -25.0f, 0.0f));
+    CHECK(!EscapeWalkKept(false, 23.0f, 0.0f, 23.0f, 0.0f));
+
+    // A path judged leg by leg: a navmesh route around his far side ends outside but passes within 22 yd: held. The
+    // same start and end by a wide route: free.
+    CHECK(AuraBlastHoldsPath(0.0f, 0.0f, kInfernoYd, {{23.0f, 0.0f}, {10.0f, 15.0f}, {-23.0f, 1.0f}}));
+    CHECK(!AuraBlastHoldsPath(0.0f, 0.0f, kInfernoYd, {{23.0f, 0.0f}, {23.0f, 30.0f}, {-23.0f, 30.0f}, {-23.0f, 1.0f}}));
+
+    // The reach toward that enemy across him is held, by the straight line or by the path that goes through him.
+    CHECK(ReachHeld(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, -30.0f, 0.0f, 5.0f));
     // A reach to an enemy beside the bot, outside the blast and not across it, still runs.
-    CHECK(!AuraBlastHoldsReach(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 24.0f, 20.0f, 5.0f));
+    CHECK(!ReachHeld(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 24.0f, 20.0f, 5.0f));
+
+    // The Living Bomb runout's step (third review): a carrier at (23, 0) whose group is at (28, 0) steps 7 yd toward
+    // negative X, to (16, 0): the runout asks the same move hold and tries the next angle.
+    CHECK(AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 16.0f, 0.0f));
+    // Turned 1 rad away from the group's pull, the step outward along the ring is free.
+    CHECK(!AuraBlastHoldsMove(0.0f, 0.0f, kInfernoYd, 23.0f, 0.0f, 24.0f, 7.0f));
 }
 
 int main()

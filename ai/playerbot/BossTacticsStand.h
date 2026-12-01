@@ -29,9 +29,13 @@ namespace ai
     // seat is taken. Invalid changes nothing for the bot.
     BossStandTarget FindBossStand(PlayerbotAI* ai, Player* bot);
 
-    // Whether a reach toward `target` that stops `stopDistance` yd short of it would end inside a blast a boss of the
-    // fight wears now (an avoid_cast row in mode `aura`, such as Baron Geddon's Inferno; AuraBlastHoldsReach). The
-    // blast is centred on the boss's current position, so it holds wherever the boss stands. False off the maps
-    // with avoid_cast rows.
+    // Whether a reach toward `target` (range `stopDistance`) is held by a blast a boss of the fight wears now (an
+    // avoid_cast row in mode `aura`, such as Baron Geddon's Inferno): the navmesh route to the target passes through
+    // it (AuraBlastHoldsReach). The blast is centred on the boss's current position, so it holds wherever the boss
+    // stands. False off the maps with avoid_cast rows and while no blast is worn.
     bool BossBlastHoldsReach(PlayerbotAI* ai, Player* bot, Unit* target, float stopDistance);
+
+    // Whether a move of `bot` to (x, y, z) is held by such a blast: its navmesh route ends in it or passes through it
+    // (AuraBlastHoldsPath). The spread step, the seat walk and the bomb runout ask it.
+    bool BossBlastHoldsMove(PlayerbotAI* ai, Player* bot, float x, float y, float z);
 }
