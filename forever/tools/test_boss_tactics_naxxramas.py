@@ -394,6 +394,20 @@ class NaxxRows(unittest.TestCase):
             if int(row["boss_entry"]) == 15990 and row["role"] in ("ranged", "healer", "melee"):
                 self.assertLessEqual(int(row["slots"]), 2,
                                      "KT seat row holds bots past spell range: %s" % (row,))
+        # Seats must stay in range: every ranged/healer slot sits within 35 yd of
+        # its anchor (a 30-yd caster range plus slack for a boss anywhere in the disk).
+        import math as _math
+        for row in self.stands:
+            if row["role"] not in ("ranged", "healer"):
+                continue
+            ax, ay = float(row["anchor_x"]), float(row["anchor_y"])
+            dx, dy = float(row["x"]) - ax, float(row["y"]) - ay
+            length = _math.hypot(dx, dy) or 1.0
+            for k in range(int(row["slots"])):
+                dist = _math.hypot(dx + dx / length * 9.0 * k, dy + dy / length * 9.0 * k)
+                self.assertLessEqual(dist, 35.0,
+                    "seat %d of %s %s is %.1f yd from its anchor (out of caster range)" % (
+                        k, row["boss_entry"], row["role"], dist))
         # Four Horsemen: one corner set per horseman.
         for boss in (16062, 16063, 16064, 16065):
             roles = {r["role"] for r in self.stands if int(r["boss_entry"]) == boss}
