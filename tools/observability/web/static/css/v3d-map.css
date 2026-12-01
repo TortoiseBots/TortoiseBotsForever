@@ -1,0 +1,278 @@
+/* The 3D map tab: a small picker over the agent's reusable viewer (web/static/view3d/), which runs in its own
+   frame so its poll, renderer and overlay are torn down when the tab is left. Colours follow both skins through
+   the app's own variables where they exist. */
+.v3d-picker {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.v3d-picker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.v3d-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted, #8b949e);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.v3d-field select {
+  min-width: 240px;
+  max-width: min(520px, 60vw);
+  padding: 4px 8px;
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 4px;
+  background: var(--bg-card, #161b22);
+  color: var(--text-main, #e6edf3);
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.v3d-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+  color: var(--text-muted, #8b949e);
+  font-size: 0.75rem;
+}
+
+.v3d-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.v3d-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.v3d-dot-agent { background: #ffd257; }
+.v3d-dot-alliance { background: #5fb3ff; }
+.v3d-dot-horde { background: #ff5f5f; }
+.v3d-dot-neutral { background: #9aa4ad; }
+
+.v3d-note {
+  margin: 8px 0 0;
+}
+
+.v3d-frame {
+  display: block;
+  width: 100%;
+  height: clamp(520px, calc(100vh - 220px), 1200px);
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 6px;
+  background: #0c1116;
+}
+
+.v3d-stage {
+  position: relative;
+}
+
+.v3d-stage .v3d-frame {
+  position: relative;
+  z-index: 1;
+}
+
+.v3d-underlay {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #11100d;
+}
+
+.v3d-underlay[hidden],
+.v3d-dungeon[hidden] {
+  display: none;
+}
+
+.v3d-underlay img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0.32;
+  filter: saturate(0.75) brightness(0.85);
+}
+
+.v3d-underlay-on .v3d-frame {
+  position: relative;
+  z-index: 1;
+  opacity: 0.72;
+  background: transparent;
+}
+
+.v3d-dungeon {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  width: min(300px, 44%);
+  padding: 7px;
+  border: 1px solid var(--border-color-strong, rgba(255, 255, 255, 0.18));
+  border-radius: 6px;
+  background: rgba(10, 12, 18, 0.9);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+}
+
+.v3d-dungeon-big {
+  width: min(62%, 760px);
+}
+
+.v3d-dungeon-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 5px;
+  font-size: 0.72rem;
+}
+
+.v3d-dungeon-head strong {
+  flex: 1 1 100%;
+  color: var(--v2-gold-light, #f2dfa8);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.v3d-dungeon-head select,
+.v3d-dungeon-head button {
+  padding: 2px 6px;
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 4px;
+  background: #16202a;
+  color: var(--text-main, #e6edf3);
+  font: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.v3d-dungeon-head button.on {
+  border-color: #ffd257;
+  color: #ffd257;
+}
+
+.v3d-dungeon-map {
+  position: relative;
+}
+
+.v3d-dungeon-map img {
+  display: block;
+  width: 100%;
+  border-radius: 3px;
+}
+
+.v3d-dungeon-map svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.v3d-unit {
+  cursor: pointer;
+}
+
+.v3d-unit-dot {
+  stroke: #0b0b0b;
+  stroke-width: 2.5;
+}
+
+.v3d-unit.player .v3d-unit-dot {
+  stroke: #ffffff;
+}
+
+.v3d-unit-ring {
+  fill: none;
+  stroke: #ffd257;
+  stroke-width: 4;
+}
+
+.v3d-unit-facing {
+  stroke-width: 2.5;
+  opacity: 0.85;
+}
+
+.v3d-unit.off {
+  opacity: 0.35;
+}
+
+.v3d-dungeon .empty-hint {
+  margin: 5px 0 0;
+  font-size: 0.68rem;
+}
+
+/* A row's 3D shortcut: the router reads the href, so ctrl-click and a middle click work like every other link. */
+.bot-3d {
+  margin-left: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 3px;
+  color: var(--text-muted, #8b949e);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  vertical-align: 1px;
+}
+
+.bot-3d:hover {
+  border-color: var(--accent-blue, #58a6ff);
+  color: var(--accent-blue, #58a6ff);
+}
+
+/* The Commander tab's map: the 3D toggle covers the stage while on, leaving the 2D map drawn underneath. The map's
+   own toolbar stays above both, so Layers, zoom and Follow keep working (the 2D map keeps following in the
+   background). */
+.cmd-stage .cmd-3d {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: #0c1116;
+}
+
+.cmd-3d-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.cmd-3d-note {
+  position: absolute;
+  left: 10px;
+  bottom: 6px;
+  color: var(--text-dim, #8b949e);
+  font-size: 0.7rem;
+  pointer-events: none;
+}
+
+.cmd-stage .cmd-maptools {
+  z-index: 3;
+}
+
+.cmd-mapbox.cmd-3d-on .cmd-stage {
+  height: 440px;
+}
+
+@media (max-width: 640px) {
+  .cmd-mapbox.cmd-3d-on .cmd-stage {
+    height: 320px;
+  }
+}

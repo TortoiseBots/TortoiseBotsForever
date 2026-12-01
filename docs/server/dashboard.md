@@ -22,7 +22,7 @@ The module's dashboard sender (`TortoiseBots.Dashboard.*`) builds the datagrams 
 
 ```text
 Game server (TortoiseBots module)
-    │  UDP: HEARTBEAT + BOT_BATCH, SERVER_INFO, BOT_EVENTS, anomalies
+    │  UDP: HEARTBEAT + BOT_BATCH, BOT_APPEARANCE, SERVER_INFO, BOT_EVENTS, anomalies
     ▼
 Go daemon (tools/observability)
     ├──► Web dashboard (:8095/dashboard)
@@ -139,6 +139,7 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 | **Overview** | Is the server healthy? | Population, world tick rate, population graphs, state census. |
 | **Bots** | Who is online and what are they doing? | Roster with level, class, role, gold, gear and guild; real players are shown too. |
 | **Map** | Where is the fleet? | 2D world and zone map with player and bot markers and trails. |
+| **3D map** | Where are the bots in 3D? | The agent repository's reusable 3D viewer in a frame, fed by the roster: pick a map or dungeon copy, follow a bot. |
 | **Commanders** | Who leads a bot party? | Bound commanders, party health, orders, live fight view and map layers. |
 | **Dungeon runs** | How did the traced runs go? | Run summaries from `-trace-dir`: success rate, clear times, boss kills, wipes, deaths. |
 | **Dungeons** | What is running now? | Instance copies with bots, member health, player badges. |
@@ -215,7 +216,7 @@ Query parameters:
 
 The answer carries `map`, `instance` (when asked), the roster `seq`, `updated_at`, `age_ms`, `refresh_ms` (the observed gap between the last two cycles), `stale` (older than the roster's 8 s TTL), `total` (matching units before the cap), `limit`, `truncated` and `rows`. One row holds `guid`, `name`, `player`, `kind`, `class`, `role`, `level`, `group`, `hp`, `max_hp`, `x`, `y`, `z`, `o` (facing in radians, 0 = +x north), `target`, `state`, `subgroup` and `instance`.
 
-The cap keeps the lowest guids, so the same units stay in the scene between polls instead of reshuffling; `total`/`truncated` say what did not fit. Poll no faster than `refresh_ms` once it is known, and skip a cycle whose `seq` did not change. The dashboard page does not draw a 3D scene yet; this is the contract the agent's viewer embeds against.
+The cap keeps the lowest guids, so the same units stay in the scene between polls instead of reshuffling; `total`/`truncated` say what did not fit. Poll no faster than `refresh_ms` once it is known, and skip a cycle whose `seq` did not change.
 
 ```bash
 # log in with a GM game account (rank 2 or higher), then read one map
@@ -226,7 +227,82 @@ curl -s -b /tmp/tbdash.cookies \
   'http://127.0.0.1:8095/api/v1/map/positions?map=0&limit=20' | python3 -m json.tool
 ```
 
-The module serves no scene geometry yet. The server has the navigation-mesh files, but they are binary triangle tiles meant for pathfinding, and turning them into a walkable surface is not a cheap read of the roster; the viewer builds its own scene from the agent's mesh instead. Real walls and textures stay the optional client-file stage.
+The module serves no scene geometry. The server has the navigation-mesh files, but they are binary triangle tiles meant for pathfinding, and turning them into a walkable surface is not a cheap read of the roster. The 3D view draws the units on an empty ground; real terrain, walls and textures stay the optional client-file stage below.
+
+### The 3D map tab
+
+The **3D map** tab embeds the agent repository's reusable viewer (`tools/observability/web/static/view3d/`, copied with its own licence and one compatibility edit in `overlay.js` so a structured cast renders its name) in a frame. It covers **dungeons and raids only**: the picker lists instance copies that currently hold units, with their count. Bots and real players appear together with name and health, coloured by faction: Alliance blue, Horde red, an unknown race grey, and the followed unit gold. **Follow** chooses the unit the camera tracks. The scene keeps the nearest 200 units around the follow target and the caption says when the rest are left out.
+
+A corner panel shows the client's own in-game dungeon map for the followed unit's floor: selected from its height against the floor's z range, or with a floor picker when the art has no z bands. Unit dots use class colours, the followed unit is ringed in gold, and a click on a dot follows that unit. **Enlarge** grows the panel; **Underlay** shows the same floor art faintly under the 3D frame.
+
+The Commander tab's map has the same **3D** button next to Layers: it covers the 2D map with the viewer, focused on that group's lead and following its party, and toggles back. The 2D map and its layers keep working underneath, and when no `--map-dir` picture folder is configured it reuses the generated dungeon floor art in the same picture picker. The Bots list and a bot's profile also open the standalone tab on that bot.
+
+The component reads these routes (all read-only and behind the normal GM login):
+
+| Route | Answer |
+| :--- | :--- |
+| `GET /api/view3d/live?id=m<map>i<instance>[g<guid>]` | One frame of the roster on that map and instance copy, capped to the nearest 200 units around the focus. `state` is `live`; `waiting` (no complete roster yet) and `no-serve` (stale roster) answer 503, which clears the markers. |
+| `GET /api/state` | The component's own slot picker: one entry per map/instance copy, then one per unit (the same ids). |
+| `GET /api/view3d/scene?map=<id>&tiles=<row>:<col>,...` | An empty scene with a note: this dashboard has no navigation-mesh reader, so no ground is drawn. A malformed map or tile list is a 400. |
+| `GET /api/view3d/records` | An empty list (there is no replay on this dashboard). |
+| `GET /api/view3d/assets/<mapId>/...` | The optional scene folder, served read-only. |
+| `GET /api/view3d/char?spec=<json>` | The dressed character GLB for one unit's `appearance` spec; see [Dressed character models](#dressed-character-models-generated-locally). |
+
+A live unit carries its position, facing, health, power, target and state. Players and bots carry `race` and `gender` from the character sweep, so the viewer draws their race model; they never carry a creature `display_id`. NPC and mob units leave `race`/`gender` absent and are the only ones for which `display_id` is meaningful; the commander report does not carry one yet, so it stays absent until that feed or a creature-table join supplies it. `action` comes from the commander report or the roster. A cast is included when the commander report has one (`cast.name`, `cast.target`); the module does not yet report a bot's cast id or cast time.
+
+Every character unit also carries an `appearance` spec with the race, gender, class, the saved customization choices and the equipped display items, so a viewer can request a dressed model instead of a plain capsule:
+
+```json
+"appearance": {
+  "race": 2, "gender": 0, "class": 1,
+  "customizations": [{"optionId": 9020, "choiceId": 62227}],
+  "items": [{"slot": 1, "displayId": 50000}, {"slot": 21, "displayId": 60000}]
+}
+```
+
+`items[].slot` is the WoW inventory type (head 1, shoulder 3, chest 5, legs 7, feet 8, wrists 9, hands 10, back 16, tabard 19, main hand 21, off hand 22, ranged 15/25/26), so the exporter can place a piece without the item template. The choices come from the module: `BOT_APPEARANCE` datagrams carry the in-memory `Player` customizations for a character whose look is new or changed, and repeat an unchanged look every 5 minutes to repair a lost datagram. The equipped items come from the character database: the daemon looks them up for the live roster once a minute. A character the character sweep has not reached yet has no race, so it has no `appearance` and the viewer keeps its plain marker.
+
+## Dungeon and raid map art (generated locally)
+
+The panel's floor art is the client's own in-game dungeon map, generated from the operator's install. It is never committed or shipped:
+
+```bash
+python3 tools/observability/scripts/gen_forever_art.py \
+  --client "/path/to/World of Warcraft" \
+  --dbc-dir "/path/to/extracted/dbc/enUS" \
+  --listfile /path/to/build-listfile.csv \
+  --out /path/to/forever-art --only dungeons
+```
+
+The script prefers UiMap rows of type Dungeon/Micro with `UiMapAssignment` world bounds. The classic-derived client this project targets has none, so it falls back to the client's own `interface/worldmap/<dungeon>/<stem><floor>_<tile>.blp` folders, found through the build listfile, and takes the map bounds from `web/data/zones.json`. It writes `<out>/dungeons/<id>.webp` per floor plus `<out>/dungeons/index.json` (map, name, floor, image, `loc_left`/`loc_right`/`loc_top`/`loc_bottom`, optional `z_min`/`z_max`). Point the daemon's `--art-dir` at `<out>`; the daemon serves the folder read-only under `/forever-art/dungeons/`. The listfile can be generated for the installed build with any CASC listfile source; the art itself always comes from the local client.
+
+The classic build has one bounds rectangle per instance, so every floor shares it and the index carries no z band; the floor picker is then the way to change floors. A client with dungeon UiMaps gives each floor its own bounds and z range.
+
+
+
+## 3D scene files (generated locally)
+
+The optional scene folder is the same one the agent's `forever-agent scene3d-export` writes from the operator's own game client. Nothing in it is committed or distributed:
+
+```bash
+forever-agent scene3d-export --install "/path/to/World of Warcraft" --map 70 --out ~/forever-agent/scene3d
+```
+
+Point the daemon at it with `-scene3d-dir` (or `TBDASH_SCENE3D_DIR`). The folder's layout is `<out>/<mapId>/` with `index.json`, `terrain/<row>_<col>.glb`, `placements/*.json` and `wmo|m2/<fdid>.glb`; `internal/scene3d` serves only those names, only regular files inside the folder, and never follows a symlink out of it. A viewer version that loads the GLBs picks them up from that route; the component copied today draws the units only. Unset, the daemon logs that no scene folder is configured and the view stays on its empty ground.
+
+### Dressed character models (generated locally)
+
+The live frame's `appearance` spec lets the viewer draw a character as it looks in game: the race body with its saved customization choices and the equipped armour, weapons and accessories. The model is exported from the operator's own client by a running forever-agent dashboard, and the TBF dashboard only forwards the request:
+
+```bash
+./tortoise-observability ... -view3d-char-url http://127.0.0.1:8081
+```
+
+(or `TBDASH_VIEW3D_CHAR_URL`). The value names the forever-agent dashboard root; the TBF daemon answers `GET /api/view3d/char?spec=...` by asking that dashboard's own `/api/view3d/char` with the same spec and streaming the GLB back, so the browser stays on the TBF origin and needs no CORS setup. Credentials may be in the URL (`http://user:pass@host:port`); the agent's own login rules still apply.
+
+Without `-view3d-char-url`, the daemon serves an already exported cache from the scene folder: `chars/<sha256-of-the-spec>.glb`, hashed either over the spec string the viewer sends or over its base64url-decoded JSON (the two cache spellings the exporter may use). That is the name the exporter writes when it caches a model, so a folder exported ahead of time works with no agent running. The scene-folder allowlist accepts exactly that name.
+
+Any miss (no flag, no cached file, an unreachable agent, a spec the exporter refuses) is a 404 or the agent's own error; the viewer then falls back to the character's race miniature.
 
 ### Dungeons and raids
 
@@ -269,6 +345,7 @@ Selected REST endpoints (login required, same GM rank):
 
 - `GET /api/v1/status`, `/api/v1/bots`, `/api/v1/issues`
 - `GET /api/v1/map/positions` (one map's units, capped; see below)
+- `GET /api/view3d/live`, `/api/view3d/scene`, `/api/view3d/records`, `/api/view3d/assets/...`, `/api/view3d/char`, `/api/state` (the 3D map; see below)
 - `GET /api/v1/armory/bots`, `/api/v1/armory/bot/{guid}`
 - `GET /api/v1/behaviour`
 - `GET /api/v1/commanders`, `/api/v1/dungeons`, `/api/v1/raids`
