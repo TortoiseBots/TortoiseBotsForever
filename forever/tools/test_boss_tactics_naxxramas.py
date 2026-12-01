@@ -181,6 +181,17 @@ class NaxxRows(unittest.TestCase):
         for row in csv.DictReader(io.StringIO(SPELLS.read_text())):
             cls.spells[(row["raid_or_dungeon"], row["boss"], int(row["spell_id"]))] = row
 
+    def test_stand_statements_terminate(self):
+        # A trailing comma with no following tuple leaves the INSERT unterminated;
+        # the row parser below would silently accept it while MySQL rejects it.
+        # (Matched on the comment-stripped text: real comments may hold ';'.)
+        # Each INSERT must exist exactly once and end with ');', not a dangling comma.
+        for table in ("ai_boss_stand", "ai_boss_tactic"):
+            bodies = re.findall(r"INSERT INTO `%s`.*?VALUES\s*(.*?);" % table, self.sql, re.S)
+            self.assertEqual(len(bodies), 1, "expected one %s INSERT" % table)
+            self.assertFalse(re.search(r",\s*$", bodies[0].strip()),
+                             "%s INSERT ends with a dangling comma" % table)
+
     def test_idempotent_map(self):
         self.assertEqual(deleted_maps(self.sql, "ai_boss_tactic"), {MAP})
         self.assertEqual(deleted_maps(self.sql, "ai_boss_stand"), {MAP})

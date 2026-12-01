@@ -172,7 +172,7 @@ INSERT INTO `ai_boss_stand`
 (533, 15990, 1, 3716.38, -5106.78, 40, 'healer', 0, 0, 0, 0, 3696.38, -5106.78, 142.031, 1, 8000, 'cast',
  'Kel''Thuzad: healer spot'),
 (533, 15990, 1, 3716.38, -5106.78, 40, 'melee', 0, 0, 0, 0, 3716.38, -5100.78, 142.031, 1, 8000, 'cast',
- 'Kel''Thuzad: melee spot'),
+ 'Kel''Thuzad: melee spot');
 -- Four Horsemen: no corner stand seats. The rotation listener (FourHorsemenRotationPolicy) owns the
 -- corners: it reads them off the live horsemen, which the tanks drag out of the spawn cluster. Spawn-anchored
 -- seats go stale the moment a tank establishes a real corner (8-yd window on the spawn), and while the bosses
