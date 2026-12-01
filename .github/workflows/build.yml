@@ -102,7 +102,7 @@ jobs:
   windows:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       CMAKE_BUILD_TYPE: Release
       MYSQL_ROOT_DIR: C:/Program Files/MySQL/MySQL Server 8.0
@@ -176,14 +176,8 @@ jobs:
         with:
           arch: x64
 
-      # PCH is off so sccache can cache MSVC object files under Ninja.
-      - name: sccache
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          variant: sccache
-          key: forever-windows-${{ env.CORE_REF }}
-          max-size: 2G
-
+      # PCH stays on and core scripts are skipped (-DSCRIPTS=none): our module still compiles and links into
+      # worldserver.exe on MSVC, without burning an hour on ~1,600 untouched expansion boss scripts.
       - name: Configure
         working-directory: core
         shell: pwsh
@@ -193,11 +187,10 @@ jobs:
           cmake -S . -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_NINJA_FORCE_RESPONSE_FILE=1 `
-            -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 `
+            -DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1 `
+            -DSCRIPTS=none `
             -DTOOLS=0 -DBUILD_PLAYERBOT_V2=0 `
             -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON `
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
             -DCMAKE_CXX_FLAGS="/wd4100"
 
       - name: Build
