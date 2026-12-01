@@ -93,13 +93,12 @@ INSERT INTO `ai_boss_stand`
  'Anub''Rekhan: healer seat 25 yd out during Locust Swarm 28785 (never on the boss, which does not move for the cast)'),
 (533, 15956, 1, 3272.49, -3476.27, 40, 'ranged', 28785, 0, 1, 0, 3297.49, -3476.27, 287.161, 1, 8000, 'cast',
  'Anub''Rekhan: ranged seat 25 yd out during Locust Swarm 28785 (never on the boss, which does not move for the cast)'),
-(533, 15956, 1, 3272.49, -3476.27, 40, 'melee', 28785, 0, 0, 0, 3274.49, -3476.27, 287.161, 1, 8000, 'cast',
- 'Anub''Rekhan: melee centre seat during Locust Swarm 28785'),
--- Heigan: the ranged and healers hold the platform while he is in the dance (stopped, no target, Plague Cloud up).
-(533, 15936, 1, 2793.86, -3707.38, 25, 'healer', 29350, 29350, 0, 0, 2794.26, -3706.67, 276.54, 4, 15000,
- 'stopped_no_target', 'Heigan: healer platform hold during the dance (Plague Cloud 29350)'),
-(533, 15936, 1, 2793.86, -3707.38, 25, 'ranged', 29350, 29350, 1, 0, 2794.26, -3706.67, 276.54, 4, 15000,
- 'stopped_no_target', 'Heigan: ranged platform hold during the dance (Plague Cloud 29350)'),
+-- Anub'Rekhan: no melee seat. Melee must stay on the boss to begin with; a stand row here would only drag a
+-- retreating bot back underneath him as the damaging aura starts.
+-- Heigan: no dance stand seats. During the dance Heigan teleports onto the platform and casts Plague Cloud there,
+-- so platform seats would hold casters inside the cloud. The dance movement (safe sections + suppression of all
+-- other movement) already positions the raid; the platform hold action covers the fight phase. Ranged/healers keep
+-- no stand row here; the tank holds the boss where he stands.
 (533, 15936, 1, 2793.86, -3707.38, 25, 'tank', 0, 0, 0, 0, 2793.86, -3707.38, 276.627, 1, 8000, 'cast',
  'Heigan: main tank at the boss'),
 -- Loatheb: tank and ranged hold the donor spots; melee stays on the boss.
@@ -148,15 +147,10 @@ INSERT INTO `ai_boss_stand`
 -- Thaddius: main tank holds the floor centre. The polarity sides have NO unconditional seats: sides are assigned geometrically without reading each bot's charge, so opposite-charge bots would keep nearby seats after a polarity change while same-charge bots stay split. Seats return with charge-aware selection.
 (533, 15928, 1, 3512.19, -2928.58, 15, 'tank', 0, 0, 0, 0, 3512.19, -2928.58, 304.02, 1, 8000, 'cast',
  'Thaddius: main tank at the floor centre'),
--- Sapphiron: the hide points sit behind the boss, away from the entrance. The window is Frost Breath 28524, the
--- cast the air phase schedules (Icebolt 28522 picks the iceblock targets alongside it); Life Drain 28542 is only
--- scheduled again on landing, so it can never open an air-phase seat.
-(533, 15989, 1, 3522.56, -5236.76, 25, 'ranged', 28524, 0, 0, 0, 3517.63, -5255.50, 137.626, 1, 10000, 'cast',
- 'Sapphiron: ranged hide point during the air phase (Frost Breath 28524)'),
-(533, 15989, 1, 3522.56, -5236.76, 25, 'healer', 28524, 0, 1, 0, 3505.63, -5255.50, 137.626, 1, 10000, 'cast',
- 'Sapphiron: healer hide point during the air phase (Frost Breath 28524)'),
-(533, 15989, 1, 3522.56, -5236.76, 25, 'melee', 28524, 0, 0, 0, 3522.56, -5246.76, 137.626, 1, 10000, 'cast',
- 'Sapphiron: melee hide point during the air phase (Frost Breath 28524)'),
+-- Sapphiron: no fixed hide seats. Cover means standing behind an actual iceblocked player, which only the live
+-- encounter knows (sapphiron hide action, EMERGENCY+6, computes real cover behind Icebolt targets); fixed room
+-- coordinates cannot verify blocked line of sight and would compete with it at the same emergency priority.
+-- Seats return with destinations selected from actual iceblock positions. Interrupt + spread tactic rows stay.
 -- Kel'Thuzad: main tank and guardian tank anchors, the ranged ring and the healer spot (donor coordinates).
 -- Kel'Thuzad: main tank anchor, the ranged ring and the healer spot (donor coordinates). Seats stay inside a
 -- caster's range of a boss held at the anchor: two slots per point (20 and 29 yd out), so no valid seat strands

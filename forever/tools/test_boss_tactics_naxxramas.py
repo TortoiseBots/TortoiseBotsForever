@@ -382,16 +382,16 @@ class NaxxRows(unittest.TestCase):
         # carries its own healers (hold_spot + within-30-yd post healers).
         self.assertTrue(has(15990, "tank_post", target_entry="16441", healers="2"))
 
-        # Heigan: healers and ranged take the platform while the dance is on.
-        self.assertTrue(stand(15936, "healer", window_spell="29350", window_signal="stopped_no_target"))
-        self.assertTrue(stand(15936, "ranged", window_spell="29350", window_signal="stopped_no_target"))
-        # Sapphiron: hide seats are held by the air-phase Frost Breath window
-        # (28524, the cast the air phase schedules; Life Drain 28542 only returns on landing).
-        self.assertTrue(stand(15989, "ranged", window_spell="28524"))
-        self.assertTrue(stand(15989, "healer", window_spell="28524"))
-        self.assertFalse(stand(15989, "ranged", window_spell="28542"))
-        self.assertFalse(stand(15989, "healer", window_spell="28542"))
-        self.assertFalse(stand(15989, "melee", window_spell="28542"))
+        # Heigan: NO dance stand seats. The dance teleports Heigan onto the platform and
+        # casts Plague Cloud there, so platform seats would hold casters inside the cloud;
+        # the dance movement (safe sections + suppression) already positions the raid.
+        self.assertFalse(stand(15936, "healer"))
+        self.assertFalse(stand(15936, "ranged"))
+        # Sapphiron: NO fixed hide seats. Cover must come from actual iceblock positions
+        # (sapphiron hide action computes it live); fixed coordinates cannot verify it.
+        self.assertFalse(stand(15989, "ranged"))
+        self.assertFalse(stand(15989, "healer"))
+        self.assertFalse(stand(15989, "melee"))
         # Thaddius: NO polarity side seats (charge-unaware geometric assignment would
         # keep opposite charges together after a polarity change); only the tank centre.
         self.assertEqual({r["role"] for r in self.stands if int(r["boss_entry"]) == 15928},
