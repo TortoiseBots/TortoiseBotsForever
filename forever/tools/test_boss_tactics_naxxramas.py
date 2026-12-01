@@ -378,11 +378,10 @@ class NaxxRows(unittest.TestCase):
         self.assertFalse(stand(15989, "ranged", window_spell="28542"))
         self.assertFalse(stand(15989, "healer", window_spell="28542"))
         self.assertFalse(stand(15989, "melee", window_spell="28542"))
-        # Thaddius: a seat on each polarity side for melee and ranged.
-        for role in ("melee", "ranged"):
-            sides = {int(r["side"]) for r in self.stands
-                     if int(r["boss_entry"]) == 15928 and r["role"] == role}
-            self.assertEqual(sides, {0, 1}, role)
+        # Thaddius: NO polarity side seats (charge-unaware geometric assignment would
+        # keep opposite charges together after a polarity change); only the tank centre.
+        self.assertEqual({r["role"] for r in self.stands if int(r["boss_entry"]) == 15928},
+                         {"tank"})
         # Loatheb: the tank walks the boss 43.7 yd, past anchor 1's 12-yd radius, so the
         # four seats are repeated on anchor 2 at the destination (2877.57, -3967.00).
         for role in ("tank", "ranged", "healer", "melee"):
@@ -408,6 +407,13 @@ class NaxxRows(unittest.TestCase):
                 self.assertLessEqual(dist, 35.0,
                     "seat %d of %s %s is %.1f yd from its anchor (out of caster range)" % (
                         k, row["boss_entry"], row["role"], dist))
+        # Melee seats are single-slot points at melee reach: a multi-slot melee
+        # line expands 9 yd per slot and strands bots out of melee range (the mover
+        # holds them there at emergency priority with no range escape).
+        for row in self.stands:
+            if row["role"] == "melee":
+                self.assertEqual(int(row["slots"]), 1,
+                    "melee row %s holds %s seats" % (row, row["slots"]))
         # Four Horsemen: one corner set per horseman.
         for boss in (16062, 16063, 16064, 16065):
             roles = {r["role"] for r in self.stands if int(r["boss_entry"]) == boss}
