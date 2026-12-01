@@ -172,12 +172,14 @@ public:
         if (ai->HasStrategy("passive",BotState::BOT_STATE_COMBAT)) return false;
         return true;
     }
-    void Launch(Movement::PointsArray const& points,Unit* facing=nullptr)
+    // Launches the planned walk. False when the core refuses the spline (MoveSplineInit::Launch answers 0: a path it
+    // drops as degenerate, or one that fails Validate): nothing moves then (review of ed1b84827, medium).
+    bool Launch(Movement::PointsArray const& points,Unit* facing=nullptr)
     {
         Movement::MoveSplineInit move(bot);
         move.MovebyPath(points);move.SetWalk(false);
         if (facing) { bot->SetFacingToObject(facing);move.SetOrientationFixed(true); }
-        move.Launch();
+        return move.Launch()>0;
     }
     // The checked move: refused while the bot casts or walks, then planned and launched (Plan).
     bool Run(float x,float y,float z,Unit* facing=nullptr)
@@ -185,8 +187,7 @@ public:
         if (!Allowed() || bot->IsNonMeleeSpellCast(false) || !bot->movespline->Finalized()) return false;
         Movement::PointsArray points;
         if (!Plan(x,y,z,points)) return false;
-        Launch(points,facing);
-        return true;
+        return Launch(points,facing);
     }
 };
 // What a bot remembers between reads of a stand set: the window hold (BossStandPolicy.h StandHold) and the seats the
@@ -1490,13 +1491,20 @@ bool BossTacticsAvoidCastAction::Execute(Event&)
             planned.push_back(points);
             routes.push_back(route);
         }
-        int const pick=PickBlastExit(cx,cy,danger.radius,routes);
-        if (pick<0) continue;
-        if (bot->IsNonMeleeSpellCast(false)) bot->InterruptNonMeleeSpells(false);
-        bot->GetMotionMaster()->Clear();
-        move.Launch(planned[pick]);
-        escaping=true;escapeSplineId=bot->movespline->GetId();exitFailed=false;
-        Note(bot,"avoid-cast",danger.caster);return true;
+        // The best exit first; one the core refuses to launch is dropped and the next best is tried. Only a launched
+        // walk is recorded as the escape (review of ed1b84827, medium: a refused spline was recorded as one).
+        for (int pick=PickBlastExit(cx,cy,danger.radius,routes);pick>=0;pick=PickBlastExit(cx,cy,danger.radius,routes))
+        {
+            if (bot->IsNonMeleeSpellCast(false)) bot->InterruptNonMeleeSpells(false);
+            bot->GetMotionMaster()->Clear();
+            if (!move.Launch(planned[pick]))
+            {
+                routes[pick].clear();   // PickBlastExit skips it from now on
+                continue;
+            }
+            escaping=true;escapeSplineId=bot->movespline->GetId();exitFailed=false;
+            Note(bot,"avoid-cast",danger.caster);return true;
+        }
     }
     if (searchDue)
     {

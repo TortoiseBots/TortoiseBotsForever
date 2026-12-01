@@ -5,9 +5,10 @@
 // the live map, never a per-boss branch or a Turtle-only id.
 #include "host/TbCoreGlue.h"
 #include "host/TbRaidReactions.h"
-#include "playerbot/BossTacticsStand.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+// The worn-blast move checks (Inferno) are the slice's: the header and its definitions exist only in the SLICE1 build.
+#include "playerbot/BossTacticsStand.h"
 #include "SpellAuras.h"
 #include "Group.h"
 #include "Map.h"

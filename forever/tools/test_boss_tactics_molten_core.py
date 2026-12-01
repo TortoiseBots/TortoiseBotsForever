@@ -277,6 +277,33 @@ class MoltenCoreRows(unittest.TestCase):
         self.assertIn("float const aura=AuraBlastOf(fight,unit);", danger)
         self.assertIn("return {unit,radius,aura>0 && aura>=radius};", danger)
 
+    def test_slice_only_header_stays_behind_the_slice_guard(self):
+        # Review of ed1b84827 (build blocker): TbRaidReactions.cpp is host code compiled with SLICE1 off too, where the
+        # ai/ include folders are not on the path and the worn-blast checks are not built. The include belongs inside
+        # the guard, as does every call to it.
+        src = (ROOT / "forever/src/host/TbRaidReactions.cpp").read_text()
+        guard = src.index("#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1")
+        self.assertLess(guard, src.index('#include "playerbot/BossTacticsStand.h"'))
+        self.assertNotIn('#include "playerbot/', src[:guard])
+        for call in ("ai::BossBlastHoldsMove(", "ai::BossBlastAbortsWalk("):
+            self.assertLess(guard, src.index(call))
+
+    def test_only_a_launched_walk_is_an_escape(self):
+        # Review of ed1b84827 (medium): MoveSplineInit::Launch answers 0 for a spline the core refuses; the walk-out
+        # recorded that as the escape. Launch now reports it, and the next best exit is tried.
+        src = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        launch = src[src.index("    bool Launch(Movement::PointsArray const& points,Unit* facing=nullptr)"):]
+        launch = launch[:launch.index("\n    }\n")]
+        self.assertIn("return move.Launch()>0;", launch)
+        run = src[src.index("    bool Run(float x,float y,float z,Unit* facing=nullptr)"):]
+        run = run[:run.index("\n    }\n")]
+        self.assertIn("return Launch(points,facing);", run)
+        body = src[src.index("bool BossTacticsAvoidCastAction::Execute(Event&)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertNotIn("        move.Launch(planned[pick]);", body)
+        self.assertLess(body.index("if (!move.Launch(planned[pick]))"), body.index("escaping=true;"))
+        self.assertIn("routes[pick].clear();", body)
+
     def test_stand_rows_are_loadable(self):
         keys = set()
         anchors = {}
