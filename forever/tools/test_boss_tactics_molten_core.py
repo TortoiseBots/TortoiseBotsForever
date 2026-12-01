@@ -17,6 +17,7 @@ import io
 import math
 import pathlib
 import re
+import sqlite3
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -144,17 +145,64 @@ class MoltenCoreRows(unittest.TestCase):
         cls.bosses = list(csv.DictReader(io.StringIO(BOSSES.read_text())))
 
     def test_map_rows_replace_cleanly(self):
-        tactics_delete = re.search(
-            r"DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` IN \(([^)]*)\);", self.sql)
-        stands_delete = re.search(
-            r"DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` IN \(([^)]*)\);", self.sql)
-        self.assertIsNotNone(tactics_delete)
-        self.assertIsNotNone(stands_delete)
-        deleted = {int(value) for value in tactics_delete.group(1).split(",")}
-        self.assertTrue({row["boss_entry"] for row in self.tactics} <= deleted,
-                        "a re-run must clear every row the file inserts")
-        self.assertLess(self.sql.index(tactics_delete.group(0)), self.sql.index("INSERT INTO `ai_boss_tactic`"))
-        self.assertLess(self.sql.index(stands_delete.group(0)), self.sql.index("INSERT INTO `ai_boss_stand`"))
+        # Review of ad77eb43a (medium): the file deletes exactly the primary keys it inserts, never every row of a boss,
+        # so an operator's own rows for these bosses survive it. Each DELETE names one whole key.
+        tactic_deletes = re.findall(
+            r"DELETE FROM `ai_boss_tactic` WHERE `map` = (\d+) AND `boss_entry` = (\d+) AND `kind` = '([a-z_]+)' AND "
+            r"`target_entry` = (\d+) AND `spell_id` = (\d+) AND `hp_min` = (\d+) AND `hp_max` = (\d+);", self.sql)
+        stand_deletes = re.findall(
+            r"DELETE FROM `ai_boss_stand` WHERE `map` = (\d+) AND `boss_entry` = (\d+) AND `anchor` = (\d+) AND "
+            r"`role` = '([a-z]+)' AND `window_spell` = (\d+) AND `side` = (\d+) AND `seq` = (\d+);", self.sql)
+        self.assertEqual(len(re.findall(r"DELETE FROM", self.sql)), len(tactic_deletes) + len(stand_deletes),
+                         "every DELETE names one whole primary key")
+        tactic_keys = {(r["map"], r["boss_entry"], r["kind"], r["target_entry"], r["spell_id"], r["hp_min"], r["hp_max"])
+                       for r in self.tactics}
+        stand_keys = {(r["map"], r["boss_entry"], r["anchor"], r["role"], r["window_spell"], r["side"], r["seq"])
+                      for r in self.stands}
+        as_key = lambda fields, text_at: tuple(v if i == text_at else int(v) for i, v in enumerate(fields))
+        self.assertEqual({as_key(d, 2) for d in tactic_deletes}, tactic_keys)
+        self.assertEqual({as_key(d, 3) for d in stand_deletes}, stand_keys)
+        self.assertLess(self.sql.rindex("DELETE FROM `ai_boss_tactic`"), self.sql.index("INSERT INTO `ai_boss_tactic`"))
+        self.assertLess(self.sql.rindex("DELETE FROM `ai_boss_stand`"), self.sql.index("INSERT INTO `ai_boss_stand`"))
+
+    def test_migration_keeps_operator_rows_and_reruns(self):
+        # Applied twice over tables that already hold an operator's own rows for the same bosses (another kind, another
+        # health band, another anchor and seat) and another boss: those survive, and the file's rows are there once.
+        def create(path, table):
+            text = (ROOT / path).read_text()
+            block = re.search(r"CREATE TABLE IF NOT EXISTS `%s` \(.*?\)\s*ENGINE[^;]*;" % table, text, re.S).group(0)
+            return re.sub(r"\)\s*ENGINE[^;]*;", ");", block)
+        db = sqlite3.connect(":memory:")
+        db.executescript(create("forever/sql/world/2026_11_20_00_tortoisebots_plans.sql", "ai_boss_tactic"))
+        db.executescript(create("forever/sql/world/2026_11_21_30_tortoisebots_boss_tactics_rfc.sql", "ai_boss_stand"))
+        operator_tactics = [
+            (409, 12056, "interrupt", 0, 19695, 0, 100),   # Geddon: another kind
+            (409, 11988, "spread", 0, 13880, 0, 50),       # Golemagg: the same spread, its own health band
+            (409, 11502, "avoid_cast", 0, 20566, 0, 100),  # Ragnaros: another boss
+        ]
+        for key in operator_tactics:
+            db.execute("INSERT INTO ai_boss_tactic (map, boss_entry, kind, target_entry, spell_id, hp_min, hp_max) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?)", key)
+        operator_stands = [
+            (409, 11988, 2, "ranged", 0, 0, 0),            # Golemagg: an alternate anchor
+            (409, 12056, 1, "melee", 0, 0, 1),             # Geddon: another seat on the same anchor
+        ]
+        for key in operator_stands:
+            db.execute("INSERT INTO ai_boss_stand (map, boss_entry, anchor, role, window_spell, side, seq, anchor_x, "
+                       "anchor_y, anchor_r, x, y, z) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0)", key)
+        db.executescript(self.sql)
+        db.executescript(self.sql)
+        tactic_rows = db.execute("SELECT map, boss_entry, kind, target_entry, spell_id, hp_min, hp_max "
+                                 "FROM ai_boss_tactic").fetchall()
+        stand_rows = db.execute("SELECT map, boss_entry, anchor, role, window_spell, side, seq FROM ai_boss_stand").fetchall()
+        for key in operator_tactics:
+            self.assertIn(key, tactic_rows)
+        for key in operator_stands:
+            self.assertIn(key, stand_rows)
+        self.assertEqual(len(tactic_rows), len(self.tactics) + len(operator_tactics))
+        self.assertEqual(len(stand_rows), len(self.stands) + len(operator_stands))
+
+    def test_map_rows_shape(self):
         self.assertTrue(self.tactics)
         self.assertTrue(self.stands)
         self.assertEqual({row["map"] for row in self.tactics}, {MAP})

@@ -586,6 +586,10 @@ bool BossCarrierHoldAbortsWalk(PlayerbotAI* ai,Player* bot)
     bot->StopMoving();
     return true;
 }
+bool BossTacticsUnitEngaged(Player* bot,Unit* unit)
+{
+    return bot && Engaged(bot,unit);
+}
 void NoteRunoutWalk(Player* bot)
 {
     if (!bot || bot->movespline->Finalized()) return;

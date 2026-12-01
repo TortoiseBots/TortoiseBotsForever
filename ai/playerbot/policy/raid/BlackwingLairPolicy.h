@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 #include "runtime/AutoToolsKitPolicy.h"
 
@@ -103,6 +104,21 @@ namespace ai
 
     // Cone escape: the victim holds; everyone else inside the frontal half-circle
     // steps behind the boss (the row engine's `behind` row).
+    // Where a BWL step-out finds its boss: each list in turn (the host passes "attackers", then "possible targets no
+    // los", as ScanBossTactics reads them), the first unit of the boss entry that `engaged` accepts. "attackers" alone
+    // missed the boss whenever bots focus a marked add: with `focus rti targets` that value holds only the marked unit
+    // (review of ad77eb43a, medium).
+    template <class UnitPtr, class EntryOf, class Engaged>
+    inline UnitPtr FindEngagedBossIn(std::vector<std::vector<UnitPtr>> const& lists, std::uint32_t entry,
+                                     EntryOf entryOf, Engaged engaged)
+    {
+        for (auto const& list : lists)
+            for (UnitPtr unit : list)
+                if (unit && entryOf(unit) == entry && engaged(unit))
+                    return unit;
+        return nullptr;
+    }
+
     inline bool ShouldEscapeRazorgoreCone(bool isVictim, bool insideCone)
     {
         return !isVictim && insideCone;

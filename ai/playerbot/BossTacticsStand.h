@@ -55,6 +55,10 @@ namespace ai
     // The runout's walk outlives its reaction (WaitForReach is capped at MaxWaitForMove): RunOutFromGroup notes the
     // spline it launched, and the carrier's triggers (bomb debuff, flee) stop exactly that spline once the boss turns
     // to the carrier (CarrierRunoutWalkStops). True when a walk was stopped.
+    // Whether `unit` is a live, non-evading creature fighting this bot or its group: the test ScanBossTactics puts on
+    // every unit it reads, for the raid strategies that find their boss outside the row scan (BWL's step-outs).
+    bool BossTacticsUnitEngaged(Player* bot, Unit* unit);
+
     void NoteRunoutWalk(Player* bot);
     bool BossCarrierHoldStopsRunout(PlayerbotAI* ai, Player* bot);
 }

@@ -28,12 +28,31 @@
 -- outer slots seat instead). The Inferno rows hold for 1 s after the aura falls (hold_ms), so the raid returns as soon
 -- as the blast ends.
 --
--- Idempotent: the five bosses' rows of both tables are deleted, then inserted; rows of the raid's other bosses are
--- left alone. ai_boss_tactic and ai_boss_stand come from 2026_11_20_00_tortoisebots_plans.sql and
--- 2026_11_21_30_tortoisebots_boss_tactics_rfc.sql. Never edit this file once applied; add a newer migration.
+-- Idempotent: only the 9 ai_boss_tactic and 11 ai_boss_stand primary keys inserted below are deleted first, so an
+-- operator's own rows for these bosses (another kind, spell or health band, another anchor or seat) survive the
+-- migration and a re-run (review of ad77eb43a, medium). ai_boss_tactic and ai_boss_stand come from
+-- 2026_11_20_00_tortoisebots_plans.sql and 2026_11_21_30_tortoisebots_boss_tactics_rfc.sql. Never edit this file once applied; add a newer migration.
 
-DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` IN (11982, 12057, 12099, 12264, 11988, 12056);
-DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` IN (11988, 12056);
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 11982 AND `kind` = 'spread' AND `target_entry` = 0 AND `spell_id` = 19411 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 12057 AND `kind` = 'hold_kill' AND `target_entry` = 12099 AND `spell_id` = 0 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 12099 AND `kind` = 'one_at_a_time' AND `target_entry` = 0 AND `spell_id` = 0 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 12264 AND `kind` = 'interrupt' AND `target_entry` = 0 AND `spell_id` = 19712 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 12264 AND `kind` = 'spread' AND `target_entry` = 0 AND `spell_id` = 19712 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 11988 AND `kind` = 'spread' AND `target_entry` = 0 AND `spell_id` = 13880 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 12056 AND `kind` = 'spread' AND `target_entry` = 0 AND `spell_id` = 20475 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 12056 AND `kind` = 'flee_on_aura' AND `target_entry` = 0 AND `spell_id` = 20475 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_tactic` WHERE `map` = 409 AND `boss_entry` = 12056 AND `kind` = 'avoid_cast' AND `target_entry` = 0 AND `spell_id` = 19695 AND `hp_min` = 0 AND `hp_max` = 100;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 11988 AND `anchor` = 1 AND `role` = 'tank' AND `window_spell` = 0 AND `side` = 0 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 11988 AND `anchor` = 1 AND `role` = 'healer' AND `window_spell` = 0 AND `side` = 0 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 11988 AND `anchor` = 1 AND `role` = 'healer' AND `window_spell` = 0 AND `side` = 1 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 11988 AND `anchor` = 1 AND `role` = 'ranged' AND `window_spell` = 0 AND `side` = 0 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 11988 AND `anchor` = 1 AND `role` = 'ranged' AND `window_spell` = 0 AND `side` = 1 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 12056 AND `anchor` = 1 AND `role` = 'melee' AND `window_spell` = 0 AND `side` = 0 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 12056 AND `anchor` = 1 AND `role` = 'melee' AND `window_spell` = 0 AND `side` = 1 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 12056 AND `anchor` = 1 AND `role` = 'ranged' AND `window_spell` = 0 AND `side` = 0 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 12056 AND `anchor` = 1 AND `role` = 'ranged' AND `window_spell` = 0 AND `side` = 1 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 12056 AND `anchor` = 1 AND `role` = 'healer' AND `window_spell` = 0 AND `side` = 0 AND `seq` = 0;
+DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` = 12056 AND `anchor` = 1 AND `role` = 'healer' AND `window_spell` = 0 AND `side` = 1 AND `seq` = 0;
 
 INSERT INTO `ai_boss_tactic`
 (`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `priority`, `param`, `tactic_mode`, `comment`) VALUES

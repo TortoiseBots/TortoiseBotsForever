@@ -188,5 +188,18 @@ class BlackwingLairReviewFixes(unittest.TestCase):
             self.assertIn('new NextAction("%s"' % name, strategy)
         self.assertIn('"boss tactics flee"', allowed)
 
+    def test_step_outs_find_the_boss_beside_a_marked_add(self):
+        # Review of ad77eb43a (medium): "attackers" holds only the marked unit under `focus rti targets`. EngagedBoss
+        # reads both lists ScanBossTactics reads, through the same engagement test.
+        engaged = block(STRATEGY.read_text(), "Unit* EngagedBoss(", "\n}\n")
+        self.assertIn('{ "attackers", "possible targets no los" }', engaged)
+        self.assertIn("FindEngagedBossIn(lists, entry,", engaged)
+        self.assertIn("BossTacticsUnitEngaged(bot, unit)", engaged)
+        scan = block(BOSS_TACTICS.read_text(), "BossTacticsFight ScanBossTactics(", "\n}\n")
+        self.assertIn('{"attackers","possible targets no los"}', scan)
+        exported = block(BOSS_TACTICS.read_text(), "bool BossTacticsUnitEngaged(", "\n}\n")
+        self.assertIn("Engaged(bot,unit)", exported)
+        self.assertIn("inline UnitPtr FindEngagedBossIn(", POLICY.read_text())
+
 if __name__ == "__main__":
     unittest.main()

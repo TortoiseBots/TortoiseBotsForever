@@ -11,6 +11,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/BossTacticsFiveManPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/BossTacticsStand.h"
 #include "playerbot/strategy/actions/BlackwingLairDungeonActions.h"
 #include "playerbot/strategy/generic/RaidDungeonStrategies.h"
 #include "playerbot/strategy/triggers/BlackwingLairDungeonTriggers.h"
@@ -23,6 +24,8 @@
 #include <cmath>
 #include <list>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace ai;
 
@@ -104,19 +107,18 @@ Unit* EngagedBoss(PlayerbotAI* ai, Player* bot, std::uint32_t entry)
 {
     if (!ai || !bot)
         return nullptr;
-    std::list<ObjectGuid> const attackers =
-        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
-    for (ObjectGuid guid : attackers)
+    // The two lists ScanBossTactics reads: "attackers" holds only the marked unit under `focus rti targets`, so the
+    // boss is also looked for among every possible target, with the same engagement test (FindEngagedBossIn).
+    std::vector<std::vector<Unit*>> lists;
+    for (char const* key : { "attackers", "possible targets no los" })
     {
-        Unit* unit = ai->GetUnit(guid);
-        if (!unit || unit->GetEntry() != entry || !unit->IsAlive() || unit->GetMap() != bot->GetMap())
-            continue;
-        Creature* creature = unit->ToCreature();
-        if (!creature || creature->IsInEvadeMode())
-            continue;
-        return unit;
+        std::vector<Unit*> units;
+        for (ObjectGuid guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>(key)->Get())
+            units.push_back(ai->GetUnit(guid));
+        lists.push_back(std::move(units));
     }
-    return nullptr;
+    return FindEngagedBossIn(lists, entry, [](Unit* unit) { return unit->GetEntry(); },
+        [bot](Unit* unit) { return BossTacticsUnitEngaged(bot, unit); });
 }
 
 bool RazorgoreBackOffDue(PlayerbotAI* ai, Player* bot, Unit** bossOut)

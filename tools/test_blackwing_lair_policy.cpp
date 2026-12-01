@@ -263,8 +263,36 @@ static void CarrierRunoutWalkStopsOnlyItsOwnWalk()
     CHECK(!CarrierRunoutWalkStops(BombCarrierHolds(true, IsVictimHoldBombSpell(20475)), true, true));  // Living Bomb runs
 }
 
+// Review of ad77eb43a (medium): with `focus rti targets` the attackers value holds only the marked add, so the step-outs
+// lost Razorgore and Broodlord. The boss is found in the second list (every possible target), still only when engaged.
+struct BossProbe
+{
+    std::uint32_t entry = 0;
+    bool engaged = true;
+};
+
+static void StepOutFindsTheBossBesideAMarkedAdd()
+{
+    BossProbe markedAdd{ 12422 }, boss{ kBroodlordEntry }, idleCopy{ kBroodlordEntry, false };
+    auto entryOf = [](BossProbe const* unit) { return unit->entry; };
+    auto engaged = [](BossProbe const* unit) { return unit->engaged; };
+    std::vector<std::vector<BossProbe const*>> lists = { { &markedAdd }, { &markedAdd, nullptr, &boss } };
+    // The attackers list alone (the old search) misses him.
+    CHECK(FindEngagedBossIn(std::vector<std::vector<BossProbe const*>>{ lists[0] }, kBroodlordEntry, entryOf, engaged) ==
+          nullptr);
+    CHECK(FindEngagedBossIn(lists, kBroodlordEntry, entryOf, engaged) == &boss);
+    // A boss not fighting the group is not engaged, in either list.
+    std::vector<std::vector<BossProbe const*>> idle = { { &idleCopy }, { &idleCopy } };
+    CHECK(FindEngagedBossIn(idle, kBroodlordEntry, entryOf, engaged) == nullptr);
+    // The attackers list still comes first.
+    BossProbe attacker{ kRazorgoreEntry }, other{ kRazorgoreEntry };
+    std::vector<std::vector<BossProbe const*>> both = { { &attacker }, { &other } };
+    CHECK(FindEngagedBossIn(both, kRazorgoreEntry, entryOf, engaged) == &attacker);
+}
+
 int main()
 {
+    StepOutFindsTheBossBesideAMarkedAdd();
     VaelCarrierHolds();
     CarrierRunoutWalkStopsOnlyItsOwnWalk();
     TableAcceptsTheShippedRows();
