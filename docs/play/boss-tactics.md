@@ -53,15 +53,17 @@ Molten Core's five bosses are the first raid rows:
 |:---|:---|:---|:---|:---|
 | Molten Core | 409 | 8 | 11 | Magmadar, Garr, Shazzrah, Golemagg, Baron Geddon |
 
-- **Magmadar 11982**: ranged keep 20 yd apart and the fire-protection-potion row names Lava Breath 19272. His Lava
-  Bomb is game object 177704, a 5 yd damaging trap the generic step-away already handles.
+- **Magmadar 11982**: his Lava Bomb 19411 (the cast his script makes on this core) drops a 5 yd fire patch, game object
+  177704, at a random target: ranged keep 10 yd apart so one patch never covers two, and the generic step-away leaves
+  the patch. 19411 is not a fire-school spell, so the row asks for no potion.
 - **Garr 12057**: the Firesworn 12099 are paced one at a time and cleared before Garr while one is near.
 - **Shazzrah 12264**: Arcane Explosion 19712 is interrupted, and ranged keep 26 yd apart (a 20 yd blast).
 - **Golemagg the Incinerator 11988**: the main tank holds the donor camp, healers the midpoint, and ranged the two
   Core Rager spawns; the fire potion row names Magma Splash 13880 (his 13879 aura).
 - **Baron Geddon 12056**: a Living Bomb 20475 carrier runs 10 yd clear. While he wears Inferno 19695 every bot, tanks
   included, keeps 20 yd from where he stands now (an `avoid_cast` row in mode `aura`), wherever he was pulled to: a bot
-  inside 22 yd breaks off its cast or walk and goes out to 23 yd by a navmesh route that heads away from him, and no
+  inside 22 yd breaks off its cast or walk and takes the navmesh exit that keeps it least long in the blast (rings at 23,
+  26 and 30 yd, every direction; a walk carrying it deeper is stopped when no exit exists), and no
   reach, Charge, Intercept, spread step, seat walk or Living Bomb runout whose route ends in or passes through the blast
   is taken until the aura ends (a reach to him, melee or ranged, waits the 8 s out). Near his spawn
   melee, ranged and healers prefer the seats 24-34 yd out (held 1 s after the 8 s aura). Each seat slot is measured

@@ -3,8 +3,10 @@
 -- Every creature entry and spell id is ForeverCore's own world data: the five bosses and the Firesworn 12099 and
 -- Core Rager 11672 spawn on map 409 (creature), and the spell ids are the ones the classic scripts and SmartAI cast
 -- (forever/data/boss/boss_abilities.csv, forever/data/waterys/tactic-spells.csv) with their client DB2 rows present
--- (build 70959). The fire rows name fire-school spells (Spell.db2 SchoolMask 4): Lava Breath 19272, Living Bomb 20475
--- and Magma Splash 13880 (the spell Golemagg's permanent 13879 aura triggers).
+-- (build 70959). The fire-potion rows name fire-school spells (Spell.db2 SchoolMask 4): Living Bomb 20475 and Magma
+-- Splash 13880 (the spell Golemagg's permanent 13879 aura triggers). Magmadar's row names Lava Bomb 19411, the cast
+-- boss_magmadar.cpp makes at pinned ForeverCore 7509ecbf (19272 Lava Breath is never cast there: review of 9415daea2,
+-- medium 2); 19411 is a dummy of school 0 (the core's own MC tactic data), so that row asks for no potion.
 --
 -- The shared raid layer's kinds only: spread, hold_kill, one_at_a_time, interrupt, flee_on_aura, avoid_cast and stand
 -- seats. What the layer cannot express stays out rather than pretending:
@@ -35,7 +37,7 @@ DELETE FROM `ai_boss_stand` WHERE `map` = 409 AND `boss_entry` IN (11988, 12056)
 
 INSERT INTO `ai_boss_tactic`
 (`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `priority`, `param`, `tactic_mode`, `comment`) VALUES
-(409, 11982, 'spread', 0, 19272, 15, 20, '', 'Magmadar: Lava Breath 19272 fire; ranged keep 20 yd apart and the fire potion mask is every role'),
+(409, 11982, 'spread', 0, 19411, 0, 10, '', 'Magmadar: Lava Bomb 19411 drops a 5 yd fire patch (trap 177704) at a random target; ranged keep 10 yd apart, no potion'),
 (409, 12057, 'hold_kill', 12099, 0, 0, 0, '', 'Garr: damage dealers clear the Firesworn 12099 before the boss while one lives near'),
 (409, 12099, 'one_at_a_time', 0, 0, 0, 0, '', 'Garr: the Firesworn 12099 die one at a time (each erupts on death)'),
 (409, 12264, 'interrupt', 0, 19712, 0, 0, '', 'Shazzrah: Arcane Explosion 19712 (classic script; interruptible cast)'),

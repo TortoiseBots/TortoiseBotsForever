@@ -1434,27 +1434,82 @@ namespace ai
         return AuraBlastHoldsPath(blastX, blastY, radius, route);
     }
 
-    // How much nearer to the caster than its start an escape route may pass (navmesh corners), in yards.
-    constexpr float kBlastEscapeSlack = 1.0f;
+    // The rings a worn-blast exit is planned on, in yards past the blast's radius: the nearest first, wider ones only when
+    // no route reaches out of the blast from the nearer ring (review of 9415daea2, high: a single ring left a bot pulled
+    // near terrain without any exit).
+    constexpr float kBlastExitRingsYd[3] = { 3.0f, 6.0f, 10.0f };
+    // The directions tried on a ring: straight out from the caster first, then turned either way in 30 degree steps,
+    // all the way round.
+    constexpr int kBlastExitDirections = 12;
 
-    // Whether `route` (the bot, then the navmesh path) is an escape from a blast of `radius` yd around (casterX,
-    // casterY): it ends at or beyond radius + kAvoidBlastMargin, and no leg comes nearer the caster than the bot stands
-    // now (less kBlastEscapeSlack), so it never runs through the blast to an exit on the far side.
-    inline bool BlastEscapeRoute(float casterX, float casterY, float radius, const std::vector<BlastPoint>& route)
+    // The length of `route` (the bot, then the navmesh path) inside radius + kAvoidBlastMargin of the caster: the time
+    // an exit keeps the bot in the blast, at run speed. Segment by segment, the chord each one cuts in the circle.
+    inline float BlastRouteInsideLength(float casterX, float casterY, float radius, const std::vector<BlastPoint>& route)
     {
-        if (route.size() < 2)
-            return false;
         const float need = radius + kAvoidBlastMargin;
-        const BlastPoint& end = route.back();
-        if ((end.x - casterX) * (end.x - casterX) + (end.y - casterY) * (end.y - casterY) < need * need)
-            return false;
-        const float start = std::sqrt((route[0].x - casterX) * (route[0].x - casterX) +
-                                      (route[0].y - casterY) * (route[0].y - casterY));
-        const float floor = std::max(0.0f, start - kBlastEscapeSlack);
+        float inside = 0.0f;
         for (std::size_t i = 1; i < route.size(); ++i)
-            if (blast_detail::SegmentDist2(casterX, casterY, route[i - 1], route[i]) < floor * floor)
-                return false;
-        return true;
+        {
+            const float dx = route[i].x - route[i - 1].x;
+            const float dy = route[i].y - route[i - 1].y;
+            const float fx = route[i - 1].x - casterX;
+            const float fy = route[i - 1].y - casterY;
+            const float a = dx * dx + dy * dy;
+            if (!(a > 0.0f))
+                continue;
+            const float b = 2.0f * (fx * dx + fy * dy);
+            const float c = fx * fx + fy * fy - need * need;
+            const float disc = b * b - 4.0f * a * c;
+            if (!(disc > 0.0f))
+                continue;
+            const float root = std::sqrt(disc);
+            const float t1 = std::max(0.0f, (-b - root) / (2.0f * a));
+            const float t2 = std::min(1.0f, (-b + root) / (2.0f * a));
+            if (t2 > t1)
+                inside += (t2 - t1) * std::sqrt(a);
+        }
+        return inside;
+    }
+
+    // The exit to take among planned routes (each the bot, then its navmesh path): only a route that ends at or beyond
+    // radius + kAvoidBlastMargin counts; of those, the least length inside the blast (a short turn inward around
+    // terrain is taken when it is the quickest way out), then the shortest walk. -1 when none ends outside.
+    inline int PickBlastExit(float casterX, float casterY, float radius, const std::vector<std::vector<BlastPoint>>& routes)
+    {
+        const float need = radius + kAvoidBlastMargin;
+        int best = -1;
+        float bestInside = 0.0f;
+        float bestLength = 0.0f;
+        for (std::size_t i = 0; i < routes.size(); ++i)
+        {
+            const std::vector<BlastPoint>& route = routes[i];
+            if (route.size() < 2)
+                continue;
+            const BlastPoint& end = route.back();
+            if ((end.x - casterX) * (end.x - casterX) + (end.y - casterY) * (end.y - casterY) < need * need)
+                continue;
+            float length = 0.0f;
+            for (std::size_t k = 1; k < route.size(); ++k)
+                length += std::sqrt((route[k].x - route[k - 1].x) * (route[k].x - route[k - 1].x) +
+                                    (route[k].y - route[k - 1].y) * (route[k].y - route[k - 1].y));
+            const float inside = BlastRouteInsideLength(casterX, casterY, radius, route);
+            if (best < 0 || inside < bestInside - 0.01f || (std::fabs(inside - bestInside) <= 0.01f && length < bestLength))
+            {
+                best = static_cast<int>(i);
+                bestInside = inside;
+                bestLength = length;
+            }
+        }
+        return best;
+    }
+
+    // With no exit found, whether the walk under way at least has to stop: its current leg (the bot to the spline's next
+    // point) ends nearer to the caster than the bot stands now, so it carries the bot deeper into the blast.
+    inline bool LegHeadsDeeper(float casterX, float casterY, float botX, float botY, float nextX, float nextY)
+    {
+        const float now = (botX - casterX) * (botX - casterX) + (botY - casterY) * (botY - casterY);
+        const float next = (nextX - casterX) * (nextX - casterX) + (nextY - casterY) * (nextY - casterY);
+        return next < now;
     }
 
     // Whether a walk under way has to stop because a worn blast now covers the bot: the bot stands within radius +

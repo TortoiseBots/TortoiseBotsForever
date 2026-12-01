@@ -27,7 +27,10 @@ DOC = ROOT / "docs/play/boss-tactics.md"
 
 MAP = 409
 FIGHT_BOSSES = {11982, 12057, 12264, 11988, 12056}   # Magmadar, Garr, Shazzrah, Golemagg, Baron Geddon
-FIRE_SPELLS = {19272, 20475, 13880}                  # Lava Breath, Living Bomb, Magma Splash (Spell.db2 SchoolMask 4)
+FIRE_SPELLS = {20475, 13880}                         # Living Bomb, Magma Splash (Spell.db2 SchoolMask 4)
+# A row spell the boss does not cast itself but a spell it does cast triggers, with the evidence at pinned ForeverCore
+# 7509ecbf: boss_golemagg.cpp Reset() DoCastSelf(SPELL_MAGMA_SPLASH = 13879), the permanent aura that triggers 13880.
+TRIGGERED_BY_CAST = {13880: 13879}
 RAID_KINDS = {
     "interrupt", "kill_first", "behind", "avoid_cast", "tank_hold", "hold_kill", "one_at_a_time", "linked_death",
     "dps_hold_after", "dispel_priority", "flee_on_aura", "freeze_on_aura", "taunt_after_cast", "swap_on_aura",
@@ -213,7 +216,7 @@ class MoltenCoreRows(unittest.TestCase):
                        all(row[key] == value for key, value in fields.items())
                        for row in self.tactics)
 
-        self.assertTrue(has(11982, "spread", spell_id=19272, param=20.0), "Magmadar fire spread")
+        self.assertTrue(has(11982, "spread", spell_id=19411, priority=0, param=10.0), "Magmadar Lava Bomb spread")
         self.assertTrue(has(12057, "hold_kill", target_entry=12099), "Garr add control")
         self.assertTrue(has(12099, "one_at_a_time", target_entry=0), "Firesworn one at a time")
         self.assertTrue(has(12264, "interrupt", spell_id=19712), "Shazzrah Arcane Explosion interrupt")
@@ -226,12 +229,53 @@ class MoltenCoreRows(unittest.TestCase):
 
     def test_fire_potion_rows_name_fire_spells(self):
         masks = [row["priority"] for row in self.tactics if row["kind"] == "spread" and row["priority"]]
-        self.assertEqual(masks, [15, 15, 15])
+        self.assertEqual(masks, [15, 15])
         for row in self.tactics:
             if row["kind"] == "spread" and row["priority"]:
                 self.assertIn(row["spell_id"], FIRE_SPELLS, row)
         self.assertEqual([row["priority"] for row in self.tactics
                           if row["kind"] == "spread" and row["spell_id"] == 19712], [0])
+
+    def test_row_spells_are_cast_on_this_core(self):
+        # Review of 9415daea2 (medium 2): a row named Lava Breath 19272, which boss_magmadar.cpp never casts at the pinned
+        # core. Every row's spell must have cast evidence on Forever (a SmartAI cast or a named script), never
+        # "no static evidence".
+        facts = {}
+        for row in self.spells:
+            facts.setdefault(int(row["spell_id"]), []).append(row["cast_on_forever"])
+        for row in self.tactics:
+            spell = row["spell_id"]
+            if not spell:
+                continue
+            casts = facts.get(spell, [])
+            self.assertTrue(casts, "no Forever fact for spell %u" % spell)
+            if spell in TRIGGERED_BY_CAST:
+                continue
+            self.assertTrue(any(c.startswith("yes") or c.startswith("script ") for c in casts),
+                            "spell %u has no cast evidence on this core: %s" % (spell, casts))
+        self.assertNotIn(19272, {row["spell_id"] for row in self.tactics})
+
+    def test_cast_rows_keep_their_walk_out(self):
+        # Review of 9415daea2 (medium 1): the Inferno break-off (interrupt the cast, clear the walk, ranked exits) is for
+        # a WORN blast only. A cast row (Mr. Smite, Galgann Firehammer...) keeps dev's walk-out: one point straight out
+        # through CheckedMove::Run, which refuses while the bot casts or walks, so an in-flight heal or move is left alone.
+        src = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        body = src[src.index("bool BossTacticsAvoidCastAction::Execute(Event&)"):]
+        body = body[:body.index("\n}\n")]
+        cast = body[body.index("if (!danger.aura)"):body.index("float const cx=danger.caster->GetPositionX();")]
+        self.assertIn("CheckedMove move(ai);", cast)
+        self.assertIn("if (!move.Run(danger.caster->GetPositionX()+(danger.radius+3)*std::cos(angle),"
+                      "danger.caster->GetPositionY()+(danger.radius+3)*std::sin(angle),bot->GetPositionZ())) return false;", cast)
+        for forbidden in ("InterruptNonMeleeSpells", "GetMotionMaster()->Clear()", "Plan(", "PickBlastExit"):
+            self.assertNotIn(forbidden, cast)
+        self.assertLess(body.index("if (!danger.aura)"), body.index("InterruptNonMeleeSpells"))
+        run = src[src.index("    bool Run(float x,float y,float z,Unit* facing=nullptr)"):]
+        run = run[:run.index("\n    }\n")]
+        self.assertIn("if (!Allowed() || bot->IsNonMeleeSpellCast(false) || !bot->movespline->Finalized()) return false;", run)
+        danger = src[src.index("BossCastDanger FindBossCastDanger("):]
+        danger = danger[:danger.index("\n}\n")]
+        self.assertIn("float const aura=AuraBlastOf(fight,unit);", danger)
+        self.assertIn("return {unit,radius,aura>0 && aura>=radius};", danger)
 
     def test_stand_rows_are_loadable(self):
         keys = set()

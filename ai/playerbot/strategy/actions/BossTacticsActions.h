@@ -265,6 +265,9 @@ namespace ai
     {
         Unit* caster = nullptr;
         float radius = 0.0f;
+        // The danger is a blast the caster WEARS (an avoid_cast `aura` row, Inferno), not a cast in progress: only that one
+        // breaks off the bot's cast and walk for a ranked exit; a cast row keeps the walk-out it always had.
+        bool aura = false;
     };
 
     // The radius `unit` must be kept at right now (its current cast is listed), or 0.

@@ -37,7 +37,7 @@ static constexpr std::uint32_t kShazzrah = 12264;
 static constexpr std::uint32_t kGolemagg = 11988;
 static constexpr std::uint32_t kGeddon = 12056;
 static constexpr std::uint32_t kFiresworn = 12099;
-static constexpr std::uint32_t kLavaBreath = 19272;
+static constexpr std::uint32_t kLavaBomb = 19411;
 static constexpr std::uint32_t kLavaBombTrapSpell = 19428;
 static constexpr std::uint32_t kArcaneExplosion = 19712;
 static constexpr std::uint32_t kMagmaSplash = 13880;
@@ -102,7 +102,7 @@ static bool InfernoAura(std::uint32_t aura) { return aura == kInfernoAura; }
 static void AddShippedRows(BossTacticTable& table)
 {
     // The tactic rows of 2026_11_30_00_tortoisebots_boss_tactics_molten_core.sql.
-    CHECK(table.Add(Tactic(kMagmadar, BossTacticKind::Spread, 0, kLavaBreath, 15, 20.0f)));
+    CHECK(table.Add(Tactic(kMagmadar, BossTacticKind::Spread, 0, kLavaBomb, 0, 10.0f)));
     CHECK(table.Add(Tactic(kGarr, BossTacticKind::HoldKill, kFiresworn, 0, 0, 0.0f)));
     CHECK(table.Add(Tactic(kFiresworn, BossTacticKind::OneAtATime)));
     CHECK(table.Add(Tactic(kShazzrah, BossTacticKind::Interrupt, 0, kArcaneExplosion)));
@@ -495,15 +495,35 @@ static void InfernoMovesStayOut()
     // No aura, no hold.
     CHECK(!AuraBlastHoldsMove(0.0f, 0.0f, 0.0f, 23.0f, 0.0f, 3.0f, 0.0f));
 
-    // An escape route heads out: from inside, straight out to 23 yd, or around a navmesh corner that never comes
-    // nearer to him than the start (1 yd slack).
-    CHECK(BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, Line(5.0f, 0.0f, 23.0f, 0.0f)));
-    CHECK(BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, {{5.0f, 0.0f}, {8.0f, 6.0f}, {20.0f, 12.0f}}));
-    // Not an escape: short of the edge, or through him to the far side (the second review's walk to an enemy at
-    // (-25, 0)), or a bent route whose end is outside but that first doubles back toward him (the third review).
-    CHECK(!BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, Line(10.0f, 0.0f, 21.9f, 0.0f)));
-    CHECK(!BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, Line(15.0f, 0.0f, -25.0f, 0.0f)));
-    CHECK(!BlastEscapeRoute(0.0f, 0.0f, kInfernoYd, {{15.0f, 0.0f}, {4.0f, 3.0f}, {25.0f, 0.0f}}));
+    // Ranked exits (review of 9415daea2, high): only a route that ends outside counts, and the least length inside the
+    // blast wins. Off his spawn, pulled against terrain: straight out is walled off (no route), and the only exit needs a
+    // short turn inward around the rock before it heads out. It is taken, not refused.
+    std::vector<std::vector<BlastPoint>> onlyInward = {
+        {{5.0f, 0.0f}, {3.0f, 4.0f}, {0.0f, 23.0f}},           // a short turn inward, then out to the north
+    };
+    CHECK(PickBlastExit(0.0f, 0.0f, kInfernoYd, onlyInward) == 0);
+    // Of several, the one with the least walk inside: straight out (17 yd inside) beats the far side (27 yd inside).
+    std::vector<std::vector<BlastPoint>> choice = {
+        Line(5.0f, 0.0f, -23.0f, 0.0f),
+        Line(5.0f, 0.0f, 23.0f, 0.0f),
+        Line(5.0f, 0.0f, 21.0f, 0.0f),                         // ends inside: never an exit
+    };
+    CHECK(PickBlastExit(0.0f, 0.0f, kInfernoYd, choice) == 1);
+    CHECK(std::fabs(BlastRouteInsideLength(0.0f, 0.0f, kInfernoYd, choice[1]) - 17.0f) < 0.01f);
+    CHECK(std::fabs(BlastRouteInsideLength(0.0f, 0.0f, kInfernoYd, choice[0]) - 27.0f) < 0.01f);
+    // A walk wholly outside has nothing inside; none ending outside picks nothing (the next ring is planned).
+    CHECK(BlastRouteInsideLength(0.0f, 0.0f, kInfernoYd, Line(23.0f, 0.0f, 23.0f, 30.0f)) == 0.0f);
+    CHECK(PickBlastExit(0.0f, 0.0f, kInfernoYd, { Line(5.0f, 0.0f, 21.0f, 0.0f) }) == -1);
+    CHECK(PickBlastExit(0.0f, 0.0f, kInfernoYd, {}) == -1);
+    // Equal time inside: the shorter walk.
+    CHECK(PickBlastExit(0.0f, 0.0f, kInfernoYd, { {{5.0f, 0.0f}, {23.0f, 0.0f}, {23.0f, 20.0f}}, Line(5.0f, 0.0f, 23.0f, 0.0f) }) == 1);
+    // The rings are nearest first, and the directions go all the way round.
+    CHECK(kBlastExitRingsYd[0] < kBlastExitRingsYd[1] && kBlastExitRingsYd[1] < kBlastExitRingsYd[2]);
+    CHECK(kBlastExitRingsYd[0] + kInfernoYd >= kInfernoYd + kAvoidBlastMargin);
+    CHECK(kBlastExitDirections == 12);
+    // No exit at all: a walk whose next leg goes nearer him is stopped; one heading out is left alone.
+    CHECK(LegHeadsDeeper(0.0f, 0.0f, 10.0f, 0.0f, 6.0f, 0.0f));
+    CHECK(!LegHeadsDeeper(0.0f, 0.0f, 10.0f, 0.0f, 14.0f, 0.0f));
 
     // The walk under way is kept only when it is the escape the walk-out launched: same end within 1 yd. A reach whose
     // end lies outside on the far side is not that escape, so it is broken off.

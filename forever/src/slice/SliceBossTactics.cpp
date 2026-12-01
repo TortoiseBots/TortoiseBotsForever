@@ -137,17 +137,10 @@ class CheckedMove : public MovementAction
 {
 public:
     explicit CheckedMove(PlayerbotAI* ai):MovementAction(ai,"five-man checked move") { }
-    // `escape` (a blast around a caster): the walk is an escape from it. A cast or a walk in progress does not refuse
-    // it; its navmesh route has to head out of the blast (BlastEscapeRoute), and once the route is checked the cast is
-    // interrupted and the movement generator cleared, then the escape is launched.
-    struct Escape { float x=0;float y=0;float radius=0; };
-    bool Run(float x,float y,float z,Unit* facing=nullptr,Escape const* escape=nullptr)
+    // The checked route to (x, y, z): the ground there, a complete navmesh path of at most 60 yd, every half yard of it
+    // allowed and clear of known hazards. False when any check fails. Plans only: nothing moves.
+    bool Plan(float x,float y,float z,Movement::PointsArray& out)
     {
-        bool const breakOff=escape!=nullptr;
-        if (!ai->CanMove()) return false;
-        if (!breakOff && (bot->IsNonMeleeSpellCast(false) || !bot->movespline->Finalized())) return false;
-        if (ai->HasStrategy("stay",BotState::BOT_STATE_COMBAT) && !ai->HasPullWindow()) return false;
-        if (ai->HasStrategy("passive",BotState::BOT_STATE_COMBAT)) return false;
         float height=bot->GetMap()->GetHeight(bot->GetPhaseShift(),x,y,z+3);
         if (!std::isfinite(height) || std::abs(height-z)>4 || !IsMovingAllowed(bot->GetMapId(),x,y,height)) return false;
         PathGenerator path(bot);
@@ -168,21 +161,32 @@ public:
                     IsHazardNearPosition(WorldPosition(bot->GetMapId(),p.x,p.y,p.z))) return false;
             }
         }
-        if (escape)
-        {
-            std::vector<BlastPoint> route{{bot->GetPositionX(),bot->GetPositionY()}};
-            for (auto const& p:points) route.push_back({p.x,p.y});
-            if (!BlastEscapeRoute(escape->x,escape->y,escape->radius,route)) return false;
-        }
-        if (breakOff)
-        {
-            if (bot->IsNonMeleeSpellCast(false)) bot->InterruptNonMeleeSpells(false);
-            bot->GetMotionMaster()->Clear();
-        }
+        out=points;
+        return true;
+    }
+    // Whether the bot may be moved by a checked move at all (not under a stay or passive order).
+    bool Allowed()
+    {
+        if (!ai->CanMove()) return false;
+        if (ai->HasStrategy("stay",BotState::BOT_STATE_COMBAT) && !ai->HasPullWindow()) return false;
+        if (ai->HasStrategy("passive",BotState::BOT_STATE_COMBAT)) return false;
+        return true;
+    }
+    void Launch(Movement::PointsArray const& points,Unit* facing=nullptr)
+    {
         Movement::MoveSplineInit move(bot);
         move.MovebyPath(points);move.SetWalk(false);
         if (facing) { bot->SetFacingToObject(facing);move.SetOrientationFixed(true); }
-        move.Launch();return true;
+        move.Launch();
+    }
+    // The checked move: refused while the bot casts or walks, then planned and launched (Plan).
+    bool Run(float x,float y,float z,Unit* facing=nullptr)
+    {
+        if (!Allowed() || bot->IsNonMeleeSpellCast(false) || !bot->movespline->Finalized()) return false;
+        Movement::PointsArray points;
+        if (!Plan(x,y,z,points)) return false;
+        Launch(points,facing);
+        return true;
     }
 };
 // What a bot remembers between reads of a stand set: the window hold (BossStandPolicy.h StandHold) and the seats the
@@ -374,7 +378,12 @@ BossCastDanger FindBossCastDanger(PlayerbotAI* ai,Player* bot,BossTacticsFight c
     {
         float radius=CastDangerOf(fight,unit);
         if (radius<=0 || HoldsCasterCast(ai,bot,fight,unit)) continue;
-        if (bot->GetExactDist(unit)<radius+2) return {unit,radius};
+        if (bot->GetExactDist(unit)<radius+2)
+        {
+            // Which source sets the radius: a worn blast (Inferno) or a listed cast (review of 9415daea2, medium 1).
+            float const aura=AuraBlastOf(fight,unit);
+            return {unit,radius,aura>0 && aura>=radius};
+        }
     }
     return {};
 }
@@ -1430,31 +1439,70 @@ bool BossTacticsAvoidCastAction::Execute(Event&)
 {
     auto danger=FindBossCastDanger(ai,bot,ScanBossTactics(ai,bot));
     if (!danger.caster) return BossBlastAbortsWalk(ai,bot);
+    // A listed cast (Mr. Smite, Galgann Firehammer and every other cast row) keeps the walk-out it always had: one point
+    // straight out, refused while the bot casts or walks, never breaking a heal or a move (review of 9415daea2, medium 1).
+    if (!danger.aura)
+    {
+        float angle=std::atan2(bot->GetPositionY()-danger.caster->GetPositionY(),bot->GetPositionX()-danger.caster->GetPositionX());
+        CheckedMove move(ai);
+        if (!move.Run(danger.caster->GetPositionX()+(danger.radius+3)*std::cos(angle),danger.caster->GetPositionY()+(danger.radius+3)*std::sin(angle),bot->GetPositionZ())) return false;
+        Note(bot,"avoid-cast",danger.caster);return true;
+    }
     float const cx=danger.caster->GetPositionX();
     float const cy=danger.caster->GetPositionY();
-    // The escape this action launched is kept while it runs; any other walk (a reach, a chase, a heal walk, a walk
-    // through the blast) or cast is broken off for a new escape.
+    // A worn blast (Inferno): the escape this action launched is kept while it runs; any other walk or cast is broken
+    // off for a new one.
     if (!bot->movespline->Finalized())
     {
         auto const& end=bot->movespline->FinalDestination();
         if (EscapeWalkKept(escaping,escapeX,escapeY,end.x,end.y)) return true;
     }
     escaping=false;
-    // Straight out first, then turned either way: the first whose navmesh route heads out of the blast is taken.
+    CheckedMove move(ai);
+    if (!move.Allowed()) return false;
+    // Ranked exits (review of 9415daea2, high): ring by ring (radius + 3, + 6, + 10), every direction from straight out
+    // round, each planned on the navmesh; the route with the least length inside the blast wins (PickBlastExit), so a
+    // short turn inward around terrain is taken when it is the quickest way out. A wider ring is planned only when no
+    // route from the nearer one ends outside.
     float const away=std::atan2(bot->GetPositionY()-cy,bot->GetPositionX()-cx);
-    CheckedMove::Escape const escape{cx,cy,danger.radius};
-    bool moved=false;
-    for (float turn:{0.0f,0.5f,-0.5f,1.0f,-1.0f,1.5f,-1.5f})
+    for (float ring:kBlastExitRingsYd)
     {
-        float const x=cx+(danger.radius+3)*std::cos(away+turn);
-        float const y=cy+(danger.radius+3)*std::sin(away+turn);
-        CheckedMove move(ai);
-        if (!move.Run(x,y,bot->GetPositionZ(),nullptr,&escape)) continue;
-        escaping=true;escapeX=x;escapeY=y;moved=true;
-        break;
+        std::vector<Movement::PointsArray> planned;
+        std::vector<std::vector<BlastPoint>> routes;
+        std::vector<std::pair<float,float>> ends;
+        for (int k=0;k<kBlastExitDirections;++k)
+        {
+            float const turn=float((k+1)/2)*(6.2831853f/kBlastExitDirections)*((k%2)?1.0f:-1.0f);
+            float const x=cx+(danger.radius+ring)*std::cos(away+turn);
+            float const y=cy+(danger.radius+ring)*std::sin(away+turn);
+            Movement::PointsArray points;
+            if (!move.Plan(x,y,bot->GetPositionZ(),points)) continue;
+            std::vector<BlastPoint> route{{bot->GetPositionX(),bot->GetPositionY()}};
+            for (auto const& p:points) route.push_back({p.x,p.y});
+            planned.push_back(points);
+            routes.push_back(route);
+            ends.push_back({points.back().x,points.back().y});   // the walk's own end (EscapeWalkKept)
+        }
+        int const pick=PickBlastExit(cx,cy,danger.radius,routes);
+        if (pick<0) continue;
+        if (bot->IsNonMeleeSpellCast(false)) bot->InterruptNonMeleeSpells(false);
+        bot->GetMotionMaster()->Clear();
+        move.Launch(planned[pick]);
+        escaping=true;escapeX=ends[pick].first;escapeY=ends[pick].second;
+        Note(bot,"avoid-cast",danger.caster);return true;
     }
-    if (!moved) return false;
-    Note(bot,"avoid-cast",danger.caster);return true;
+    // No exit could start: at least stop a walk carrying the bot deeper in (review of 9415daea2, high).
+    if (!bot->movespline->Finalized())
+    {
+        auto const& next=bot->movespline->CurrentDestination();
+        if (LegHeadsDeeper(cx,cy,bot->GetPositionX(),bot->GetPositionY(),next.x,next.y))
+        {
+            bot->GetMotionMaster()->Clear();
+            bot->StopMoving();
+            return true;
+        }
+    }
+    return false;
 }
 bool BossTacticsStandAction::isPossible() { return Ready(ai,bot) && ai->CanMove(); }
 bool BossTacticsStandAction::Execute(Event&)
