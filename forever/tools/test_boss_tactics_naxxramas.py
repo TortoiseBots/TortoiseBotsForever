@@ -417,10 +417,19 @@ class NaxxRows(unittest.TestCase):
             if row["role"] == "melee":
                 self.assertEqual(int(row["slots"]), 1,
                     "melee row %s holds %s seats" % (row, row["slots"]))
-        # Four Horsemen: one corner set per horseman.
+        # Anub'Rekhan: the boss does not move for Locust Swarm, so no seat may sit on
+        # the anchor (it would hold bots inside the swarm): seats stand off it.
+        for row in self.stands:
+            if int(row["boss_entry"]) == 15956 and int(row["anchor"]) == 1:
+                self.assertGreater(abs(float(row["x"]) - float(row["anchor_x"])), 0.5,
+                    "Anub seat on the unmoving boss: %s" % (row,))
+        # Four Horsemen: NO corner stand seats. Spawn-anchored seats go stale the moment a
+        # tank drags a horseman to a real corner (8-yd anchor window), and while the bosses
+        # pile at the spawn the unconditional seats pin tanks inside overlapping mark areas.
+        # The rotation listener owns corners off the live horsemen instead.
         for boss in (16062, 16063, 16064, 16065):
             roles = {r["role"] for r in self.stands if int(r["boss_entry"]) == boss}
-            self.assertEqual(roles, ROLES, boss)
+            self.assertEqual(roles, set(), boss)
 
 
 if __name__ == "__main__":
