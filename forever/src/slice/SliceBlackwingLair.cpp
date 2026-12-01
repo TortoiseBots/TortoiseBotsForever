@@ -18,6 +18,7 @@
 #include "Creature.h"
 #include "GameObject.h"
 #include "Map.h"
+#include "SpellMgr.h"
 
 #include <cmath>
 #include <list>
@@ -38,6 +39,16 @@ bool SappersAvailable(PlayerbotAI* ai, Player* bot)
 {
     return ai && BwlWanted(bot) && bot->GetClass() == CLASS_ROGUE &&
         IsSuppressionSapper(true, ai->HasSpell("stealth"), ai->HasSpell(kDisarmTrapSpellId));
+}
+
+SpellInfo const* DisarmSpell()
+{
+    return sSpellMgr->GetSpellInfo(kDisarmTrapSpellId, DIFFICULTY_NONE);
+}
+
+bool IsInDisarmReach(Player* bot, GameObject* object)
+{
+    return bot && object && object->IsAtInteractDistance(bot, DisarmSpell());
 }
 
 // A suppression device the rogue can see, or a ready one it can reach. The
@@ -62,7 +73,7 @@ GameObject* FindSuppressionDevice(PlayerbotAI* ai, Player* bot, bool closeOnly)
         float const distance = bot->GetDistance2d(object);
         if (closeOnly)
         {
-            if (!SuppressionDeviceWorkable(true, distance) || !bot->IsWithinLOSInMap(object))
+            if (!IsInDisarmReach(bot, object) || !bot->IsWithinLOSInMap(object))
                 continue;
         }
         else if (!bot->IsWithinLOSInMap(object))
@@ -86,7 +97,7 @@ GameObject* FindApproachSuppressionDevice(PlayerbotAI* ai, Player* bot)
     GameObject* const object = FindSuppressionDevice(ai, bot, false);
     if (!object)
         return nullptr;
-    return SuppressionDeviceWorkable(true, bot->GetDistance2d(object)) ? nullptr : object;
+    return IsInDisarmReach(bot, object) ? nullptr : object;
 }
 
 Unit* EngagedBoss(PlayerbotAI* ai, Player* bot, std::uint32_t entry)
@@ -116,7 +127,9 @@ bool RazorgoreBackOffDue(PlayerbotAI* ai, Player* bot, Unit** bossOut)
     if (!boss)
         return false;
     float const distance = bot->GetDistance2d(boss);
-    bool const insideCone = boss->HasInArc(float(M_PI), bot) && distance <= kRazorgoreConeRadiusYd;
+    // The shared behind row measures center-to-center, so defer to it on the
+    // same distance and do not leave a band where neither action moves.
+    bool const insideCone = boss->HasInArc(float(M_PI), bot) && boss->GetExactDist2d(bot) <= kRazorgoreConeRadiusYd;
     if (!ShouldBackOffRazorgore(true, boss->GetVictim() == bot, boss->HasAura(kRazorgorePossessSpellId), insideCone,
             distance))
         return false;

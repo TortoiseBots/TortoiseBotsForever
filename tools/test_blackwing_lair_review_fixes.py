@@ -43,6 +43,11 @@ class BlackwingLairReviewFixes(unittest.TestCase):
         self.assertIn("SuppressionDeviceArmed(", POLICY.read_text())
         self.assertIn("object->GetGoState() == GO_STATE_READY", strategy)
         self.assertIn("GO_FLAG_IN_USE", strategy)
+        self.assertIn("IsAtInteractDistance(bot, DisarmSpell())", strategy)
+
+    def test_razorgore_cone_uses_the_shared_center_distance(self):
+        strategy = STRATEGY.read_text()
+        self.assertIn("GetExactDist2d(bot) <= kRazorgoreConeRadiusYd", strategy)
 
     def test_back_off_distance_uses_the_trigger_combat_reach_convention(self):
         strategy = STRATEGY.read_text()

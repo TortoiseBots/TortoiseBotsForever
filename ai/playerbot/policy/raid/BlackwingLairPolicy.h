@@ -144,11 +144,6 @@ namespace ai
         return lootReady && gameObjectReady && !inUse;
     }
 
-    // A device is worked only while it is armed and the rogue can reach it.
-    inline bool SuppressionDeviceWorkable(bool ready, float distanceYd)
-    {
-        return ready && distanceYd <= 5.0f;
-    }
 
     // Chromaggus: a bronze carrier uses the sand it holds.
     inline bool ShouldUseHourglassSand(bool hasBronzeAffliction, bool hasSand)

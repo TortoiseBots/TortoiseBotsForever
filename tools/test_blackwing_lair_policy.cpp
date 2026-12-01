@@ -146,10 +146,6 @@ static void SuppressionDecisions()
     CHECK(!SuppressionDeviceArmed(true, false, false));
     CHECK(!SuppressionDeviceArmed(true, true, true));
     CHECK(!SuppressionDeviceArmed(false, true, false));
-    CHECK(SuppressionDeviceWorkable(true, 4.9f));
-    CHECK(SuppressionDeviceWorkable(true, 5.0f));
-    CHECK(!SuppressionDeviceWorkable(false, 2.0f));
-    CHECK(!SuppressionDeviceWorkable(true, 5.1f));
     CHECK(kSuppressionDeviceEntry == 179784);
     CHECK(kDisarmTrapSpellId == 1842);
 }
