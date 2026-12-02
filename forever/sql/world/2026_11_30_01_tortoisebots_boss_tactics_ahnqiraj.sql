@@ -13,8 +13,9 @@
 -- boss row can express a dynamic object.
 --
 -- Seats anchor at the boss's own world.creature spawn. Fankriss' seats sit on the script's pullCentre
--- (-8074.88/1193.64/-92.11, classic_boss_fankriss.cpp) with the melee line behind the boss; Viscidus' seats ring the
--- spawn at the room centre (-7993.956/926.309/-52.699, the glob merge point in classic_boss_viscidus.cpp). The z is
+-- (-8074.88/1193.64/-92.11, classic_boss_fankriss.cpp) with the melee line behind the boss; Viscidus' seats ring
+-- his spawn (-8000.18/928.60/-51.90, the temple_of_ahnqiraj plan's boss step). The globs merge at
+-- -7993.956/926.309 (classic_boss_viscidus.cpp), 6.6 yd east of it, inside the melee ring's reach. The z is
 -- the floor from the shipped temple_of_ahnqiraj plan steps and the boss spawn; the mover probes the ground, and a
 -- seat it cannot reach is given up after three attempts (BossStandPolicy.h StandSeatGivenUp).
 --
