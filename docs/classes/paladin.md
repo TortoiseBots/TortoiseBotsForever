@@ -37,8 +37,9 @@ Paladins provide resilient group utility, customizable auras, coordinated blessi
 
 ### Protection (Tank)
 - **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
-- Maintains *Righteous Fury* in and out of combat to boost holy threat generation.
-- Has no taunt on ForeverCore: *Hand of Reckoning* exists only as a runecarving glove rune (the Libram of Justice grants the engraving), and *Righteous Defense* does not exist here, so the tank holds threat with damage and *Judgement* and cannot pull a mob off a party member.
+- Keeps *Righteous Fury* up in and out of combat, and puts it straight back if it drops mid-fight.
+- Keeps *Seal of Fury* up on every target once it is learned (level 10): Holy damage on every swing, and an absorb while a shield is equipped.
+- Taunts with *Judgement*: with Seal of Fury up it is *Judgement of Fury*, which taunts the target. The tank judges a mob it lost, and a mob hitting another party member, the way a warrior uses Taunt. Before Seal of Fury is learned, Judgement is plain ranged threat. *Hand of Reckoning* exists only as a leftover rune spell, and *Righteous Defense* does not exist here.
 - Drops *Consecration* against 3 or more attackers in melee reach while above medium mana (40% default), or against 2 at 70%+ mana.
 - Keeps *Holy Shield* active on cooldown for block rating and reflective holy damage.
 - On Forever, presses *Hammer of the Righteous* on cooldown while the target is in melee and mana is at or above the low-mana floor: a class-line holy-damage hit on the target and the enemies around it, the tank's threat button. It shares its client cooldown category with *Holy Strike*: the hammer row is the only one offered once the bot knows it, so the cheap strike can never spend the category cooldown in the hammer's face. *Holy Strike* covers a bot without the hammer (below level 40, or before the class line teaches it).
