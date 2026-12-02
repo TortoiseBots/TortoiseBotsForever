@@ -941,6 +941,15 @@ namespace ai
         ReachMeleeAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach melee") {}
         bool RequiresAttackableTarget() const override { return true; }
 
+        // The boss movement owner first (MeleeReachHeld): this reach is also run directly, past the multipliers, by
+        // AttackAction::Attack (kill-first, assist) and the target choosers.
+        bool Execute(Event& event) override
+        {
+            if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
+                return false;
+            return ReachTargetAction::Execute(event);
+        }
+
         // Nothing to walk for while the target is in melee reach. A melee
         // strike (CastMeleeSpellAction, range ATTACK_DISTANCE) is castable
         // exactly when the bot can reach the target with melee auto-attack, and
@@ -954,6 +963,8 @@ namespace ai
         bool isUseful() override
         {
             Unit* target = GetTarget();
+            if (BossOwnerHoldsMeleeReach(ai, bot, target))
+                return false;
             if (target && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
@@ -966,12 +977,29 @@ namespace ai
     public:
         ReachSpellAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach spell", ai->GetRange("spell")) {}
 
+        // The boss movement owner is asked before anything moves (BossMovementOwnerPolicy.h CasterReachHeld): the
+        // base Execute can stop the current spline, step off a ledge or walk to a friend before MoveIntoRange.
+        bool isUseful() override
+        {
+            if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
+                return false;
+            return ReachTargetAction::isUseful();
+        }
+
+        bool Execute(Event& event) override
+        {
+            if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
+                return false;
+            return ReachTargetAction::Execute(event);
+        }
+
         // A stand set that seats this bot (ai_boss_stand) wins over the walk into range: the bot is on its way to
         // its seat (the stand action, a higher row) or standing on it, and a walk back to the target would undo the
-        // seat. The reach does nothing until the row stops applying.
+        // seat. The reach does nothing until the row stops applying, unless the kill-pick reach owns the bot (its
+        // kill_first pick is out of reach from the seat; BossMovementOwnerPolicy.h).
         bool MoveIntoRange(Unit* target, float distance) override
         {
-            if (FindBossStand(ai, bot).valid)
+            if (BossSeatVetoesReach(ai, bot))
                 return false;
             return ReachTargetAction::MoveIntoRange(target, distance);
         }
@@ -1150,11 +1178,21 @@ namespace ai
         ReachPartyMemberToHealAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach party member to heal", ai->GetRange("heal")) {}
         virtual std::string GetTargetName() override { return "party member to heal"; }
 
+        // The boss movement owner first, before the base Execute's ledge step or spline stop (HealReachHeld).
+        bool Execute(Event& event) override
+        {
+            if (BossOwnerHoldsHealReach(ai, bot, GetTarget()))
+                return false;
+            return ReachTargetAction::Execute(event);
+        }
+
         // A stand set that seats this healer (ai_boss_stand) wins over the walk to its patient, as it does over the
         // caster reach: otherwise the heal walk and the stand walk pull the bot back and forth across the lane.
+        // A healer held on a post's tank is exempt: its seat never moves it (the duty healer outranks the stand in
+        // BossMovementOwnerPolicy.h), so the guard would otherwise refuse its walk to its holder forever.
         bool MoveIntoRange(Unit* target, float distance) override
         {
-            if (FindBossStand(ai, bot).valid)
+            if (FindBossStand(ai, bot).valid && !BossHealerHeldOnPost(ai, bot))
                 return false;
             return ReachTargetAction::MoveIntoRange(target, distance);
         }
@@ -1165,6 +1203,8 @@ namespace ai
         // (issue #904, HealReachPolicy.h); with no covering healer it stays.
         virtual bool isUseful() override
         {
+            if (BossOwnerHoldsHealReach(ai, bot, GetTarget()))
+                return false;
             if (!ReachTargetAction::isUseful())
                 return false;
 
