@@ -1,7 +1,7 @@
 <img width="2752" height="1536" alt="TortoiseBots" src="https://github.com/user-attachments/assets/08e9a429-5679-4579-ac64-57e7e3c7d2c4" />
 
 [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/sagiroth)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/FT2rZcXm3)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/A2QeKRtHcb)
 
 # TortoiseBots for ForeverCore
 
