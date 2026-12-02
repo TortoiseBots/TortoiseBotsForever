@@ -1393,7 +1393,7 @@ static DynamicObject* BossSeekCloud(PlayerbotAI* ai,Player* bot,std::uint32_t sp
         std::uint32_t spell=0;
         bool operator()(WorldObject* obj) const
         {
-            DynamicObject* cloud=obj?obj->ToDynamicObject():nullptr;
+            DynamicObject* cloud=obj?obj->ToDynObject():nullptr;
             return cloud && cloud->IsInWorld() && cloud->GetSpellId()==spell;
         }
     };
@@ -1405,7 +1405,7 @@ static DynamicObject* BossSeekCloud(PlayerbotAI* ai,Player* bot,std::uint32_t sp
     float bestDist=0.0f;
     for (WorldObject* obj:found)
     {
-        DynamicObject* cloud=obj?obj->ToDynamicObject():nullptr;
+        DynamicObject* cloud=obj?obj->ToDynObject():nullptr;
         if (!cloud) continue;
         float const dist=bot->GetDistance2d(cloud);
         if (!best || dist<bestDist) { best=cloud;bestDist=dist; }
