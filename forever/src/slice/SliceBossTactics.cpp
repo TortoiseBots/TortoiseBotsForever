@@ -1441,8 +1441,10 @@ bool BossTacticsHoldKillAction::Execute(Event&)
     Unit* held=FindBossHoldKill(ai,bot,fight);
     if (!held) return false;
     if (Unit* pick=FindBossKillFirst(ai,bot,fight))
-        if (pick!=held) return Attack(bot,pick);
-    if (Unit* pick=NearestUnheld(ai,bot,fight,held)) return Attack(bot,pick);
+        if (pick!=held) { NoteEvery(bot,"hold-kill",held,"switch kill-first="+std::to_string(pick->GetEntry()));return Attack(bot,pick); }
+    if (Unit* pick=NearestUnheld(ai,bot,fight,held))
+    { NoteEvery(bot,"hold-kill",held,"switch nearest="+std::to_string(pick->GetEntry()));return Attack(bot,pick); }
+    NoteEvery(bot,"hold-kill",held,"drop");
     DropTarget(ai,bot);
     return true;
 }

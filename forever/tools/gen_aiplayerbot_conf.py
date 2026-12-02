@@ -375,6 +375,8 @@ def render(entries, order, nonliteral_keys, wired):
     out.append("# do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a")
     out.append("# key whose default the code computes, so it is left to the code until it is set here.")
     out.append("# Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).")
+    out.append("# Every AiPlayerbot.* key is read only from this file (or the one AiPlayerbot.ConfigFile names): a key set in")
+    out.append("# worldserver.conf.d/*.conf, the raid knobs (DungeonRunRaid, RaidReactions, DungeonRunAuraTactics, ...) included, does nothing.")
     out.append("# %d keys, %d with a literal default, %d computed; %d reads with a non-literal key are not listed."
                % (len(shipped), sum(1 for k in shipped if entries[k]["lit"] is not None),
                   sum(1 for k in shipped if entries[k]["lit"] is None), nonliteral_keys))
@@ -445,6 +447,11 @@ def render_docs(entries, order, wired, readers):
     out.append("`ai/playerbot/PlayerbotAIConfig.cpp` advertises %d keys. The Forever build consumes %d of them and ships those "
                "in `forever/conf/aiplayerbot.conf.dist`; %d are read into the config object but no compiled file uses the "
                "value, so they are not shipped and setting one changes nothing." % (len(order), len(shipped), len(unread)))
+    out.append("")
+    out.append("Every key below is read only from `aiplayerbot.conf` (or the file `AiPlayerbot.ConfigFile` names). A key set in "
+               "`worldserver.conf.d/*.conf` does nothing, the raid knobs (`AiPlayerbot.DungeonRunRaid`, "
+               "`AiPlayerbot.DungeonRunRaidBossRules`, `AiPlayerbot.RaidReactions`, `AiPlayerbot.DungeonRunAuraTactics`, "
+               "`AiPlayerbot.DungeonRunBossSpread`, `AiPlayerbot.DungeonRunBossProtectionPotion`) included.")
     out.append("")
     out.append("**How this is measured.** The compiled file list comes from `CMakeLists.txt` with "
                "`TORTOISEBOTS_SLICE1=ON` (the build that ships this config): the `forever/src` glob, the "

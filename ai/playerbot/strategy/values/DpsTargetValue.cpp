@@ -1,5 +1,7 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/BossTacticsStand.h"
+#include <cstdio>
 #include "DpsTargetValue.h"
 #include "FankrissSpawnTarget.h"
 #include "../actions/FankrissFocusActions.h"
@@ -155,15 +157,30 @@ namespace
         const bool ordered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
         // one_at_a_time: an explicit order does not lift it, so a focus-ordered bot is not the fourth on the same
         // Servant either. The pick itself stays attackable (it is what everyone is sent to).
-        if (pacedRow && OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), TortoiseBots::guid::Key(unit->GetGUID())))
-            return true;
+        if (pacedRow)
+        {
+            std::uint64_t const pick = SoleKillGuid(ai, unit->GetEntry());
+            if (OneAtATimeHolds(pick, TortoiseBots::guid::Key(unit->GetGUID())))
+            {
+                // Throttled (NoteBossTacticEvery): a rerun shows the pacing without one line per candidate per tick.
+                char buf[64];
+                std::snprintf(buf, sizeof(buf), "held pick=%llx", static_cast<unsigned long long>(pick));
+                NoteBossTacticEvery(bot, "one-at-a-time", unit, buf);
+                return true;
+            }
+        }
         if (ordered)
             return false;
         const auto countNear = [ai](std::uint32_t entry) { return HoldKillBlockers(ai, entry); };
         const auto countFighting = [ai](const BossTacticRow& row)
         { return GateHoldFighters(ai, row.targetEntry, GateHoldRadius(row.windowSec)); };
-        return DpsLeavesAlone(true, active, unit->GetEntry(), static_cast<int>(unit->GetHealthPct()), countNear,
-                              countFighting);
+        bool const leave = DpsLeavesAlone(true, active, unit->GetEntry(), static_cast<int>(unit->GetHealthPct()), countNear,
+                                          countFighting);
+        // The boss a hold_kill row protects (Garr while his Firesworn live) is never picked, so the hold action never
+        // fires for a free bot: the skip itself is the line a rerun sees (throttled).
+        if (leave && (holdRow || gateRow))
+            NoteBossTacticEvery(bot, holdRow ? "hold-kill" : "gate-hold", unit, "skip");
+        return leave;
     }
 
     // Solnius Call of Nightmare (Emerald Sanctum, 807): while a major add

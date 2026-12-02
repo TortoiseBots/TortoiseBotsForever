@@ -8,6 +8,10 @@ the log shows them without one line per bot per tick.
 The same rerun saw four ranged bots at 0.0 yd from each other with DungeonRunBossSpread on: both spread paths took a
 fixed heading for bots on one point. Both now ask SpreadAwayAngle (tested in tools/test_combat_spread_policy.cpp).
 
+hypeer's rerun of e7028972 (#664/#666 comments): Garr's hold_kill and one_at_a_time rows (the Firesworn) wrote no line
+either; they now write throttled `hold-kill` / `one-at-a-time` lines. The raid knobs are read only from aiplayerbot.conf,
+never worldserver.conf.d: the config docs say so.
+
 Run: python3 -m unittest forever/tools/test_raid_tactic_logs.py
 """
 import pathlib
@@ -19,6 +23,9 @@ SLICE = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text(encoding="ut
 BWL = (ROOT / "forever/src/slice/SliceBlackwingLair.cpp").read_text(encoding="utf-8")
 HOST = (ROOT / "forever/src/host/TbRaidReactions.cpp").read_text(encoding="utf-8")
 STAND_H = (ROOT / "ai/playerbot/BossTacticsStand.h").read_text(encoding="utf-8")
+DPS = (ROOT / "ai/playerbot/strategy/values/DpsTargetValue.cpp").read_text(encoding="utf-8")
+CONF_DOCS = [(ROOT / p).read_text(encoding="utf-8") for p in ("docs/play/boss-tactics.md", "docs/server/configuration.md",
+             "docs/server/config-keys.md", "forever/conf/aiplayerbot.conf.dist")]
 
 
 def body(text, signature):
@@ -71,6 +78,37 @@ class RaidTacticLogs(unittest.TestCase):
             for text in (SLICE, BWL, HOST):
                 self.assertNotRegex(text, r'\bNote\(bot,"%s"' % re.escape(rule))
 
+
+class GarrRowLogs(unittest.TestCase):
+    """hypeer's rerun of e7028972 (#664/#666): Garr's hold_kill and one_at_a_time rows wrote no line."""
+
+    def test_hold_kill_action_logs_each_outcome(self):
+        execute = body(SLICE, "bool BossTacticsHoldKillAction::Execute(")
+        self.assertEqual(execute.count('NoteEvery(bot,"hold-kill",held,'), 3)
+        self.assertLess(execute.index('"drop"'), execute.index("DropTarget(ai,bot);"))
+
+    def test_free_dps_skip_of_the_held_boss_logs(self):
+        held = body(DPS, "bool HeldDpsTarget(")
+        self.assertIn('NoteBossTacticEvery(bot, holdRow ? "hold-kill" : "gate-hold", unit, "skip");', held)
+        self.assertLess(held.index("bool const leave = DpsLeavesAlone("), held.index('"skip"'))
+
+    def test_one_at_a_time_hold_logs_the_pick(self):
+        held = body(DPS, "bool HeldDpsTarget(")
+        paced = held[held.index("if (pacedRow)"):held.index("if (ordered)")]
+        self.assertIn('NoteBossTacticEvery(bot, "one-at-a-time", unit, buf);', paced)
+        self.assertLess(paced.index("OneAtATimeHolds(pick,"), paced.index('"one-at-a-time"'))
+
+    def test_garr_lines_are_throttled(self):
+        for text in (SLICE, DPS):
+            for rule in ("hold-kill", "one-at-a-time", "gate-hold"):
+                self.assertNotRegex(text, r'\bNote\(bot,\s*"%s"' % re.escape(rule))
+
+
+class RaidKnobsLiveInAiplayerbotConf(unittest.TestCase):
+    def test_docs_say_conf_d_sets_nothing(self):
+        for text in CONF_DOCS:
+            self.assertIn("worldserver.conf.d", text)
+            self.assertIn("RaidReactions", text)
 
 class StackedSpreadHeading(unittest.TestCase):
     def test_boss_spread_has_no_fixed_heading(self):

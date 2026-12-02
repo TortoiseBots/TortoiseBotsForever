@@ -165,6 +165,10 @@ Bots run boss tactics when all of these hold:
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides
 in combat, so a threat wipe does not cost a bot its seat.
 
+**Where the keys go.** Every `AiPlayerbot.*` key, the raid knobs `AiPlayerbot.DungeonRunBossSpread`, `AiPlayerbot.DungeonRunBossProtectionPotion`, `AiPlayerbot.DungeonRunRaid`, `AiPlayerbot.DungeonRunRaidBossRules`, `AiPlayerbot.RaidReactions` and `AiPlayerbot.DungeonRunAuraTactics` included,
+is read only from `aiplayerbot.conf` (next to `worldserver.conf`, or the file `AiPlayerbot.ConfigFile` names). A line in
+`worldserver.conf.d/*.conf` sets nothing for the bots. See [How configuration works](../server/configuration.md).
+
 ## Raids
 
 The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
@@ -205,6 +209,9 @@ raid moves that run every tick add a detail tail. They write at most one line pe
 | `flee-on-aura` | a `flee_on_aura` carrier running clear (Living Bomb 20475, Burning Adrenaline) | `spell`, `radius`, `step_yd` |
 | `bomb-runout` | the raid bomb runout reaction for the same carriers | `spell`, `radius` |
 | `boss-pos` | where a boss with rows stands while its rules evaluate, one line per boss every 5 seconds | `x`, `y`, `z`, `hp`, `victim`, `bot_yd` |
+| `hold-kill` | a DPS bot leaving a `hold_kill` boss alone while its adds live (Garr while a Firesworn lives): `skip` when a free bot passes him over, `switch` or `drop` when the hold action takes it off him | `skip`, `switch kill-first=<entry>`, `switch nearest=<entry>`, `drop` |
+| `one-at-a-time` | a DPS bot holding off a `one_at_a_time` add that is not the pick (Garr's Firesworn, which erupt on death) | `held pick=<guid key>` |
+| `gate-hold` | a DPS bot sparing a `gate_hold` subject at its health gate | `skip` |
 
 When several bots stand on one point (after a teleport, for example), each spread step sends each bot in its own
 direction. Before, they all took the same direction and landed on one spot again.

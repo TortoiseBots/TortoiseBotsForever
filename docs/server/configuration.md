@@ -21,7 +21,7 @@ relates_to:
 
 Bot settings live in two files:
 
-1. `aiplayerbot.conf`: in the folder that holds your `worldserver.conf`. Gameplay flags, party behaviour, AI thresholds and the Auction House market. Template: `forever/conf/aiplayerbot.conf.dist`, generated from the code by `forever/tools/gen_aiplayerbot_conf.py`. The server reads it itself; a custom path can be set with `AiPlayerbot.ConfigFile` in `worldserver.conf`. The [key census](config-keys.md) names every key the loader advertises and whether the Forever build consumes it.
+1. `aiplayerbot.conf`: in the folder that holds your `worldserver.conf`. Gameplay flags, party behaviour, AI thresholds and the Auction House market. Template: `forever/conf/aiplayerbot.conf.dist`, generated from the code by `forever/tools/gen_aiplayerbot_conf.py`. The server reads it itself; a custom path can be set with `AiPlayerbot.ConfigFile` in `worldserver.conf`. Every `AiPlayerbot.*` key is read only from this file: one set in `worldserver.conf` or `worldserver.conf.d/` (the raid knobs `AiPlayerbot.DungeonRunBossSpread`, `AiPlayerbot.DungeonRunBossProtectionPotion`, `AiPlayerbot.DungeonRunRaid`, `AiPlayerbot.DungeonRunRaidBossRules`, `AiPlayerbot.RaidReactions` and `AiPlayerbot.DungeonRunAuraTactics` included) does nothing. The [key census](config-keys.md) names every key the loader advertises and whether the Forever build consumes it.
 2. `worldserver.conf.d/tortoisebots.conf`: module-level options: the master switch, the pool, world services, automatic training, tools and food, the dashboard. Template: `forever/conf/tortoisebots.conf.dist`. The build installs that template into `worldserver.conf.d/`; rename it to `tortoisebots.conf` (the name the deployment uses) so the core reads it.
 
 ## Install and update

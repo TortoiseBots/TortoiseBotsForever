@@ -3,6 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
+# Every AiPlayerbot.* key is read only from this file (or the one AiPlayerbot.ConfigFile names): a key set in
+# worldserver.conf.d/*.conf, the raid knobs (DungeonRunRaid, RaidReactions, DungeonRunAuraTactics, ...) included, does nothing.
 # 597 keys, 587 with a literal default, 10 computed; 18 reads with a non-literal key are not listed.
 # 121 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
