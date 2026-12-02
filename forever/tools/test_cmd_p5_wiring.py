@@ -107,7 +107,8 @@ class Wiring(unittest.TestCase):
 
     def test_the_gate_and_the_costs(self):
         combat = code(self.combat)
-        self.assertIn("sPlayerbotAIConfig.combatMonitor && DashRuns::link::Active()", combat)
+        self.assertIn("bool const wanted = sPlayerbotAIConfig.combatMonitor || raids::RaidsOn();", combat)
+        self.assertIn("bool const on = wanted && DashRuns::link::Active();", combat)
         self.assertIn("service.SyncConfig(on);", combat)
         # Off: every book is forgotten, nothing keeps sampling.
         gate = combat[combat.index("void Update(uint32"):]

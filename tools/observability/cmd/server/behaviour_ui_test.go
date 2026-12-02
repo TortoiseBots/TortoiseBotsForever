@@ -29,7 +29,8 @@ func TestBehaviourUISection(t *testing.T) {
 			t.Errorf("app.js does not contain %q", want)
 		}
 	}
-	if n := strings.Count(js, "${behaviourSection(info.behaviour, num)}"); n != 2 {
+	// The Turtle branch calls it inline; the Forever branches go through foreverBotsSections, which adds it directly.
+	if n := strings.Count(js, "${behaviourSection(info.behaviour, num)}") + strings.Count(js, "+ behaviourSection(info.behaviour, num)"); n != 2 {
 		t.Errorf("renderServerPanel draws the behaviour panels %d times, want 2", n)
 	}
 	// A group id or verdict arrives from the server: look it up in a Map, never index an object (Object.prototype

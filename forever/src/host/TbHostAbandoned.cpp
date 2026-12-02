@@ -10,6 +10,7 @@
 
 #include "TbBotMgr.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostBotLfg.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "runtime/BotActivityLease.h"
 #include "runtime/CommandedGroupQuery.h"
@@ -76,6 +77,8 @@ bool OnInstanceMap(Player* player)
 
 bool DungeonCrew(ObjectGuid guid)
 {
+    if (TortoiseBots::botlfg::IsCrewMember(guid))
+        return true;
     return TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(guid.GetCounter()) ==
         TortoiseBots::BotActivity::Dungeon;
 }

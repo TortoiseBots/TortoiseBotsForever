@@ -25,6 +25,7 @@ TRAVEL = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
 VALUES = (ROOT / "ai/playerbot/strategy/values/TravelValues.cpp").read_text()
 COMPAT_F = (ROOT / "forever/src/host/TbTravelHelpers.h").read_text()
 COMPAT_F_CPP = (ROOT / "forever/src/host/TbTravelHelpers.cpp").read_text()
+CORE = (ROOT / "forever/src/host/travel/TbTravelCore.cpp").read_text()
 COMPAT_FN = (ROOT / "forever/src/host/TbTravelNodeHelpers.h").read_text()
 WRAPPER = (ROOT / "forever/src/host/TbTravelHelpers.h").read_text()
 WRAPPER_N = (ROOT / "forever/src/host/TbTravelNodeHelpers.h").read_text()
@@ -152,14 +153,20 @@ class PurposeGate(unittest.TestCase):
         self.assertIn('strategies.count("rpg quest")', COMPAT_F_CPP)
         self.assertIn("Refusal::VendorKeysMissing", PURPOSE_POLICY)
         self.assertIn("Refusal::QuestKeysMissing", PURPOSE_POLICY)
-        # The reduced ForeverCore purpose map builds exactly the four purposes the plan keeps.
-        purpose = func(COMPAT_F_CPP, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
-        for kept in ("TravelDestinationPurpose::Grind", "TravelDestinationPurpose::GenericRpg",
-                     "TravelDestinationPurpose::Vendor", "TravelDestinationPurpose::Repair"):
-            self.assertIn(kept, purpose)
-        for dropped in ("TravelDestinationPurpose::AH", "TravelDestinationPurpose::Mail",
-                        "TravelDestinationPurpose::Trainer", "TravelDestinationPurpose::Boss"):
-            self.assertNotIn(dropped, purpose)
+        # The compat value forwards to the native map the loader builds (#583); the two can never disagree.
+        compat = func(COMPAT_F_CPP, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
+        self.assertIn("return tbhost::travel::PurposeMap();", compat)
+        self.assertNotIn("spawns.find(", compat)
+        # The native map composes the purpose bits through the pure policy and adds the flagged extras.
+        purpose = func(CORE, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
+        self.assertIn("travel_errand::CreaturePurposeFlags(", purpose)
+        self.assertIn("travel_errand::GameObjectPurposeFlags(", purpose)
+        self.assertIn("travel_errand::AuctionHouse", purpose)
+        self.assertIn("UNIT_NPC_FLAG_AUCTIONEER", purpose)
+        self.assertIn("GAMEOBJECT_TYPE_MAILBOX", purpose)
+        self.assertIn("GAMEOBJECT_TYPE_SPELL_FOCUS", purpose)
+        self.assertIn("travel_errand::BossRankWorthTrip(", purpose)
+        self.assertIn("AuctionHouseMapData().insert(", purpose)
         # Turtle keeps its gate open: the slice pair never refuses a legacy pick.
 
 
@@ -173,7 +180,10 @@ class TurtleSide(unittest.TestCase):
         self.assertIn("TravelDestinationPurpose::Repair", need)
         self.assertIn("TravelDestinationPurpose::Grind", need)
         self.assertIn("TravelDestinationPurpose::GenericRpg", need)
-        self.assertNotIn("TravelDestinationPurpose::AH", need)
+        # #583: the auction house, mail and boss purposes are answered from this world's data.
+        for answered in ("TravelDestinationPurpose::AH", "TravelDestinationPurpose::Mail",
+                         "TravelDestinationPurpose::Boss"):
+            self.assertIn(answered, need)
         leave = func(COMPAT_F_CPP, "bool TravelLeaveOutgrownCompat(")
         self.assertIn("TryGetValidatedAreaLevel", leave)
         self.assertIn("zoneLevel + 5 < int32(bot->GetLevel())", leave)
@@ -426,9 +436,11 @@ class PointIdentity(unittest.TestCase):
         self.assertIn("void ReleaseSpawnIndex();", (ROOT / "forever/src/host/travel/TbTravelCore.h").read_text())
         self.assertIn("TravelReleaseEntryGuidps();", COMPAT_F_CPP)
         # Turtle's index is a shared value other code reads: nothing to release.
-        # Only templates with an indexed spawn enter the purpose map (both loops).
-        purpose = func(COMPAT_F_CPP, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
+        # Only templates with an indexed spawn enter the native purpose map (both loops); the compat value forwards.
+        purpose = func(CORE, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
         self.assertEqual(purpose.count("spawns.find("), 2)
+        compat = func(COMPAT_F_CPP, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
+        self.assertNotIn("spawns.find(", compat)
 
 
 class PathPoints(unittest.TestCase):

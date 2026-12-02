@@ -252,6 +252,14 @@ Need NeedOf(Player* bot)
     return HasMount(bot, IsEpicTier(level)) ? Need::None : Need::BuyMount;
 }
 
+bool NeedsAffordableMount(Player* bot)
+{
+    if (!bot || NeedOf(bot) != Need::BuyMount)
+        return false;
+    uint64_t const cheapest = CheapestTierMountPrice(bot->GetRace(), TierOf(bot->GetLevel()));
+    return cheapest != std::numeric_limits<uint64_t>::max() && bot->GetMoney() >= cheapest - cheapest / 5;
+}
+
 uint32_t SyncMounts(Player* bot, char const* why)
 {
     if (!bot || !bot->IsInWorld())
@@ -648,6 +656,11 @@ uint32_t SyncMounts(Player*, char const*)
 Need NeedOf(Player*)
 {
     return Need::None;
+}
+
+bool NeedsAffordableMount(Player*)
+{
+    return false;
 }
 
 Plan FindPlan(Player*, float)

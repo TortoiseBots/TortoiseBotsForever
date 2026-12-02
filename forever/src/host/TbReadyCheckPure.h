@@ -194,6 +194,10 @@ inline std::array<uint8_t, 2> AnswerPayload(bool ready, uint8_t partyIndex)
 // was away, and its old start must not answer that stranger check. DropWhere (the session runs it on the core's
 // "party destroyed for this player" update) ends the binding, and DropCategory retires the one automatic answer a
 // manual order answered in its place.
+//
+// A start the engine holds for the top-off is marked raised: Peek skips it, so the poll does not raise the same check
+// every tick, and PeekDeferred hands it to the reply that answers it. A newer check in the same category replaces it
+// (Add), and a manual answer's DropCategory retires it like any other.
 template <typename Start>
 class PendingStarts
 {
@@ -211,23 +215,64 @@ public:
             {
                 held.start = next;
                 held.serial = serial;
+                held.raised = false;
                 return serial;
             }
         }
         if (_starts.size() >= kMax)
             _starts.erase(_starts.begin());
-        _starts.push_back(Held{ next, serial });
+        _starts.push_back(Held{ next, serial, false });
         return serial;
     }
 
-    // The oldest held start, left in place. False when there is none.
+    // The oldest start not yet handed to the engine, left in place. False when there is none.
     bool Peek(Start& out, Serial& serial) const
     {
-        if (_starts.empty())
-            return false;
-        out = _starts.front().start;
-        serial = _starts.front().serial;
-        return true;
+        for (Held const& held : _starts)
+        {
+            if (held.raised)
+                continue;
+            out = held.start;
+            serial = held.serial;
+            return true;
+        }
+        return false;
+    }
+
+    // The oldest start the engine holds for its deferred reply, left in place. False when there is none.
+    bool PeekDeferred(Start& out, Serial& serial) const
+    {
+        for (Held const& held : _starts)
+        {
+            if (!held.raised)
+                continue;
+            out = held.start;
+            serial = held.serial;
+            return true;
+        }
+        return false;
+    }
+
+    // Marks the start as handed to the engine (Peek stops returning it) and returns false when it is no longer held.
+    bool MarkRaised(Serial serial)
+    {
+        for (Held& held : _starts)
+        {
+            if (held.serial != serial)
+                continue;
+            held.raised = true;
+            return true;
+        }
+        return false;
+    }
+
+    // Whether any held start still waits for the engine (the cheap poll's answer).
+    bool HasUnraised() const
+    {
+        for (Held const& held : _starts)
+            if (!held.raised)
+                return true;
+        return false;
     }
 
     // Removes the start with this serial; false when it is no longer held (answered, or replaced).
@@ -278,6 +323,7 @@ private:
     {
         Start start;
         Serial serial = 0;
+        bool raised = false;   // handed to the engine; the reply answers it, the poll leaves it alone
     };
     std::vector<Held> _starts;
     Serial _serial = 0;

@@ -2,6 +2,7 @@
 #include "Map.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/values/PartyMemberValue.h"
+#include "runtime/policy/class/JudgementUpkeepPolicy.h"
 
 namespace ai
 {
@@ -96,12 +97,12 @@ namespace ai
     class ProtPaladinSealTrigger : public Trigger
     {
     public:
-        ProtPaladinSealTrigger(PlayerbotAI* ai, std::string const& name, bool wisdom)
-            : Trigger(ai, name, 1), wisdom(wisdom) {}
+        ProtPaladinSealTrigger(PlayerbotAI* ai, std::string const& name, TortoiseBots::ProtPaladinSeal seal)
+            : Trigger(ai, name, 1), seal(seal) {}
         bool IsActive() override;
 
     private:
-        bool wisdom;
+        TortoiseBots::ProtPaladinSeal seal;
     };
 
     // Opt-in Judgement upkeep (AiPlayerbot.PaladinJudgementUpkeep): the

@@ -189,7 +189,7 @@ void BotSession::CapturePartyUpdate(WorldPacket const& packet)
         return;
     std::lock_guard<std::mutex> lock(_readyCheckLock);
     if (_readyCheckStarts.DropWhere([&party](ReadyCheckStart const& start) { return start.party == party; }))
-        _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
+        _hasReadyCheckStart.store(_readyCheckStarts.HasUnraised(), std::memory_order_relaxed);
 }
 
 // SMSG_SUMMON_REQUEST (WorldPackets::Movement::SummonRequest::Write, MovementPackets.cpp:1100): ObjectGuid SummonerGUID, then the
@@ -238,12 +238,27 @@ bool BotSession::PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) con
     return _readyCheckStarts.Peek(out, serial);
 }
 
+bool BotSession::PeekDeferredReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    return _readyCheckStarts.PeekDeferred(out, serial);
+}
+
+bool BotSession::DeferReadyCheckStart(uint64_t serial)
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    bool const raised = _readyCheckStarts.MarkRaised(serial);
+    if (raised)
+        _hasReadyCheckStart.store(_readyCheckStarts.HasUnraised(), std::memory_order_relaxed);
+    return raised;
+}
+
 bool BotSession::ConsumeReadyCheckStart(uint64_t serial)
 {
     std::lock_guard<std::mutex> lock(_readyCheckLock);
     bool const dropped = _readyCheckStarts.Drop(serial);
     if (dropped)
-        _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
+        _hasReadyCheckStart.store(_readyCheckStarts.HasUnraised(), std::memory_order_relaxed);
     return dropped;
 }
 
@@ -252,7 +267,7 @@ bool BotSession::ConsumeReadyCheckCategory(uint8_t category)
     std::lock_guard<std::mutex> lock(_readyCheckLock);
     bool const dropped = _readyCheckStarts.DropCategory(int8_t(category));
     if (dropped)
-        _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
+        _hasReadyCheckStart.store(_readyCheckStarts.HasUnraised(), std::memory_order_relaxed);
     return dropped;
 }
 

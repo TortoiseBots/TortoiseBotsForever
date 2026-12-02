@@ -2,11 +2,12 @@
 
 #
 #    TortoiseBots.Enable
-#        Description: Master switch. 0 = the module loads but does nothing and its commands refuse.
-#        Default:     0
+#        Description: Master switch. 1 = the module runs; a fresh install is populated (the pool, the dungeon-finder fill and
+#                     the battleground fill are on by default). 0 = the module loads but does nothing and its commands refuse.
+#        Default:     1
 #
 
-TortoiseBots.Enable = 0
+TortoiseBots.Enable = 1
 
 #
 #    TortoiseBots.Spike.FollowDistance
@@ -360,8 +361,9 @@ TortoiseBots.Dashboard.DataDir = ""
 #
 #    TortoiseBots.Dashboard.ArtDir
 #        Description: The ForeverCore art folder (maps/ and icons/) that tools/observability/scripts/gen_forever_art.py
-#                     wrote (the dashboard's -art-dir). Empty = no client art: the map keeps its plain grid and items keep
-#                     their text names.
+#                     wrote (the dashboard's -art-dir). Empty = the forever-art folder next to worldserver when the build
+#                     installed the generated art there; with neither, no client art: the map keeps its plain grid and
+#                     items keep their text names.
 #        Default:     ""
 #
 
@@ -784,13 +786,14 @@ TortoiseBots.Dashboard.TraceDir = ""
 #
 #    TortoiseBots.Pool.Enable
 #        Description: The bot pool: a set of level-1 characters the module creates itself and logs in as free bots on a schedule.
-#                     Off by default. With the key on but its tables missing, the pool is off and one error line names
-#                     forever/sql/characters/2026_11_20_01_tb_pool.sql. Starts automatically when the world is up if
-#                     TargetOnline > 0; `.tb pool stop` drains and pauses it until `.tb pool start` or the next restart.
-#        Default:     0
+#                     On by default, so a fresh install populates itself. With the key on but its tables missing, the pool is
+#                     off and one error line names forever/sql/characters/2026_11_20_01_tb_pool.sql. Starts automatically
+#                     when the world is up if TargetOnline > 0; `.tb pool stop` drains and pauses it until `.tb pool start`
+#                     or the next restart.
+#        Default:     1
 #
 
-TortoiseBots.Pool.Enable = 0
+TortoiseBots.Pool.Enable = 1
 
 #
 #    TortoiseBots.Pool.CreatePerMinute
@@ -892,10 +895,10 @@ TortoiseBots.Names.Surnames = 1
 #                     sessions first, never a dead or fighting bot.
 #                     0 to 5000.
 #                     `.tb pool population <n|low|high>` changes the target at runtime; `.reload config` puts this value back.
-#        Default:     0
+#        Default:     20 (a fresh install fills this many at startup)
 #
 
-TortoiseBots.Pool.TargetOnline = 0
+TortoiseBots.Pool.TargetOnline = 20
 
 #
 #    TortoiseBots.Pool.LoginsPerMinute
@@ -1087,12 +1090,13 @@ TortoiseBots.Run.EnterServerAreaTriggers = 0
 #    TortoiseBots.Bg.Enable
 #        Description: The battleground round: fill a human's WSG/AB queue with pool bots, accept the bots' invitations, take them
 #                     out of a queue that no longer wants them, let them leave a finished match and queue them at the area spirit
-#                     healer after a death. Off by default (a big feature ships behind a toggle); with it off no hook does any
-#                     work and no bot queues or accepts anything by itself.
-#        Default:     0
+#                     healer after a death. On by default, like the pool, so a fresh install can seed a match from its bots; the
+#                     switch still turns the round off, and with it off no hook does any work and no bot queues or accepts anything
+#                     by itself.
+#        Default:     1
 #
 
-TortoiseBots.Bg.Enable = 0
+TortoiseBots.Bg.Enable = 1
 
 #
 #    TortoiseBots.Bg.Maps

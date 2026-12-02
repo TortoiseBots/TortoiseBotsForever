@@ -18,7 +18,7 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
 | [`TortoiseBots.World.GuildOrderBotRank`](#tortoisebotsworldguildorderbotrank) | `1` | Gives every bot in a guild with a real player one shared rank. |
-| [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `0` | Keeps the tools crafting recipes need in the bot's bags. |
+| [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `1` | Keeps the tools crafting recipes need in the bot's bags. |
 | [`AiPlayerbot.GuildOrderBankWithdraw`](#aiplayerbotguildorderbankwithdraw) | `1` | Lets a craft order take a missing reagent out of the guild bank. |
 | [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `0` | Lets a capped order spend guild gold on auction purchases before its own gold. Off by default; turn it on after your own live check. |
 
@@ -32,7 +32,7 @@ When on, a bot joining such a guild takes the guild's bot rank (the lowest by de
 
 ### `AiPlayerbot.CraftToolsAlways`
 Keeps the tools a crafting recipe needs in the bot's bags.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
 When on, a bot never treats a profession tool as spare loot: the tools a crafting spell needs stay in its bags, so it never sells or auctions one. Off, a tool is treated like any other item the bot does not need. [`TortoiseBots.AutoTools`](../configuration.md#forevercore-module-keys-tortoisebotsconf) grants tools a bot is missing; this key keeps the ones it has.
 

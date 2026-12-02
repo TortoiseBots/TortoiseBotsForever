@@ -326,6 +326,52 @@ int main()
         CHECK(!pending.DropCategory(1), "an empty queue retires nothing");
     }
 
+    // 15b. A held confirm is marked raised: the poll stops seeing it (so it does not re-raise the same check every
+    //      tick), the reply sees it, and consuming it by serial settles both views. A newer check in the same category
+    //      replaces the raised one and is unraised again; DropCategory retires the raised check like any other.
+    {
+        struct StubStart
+        {
+            int8_t partyIndex;
+            uint64_t party;
+        };
+        using Serial = PendingStarts<StubStart>::Serial;
+        PendingStarts<StubStart> pending;
+        Serial const home = pending.Add({ 0, 10 });
+        Serial const instance = pending.Add({ 1, 20 });
+        CHECK(pending.HasUnraised(), "a fresh start is waiting for the engine");
+        CHECK(pending.MarkRaised(home), "the home start is handed to the engine");
+        CHECK(!pending.MarkRaised(9999), "an unknown serial cannot be raised");
+        StubStart out{};
+        Serial serial = 0;
+        CHECK(pending.Peek(out, serial) && out.party == 20 && serial == instance,
+            "the poll skips the raised start and sees the instance check");
+        CHECK(pending.PeekDeferred(out, serial) && out.party == 10 && serial == home,
+            "the reply sees the raised home check");
+        CHECK(pending.HasUnraised(), "the instance check still waits for the engine");
+        CHECK(pending.MarkRaised(instance), "the instance start is raised too");
+        CHECK(!pending.Peek(out, serial), "the poll has nothing left to raise");
+        CHECK(!pending.HasUnraised(), "no start waits for the engine");
+        CHECK(pending.PeekDeferred(out, serial) && out.party == 10 && serial == home,
+            "the reply still sees the oldest raised check");
+        CHECK(pending.Drop(home), "the answered check is consumed by its serial");
+        CHECK(pending.PeekDeferred(out, serial) && out.party == 20 && serial == instance,
+            "the reply sees the remaining raised check");
+        CHECK(pending.Drop(instance), "the last answered check is consumed");
+        CHECK(!pending.PeekDeferred(out, serial), "nothing is left for the reply");
+
+        // Replacing a raised check in the same category un-raises the replacement: the poll must raise it.
+        Serial const oldRaised = pending.Add({ 0, 30 });
+        CHECK(pending.MarkRaised(oldRaised), "the first home check is raised");
+        Serial const replacement = pending.Add({ 0, 31 });
+        CHECK(pending.MarkRaised(replacement), "the replacement is raised too");
+        CHECK(pending.DropCategory(0), "a raised check is still retired by its category");
+        pending.Add({ 0, 32 });
+        CHECK(pending.HasUnraised(), "a fresh replacement waits for the engine");
+        CHECK(pending.Peek(out, serial) && out.party == 32 && serial != replacement,
+            "the replacement after a raise is unraised and visible to the poll");
+    }
+
     // 16. A core check's answer is for the initiator the core named, and a manual order's is for the player who gave
     //     it, not for the bot's AI master: a group leader may order a party member's bot, and that bot's report and
     //     distance check must follow the leader's order. The master is only the fallback when the order names no

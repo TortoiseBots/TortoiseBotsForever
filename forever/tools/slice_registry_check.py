@@ -25,6 +25,10 @@ STRAT = os.path.join(ROOT, "ai", "playerbot", "strategy")
 SLICE_CTX = os.path.join(ROOT, "forever", "src", "slice", "SliceAiObjectContext.cpp")
 SLICE_LIST = os.path.join(ROOT, "forever", "SLICE-W4.txt")   # the newest list (W1 plus the W4 travel files; CMake reads the same file): the keys are closed against it
 SLICE_GUARD = os.path.join(ROOT, "forever", "src", "slice", "SliceMissingKeyGuard.h")
+SLICE_STUBS = os.path.join(ROOT, "forever", "src", "slice", "SliceLinkStubs.cpp")
+UNPORTED_H = os.path.join(ROOT, "ai", "playerbot", "UnportedFeatures.h")
+# The link stand-in count only falls: lower this by the number removed, and bump it deliberately for a new one.
+STANDIN_CEILING = 102
 
 # Full-build registries, in the order AiObjectContext::AiObjectContext adds them (first context wins a lookup).
 FULL = {
@@ -300,6 +304,27 @@ def guard_types():
     return set(types)
 
 
+def standins():
+    """The link stand-ins of SliceLinkStubs.cpp: their definitions, note helpers nobody calls, and the counted features."""
+    text = strip_comments(read(SLICE_STUBS))
+    signature = re.compile(r"^[A-Za-z_][\w:<>,*&\s]*?\(")
+    lines = text.splitlines()
+    defined = [line for line in lines
+               if line and not line[0].isspace()
+               and not line.startswith(("namespace", "}", "#", "using", "template", "class", "struct",
+                                        "enum", "static_assert", "inline void Note"))
+               and signature.match(line)]
+    notes = re.findall(r"inline\s+void\s+(Note\w+)\s*\(\s*\)", text)
+    dead = [name for name in notes if len(re.findall(r"\b%s\s*\(\s*\)" % name, text)) < 2]
+    features = sorted(set(re.findall(r"tbcompat::Feature::(\w+)", text)))
+    return defined, dead, features
+
+
+def declared_features():
+    """The ids of the closed table in ai/playerbot/UnportedFeatures.h."""
+    return set(re.findall(r"^\s*X\((\w+),", read(UNPORTED_H), flags=re.M))
+
+
 def main(argv):
     quiet = "--quiet" in argv
     try:
@@ -311,6 +336,26 @@ def main(argv):
     except (ParseError, OSError) as e:
         print("PARSE ERROR: %s" % e)
         return 2
+
+    stub_bad = []
+    try:
+        defined, dead_notes, stub_features = standins()
+        for name in dead_notes:
+            stub_bad.append("link stand-in note helper %s is never called: delete it" % name)
+        for name in stub_features:
+            if name not in declared_features():
+                stub_bad.append("link stand-in counts Feature::%s, which is not a row of UnportedFeatures.h" % name)
+        if len(defined) > STANDIN_CEILING:
+            stub_bad.append("link stand-ins: %d definitions, above the ceiling of %d (the count only falls: lower "
+                            "STANDIN_CEILING when a stand-in is removed, never raise it for a quiet addition)"
+                            % (len(defined), STANDIN_CEILING))
+    except (ParseError, OSError) as e:
+        print("PARSE ERROR: %s" % e)
+        return 2
+    print("link stand-ins: %d definitions counting %s"
+          % (len(defined), ", ".join(stub_features) if stub_features else "no feature"))
+    for problem in stub_bad:
+        print("    " + problem)
 
     counts = {k: len(sl[k]) for k in KINDS}
     PLURAL = {"strategy": "strategies", "action": "actions", "trigger": "triggers", "value": "values"}
@@ -364,8 +409,8 @@ def main(argv):
                 if unc:
                     extra += "  [stand-in lacks: %s]" % ", ".join(unc)
             print("    %s%s%s  <- %s" % (name, tag, extra, ", ".join(sorted(info["files"]))[:120]))
-    print("\nsummary: (a)=%d  (b)=%d keys to register or stub later" % (len(bad), total))
-    return 1 if bad else 0
+    print("\nsummary: (a)=%d  (b)=%d keys to register or stub later  stand-ins=%d" % (len(bad), total, len(defined)))
+    return 1 if bad or stub_bad else 0
 
 
 if __name__ == "__main__":

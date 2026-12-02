@@ -16,6 +16,7 @@ using ai::ReadyRebuffCapSec;
 using ai::ReadyRebuffDue;
 using ai::ReadyRebuffExpirySlackSec;
 using ai::ReadyRebuffGraceSec;
+using ai::ReadyRebuffShouldHold;
 
 int main()
 {
@@ -27,6 +28,15 @@ int main()
     CHECK(ReadyRebuffCapSec() == 30);
     CHECK(ReadyRebuffAnchorKey() == std::string("rebuff ready since"));
     std::cout << "  [PASS] grace, cap and anchor key are fixed\n";
+
+    // The defer decision: only a real incoming check, with the switch on and the bot out of combat, waits. A manual
+    // "ready" order is an explicit answer, and a bot in combat must answer now.
+    CHECK(ReadyRebuffShouldHold(true, false, true));
+    CHECK(!ReadyRebuffShouldHold(false, false, true));   // switch off: answer at once
+    CHECK(!ReadyRebuffShouldHold(true, true, true));     // in combat: answer at once
+    CHECK(!ReadyRebuffShouldHold(true, false, false));   // a manual order: answer at once
+    CHECK(!ReadyRebuffShouldHold(false, true, false));
+    std::cout << "  [PASS] defer decision covers switch, combat and a manual order\n";
 
     // No anchor: nothing deferred, never due.
     CHECK(!ReadyRebuffDue(0, 1000, false));

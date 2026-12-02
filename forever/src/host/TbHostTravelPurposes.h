@@ -42,12 +42,31 @@ std::vector<int32_t> AvailableClassTrainers(Player const* bot, uint32_t spendabl
 // The own-class spells those trainers teach this bot now, counted once per spell id (the chooser's search range reads it).
 uint32_t LearnableClassSpells(Player const* bot);
 
-// The named travel need ("should travel named::<qualifier>"). "trainer class": a free pool bot (sRandomBotFacade.IsFreeBot)
-// with no real player master, not parked by its last trainer visit (the "no travel purpose until::trainer class" stamp
-// TrainerAction sets), with a class trainer above that teaches it a spell the money its visit may spend pays for, and one
-// such trainer active in what the chooser's own search returns (ClassTrainerSearch, through `reachProbe`, the value's 30 s cache). Every other
-// qualifier: false (not ported on this core yet). The learnable list is cached per bot on its level, known spells and
-// required skills.
+// The trainer entries of one named-trainer type (mount, tradeskill, pet) with a row this bot can learn now at a price
+// `spendable` covers. TRAINER_TYPE_CLASS answers empty (it has its own table above). Ascending entry order.
+std::vector<int32_t> AvailableTrainerEntries(Player* bot, uint32_t type, uint32_t spendable);
+
+// The purse a named trainer trip may spend. The visit pays a mount trainer from the class budget (ForeverCore's Trainer
+// store has no mount type, so TrainerAction sees a class trainer); the other types use their own.
+uint32_t TrainerTripSpendable(PlayerbotAI* ai, uint32_t type);
+
+// The vendor entries that sell the bot's own race's mount of its current tier (normal below 60, epic at 60). Cached per
+// race and tier: the world sells the same mounts to every bot of a race.
+std::vector<int32_t> MountVendorEntries(Player* bot);
+
+// Builds the static trainer catalog and the mount-vendor index at boot (the first named-trainer ask would otherwise scan
+// every creature template on a bot tick). Cheap after the first call.
+void WarmTravelErrandData();
+
+// The named travel need ("should travel named::<qualifier>"). "trainer class": a free pool bot
+// (sRandomBotFacade.IsFreeBot) with no real player master, not parked by its last trainer visit (the "no travel purpose
+// until::trainer class" stamp TrainerAction sets), with a class trainer above that teaches it a spell the money its visit
+// may spend pays for, and one such trainer active in what the chooser's own search returns (ClassTrainerSearch, through
+// `reachProbe`, the value's 30 s cache). "trainer mount/trade/pet": the same trip for a trainer of that type, the mount
+// one only while the bot still needs its riding skill. "city": auction business in the first 20 minutes of the hour.
+// "guild meeting": the guild message of the day carries "Meeting: <location> <start> <end>" and the local clock is inside
+// the window. "mount": the bot wants an affordable mount and a vendor of its own race's tier exists. Every other
+// qualifier: false. The learnable lists are cached per bot on the level, known spells and required skills.
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier, ai::TravelProbeCache& reachProbe);
 
 // The numeric travel need ("need travel purpose::<purpose>") for the purposes the host answers: GatherMining and

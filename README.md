@@ -92,8 +92,9 @@ cmake --install build
 
 - `BUILD_TORTOISEBOTS=1` turns the module on. `TORTOISEBOTS_SLICE1=ON` builds the ported bot engine; without it the
   bots log in but do not think.
-- Install copies `tortoisebots.conf.dist` into `worldserver.conf.d/`. The module ships with
-  `TortoiseBots.Enable = 0`: set it to `1` in your `tortoisebots.conf` to start the bots.
+- Install copies `tortoisebots.conf.dist` into `worldserver.conf.d/`. A fresh install of the engine build is populated:
+  the module, the pool (`TargetOnline = 20`) and the battleground fill ship on, so bots arrive without configuration. Set
+  `TortoiseBots.Enable = 0` (or turn the pool/battleground fill off) for a quiet server.
 - The engine's own settings file, `aiplayerbot.conf`, must sit next to `worldserver.conf` (copy it from
   `forever/conf/aiplayerbot.conf.dist`); the module says so at startup when it is missing.
 - World database rows (dungeon plans and bosses) are in [`forever/sql/world`](forever/sql/world). The core's updater

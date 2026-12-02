@@ -56,8 +56,9 @@ long long NowMs()
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The spawn index: (map id, entry) -> the creature spawns of that entry on that map, for every entry some unit row names. One pass over the core's creature data
-// builds it (boot, and every successful reload): a check then looks up only its own plan's entries.
+// The spawn index: (map id, entry) -> the creature spawns of that entry on that map, for every entry a unit row or a plan step names. One pass over the core's
+// creature data builds it (boot, and every successful reload): a check then looks up only its own plan's entries, and the boss search every spawn of the boss
+// entry on the map (a pooled boss has several rows, one alive per reset, and only one of them can be the step's own).
 struct IndexedSpawn
 {
     SpawnRef ref;
@@ -73,12 +74,17 @@ SpawnIndex& InstalledIndex()
     return index;
 }
 
-SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>> const& store)
+SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>> const& store, ai::DungeonPlanTable const& plans)
 {
     std::unordered_set<uint32> wanted;
     for (auto const& [plan, units] : store)
         for (StepUnit const& unit : units)
             wanted.insert(unit.entry);
+    // A boss step's entry is indexed even when no unit row names the boss: the boss search reads every spawn row of its entry on the map.
+    for (ai::DungeonPlan const* plan : plans.All())
+        for (ai::PlanStep const& step : plan->steps)
+            if (step.entry)
+                wanted.insert(step.entry);
     SpawnIndex index;
     uint64 spawns = 0;
     auto const start = std::chrono::steady_clock::now();
@@ -98,6 +104,18 @@ SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>
     auto const ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     TC_LOG_INFO("server.loading", ">> Plan unit spawn index: {} spawns of {} entries on maps, {} ms (one pass over the creature data)", spawns, wanted.size(), ms);
     return index;
+}
+
+// Every indexed spawn of `entry` on `map` at the map's difficulty (the plan match's filter; a spawn row without a difficulty list is on every one).
+void AppendSpawnsOfEntry(SpawnIndex const& index, Map const* map, uint32 entry, std::vector<SpawnRef>& out)
+{
+    auto const it = index.find(IndexKey(map->GetId(), entry));
+    if (it == index.end())
+        return;
+    Difficulty const difficulty = map->GetDifficultyID();
+    for (IndexedSpawn const& spawn : it->second)
+        if (spawn.difficulties.empty() || std::find(spawn.difficulties.begin(), spawn.difficulties.end(), difficulty) != spawn.difficulties.end())
+            out.push_back(spawn.ref);
 }
 
 // Reads the table through the schema guard: false when the table or a column does not exist (`missing`), else the rows (an empty table gives none).
@@ -256,7 +274,6 @@ std::shared_ptr<PlanCheck const> CheckPlanOnMap(std::string const& planName, Map
         return cached;
 
     // The spawns of every entry the plan's rows name, on this map and difficulty, from the index.
-    Difficulty const difficulty = map->GetDifficultyID();
     SpawnIndex const& index = InstalledIndex();
     std::unordered_map<uint32, std::vector<SpawnRef>> filtered;
     SpawnLookup lookup = [&](uint32 entry) -> std::vector<SpawnRef> const*
@@ -265,11 +282,7 @@ std::shared_ptr<PlanCheck const> CheckPlanOnMap(std::string const& planName, Map
         if (hit != filtered.end())
             return &hit->second;
         std::vector<SpawnRef>& list = filtered[entry];
-        auto const it = index.find(IndexKey(map->GetId(), entry));
-        if (it != index.end())
-            for (IndexedSpawn const& spawn : it->second)
-                if (spawn.difficulties.empty() || std::find(spawn.difficulties.begin(), spawn.difficulties.end(), difficulty) != spawn.difficulties.end())
-                    list.push_back(spawn.ref);
+        AppendSpawnsOfEntry(index, map, entry, list);
         return &list;
     };
     auto check = std::make_shared<PlanCheck>(MatchPlanUnits(UnitsOfPlan(planName), lookup));
@@ -279,6 +292,14 @@ std::shared_ptr<PlanCheck const> CheckPlanOnMap(std::string const& planName, Map
     std::shared_ptr<PlanCheck const> result = check;
     Cache().Put(key, result, now);
     return result;
+}
+
+std::vector<SpawnRef> SpawnsOfEntryOnMap(Map const* map, uint32 entry)
+{
+    std::vector<SpawnRef> out;
+    if (map && entry)
+        AppendSpawnsOfEntry(InstalledIndex(), map, entry, out);
+    return out;
 }
 
 void FillUnitReloadHost(ai::PlanReloadHost& host)
@@ -311,7 +332,7 @@ void FillUnitReloadHost(ai::PlanReloadHost& host)
                 why += "; " + staged->units.refusals.front();
             return why + " (the server log names the first ten)";
         }
-        staged->index = BuildSpawnIndex(staged->units.store);
+        staged->index = BuildSpawnIndex(staged->units.store, next);
         return std::string();
     };
     host.install = [staged]()
@@ -354,7 +375,7 @@ void LoadDungeonStepUnits()
     StageUnitRows(rows, plans, staged.units);
     for (std::string const& line : staged.units.refusals)
         TC_LOG_ERROR("tortoisebots", "{}", line);
-    staged.index = BuildSpawnIndex(staged.units.store);
+    staged.index = BuildSpawnIndex(staged.units.store, plans);
     uint32 const kept = staged.units.load.kept, refused = staged.units.load.refused;
     size_t const planCount = staged.units.store.size();
     Install(std::move(staged));

@@ -133,6 +133,15 @@ constexpr std::uint8_t kBagZero = 255;            // INVENTORY_SLOT_BAG_0: the p
 constexpr std::uint8_t kBagStart = 30;            // INVENTORY_SLOT_BAG_START: the four worn bags
 constexpr std::uint8_t kReagentBagEnd = 35;       // REAGENT_BAG_SLOT_END: the reagent bag is slot 34
 constexpr std::uint8_t kBackpackStart = 35;       // INVENTORY_SLOT_ITEM_START
+constexpr std::uint8_t kEquipmentSlotEnd = 19;    // EQUIPMENT_SLOT_END: the worn slots are 0..18
+
+// Is this position a piece the character WEARS? That is the other place `.tb removeitem ... guid <guid>` may destroy an instance,
+// besides a bag stack. NO for the worn bags and the profession slots (the core's IsEquipmentPos counts them, but they are not worn
+// gear), child equipment, the bank, the keyring and every other slot.
+inline bool IsWornSlot(std::uint8_t bagSlot, std::uint8_t slot)
+{
+    return bagSlot == kBagZero && slot < kEquipmentSlotEnd;
+}
 
 // Is an item with this position one of the "bags" stacks `.tb removeitem` may destroy? YES: a stack in the backpack (the player's own slots from
 // kBackpackStart for `backpackSlots` slots), or in the contents of a worn bag or the reagent bag (the item's bag slot 30..34). NO: anything equipped, the

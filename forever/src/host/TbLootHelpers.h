@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "Bag.h"
+#include "Group.h"
+#include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "LootPackets.h"
 #include "Loot.h"
@@ -24,8 +26,11 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 
 #include "host/TbLootInspect.h"
+#include "host/TbHostMoved.h"
+#include "host/TbLootViewCompat.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollWon.h"
@@ -85,6 +90,22 @@ inline void MarkWindowAnnounced(Player const* bot, ObjectGuid const& owner)
     Memo()[bot->GetGUID()].windows.insert(owner);
 }
 
+// A piece the host itself moved into the bags (`.tb unequip`, or the displaced piece of a `.tb equip`) is not a pickup: the
+// next poll finds it already in the memo and announces nothing, so the bot's AI does not run equip upgrades for it. Only a bot
+// the poll has seeded (bagInit) has a memo to add to; before that the first poll takes the whole bag as its baseline anyway.
+// The same call enters the instance in the host-moved set (host/TbHostMoved.h), which the periodic equipment audit reads: a caller
+// moving the loadout by hand is not the automation's to undo, and the audit scans the whole bag, not only the instance a pickup named.
+inline void NoteBagItem(Player* bot, ObjectGuid const& item)
+{
+    if (!bot || item.IsEmpty())
+        return;
+    auto it = Memo().find(bot->GetGUID());
+    if (it == Memo().end() || !it->second.bagInit)
+        return;
+    it->second.bagItems.insert(item);
+    tbhost::hostmoved::Note(bot->GetGUID(), item);
+}
+
 // Announces the items a bot has just gained (the "item push result" event: weapons, armour, bags and quivers only), one
 // event per poll: the next pickup comes with the next check.
 template <class TriggerType>
@@ -117,6 +138,7 @@ inline void PollItemPush(Player* bot, BotLootMemo& memo, TriggerType& trigger)
     }
     for (auto it = memo.bagItems.begin(); it != memo.bagItems.end();)
         it = live.count(*it) ? std::next(it) : memo.bagItems.erase(it);
+    tbhost::hostmoved::Prune(bot->GetGUID(), live);
     for (Item* item : added)
     {
         memo.bagItems.insert(item->GetGUID());
@@ -207,6 +229,7 @@ inline void PollPacketEvent(Player* bot, std::string const& name, TriggerType& t
         return;
     }
 
+    lootview::PruneDeadViews(bot);
     for (std::pair<ObjectGuid const, Loot*> const& view : bot->GetAELootView())
     {
         Loot const* loot = view.second;
@@ -261,6 +284,7 @@ inline bool CastRollVote(Player* bot, ObjectGuid const& ownerGuid, uint32 slot, 
     if (!bot || !bot->GetSession() || !bot->IsInWorld() || slot > 255)
         return false;
     Loot* loot = nullptr;
+    lootview::PruneDeadViews(bot);
     for (std::pair<ObjectGuid const, Loot*> const& view : bot->GetAELootView())
         if (view.second && view.second->GetOwnerGUID() == ownerGuid)
             loot = view.second;
@@ -353,6 +377,7 @@ inline void ReleaseWindow(Player* bot, ObjectGuid const& guid)
 inline void ReleaseAllWindows(Player* bot, ObjectGuid const& guid)
 {
     std::vector<ObjectGuid> owners;
+    lootview::PruneDeadViews(bot);
     for (std::pair<ObjectGuid const, Loot*> const& view : bot->GetAELootView())
         if (view.second && view.second->GetOwnerGUID() != guid)
             owners.push_back(view.second->GetOwnerGUID());
@@ -368,6 +393,7 @@ inline void ReleaseAllWindows(Player* bot, ObjectGuid const& guid)
 inline bool TakeMoney(Player* bot)
 {
     Group* group = bot->GetGroup();
+    lootview::PruneDeadViews(bot);
     for (std::pair<ObjectGuid const, Loot*> const& view : bot->GetAELootView())
     {
         Loot const* loot = view.second;

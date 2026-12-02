@@ -360,6 +360,17 @@ float BotXpRate()
     return g_configReady ? sPlayerbotAIConfig.playerbotsXPrate : 1.0f;
 }
 
+LootBoostRates BotLootBoostRates()
+{
+    LootBoostRates rates;
+    if (g_configReady)
+    {
+        rates.uncommon = sPlayerbotAIConfig.botLootRateUncommon;
+        rates.rare = sPlayerbotAIConfig.botLootRateRare;
+    }
+    return rates;
+}
+
 void NoteBotSelfKill(Player* bot)
 {
     PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
@@ -383,6 +394,23 @@ void ApplyBotXpRate(Player* bot, uint32& amount)
     float const rate = BotXpRate();
     if (PoolXpMultiplierApplies(flags, rate))
         amount = BoostedKillXp(amount, rate);
+}
+
+bool HasActiveTravelTarget(Player* bot)
+{
+    if (!bot)
+        return false;
+    PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!pai || !pai->GetAiObjectContext())
+        return false;
+    ai::Value<ai::TravelTarget*>* value = pai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target");
+    ai::TravelTarget* target = value ? value->Get() : nullptr;
+    if (!target)
+        return false;
+    ai::TravelStatus const status = target->GetStatus();
+    return status != ai::TravelStatus::TRAVEL_STATUS_NONE &&
+        status != ai::TravelStatus::TRAVEL_STATUS_EXPIRED &&
+        status != ai::TravelStatus::TRAVEL_STATUS_COOLDOWN;
 }
 
 void NoteBotLevelChanged(Player* bot)
@@ -1022,9 +1050,11 @@ bool ConfigReady() { return false; }
 std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
 float BotXpRate() { return 1.0f; }
+LootBoostRates BotLootBoostRates() { return LootBoostRates(); }
 void NoteBotSelfKill(Player*) {}
 void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
+bool HasActiveTravelTarget(Player*) { return false; }
 AuctionHouseTrip ReadAuctionHouseTrip(Player*) { return {}; }
 uint32 DuelMinimumLevel() { return 10; }
 bool TryGetValidatedAreaLevel(uint32, int32&) { return false; }

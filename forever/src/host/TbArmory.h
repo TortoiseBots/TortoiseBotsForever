@@ -1,8 +1,9 @@
 // `.bot armory [botName]`: the gear readiness snapshot of the bots the caller
-// may order (the set `.bot who` lists), as TBM:ARMORY rows plus one equipment
-// strip per bot: the caller's visible bots. The
-// addon's `armory` verb reaches the same handler through the player entry
-// (host/TbAddonVerbs.cpp), so chat and addon answers never drift.
+// may order (claimed guild bots, the caller's autonomous alts in the guild,
+// and the caller's party bots), as TBM:ARMORY rows plus one equipment strip
+// per online bot. An offline claimed bot keeps its cached row and gets no
+// strip. The addon's `armory` verb reaches the same handler through the player
+// entry (host/TbAddonVerbs.cpp), so chat and addon answers never drift.
 #pragma once
 
 #include <string_view>

@@ -11,6 +11,7 @@
 
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "host/TbH3.h"
+#include "host/run/TbPlanUnits.h"
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunPlayerLedPure.h"
@@ -92,7 +93,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     Words const args = Split(tail);
     if (!RequireBuilt(handler, args, "run"))
         return false;
-    static char const* const usage = ".tb run start <leader> <plan> [from step <N> | from leg <leg>] [lead=player] | stop <leader> [reason] | pause <leader> | resume <leader> | status <leader|all> | events <leader> [since=<seq>] | decisions <leader|run> [since=<seq>] [limit=<n>]";
+    static char const* const usage = ".tb run start <leader> <plan> [from step <N> | from leg <leg>] [until boss|step <N>|leg <leg>] [lead=player] | stop <leader> [reason] | pause <leader> | resume <leader> | skip <leader> | status <leader|all> | events <leader> [since=<seq>] | decisions <leader|run> [since=<seq>] [limit=<n>] | list [<leader>] | mode <leader> | here [<leader>]";
     if (args.w.empty())
         return Fail(handler, args, "run", "missing-argument", usage);
     std::string const verb = Lower(args.w[0]);
@@ -103,12 +104,40 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return Fail(handler, args, "run", "bad-argument", "lead= takes player or bot (once): .tb run start <tank> <plan> lead=player");
 
     // ---- syntax first: nothing is read or changed before the words are known to be well formed ----
-    if (verb != "start" && verb != "stop" && verb != "pause" && verb != "resume" && verb != "status" && verb != "events" &&
-        verb != "decisions")
+    if (verb != "start" && verb != "stop" && verb != "pause" && verb != "resume" && verb != "skip" && verb != "status" &&
+        verb != "events" && verb != "decisions" && verb != "list" && verb != "mode" && verb != "here")
         return Fail(handler, args, "run", "unknown-verb", args.w[0]);
-    if (args.w.size() < 2)
+    // `.tb run list [<leader>]`: the loaded plans, and with a leader the legs of its run's plan. No run (and no leader) is needed.
+    if (verb == "list")
+    {
+        if (args.w.size() > 2)
+            return Fail(handler, args, "run", "unexpected-argument", args.w[2]);
+        ai::DungeonPlanTable& table = ai::GetDungeonPlans();
+        if (!table.Sealed())
+            return Fail(handler, args, "run", "not-loaded", "the dungeon plans are not loaded");
+        Reply reply(handler, args, "run");
+        reply.Begin();
+        std::vector<ai::DungeonPlan const*> plans = table.All();
+        std::sort(plans.begin(), plans.end(), [](ai::DungeonPlan const* a, ai::DungeonPlan const* b) { return a->name < b->name; });
+        for (ai::DungeonPlan const* plan : plans)
+        {
+            Rec line("plan");
+            line.S("plan", plan->name).N("map", plan->map).N("legs", int64(LegsOf(*plan).size())).N("steps", int64(plan->steps.size()));
+            reply.Line(line);
+        }
+        if (args.w.size() == 2)
+            if (RunRec* named = RunByName(args.w[1]))
+                if (named->run.plan)
+                    for (uint8 leg : LegsOf(*named->run.plan))
+                        reply.Line(LegRecord(*named->run.plan, leg));
+        Rec end("run");
+        end.S("verb", "list").N("plans", int64(plans.size()));
+        reply.End(end);
+        return true;
+    }
+    if (args.w.size() < 2 && verb != "here")
         return Fail(handler, args, "run", "missing-argument", usage);
-    std::string const leaderName = args.w[1];
+    std::string const leaderName = args.w.size() > 1 ? args.w[1] : std::string();
     uint32 since = 0;
     bool haveSince = false;
     // #307: `limit=` of `.tb run decisions`, already clamped to the read path's
@@ -118,14 +147,11 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     std::string reason;
     DungeonRun::StartFrom startFrom = DungeonRun::StartFrom::Beginning;
     std::string startFromValue;
+    DungeonRun::UntilArgs untilArgs;
     if (verb == "start")
     {
         if (startWords.size() < 3)
             return Fail(handler, args, "run", "missing-argument", ".tb run start <leader> <plan> [from step <N> | from leg <leg>] [lead=player]");
-        // A placed start (WC run 9: a short live proof starts at the failing leg) is bot-led only: `lead=player` is not combined with it
-        // (RUN-KNOBS-139-NOTES.md, Part 2).
-        if (leadWord == playerled::LeadWord::Player && startWords.size() > 3)
-            return Fail(handler, args, "run", "unexpected-argument", startWords[3]);
         // `from step <N>` (the step number the status line shows, from 0) or `from leg <number|name>`, the words and the resolution of
         // the Turtle `.bot run start ... from` (DungeonRun::ParseStartArgs).
         if (startWords.size() > 3)
@@ -133,11 +159,25 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             std::string joined;
             for (size_t i = 2; i < startWords.size(); ++i)
                 joined += (joined.empty() ? "" : " ") + Lower(startWords[i]);
-            DungeonRun::StartArgs const parsed = DungeonRun::ParseStartArgs(joined);
-            if (!parsed.ok || parsed.from == DungeonRun::StartFrom::Beginning || parsed.plan != Lower(startWords[2]))
-                return Fail(handler, args, "run", "unexpected-argument", startWords[3]);
-            startFrom = parsed.from;
-            startFromValue = parsed.value;
+            // `until boss|step N|leg L` first (any place after the plan): the rest is the plan and the placed start.
+            untilArgs = DungeonRun::TakeUntil(joined);
+            if (!untilArgs.ok)
+                return Fail(handler, args, "run", "bad-until", "until takes boss, step <N> or leg <name|N>: .tb run start <leader> <plan> until boss");
+            if (leadWord == playerled::LeadWord::Player && untilArgs.given)
+                return Fail(handler, args, "run", "until-player", "until is for bot-led runs: a player-led run follows you");
+            std::string const rest = untilArgs.rest;
+            if (!rest.empty())
+            {
+                DungeonRun::StartArgs const parsed = DungeonRun::ParseStartArgs(rest);
+                if (!parsed.ok || parsed.plan != Lower(startWords[2]))
+                    return Fail(handler, args, "run", "unexpected-argument", startWords[3]);
+                // A placed start (WC run 9: a short live proof starts at the failing leg) is bot-led only: `lead=player` is not
+                // combined with it (RUN-KNOBS-139-NOTES.md, Part 2). `until` was already refused for it above.
+                if (leadWord == playerled::LeadWord::Player && parsed.from != DungeonRun::StartFrom::Beginning)
+                    return Fail(handler, args, "run", "unexpected-argument", startWords[3]);
+                startFrom = parsed.from;
+                startFromValue = parsed.value;
+            }
         }
     }
     else if (verb == "stop")
@@ -197,16 +237,19 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         Player* leader = FindOnline(leaderName);
         // The one start preflight (TbRun.cpp): the access rules, the loaded plans, the plan and its placed start step. The provider
         // calls the same function with no handler, so a script gets the console's checks and the console's codes.
-        StartPreflight const check = PreflightStart(handler, leader, leaderName, startWords[2], startFrom, startFromValue);
+        StartPreflight const check = PreflightStart(handler, leader, leaderName, startWords[2], startFrom, startFromValue, untilArgs);
         if (!check.code.empty())
             return Fail(handler, args, "run", check.code, check.detail);
         // `leader` is the tank bot either way; with `lead=player` the sender is the player who leads and walks (a bot-led run is the default, D1).
         StartOutcome const started = leadWord == playerled::LeadWord::Player ? StartPlayerLedRun(SenderPlayer(handler), leader, check.plan, nowMs)
-                                                                             : StartRun(leader, check.plan, nowMs, check.fromStep);
+                                                                             : StartRun(leader, check.plan, nowMs, check.fromStep,
+                                                                                   check.untilStep, check.untilText);
         if (!started.code.empty())
             return Fail(handler, args, "run", started.code, started.detail);
         Rec end("run");
         end.S("verb", "start");
+        if (!started.warn.empty())
+            end.T("warn", started.warn);
         ReplyRun(handler, args, *started.rec, nowMs, end);
         return true;
     }
@@ -229,6 +272,72 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         // N6: the stand searches (once per request of the policy): ring points tested, navmesh queries, the worst single search.
         StandCost const& stands = StandTotals();
         end.N("stand_candidates", int64(stands.candidates)).N("stand_paths", int64(stands.pathQueries)).N("stand_max_us", stands.costUs);
+        reply.End(end);
+        return true;
+    }
+
+    // ---- mode: player-led or bot-led (a run is needed; no run answers no-run) ----
+    if (verb == "mode")
+    {
+        if (args.w.size() > 2)
+            return Fail(handler, args, "run", "unexpected-argument", args.w[2]);
+        RunRec* found = RunByName(leaderName);
+        Reply reply(handler, args, "run");
+        reply.Begin();
+        Rec line("run");
+        line.S("lead", leaderName).S("mode", found ? (IsPlayerLed(*found) ? "player" : "bot") : "no-run");
+        if (found)
+            line.T("text", PlayerLed::ModeText(found->pl, true));
+        reply.Line(line);
+        Rec end("run");
+        end.S("verb", "mode").S("lead", leaderName).B("run", found != nullptr);
+        reply.End(end);
+        return true;
+    }
+    // ---- here: the plan whose route passes nearest a character on its map (TB's `.bot run here`); a player-led run's commander first,
+    // else the named bot, else the sender. ----
+    if (verb == "here")
+    {
+        if (args.w.size() > 2)
+            return Fail(handler, args, "run", "unexpected-argument", args.w[2]);
+        Player* at = args.w.size() == 2 ? FindOnline(args.w[1]) : SenderPlayer(handler);
+        if (args.w.size() == 2)
+            if (RunRec* named = RunByName(args.w[1]))
+                if (!named->commander.IsEmpty())
+                    if (Player* commander = FindOnline(named->commanderName))
+                        at = commander;
+        if (!at || !at->IsInWorld())
+            return Fail(handler, args, "run", "no-commander", ".tb run here takes a leader in the world, or type it in game");
+        ai::DungeonPlanTable& table = ai::GetDungeonPlans();
+        if (!table.Sealed())
+            return Fail(handler, args, "run", "not-loaded", "the dungeon plans are not loaded");
+        ai::DungeonPlan const* best = nullptr;
+        float bestYd = 0.0f;
+        for (ai::DungeonPlan const* plan : table.All())
+        {
+            if (plan->map != at->GetMapId())
+                continue;
+            for (ai::PlanStep const& step : plan->steps)
+            {
+                if (step.x == 0.0f && step.y == 0.0f && step.z == 0.0f)
+                    continue;
+                float const yd = at->GetDistance(step.x, step.y, step.z);
+                if (!best || yd < bestYd)
+                {
+                    best = plan;
+                    bestYd = yd;
+                }
+            }
+        }
+        Reply reply(handler, args, "run");
+        reply.Begin();
+        Rec line("here");
+        line.S("bot", at->GetName()).N("map", at->GetMapId());
+        if (best)
+            line.S("plan", best->name).N("yd", int64(bestYd));
+        reply.Line(line);
+        Rec end("run");
+        end.S("verb", "here").B("plan", best != nullptr);
         reply.End(end);
         return true;
     }
@@ -360,10 +469,20 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         reply.End(end);
         return true;
     }
-    // One preflight for every verb that changes an existing run (stop, pause, resume): no-run or the leader's access rule.
+    // One preflight for every verb that changes an existing run (stop, pause, resume, skip): no-run or the leader's access rule.
     std::string code, detail;
     if (!PreflightRunControl(handler, rec, leaderName, code, detail))
         return Fail(handler, args, "run", code, detail);
+    if (verb == "skip")
+    {
+        SkipOutcome const skipped = SkipRun(*rec, nowMs);
+        if (!skipped.code.empty())
+            return Fail(handler, args, "run", skipped.code, skipped.detail);
+        Rec end("run");
+        end.S("verb", "skip");
+        ReplyRun(handler, args, *rec, nowMs, end);
+        return true;
+    }
     if (verb == "stop")
     {
         StopOutcome const stopped = StopRun(*rec, nowMs, reason.empty() ? std::string("by .tb run stop") : reason);

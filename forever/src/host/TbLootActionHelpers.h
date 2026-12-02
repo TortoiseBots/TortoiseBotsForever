@@ -79,11 +79,6 @@ inline float LootDistanceCompat(Player* /*bot*/, Creature* /*creature*/) { retur
 
 inline uint64 GroupIdKeyCompat(Group* group) { return tbhost::GuidKey(group->GetGUID()); }
 
-// The bot-only extra roll of green and blue drops is not ported: no extra rate, the roll never succeeds.
-template <class LootStoreType>
-inline float DropRateOfQualityCompat(LootStoreType& /*creatureLootStore*/, uint32 /*quality*/) { return 1.0f; }
-inline bool RollChanceCompat(float /*chance*/) { return false; }
-
 // Whether a corpse still has loot this bot may take: the core's own right.
 inline bool CorpseHasBodyLootForCompat(Player* bot, Creature* creature) { return CorpseAllowedToLootCompat(bot, creature); }
 

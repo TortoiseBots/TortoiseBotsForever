@@ -1,6 +1,12 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbAutoToolsPure.h"
+#include "host/TbHostAltBots.h"
+#include "host/TbHostAuction.h"
+#include "host/TbHostCapitalErrands.h"
+#include "host/TbHostTown.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/TbMountShop.h"
+#include "host/TbTownHelpers.h"
 #include "host/travel/TbClassTrainerSearch.h"
 #include "host/travel/TbGatherNodeSearch.h"
 #include "host/travel/TbGatherTripPlan.h"
@@ -8,13 +14,19 @@
 #include "host/travel/TbTrainerTripPlan.h"
 #include "host/travel/TbTravelCore.h"
 
+#include "runtime/HireLifecycle.h"
+#include "runtime/policy/ah/AhBuyerPolicy.h"
+
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/rpg/LocalPickPolicy.h"
+#include "playerbot/policy/travel/MountShopPolicy.h"
+#include "playerbot/policy/travel/TravelErrandPolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
+#include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/policy/town/TownErrandPolicy.h"
@@ -24,6 +36,8 @@
 #include "GameObject.h"
 #include "GameObjectData.h"
 #include "GridDefines.h"
+#include "Guild.h"
+#include "GuildMgr.h"
 #include "Log.h"
 #include "Map.h"
 #include "DB2Stores.h"
@@ -467,6 +481,292 @@ void ForEachLearnableClassSpell(Player const* bot, Visit&& visit)
         visit(*row);
 }
 
+// =====================================================================================================================
+// The other trainer trips (mount, tradeskill, pet): one catalog of every trainer's own rows, read once, and a per-bot
+// cache of the rows that are due now (the price is compared on every ask, as the class list does).
+// =====================================================================================================================
+
+struct CatalogRow
+{
+    uint32_t entry = 0;
+    uint32_t spellId = 0;
+    uint32_t taught = 0;
+    uint32_t cost = 0;
+    uint32_t reqSkillLine = 0;
+    uint32_t reqSkillRank = 0;
+    uint8_t reqLevel = 0;
+    std::array<uint32_t, 3> reqAbility = {};
+    Trainer::Type kind = Trainer::Type::None;
+    bool riding = false;
+    bool pet = false;
+};
+
+struct TrainerCatalog
+{
+    std::vector<CatalogRow> rows;
+    std::set<uint32_t> requiredSkills;
+    // state key: the spell ids each trip type's rows depend on (known, taught, prerequisites)
+    std::array<std::vector<uint32_t>, 4> relevantSpellsByType;
+};
+
+// A row that teaches a pet ability, read from the spell's own effects (the trainer's helper asserts the spell exists,
+// which a stale trainer row must not do at boot).
+bool TeachesPetAbilitySafe(SpellInfo const* info)
+{
+    if (!info)
+        return false;
+    for (SpellEffectInfo const& effect : info->GetEffects())
+        if ((effect.Effect == SPELL_EFFECT_LEARN_SPELL || effect.Effect == SPELL_EFFECT_LEARN_PET_SPELL) &&
+            effect.TriggerSpell && sSpellMgr->GetSpellInfo(effect.TriggerSpell, DIFFICULTY_NONE) &&
+            sSpellMgr->IsPetAbility(effect.TriggerSpell))
+            return true;
+    return false;
+}
+
+bool IsRidingSpellRow(uint32_t spellId)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!info)
+        return false;
+    for (SpellEffectInfo const& effect : info->GetEffects())
+        if (effect.IsEffect(SPELL_EFFECT_SKILL) && effect.MiscValue == SKILL_RIDING)
+            return true;
+    return false;
+}
+
+bool RowMatchesTrainerType(CatalogRow const& row, TrainerType type)
+{
+    if (type == TRAINER_TYPE_MOUNTS)
+        return row.riding && row.kind != Trainer::Type::Pet;
+    if (type == TRAINER_TYPE_TRADESKILLS)
+        return row.kind == Trainer::Type::Tradeskill;
+    if (type == TRAINER_TYPE_PETS)
+        return row.kind == Trainer::Type::Pet || row.pet;
+    return false;
+}
+
+TrainerCatalog const& Catalog()
+{
+    static TrainerCatalog const catalog = []()
+    {
+        TrainerCatalog out;
+        std::array<std::set<uint32_t>, 4> relevantByType;
+        for (auto const& [entry, info] : ObjectMgr::instance()->GetCreatureTemplates())
+        {
+            if (!(info.npcflag & UNIT_NPC_FLAG_TRAINER))
+                continue;
+            uint32_t const trainerId = ObjectMgr::instance()->GetCreatureDefaultTrainer(entry);
+            Trainer::Trainer const* trainer = trainerId ? ObjectMgr::instance()->GetTrainer(trainerId) : nullptr;
+            if (!trainer)
+                continue;
+            for (Trainer::Spell const& spell : trainer->GetSpells())
+            {
+                CatalogRow row;
+                row.entry = entry;
+                row.spellId = spell.SpellId;
+                row.taught = TaughtSpell(spell.SpellId);
+                row.cost = spell.MoneyCost;
+                row.reqLevel = spell.ReqLevel;
+                row.reqSkillLine = spell.ReqSkillLine;
+                row.reqSkillRank = spell.ReqSkillRank;
+                for (std::size_t i = 0; i < row.reqAbility.size() && i < spell.ReqAbility.size(); ++i)
+                    row.reqAbility[i] = spell.ReqAbility[i];
+                row.kind = trainer->GetType();
+                row.riding = IsRidingSpellRow(spell.SpellId);
+                row.pet = TeachesPetAbilitySafe(sSpellMgr->GetSpellInfo(spell.SpellId, DIFFICULTY_NONE));
+                if (row.reqSkillLine)
+                    out.requiredSkills.insert(row.reqSkillLine);
+                if (row.riding)
+                    out.requiredSkills.insert(SKILL_RIDING);
+                for (uint32_t type = 1; type <= 3; ++type)
+                    if (RowMatchesTrainerType(row, TrainerType(type)))
+                    {
+                        relevantByType[type].insert(row.spellId);
+                        if (row.taught)
+                            relevantByType[type].insert(row.taught);
+                        for (uint32_t req : row.reqAbility)
+                            if (req)
+                                relevantByType[type].insert(req);
+                    }
+                out.rows.push_back(row);
+            }
+        }
+        for (uint32_t type = 1; type <= 3; ++type)
+            out.relevantSpellsByType[type].assign(relevantByType[type].begin(), relevantByType[type].end());
+        return out;
+    }();
+    return catalog;
+}
+
+bool RowDueIgnoringMoney(Player const* bot, CatalogRow const& row)
+{
+    bool const known = bot->HasSpell(row.spellId) || (row.taught && bot->HasSpell(row.taught));
+    bool const classRaceOk = bot->IsSpellFitByClassAndRace(row.spellId);
+    bool prereqsOk = !row.reqSkillLine || bot->GetSkillValue(row.reqSkillLine) >= row.reqSkillRank;
+    for (uint32_t req : row.reqAbility)
+        if (req && !bot->HasSpell(req))
+            prereqsOk = false;
+    return ai::TrainerRankDueAndAffordable(known, bot->GetLevel(), row.reqLevel, classRaceOk, prereqsOk,
+        row.cost, 1.0f, UINT32_MAX);
+}
+
+bool TradeRowFitsBot(Player const* bot, CatalogRow const& row)
+{
+    if (!row.reqSkillLine)
+        return true;
+    if (bot->HasSkill(row.reqSkillLine))
+        return true;
+    // A first-rank primary the bot could still take up, but never a third (the factory grants two).
+    return row.reqSkillRank == 0 && IsPrimaryProfessionSkill(row.reqSkillLine) &&
+        bot->GetFreePrimaryProfessionPoints() > 0;
+}
+
+TrainerStateKey GenericStateKey(Player const* bot, TrainerType type)
+{
+    TrainerStateKey key;
+    key.level = bot->GetLevel();
+    std::vector<uint32_t> const& relevant = Catalog().relevantSpellsByType[uint32_t(type) & 3u];
+    key.knownSpells = TrainerSpellKnowledge(relevant, [bot](uint32_t id) { return bot->HasSpell(id); });
+    for (uint32_t skill : Catalog().requiredSkills)
+        key.requiredSkills = key.requiredSkills * 1000003u + bot->GetSkillValue(skill);
+    key.requiredSkills = key.requiredSkills * 1000003u + bot->GetFreePrimaryProfessionPoints();
+    return key;
+}
+
+struct GenericKindRows
+{
+    TrainerStateKey key;
+    bool built = false;
+    std::vector<std::pair<int32_t, uint32_t>> rows; // entry, cheapest due price
+};
+
+std::mutex& GenericCacheLock()
+{
+    static std::mutex lock;
+    return lock;
+}
+
+std::unordered_map<uint64_t, GenericKindRows>& GenericCache()
+{
+    static std::unordered_map<uint64_t, GenericKindRows> cache;
+    return cache;
+}
+
+uint64_t GenericCacheKey(Player const* bot, TrainerType type)
+{
+    return uint64_t(bot->GetGUID().GetCounter()) * 8u + uint64_t(type);
+}
+
+// The trainer entries of one type with a row this bot can learn now, the price left out (the ask compares it against the
+// purse it may spend). Cached per bot and type on the level, the known spells and the skills the catalog names.
+std::vector<std::pair<int32_t, uint32_t>> GenericTrainerRows(Player const* bot, TrainerType type)
+{
+    std::lock_guard<std::mutex> guard(GenericCacheLock());
+    if (GenericCache().size() > 4096) // a long-lived realm drops the states of bots that logged out long ago
+        GenericCache().clear();
+    GenericKindRows& cached = GenericCache()[GenericCacheKey(bot, type)];
+    TrainerStateKey const now = GenericStateKey(bot, type);
+    if (cached.built && cached.key == now)
+        return cached.rows;
+
+    cached.key = now;
+    cached.built = true;
+    cached.rows.clear();
+    std::map<int32_t, uint32_t> cheapest;
+    for (CatalogRow const& row : Catalog().rows)
+    {
+        if (!RowMatchesTrainerType(row, type))
+            continue;
+        if (type == TRAINER_TYPE_TRADESKILLS && !TradeRowFitsBot(bot, row))
+            continue;
+        if (!RowDueIgnoringMoney(bot, row))
+            continue;
+        auto found = cheapest.find(int32_t(row.entry));
+        if (found == cheapest.end() || row.cost < found->second)
+            cheapest[int32_t(row.entry)] = row.cost;
+    }
+    cached.rows.assign(cheapest.begin(), cheapest.end());
+    return cached.rows;
+}
+
+bool ManualBool(ai::AiObjectContext* context, std::string const& key)
+{
+    if (!context)
+        return false;
+    if (ai::Value<bool>* value = context->GetValue<bool>("manual bool", key))
+        return value->Get();
+    return false;
+}
+
+time_t ManualTime(ai::AiObjectContext* context, std::string const& key)
+{
+    if (!context)
+        return 0;
+    if (ai::Value<time_t>* value = context->GetValue<time_t>("manual time", key))
+        return value->Get();
+    return 0;
+}
+
+float TrainerTripWindow(Player const* bot, PlayerbotAI* ai, TrainerType type)
+{
+    bool const masterless = sRandomBotFacade.IsFreeBot(bot->GetGUID().GetCounter()) && !ai->HasRealPlayerMaster();
+    if (type == TRAINER_TYPE_CLASS)
+        return ClassTrainerRequestMaxDistance(masterless, bot->GetLevel(), LearnableClassSpells(bot), 10000.0f);
+    return CampRequestMaxDistance(masterless, bot->GetLevel(), 10000.0f);
+}
+
+bool AnyActiveTrainerInReach(Player* bot, std::vector<int32_t> const& entries, float window,
+    ai::TravelProbeCache& reachProbe)
+{
+    if (entries.empty())
+        return false;
+    return reachProbe.Get([&]()
+    {
+        ai::PlayerTravelInfo const info(bot);
+        // Same search the chooser runs for the request: one acceptance rule for the need and the pick.
+        ai::PartitionedTravelList const found = sTravelMgr.GetPartitions(ai::WorldPosition(bot),
+            ai::travelPartitions, info, uint32_t(ai::TravelDestinationPurpose::Trainer), entries, false, window);
+        for (auto const& [partition, points] : found)
+            for (ai::TravelPoint const& point : points)
+                if (ai::TravelDestination* trainer = std::get<0>(point); trainer && trainer->IsActive(bot, info))
+                    return true;
+        return false;
+    });
+}
+
+// item id -> the vendor creatures that sell it, for the own-race mount items only (the rest of a vendor's stock is not a
+// mount errand). Built once at boot; the per-race and tier list reads it instead of rescanning every template.
+std::map<uint32_t, std::vector<int32_t>> const& MountVendorItemIndex()
+{
+    static std::map<uint32_t, std::vector<int32_t>> const index = []()
+    {
+        std::set<uint32_t> mountItems;
+        for (uint8_t race = 1; race <= 10; ++race)
+            for (MountShopPolicy::MountTier tier :
+                { MountShopPolicy::MountTier::Normal, MountShopPolicy::MountTier::Epic })
+                for (uint32_t item : MountShopPolicy::GetRacialMounts(race, tier))
+                    mountItems.insert(item);
+
+        std::map<uint32_t, std::vector<int32_t>> out;
+        for (auto const& [entry, info] : ObjectMgr::instance()->GetCreatureTemplates())
+        {
+            if (!(info.npcflag & UNIT_NPC_FLAG_VENDOR))
+                continue;
+            VendorItemData const* items = ObjectMgr::instance()->GetNpcVendorItemList(entry);
+            if (!items)
+                continue;
+            for (uint32_t slot = 0; slot < items->GetItemCount(); ++slot)
+            {
+                VendorItem const* item = items->GetItem(slot);
+                if (item && mountItems.count(item->item))
+                    out[item->item].push_back(int32_t(entry));
+            }
+        }
+        return out;
+    }();
+    return index;
+}
+
 } // namespace
 
 uint32_t CreaturePurposes(CreatureTemplate const& info)
@@ -509,6 +809,57 @@ uint32_t LearnableClassSpells(Player const* bot)
     std::set<uint32_t> spells;
     ForEachLearnableClassSpell(bot, [&](ClassRow const& row) { spells.insert(row.spellId); });
     return uint32_t(spells.size());
+}
+
+std::vector<int32_t> AvailableTrainerEntries(Player* bot, uint32_t type, uint32_t spendable)
+{
+    std::vector<int32_t> entries;
+    if (!bot || type == TRAINER_TYPE_CLASS)
+        return entries;
+    for (auto const& [entry, cost] : GenericTrainerRows(bot, TrainerType(type)))
+        if (cost <= spendable)
+            entries.push_back(entry);
+    return entries;
+}
+
+uint32_t TrainerTripSpendable(PlayerbotAI* ai, uint32_t type)
+{
+    TrainerType const visitType =
+        type == TRAINER_TYPE_MOUNTS ? TRAINER_TYPE_CLASS : static_cast<TrainerType>(type);
+    return ai::TrainerSpendableMoney(ai, visitType);
+}
+
+std::vector<int32_t> MountVendorEntries(Player* bot)
+{
+    if (!bot)
+        return {};
+    bool const epic = mountshop::IsEpicTier(bot->GetLevel());
+    uint32_t const key = (uint32_t(bot->GetRace()) << 1) | (epic ? 1u : 0u);
+
+    static std::mutex mutex;
+    static std::map<uint32_t, std::vector<int32_t>> cache;
+    std::lock_guard<std::mutex> guard(mutex);
+    auto found = cache.find(key);
+    if (found != cache.end())
+        return found->second;
+
+    std::set<int32_t> entries;
+    auto const& index = MountVendorItemIndex();
+    for (uint32_t item : MountShopPolicy::GetRacialMounts(bot->GetRace(),
+             epic ? MountShopPolicy::MountTier::Epic : MountShopPolicy::MountTier::Normal))
+    {
+        auto const it = index.find(item);
+        if (it != index.end())
+            entries.insert(it->second.begin(), it->second.end());
+    }
+    cache[key] = std::vector<int32_t>(entries.begin(), entries.end());
+    return cache[key];
+}
+
+void WarmTravelErrandData()
+{
+    (void)Catalog();
+    (void)MountVendorItemIndex();
 }
 
 ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai::PlayerTravelInfo const& info,
@@ -1048,8 +1399,91 @@ void DrainGatherProbes()
 
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier, ai::TravelProbeCache& reachProbe)
 {
-    if (qualifier != "trainer class" || !ai || !bot)
+    if (!ai || !bot)
         return false;
+
+    ai::AiObjectContext* const context = ai->GetAiObjectContext();
+    bool const freeBot = sRandomBotFacade.IsFreeBot(bot);
+    bool const realPlayerMaster = ai->HasRealPlayerMaster();
+    bool const autonomousAlt = tbhost::altbots::IsAutonomous(bot->GetGUID());
+
+    if (qualifier == "city")
+    {
+        if (!freeBot || realPlayerMaster)
+            return false;
+
+        // The capital's business is the auction house: stock worth listing, or the organic shopping trip. The seller
+        // leg has no phase gate of its own; the buyer leg does (AhBuyerTripNeeded) and the city errand shares the
+        // first 20 minutes of the hour, as on the Turtle side.
+        uint32_t const rpgPhase = ai->GetFixedBotNumber(BotTypeNumber::RPG_PHASE_NUMBER, ai::kBuyerTripPhaseMax, 1);
+        bool const auctionBusiness = tbhost::ah::IsWorldAuctionEnabled() &&
+            (tbhost::errands::AhSellableItemCount(bot) > 0 ||
+             (ai::BuyerTripPhaseOpen(rpgPhase) && ai::AhBuyerTripNeeded(ai)));
+
+        return ai::travel_errand::CityTripAllowed(bot->GetLevel(), autonomousAlt,
+            ai::WorldPosition(bot).isOverworld(), ManualBool(context, "is travel refresh"), auctionBusiness, rpgPhase);
+    }
+
+    if (qualifier == "guild meeting")
+    {
+        if (!bot->GetGuildId())
+            return false;
+        Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId());
+        if (!guild)
+            return false;
+
+        std::string location;
+        uint32_t startMinute = 0, endMinute = 0;
+        if (!ai::travel_errand::ParseGuildMeetingMotd(guild->GetMOTD(), location, startMinute, endMinute))
+            return false;
+
+        time_t const now = time(nullptr);
+        tm local = {};
+#if defined(_WIN32)
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        return ai::travel_errand::MeetingWindowOpen(uint32_t(local.tm_hour * 60 + local.tm_min), startMinute, endMinute);
+    }
+
+    if (qualifier == "mount")
+    {
+        return ai::travel_errand::MountVendorTripAllowed(freeBot, realPlayerMaster, autonomousAlt,
+            TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
+            mountshop::NeedsAffordableMount(bot), !MountVendorEntries(bot).empty());
+    }
+
+    if (qualifier.compare(0, 7, "trainer") != 0)
+        return false;
+
+    TrainerType trainerType = TRAINER_TYPE_CLASS;
+    if (qualifier == "trainer mount")
+        trainerType = TRAINER_TYPE_MOUNTS;
+    else if (qualifier == "trainer trade")
+        trainerType = TRAINER_TYPE_TRADESKILLS;
+    else if (qualifier == "trainer pet")
+        trainerType = TRAINER_TYPE_PETS;
+    else if (qualifier != "trainer class")
+        return false;
+
+    bool const parked = ManualTime(context, "no travel purpose until::" + qualifier) > time(nullptr);
+    if (trainerType != TRAINER_TYPE_CLASS)
+    {
+        if (!ai::travel_errand::TrainerTripAllowed(freeBot, realPlayerMaster, parked, autonomousAlt, false))
+            return false;
+
+        // A riding trip only exists while the bot still needs its riding skill; the mount itself is the "mount" errand.
+        if (trainerType == TRAINER_TYPE_MOUNTS && mountshop::NeedOf(bot) != mountshop::Need::TrainRiding)
+            return false;
+        // Pet abilities train the hunter's own pet, so a bot without one has nothing to learn there.
+        if (trainerType == TRAINER_TYPE_PETS && (bot->GetClass() != CLASS_HUNTER || !bot->GetPet()))
+            return false;
+
+        std::vector<int32_t> const entries =
+            AvailableTrainerEntries(bot, trainerType, TrainerTripSpendable(ai, trainerType));
+        return AnyActiveTrainerInReach(bot, entries, TrainerTripWindow(bot, ai, trainerType), reachProbe);
+    }
 
     TrainerTripFacts facts;
     facts.freeBot = sRandomBotFacade.IsFreeBot(bot);

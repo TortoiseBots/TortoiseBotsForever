@@ -243,8 +243,9 @@ namespace ai
                 creators["judgement of light"] = [](PlayerbotAI* ai) { return new JudgementOfLightTrigger(ai); };
                 creators["seal"] = [](PlayerbotAI* ai) { return new SealTrigger(ai); };
                 creators["seal in melee"] = [](PlayerbotAI* ai) { return new SealInMeleeTrigger(ai); };
-                creators["prot seal of wisdom"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of wisdom", true); };
-                creators["prot seal of righteousness"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of righteousness", false); };
+                creators["prot seal of wisdom"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of wisdom", TortoiseBots::ProtPaladinSeal::Wisdom); };
+                creators["prot seal of righteousness"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of righteousness", TortoiseBots::ProtPaladinSeal::Righteousness); };
+                creators["prot seal of fury"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of fury", TortoiseBots::ProtPaladinSeal::Fury); };
                 creators["judgement upkeep seal of wisdom"] = [](PlayerbotAI* ai) { return new JudgementUpkeepTrigger(ai, "judgement upkeep seal of wisdom", JudgementUpkeepTrigger::Step::SealWisdom); };
                 creators["judgement upkeep seal of light"] = [](PlayerbotAI* ai) { return new JudgementUpkeepTrigger(ai, "judgement upkeep seal of light", JudgementUpkeepTrigger::Step::SealLight); };
                 creators["judgement upkeep"] = [](PlayerbotAI* ai) { return new JudgementUpkeepTrigger(ai, "judgement upkeep", JudgementUpkeepTrigger::Step::Judge); };
@@ -413,6 +414,9 @@ namespace ai
                 creators["seal of wisdom"] = [](PlayerbotAI* ai) { return new CastSealOfWisdomAction(ai); };
                 creators["seal of justice"] = [](PlayerbotAI* ai) { return new CastSealOfJusticeAction(ai); };
                 creators["seal of righteousness"] = [](PlayerbotAI* ai) { return new CastSealOfRighteousnessAction(ai); };
+                creators["seal of fury"] = [](PlayerbotAI* ai) { return new CastSealOfFuryAction(ai); };
+                creators["fury judgement"] = [](PlayerbotAI* ai) { return new CastFuryJudgementAction(ai); };
+                creators["fury judgement on attacker"] = [](PlayerbotAI* ai) { return new CastFuryJudgementOnAttackerAction(ai); };
                 creators["flash of light"] = [](PlayerbotAI* ai) { return new CastFlashOfLightAction(ai); };
                 creators["exorcism"] = [](PlayerbotAI* ai) { return new CastExorcismAction(ai); };
                 creators["judgement"] = [](PlayerbotAI* ai) { return new CastJudgementAction(ai); };

@@ -45,7 +45,8 @@ class RevFix2(unittest.TestCase):
 
     def test_the_run_records_the_instance_with_the_point(self):
         orders = text("run/TbRunOrders.cpp")
-        self.assertIn('batch.Add(lead, "move-direct", true, true);', orders)
+        # the lead's direct order is a party-wide crossing: no single decisive slot, every slot must succeed
+        self.assertIn('batch.Add(lead, "move-direct", false, true, true);', orders)
         self.assertIn("batch.Back().instance = lead->GetInstanceId();", orders)
 
     def test_the_queue_carries_the_instance(self):

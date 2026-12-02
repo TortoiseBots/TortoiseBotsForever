@@ -86,6 +86,7 @@ struct BotFacts
     std::uint64_t groupLeader = 0;
     bool leaderIsBot = false;
     bool inRun = false;
+    bool runOrders = false;    // AiPlayerbot.DungeonRunBotKeysForPlayers: a tactical order may reach a bot in a running run (the run pauses itself)
     std::uint64_t hirer = 0;   // the recorded hirer of a hired companion (HireLifecycle::GetMaster), 0 = not a hire
     bool guildControl = false; // a guild bot the caller claimed, or one of the caller's guild when the caller's rank may edit officer notes
 };
@@ -111,8 +112,11 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
         return Verdict::Allowed;                 // nothing is addressed, so no bot rule applies
     if (!bot.isBot)
         return Verdict::NotABot;
-    if (bot.inRun)
-        return Verdict::InRun;                   // every caller, GMs included (`.tb run pause` is the GM's way)
+    // A running dungeon run refuses every caller, GMs included (`.tb run pause` is the GM's way). With AiPlayerbot.DungeonRunBotKeysForPlayers
+    // on (the player bot-key switch), a TACTICAL order is let through instead and the run sees it as an outside order and pauses itself;
+    // owner verbs stay refused.
+    if (bot.inRun && !(bot.runOrders && tier == Tier::Tactical))
+        return Verdict::InRun;
     if (caller.gm)
         return Verdict::Allowed;
     // The bot's own Battle.net account. Account 0 is "unknown", never a match between two characters without one.

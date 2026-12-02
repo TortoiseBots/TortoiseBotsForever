@@ -1,11 +1,14 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbArmory.h"
 #include "host/TbAddonArmoryPure.h"
+#include "host/TbArmoryPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "host/TbHostAltBots.h"
 #include "host/gear/TbGearGen.h"
 #include "host/player/TbPlayerCmd.h"
+#include "runtime/ClaimLifecycle.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "runtime/policy/armory/ArmoryPolicy.h"
 #include "TbBotMgr.h"
@@ -13,6 +16,7 @@
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
 
+#include "CharacterCache.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Group.h"
@@ -20,11 +24,11 @@
 #include "Player.h"
 #include "SharedDefines.h"
 
-#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -172,19 +176,77 @@ std::uint32_t FillEquipment(Player* bot, std::uint32_t enchantSlotMask, std::vec
     return ilvlCount ? (ilvlSum + ilvlCount / 2) / ilvlCount : 0;
 }
 
-// The bots `.bot who` lists, by name: the Armory set on this build.
-std::vector<Player*> ArmoryBots(Player* requester)
+// One candidate's identity: the live player while it is in the world, else
+// the core's character cache. The cache is what lets a claimed bot that is
+// not logged in keep its row (name, class and level) in the snapshot.
+ArmoryCandidate CandidateFor(ObjectGuid const& guid, Player* requester)
 {
-    std::vector<Player*> bots;
+    ArmoryCandidate candidate;
+    candidate.guidLow = std::uint32_t(guid.GetCounter());
+    Group* group = requester->GetGroup();
+    candidate.inGroup = group && group->IsMember(guid);
+
+    Player* bot = ObjectAccessor::FindPlayer(guid);
+    if (bot && bot->IsInWorld())
+    {
+        candidate.name = bot->GetName();
+        candidate.classId = bot->GetClass();
+        candidate.level = bot->GetLevel();
+        candidate.online = true;
+        return candidate;
+    }
+    if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
+    {
+        candidate.name = entry->Name;
+        candidate.classId = entry->Class;
+        candidate.level = entry->Level;
+    }
+    return candidate;
+}
+
+// The claimed-roster snapshot: the guild bots the caller controls, then the
+// caller's own autonomous alts in the caller's guild (the Guild tab's rows).
+std::vector<ArmoryCandidate> ClaimedCandidates(Player* requester)
+{
+    std::vector<ArmoryCandidate> claimed;
+    for (std::uint32_t guidLow : ClaimLifecycle::Instance().GetControlledBots(requester))
+        claimed.push_back(CandidateFor(ObjectGuid::Create<HighGuid::Player>(guidLow), requester));
+
+    if (!requester->GetGuildId())
+        return claimed;
+    std::uint32_t const callerBnet = requester->GetSession() ? requester->GetSession()->GetBattlenetAccountId() : 0;
+    if (!callerBnet)
+        return claimed;
     for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
     {
-        Player* bot = ObjectAccessor::FindPlayer(guid);
-        if (!bot || !bot->IsInWorld() || !player::VisibleToCaller(requester, bot))
+        std::uint32_t const guidLow = std::uint32_t(guid.GetCounter());
+        if (!tbhost::altbots::IsAutonomous(guid) || tbhost::altbots::OwnerBnetOf(guidLow) != callerBnet)
             continue;
-        bots.push_back(bot);
+        Player* alt = ObjectAccessor::FindPlayer(guid);
+        if (!alt || alt->GetGuildId() != requester->GetGuildId())
+            continue;
+        claimed.push_back(CandidateFor(guid, requester));
     }
-    std::sort(bots.begin(), bots.end(), [](Player* left, Player* right) { return left->GetName() < right->GetName(); });
-    return bots;
+    return claimed;
+}
+
+// The party bots the caller may order, in group order.
+std::vector<ArmoryCandidate> PartyCandidates(Player* requester)
+{
+    std::vector<ArmoryCandidate> party;
+    Group* group = requester->GetGroup();
+    if (!group)
+        return party;
+    for (GroupReference const& reference : group->GetMembers())
+    {
+        Player* member = reference.GetSource();
+        if (!member || member == requester || !member->IsInWorld())
+            continue;
+        if (!BotMgr::Instance().IsBot(member->GetGUID()) || !player::VisibleToCaller(requester, member))
+            continue;
+        party.push_back(CandidateFor(member->GetGUID(), requester));
+    }
+    return party;
 }
 
 } // namespace
@@ -194,14 +256,15 @@ bool HandleArmory(Player* player, std::string_view tail)
     if (!player)
         return false;
 
-    std::vector<Player*> bots = ArmoryBots(player);
+    std::vector<ArmoryCandidate> const bots = ArmorySet(ClaimedCandidates(player), PartyCandidates(player));
     std::string const wanted = Trim(tail);
+    std::vector<ArmoryCandidate> rows = bots;
     if (!wanted.empty())
     {
         std::string const lowerWanted = Lower(wanted);
-        std::vector<Player*> match;
-        for (Player* bot : bots)
-            if (Lower(bot->GetName()) == lowerWanted)
+        std::vector<ArmoryCandidate> match;
+        for (ArmoryCandidate const& bot : bots)
+            if (Lower(bot.name) == lowerWanted)
             {
                 match.push_back(bot);
                 break;
@@ -212,31 +275,34 @@ bool HandleArmory(Player* player, std::string_view tail)
                 "'" + wanted + "' is not in your armory (the bots you can order).");
             return true;
         }
-        bots = std::move(match);
+        rows = std::move(match);
     }
 
     std::uint32_t const enchantSlotMask = gear::GearEnchantSlotMask();
-    Group* group = player->GetGroup();
-    player::Say(player, BeginLine(bots.size()));
-    for (Player* bot : bots)
+    player::Say(player, BeginLine(rows.size()));
+    for (ArmoryCandidate const& candidate : rows)
     {
-        RowWire row;
-        row.name = bot->GetName();
-        row.classId = bot->GetClass();
-        row.level = bot->GetLevel();
-        row.online = true;
-        row.inGroup = group && group->IsMember(bot->GetGUID());
-        FillLiveRow(bot, row);
-
+        RowWire live;
         std::vector<std::string> entries;
-        row.averageIlvl = FillEquipment(bot, enchantSlotMask, entries);
+        if (candidate.online)
+        {
+            Player* bot = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(candidate.guidLow));
+            if (bot && bot->IsInWorld())
+            {
+                FillLiveRow(bot, live);
+                live.averageIlvl = FillEquipment(bot, enchantSlotMask, entries);
+            }
+        }
 
-        player::Say(player, RowLine(row));
-        for (std::string const& line : EquipmentLines(row.name, entries))
-            player::Say(player, line);
+        ArmoryRowPlan const plan = PlanRow(candidate, live, entries);
+        player::Say(player, RowLine(plan.row));
+        // Only a live player has gear to read: an offline row carries no strip.
+        if (plan.row.online)
+            for (std::string const& line : EquipmentLines(plan.row.name, plan.equipment))
+                player::Say(player, line);
     }
-    player::Say(player, EndLine(bots.size()));
-    player::Say(player, "TortoiseBots: armory: ok " + std::to_string(bots.size()) + " bot(s)");
+    player::Say(player, EndLine(rows.size()));
+    player::Say(player, "TortoiseBots: armory: ok " + std::to_string(rows.size()) + " bot(s)");
     return true;
 }
 

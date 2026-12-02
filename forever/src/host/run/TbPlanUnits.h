@@ -51,6 +51,10 @@ constexpr long long kPlanCheckMinRefreshMs = 1000;
 std::shared_ptr<PlanCheck const> CheckPlanOnMap(std::string const& plan, Map const* map, bool refresh);
 void ClearPlanChecks();
 
+// Every spawn row of `entry` on `map` at the map's difficulty, from the same index (a pooled boss has one row per spot and one of them alive per reset).
+// Empty when the entry is not indexed or has no row on the map. The caller observes each spawn id against its own instance.
+std::vector<SpawnRef> SpawnsOfEntryOnMap(Map const* map, uint32 entry);
+
 // For `.tb plan reload`: fills `host` (ai::ReloadDungeonPlans) so the unit rows are read, checked against the NEW plan table and indexed into temporaries, and
 // installed (with the cache cleared) only when the plan tables, the tactics and the units all pass: otherwise nothing changes. host.table stays empty when
 // there is nothing to do (the unit table was never read and still does not exist).

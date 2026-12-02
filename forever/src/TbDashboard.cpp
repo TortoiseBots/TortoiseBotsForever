@@ -5,6 +5,7 @@
 #include "host/TbBehaviourStats.h"
 #include "host/TbDashboardAutostartPure.h"
 #include "host/TbEngineBrain.h"
+#include "host/raids/TbObservedRaids.h"
 #include "host/TbTalents.h"
 #include "host/TbTalentsPure.h"
 #include "host/pool/TbPoolRegistry.h"
@@ -58,6 +59,7 @@
 #include <optional>
 #include <sstream>
 #include <vector>
+#include <utility>
 
 namespace TortoiseBots::Dashboard
 {
@@ -91,6 +93,7 @@ struct Sender
     std::string traceDir; // where the dungeon run summaries go (the dashboard's -trace-dir)
     uint32 serverInfoSinceMs = 0;
     uint32 statsSinceMs = 0;
+    size_t raidOffset = 0;   // the first raid group the next RAIDS cycle lists (the rows rotate past 40)
     bool serverInfoSent = false;
     TortoiseBots::PlayerLagWindow tickWindow{ 30000 };
     std::vector<std::string> events;   // BOT_EVENTS rows waiting for the next cycle
@@ -885,37 +888,26 @@ void SendDungeonMobs(std::vector<Player*> const& bots, uint64 seq, time_t now)
     Send(ss.str());
 }
 
-// RAIDS: every raid group with a bot in it: leader, where the leader is, the members with their subgroup and whether they are online.
+// RAIDS: every raid group with a bot in it, bound or not: leader, the members with their subgroup and whether they are
+// online, and - with AiPlayerbot.ObservabilityRaids on - an unbound group's live fight window (and, with
+// AiPlayerbot.ObservabilityRaidsDetail, its ready and boss-debuff rows). The rows rotate past 40 groups.
 void SendRaids(std::vector<Player*> const& bots, uint64 seq, time_t now)
 {
     Sender& s = Get();
-    std::map<ObjectGuid, Group*> groups;
-    for (Player* bot : bots)
-        if (Group* group = bot->GetGroup(); group && group->isRaidGroup())
-            groups.emplace(group->GetGUID(), group);
+    std::vector<TortoiseBots::RaidTelemetry::GroupInfo> groups;
+    TortoiseBots::raids::Collect(bots, groups);
 
-    std::ostringstream ss;
-    ss << "{\"v\":" << ProtocolVersion << ",\"session\":" << s.session << ",\"seq\":" << seq << ",\"ts\":" << now << ",\"type\":\"RAIDS\",\"raids\":[";
-    bool first = true;
-    for (auto const& [guid, group] : groups)
-    {
-        Player* leader = ObjectAccessor::FindConnectedPlayer(group->GetLeaderGUID());
-        ss << (first ? "" : ",") << "{\"group\":" << guid.GetCounter() << ",\"key\":\"\",\"map\":" << (leader ? leader->GetMapId() : 0)
-           << ",\"instance\":" << (leader ? leader->GetInstanceId() : 0) << ",\"rg\":true,\"leader\":\"" << Escape(group->GetLeaderName())
-           << "\",\"leader_guid\":" << group->GetLeaderGUID().GetCounter() << ",\"members\":[";
-        first = false;
-        bool firstMember = true;
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        {
-            bool const online = ObjectAccessor::FindConnectedPlayer(slot.guid) != nullptr;
-            ss << (firstMember ? "" : ",") << "{\"g\":" << slot.guid.GetCounter() << ",\"s\":" << uint32(slot.group) << ",\"n\":\"" << Escape(slot.name) << "\""
-               << (online ? "" : ",\"off\":true") << "}";
-            firstMember = false;
-        }
-        ss << "]}";
-    }
-    ss << "]}";
-    Send(ss.str());
+    std::vector<TortoiseBots::RaidTelemetry::GroupInfo> sent;
+    std::vector<size_t> const window = TortoiseBots::RaidTelemetry::RotationWindow(groups.size(), s.raidOffset);
+    sent.reserve(window.size());
+    for (size_t const index : window)
+        sent.push_back(std::move(groups[index]));
+    s.raidOffset = window.size() < groups.size() ? (s.raidOffset + window.size()) % groups.size() : 0;
+
+    std::vector<std::string> const payloads = TortoiseBots::RaidTelemetry::BuildRaidsParts(
+        ProtocolVersion, s.session, seq, int64(now), 0, sent);
+    for (std::string const& payload : payloads)
+        Send(payload);
 }
 
 // COMBAT_FIGHT: one fight of the bots in a dungeon or raid copy, from the first bot entering combat until none is in combat:

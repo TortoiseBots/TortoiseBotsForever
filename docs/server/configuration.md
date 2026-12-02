@@ -38,9 +38,19 @@ Most settings load once at startup and need a full server restart. `.reload conf
 
 `.reload config` never starts a pool reset; `TortoiseBots.Pool.Reset` is read at startup only.
 
-## Starting preset
+## First start
 
-The Forever build is off until `TortoiseBots.Enable` is on.
+A fresh install of the engine build (`TORTOISEBOTS_SLICE1=ON`) is populated: the module, the pool and the battleground fill ship on, so pool bots are created and logged in on the first start and the dungeon finder can fill. The three population services stay behind their switches, so an admin can turn any of them off; the engine's `aiplayerbot.conf` keys need a restart.
+
+| Switch | File | Default | What it turns on |
+| :--- | :--- | :---: | :--- |
+| `TortoiseBots.Enable` | `tortoisebots.conf` | `1` | The module itself. With it off nothing below runs and `.tb` commands refuse. |
+| `TortoiseBots.Pool.Enable` | `tortoisebots.conf` | `1` | The bot pool: it creates its own characters and logs them in and out. |
+| `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `20` | How many pool bots stay online; `0` keeps the schedule idle even with the pool on. |
+| `TortoiseBots.Bg.Enable` | `tortoisebots.conf` | `1` | Battleground fill and bot matches. |
+| `AiPlayerbot.RandomBotLftEnabled` | `aiplayerbot.conf` | `1` | Dungeon-finder fill. It fills with free bots, so it needs the pool. |
+
+The first start creates the pool's characters: the module makes the tables, the account and the character, at `TortoiseBots.Pool.CreatePerMinute` (30) and up to `TortoiseBots.Pool.MaxCharacters` (50), then logs them in toward `TargetOnline`. The startup reset keys stay off.
 
 ```ini
 # worldserver.conf.d/tortoisebots.conf
@@ -56,7 +66,7 @@ AiPlayerbot.AhMarketEnabled = 1
 AiPlayerbot.AhMarketBuyer = 1
 ```
 
-A small pool is the lightest way to a living world: create the characters once with `.tb pool create 50`, then `.tb pool start` keeps the online target. Bots level from play.
+The shipped defaults already give this preset: the first start creates the characters toward `TargetOnline = 20` and `.tb pool start` (or the automatic start) keeps them online. Bots level from play; raise `TargetOnline` or use `.tb pool population high` for a busier world.
 
 ## Settings index
 
@@ -65,7 +75,7 @@ Every setting is documented in a settings page:
 | Settings Category | Configuration File | What It Covers |
 | :--- | :--- | :--- |
 | [Party & quality-of-life](settings/party.md) | `aiplayerbot.conf` | Owned bot management, follow catching up, pack holds, and party loot. |
-| [Mercenary hiring & recruiters](settings/hiring.md) | `aiplayerbot.conf` | Not on ForeverCore yet: no bot can be hired, so these settings change nothing. |
+| [Mercenary hiring & recruiters](settings/hiring.md) | `aiplayerbot.conf` | Recruiters, hiring fees, level and gear tiers, single and raid hiring, and world-buff purchases. |
 | [Class behaviour](settings/class-behaviour.md) | `aiplayerbot.conf` | Class-specific AI rules for hunters, paladins, rogues, warlocks, and warriors. |
 | [Dungeons & raids](settings/dungeons-raids.md) | `aiplayerbot.conf` | Creature aura hazards, crowd control, bomb runout, raid reactions, and the fight monitor. |
 | [Combat & reaction thresholds](settings/combat.md) | `aiplayerbot.conf` | Health and mana lines, follow distances, casting pacing, and commanded pulls. |

@@ -58,6 +58,10 @@ uint32_t SyncMounts(Player* bot, char const* why);
 // What the bot still needs: none, riding, or a mount.
 Need NeedOf(Player* bot);
 
+// The bot wants a mount it does not own, and its purse covers (80% of) the cheapest own-race mount of its tier (the
+// same floor FindPlan uses). The travel chooser reads it to decide whether a mount-vendor walk is worth starting.
+bool NeedsAffordableMount(Player* bot);
+
 // The next step and the nearest NPC that can serve it within rangeYd (same map,
 // zone and phase). A bot already carrying an unused tier mount gets UseItem with
 // no NPC. `reason` names a refusal token when step is None.

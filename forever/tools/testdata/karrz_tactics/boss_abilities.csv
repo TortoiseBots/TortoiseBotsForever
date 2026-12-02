@@ -1,0 +1,3 @@
+map,boss,row,key,a,b,c,d,source
+stormwind_stockade,100,ability,125,0,0,0,t=victim;int,fixture
+stormwind_stockade,100,ability,126,0,0,0,t=victim;int;ok.interrupt=nokick,fixture

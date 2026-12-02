@@ -11,6 +11,7 @@
 
 #include "Group.h"
 #include "Language.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -22,7 +23,27 @@ namespace TortoiseBots
 {
 namespace readycheck
 {
-Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const& limits, Check const& check)
+bool Report(Player* bot, Player* requester, Facts const& facts)
+{
+    // A bot's own session has no socket, so the whisper goes to the requester's session; a bot requester (a commander
+    // bot, say) is not told.
+    if (!bot || !bot->IsInWorld() || !requester || requester == bot || !requester->GetSession() ||
+        requester->GetSession()->IsBot())
+        return false;
+    bot->Whisper(ReportLine(facts), LANG_UNIVERSAL, requester);
+    return true;
+}
+
+bool Defer(Player* bot, Check const& check)
+{
+    if (!bot || !check.serial)
+        return false;
+    auto* session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
+    return session && session->DeferReadyCheckStart(check.serial);
+}
+
+Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const& limits, Check const& check,
+    bool report)
 {
     Outcome out;
     Verdict const verdict = Judge(facts, limits);
@@ -59,13 +80,9 @@ Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const&
         botSession->ConsumeReadyCheckCategory(uint8_t(group->GetGroupCategory()));
     }
 
-    // TB whispers the report to the requester (ReportReadiness -> TellPlayer). A bot's own session has no socket, so the
-    // whisper goes to the requester's session; a bot requester (a commander bot, say) is not told.
-    if (requester && requester != bot && requester->GetSession() && !requester->GetSession()->IsBot())
-    {
-        bot->Whisper(ReportLine(facts), LANG_UNIVERSAL, requester);
-        out.reported = true;
-    }
+    // TB whispers the report to the requester (ReportReadiness -> TellPlayer).
+    if (report)
+        out.reported = Report(bot, requester, facts);
 
     // The answer, in the shape the core's reader expects (ReadyCheckResponseClient::Read) and through the handler a
     // client's CMSG_READY_CHECK_RESPONSE lands in (WorldSession::HandleReadyCheckResponseOpcode). No running check means
@@ -81,6 +98,47 @@ Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const&
         out.answered = true;
     }
 
+    return out;
+}
+
+Outcome Reply(Player* bot, Facts const& facts, Limits const& limits)
+{
+    Outcome out;
+    if (!bot || !bot->IsInWorld())
+        return out;
+    auto* session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
+    if (!session)
+        return out;
+
+    ReadyCheckStart start;
+    uint64_t serial = 0;
+    while (session->PeekDeferredReadyCheckStart(start, serial))
+    {
+        Group* group = GroupOf(bot, start.partyIndex);
+        // A start whose check ended (or whose party the bot left) can never be answered: drop it and take the next.
+        if (!group || group->GetGUID() != start.party || !group->IsReadyCheckStarted())
+        {
+            session->ConsumeReadyCheckStart(serial);
+            continue;
+        }
+        Check check;
+        check.partyIndex = start.partyIndex;
+        check.party = start.party;
+        check.initiator = start.initiator;
+        check.serial = serial;
+        // Each held check is judged from its own initiator, the player Answer would have reported to.
+        Player* requester = start.initiator.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(start.initiator);
+        if (requester && !group->IsMember(start.initiator))
+            requester = nullptr;
+        Facts checkFacts = facts;
+        FillRequester(checkFacts, bot, requester);
+        Outcome const one = Answer(bot, requester, checkFacts, limits, check, false);
+        out.reported = out.reported || one.reported;
+        out.answered = out.answered || one.answered;
+        out.ready = one.ready;
+        out.failed = one.failed;
+        out.reason = one.reason;
+    }
     return out;
 }
 

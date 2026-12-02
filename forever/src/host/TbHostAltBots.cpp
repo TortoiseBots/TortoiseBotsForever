@@ -366,7 +366,8 @@ void DisplacePoolBot(Session& session, Player* alt)
 // The slot comes back when the alt session ends. A failed login is not retried: the pool's own top-up refills it, as in TB.
 void RestoreDisplacedPoolBot(Session const& session)
 {
-    if (!session.displacedPoolGuidLow || sWorld->IsShuttingDown())
+    // A SIGTERM stop sets World::IsStopped without IsShuttingDown, and an owner kick then lands here.
+    if (!session.displacedPoolGuidLow || sWorld->IsShuttingDown() || World::IsStopped())
         return;
     ObjectGuid const guid = PlayerGuid(session.displacedPoolGuidLow);
     TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();

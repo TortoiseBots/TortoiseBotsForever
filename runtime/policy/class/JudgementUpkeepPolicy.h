@@ -185,6 +185,7 @@ enum class ProtPaladinSeal : uint8_t
 {
     Righteousness = 0,
     Wisdom,
+    Fury,
 };
 
 // Single decision for which Seal a Protection paladin wants in combat, so
@@ -194,8 +195,14 @@ inline ProtPaladinSeal ProtPaladinWantedSeal(
     bool inFiveManDungeon,
     bool targetIsBoss,
     bool lowMana,
-    bool knowsWisdom)
+    bool knowsWisdom,
+    bool knowsFury = false)
 {
+    // Seal of Fury (ForeverCore, level 10) is the tank Seal: Holy damage on every swing, an absorb with a shield, and its
+    // Judgement taunts the target (classic_spell_pal_judgement_of_fury). A tank that knows it keeps it up on every target,
+    // so a lost mob can always be judged back.
+    if (knowsFury)
+        return ProtPaladinSeal::Fury;
     if (!knowsWisdom)
         return ProtPaladinSeal::Righteousness;
     if (lowMana)

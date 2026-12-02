@@ -2,6 +2,7 @@
 #include "host/travel/TbTravelCore.h"
 #include "host/TbHostTravelPurposes.h"
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -10,6 +11,7 @@
 
 #include "Entities/Creature/CreatureData.h"
 #include "Entities/Creature/GossipDef.h"
+#include "Entities/GameObject/GameObjectData.h"
 #include "Globals/ObjectMgr.h"
 #include "Log.h"
 #include "Map.h"
@@ -23,6 +25,7 @@
 #include "playerbot/TravelNode.h"
 #include "host/travel/TbTravelNodeCore.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
+#include "playerbot/policy/travel/TravelErrandPolicy.h"
 
 using namespace ai;
 
@@ -234,8 +237,31 @@ namespace
         return difficulty ? difficulty->GoldMin : 0;
     }
 
+    // The maps that hold an auctioneer spawn: filled with the purpose map, read by the AH buyer need (which must not
+    // rebuild the spawn index after the boot build released it).
+    std::set<uint32>& AuctionHouseMapData()
+    {
+        static std::set<uint32> maps;
+        return maps;
+    }
+
     EntryTravelPurposeMap const& TravelEntryPurposeMapData()
     {
+        static_assert(travel_errand::GenericRpg == uint32(TravelDestinationPurpose::GenericRpg), "purpose bit: GenericRpg");
+        static_assert(travel_errand::Trainer == uint32(TravelDestinationPurpose::Trainer), "purpose bit: Trainer");
+        static_assert(travel_errand::Repair == uint32(TravelDestinationPurpose::Repair), "purpose bit: Repair");
+        static_assert(travel_errand::Vendor == uint32(TravelDestinationPurpose::Vendor), "purpose bit: Vendor");
+        static_assert(travel_errand::AuctionHouse == uint32(TravelDestinationPurpose::AH), "purpose bit: AH");
+        static_assert(travel_errand::Mail == uint32(TravelDestinationPurpose::Mail), "purpose bit: Mail");
+        static_assert(travel_errand::Grind == uint32(TravelDestinationPurpose::Grind), "purpose bit: Grind");
+        static_assert(travel_errand::Boss == uint32(TravelDestinationPurpose::Boss), "purpose bit: Boss");
+        static_assert(travel_errand::GatherMining == uint32(TravelDestinationPurpose::GatherMining),
+            "purpose bit: GatherMining");
+        static_assert(travel_errand::GatherHerbalism == uint32(TravelDestinationPurpose::GatherHerbalism),
+            "purpose bit: GatherHerbalism");
+        static_assert(travel_errand::SpellFocus == uint32(TravelDestinationPurpose::SpellFocus),
+            "purpose bit: SpellFocus");
+
         static EntryTravelPurposeMap const map = []()
         {
             uint32 const started = getMSTime();
@@ -248,7 +274,7 @@ namespace
             std::vector<uint32> const serviceFlags =
             {
                 UNIT_NPC_FLAG_INNKEEPER, UNIT_NPC_FLAG_GOSSIP, UNIT_NPC_FLAG_BANKER, UNIT_NPC_FLAG_STABLEMASTER,
-                UNIT_NPC_FLAG_PETITIONER, UNIT_NPC_FLAG_TABARDDESIGNER, UNIT_NPC_FLAG_TRAINER
+                UNIT_NPC_FLAG_PETITIONER, UNIT_NPC_FLAG_TABARDDESIGNER, UNIT_NPC_FLAG_AUCTIONEER, UNIT_NPC_FLAG_TRAINER
             };
 
             for (auto const& [entry, info] : sObjectMgr->GetCreatureTemplates())
@@ -257,40 +283,42 @@ namespace
                 if (info.flags_extra & CREATURE_FLAG_EXTRA_TRIGGER)
                     continue;
 
-                if (spawns.find(int32(entry)) == spawns.end())
+                auto const spawnRow = spawns.find(int32(entry));
+                if (spawnRow == spawns.end())
                     continue;
 
-                DestinationPurose purpose = 0;
-
+                uint32 questMask = 0;
                 auto relation = relations.find(int32(entry));
                 if (relation != relations.end())
                     for (auto const& [questId, flag] : relation->second)
-                        purpose |= flag;
+                        questMask |= flag;
 
                 uint32 const npcFlags = CreatureNpcFlags(info);
-                for (uint32 flag : serviceFlags)
-                {
-                    if (npcFlags & flag)
-                    {
-                        purpose |= uint32(TravelDestinationPurpose::GenericRpg);
-                        break;
-                    }
-                }
-
-                // A trainer with its own trainer data (#302): the destinations TravelMgr::LoadLocations builds from this map.
-                purpose |= tbhost::travel::CreaturePurposes(info);
-
-                if (npcFlags & UNIT_NPC_FLAG_REPAIR)
-                    purpose |= uint32(TravelDestinationPurpose::Repair);
+                bool const townService = std::any_of(serviceFlags.begin(), serviceFlags.end(),
+                    [npcFlags](uint32 flag) { return (npcFlags & flag) != 0; });
+                bool const boss = travel_errand::BossRankWorthTrip(
+                    info.Classification == CreatureClassifications::Elite,
+                    info.Classification == CreatureClassifications::RareElite,
+                    info.Classification == CreatureClassifications::Rare, false,
+                    uint32(spawnRow->second.size()));
 
                 // A flagged-but-stockless NPC is not a vendor destination: the trip would sell nothing and each hello
                 // prints a core "empty trading item list" error.
-                if ((npcFlags & UNIT_NPC_FLAG_VENDOR) && sObjectMgr->GetNpcVendorItemList(entry))
-                    purpose |= uint32(TravelDestinationPurpose::Vendor);
+                bool const vendorStock = (npcFlags & UNIT_NPC_FLAG_VENDOR) && sObjectMgr->GetNpcVendorItemList(entry);
 
                 // Coinless wildlife is a grind destination too (XP, grey loot, skins); critters pay nothing.
-                if (CreatureGoldMin(entry) > 0 || info.type != CREATURE_TYPE_CRITTER)
-                    purpose |= uint32(TravelDestinationPurpose::Grind);
+                bool const grind = CreatureGoldMin(entry) > 0 || info.type != CREATURE_TYPE_CRITTER;
+
+                // A trainer with its own trainer data (#302): the destinations TravelMgr::LoadLocations builds from this map.
+                DestinationPurose purpose = travel_errand::CreaturePurposeFlags(questMask, townService,
+                    (npcFlags & UNIT_NPC_FLAG_TRAINER) != 0 && tbhost::travel::CreaturePurposes(info) != 0,
+                    (npcFlags & UNIT_NPC_FLAG_REPAIR) != 0, vendorStock, boss, grind);
+                if (npcFlags & UNIT_NPC_FLAG_AUCTIONEER)
+                {
+                    purpose |= travel_errand::AuctionHouse;
+                    for (auto const& spawn : spawnRow->second)
+                        AuctionHouseMapData().insert(spawn.getMapId());
+                }
 
                 if (purpose > 0)
                     out[int32(entry)] = purpose;
@@ -301,15 +329,18 @@ namespace
                 if (spawns.find(-int32(entry)) == spawns.end())
                     continue;
 
-                DestinationPurose purpose = 0;
-
+                uint32 questMask = 0;
                 auto relation = relations.find(-int32(entry));
                 if (relation != relations.end())
                     for (auto const& [questId, flag] : relation->second)
-                        purpose |= flag;
+                        questMask |= flag;
 
                 // A herb or ore node (#302), only with TortoiseBots.World.Professions = 1 (the host gathers on arrival).
-                purpose |= tbhost::travel::GameObjectPurposes(info);
+                uint32 const gather = tbhost::travel::GameObjectPurposes(info);
+                DestinationPurose const purpose = travel_errand::GameObjectPurposeFlags(questMask,
+                    info.type == GAMEOBJECT_TYPE_MAILBOX, info.type == GAMEOBJECT_TYPE_SPELL_FOCUS,
+                    (gather & uint32(TravelDestinationPurpose::GatherMining)) != 0,
+                    (gather & uint32(TravelDestinationPurpose::GatherHerbalism)) != 0);
 
                 if (purpose > 0)
                     out[-int32(entry)] = purpose;
@@ -349,6 +380,11 @@ EntryTravelPurposeMap const& PurposeMap()
     return TravelEntryPurposeMapData();
 }
 
+std::set<uint32> const& AuctionHouseMaps()
+{
+    return AuctionHouseMapData();
+}
+
 int32 CreatureMaxLevel(uint32 entry)
 {
     std::pair<uint8, uint8> const* classic = ObjectMgr::instance()->GetCreatureClassicLevel(entry);
@@ -382,6 +418,10 @@ bool GuildBankerGossip(CreatureTemplate const* info)
 
 void LoadGraph()
 {
+    // The trainer catalog and the mount-vendor index would otherwise be built on the first bot tick that asks for a
+    // named trip; build them once here, on the world thread before any map or bot update.
+    tbhost::travel::WarmTravelErrandData();
+
     // The first-boot build reads thousands of navmesh tiles and writes the whole graph in one transaction; the rest of the
     // box (ssh, the database, the map threads once the world is up) must not queue behind it. The tile scope keeps the
     // navmesh tiles the build loads in a bounded working set and drops what is left when the load returns; the priority

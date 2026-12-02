@@ -5,6 +5,7 @@
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/TbLootHelpers.h"
 #include "host/cmd/TbReplacePure.h"
 #include "host/cmd/TbStartOutfit.h"
 #include "host/cmd/TbTestTargetPure.h"
@@ -387,6 +388,8 @@ bool EquipBagInstance(ChatHandler* handler, Words const& args, Player* bot, size
                 answer.notes += ';';
             answer.notes += "displaced-outside-the-bags";
         }
+        else
+            tbhost::loot::NoteBagItem(bot, pieceGuid);   // the swap put it in the bags, not a pickup: no item push, no equip upgrades
         return true;
     };
     if (!locate(displacedGuid, answer.displaced))
@@ -537,6 +540,10 @@ bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     bool const equipped = worn && worn->GetEntry() == item;
     if (equipped)
     {
+        // The pieces the swap took off the body are the host's own move, not a pickup: without this the poll announces one and the bot's
+        // AI runs equip upgrades on the piece it was just wearing.
+        tbhost::loot::NoteBagItem(bot, displacedGuid);
+        tbhost::loot::NoteBagItem(bot, displacedOffGuid);
         std::vector<replace::ActiveObjective> const activeItems = ActiveItemObjectives(bot);
         std::vector<DestroyedPiece> destroyed;
         std::string kept;   // a disposable stack that was left in the bags, named in the record
@@ -588,15 +595,23 @@ bool HandleEquip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     return true;
 }
 
-// ---- `.tb removeitem [<character>] <item id> [count] [#token]` ----
-// The inverse of `.tb additem`: takes up to `count` (no count = all) of the item out of the target's BAGS (backpack, the worn bags and the reagent bag),
-// through the core's Item*-based Player::DestroyItemCount(Item*, uint32&, bool) (Player.h:1679: quest bookkeeping included). The stacks are collected
-// first, by the pure rule target::IsBagStack (never equipped, bank, keyring, child-equipment, the worn bags themselves, nor a stack in an open trade), and
-// only those Items are destroyed, so nothing outside the bags can be touched (the core's entry-based DestroyItemCount sweeps equipment and bank too).
-// Only the item named is touched, so a quest item goes only when it is the one asked for. One record `removeitem bot=.. item=<id> removed=<n> left=<n>`
-// (left = what the bags hold AFTER the removal, read again, not computed; an open-trade stack is still in its bag slot, so it counts in left but not in
-// removed); errors are typed: missing-bot / no-such-player / not-a-bot / no-character /
-// engine-not-built / missing-argument / bad-id / unknown-item / unexpected-argument.
+// ---- `.tb removeitem [<character>] <item id> [count] | guid <guid> [#token]` ----
+// The inverse of `.tb additem`, in two forms. The id form takes up to `count` (no count = all) of the item out of the target's BAGS (backpack,
+// the worn bags and the reagent bag), through the core's Item*-based Player::DestroyItemCount(Item*, uint32&, bool) (Player.h:1679: quest
+// bookkeeping included). The stacks are collected first, by the pure rule target::IsBagStack (never equipped, bank, keyring, child-equipment,
+// the worn bags themselves, nor a stack in an open trade), and only those Items are destroyed, so nothing outside the bags can be touched (the
+// core's entry-based DestroyItemCount sweeps equipment and bank too).
+// The guid form always names its character (a leading `guid` is a character name, never the sender keyword) and destroys exactly that instance,
+// wherever it lies: worn (equipment slots 0..18, pure rule target::IsWornSlot) or in the bags (IsBagStack), through
+// Player::DestroyItem(bag, slot, true), so the bot's own re-equip cannot race it (a wearer that would put the piece back has nothing to put
+// back). An instance in the bank, the keyring, child equipment or an open trade is refused, and so is one the core protects from a player's own
+// destroy (ITEM_FLAG_NO_USER_DESTROY); a worn piece keeps the core's unequip gate too (Player::CanUnequipItem, as `.tb unequip` does), and only
+// the bag step is skipped.
+// Only the item named is touched, so a quest item goes only when it is the one asked for. One record `removeitem bot=.. [guid=<low part>]
+// item=<id> removed=<n> left=<n> [from=worn|bags]` (left = what the bags hold AFTER the removal, read again, not computed; an open-trade stack
+// is still in its bag slot, so it counts in left but not in removed); errors are typed: missing-bot / no-such-player / not-a-bot / no-character /
+// engine-not-built / missing-argument / bad-id / bad-guid / no-such-item / not-held / in-trade / protected / cannot-unequip / unknown-item /
+// unexpected-argument.
 // Persistence: like the core's own `.additem` (cs_misc.cpp HandleAddItemCommandHelper, which calls no save), the change is written by the next
 // autosave or logout (DestroyItem marks the row removed); this test kit does not force a save, a crash before then brings the item back.
 
@@ -604,6 +619,7 @@ static_assert(target::kBagZero == INVENTORY_SLOT_BAG_0, "bag-stack rule: bag 0")
 static_assert(target::kBagStart == INVENTORY_SLOT_BAG_START, "bag-stack rule: first worn bag");
 static_assert(target::kReagentBagEnd == REAGENT_BAG_SLOT_END, "bag-stack rule: end of the reagent bag");
 static_assert(target::kBackpackStart == INVENTORY_SLOT_ITEM_START, "bag-stack rule: backpack start");
+static_assert(target::kEquipmentSlotEnd == EQUIPMENT_SLOT_END, "worn-slot rule: equipment slot end");
 
 bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
@@ -615,17 +631,38 @@ bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!bot)
         return false;
     if (args.w.size() <= start)
-        return Fail(handler, args, "removeitem", "missing-argument", ".tb removeitem <character> <item id> [count]");
+        return Fail(handler, args, "removeitem", "missing-argument", ".tb removeitem <character> <item id> [count] | guid <guid>");
+    // Two forms. `guid <g>` names one instance (worn or in the bags); `<item id> [count]` names an entry and takes its bag stacks.
+    // The guid form names its character: `guid` is read only after a name was resolved, so a character named Guid keeps meaning itself
+    // (`.tb removeitem Guid 12345` is the bot Guid's item 12345, as before this form existed).
+    bool const byGuid = Lower(args.w[start]) == "guid";
     uint32 item = 0;
-    if (!ParseId(args.w[start], item))
-        return Fail(handler, args, "removeitem", "bad-id", args.w[start]);
     uint32 requested = 0;
-    if (args.w.size() > start + 1 && !ParseId(args.w[start + 1], requested))
-        return Fail(handler, args, "removeitem", "bad-id", args.w[start + 1]);
-    if (args.w.size() > start + 2)
-        return Fail(handler, args, "removeitem", "unexpected-argument", args.w[start + 2]);
-    if (!sObjectMgr->GetItemTemplate(item))
-        return Fail(handler, args, "removeitem", "unknown-item", args.w[start]);
+    ObjectGuid guid;
+    if (byGuid)
+    {
+        if (args.w.size() <= start + 1)
+            return Fail(handler, args, "removeitem", "missing-argument", ".tb removeitem <character> guid <item guid>");
+        if (args.w.size() > start + 2)
+            return Fail(handler, args, "removeitem", "unexpected-argument", args.w[start + 2]);
+        std::string const& word = args.w[start + 1];
+        uint64 counter = 0;
+        if (target::ParseGuidCounterWord(word, counter))
+            guid = ObjectGuid::Create<HighGuid::Item>(counter);
+        else if (!ParseGuidText(word, guid) || !guid.IsItem())
+            return Fail(handler, args, "removeitem", "bad-guid", word);
+    }
+    else
+    {
+        if (!ParseId(args.w[start], item))
+            return Fail(handler, args, "removeitem", "bad-id", args.w[start]);
+        if (args.w.size() > start + 1 && !ParseId(args.w[start + 1], requested))
+            return Fail(handler, args, "removeitem", "bad-id", args.w[start + 1]);
+        if (args.w.size() > start + 2)
+            return Fail(handler, args, "removeitem", "unexpected-argument", args.w[start + 2]);
+        if (!sObjectMgr->GetItemTemplate(item))
+            return Fail(handler, args, "removeitem", "unknown-item", args.w[start]);
+    }
 
     // The exact stacks in the bags (pure rule target::IsBagStack). ForEachItem(Inventory) walks the backpack and the worn bags' contents, the
     // ReagentBank location walks the reagent bag's; the rule drops everything else it also returns (equipped bags, keyring slots).
@@ -651,6 +688,46 @@ bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             sum += it->GetCount();
         return sum;
     };
+
+    if (byGuid)
+    {
+        Item* const held = bot->GetItemByGuid(guid);
+        if (!held)
+            return Fail(handler, args, "removeitem", "no-such-item", args.w[start + 1]);
+        // The core protects a few items from a player's own destroy (the client's destroy handler refuses ITEM_FLAG_NO_USER_DESTROY);
+        // the test kit keeps that rule for an instance it names, worn or bagged.
+        ItemTemplate const* const heldProto = held->GetTemplate();
+        if (heldProto && heldProto->HasFlag(ITEM_FLAG_NO_USER_DESTROY))
+            return Fail(handler, args, "removeitem", "protected", args.w[start + 1]);
+        uint8 const bag = held->GetBagSlot();
+        uint8 const slot = held->GetSlot();
+        // A piece in an open trade is never destroyed: the core flags one only while the offer is accepted, so the window itself guards
+        // it, as in `.tb equip` and `.tb unequip`. Nothing moves, so a window left open by a caller is not the destroy's business elsewhere.
+        if (held->IsInTrade() || bot->GetTradeData())
+            return Fail(handler, args, "removeitem", "in-trade", args.w[start + 1]);
+        // Worn gear (the equipment slots) or a bag stack; the bank, the keyring, child equipment and the worn-bag slots are not the target.
+        bool const worn = target::IsWornSlot(bag, slot);
+        if (!worn && !target::IsBagStack(bag, slot, backpackSlots, false))
+            return Fail(handler, args, "removeitem", "not-held", args.w[start + 1]);
+        if (worn)
+        {
+            // The same gate `.tb unequip` uses: a piece the core will not let off the body (in combat, an arena match in progress, a charm,
+            // its own loot window) is not destroyed either. Only the bag step is skipped, so nothing can put the piece back in between.
+            InventoryResult const canRemove = bot->CanUnequipItem(held->GetPos(), false);
+            if (canRemove != EQUIP_ERR_OK)
+                return Fail(handler, args, "removeitem", "cannot-unequip", ResultName(canRemove));
+        }
+        item = held->GetEntry();
+        uint32 const removed = held->GetCount();   // the whole instance, read before the destroy frees it
+        bot->DestroyItem(bag, slot, true);
+        uint32 const left = total(collect(false));
+        Reply reply(handler, args, "removeitem");
+        reply.Begin();
+        reply.Line(Rec("removeitem").S("bot", bot->GetName()).S("guid", std::to_string(guid.GetCounter())).N("item", item)
+            .N("removed", removed).N("left", left).S("from", worn ? "worn" : "bags"));
+        reply.End(Rec("removeitem").S("bot", bot->GetName()));
+        return true;
+    }
 
     std::vector<Item*> const stacks = collect(true);
     uint32 const want = target::RemoveAmount(total(stacks), requested);
@@ -767,7 +844,12 @@ bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (after && Player::IsEquipmentPos(after->GetBagSlot(), after->GetSlot()))
         say("refused", "unequip-failed");
     else
+    {
+        // This move is the host's own, not a pickup: the item-push poll must not announce it, or a commanded bot runs equip upgrades and
+        // puts the piece straight back on.
+        tbhost::loot::NoteBagItem(bot, guid);
         say("unequipped", "", int(to >> 8), int(to & 255));
+    }
     return true;
 }
 

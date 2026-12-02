@@ -16,6 +16,8 @@ A player hires a temporary companion at a `<Mercenary Hire>` recruiter in an inn
 
 The fast path, `.bot hire`, works anywhere only when `AiPlayerbot.HireAnywhere = 1`; by default the chat command points the player at a recruiter. See [Roster and character commands](../../play/commands/roster-and-hiring.md#hiring-a-companion) for the words.
 
+The recruiter is the only hire NPC at an inn: where the core's own sellsword brokers stand on the same spot, the server removes those broker spawns, so a player is never offered two hire windows at one inn. The removal also covers a server that upgraded to a core which spawns the brokers after the module's own cleanup file was already recorded: it runs at every world start, before the creatures of the map are placed.
+
 ## Settings
 
 Every key is `AiPlayerbot.*` in `aiplayerbot.conf`. The shipped file lists all of them with their defaults.

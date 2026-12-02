@@ -788,7 +788,7 @@ namespace ai
                     return false;
                 }
 
-                bot->AddUnitState(UNIT_STAND_STATE_SIT);
+                bot->SetStandState(UNIT_STAND_STATE_SIT);
                 ai->InterruptSpell(true, "drink");
 
                 float drinkDuration = SitFor();
@@ -896,7 +896,7 @@ namespace ai
                     return false;
                 }
 
-                bot->AddUnitState(UNIT_STAND_STATE_SIT);
+                bot->SetStandState(UNIT_STAND_STATE_SIT);
                 ai->InterruptSpell(true, "eat");
 
                 float eatDuration = SitFor();

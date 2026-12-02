@@ -9,6 +9,7 @@
 #include "host/TbHostGuildOrderEnchant.h"
 #include "host/TbHostGuildOrderFish.h"
 #include "host/TbFishingStore.h"
+#include "host/TbLootViewCompat.h"
 #include "runtime/GuildOrderFishingPolicy.h"
 
 #include "Bag.h"
@@ -618,6 +619,7 @@ Loot* FindFishingLoot(Player* bot)
 {
     if (!bot)
         return nullptr;
+    lootview::PruneDeadViews(bot);
     for (auto const& entry : bot->GetAELootView())
     {
         Loot* loot = entry.second;
