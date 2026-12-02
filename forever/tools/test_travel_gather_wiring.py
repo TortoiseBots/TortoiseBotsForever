@@ -48,7 +48,10 @@ class TravelGatherWiring(unittest.TestCase):
         # The game-object loop of the native purpose map adds them; the loader builds GatherTravelDestination from them.
         go_loop = CORE[CORE.index("for (auto const& [entry, info] : sObjectMgr->GetGameObjectTemplates())"):]
         go_loop = go_loop[:go_loop.index("return out;")]
-        self.assertIn("purpose |= tbhost::travel::GameObjectPurposes(info);", go_loop)
+        self.assertIn("uint32 const gather = tbhost::travel::GameObjectPurposes(info);", go_loop)
+        self.assertIn("travel_errand::GameObjectPurposeFlags(", go_loop)
+        self.assertIn("(gather & uint32(TravelDestinationPurpose::GatherMining)) != 0", go_loop)
+        self.assertIn("(gather & uint32(TravelDestinationPurpose::GatherHerbalism)) != 0", go_loop)
         load = MGR[MGR.index("for (auto const& [entry, purpose] : tbhost::travel::PurposeMap())"):]
         self.assertRegex(load[:2500], r"case TravelDestinationPurpose::GatherMining:\s*\n\s*case TravelDestinationPurpose::GatherHerbalism:[^;]*AddDestination<GatherTravelDestination>")
 
@@ -528,7 +531,8 @@ class TravelGatherWiring(unittest.TestCase):
         values = VALUES[VALUES.index("bool NeedTravelPurposeValue::Calculate()"):]
         self.assertIn("return TravelPurposeNeedCompat(ai, getQualifier(), activeNodeProbe);", values[:800])
         # The destination loader adds only what the purpose map says: nothing gather-shaped without the index.
-        self.assertIn("purpose |= tbhost::travel::GameObjectPurposes(info);", CORE)
+        self.assertIn("uint32 const gather = tbhost::travel::GameObjectPurposes(info);", CORE)
+        self.assertIn("travel_errand::GameObjectPurposeFlags(", CORE)
 
     def test_review_of_8028ba2f7(self):
         # Medium 1 (and review of 00ff2674b): within sight a node keeps every passing spawn; beyond sight the 4 nearest.

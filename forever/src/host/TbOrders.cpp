@@ -109,6 +109,8 @@ struct Order
     float x = 0, y = 0, z = 0;  // come
     uint32 map = 0;
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (Codex review fix)
+    uint8 directJoin = 0;       // move-direct: a direct step's follower crossing (DirectFollowerJoin), 0 for the lead's own straight walk
+    float launchX = 0, launchY = 0, launchZ = 0;
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
@@ -842,8 +844,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     if (o.verb == "move-direct")
     {
         // CommanderMoveDirect for the lead (Commander.cpp:3810): a straight walk (no path) to the point; the AI would re-plan it on the navmesh at its next
-        // step (the stay spot is ahead), so it sleeps for the walk, at most 4 s (RemoteCommander::kDirectMaxSleepMs), and not in a fight. The followers get
-        // a plain `follow` from the executor. The point's z is the floor the judge read under it.
+        // step (the stay spot is ahead), so it sleeps for the walk, at most 4 s (RemoteCommander::kDirectMaxSleepMs), and not in a fight. The point's z is
+        // the floor the judge read under it.
         // R6 (review item 7, round 2): the straight line is read again where it is walked (the judge read it when the order was made; the bot may have moved since),
         // with the same move rule as the judge (TbRunLiquid.h): wet samples only as the contiguous prefix that holds the bot's own spot, the end dry.
         // Review fix 4: the order was queued up to 15 s ago for a bot on map `o.map`. A bot that is teleporting (GetMap() asserts with no map) or stands on another
@@ -852,6 +854,79 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         Map* const map = bot->FindMap();
         if (!map || bot->IsBeingTeleported() || !PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId()))
             return "fail:wrong-map";
+        if (o.directJoin != DirectJoinNone)
+        {
+            // A direct step's follower (CommanderMoveDirect's own route, TortoiseBots commit 562459f15): to the lead bot's spot on the navmesh first, then its
+            // straight line across the hole, in one spline because a follower runs one queued movement a tick. The join the judge admitted is read again
+            // here from where the bot stands now: a path that no longer reaches the launch, or a straight approach that is no longer beside it on its floor
+            // in its sight, fails the order instead of walking through a wall. The straight leg to the point is the lead bot's line, read where it is walked.
+            G3D::Vector3 const from(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+            G3D::Vector3 const landing(o.x, o.y, o.z);
+            G3D::Vector3 const launch(o.launchX, o.launchY, o.launchZ);
+            bool const toLaunch = o.directJoin == DirectJoinPath || o.directJoin == DirectJoinStraight;
+            G3D::Vector3 const& lineFrom = toLaunch ? launch : from;
+            if (run::liquid::SegmentPrefixRefusedOnMap(map, lineFrom.x, lineFrom.y, lineFrom.z, landing.x, landing.y, landing.z))
+                return "fail:liquid";
+            Movement::PointsArray route;
+            if (o.directJoin == DirectJoinPath)
+            {
+                PathGenerator path(bot);
+                bool const calculated = PathCalculateCompat(path, from, launch, false);
+                uint32 const type = PathTypeCompat(path);
+                G3D::Vector3 const end = PathActualEndCompat(path);
+                bool const complete = calculated && (type & PATHFIND_NORMAL) && !(type & (PATHFIND_INCOMPLETE | PATHFIND_NOPATH | PATHFIND_SHORTCUT)) &&
+                    (end - launch).length() <= 2.0f && PathPointsCompat(path).size() >= 2 &&
+                    PathLengthCompat(path) <= RemoteCommander::kDirectMaxGatherPath;
+                if (!complete)
+                    return "fail:too-far";
+                route = PathPointsCompat(path);
+            }
+            else if (o.directJoin == DirectJoinStraight)
+            {
+                float const h = RemoteCommander::kDirectLosHeight;
+                float const horizontal = std::sqrt((from.x - launch.x) * (from.x - launch.x) + (from.y - launch.y) * (from.y - launch.y));
+                bool const near = horizontal <= RemoteCommander::kDirectNearLead &&
+                    std::fabs(from.z - launch.z) <= RemoteCommander::kDirectNearLeadVertical;
+                if (!near || !IsInLineOfSightCompat(map, from.x, from.y, from.z + h, launch.x, launch.y, launch.z + h))
+                    return "fail:too-far";
+                route.push_back(from);
+            }
+            else
+            {
+                float const h = RemoteCommander::kDirectLosHeight;
+                if (!IsInLineOfSightCompat(map, from.x, from.y, from.z + h, landing.x, landing.y, landing.z + h))
+                    return "fail:too-far";
+                route.push_back(from);
+            }
+            auto const append = [&route](G3D::Vector3 const& point)
+            {
+                if (route.empty() || (route.back() - point).length() > 0.3f)
+                    route.push_back(point);
+            };
+            if (toLaunch)
+                append(launch);
+            append(landing);
+            if (route.size() < 2)
+                route.push_back(landing);
+            ai->DropQueuedMovementOrders();
+            // The party follows the lead bot again after the crossing, as after a plain move (FormUpOnLead: the follow shortcut, then the spline).
+            (void)act("follow chat shortcut", Event("tb order", std::string(), owner));
+            bot->GetMotionMaster()->Clear();
+            MoveSplineInitCompat init(*bot, "move-direct");
+            init.MovebyPath(route);
+            init.SetWalk(false);
+            init.Launch();
+            if (!bot->IsInCombat())
+            {
+                float length = 0.0f;
+                for (std::size_t i = 1; i < route.size(); ++i)
+                    length += (route[i] - route[i - 1]).length();
+                float const speed = bot->GetSpeed(MOVE_RUN) > 1.0f ? bot->GetSpeed(MOVE_RUN) : 7.0f;
+                ai->SetActionDuration(std::min<uint32>(uint32(length / speed * 1000.0f) + sPlayerbotAIConfig.reactDelay,
+                    RemoteCommander::kDirectMaxSleepMs));
+            }
+            return "ok";
+        }
         if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.x, o.y, o.z))
             return "fail:liquid";
         ai->DropQueuedMovementOrders();
@@ -1662,6 +1737,10 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.z = spec.z;
     order.map = spec.map;
     order.instance = spec.instance;
+    order.directJoin = spec.directJoin;
+    order.launchX = spec.launchX;
+    order.launchY = spec.launchY;
+    order.launchZ = spec.launchZ;
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
     order.disengage = spec.disengage;

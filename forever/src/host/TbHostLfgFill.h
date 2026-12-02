@@ -5,6 +5,10 @@
 // arms the same fill's timer; the manual `.bot lfg` shortcut starts it without a listing. The keys are
 // AiPlayerbot.RandomBotLft*.
 //
+// The server-formed crews (host/TbHostBotLfg.h) are the other half of the dungeon finder: groups of four world bots that
+// advertise in LookingForGroup and take a player into their open slot. They are gated by AiPlayerbot.BotLfgGroups and
+// AiPlayerbot.DungeonSelfClear, not by the fill's keys, and share only the role vocabulary of host/TbLfgFillPure.h.
+//
 // The decisions are pure (host/TbLfgFillPure.h); this header is the live side. Everything runs on the world thread.
 #pragma once
 

@@ -80,7 +80,6 @@ inline void NoteBoss()
 inline void NoteItems()     { tbcompat::Unported(tbcompat::Feature::RandomItems); }
 inline void NoteSpecs()     { tbcompat::Unported(tbcompat::Feature::TalentSpecs); }
 inline void NotePool()      { tbcompat::Unported(tbcompat::Feature::PoolServices); }
-inline void NoteFactory()   { tbcompat::Unported(tbcompat::Feature::BotFactory); }
 inline void NoteMisc()      { tbcompat::Unported(tbcompat::Feature::MiscLegacyServices); }
 }
 
@@ -311,16 +310,6 @@ namespace ai
 // TrainerValues.cpp (its spell map scans the 1.12 trainer templates) is not in the slice; these are its plain helpers.
 uint32 TrainerSpellPrice(TrainerSpell const* tSpell, float discountMod) { return uint32(floor(tSpell->spellCost * discountMod)); }
 bool TrainerTrainsForFree(PlayerbotAI* ai) { return sPlayerbotAIConfig.autoTrainSpells == "free" || ai->HasCheat(BotCheatMask::gold); }
-// The visit's green-row gate. On ForeverCore the visit asks the host seam instead (TrainerAction checks
-// UsesForeverTrainerCompat and CanTeachTrainerSpellForeverCompat), so this body is only reached on a core without the
-// seam: no row is teachable then, which keeps the visit from paying for one.
-bool TrainerSpellLearnableNow(Player* bot, TrainerSpell const* tSpell)
-{
-    (void)bot;
-    (void)tSpell;
-    NoteMisc();
-    return false;
-}
 uint32 TrainerSpendableMoney(PlayerbotAI* ai, TrainerType type)
 {
     if (TrainerTrainsForFree(ai))

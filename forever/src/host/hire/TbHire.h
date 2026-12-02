@@ -11,9 +11,11 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Creature;
+class Group;
 class Player;
 
 namespace TortoiseBots::hire
@@ -28,6 +30,7 @@ struct Selection
     uint8 gearTier = 0;    // 0 = levelled kit, 1.. = contract sets (TbHireTiers.h)
     uint8 level = 0;       // 0 = the hirer's level (runtime/HireLevelPolicy.h clamps)
     bool anyFaction = false;
+    bool raidSlot = false; // one seat of an accepted `.bot hire raid`: the group checks are the job's, and the login may join a raid
 };
 
 enum class Status
@@ -59,8 +62,38 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter);
 uint32 QuoteFee(Player* hirer, uint8 level, uint8 gearTier);
 bool Enabled();
 bool HireAnywhere();
+// This master's hires, live and still mustering (a pending hire holds its slot before it joins).
+uint32 HiredOrMustering(Player* hirer);
+// The master's pending hires that are not members of `group` yet: the raid seats they will take.
+uint32 MusteringNotInGroup(Player* hirer, Group* group);
 // Work deferred to the world tick (provision steps of hires in flight). Called from the module's world update.
 void Update(uint32 diff);
+
+// ---- Package P6 (TbHireRaid.cpp): `.bot hire raid <preset|composition> [tier] [level=<n>]` ----
+// The command accepts a whole raid at once. Planning (grammar, roster, seats, the one quote) is pure
+// (TbHireRaidPure.h); an accepted plan is queued and the ticks hire two companions at a time through
+// Hire() in the raid-slot mode, so provisioning is never duplicated.
+struct RaidOutcome
+{
+    bool accepted = false;
+    std::string code;     // refusal code for the player and the add-on line
+    std::string message;  // plain player-facing text
+    uint32 requested = 0; // companions asked for
+    uint32 planned = 0;   // companions the seats and the cap leave room for
+    uint32 planTanks = 0;
+    uint32 planHealers = 0;
+    uint32 planDps = 0;
+    uint8 tier = 0;
+    uint64 quote = 0;     // copper for the whole planned roster
+    bool capped = false;
+    bool convertedToRaid = false;
+};
+
+RaidOutcome Raid(Player* hirer, std::string_view args);
+// Emits the add-on's refused TBM:HIRE_RAID frame so all wire formatting stays in TbHireRaid.cpp.
+void SendRaidRefusedAddonLine(Player* hirer, RaidOutcome const& out);
+// Steps every queued raid job (two hires per 250 ms); called by Update.
+void UpdateRaid(uint32 diff);
 
 // ---- Package P4 (TbHireTiers.cpp): contract gear tiers and their unlocks ----
 uint8 HighestUnlockedTier(Player* hirer);

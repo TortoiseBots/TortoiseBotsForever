@@ -27,9 +27,11 @@ inline bool BossTacticsMap(uint32_t map) { return FiveManMap(map) || RaidTactics
 inline bool FiveManKind(BossTacticKind kind)
 {
     return kind==BossTacticKind::Interrupt || kind==BossTacticKind::KillFirst ||
-        kind==BossTacticKind::Behind || kind==BossTacticKind::AvoidCast;
+        kind==BossTacticKind::Behind || kind==BossTacticKind::AvoidCast ||
+        // The Blackfathom Deeps Sleep cleanse needs it; its own gate is the aura tactics switch.
+        kind==BossTacticKind::DispelPriority;
 }
-// Kinds that run on a raid map: the five-man four plus every raid kind whose action and trigger are in the slice. Pull
+// Kinds that run on a raid map: the five-man kinds plus every raid kind whose action and trigger are in the slice. Pull
 // gates, seek pulls and add crews stay out until the raids that use them bring their own actions.
 inline bool RaidKind(BossTacticKind kind)
 {

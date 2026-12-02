@@ -38,6 +38,7 @@ void SwiftJudgementIsHarmful()
     // candidate. The override keeps the enemy target the spell is built for.
     Check(TargetsEnemy(1310994, true), "Swift Judgement is an enemy spell though the core calls it positive");
     Check(TargetsEnemy(1310994, false), "Swift Judgement is an enemy spell if the core ever flips its answer");
+    Check(TargetsEnemy(20271, true), "Judgement is an enemy spell though the core calls it positive");
 }
 
 void ViperSelfBuffStaysFriendly()

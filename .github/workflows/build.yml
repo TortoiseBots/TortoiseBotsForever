@@ -106,7 +106,7 @@ jobs:
     env:
       CMAKE_BUILD_TYPE: Release
       MYSQL_ROOT_DIR: C:/Program Files/MySQL/MySQL Server 8.0
-      OPENSSL_ROOT_DIR: C:/libs/openssl
+      OPENSSL_ROOT_DIR: C:/Program Files/OpenSSL
     steps:
       - name: Checkout ForeverCore
         uses: actions/checkout@v4
@@ -144,39 +144,13 @@ jobs:
             Remove-Item -Force core/src/modules/TortoiseBots/VERSION
           }
 
-      - name: Get current OpenSSL version
-        id: openssl-info
+      - name: Verify preinstalled OpenSSL 3.x
         shell: pwsh
         run: |
-          $VersionsUrl = "https://api.github.com/repos/slproweb/opensslhashes/contents/win32_openssl_hashes.json"
-          $Headers = @{
-            Accept = "application/vnd.github.raw+json"
-            Authorization = "Bearer ${{ secrets.GITHUB_TOKEN }}"
+          if (-not (Test-Path "$env:OPENSSL_ROOT_DIR/include/openssl/ssl.h")) {
+            throw "Preinstalled OpenSSL headers not found under $env:OPENSSL_ROOT_DIR"
           }
-          $openSSL = (Invoke-RestMethod $VersionsUrl -Headers $Headers).files.PSObject.Properties |
-            Select-Object -ExpandProperty Value |
-            Where-Object { $_.arch -eq 'INTEL' } |
-            Where-Object { $_.bits -eq '64' } |
-            Where-Object { $_.light -eq $false } |
-            Where-Object { $_.installer -eq 'exe' } |
-            Sort-Object -Descending @{ Expression = { [version]$_.basever } } |
-            Select-Object -First 1
-          [System.String]::Format("cache-key=openssl-{0}-win-{1}-{2}", $openSSL.basever, $openSSL.arch, $openSSL.bits) >> $env:GITHUB_OUTPUT
-          [System.String]::Format("url={0}", $openSSL.url) >> $env:GITHUB_OUTPUT
-
-      - name: Cache OpenSSL
-        id: cache-openssl
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.OPENSSL_ROOT_DIR }}
-          key: ${{ steps.openssl-info.outputs.cache-key }}
-
-      - name: Download and install OpenSSL 3.x
-        if: ${{ steps.cache-openssl.outputs.cache-hit != 'true' }}
-        shell: pwsh
-        run: |
-          (New-Object System.Net.WebClient).DownloadFile("${{ steps.openssl-info.outputs.url }}", "${{ env.TEMP }}\openssl.exe")
-          Start-Process -Wait -FilePath "${{ env.TEMP }}\openssl.exe" "/SILENT","/SP-","/SUPPRESSMSGBOXES",/DIR=${{ env.OPENSSL_ROOT_DIR }}
+          & "$env:OPENSSL_ROOT_DIR/bin/openssl.exe" version
 
       - name: Download and install Boost
         uses: MarkusJx/install-boost@v2

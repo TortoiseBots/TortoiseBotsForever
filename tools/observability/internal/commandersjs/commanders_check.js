@@ -601,7 +601,10 @@ assert.deepStrictEqual(C.labelFit([{ name: "no id" }, { id: "x", name: "X", x: 0
   const forever = { core: "forever", ported: { raids: false, coverage: false, commander_orders: false, combat: false } };
   const turtle = { core: "turtle", ported: { raids: true, coverage: true, commander_orders: true, combat: true } };
   assert.ok(/Raids are not ported to ForeverCore/.test(C.coreNotice(forever, "raids")));
-  assert.ok(/no bot acts on a boss tactic row/.test(C.coreNotice(forever, "coverage")));
+  assert.ok(/live fight window/.test(C.coreNotice(forever, "raids")));
+  assert.ok(/do not read the boss tactic rows/.test(C.coreNotice(forever, "coverage")));
+  // the rows the module's five-man engine reads are fed: no coverage notice
+  assert.strictEqual(C.coreNotice({ core: "forever", ported: { coverage: true } }, "coverage"), "");
   const cmd = C.coreNotice(forever, "commanders");
   assert.ok(/orders, the live combat window/.test(cmd) && /plan, step, phase/.test(cmd));
   assert.ok(/\.tb run start/.test(C.coreNotice(forever, "commanders-empty")));

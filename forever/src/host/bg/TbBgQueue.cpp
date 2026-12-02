@@ -1520,7 +1520,7 @@ void LoadConfig()
     bool const wasAvTactics = s.avTactics;
     bool const wasOn[3] = { s.mapOn[0], s.mapOn[1], s.mapOn[2] };
     s.configured = true;
-    s.enabled = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Enable", 0) != 0;
+    s.enabled = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Enable", 1) != 0;
     s.fillHumanQueues = sConfigMgr->GetIntDefault("TortoiseBots.Bg.FillHumanQueues", 1) != 0;
     s.autonomous = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Autonomous", 0) != 0;
     s.minPerTeam = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Bg.MinPlayersPerTeam", 5), 0, 40));

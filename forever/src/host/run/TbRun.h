@@ -138,6 +138,18 @@ struct RunRec
     bool preHasItem = false;                    // loot: the carrier, or a party bot, holds the step's item
     std::string preHolder;                       // ... the first bot that does
 
+    // ---- item-leg skip (AiPlayerbot.DungeonRunGiveItems): the item instances the run created for its bots, taken back at the end,
+    // when a bot leaves the party and when a real player joins. `giveRun`: the run hands items out (a bot-only party at the start,
+    // or AiPlayerbot.DungeonRunBotKeysForPlayers = 1). One entry per bot: the entry and the exact instance the run created.
+    struct GivenItem
+    {
+        uint32 item = 0;
+        uint32 itemGuid = 0;
+    };
+    std::map<ObjectGuid, std::vector<GivenItem>> given;
+    bool giveRun = false;
+    std::set<ObjectGuid> bagsFullLogged;        // a bot whose bags refused a needed item: one note per run
+
     // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
     struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; };
     std::vector<RoleChange> roleChanges;
@@ -210,13 +222,16 @@ void DropPendingCc(std::string const& botName);
 
 struct StartOutcome
 {
-    std::string code;           // empty = started; else not-bot not-leader group-raid group-bg group-too-large raid-map mixed-faction player-in-group not-tank no-engine wrong-map already-running not-commanded bind-failed no-plan bags loot-method
+    std::string code;           // empty = started; else not-bot not-leader group-raid group-bg group-too-large raid-map mixed-faction player-in-group not-tank no-engine wrong-map already-running not-commanded bind-failed no-plan bags loot-method requirement
     std::string detail;
+    std::string warn;           // item-leg skip: what the run needs and the party does not carry (empty: nothing)
     RunRec* rec = nullptr;
 };
 // Checks the party and starts the run (binds every other member to the leader). Nothing changes when a code is returned.
 // `fromStep` (`.tb run start <leader> <plan> from step N|leg L`): a placed start; the run begins at that plan index and a walk back never goes before it.
-StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0);
+// `untilStep`/`untilText` (`.tb run start ... until boss|step N|leg L`, resolved by PreflightStart): the step the run stops before.
+StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0, size_t untilStep = size_t(-1),
+    std::string const& untilText = {});
 
 // Issue #139: the opt-in player-led start. `commander` is the player who typed `lead=player` (he leads the party), `tank` the bot named on the command.
 // Nothing is bound (every bot of the party is commanded by the player already, `not-commanded` otherwise); nothing changes when a code is returned.
@@ -241,6 +256,16 @@ struct StateOutcome
 StateOutcome PauseRun(RunRec& rec, uint32 nowMs);
 StateOutcome ResumeRun(RunRec& rec, uint32 nowMs);
 
+// `.tb run skip` / `.bot run skip` (the Turtle `Skip`): leaves the current step out and goes on from a pause too. A player-led run
+// with no step picked leaves out the open pack or boss nearest `commander` (PlayerLed::SkipNearest); with one picked, and for every
+// bot-led run, the run's own current step is skipped. Empty code = skipped; else done | state | stopping.
+struct SkipOutcome
+{
+    std::string code;
+    std::string detail;
+};
+SkipOutcome SkipRun(RunRec& rec, uint32 nowMs, Player* commander = nullptr);
+
 // The one preflight of `.tb run start` and of the ForeverLua provider's `startrun`. A script acts with the server console's authority:
 // it passes a null handler (no sender), so every player-only rule below passes exactly as it does for the console, while every check
 // the console still makes is made here once and answers the console's code. `leader` is resolved by the caller (the command by name,
@@ -252,9 +277,12 @@ struct StartPreflight
     std::string detail;
     ai::DungeonPlan const* plan = nullptr;
     size_t fromStep = 0;
+    size_t untilStep = size_t(-1);   // the step the run stops before (`.tb run start ... until`), size_t(-1) = none
+    std::string untilText;           // the clause as typed ("until boss")
 };
 StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
-                              DungeonRun::StartFrom from, std::string const& fromValue);
+                              DungeonRun::StartFrom from, std::string const& fromValue,
+                              DungeonRun::UntilArgs const& until = DungeonRun::UntilArgs());
 
 // The one preflight of `.tb run stop|pause|resume` and of the provider's `stoprun`/`pauserun`/`resumerun`: the run (`rec` null = no-run;
 // the command looks it up by the leader's name, the provider by the leader's guid) and the access rule `.tb run` applies to its leader.

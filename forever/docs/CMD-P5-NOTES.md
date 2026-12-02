@@ -62,9 +62,11 @@ No line of another package's files (`forever/src/dash/`, `forever/src/TbDashboar
 
 ## Rules as built
 
-* **One gate, the Turtle one.** `sPlayerbotAIConfig.combatMonitor && DashRuns::link::Active()`: the engine's own key (off by default in
-  `aiplayerbot.conf.dist`) and the dashboard feed. The link is the dash-runs sender shim (D6: the roster sender's socket once its accessors
-  land; `TbDashLink.cpp` is the only file that changes then). Off: every book is forgotten and no pass runs.
+* **One gate, the Turtle one plus the Raid tab's.** `(sPlayerbotAIConfig.combatMonitor || raids::RaidsOn()) && DashRuns::link::Active()`: the
+  engine's own fight-debugger key (off by default in `aiplayerbot.conf.dist`), the Raids tab's `AiPlayerbot.ObservabilityRaids` (also off), and
+  the dashboard feed. The observed raid groups feed the same books, so either key turns them on; without either, or without the feed, every book
+  is forgotten and no pass runs. The link is the dash-runs sender shim (D6: the roster sender's socket once its accessors land; `TbDashLink.cpp`
+  is the only file that changes then).
 * **Clocks, not work per tick.** The three passes are absolute-time comparisons (`Due`, unsigned, correct across the world timer's wrap). The
   cost line (`bound fights 60s: N samples, avg N us ...`) is logged once a minute while cards are fed.
 * **A fallback does less.** A card with no live group is not fed; a lead that leaves its group stops the feed and past

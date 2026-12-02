@@ -32,8 +32,8 @@ bool NeedTravelPurposeValue::Calculate()
 
 bool ShouldTravelNamedValue::Calculate()
 {
-    // #302: the trainer trip is answered by the native host (tbhost::travel); the compat pair still answers every other
-    // named purpose (none is served on this core yet).
+    // #302/#583: the named trips this core serves (city, guild meeting, mount, trainer class/mount/trade/pet) are answered
+    // by the native host (tbhost::travel); the compat pair still answers the purposes it does not serve.
     if (tbhost::travel::NamedPurposeNeeded(ai, bot, getQualifier(), activeTrainerProbe))
         return true;
     return TravelNamedPurposeCompat(ai, bot, chat, getQualifier(), activeTrainerProbe);

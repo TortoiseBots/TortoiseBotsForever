@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 608 keys, 598 with a literal default, 10 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
-# 110 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 630 keys, 620 with a literal default, 10 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
+# 88 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -43,6 +43,9 @@ AiPlayerbot.DungeonRunAuraTactics = 0
 
 # AiPlayerbot.DungeonRunAuraGatedTargets  (bool, PlayerbotAIConfig.cpp:150)
 AiPlayerbot.DungeonRunAuraGatedTargets = 0
+
+# AiPlayerbot.DungeonRunRespawnNest  (bool, PlayerbotAIConfig.cpp:151)
+AiPlayerbot.DungeonRunRespawnNest = 0
 
 # AiPlayerbot.DungeonRunTotemFocus  (bool, PlayerbotAIConfig.cpp:153)
 #   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
@@ -164,6 +167,15 @@ AiPlayerbot.DungeonRunTauntGate = 0
 # AiPlayerbot.DungeonRunMaxMinutes  (int, PlayerbotAIConfig.cpp:229)
 AiPlayerbot.DungeonRunMaxMinutes = 180
 
+# AiPlayerbot.DungeonRunAggroEstimate  (bool, PlayerbotAIConfig.cpp:230)
+AiPlayerbot.DungeonRunAggroEstimate = 0
+
+# AiPlayerbot.DungeonRunAggroCeiling  (int, PlayerbotAIConfig.cpp:231)
+AiPlayerbot.DungeonRunAggroCeiling = 6
+
+# AiPlayerbot.DungeonRunAggroWalkRing  (bool, PlayerbotAIConfig.cpp:232)
+AiPlayerbot.DungeonRunAggroWalkRing = 0
+
 # AiPlayerbot.DungeonRunAggroRingYd  (float, PlayerbotAIConfig.cpp:234)
 #   TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)
 AiPlayerbot.DungeonRunAggroRingYd = 20.0
@@ -174,6 +186,9 @@ AiPlayerbot.DungeonRunPackClearMarginYd = 10.0
 # AiPlayerbot.DungeonRunPackClearRepulls  (int, PlayerbotAIConfig.cpp:239)
 AiPlayerbot.DungeonRunPackClearRepulls = 3
 
+# AiPlayerbot.DungeonRunStragglerPull  (bool, PlayerbotAIConfig.cpp:240)
+AiPlayerbot.DungeonRunStragglerPull = 0
+
 # AiPlayerbot.DungeonRunNearWipeStop  (int, PlayerbotAIConfig.cpp:242)
 AiPlayerbot.DungeonRunNearWipeStop = 2
 
@@ -182,6 +197,15 @@ AiPlayerbot.DungeonRunNearWipeStopMinutes = 10
 
 # AiPlayerbot.DungeonRunNearWipeStopParty  (bool, PlayerbotAIConfig.cpp:245)
 AiPlayerbot.DungeonRunNearWipeStopParty = 0
+
+# AiPlayerbot.DungeonRunPullStand  (bool, PlayerbotAIConfig.cpp:247)
+AiPlayerbot.DungeonRunPullStand = 0
+
+# AiPlayerbot.DungeonRunStandClearance  (bool, PlayerbotAIConfig.cpp:248)
+AiPlayerbot.DungeonRunStandClearance = 0
+
+# AiPlayerbot.DungeonRunStandDiscipline  (bool, PlayerbotAIConfig.cpp:250)
+AiPlayerbot.DungeonRunStandDiscipline = 0
 
 # AiPlayerbot.DungeonRunAutoCc  (bool, PlayerbotAIConfig.cpp:251)
 AiPlayerbot.DungeonRunAutoCc = 0
@@ -195,6 +219,9 @@ AiPlayerbot.DungeonRunWalkBackAfterWonFight = 0
 
 # AiPlayerbot.DungeonRunRetreatAt2Dead  (bool, PlayerbotAIConfig.cpp:256)
 AiPlayerbot.DungeonRunRetreatAt2Dead = 0
+
+# AiPlayerbot.DungeonRunWalkBackRescue  (bool, PlayerbotAIConfig.cpp:257)
+AiPlayerbot.DungeonRunWalkBackRescue = 1
 
 # AiPlayerbot.DungeonReviveHoldYd  (float, PlayerbotAIConfig.cpp:260)
 AiPlayerbot.DungeonReviveHoldYd = 0.0
@@ -226,8 +253,35 @@ AiPlayerbot.DungeonRunPlayerLedPullYd = 40.0
 # AiPlayerbot.DungeonRunPlayerLedAwayMinutes  (int, PlayerbotAIConfig.cpp:271)
 AiPlayerbot.DungeonRunPlayerLedAwayMinutes = 10
 
+# AiPlayerbot.DungeonRunGiveItems  (bool, PlayerbotAIConfig.cpp:272)
+AiPlayerbot.DungeonRunGiveItems = 1
+
+# AiPlayerbot.DungeonRunBotKeysForPlayers  (bool, PlayerbotAIConfig.cpp:273)
+AiPlayerbot.DungeonRunBotKeysForPlayers = 0
+
 # AiPlayerbot.BotLfgGroups  (bool, PlayerbotAIConfig.cpp:274)
 AiPlayerbot.BotLfgGroups = 0
+
+# AiPlayerbot.BotLfgFillAfterMinutes  (int, PlayerbotAIConfig.cpp:275)
+AiPlayerbot.BotLfgFillAfterMinutes = 10
+
+# AiPlayerbot.BotLfgGroupsPer100Bots  (int, PlayerbotAIConfig.cpp:276)
+AiPlayerbot.BotLfgGroupsPer100Bots = 1
+
+# AiPlayerbot.BotLfgMaxGroups  (int, PlayerbotAIConfig.cpp:277)
+AiPlayerbot.BotLfgMaxGroups = 5
+
+# AiPlayerbot.BotLfgOnlyWithPlayersOnline  (bool, PlayerbotAIConfig.cpp:278)
+AiPlayerbot.BotLfgOnlyWithPlayersOnline = 1
+
+# AiPlayerbot.BotLfgChat  (bool, PlayerbotAIConfig.cpp:279)
+AiPlayerbot.BotLfgChat = 1
+
+# AiPlayerbot.ObservabilityRaids  (bool, PlayerbotAIConfig.cpp:288)
+AiPlayerbot.ObservabilityRaids = 0
+
+# AiPlayerbot.ObservabilityRaidsDetail  (bool, PlayerbotAIConfig.cpp:289)
+AiPlayerbot.ObservabilityRaidsDetail = 0
 
 # AiPlayerbot.AhBot.Enabled  (bool, PlayerbotAIConfig.cpp:320)
 AiPlayerbot.AhBot.Enabled = 1
@@ -1178,6 +1232,9 @@ AiPlayerbot.RandomBotShopMounts = 0
 # AiPlayerbot.PoolGearTopUpOnLevel  (bool, PlayerbotAIConfig.cpp:999)
 AiPlayerbot.PoolGearTopUpOnLevel = 0
 
+# AiPlayerbot.PoolMoneyTopUp  (bool, PlayerbotAIConfig.cpp:1000)
+AiPlayerbot.PoolMoneyTopUp = 0
+
 # AiPlayerbot.MountBreakEvenFactor  (float, PlayerbotAIConfig.cpp:1001)
 AiPlayerbot.MountBreakEvenFactor = 1.5
 
@@ -1528,6 +1585,9 @@ AiPlayerbot.PerfMonEnabled = 0
 # AiPlayerbot.ExplicitDbStoreSave  (bool, PlayerbotAIConfig.cpp:1248)
 AiPlayerbot.ExplicitDbStoreSave = 0
 
+# AiPlayerbot.RandomBotLoginWithPlayer  (bool, PlayerbotAIConfig.cpp:1250)
+AiPlayerbot.RandomBotLoginWithPlayer = 0
+
 # AiPlayerbot.RandomBotBgEnabled  (bool, PlayerbotAIConfig.cpp:1258)
 AiPlayerbot.RandomBotBgEnabled = 1
 
@@ -1563,6 +1623,12 @@ AiPlayerbot.DebugFilter = add gathering loot,check values,emote,check mount stat
 
 # AiPlayerbot.RandomBotAccountPrefix  (string, PlayerbotAIConfig.cpp:1414)
 AiPlayerbot.RandomBotAccountPrefix = RNDBOT
+
+# AiPlayerbot.RandomBotShowCloak  (bool, PlayerbotAIConfig.cpp:1419)
+AiPlayerbot.RandomBotShowCloak = 1
+
+# AiPlayerbot.RandomBotShowHelmet  (bool, PlayerbotAIConfig.cpp:1420)
+AiPlayerbot.RandomBotShowHelmet = 1
 
 # AiPlayerbot.EnableGreet  (bool, PlayerbotAIConfig.cpp:1423)
 AiPlayerbot.EnableGreet = 1

@@ -26803,6 +26803,48 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
     CHECK(w.bossWaitMs == 0);
 }
 
+// Wailing Caverns: Lady Anacondra's pool spawns one of her four rows per instance. A boss row stands at one spot;
+// when the pool put her at another, the step's own spawn never spawned and the only evidence is the spawn at the
+// spot her pack killed her: dead and gone (no body left) by the time the instance search runs. The search must end
+// the step as boss down without a corpse mark: the corpse fields are 0, so a mark would name the wrong guid (and a
+// later loot step walks to it). The step's own spawn dead and gone writes the same note.
+static void TestPooledBossDeadAndGoneSpawnProvesTheKill()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss, 30);
+    boss.entry = 3671;
+    ai::NormalizePlanStep(boss);
+    plan.steps = {boss, Step(PlanStepKind::Move, 60)};
+    auto toWindow = [](Run& r, const Facts& f)
+    {
+        for (std::uint32_t i = 0; i < kBossSearchMs / kTickMs + 2 && !r.bossSearchWanted && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.bossSearchWanted && r.step == 0);
+    };
+    // Exactly one non-own spawn is dead and gone; the own spawn and the two others are never-spawned pool members.
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    toWindow(r, f);
+    Facts gone = f;
+    gone.bossSearchRead = true;
+    gone.bossSearchDead = true;
+    CHECK(Tick(r, gone).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note == "boss down: his body is gone (an instance search after 60 s)");
+    CHECK(!r.corpses.count(3671));
+    // The step's own spawn dead and gone: the same outcome and no mark.
+    Run o = Start(&plan);
+    Facts g = Party(0);
+    toWindow(o, g);
+    Facts ownGone = g;
+    ownGone.bossSearchRead = true;
+    ownGone.bossSearchOwnDead = true;
+    CHECK(Tick(o, ownGone).empty());
+    CHECK(o.state == State::Running && o.step == 1);
+    CHECK(o.note == "boss down: his body is gone (an instance search after 60 s)");
+    CHECK(!o.corpses.count(3671));
+}
+
 // Scarlet Cathedral r23 slot 5, step 98 (fix 7): Whitemane sat at 1 hp of 5284 under her script's invincibility (her
 // revive of a dead Mograine never came), and the fight ceiling's pause was resumed four times into the same fight. A
 // unit at exactly 1 hp (or 1 % or less, unchanged) that a party member has as its victim for kHpHeldMs pauses with
@@ -39642,6 +39684,7 @@ int main()
     TestRejoinRestore();
     TestOtherCopyNeverWithTheLeadDead();
     TestBossNotAtHisSpotIsSearchedForInTheInstance();
+    TestPooledBossDeadAndGoneSpawnProvesTheKill();
     TestPassedBossAtHisSpotPausesAtOnce();
     TestAliveSearchPauseSaysWhereTheLeadBotIs();
     TestSkipUnreachableBossAliveElsewhereEndsNotCleared();

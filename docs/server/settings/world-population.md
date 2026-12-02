@@ -21,16 +21,17 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
-| `TortoiseBots.Pool.Enable` | `0` | The bot pool: module-created level-1 characters on module-created accounts, logged in on a schedule. Off by default. |
+| `TortoiseBots.Pool.Enable` | `1` | The bot pool: module-created level-1 characters on module-created accounts, logged in on a schedule. On by default, so a fresh install is populated. |
 | `TortoiseBots.Pool.MaxCharacters` | `50` | Ceiling on the pool's total size. `0` creates nothing. |
 | `TortoiseBots.Pool.CensusComposition` | `1` | New characters follow the live server's class, race and gender shares. `0` keeps the balanced vanilla sequence. |
 | `TortoiseBots.Pool.CensusSpec` | `1` | A pool bot's spec is rolled with the live server's spec shares. `0` keeps the pool's own roll. |
 | `TortoiseBots.Pool.CreatePerMinute` | `30` | How many characters `pool create` may make per minute. `0` creates nothing. |
-| `TortoiseBots.Pool.TargetOnline` | `0` | How many pool bots `.tb pool start` keeps in the world. `0` runs the schedule but logs nobody in. |
+| `TortoiseBots.Pool.TargetOnline` | `20` | How many pool bots `.tb pool start` keeps in the world. `0` runs the schedule but logs nobody in. |
 | `TortoiseBots.Pool.LoginsPerMinute` | `1800` | Login cap per minute (and at most 30 per second). |
 | `TortoiseBots.Pool.SessionMinutes.Min` / `.Max` | `30` / `90` | A session's length, rolled per login. |
 | `TortoiseBots.Pool.OfflineMinutes.Min` / `.Max` | `5` / `20` | How long a bot stays away between sessions. |
 | `TortoiseBots.Pool.PopulationLow` / `.PopulationHigh` | `10` / `50` | The presets behind `.tb pool population low` and `high`. |
+| `AiPlayerbot.RandomBotLoginWithPlayer` | `0` | `aiplayerbot.conf`: with `1` the pool waits for a real player: no bot logs in on an empty server, and the random pool bots in the world drain when the last real player leaves. `0` keeps the pool independent of the player population. |
 | `AiPlayerbot.LevelLadder` | `1` | `aiplayerbot.conf`: chooses logins by level band, not only by the bot offline longest. `0` restores the plain order. |
 | `AiPlayerbot.LevelLadderBandSize` | `5` | `aiplayerbot.conf`: levels per band, 1-5, 6-10, ... 56-59, and the level cap alone. |
 | `AiPlayerbot.LevelLadderMaxLevelShare` | `10` | `aiplayerbot.conf`: percent of `TargetOnline` the level cap's band may hold; a hard cap, the rest stay offline as a reserve. |
@@ -45,6 +46,8 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 | `TortoiseBots.Pool.Reset` | `"off"` | Rebuilds the pool on world startup. Read only at startup. |
 
 The scheduler logs in one bot per second at most, alternates factions and takes the bot that has been offline longest first. The level ladder (on by default) puts the band with the largest shortfall first and the highest level inside it, with the level cap's band held to its percent of the target as a reserve of offline max-level characters; `LevelLadder = 0` turns it off. One session per account is the rule, so the online count is capped by the number of accounts the pool sits on. A bot that gets a master leaves the count and is never logged out by the pool. A lowered target logs out the newest sessions first, never a dead or fighting bot. Characters, commands and the reset's safety checks are in [The bot pool](../bot-pool.md). `.reload config` re-reads every pool key except `TortoiseBots.Pool.Reset`, which is read only at world startup.
+
+With `AiPlayerbot.RandomBotLoginWithPlayer = 1` the pool is quiet on an empty or test realm: no random pool bot logs in until a real player is online, and when the last real player leaves the bots in the world drain at the ordinary five per second and no new login is planned. A claimed guild bot keeps its own login path. The shipped `0` keeps the pool independent of the player population. The key is read with the rest of `aiplayerbot.conf` when the engine configuration loads, so a change needs a server restart.
 
 With `TortoiseBots.Pool.CensusComposition = 1` (the default) new characters follow what real WoW Forever players run (aotc.gg, read 2026-11-24): the class by its share of its faction, the race within the faction and only where ForeverCore can make the pair, and the gender by the class's female share. The faction still alternates, so the pool stays 50/50 Alliance and Horde. The two Skyborne races (95 High Order, 96 Windshaper) are part of the mix. At `0` the pool uses the balanced vanilla sequence it had before. With `TortoiseBots.Pool.CensusSpec = 1` (the default) a pool bot's spec tree is rolled with the live spec shares of its class; `0` keeps the pool's own roll, and a commanded bot always gets the spec its role needs. The Server tab of the [dashboard]…
 Pool lineages (on by default) keep the bands below the cap stocked. Once a minute, when those bands hold fewer characters than `AiPlayerbot.LineageLowBandReserve` times their online target, the level 60 whose line is smallest rolls a level 1 alt on a new pool account: the class the line does not have yet, in the parent's faction, at most `AiPlayerbot.LineagePerHour` alts an hour and never past `AiPlayerbot.LineagePoolCeiling` times the online target. The alt is a normal pool character from then on (the level ladder raises it in its turn); nothing is ever deleted, and a pool reset is the only thing that clears the lineage history. The lineage intent is stored on the pool character claim before the character is made, so a crash in between is finished at the next start. With `AiPlayerbot.LineageJoinParentGuild` an alt joins its parent's guild at creation, and only when every member of that guild is a pool character: a real player's guild is never joined unasked, and a guild at `AiPlayerbot.GuildMaxBotLimit` members takes no more. The Server tab's POOL · LINEAGES panel and each character's profile page show the lines; `.tb pool status` carries one lineage line.
@@ -354,6 +357,12 @@ Highest item quality `.bot autogear` may put on an owned bot.
 Item-level ceiling for `.bot autogear` on an owned bot.
 **Default:** `0` · **Values:** item level, `0` = no cap beyond the quality cap · **Restart:** needed
 
+### `AiPlayerbot.RandomBotShowHelmet` / `AiPlayerbot.RandomBotShowCloak`
+Whether other players see a pool bot's helmet and cloak on its model.
+**Default:** `1` · **Values:** `0` hidden, `1` shown · **Restart:** needed
+
+The item stays equipped; only its display is hidden. The setting is applied when a pool bot logs in, so existing characters follow a change on their next login. Hired companions and claimed guild bots are not changed by it.
+
 ### `AiPlayerbot.RandomGearMaxLevel`
 Item-level ceiling for generated gear.
 **Default:** `100` · **Values:** item level · **Restart:** needed
@@ -433,10 +442,10 @@ Extra spell ids every pool bot should know.
 The same spell sync teaches each listed id the core's spell store resolves, on login, level-up and `.tb train <bot>`. An id the store does not know is skipped and logged once per server run. Hires and a player's own alts are not affected.
 
 ### `AiPlayerbot.ForceRebuffOnReadyCheck`
-The Turtle engine's deferred ready-check confirmation, not ported.
+Hold a bot's answer to an incoming party ready check until its buff and food top-off settles.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Read, but no effect on this build: a bot answers a ready check as soon as it runs, mid-fight too, and never holds the answer back for a rebuff.
+With `1`, an incoming check that finds the bot out of combat is reported at once (the readiness line still goes out) and answered after the top-off: at least 8 seconds for buffs, food and drink to land, or as soon as the bot is idle and fully buffed, and at most 30 seconds so the answer still beats ForeverCore's 35-second ready check. A bot in combat answers at once, and a manual `ready` order from a player always answers at once and cancels a pending deferred answer. The bot's normal out-of-combat upkeep runs while it waits. With `0` the answer is immediate, as before.
 
 ## Immersion settings in `tortoisebots.conf`
 
@@ -524,7 +533,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | :--- | :--- |
 | `AiPlayerbot.MinRandomBots` / `MaxRandomBots` | Population is the pool: `TortoiseBots.Pool.TargetOnline` and `TortoiseBots.Pool.MaxCharacters` above. |
 | `AiPlayerbot.RandomBotAutologin` | The pool scheduler logs bots in; start it with `.tb pool start`. |
-| `AiPlayerbot.RandomBotLoginWithPlayer` | The pool schedule owns logins. |
 | `AiPlayerbot.RandomBotLoginAtStartup` | The pool schedule owns logins. |
 | `AiPlayerbot.RandomBotAutoCreate` | Pool characters are made by `.tb pool create` and the pool's refill. |
 | `AiPlayerbot.RandomBotPoolReset` | The reset is `TortoiseBots.Pool.Reset`, read only at world startup. |
@@ -540,7 +548,6 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
 | `AiPlayerbot.GuildOrderBotRank` | The guild-order bot rank is `TortoiseBots.World.GuildOrderBotRank`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
-| `AiPlayerbot.RandomBotShowHelmet` / `RandomBotShowCloak` | Helmet and cloak visibility is not changed. |
 | `AiPlayerbot.TradeActionExcludedPrefixes` | No chat line opens a trade window on this build: add-on language chat is dropped before it reaches a bot, and the only word-driven trade window stays owner tier. The list has nothing to filter, so `AiPlayerbot.PoolBotTradeMode` above is the switch that matters. |
 | `AiPlayerbot.TurtleMountAtLevel` | Nothing acts on it; the Turtle mount does not exist on Forever. Pool bots get their racial mounts from the 40/60 grant. |
 | `AiPlayerbot.BotInstantFlight` | The instant-arrival shortcut it switched on is not implemented; a bot flies the real route. |

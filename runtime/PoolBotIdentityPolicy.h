@@ -30,13 +30,18 @@ inline bool EngineAnswersPoolBot(BotIdentityFlags const& flags)
     return flags.bot && flags.pool;
 }
 
-// Whether a kill's experience takes `AiPlayerbot.XPRate`: a free, masterless pool bot, never a hire or an alt (also
-// when the alt plays on its own), and nothing at the default of 1.0. The legacy action adds
-// `xpgain * (XPRate - 1)` to the kill's amount.
+// A free, masterless pool bot, never a hire or an alt (also when the alt plays on its own): the identity the
+// opt-in pool-bot economy settings apply to (AiPlayerbot.XPRate, BotLootRateUncommon/BotLootRateRare).
+inline bool MasterlessPoolBot(BotIdentityFlags const& flags)
+{
+    return EngineAnswersPoolBot(flags) && flags.free && !flags.owned && !flags.master && !flags.hired;
+}
+
+// Whether a kill's experience takes `AiPlayerbot.XPRate`: a masterless pool bot, and nothing at the default of 1.0.
+// The legacy action adds `xpgain * (XPRate - 1)` to the kill's amount.
 inline bool PoolXpMultiplierApplies(BotIdentityFlags const& flags, float rate)
 {
-    return EngineAnswersPoolBot(flags) && flags.free && !flags.owned && !flags.master && !flags.hired &&
-        rate > 1.0f;
+    return MasterlessPoolBot(flags) && rate > 1.0f;
 }
 
 // The amount after the multiplier, with the legacy action's integer truncation. Rate 1 or below changes nothing.

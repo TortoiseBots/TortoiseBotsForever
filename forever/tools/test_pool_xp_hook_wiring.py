@@ -105,12 +105,11 @@ class EngineSeam(unittest.TestCase):
 class Policy(unittest.TestCase):
     def test_the_rule_is_a_free_masterless_pool_bot_above_one(self):
         header = read(POLICY)
+        identity = block(header, "inline bool MasterlessPoolBot", "inline bool PoolXpMultiplierApplies")
+        for token in ("EngineAnswersPoolBot(flags)", "flags.free", "!flags.owned", "!flags.master", "!flags.hired"):
+            self.assertIn(token, identity)
         rule = block(header, "inline bool PoolXpMultiplierApplies", "inline std::uint32_t BoostedKillXp")
-        self.assertIn("EngineAnswersPoolBot(flags)", rule)
-        self.assertIn("flags.free", rule)
-        self.assertIn("!flags.owned", rule)
-        self.assertIn("!flags.master", rule)
-        self.assertIn("!flags.hired", rule)
+        self.assertIn("MasterlessPoolBot(flags)", rule)
         self.assertIn("rate > 1.0f", rule)
 
     def test_the_pure_test_covers_pool_alt_hire_and_the_default_rate(self):

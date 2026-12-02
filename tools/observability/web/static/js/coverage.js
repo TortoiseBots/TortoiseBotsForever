@@ -386,6 +386,11 @@
       const mapId = raid.mapId;
       const entries = (raid.bosses || []).filter((entry) => String(entry) in bosses);
       const bossResults = entries.map((entry) => bossWorker(bosses[String(entry)], mapId, bosses, tactics, stands, plans, steps, codes, haveRows, truncated).result());
+      // The rows this map has: a map with none is data only, which the view says (a map the snapshot could not answer has null).
+      const mapRows = haveRows
+        ? tactics.filter((row) => row.map === mapId).length + stands.filter((s) => s.map === mapId).length
+          + plans.filter((p) => p.map === mapId).length + steps.filter((s) => s.map === mapId).length
+        : null;
       const unknown = {};
       if (haveRows) {
         tactics.forEach((row) => {
@@ -412,6 +417,7 @@
         mapId,
         name: raid.name,
         counts,
+        rows: mapRows,
         bosses: bossResults,
         unknownBosses,
       });
@@ -641,7 +647,10 @@
       + '<label class="cov-toggle"><input type="checkbox" id="cov-missing"' + (st.missing ? " checked" : "") + "> Missing only</label>"
       + '<button type="button" class="cov-reload" id="cov-reload">Reload</button>'
       + '<span class="cov-src">' + sourceText(result) + "</span></div>"
-      + '<p class="cov-note">Coverage checks that an answer exists, not that it works: the live runs judge the bots in game.</p>';
+      + '<p class="cov-note">Coverage checks that an answer exists, not that it works: the live runs judge the bots in game.</p>'
+      + (result.source === "world" && raid.rows === 0
+        ? '<p class="cov-note">No boss tactic rows for this map yet: the boss rows here are data only.</p>'
+        : "");
     const cards = raid.bosses.map((boss) => bossHtml(boss, st, e)).join("");
     const unknown = (raid.unknownBosses || []).length
       ? '<div class="cov-unknown"><b class="cov-lab">Rows for bosses the table does not list</b>'

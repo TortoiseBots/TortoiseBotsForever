@@ -122,8 +122,14 @@ static void TestParse()
     CHECK(od::CcAnswerCode("bad-mark") == "invalid" && od::CcAnswerCode("no-party") == "not-bound");
     CHECK(od::CcAnswerCode("no-engine") == "no-engine" && od::CcAnswerCode("failed") == "failed" && od::CcAnswerCode("anything") == "failed");
 
+    // The stranded lead bot's own teleport (DungeonRunPolicy.h StrandedTeleportTick: "rescue from ... to ..."): carried out by the
+    // executor (TbRunOrders.cpp DoRescue), so it parses; a broken one is `invalid`.
+    p = Parse("rescue from -445.0 101.0 -190.0 to -422.4 82.4 -172.9");
+    CHECK(p.verb == od::Verb::Rescue && std::fabs(p.fromX + 445.0f) < 0.1f && std::fabs(p.x + 422.4f) < 0.1f);
+    CHECK(CodeOf("rescue from a to 1 2 3") == "invalid");
+    CHECK(CodeOf("rescue -445.0 101.0 -190.0 to -422.4 82.4 -172.9") == "invalid");
     // Refused by grammar: the verbs the module does not carry out are `unsupported`, a broken one `invalid`.
-    for (char const* order : { "escape from 1 2 3 4 5 6", "rescue from a to 1 2 3", "fetch 1 2 3", "return Mdps 389", "rejoin Mdps",
+    for (char const* order : { "escape from 1 2 3 4 5 6", "fetch 1 2 3", "return Mdps 389", "rejoin Mdps",
              "ritual 5 A B", "state 5", "enter near" })
     {
         Parse(order, false);
@@ -238,12 +244,13 @@ static void TestTexts()
     f.leadSpotGather = false;
     CHECK(!od::JudgeMove(f).ok);
 
-    // direct steps
+    // direct steps (#718): the lead's own checks, then each follower's join onto the lead bot's line
     std::vector<od::DirectFollower> party;
     od::DirectFollower a;
     a.name = "Mpriest";
-    a.horizontalToLead = 3.0f;
+    a.horizontalToLead = 30.0f;      // a 30 yd navmesh path to the lead bot's spot
     a.pathComplete = true;
+    a.pathLength = 30.0f;
     party.push_back(a);
     CHECK(od::JudgeDirect("Mtank", 10.0f, 1.0f, true, 20.0f, 20.0f, true, party).ok);
     j = od::JudgeDirect("Mtank", 40.0f, 1.0f, true, 20.0f, 20.0f, true, party);
@@ -252,15 +259,54 @@ static void TestTexts()
     CHECK(!j.ok && j.code == "no-ground");
     j = od::JudgeDirect("Mtank", 10.0f, 1.0f, true, 20.0f, 20.0f, false, party);
     CHECK(!j.ok && j.code == "no-los");
-    party[0].pathComplete = false;
+    // The far follower takes the lead bot's line: to its spot on the navmesh, then across the hole.
+    RC::DirectJoin const farJoin = RC::ChooseDirectJoin(a.horizontalToLead, a.verticalToLead, a.seesLead, a.pathComplete, a.pathLength, a.ownLine);
+    CHECK(farJoin == RC::DirectJoin::Path);
+    od::DirectWalk farWalk = od::FollowerWalk(farJoin, 1.0f, 2.0f, 3.0f, 5.0f, 6.0f, 4.0f);
+    CHECK(farWalk.ok && farWalk.launch && farWalk.launchX == 1.0f && farWalk.launchY == 2.0f && farWalk.launchZ == 3.0f);
+    CHECK(farWalk.x == 5.0f && farWalk.y == 6.0f && farWalk.z == 4.0f);
+    // One without a path that stands beside the lead bot on its floor in its sight: straight to its spot, then the line.
+    od::DirectFollower beside;
+    beside.name = "Mdps";
+    beside.horizontalToLead = 4.0f;
+    beside.verticalToLead = 0.5f;
+    beside.seesLead = true;
+    party.push_back(beside);
+    CHECK(od::JudgeDirect("Mtank", 10.0f, 1.0f, true, 20.0f, 20.0f, true, party).ok);
+    RC::DirectJoin const besideJoin = RC::ChooseDirectJoin(beside.horizontalToLead, beside.verticalToLead, beside.seesLead, false, -1.0f, false);
+    CHECK(besideJoin == RC::DirectJoin::Straight);
+    CHECK(od::FollowerWalk(besideJoin, 1.0f, 2.0f, 3.0f, 5.0f, 6.0f, 4.0f).launch);
+    // One on a ledge 2.5 yd below the lead bot with no path and no own line: the step is refused too-far, naming it; nothing moves.
+    od::DirectFollower ledge;
+    ledge.name = "Mledger";
+    ledge.horizontalToLead = 6.0f;
+    ledge.verticalToLead = -2.5f;
+    party.push_back(ledge);
     j = od::JudgeDirect("Mtank", 10.0f, 1.0f, true, 20.0f, 20.0f, true, party);
-    CHECK(!j.ok && j.code == "too-far" && DR::DirectStragglerName(j.text) == "Mpriest");
+    CHECK(!j.ok && j.code == "too-far" && DR::DirectStragglerName(j.text) == "Mledger");
+    CHECK(!od::FollowerWalk(RC::DirectJoin::None, 1.0f, 2.0f, 3.0f, 5.0f, 6.0f, 4.0f).ok);
+    // Its own line to the point (in reach and in sight on the lead bot's floor) is a join of its own kind.
+    party.back().verticalToLead = 0.5f;
+    party.back().ownLine = true;
+    CHECK(od::JudgeDirect("Mtank", 10.0f, 1.0f, true, 20.0f, 20.0f, true, party).ok);
+    CHECK(RC::ChooseDirectJoin(party.back().horizontalToLead, party.back().verticalToLead, false, false, -1.0f, true) ==
+        RC::DirectJoin::Own);
+    od::DirectWalk ownWalk = od::FollowerWalk(RC::DirectJoin::Own, 1.0f, 2.0f, 3.0f, 5.0f, 6.0f, 4.0f);
+    CHECK(ownWalk.ok && !ownWalk.launch && ownWalk.x == 5.0f && ownWalk.z == 4.0f);
+    // A dead follower alone does not stop the step (the living party crosses); it is named first when the step is refused anyway.
+    party.pop_back();
     od::DirectFollower b;
     b.name = "Mdps";
     b.alive = false;
     party.push_back(b);
+    CHECK(od::JudgeDirect("Mtank", 10.0f, 1.0f, true, 20.0f, 20.0f, true, party).ok);
+    od::DirectFollower behind;
+    behind.name = "Mbehind";
+    behind.horizontalToLead = 12.0f;
+    party.push_back(behind);
     j = od::JudgeDirect("Mtank", 10.0f, 1.0f, true, 20.0f, 20.0f, true, party);
-    CHECK(!j.ok && DR::DirectStragglerName(j.text) == "Mdps");      // the dead one is named first, as T does
+    CHECK(!j.ok && DR::DirectStragglerName(j.text) == "Mdps");
+    CHECK(j.text.find("is not with Mtank (dead)") != std::string::npos);
     CHECK(DR::IsPathRefusal("no-ground: x") && DR::IsPathRefusal("no-los: x"));
 
     // targets: the invalid-target prefix the pull rules read (DungeonRunPolicy.h:8161 compare(0, 14, "invalid-target"))
@@ -351,6 +397,25 @@ static void TestSettle()
     CHECK(od::Settle(party, 100, look, failure) && !failure.empty());   // every decisive bot failed
     host.last[3] = { 22, "ok" };
     CHECK(od::Settle(party, 100, look, failure) && !failure.empty());   // a helper's success does not rescue it
+
+    // a direct step's crossing: every member must carry it out, so one failure fails the order and every other success is no rescue
+    od::PendingOrder<int> crossing;
+    crossing.order = "move 5.0 0.0 0.0 direct";
+    crossing.queuedMs = 100;
+    crossing.slots.push_back({ 1, 30, false, true });
+    crossing.slots.push_back({ 2, 31, false, true });
+    host.last[1] = { 30, "ok" };
+    host.last[2] = { 31, "queued" };
+    CHECK(!od::Settle(crossing, 100, look, failure));                    // the second crossing is still to run
+    host.last[2] = { 31, "fail:liquid" };
+    CHECK(od::Settle(crossing, 100, look, failure) && failure.compare(0, 8, "failed: ") == 0 &&
+        failure.find("fail:liquid") != std::string::npos);
+    host.last[2] = { 31, "ok" };
+    CHECK(od::Settle(crossing, 100, look, failure) && failure.empty());  // every member crossed
+    host.last[1] = { 30, "queued" };
+    host.last[2] = { 31, "ok" };
+    CHECK(!od::Settle(crossing, 100 + od::kPendingExpiryMs, look, failure));  // the lead's engine has not run it yet
+    CHECK(od::Settle(crossing, 101 + od::kPendingExpiryMs, look, failure) && failure.find("fail:expired") != std::string::npos);
 }
 
 static void TestWadeGate()

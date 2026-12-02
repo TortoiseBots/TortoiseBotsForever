@@ -152,10 +152,10 @@ class Creation(unittest.TestCase):
         self.assertEqual(body.count("MakeOne(s)"), 1)
 
     def test_the_rate_and_the_total_cap_reach_the_creation_from_the_config(self):
-        self.assertIn('GetBoolDefault("TortoiseBots.Pool.Enable", false)', REG)
+        self.assertIn('GetBoolDefault("TortoiseBots.Pool.Enable", true)', REG)
         self.assertIn('GetIntDefault("TortoiseBots.Pool.CreatePerMinute", 30)', REG)
         self.assertIn('GetIntDefault("TortoiseBots.Pool.MaxCharacters", int32(world::DefaultMaxPoolCharacters))', REG)
-        self.assertIn("TortoiseBots.Pool.Enable = 0", CONF)
+        self.assertIn("TortoiseBots.Pool.Enable = 1", CONF)
         self.assertIn("TortoiseBots.Pool.CreatePerMinute = 30", CONF)
         self.assertIn("TortoiseBots.Pool.MaxCharacters = 50", CONF)
         self.assertIn("return s.enabled ? s.createPerMinute : 0;", REG)
@@ -610,7 +610,7 @@ class Scheduler(unittest.TestCase):
             self.assertIn(text, SCHED_POLICY)
 
     def test_the_config_keys_are_the_shipped_ones(self):
-        for key, value in (("TortoiseBots.Pool.TargetOnline", 0), ("TortoiseBots.Pool.LoginsPerMinute", 1800),
+        for key, value in (("TortoiseBots.Pool.TargetOnline", 20), ("TortoiseBots.Pool.LoginsPerMinute", 1800),
                            ("TortoiseBots.Pool.SessionMinutes.Min", 30), ("TortoiseBots.Pool.SessionMinutes.Max", 90),
                            ("TortoiseBots.Pool.OfflineMinutes.Min", 5), ("TortoiseBots.Pool.OfflineMinutes.Max", 20)):
             self.assertIn(f'GetIntDefault("{key}", {value})', SCHED)

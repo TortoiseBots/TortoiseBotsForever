@@ -588,7 +588,8 @@ class Wiring(unittest.TestCase):
         run_orders = read(SRC / "host" / "run" / "TbRunOrders.cpp")
         do_move = function_body(run_orders, r"OrderAnswer DoMove\([^)]*\)\s*\{")
         direct_block = do_move[do_move.index("if (p.direct)"):do_move.index("MoveCheck const check = CheckLeadMove(")]
-        path_idx = direct_block.index("PathGenerator path(bot)")
+        # The follower reads (the navmesh path among them, in TbRunDirectJoin.cpp) come after the lead's own checks.
+        path_idx = direct_block.index("directjoin::ReadFollower(")
         self.assertLess(direct_block.index("DirectStepPrecheck("), path_idx)
         self.assertLess(direct_block.index("h3::PreflightOrder(lead,"), path_idx)
         self.assertLess(direct_block.index("h3::PreflightOrder(lead,"), direct_block.index("GetHeightCompat("))

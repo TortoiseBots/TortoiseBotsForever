@@ -28,9 +28,12 @@ def check(scripts, hdr, off, kit, docs):
         raise AssertionError("TbH3Off.cpp missing the NotBuilt stub")
     fn = kit[kit.index("bool HandleRemoveItem("):]
     fn = fn[:fn.index("\n}\n")]
-    # same target rule as the other test-kit commands
-    if 'TargetArg(handler, args, "removeitem", start)' not in fn:
-        raise AssertionError("removeitem must resolve its target through TargetArg (host bot or sender)")
+    # Same target rule as the other test-kit commands: the character is named by the first word (or an item id starts the no-name
+    # form). The `guid` keyword is NOT a no-name word: a character named Guid must keep meaning itself (`.tb removeitem Guid 12345`).
+    if not re.search(r'TargetArg\(handler, args, "removeitem", start\)', fn):
+        raise AssertionError("removeitem must resolve its target through TargetArg(handler, args, \"removeitem\", start)")
+    if "IsRemoveItemWord" in fn:
+        raise AssertionError("removeitem must not read a leading `guid` as the sender keyword: it hides a character named Guid")
     # bags only, structurally: destroy exactly the collected Items through the Item* overload; never the entry-based call (it sweeps equipment and bank)
     if not re.search(r'bot->DestroyItemCount\(it,\s*remaining,\s*true\)', fn):
         raise AssertionError("removeitem must destroy the collected Items with the core's Item*-based Player::DestroyItemCount(Item*, uint32&, bool)")
@@ -65,6 +68,29 @@ def check(scripts, hdr, off, kit, docs):
             raise AssertionError(f"removeitem lacks the typed error {code}")
     if not re.search(r'Rec\("removeitem"\).*N\("removed", removed\).*N\("left", left\)', fn):
         raise AssertionError("removeitem reply must carry removed= and left=")
+    # The instance form: exactly the named GUID, worn or in the bags, destroyed in place so nothing can race a re-equip.
+    if 'Lower(args.w[start]) == "guid"' not in fn:
+        raise AssertionError("removeitem must read the `guid` keyword form")
+    if "bot->GetItemByGuid(guid)" not in fn:
+        raise AssertionError("removeitem's guid form must find the instance with Player::GetItemByGuid")
+    if "bot->DestroyItem(bag, slot, true)" not in fn:
+        raise AssertionError("removeitem's guid form must destroy that position with Player::DestroyItem(bag, slot, true)")
+    if "target::IsWornSlot(bag, slot)" not in fn or "target::IsBagStack(bag, slot, backpackSlots, false)" not in fn:
+        raise AssertionError("removeitem's guid form must allow a worn slot or a bag stack")
+    if "Player::IsEquipmentPos(" in fn:
+        raise AssertionError("removeitem's guid form must use target::IsWornSlot: the core's IsEquipmentPos also counts the worn bags and the profession slots")
+    for code in ("bad-guid", "no-such-item", "not-held", "in-trade", "protected", "cannot-unequip"):
+        if f'"{code}"' not in fn:
+            raise AssertionError(f"removeitem's guid form lacks the typed refusal {code}")
+    if "ITEM_FLAG_NO_USER_DESTROY" not in fn:
+        raise AssertionError("removeitem's guid form must refuse an item the core protects from a player's own destroy")
+    # Worn gear keeps the core's own gate (the check `.tb unequip` makes); only the bag step is skipped.
+    if "bot->CanUnequipItem(held->GetPos(), false)" not in fn:
+        raise AssertionError("removeitem's guid form must ask Player::CanUnequipItem before destroying a worn piece")
+    if 'S("from", worn ? "worn" : "bags")' not in fn:
+        raise AssertionError("removeitem's guid form must name where the instance was (from=worn|bags)")
+    if 'S("guid", std::to_string(guid.GetCounter()))' not in fn:
+        raise AssertionError("removeitem's guid form must echo the instance's GUID low part")
     if "`.tb removeitem " not in docs or "removed=<n> left=<n>" not in docs:
         raise AssertionError("TB-COMMANDS.md must document .tb removeitem and its reply")
 
@@ -97,6 +123,18 @@ class RemoveItemWiring(unittest.TestCase):
             check(SCRIPTS, H3_HDR, H3_OFF, KIT.replace("return target::ParseIdWord(word, out);", "return std::strtoul(word.c_str(), nullptr, 10) != 0;"), DOCS)
         with self.assertRaises(AssertionError):
             check(SCRIPTS, H3_HDR, H3_OFF, KIT.replace('TargetArg(handler, args, "removeitem"', 'BotArg(handler, args, "removeitem"'), DOCS)
+        with self.assertRaises(AssertionError):
+            check(SCRIPTS, H3_HDR, H3_OFF, KIT.replace('TargetArg(handler, args, "removeitem", start)', 'TargetArg(handler, args, "removeitem", start, target::IsEquipWord)'), DOCS)
+        with self.assertRaises(AssertionError):
+            check(SCRIPTS, H3_HDR, H3_OFF, KIT.replace("ITEM_FLAG_NO_USER_DESTROY", "ITEM_FLAG_NONE"), DOCS)
+        with self.assertRaises(AssertionError):
+            check(SCRIPTS, H3_HDR, H3_OFF, KIT.replace("bot->CanUnequipItem(held->GetPos(), false)", "bot->CanUnequipItem(held->GetPos(), true)"), DOCS)
+        with self.assertRaises(AssertionError):
+            check(SCRIPTS, H3_HDR, H3_OFF, KIT.replace("target::IsWornSlot(bag, slot)", "Player::IsEquipmentPos(bag, slot)"), DOCS)
+        with self.assertRaises(AssertionError):
+            check(SCRIPTS, H3_HDR, H3_OFF, KIT.replace("bot->DestroyItem(bag, slot, true)", "bot->DestroyItem(bag, slot, false)"), DOCS)
+        with self.assertRaises(AssertionError):
+            check(SCRIPTS, H3_HDR, H3_OFF, KIT.replace('"not-held"', '"no-such-item"'), DOCS)
 
 
 if __name__ == "__main__":

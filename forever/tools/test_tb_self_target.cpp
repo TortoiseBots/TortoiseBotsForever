@@ -143,6 +143,22 @@ int main()
         CHECK(!tg::IsBagStack(34, 2, N, true));
     }
 
+    // The worn-slot rule of `.tb removeitem ... guid <guid>`: the equipment slots 0..18, and nothing else.
+    {
+        std::uint8_t const N = 28;
+        for (unsigned slot = 0; slot < 19; ++slot)
+            CHECK(tg::IsWornSlot(255, std::uint8_t(slot)));
+        for (unsigned slot : { 19u, 20u, 29u, 30u, 34u, 35u, 62u, 63u, 72u, 84u, 86u, 87u })
+            CHECK(!tg::IsWornSlot(255, std::uint8_t(slot)));   // profession slots, worn bags, reagent bag, backpack, bank, buyback, child equipment, spell slots
+        for (unsigned bag : { 0u, 1u, 30u, 34u, 63u, 255u })
+            if (bag != 255)
+                CHECK(!tg::IsWornSlot(std::uint8_t(bag), 0));    // a slot inside a bag is not worn gear
+        // The two places the instance form may destroy: worn gear, or a bag stack.
+        CHECK(tg::IsWornSlot(255, 0) && !tg::IsBagStack(255, 0, N, false));
+        CHECK(!tg::IsWornSlot(255, 40) && tg::IsBagStack(255, 40, N, false));
+        CHECK(!tg::IsWornSlot(255, 40) && !tg::IsBagStack(255, 40, N, true));
+    }
+
     std::printf("test_tb_self_target: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

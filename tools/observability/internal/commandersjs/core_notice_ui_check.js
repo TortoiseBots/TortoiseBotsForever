@@ -49,6 +49,14 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
   assert.ok(/\.tb run start/.test(boxes["cmd-empty-how"].textContent));
   assert.strictEqual(ctx.state.core.core, "forever");
 
+  // The coverage rows are fed on ForeverCore (the five-man engine reads them): no coverage notice, the other tabs keep theirs
+  ({ ctx, boxes } = page({ core: "forever", ported: { raids: false, coverage: true, commander_orders: false, combat: false } }));
+  vm.runInContext("loadCore()", ctx);
+  await tick();
+  assert.strictEqual(boxes["core-note-coverage"].style.display, "none");
+  assert.strictEqual(boxes["core-note-raids"].style.display, "");
+  assert.ok(/live fight window/.test(boxes["core-note-raids"].p.textContent));
+
   // Turtle: nothing shown, the how-to line is left as it was
   ({ ctx, boxes } = page({ core: "turtle", ported: { raids: true, coverage: true, commander_orders: true, combat: true } }));
   vm.runInContext("loadCore()", ctx);

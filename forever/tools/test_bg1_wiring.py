@@ -8,7 +8,7 @@ The core calls cannot run without a server, so these pin them in the source; eac
     human: true, true) and there are no others
   4 no float literal in forever/src/host/bg/ or policy/bg/ except the named constants of BgLimits.h (positions come from the core)
   5 every id in BgIds.h is in the pinned core text it cites (skipped when no core checkout can be read)
-  6 Bg.Enable = 0 does no hook work: every hook and the tick return first, and the code default is the template's 0
+  6 Bg.Enable = 0 does no hook work: every hook and the tick return first, and the code default is the template's 1
   7 every `TortoiseBots.Bg.*` code fallback equals the value in forever/conf/tortoisebots.conf.dist
   8 slice_gen_context.py --check is clean (the BG actions are not registered by editing the generated file)
   9 no file under the core's src/ is in the diff (needs the base ref; skipped when git cannot answer)
@@ -478,8 +478,8 @@ def check_disabled_is_inert(src, conf):
     update = text[text.index("bool Update(std::uint32_t diff)"):]
     update = update[:update.index("\n}")]
     assert "if (!s.enabled)" in update and "return false;" in update, "Update must do nothing while disabled"
-    assert re.search(r'GetIntDefault\("TortoiseBots\.Bg\.Enable", 0\)', text), "the code default of Enable is 0"
-    assert re.search(r"^TortoiseBots\.Bg\.Enable = 0$", conf, re.M), "the template ships Enable = 0"
+    assert re.search(r'GetIntDefault\("TortoiseBots\.Bg\.Enable", 1\)', text), "the code default of Enable is 1"
+    assert re.search(r"^TortoiseBots\.Bg\.Enable = 1$", conf, re.M), "the template ships Enable = 1"
 
 
 def check_config_defaults(src, conf):
@@ -894,7 +894,7 @@ class Bg1Mutations(unittest.TestCase):
     def test_enabled_default_mutation(self):
         mutated = sources()
         rel = "forever/src/host/bg/TbBgQueue.cpp"
-        mutated[rel] = mutated[rel].replace('GetIntDefault("TortoiseBots.Bg.Enable", 0)', 'GetIntDefault("TortoiseBots.Bg.Enable", 1)')
+        mutated[rel] = mutated[rel].replace('GetIntDefault("TortoiseBots.Bg.Enable", 1)', 'GetIntDefault("TortoiseBots.Bg.Enable", 0)')
         self.assertFails(check_disabled_is_inert, mutated, CONF.read_text())
 
     def test_config_default_mutation(self):

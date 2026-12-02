@@ -9,6 +9,7 @@
 #include "host/TbHostLfgFill.h"
 #include "host/TbGroupFinderPure.h"
 #include "host/TbH3.h"
+#include "host/TbHostBotLfg.h"
 #include "host/TbHostGroupFinder.h"
 #include "host/TbLfgFillPure.h"
 #include "host/TbOrdersApi.h"
@@ -896,7 +897,7 @@ bool HandlePlayerLfg(Player* who, std::string_view tail)
         }
         if (!found)
         {
-            say("TortoiseBots: lfg: not queued (join <dungeon id> <tank|healer|dps>)");
+            say("TortoiseBots: lfg: not queued (join <dungeon id> <tank|healer|dps>, or whisper inv to a bot crew in LookingForGroup)");
             return true;
         }
         std::string filled;
@@ -957,6 +958,7 @@ void RegisterScripts()
 {
     new LfgFillWorldScript();
     groupfinder::RegisterScripts();
+    botlfg::RegisterScripts();
 }
 } // namespace lfg
 } // namespace TortoiseBots

@@ -108,14 +108,14 @@ inline HireGateResult DecideHireGates(HireGateFacts const& facts)
     if (facts.groupIsRaid)
     {
         out.verdict = HireVerdict::GroupFull;
-        out.message = "You are in a raid: raid hiring is not available yet.";
+        out.message = "You are in a raid: draw the whole roster with .bot hire raid, or leave the raid to hire one companion.";
         return out;
     }
     // The hire is one more member of the hirer's party; a party holds five.
     if (facts.groupMembers >= 5)
     {
         out.verdict = HireVerdict::GroupFull;
-        out.message = "Your party is full. Leave room for the companion.";
+        out.message = "Your party is full. Leave room for the companion, or use .bot hire raid to fill a raid.";
         return out;
     }
     if (facts.tiersEnabled && facts.hireLevel == kHireGearHireLevel && facts.requestedTier > 0 &&

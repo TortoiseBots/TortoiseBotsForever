@@ -22,6 +22,7 @@
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
 #include "host/TbCommandedEquipHost.h"
+#include "host/TbHostMoved.h"
 #include "host/TbPoolBags.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbPoolGearHost.h"
@@ -684,6 +685,11 @@ bool EquipUpgradesAction::Execute(Event& event)
 
     for (auto& item : items)
     {
+        // A piece the test kit moved by hand is not the audit's to take back: `.tb unequip` and a `.tb equip` displacement leave the instance
+        // where the caller put it, and this pass (the 5-minute node or a real pickup) scans the whole bag, not only that instance.
+        // `.tb equip` is an explicit order and still wears it.
+        if (tbhost::hostmoved::Is(bot->GetGUID(), item->GetGUID()))
+            continue;
         // Re-score against the equipment as it stands now: the visitor scored
         // every candidate before the loop ran, so after equipping one item a
         // later candidate would still carry the usage it got for the slot it

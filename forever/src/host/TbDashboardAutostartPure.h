@@ -198,9 +198,12 @@ inline std::vector<std::string> CandidateFilenames(bool isWindows)
     return {"tortoise-observability-linux-amd64", "tortoise-observability"};
 }
 
-// The program the setting names (absolute, or relative to the worldserver folder), else the first candidate beside it.
+// The program the setting names (absolute, or relative to the worldserver folder), else the first candidate beside it,
+// else the file the build fetched into its own folder (TORTOISEBOTS_DASHBOARD_BUILD_PATH): a server started from the
+// build tree is not next to the download.
 template <typename Exists>
-inline std::string LocateBinary(std::string const& exeDir, std::string const& configured, bool isWindows, Exists&& exists)
+inline std::string LocateBinary(std::string const& exeDir, std::string const& configured, bool isWindows, Exists&& exists,
+    std::string const& buildPath = std::string())
 {
     if (!configured.empty())
     {
@@ -213,7 +216,18 @@ inline std::string LocateBinary(std::string const& exeDir, std::string const& co
         if (exists(path))
             return path;
     }
-    return std::string();
+    return !buildPath.empty() && exists(buildPath) ? buildPath : std::string();
+}
+
+// The ForeverCore art folder: the setting, else `forever-art` beside the worldserver when the build installed the
+// generated set there (empty = no client art, the dashboard draws its plain maps).
+template <typename IsDirectory>
+inline std::string ResolveArtDir(std::string const& configured, std::string const& exeDir, bool isWindows, IsDirectory&& isDirectory)
+{
+    if (!configured.empty())
+        return configured;
+    std::string const installed = JoinPath(exeDir, "forever-art", isWindows);
+    return isDirectory(installed) ? installed : std::string();
 }
 
 // One Windows command-line argument, escaped the way CommandLineToArgvW splits the line back: a value with a space or

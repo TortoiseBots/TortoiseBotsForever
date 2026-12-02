@@ -59,13 +59,38 @@ struct Check
     uint64_t serial = 0;     // the session's pending start (PendingStarts::Serial); 0 for a manual order
 };
 
+// The requester half of the facts: who the answer is for, on which map, how far. A manual order names the player who
+// gave it; an incoming check its initiator.
+inline void FillRequester(Facts& facts, Player* bot, Player* requester)
+{
+    facts.requesterKnown = requester && requester->IsInWorld();
+    facts.requesterSameMap = facts.requesterKnown && bot->IsInMap(requester);
+    facts.requesterYards = facts.requesterKnown ? bot->GetDistance2d(requester) : 0.0f;
+}
+
+// Whispers TB's readiness line to the requester (the same line and colours Answer sends). False when there was nobody to
+// tell: no requester, the bot itself, or a bot requester with no socket. World thread.
+bool Report(Player* bot, Player* requester, Facts const& facts);
+
+// Holds an incoming check's confirm for the top-off: the session marks the start as handed to the engine, so the poll
+// stops raising that check, and keeps it for Reply to answer. False when the start is no longer held (answered or
+// replaced in the meantime). World thread.
+bool Defer(Player* bot, Check const& check);
+
 // The bot answers now: judges its readiness, whispers TB's report line to the requester (the player who started the
 // check, or the player who gave a manual order) and sends the response into the ready check running in its party. An
 // incoming check is answered only in the party and run it was sent for, and only once (its session start is consumed
 // here); a stale event whose check ended, was replaced or whose party the bot left is dropped with nothing reported
 // and nothing answered. With no check running the report still goes out and `answered` stays false (the core drops a
-// response to no check). World thread.
-Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const& limits, Check const& check);
+// response to no check). `report` false answers without a second readiness line (the deferred confirm's reply already
+// reported when it took the check). World thread.
+Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const& limits, Check const& check,
+    bool report);
+
+// The deferred confirm's reply: answers every check the session holds for this bot (one per group category), each judged
+// from its own initiator, without reporting readiness again. A held start whose check already ended is dropped, not
+// answered. World thread.
+Outcome Reply(Player* bot, Facts const& facts, Limits const& limits);
 
 // `.bot action ready` and the addon's button: the engine's own "ready check" action on this bot, the same action the
 // incoming check fires, through PlayerbotAI::DoSpecificAction. False with a code and a detail when the bot cannot try
@@ -85,12 +110,13 @@ namespace tbhost
 namespace readycheck
 {
 // The poll of the engine's "ready check" trigger (WorldPacketTrigger::Check calls PollPacketEventCompat). Peeks the
-// oldest start the core sent to this bot's session and raises the trigger with the packet a real client would have
-// received plus the initiator as the event's owner. The start stays held until the answer runs: the engine's queue can
-// keep the event behind another action for a tick or more, so a start removed here could be lost when the next poll's
-// check merges into the same queue entry. A start whose check has already ended, or whose party is not the one the
-// check was sent for, is dropped, not answered late in another group; the next start, if any, is taken on the next
-// poll. So a home and an instance check that both arrived before the bot's turn are answered, one per turn.
+// oldest start the core sent to this bot's session that the engine has not taken yet and raises the trigger with the
+// packet a real client would have received plus the initiator as the event's owner. The start stays held until the
+// answer runs: the engine's queue can keep the event behind another action for a tick or more, so a start removed here
+// could be lost when the next poll's check merges into the same queue entry. A start whose check has already ended, or
+// whose party is not the one the check was sent for, is dropped, not answered late in another group; the next start, if
+// any, is taken on the next poll. So a home and an instance check that both arrived before the bot's turn are answered,
+// one per turn. A start the deferred confirm already took (Defer) is skipped here and answered by the reply.
 //
 // The packet is built in ReadyCheckStarted::Write's order (ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:
 // 423-431): int8 PartyIndex, PartyGUID, InitiatorGUID, Duration (WorldPackets::Duration<Milliseconds>, whose writer

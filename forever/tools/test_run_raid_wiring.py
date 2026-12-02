@@ -225,19 +225,25 @@ def check_boundaries():
             raise AssertionError("git %s failed: %s" % (" ".join(args), out.stderr.strip()))
         names.update(line.strip() for line in out.stdout.splitlines() if line.strip())
     # A port deletes its row from the closed table (UnportedFeatures.h), so that one shared file is meant to change.
-    closed_table = "ai/playerbot/UnportedFeatures.h"
+    # The boss-tactics rules are the ported five-man mechanics themselves, so their policy file changes with a row kind.
+    settled = {"ai/playerbot/UnportedFeatures.h", "ai/playerbot/BossTacticsFiveManPolicy.h"}
     for name in sorted(names):
         if name.startswith("forever/src/compat/"):
             raise AssertionError("a compat file changed: " + name)
-        if name.startswith(("runtime/", "ai/", "commands/")) and name != closed_table:
+        if name.startswith(("runtime/", "ai/", "commands/")) and name not in settled:
             raise AssertionError("a shared file changed: " + name)
     for name in sorted(names):
         if not name.startswith("forever/src/host/"):
             continue
         text = read(ROOT / name)
-        for token in ("WorldDatabase", "CharacterDatabase", "QueryResult"):
+        # A host file reaches the world only through the module's schema guard: TbSqlNames::Query for a read and
+        # TbWorldWrite's ExecuteIfSchema for the one guarded write. tools/test_forever_no_direct_queries.py counts every
+        # raw pool call repo-wide; these tokens keep the other host files off the database entirely.
+        for token in ("WorldDatabase", "CharacterDatabase"):
             if token in text:
-                raise AssertionError("%s reads the database (%s)" % (name, token))
+                raise AssertionError("%s reads the database directly (%s)" % (name, token))
+        if "QueryResult" in text and "host/TbSqlNames.h" not in text:
+            raise AssertionError("%s reads a query result without the schema guard" % name)
     return None
 
 

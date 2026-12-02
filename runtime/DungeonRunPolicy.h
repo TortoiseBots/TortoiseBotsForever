@@ -1884,8 +1884,9 @@ struct Facts
     bool bossOwnDead = false;
     std::uint32_t bossOwnDeadEntry = 0;
     // boss: the instance-wide search for the boss's entry (Run::bossSearchWanted, once per BossAwayWaitMs window):
-    // read (bossSearchRead) by the glue on the tick after the policy asked, from the entry's spawns on the lead
-    // bot's map, wherever they stand. Alive: one of them lives (where); dead: one lies dead (that corpse).
+    // read (bossSearchRead) by the glue on the tick after the policy asked, from every spawn row of the entry on the
+    // lead bot's map and difficulty, wherever they stand. Alive: one of them lives (where); dead: one lies dead (that
+    // corpse) or its body has gone (the spawn's respawn time alone, the corpse fields then 0).
     // Scarlet Cathedral r23 slot 5: Mograine died at the door, 290 yd from his spot, and the boss step paused
     // "not found" three times until the corpse decay moved him home 600 s later.
     bool bossSearchRead = false;
@@ -1899,7 +1900,7 @@ struct Facts
     bool bossSearchUnloaded = false;
     // ... the step's own spawn (the spawn row nearest to the step's point) lies dead: boss down whatever another
     // spawn row of the entry does (a second living one elsewhere never turns his corpse into a pause). The corpse
-    // fields are then his.
+    // fields are then his, or 0 when his body has gone.
     bool bossSearchOwnDead = false;
     // ... the entry has no spawn row on the map (a script summons him): nothing could be searched.
     bool bossSearchNoSpawn = false;
@@ -15875,6 +15876,25 @@ inline SpawnEventGate SpawnEventsOff(const std::vector<std::vector<int>>& events
     return gate;
 }
 
+// The boss-down note of an instance search (Facts::bossSearchOwnDead / bossSearchDead). A corpse the search saw is
+// remembered for a later loot step; a spawn whose body has already gone (the respawn time alone proves the kill,
+// pooled bosses included) has no guid or place, so no mark is stored and the note says the body is gone rather
+// than printing 0 0 0 as its place.
+inline void BossSearchDown(Run& r, const Facts& f, const PlanStep& s, std::uint32_t awayMs)
+{
+    std::string const after = " (an instance search after " + std::to_string(awayMs / 1000) + " s)";
+    if (!f.bossSearchCorpseGuid)
+    {
+        NextStep(r, "boss down: his body is gone" + after);
+        return;
+    }
+    r.corpses[s.entry] = CorpseMark{f.bossSearchCorpseGuid, f.bossSearchCorpseX, f.bossSearchCorpseY, f.bossSearchCorpseZ};
+    NextStep(r, "boss down: his corpse lies at " + Num(f.bossSearchCorpseX) + " " + Num(f.bossSearchCorpseY) + " " +
+        Num(f.bossSearchCorpseZ) + ", " +
+        Num(ai::PlanDistance(f.bossSearchCorpseX, f.bossSearchCorpseY, f.bossSearchCorpseZ, s.x, s.y, s.z)) +
+        " yd from his spot" + after);
+}
+
 // pull and boss steps: approach until seen, then pull in order until nothing
 // hostile of the step is left. `order` lists the entries in kill order (empty:
 // any entry, nearest first).
@@ -16271,12 +16291,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         r.bossSearchWanted = false;
         if (f.bossSearchRead && f.bossSearchOwnDead)
         {
-            r.corpses[s.entry] = CorpseMark{f.bossSearchCorpseGuid, f.bossSearchCorpseX, f.bossSearchCorpseY,
-                f.bossSearchCorpseZ};
-            NextStep(r, "boss down: his corpse lies at " + Num(f.bossSearchCorpseX) + " " + Num(f.bossSearchCorpseY) + " " +
-                Num(f.bossSearchCorpseZ) + ", " +
-                Num(ai::PlanDistance(f.bossSearchCorpseX, f.bossSearchCorpseY, f.bossSearchCorpseZ, s.x, s.y, s.z)) +
-                " yd from his spot (an instance search after " + std::to_string(awayMs / 1000) + " s)");
+            BossSearchDown(r, f, s, awayMs);
             return;
         }
         if (f.bossSearchRead && f.bossSearchAlive)
@@ -16301,12 +16316,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         }
         if (f.bossSearchRead && f.bossSearchDead)
         {
-            r.corpses[s.entry] = CorpseMark{f.bossSearchCorpseGuid, f.bossSearchCorpseX, f.bossSearchCorpseY,
-                f.bossSearchCorpseZ};
-            NextStep(r, "boss down: his corpse lies at " + Num(f.bossSearchCorpseX) + " " + Num(f.bossSearchCorpseY) + " " +
-                Num(f.bossSearchCorpseZ) + ", " +
-                Num(ai::PlanDistance(f.bossSearchCorpseX, f.bossSearchCorpseY, f.bossSearchCorpseZ, s.x, s.y, s.z)) +
-                " yd from his spot (an instance search after " + std::to_string(awayMs / 1000) + " s)");
+            BossSearchDown(r, f, s, awayMs);
             return;
         }
         // Seen neither alive nor dead, and every spawn of his belongs to a game event that is not active: he cannot be

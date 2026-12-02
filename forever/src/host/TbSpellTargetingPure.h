@@ -32,6 +32,9 @@ inline bool TargetsEnemy(std::uint32_t spellId, bool positiveByCore)
             return true;
         case 1310994: // Swift Judgement (Paladin): a script effect on an enemy, no harmful effect the core sees
             return true;
+        case 20271:   // Judgement (Paladin): the same shape as Swift Judgement (one script effect that casts the seal's
+                      // judgement on the enemy, classic_spell_pal_judgement); the gate refused it on every mob, 134
+            return true;
         case 415423: // Aspect of the Viper (Hunter): a self buff the core reads as harmful
             return false;
         default:

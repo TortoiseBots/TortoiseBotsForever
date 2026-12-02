@@ -61,6 +61,13 @@ constexpr bool kIsWindows = true;
 constexpr bool kIsWindows = false;
 #endif
 
+// Set by the build (CMakeLists.txt) when the dashboard was fetched into the build folder; empty in a build without it.
+#ifdef TORTOISEBOTS_DASHBOARD_BUILD_PATH
+constexpr char const* kDownloadedDashboard = TORTOISEBOTS_DASHBOARD_BUILD_PATH;
+#else
+constexpr char const* kDownloadedDashboard = "";
+#endif
+
 struct LaunchConfig
 {
     std::string bin;
@@ -100,6 +107,14 @@ bool IsRegularFile(std::string const& path)
         return false;
     std::error_code ec;
     return std::filesystem::is_regular_file(std::filesystem::path(path), ec) && !ec;
+}
+
+bool IsDirectory(std::string const& path)
+{
+    if (path.empty())
+        return false;
+    std::error_code ec;
+    return std::filesystem::is_directory(std::filesystem::path(path), ec) && !ec;
 }
 
 bool IsRunningInContainer()
@@ -260,7 +275,7 @@ void MonitorChild(pid_t pid)
 void Worker(LaunchConfig cfg)
 {
     std::string const exeDir = GetExecutableDir();
-    std::string const binPath = dashboard_autostart::LocateBinary(exeDir, cfg.bin, kIsWindows, IsRegularFile);
+    std::string const binPath = dashboard_autostart::LocateBinary(exeDir, cfg.bin, kIsWindows, IsRegularFile, kDownloadedDashboard);
     if (binPath.empty())
     {
         std::string const expected = dashboard_autostart::CandidateFilenames(kIsWindows).front();
@@ -316,7 +331,7 @@ void Worker(LaunchConfig cfg)
     in.dataDir = cfg.dataDir;
     in.itemsFile = cfg.itemsFile;
     in.uimapsFile = cfg.uimapsFile;
-    in.artDir = cfg.artDir;
+    in.artDir = dashboard_autostart::ResolveArtDir(cfg.artDir, exeDir, kIsWindows, IsDirectory);
     in.traceDir = cfg.traceDir;
     in.httpHost = cfg.httpHost;
     in.httpPort = choice.port;

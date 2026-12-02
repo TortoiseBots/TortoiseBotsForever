@@ -1,0 +1,17 @@
+raid_or_dungeon,boss,spell_id,name,exists,cast_on_forever,source,client_build
+The Stockade,Test Boss,111,Kick Me,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,112,Instant Kick,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,113,Recalled Nuke,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,115,Client Absent,no,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,116,Step Nova,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,117,Enemy Shield,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,118,Sleep Tight,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,119,Minor Curse,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,120,Plain Nuke,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,121,Immune Wall,yes,yes (SmartAI cast by 100),fixture,fixture
+Blackfathom Deeps,Dispeller,501,Dispel Me,yes,yes (SmartAI cast by 500),fixture,fixture
+The Stockade,Test Boss,122,Unknown Instant,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,123,Unknown Kick,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,124,Unknown Step,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,125,Unknown Listed Kick,yes,yes (SmartAI cast by 100),fixture,fixture
+The Stockade,Test Boss,126,Unknown Nokick,yes,yes (SmartAI cast by 100),fixture,fixture

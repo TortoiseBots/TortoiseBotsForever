@@ -566,8 +566,9 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         if (!g.approachIncomplete || g.approachKnown)
             failures.push_back("a walk back whose path ends short must read approachIncomplete");
     }
-    // boss search: alive, dead, own dead, not loaded grid
-    for (int variant = 0; variant < 4; ++variant)
+    // boss search: alive, dead, own dead, not loaded grid, the pool cases (four spawn rows of the entry, one own), and the two orders
+    // of a dead-and-gone spawn and a loaded corpse (the corpse must survive the dead-and-gone evidence in either order)
+    for (int variant = 0; variant < 10; ++variant)
     {
         ScriptWorld w;
         Run r = Start(plan);
@@ -581,10 +582,57 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
             int variant = 0;
             bool BossSpawns(ai::PlanStep const& s, std::vector<fx::BossSpawnObs>& out) override
             {
-                fx::BossSpawnObs a;
-                a.handle = 9; a.isOwn = variant == 2; a.entry = s.entry; a.x = s.x + 40; a.y = s.y; a.z = s.z;
-                a.loaded = variant != 3; a.gridLoaded = variant != 3; a.alive = variant == 0;
-                out.push_back(a);
+                if (variant >= 8)
+                {
+                    fx::BossSpawnObs gone;
+                    gone.entry = s.entry; gone.loaded = false; gone.gridLoaded = true; gone.respawnPending = true;
+                    gone.x = s.x + 80; gone.y = s.y; gone.z = s.z;
+                    fx::BossSpawnObs corpse;
+                    corpse.entry = s.entry; corpse.handle = 9; corpse.loaded = true; corpse.alive = false;
+                    corpse.x = s.x + 40; corpse.y = s.y; corpse.z = s.z;
+                    if (variant == 8)
+                    {
+                        out.push_back(gone);
+                        out.push_back(corpse);
+                    }
+                    else
+                    {
+                        out.push_back(corpse);
+                        out.push_back(gone);
+                    }
+                    return true;
+                }
+                if (variant < 4)
+                {
+                    fx::BossSpawnObs a;
+                    a.handle = 9; a.isOwn = variant == 2; a.entry = s.entry; a.x = s.x + 40; a.y = s.y; a.z = s.z;
+                    a.loaded = variant != 3; a.gridLoaded = variant != 3; a.alive = variant == 0;
+                    out.push_back(a);
+                    return true;
+                }
+                // A pooled boss: four spawn rows, one of them the step's own (row 0). Each case is one reset of the pool.
+                for (int i = 0; i < 4; ++i)
+                {
+                    fx::BossSpawnObs o;
+                    o.entry = s.entry; o.isOwn = i == 0; o.x = s.x + 40.0f * float(i); o.y = s.y; o.z = s.z;
+                    if (variant == 4)                       // every spot killed, bodies gone
+                    {
+                        o.loaded = false; o.gridLoaded = false; o.respawnPending = true;
+                    }
+                    else if (variant == 5)                  // only a non-own spot killed and gone; the own spot never spawned
+                    {
+                        o.loaded = false; o.gridLoaded = true; o.respawnPending = i == 1;
+                    }
+                    else if (variant == 6)                  // no spot ever spawned; row 0's grid is not loaded
+                    {
+                        o.loaded = false; o.gridLoaded = i != 0; o.respawnPending = false;
+                    }
+                    else                                    // the up spot (a non-own row) lives, at its point
+                    {
+                        o.loaded = i == 1; o.gridLoaded = true; o.alive = i == 1; o.handle = i == 1 ? 9 : 0;
+                    }
+                    out.push_back(o);
+                }
                 return true;
             }
         };
@@ -601,6 +649,12 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         if (variant == 1) ok = ok && f.bossSearchDead && f.bossSearchCorpseGuid == 9;
         if (variant == 2) ok = ok && f.bossSearchOwnDead;
         if (variant == 3) ok = ok && f.bossSearchUnloaded && !f.bossSearchAlive && !f.bossSearchDead;
+        if (variant == 4) ok = ok && f.bossSearchDead && f.bossSearchOwnDead && f.bossSearchCorpseGuid == 0;
+        if (variant == 5) ok = ok && f.bossSearchDead && !f.bossSearchOwnDead && !f.bossSearchAlive && !f.bossSearchUnloaded && f.bossSearchCorpseGuid == 0;
+        if (variant == 6) ok = ok && !f.bossSearchDead && !f.bossSearchAlive && !f.bossSearchOwnDead && f.bossSearchUnloaded;
+        if (variant == 7) ok = ok && f.bossSearchAlive && f.bossSearchAliveEntry == plan->steps[firstBoss].entry && f.bossAliveX == w.x + 40.0f;
+        if (variant == 8 || variant == 9)
+            ok = ok && f.bossSearchDead && !f.bossSearchOwnDead && f.bossSearchCorpseGuid == 9 && f.bossSearchCorpseX == w.x + 40.0f;
         if (!ok)
             failures.push_back("boss search variant " + std::to_string(variant));
     }
@@ -676,7 +730,7 @@ int main(int argc, char** argv)
         DirectChecks(plan, bad);
         for (std::string const& b : bad)
             fail(b);
-        std::printf("direct checks (forward, shortcut, anchor, unreadable path, boss search x4, lead floor, roll-up): %s\n", bad.empty() ? "ok" : "FAILED");
+        std::printf("direct checks (forward, shortcut, anchor, unreadable path, boss search x10, lead floor, roll-up): %s\n", bad.empty() ? "ok" : "FAILED");
     }
 
     // ---- the coverage table ----

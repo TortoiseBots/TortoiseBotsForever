@@ -8,7 +8,10 @@ int main()
 {
     for (uint32_t map:{33u,34u,36u,43u,47u,48u,70u,90u,109u,129u,189u,209u,229u,230u,289u,329u,349u,389u,429u}) assert(FiveManMap(map));
     for (uint32_t map:{0u,1u,249u,309u,409u,469u,509u,531u,533u,532u,807u}) assert(!FiveManMap(map));
-    for (auto kind:{BossTacticKind::Interrupt,BossTacticKind::KillFirst,BossTacticKind::Behind,BossTacticKind::AvoidCast}) assert(FiveManKind(kind));
+    for (auto kind:{BossTacticKind::Interrupt,BossTacticKind::KillFirst,BossTacticKind::Behind,BossTacticKind::AvoidCast,
+            BossTacticKind::DispelPriority}) assert(FiveManKind(kind));
+    // The Blackfathom Deeps Sleep row is a dispel on a five-man map; its own gate is DungeonRunAuraTactics.
+    assert(TacticKindRuns(48,BossTacticKind::DispelPriority));
     assert(!FiveManKind(BossTacticKind::SwapOnAura));
     assert(!FiveManKind(BossTacticKind::TankPost));
     assert(!FiveManKind(BossTacticKind::None));
@@ -24,7 +27,7 @@ int main()
     assert(!FiveManPullWaitAllowed("boss tactics kill first"));
     assert(!FiveManPullWaitAllowed("melee"));
     assert(!FiveManSafetyAction("boss tactics interrupt"));   // the kill-first multiplier still treats it as its own action
-    // The raid gate: seven classic raid maps join the five-man ones, the five-man kind filter stays exactly as it was.
+    // The raid gate: seven classic raid maps join the five-man ones; the shared kinds run on both.
     for (uint32_t map:{249u,309u,409u,469u,509u,531u,533u}) { assert(RaidTacticsMap(map)); assert(BossTacticsMap(map)); }
     for (uint32_t map:{0u,1u,532u,807u}) { assert(!RaidTacticsMap(map)); assert(!BossTacticsMap(map)); }
     for (uint32_t map:{33u,389u,429u}) { assert(!RaidTacticsMap(map)); assert(BossTacticsMap(map)); }
@@ -32,10 +35,10 @@ int main()
     { assert(TacticKindRuns(389,kind)); assert(TacticKindRuns(409,kind)); assert(!TacticKindRuns(1,kind)); assert(!TacticKindRuns(807,kind)); }
     assert(!TacticKindRuns(389,BossTacticKind::SwapOnAura));
     assert(!TacticKindRuns(0,BossTacticKind::None));
-    // Every raid rule kind the slice implements runs on a raid map and none of them leaks onto a five-man map. Pull
+    // Every raid-only kind the slice implements runs on a raid map and none of them leaks onto a five-man map. Pull
     // gates, seek pulls and add crews stay out until the raids that use them bring their own actions.
     for (auto kind:{BossTacticKind::TankHold,BossTacticKind::HoldKill,BossTacticKind::OneAtATime,
-            BossTacticKind::LinkedDeath,BossTacticKind::DpsHoldAfter,BossTacticKind::DispelPriority,
+            BossTacticKind::LinkedDeath,BossTacticKind::DpsHoldAfter,
             BossTacticKind::FleeOnAura,BossTacticKind::FreezeOnAura,BossTacticKind::TauntAfterCast,
             BossTacticKind::SwapOnAura,BossTacticKind::UseObject,BossTacticKind::SeekAura,BossTacticKind::Spread,
             BossTacticKind::NeedsAura,BossTacticKind::BurnMana,BossTacticKind::RangedOnly,

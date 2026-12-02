@@ -119,6 +119,76 @@ set_target_properties(tortoisebots
   PROPERTIES
     FOLDER "src/modules/TortoiseBots")
 
+# The dashboard program: fetched once from this module's latest release into the build folder, checked against the
+# published SHA-256 and installed next to worldserver, where the module's auto-start looks for it (candidate names in
+# TbDashboardAutostartPure.h). A configure without network warns once and goes on; the manual `go build` in
+# docs/server/dashboard.md is the fallback.
+option(TORTOISEBOTS_DASHBOARD_DOWNLOAD "Download the observability dashboard program from this module's latest release" ON)
+set(TORTOISEBOTS_DASHBOARD_RELEASE_URL "https://github.com/TortoiseBots/TortoiseBotsForever/releases/latest/download"
+  CACHE STRING "Base URL of the release holding the dashboard program and tortoise-observability-sha256.txt")
+
+if(WIN32)
+  set(TB_DASH_PROGRAM "tortoise-observability-windows-amd64.exe")
+  # The core installs worldserver into the prefix itself on Windows.
+  set(TB_DASH_INSTALL_DIR "${CMAKE_INSTALL_PREFIX}")
+else()
+  set(TB_DASH_PROGRAM "tortoise-observability-linux-amd64")
+  # Relative, like the core's own worldserver rule, so `cmake --install --prefix` moves the dashboard with it.
+  set(TB_DASH_INSTALL_DIR "bin")
+endif()
+set(TB_DASH_DIR "${CMAKE_BINARY_DIR}/tortoise-observability")
+set(TB_DASH_PATH "${TB_DASH_DIR}/${TB_DASH_PROGRAM}")
+
+if(TORTOISEBOTS_DASHBOARD_DOWNLOAD AND NOT EXISTS "${TB_DASH_PATH}")
+  message(STATUS "TortoiseBots: downloading the dashboard program (${TB_DASH_PROGRAM})")
+  file(MAKE_DIRECTORY "${TB_DASH_DIR}/download")
+  file(DOWNLOAD "${TORTOISEBOTS_DASHBOARD_RELEASE_URL}/tortoise-observability-sha256.txt"
+    "${TB_DASH_DIR}/download/sha256.txt" STATUS _tb_dash_status TIMEOUT 60)
+  list(GET _tb_dash_status 0 _tb_dash_code)
+  set(_tb_dash_hash "")
+  if(_tb_dash_code EQUAL 0)
+    file(STRINGS "${TB_DASH_DIR}/download/sha256.txt" _tb_dash_line REGEX " \\*?${TB_DASH_PROGRAM}$")
+    string(REGEX MATCH "^[0-9a-fA-F]+" _tb_dash_hash "${_tb_dash_line}")
+    file(DOWNLOAD "${TORTOISEBOTS_DASHBOARD_RELEASE_URL}/${TB_DASH_PROGRAM}"
+      "${TB_DASH_DIR}/download/${TB_DASH_PROGRAM}" STATUS _tb_dash_status TIMEOUT 300)
+    list(GET _tb_dash_status 0 _tb_dash_code)
+  endif()
+  set(_tb_dash_ok FALSE)
+  if(_tb_dash_code EQUAL 0 AND NOT _tb_dash_hash STREQUAL "")
+    file(SHA256 "${TB_DASH_DIR}/download/${TB_DASH_PROGRAM}" _tb_dash_actual)
+    string(TOLOWER "${_tb_dash_hash}" _tb_dash_hash)
+    if(_tb_dash_actual STREQUAL _tb_dash_hash)
+      file(COPY "${TB_DASH_DIR}/download/${TB_DASH_PROGRAM}" DESTINATION "${TB_DASH_DIR}"
+        FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+      set(_tb_dash_ok TRUE)
+    endif()
+  endif()
+  file(REMOVE_RECURSE "${TB_DASH_DIR}/download")
+  if(NOT _tb_dash_ok)
+    message(WARNING "TortoiseBots: could not download the dashboard program (${TB_DASH_PROGRAM}); the server runs without it. "
+      "Build it by hand (docs/server/dashboard.md), or configure with -DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF to stop trying.")
+  endif()
+endif()
+
+if(EXISTS "${TB_DASH_PATH}")
+  install(PROGRAMS "${TB_DASH_PATH}" DESTINATION "${TB_DASH_INSTALL_DIR}")
+  # A server started from the build folder is not next to the download, so the launcher gets this path to check last.
+  target_compile_definitions(tortoisebots PRIVATE
+    "TORTOISEBOTS_DASHBOARD_BUILD_PATH=\"${TB_DASH_PATH}\"")
+endif()
+
+# The ForeverCore art set (maps/, icons/, the lookup tables) is generated from the operator's own client by
+# tools/observability/scripts/gen_forever_art.py; its default output is <parent of the core>/data/forever-art. Install it
+# beside the program as `forever-art`, where the auto-start looks for it when TortoiseBots.Dashboard.ArtDir is empty.
+set(TORTOISEBOTS_DASHBOARD_ART_DIR "${CMAKE_SOURCE_DIR}/../data/forever-art"
+  CACHE PATH "Generated ForeverCore art folder (maps/, icons/) installed next to worldserver")
+if(EXISTS "${TORTOISEBOTS_DASHBOARD_ART_DIR}/maps")
+  install(DIRECTORY "${TORTOISEBOTS_DASHBOARD_ART_DIR}/"
+    DESTINATION "${TB_DASH_INSTALL_DIR}/forever-art")
+else()
+  message(STATUS "TortoiseBots: no generated Forever art in ${TORTOISEBOTS_DASHBOARD_ART_DIR}; the dashboard installs without maps and icons")
+endif()
+
 if(TORTOISEBOTS_SLICE1)
   # Slice 2 (R3): the option keeps its name TORTOISEBOTS_SLICE1 (the macro of the host code and the build scripts) and reads the newest list (forever/SLICE-W4.txt: the W1 list plus the W4 travel files),
   # which holds every file of SLICE1.txt .. SLICE5.txt (the plan loader DungeonPlanMgr.cpp, BossTacticsMgr.cpp; forever/docs/RUN-S5-P-NOTES.md), the L9 files of
@@ -197,6 +267,11 @@ if(TORTOISEBOTS_SLICE1)
   # gives clang -Wno-narrowing but not GCC, so a GCC build stops on them: give GCC the same.
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options(tortoisebots PRIVATE -Wno-narrowing)
+  endif()
+
+  if(MSVC)
+    target_compile_options(tortoisebots PRIVATE
+      /wd4018 /wd4099 /wd4100 /wd4146 /wd4189 /wd4305 /wd4309 /wd4389 /wd4715 /wd4724 /wd4838 /wd5038 /wd5054 /wd5055)
   endif()
 
   target_compile_definitions(tortoisebots

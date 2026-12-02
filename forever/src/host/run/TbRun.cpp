@@ -13,6 +13,7 @@
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunFactsPure.h"
+#include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlayerLed.h"
 #include "host/run/TbRunPlayerLedPure.h"
@@ -258,6 +259,7 @@ bool Remove(ObjectGuid leader)
     // the same as before.
     if (FlushHook)
         FlushHook(*it->second);
+    TakeGiven(*it->second);     // the item-leg skip's instances go back with the record
     DecisionCaptureService::Instance().End(CaptureKey(leader), "run removed");
     Table().erase(it);
     return true;
@@ -349,7 +351,11 @@ h3::Rec RunRecord(RunRec const& rec, uint32 nowMs)
         ai::PlanStep const& step = plan->steps[rec.run.step];
         out.N("leg", step.leg).S("legname", plan->LegName(step.leg)).S("kind", ai::PlanStepKindName(step.kind));
     }
-    out.S("phase", DungeonRun::PhaseName(rec.run.phase)).T("note", rec.run.note);
+    out.S("phase", DungeonRun::PhaseName(rec.run.phase));
+    std::string const untilLabel = DungeonRun::UntilLabel(rec.run);
+    if (!untilLabel.empty())
+        out.S("until", untilLabel);
+    out.T("note", rec.run.note);
     uint32 pulls = 0, done = 0;
     CountPulls(rec, pulls, done);
     out.N("pull", done).N("pulls", pulls);
@@ -1028,6 +1034,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why)
         rec.run.focusIconClear = 0;
     }
     ClearRunCc(rec, nowMs);
+    TakeGiven(rec);                         // the item-leg skip's instances go back at the end
     ReleaseAll(rec);
     rec.stopPending = false;
     rec.stopped = stopped;
@@ -1249,6 +1256,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
             if (!BotMgr::Instance().IsBot(slot.guid))
                 realPlayer = true;
     rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, realPlayer, rec.pausedForPlayer);
+    TickGiven(rec, lead, realPlayer);       // item-leg skip: a bot that left, a joined player, a give again
     switch (SystemRun::DecideJoinStep(run.state == State::Running, run.state == State::Paused, rec.pausedForPlayer, realPlayer))
     {
         case SystemRun::JoinStep::Pause:
@@ -1365,6 +1373,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         return;
     }
     DungeonRun::ApplyPlayerFacts(facts);
+    ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
     // S9 (C9): group loot or need-before-greed is the run's rule for every tick, not only at the start. A method changed under a running run would let a
     // chest or a corpse pay out under rules the policy does not know (rolls it cannot vote, items to chance). The pending loot task dies before its act,
     // and the run pauses; the resume checks the method again, so group loot or need-before-greed has to be back first.
@@ -1614,7 +1623,7 @@ void Update(uint32 diffMs)
 }
 
 StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
-                              DungeonRun::StartFrom from, std::string const& fromValue)
+                              DungeonRun::StartFrom from, std::string const& fromValue, DungeonRun::UntilArgs const& until)
 {
     StartPreflight out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -1653,6 +1662,31 @@ StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string 
         return refuse("no-plan", planName + " is not a loaded dungeon plan (.tb plan list)");
     if (from != DungeonRun::StartFrom::Beginning && facts::ResolvePlacedStart(*plan, from, fromValue, out.fromStep) != DungeonRun::FromResult::Ok)
         return refuse("no-step", fromValue + " is not a step or leg of " + plan->name + " (.tb plan " + plan->name + " check)");
+    // The stop the run ends before (`.tb run start ... until boss|step N|leg L`), resolved from the step it starts at, with the same
+    // boss lookup the plan table gives (an ai_dungeon_boss row or a boss step's own entry).
+    if (until.given)
+    {
+        std::uint32_t const map = plan->map;
+        std::size_t stop = 0;
+        DungeonRun::UntilResult const verdict = DungeonRun::ResolveUntilStep(*plan, until.kind, until.value, out.fromStep,
+            [&table, map](std::uint32_t entry) { return table.IsBossEntry(map, entry); }, stop);
+        switch (verdict)
+        {
+            case DungeonRun::UntilResult::Ok:
+                out.untilStep = stop;
+                out.untilText = until.text;
+                break;
+            case DungeonRun::UntilResult::NoBoss:
+                return refuse("no-boss", "no boss step from step " + std::to_string(out.fromStep + 1) + " on");
+            case DungeonRun::UntilResult::NoSuchLeg:
+                return refuse("no-leg", until.value + " is not a leg of " + plan->name + " (.tb plan " + plan->name + " info)");
+            case DungeonRun::UntilResult::NoSuchStep:
+                return refuse("no-step", "the plan has steps 1 to " + std::to_string(plan->steps.size()));
+            case DungeonRun::UntilResult::AtStart:
+                return refuse("until-at-start", "the run would stop before its first step: until names step " + std::to_string(stop + 1) +
+                    ", the start is step " + std::to_string(out.fromStep + 1));
+        }
+    }
     out.plan = plan;
     return out;
 }
@@ -1668,7 +1702,8 @@ bool PreflightRunControl(ChatHandler* handler, RunRec* rec, std::string const& l
     return h3::CheckRunObserverAccess(handler, rec->leader, code, detail);
 }
 
-StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep)
+StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep,
+    std::string const& untilText)
 {
     StartOutcome out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -1768,6 +1803,12 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         if (!tasks::RunLootMethodOk(tasks::PolicyLootMethod(uint32(group->GetLootMethod())), methodWhy))
             return refuse("loot-method", name + ": " + methodWhy + " (a run needs group loot or need-before-greed)");
     }
+    // Item-leg skip: the plan's needs from the start step against the party's bags, before anything changes. A bot-only party with
+    // DungeonRunGiveItems off and an unmakeable blocking need nobody carries is refused with the item named; otherwise the run hands
+    // the needed items out once it exists.
+    NeedStart const needs = CheckStartNeeds(leader, *plan, fromStep);
+    if (!needs.code.empty())
+        return refuse(needs.code.c_str(), needs.detail);
     // Every check above only reads the world: nothing is changed before this line. The start's changes are the party's roles (the named tank's,
     // and every other automatic tank's dps), and the kit built from them is what the last admission check reads; a refusal from here on puts
     // every role and its kit back.
@@ -1798,6 +1839,9 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         return refuse("no-plan", "the run could not be created");
     }
     rec->raid = verdict.raidRun;
+    rec->giveRun = needs.giveRun;
+    rec->run.untilStep = untilStep;
+    rec->run.untilText = untilText;
     for (Player* member : others)
         if (!BindMember(*rec, member, leader))
         {
@@ -1809,6 +1853,9 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
             return refuse("bind-failed", "the host refused to bind " + failed + " to " + name);
         }
     rec->roleChanges = std::move(changes);
+    GiveNeeded(*rec, leader, needs.give);
+    if (!needs.warn.empty())
+        out.warn = needs.warn;
     // #351: the raid's role cache starts full. A member that leaves the world between the admission and the first fact read then keeps the role the start
     // gave it, so the raid's tank and healer totals count it (a sole healer's logout reads as the loss of all healing, not as no healers at all).
     if (rec->raid)
@@ -1918,6 +1965,9 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
         if (!tasks::RunLootMethodOk(tasks::PolicyLootMethod(uint32(group->GetLootMethod())), methodWhy))
             return refuse("loot-method", name + ": " + methodWhy + " (a run needs group loot or need-before-greed)");
     }
+    // Item-leg skip: with a real player the start never refuses on a need; what the party does not carry rides the start's warning
+    // (the run stops at the door or the step for it). AiPlayerbot.DungeonRunBotKeysForPlayers = 1 runs the bot-only branch.
+    NeedStart const needs = CheckStartNeeds(commander, *plan, 0);
     // Every check above only reads the world: nothing is changed before this line. The start's changes are the party's roles (the named tank's,
     // and every other automatic tank's dps), and the kit built from them is what the last admission check reads; a refusal from here on puts
     // every role and its kit back.
@@ -1950,8 +2000,9 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     rec->pl.tank = name;
     PlayerLedConfigure(rec->pl);
     rec->roleChanges = std::move(changes);
-    // Nothing is bound: every bot keeps the player as its commander. The run only watches them (`bound` is the list the party-wide reads and the end-of-run
-    // order walk; the release of an entry leaves the binding alone because the commander is not the tank).
+    rec->giveRun = needs.giveRun;
+    // Nothing is bound: every bot keeps the player as its commander. The run only watches them (`bound` is the list the party-wide reads, the hand-out
+    // roster and the end-of-run order walk; the release of an entry leaves the binding alone because the commander is not the tank).
     for (Player* bot : bots)
     {
         if (bot == tank)
@@ -1961,6 +2012,9 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
         entry.commanded = true;
         rec->bound[bot->GetGUID()] = entry;
     }
+    GiveNeeded(*rec, tank, needs.give);
+    if (!needs.warn.empty())
+        out.warn = needs.warn;
     rec->run.liveTactics = &ai::GetBossTactics();
     rec->instanceId = tank->GetInstanceId();
     rec->lastTickMs = nowMs;
@@ -2070,6 +2124,71 @@ StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)
     rec.lastTickMs = nowMs;
     BaselineOrders(rec);
     Observe(rec, nowMs, nullptr);
+    return out;
+}
+
+SkipOutcome SkipRun(RunRec& rec, uint32 nowMs, Player* commander)
+{
+    SkipOutcome out;
+    if (Ended(rec))
+    {
+        out.code = "done";
+        out.detail = "the run of " + rec.leaderName + " is done: nothing to skip";
+        return out;
+    }
+    if (rec.stopPending)
+    {
+        out.code = "stopping";
+        out.detail = "a stop is waiting for the fight to end: there is nothing left to skip";
+        return out;
+    }
+    if (!rec.run.plan || rec.run.plan->steps.empty())
+    {
+        out.code = "state";
+        out.detail = "the run has no plan step to skip";
+        return out;
+    }
+    // A pull that is fighting is not cut under the bots: the skipped step's fight plays out first, as a stop's does.
+    if (PartyInCombat(rec))
+    {
+        out.code = "in-fight";
+        out.detail = "the party is in a fight: skip once it is over";
+        return out;
+    }
+    bool skipped = false;
+    if (IsPlayerLed(rec) && rec.pl.picked == PlayerLed::kNone)
+    {
+        // A player-led run with no step picked: the open pack or boss nearest the player is left out (TB's SkipNearest).
+        Player* player = commander ? commander : InWorld(rec.commander);
+        PlayerLed::Anchor anchor;
+        if (player && player->IsInWorld())
+        {
+            anchor.read = true;
+            anchor.x = player->GetPositionX();
+            anchor.y = player->GetPositionY();
+            anchor.z = player->GetPositionZ();
+            anchor.onMap = rec.run.plan && player->GetMapId() == rec.run.plan->map;
+            anchor.alive = player->IsAlive();
+        }
+        skipped = PlayerLed::SkipNearest(rec.run, rec.pl, anchor);
+    }
+    else
+        skipped = DungeonRun::Skip(rec.run);
+    if (!skipped)
+    {
+        out.code = "state";
+        out.detail = "the run is done: nothing to skip";
+        return out;
+    }
+    if (rec.run.state == State::Done)
+        Finish(rec, nowMs, false, rec.run.note);
+    else
+    {
+        // R6: the skipped step's queued orders, pending results, open/loot tasks and pull die with it, so nothing it queued
+        // runs against the next step (a late order failure would reach the policy after the cursor moved).
+        CancelRunWork(rec, true);
+        Observe(rec, nowMs, nullptr);
+    }
     return out;
 }
 

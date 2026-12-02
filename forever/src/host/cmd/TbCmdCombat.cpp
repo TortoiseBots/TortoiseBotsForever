@@ -17,6 +17,7 @@
 #include "dash/TbDashLink.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/raids/TbObservedRaids.h"
 #include "runtime/BoundFightPolicy.h"
 #include "runtime/CombatMonitorService.h"
 
@@ -657,8 +658,10 @@ void Update(uint32 /*diff*/)
 {
     CombatMonitorService& service = CombatMonitorService::Instance();
     // The Turtle gate: the config key and the emitter. On this core the emitter is Sagiroth's sender, reached through the dash-runs link
-    // (decision D6); with it off there is nowhere to send, so the monitor is off too.
-    bool const on = sPlayerbotAIConfig.combatMonitor && DashRuns::link::Active();
+    // (decision D6); with it off there is nowhere to send, so the monitor is off too. The Raids tab's observed groups share these books,
+    // so AiPlayerbot.ObservabilityRaids turns the monitor on for them even when the fight debugger's own key is off.
+    bool const wanted = sPlayerbotAIConfig.combatMonitor || raids::RaidsOn();
+    bool const on = wanted && DashRuns::link::Active();
     service.SyncConfig(on);
     if (!on)
     {

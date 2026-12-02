@@ -63,8 +63,8 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     journal_probe = function_body(store, "inline bool HasBuyoutJournal(")
     journal_create = function_body(store, "inline void CreateBuyoutJournal(")
     recover = function_body(service, "void RecoverBuyouts(")
-    sold_mail = function_body(service, "void SendSoldMail(")
-    refund_mail = function_body(service, "void SendRefundMail(")
+    sold_mail = function_body(service, "std::future<bool> SendSoldMail(")
+    refund_mail = function_body(service, "std::future<bool> SendRefundMail(")
     refund_queue = function_body(service, "void QueueRefundMail(")
     missing_payout = function_body(service, "void SendMissingPayout(")
     finish_listed = function_body(service, "void FinishListedJournalSale(")
@@ -140,7 +140,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     require(evidence, "TbCharStore::BuyoutEvidenceFor", "`auctionhouse`", "`mail`", "`subject`", "`receiver`")
     require(settle, "ProcessSettlements", "EvidenceFor(settlement.record)", "PayoutFacts(settlement.record",
             "tbhost::ahbot::PlanSettlement(", "if (step.restore)", "else if (step.deleteRow)",
-            "TbCharStore::DeleteAuctionRow(settlement.record.auctionId)", "SendMissingPayout(settlement,",
+            "TbCharStore::DeleteAuctionRow(settlement.record.auctionId)", "SendMissingPayout(state, settlement,",
             "else if (step.payout != tbhost::ahbot::PayoutAction::Done)",
             "DisposeBoughtItems(settlement)", "TbCharStore::DropBuyout(settlement.record.auctionId)",
             "++state.bought", "state.copperSpent += settlement.record.total")
@@ -158,15 +158,25 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("a true commit answer is not proof of the sale: the evidence read decides")
     require(sold_mail, "SendSoldMail", "MailDraft(SoldMailSubject(record)",
             "AuctionHouseMgr::BuildAuctionSoldMailBody(", "CalculateAuctionHouseCut(", "AddMoney(",
-            "MailReceiver(nullptr, record.sellerGuid)", "DirectCommitTransaction(")
-    require(refund_mail, "SendRefundMail", "QueueRefundMail(house, record, trans)", "DirectCommitTransaction(")
+            "MailReceiver(nullptr, record.sellerGuid)", "CharacterDatabase.AsyncCommitTransaction(trans)")
+    require(refund_mail, "SendRefundMail", "QueueRefundMail(house, record, trans)",
+            "CharacterDatabase.AsyncCommitTransaction(trans)")
     require(refund_queue, "QueueRefundMail", "MailDraft(RefundMailSubject(record)", "AddMoney(record.refund)",
             "MailReceiver(nullptr, record.bidderGuid)", "CONFIG_MAIL_DELIVERY_DELAY")
     require(service, "std::string SoldMailSubject(", "BuildAuctionMailSubject(", "AuctionMailType::Sold")
     require(service, "std::string RefundMailSubject(", "AuctionMailType::Outbid")
-    if "CharacterDatabase.CommitTransaction(trans)" in sold_mail or "CharacterDatabase.CommitTransaction(trans)" in refund_mail:
-        raise AssertionError("a payout mail is committed directly: a queued commit could land after the read-back "
-                             "and make the settlement send the same mail twice")
+    # The core prepares the mail statements for the asynchronous connection only, so a direct commit asserts on
+    # the synchronous connection's missing statement. The queued commit is safe because no evidence read starts
+    # while one of these futures is still open (PayoutsInFlight).
+    for mail in (sold_mail, refund_mail):
+        if "DirectCommitTransaction(" in mail:
+            raise AssertionError("a payout mail must not commit directly: the mail statements are prepared for the "
+                                 "asynchronous connection only")
+    require(service, "SendMissingPayout", "state.payoutCommits.push_back(SendSoldMail(",
+            "state.payoutCommits.push_back(SendRefundMail(")
+    require(service, "bool PayoutsInFlight(", "payoutCommits", "std::future_status::ready")
+    require(settle, "ProcessSettlements", "PayoutsInFlight(state)")
+    require(recover, "RecoverBuyouts", "PayoutsInFlight(state)")
     require(pure, "TbHostAhBotBuyerPure.h", "enum class PayoutAction", "inline PayoutAction NextPayoutAction(",
             "struct SettlementFacts", "struct SettlementStep", "inline SettlementStep PlanSettlement(",
             "inline std::vector<std::size_t> RecoveryPass(")
@@ -177,8 +187,8 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
                              "receiver that still exists")
     require(recover, "RecoverBuyouts", "TbCharStore::LoadBuyouts(", "RecoveryPass(", "state.recoveryCursor",
             "EvidenceFor(record)", "tbhost::ahbot::PlanSettlement(", "FinishListedJournalSale(record)",
-            "SendSoldMail(record)", "SendRefundMail(record)", "DisposeJournalItems(record)",
-            "TbCharStore::DropBuyout(record.auctionId)")
+            "state.payoutCommits.push_back(SendSoldMail(record))", "state.payoutCommits.push_back(SendRefundMail(record))",
+            "DisposeJournalItems(record, true)", "TbCharStore::DropBuyout(record.auctionId)")
     if "if (evidence->auctionListed)" in recover:
         raise AssertionError("a listed journal row must not be dropped on its own (review: a split can commit a "
                              "payout and leave the delete behind)")
@@ -193,7 +203,10 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     if "FSetState(" in restore or "SaveToDB(" in restore:
         raise AssertionError("the restore must not touch the listing's items: they are deleted only after a "
                              "confirmed sale, and SaveToDB would have destroyed them")
-    require(service, "void DisposeJournalItems(", "Item::DeleteFromDB(")
+    require(service, "void DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJournal)",
+            "Item::DeleteFromDB(", "CharacterDatabase.CommitTransaction(cleanup)")
+    if "DirectCommitTransaction" in function_body(service, "void DisposeJournalItems("):
+        raise AssertionError("the journal item rows are deleted through the asynchronous connection's own statements")
 
     # --- Review s, finding 2: a settlement whose read does not answer is never given up. ---
     for forbidden in ("kSettlementReadAttempts", "it is given up", "DropSettlementObjects(", "readFailures >="):

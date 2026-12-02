@@ -201,6 +201,23 @@ int main()
         ++checks;
     }
 
+    // 8. A destination the travel chooser owns (issue #583) stands the host scheduler down: one owner, one walk.
+    {
+        auto in = BaseErrandInput();
+        in.unreadMailCount = 1;
+        in.needsMountPurchase = true;
+        in.ahSellableItemCount = 2;
+        assert(PickCapitalErrand(in) == CapitalErrandKind::Mailbox);
+
+        in.travelTargetActive = true;
+        assert(PickCapitalErrand(in) == CapitalErrandKind::None);
+
+        in.travelTargetActive = false;
+        in.unreadMailCount = 0;
+        assert(PickCapitalErrand(in) == CapitalErrandKind::Mount);
+        ++checks;
+    }
+
     std::printf("PASS: test_capital_errands_policy (%d checks, 0 failed)\n", checks);
     return 0;
 }

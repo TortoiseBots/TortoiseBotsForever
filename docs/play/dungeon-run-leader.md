@@ -21,16 +21,29 @@ relates_to:
 The command is a GameMaster command: in game, on the console, over remote access or over SOAP. Its shape:
 
 ```text
-.tb run start <leader> <plan> [from step <N> | from leg <leg>] [lead=player]
+.tb run start <leader> <plan> [from step <N> | from leg <leg>] [until boss|step <N>|leg <leg>] [lead=player]
 .tb run stop <leader> [reason]
 .tb run pause <leader>
 .tb run resume <leader>
+.tb run skip <leader>
 .tb run status <leader|all>
 .tb run events <leader> [since=<seq>]
 .tb run decisions <leader|run> [since=<seq>] [limit=<n>]
+.tb run list [<leader>]
+.tb run mode <leader>
+.tb run here [<leader>]
 ```
 
-`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, a party with a bot another live run still holds, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
+`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, a party with a bot another live run still holds, a party whose loot method is neither group loot nor need-before-greed, and a bot-only party that does not carry an item the plan cannot make and `AiPlayerbot.DungeonRunGiveItems` is `0` (the refusal names the item and the leg or step). `status all` also prints the run's tick cost.
+
+### Controls while the run goes on
+
+- `until boss|step <N>|leg <leg>` (a bot-led start only) stops the run before that step: the party stays where it stands and the done note says `stopped before step N (until ...)`. The status line carries `until ... (step N)` while the stop has not come. A player-led run follows the player, so it takes no `until`.
+- `skip <leader>` leaves the current step out and goes on, from a pause too, with the resume's regroup; a skipped pull is noted not cleared, the step's queued orders, tasks and pull are dropped with it, and a fight already going on ends first (the skip answers `in-fight` until then). A player-led run with no step picked leaves out the open pack or boss nearest the player; with a step picked it skips that step.
+- `list [<leader>]` prints the loaded plans (map, legs, steps) and, with a leader, the legs of its run's plan.
+- `mode <leader>` prints `mode=bot|player` (or `no-run`) and the player-led sentence.
+- `here [<leader>]` prints the plan whose route passes nearest the named bot, or the sender when no leader is named; a player-led run's commander is preferred.
+- `.bot run skip`, `list`, `mode` and `here` answer the same words on a player's own run (`.bot run`, below).
 
 ### Reloading the plans (`.tb plan reload`)
 
@@ -113,7 +126,7 @@ The loader skips rows it cannot use and names them in the server log: an unknown
 | Kind | Columns used | What it means |
 | :--- | :--- | :--- |
 | `move` | Point, exact flag 64, entry | Walks the navmesh to the point, `entry` fires that area trigger once, and with flag 64 the lead bot must stand on the point (1.5 yd, still 2 s) before the next step. |
-| `move_direct` | Point, entry | Walks a straight line over a navmesh gap, `entry` fires that area trigger once. |
+| `move_direct` | Point, entry | Walks a straight line over a navmesh gap, `entry` fires that area trigger once. The rest of the party takes the lead bot's line: each walks to its spot first, then across the gap on the same line. |
 | `move_hop_exact` | Point | Direct hop launched from the exact point before it, only on proof. |
 | `pull` | Centre, radius, entries, param, item | Every living unit of `entries` within `radius` of the centre, with flag 1 for a stealthed pack, flag 8192 pulls from the prior move stand with `param` as patrol-clear yards and `item` as body-count ceiling. |
 | `boss` | Entries first, then boss entry | Kills `entries` in order, then the boss entry, with flag 4096 ending skipped not paused when out of reach. |
@@ -145,6 +158,8 @@ A player can ask the server to fill his own group with bots:
 
 The caller becomes the party's leader and the module adds bots one at a time, after `AiPlayerbot.RandomBotLftUpdateInterval` (default `15000` ms, clamped 5000–60000 ms) and at most `AiPlayerbot.RandomBotLftMaxFillsPerInterval` per pass (default 1), while `AiPlayerbot.RandomBotLftEnabled` is on (default 1). `status` names the dungeon, the role, the slots still open and the bots already added; `leave` releases them. This is not the run leader. A Group Finder listing uses the same fill with the timer started by the listing, and a bot-led listing joins you to a group that already has four bots.
 
+The other way in needs no command: with `AiPlayerbot.BotLfgGroups = 1` and `AiPlayerbot.DungeonSelfClear = 1`, server-formed bot crews wait in LookingForGroup with one role open and invite a player who whispers the leader `inv`. That is the server's own group, not the run leader's; it does not walk itself to the dungeon. See [Dungeon & battleground queues](../world/queues.md#bot-formed-lfg-crews).
+
 ## Run leader
 
 The run leads the bound party and nobody else's.
@@ -154,6 +169,8 @@ The run leads the bound party and nobody else's.
 - `.tb run stop <leader> [reason]` keeps the reason in the end note.
 - `.tb run events <leader> [since=<seq>]` prints the run's event ring.
 - `.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows from the decision capture (below).
+- `.tb run skip <leader>` leaves the current step out (see Controls while the run goes on).
+- `.tb run list [<leader>]`, `.tb run mode <leader>` and `.tb run here [<leader>]` list the plans and the run's legs, print the run's mode and the plan nearest a character.
 
 The commands below are GameMaster commands; a normal player does not start, pause or stop a run.
 
@@ -203,10 +220,10 @@ Once a second the run reads the party and the current step's surroundings and an
 
 | Step | What the run does |
 | :--- | :--- |
-| Walks | Approach stands ring 15-25 yd, defer-off-floor packs, split too-far in 120 yd legs, walk back stops at the last cleared fight; island hops off twice per step, stranded rescue teleports once per step, 3-miss rewind; a direct step needs its own ground-and-height gather test; movement counts as walk progress up to 120 s. |
+| Walks | Approach stands ring 15-25 yd, defer-off-floor packs, split too-far in 120 yd legs, walk back stops at the last cleared fight; island hops off twice per step, stranded rescue teleports once per step, 3-miss rewind; before a direct step the party gathers and every member must be able to take the lead bot's line (a navmesh path of at most 40 yd to its spot, or within 5 yd of it on its floor in sight, or its own line to the point), and a member that cannot is refused by name, then summoned; movement counts as walk progress up to 120 s. |
 | `move`, `move_direct` | Done within 3 yd, or within 6 yd after 3 s stalled (12 s for `move_direct`), where 6 yd is measured on the ground plane when within 4.5 yd of height and in 3D beyond that. |
 | `pull` | Walks in hops toward the centre until within 60 yd, gathers the party within 20 yd (30 s), then sends pullback, where a pull with no fight in 25 s is retried once and then that unit is passed, and a unit surviving 3 pulled fights is left as out of reach. |
-| `boss` | Runs like a pull in kill order, pulls a neutral boss and leaves only a friendly one alone, needs the boss's death in sight (a dead unit in the step radius plus 60 yd, or within 60 yd of the lead bot once seen alive), and waits `timeout_s` for an absent boss before pausing. |
+| `boss` | Runs like a pull in kill order, pulls a neutral boss and leaves only a friendly one alone, needs the boss's death in sight (a dead unit in the step radius plus 60 yd, or within 60 yd of the lead bot once seen alive), and after waiting `timeout_s` for an absent boss searches the whole instance for him: any spawn of his there that lies dead, or whose body has already gone, records the kill, so a boss that spawns at one of several spots (one alive per reset) is down at whichever spot he died; only a boss alive elsewhere pauses, with his place. |
 | Team flags | Skips an other-team pull unless the party already stands within 60 yd and a unit of it is not friendly, and always walks to an other-team boss and skips it only when every unit there is friendly. |
 | `loot` | Counts the step done when any party bot already carries the item, else sends the loot order and pauses when the item is still missing after; a loot-rule refusal pauses. The free-for-all detour (`DungeonRunLootFfa`) is **Not on ForeverCore yet**: a run starts and goes on only on group loot or need-before-greed. |
 | `open` | Pauses when the carrier lacks the key item, else sends the open order and waits for its task. |
@@ -348,7 +365,7 @@ It finishes by flag `8` when the instance data reads `param` (with flag `32` rea
 
 ### Keys and doors
 
-The plan can carry locked-door rows (`ai_dungeon_leg_need`), but the run does not read them on ForeverCore, so it never waits on a key or Lockpicking and never skips a leg for a missing key. `AiPlayerbot.DungeonRunGiveItems` is not read and `AiPlayerbot.DungeonRunBotKeysForPlayers` is hard-coded off on this build. An `open` step in the plan still uses its key item as the Step kinds table says.
+The plan's locked-door and item rows (`ai_dungeon_leg_need`) are read. Before a start the party's bags are checked against every need from the start step, including an item an `open`, `use_on` or `use_item` step needs that no earlier step makes. A bot-only party with `AiPlayerbot.DungeonRunGiveItems = 0` and an item nobody carries is refused with the item named; a party with a real player is never refused, and the start line carries a warning naming the key or item the run will stop for (the player's own key or Lockpicking opens the door). With `AiPlayerbot.DungeonRunGiveItems = 1` (the default) the run hands every needed item to the bots that lack it; a real player's party only gets that with `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (rule 5: the bots carry the keys and open the doors). A given item is a new soulbound instance, recorded in `ai_run_given_item` before the bot holds it; the run takes it back when it ends, when the bot leaves the party, and when a real player joins (the run pauses for the player). A bot that logs in still holding one from a crash has it destroyed then. A full bag is noted and the leg gate or step pause covers it. Every tick the current leg's optional and door items are read once from the party's bags for the door hold.
 
 ### Player-led runs
 
@@ -375,6 +392,7 @@ A plan whose map, creature, object or item this world's database does not have, 
 
 A running run ticks once per second with at most one local grid search near the lead bot within 60 yd.
 A hold done by data reads one value a tick, attacker sets come from the core, and nothing touches the database after startup.
+The item check reads the party's bags once at a start, then once a tick only while the current leg has door or optional item rows (and while the run still gives items). The rescue's own read is one grid scan at the point the policy asks about, never per tick.
 Not supported:
 
 - Avoid boxes are unknown.

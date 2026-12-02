@@ -28,7 +28,12 @@ namespace ai
             Town,
             Vendor,
             Repair,
-            Quest
+            Quest,
+            // The errands this core serves natively from the world data (auction house, mail, boss): no other slice's
+            // keys are involved, so the gate never refuses them.
+            Auction,
+            Mail,
+            Boss
         };
 
         // What the bot's context actually registered. The caller reads the registry once per decision (the keys do not
@@ -59,6 +64,10 @@ namespace ai
                 return registered.vendorKeys ? Refusal::None : Refusal::VendorKeysMissing;
             case Group::Quest:
                 return registered.questKeys ? Refusal::None : Refusal::QuestKeysMissing;
+            case Group::Auction:
+            case Group::Mail:
+            case Group::Boss:
+                return Refusal::None;
             }
             return Refusal::None;
         }

@@ -4,8 +4,12 @@
 The behaviour is TB's ReadyCheckAction, ported natively (no compat opcode layer): the core broadcasts
 SMSG_READY_CHECK_STARTED to every member's session, the bot's session keeps it (forever/src/TbBotSession.cpp), the
 engine's "ready check" trigger takes it through host/TbReadyCheck.h, and the action answers with
-CMSG_READY_CHECK_RESPONSE through the core's own handler. The pure rule (checkers, thresholds, report line and the
-answer bits) is forever/src/host/TbReadyCheckPure.h, exercised by test_ready_check_answer.cpp below.
+CMSG_READY_CHECK_RESPONSE through the core's own handler. With AiPlayerbot.ForceRebuffOnReadyCheck on, the incoming
+check is reported and held while the bot tops up; the "force rebuff pending" trigger fires "ready reply", which answers
+the exact held check by serial inside the core's 35-second check. The pure rule (checkers, thresholds, report line,
+answer bits and the raised-start queue) is forever/src/host/TbReadyCheckPure.h, exercised by
+test_ready_check_answer.cpp below; the defer/cap rule is ai/playerbot/ReadyRebuffPolicy.h, exercised by
+tools/test_ready_rebuff_policy.cpp.
 
 Run:
   python3 -m unittest forever/tools/test_ready_check_wiring.py
@@ -34,6 +38,8 @@ CTX = SRC / "slice" / "SliceAiObjectContext.cpp"
 ADDON_PURE = HOST / "TbAddonActionsPure.h"
 ADDON_CPP = HOST / "TbAddonActions.cpp"
 UNIT = TOOLS / "test_ready_check_answer.cpp"
+REBUFF_POLICY = ROOT / "ai" / "playerbot" / "ReadyRebuffPolicy.h"
+REBUFF_UNIT = ROOT / "tools" / "test_ready_rebuff_policy.cpp"
 
 
 def read(path):
@@ -53,6 +59,7 @@ class ReadyCheckWiring(unittest.TestCase):
         self.gen = read(GEN)
         self.addon_pure = read(ADDON_PURE)
         self.addon_cpp = read(ADDON_CPP)
+        self.policy = read(REBUFF_POLICY)
 
     # 1. The rule TB's checkers carry: its three thresholds, one flag per checker, the report line and the answer bits.
     def test_pure_rule_is_tb(self):
@@ -87,6 +94,9 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn("0x80 | (ready ? 0x40 : 0x00)", self.pure)
         # The session's pending starts: one per group category, tested in the unit.
         self.assertIn("PendingStarts", self.pure)
+        self.assertIn("MarkRaised", self.pure)
+        self.assertIn("PeekDeferred", self.pure)
+        self.assertIn("HasUnraised", self.pure)
 
     # 2. The answer packet is the core's own client packet path, not a hand-built server packet.
     def test_answer_goes_through_the_core(self):
@@ -132,6 +142,12 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn("GROUP_FLAG_DESTROYED", self.session_cpp)
         self.assertIn("DropWhere", self.session_cpp)
         self.assertIn("_readyCheckStarts.DropCategory", self.session_cpp)
+        # The held confirm: the session hands the start to the reply and the poll skips it.
+        self.assertIn("PeekDeferredReadyCheckStart", self.session_h)
+        self.assertIn("DeferReadyCheckStart", self.session_h)
+        self.assertIn("_readyCheckStarts.MarkRaised(serial)", self.session_cpp)
+        self.assertIn("_readyCheckStarts.PeekDeferred(out, serial)", self.session_cpp)
+        self.assertIn("_readyCheckStarts.HasUnraised()", self.session_cpp)
 
     # 4. The trigger's poll raises one check per turn; the start stays held until its answer runs, so a check the
     #    engine queues behind another action cannot be lost when a second check is pushed.
@@ -187,16 +203,33 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn('creators["ready check"]', self.ctx)
         self.assertIn("new ReadyCheckAction(ai)", self.ctx)
         self.assertIn("new WorldPacketTrigger(ai, \"ready check\")", self.ctx)
-        self.assertIn('"action": "ready check"', self.gen)
-        self.assertIn('"trigger": "ready check"', self.gen)
+        self.assertIn('"action": "ready check, ready reply"', self.gen)
+        self.assertIn('"trigger": "ready check, force rebuff pending"', self.gen)
+        # The deferred confirm: the reply action and the trigger that fires it are registered too.
+        self.assertIn('creators["ready reply"]', self.ctx)
+        self.assertIn("new ReadyReplyAction(ai)", self.ctx)
+        self.assertIn('creators["force rebuff pending"]', self.ctx)
+        self.assertIn("new ForceRebuffPendingTrigger(ai)", self.ctx)
+        self.assertIn('"action": "ready check, ready reply"', self.gen)
+        self.assertIn('"trigger": "ready check, force rebuff pending"', self.gen)
+        self.assertIn("class ReadyReplyAction", read(ACTION_H))
         self.assertIn("ai/playerbot/strategy/actions/ReadyCheckAction.cpp", read(SLICE_LIST))
-        for token in ("AI_VALUE2(uint8, \"health\", \"self target\")", '"mana"', "item count",
+        for token in ("GetValue<uint8>(\"health\", \"self target\")", '"mana"', "item count",
                       '"food"', '"water"', '"healing potion"', '"mana potion"',
                       "sPlayerbotAIConfig.almostFullHealth", "sPlayerbotAIConfig.mediumHealth",
-                      "sPlayerbotAIConfig.sightDistance", "GetHappinessState", "IsInMap",
+                      "sPlayerbotAIConfig.sightDistance", "GetHappinessState", "readycheck::FillRequester",
                       "readycheck::Answer"):
             self.assertIn(token, self.action, f"ReadyCheckAction.cpp missing {token}")
         self.assertIn("class ReadyCheckAction", read(ACTION_H))
+        # The switch, the hold and the reply are the ported behaviour: a real check out of combat waits, a manual
+        # order answers at once, and the reply answers the held start by serial.
+        for token in ("ReadyRebuffShouldHold(sPlayerbotAIConfig.forceRebuffOnReadyCheck", "readycheck::Defer(bot, check)",
+                      "readycheck::Report(bot, requester, facts)", "OpenTopOffWindow(context)",
+                      "readycheck::Reply(bot, facts, ReadLimits())", "ReadyRebuffDue(anchor, time(0), isCasting)",
+                      "force rebuff begin ms", "force rebuff buff pending"):
+            self.assertIn(token, self.action, f"ReadyCheckAction.cpp missing {token}")
+        self.assertIn("ReadyRebuffShouldHold", self.policy)
+        self.assertIn("switchOn && !inCombat && fromCore", self.policy)
 
     # 6. `.bot action ready` and the addon's ready button reach that same action.
     def test_addon_and_player_paths(self):
@@ -216,18 +249,19 @@ class ReadyCheckWiring(unittest.TestCase):
                            "Cell::Visit", "VisitAllObjects", "GetCreatureListWithEntryInGrid"):
                 self.assertNotIn(banned, text, f"ready check code must not use {banned}")
 
-    # 8. The pure unit builds and passes.
+    # 8. The pure units build and pass.
     def test_pure_unit_builds_and_passes(self):
         build = tempfile.mkdtemp(prefix="ready-check-wiring-")
-        binary = os.path.join(build, "test_ready_check_answer")
-        subprocess.run(
-            ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
-             "-I", str(ROOT), str(UNIT), "-o", binary],
-            check=True, cwd=str(ROOT),
-        )
-        run = subprocess.run([binary], capture_output=True, text=True, timeout=60)
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("PASS: ready check answer", run.stdout)
+        for unit, marker in ((UNIT, "PASS: ready check answer"), (REBUFF_UNIT, "All TortoiseBots ready-rebuff defer tests passed.")):
+            binary = os.path.join(build, os.path.basename(unit))
+            subprocess.run(
+                ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
+                 "-I", str(ROOT), str(unit), "-o", binary],
+                check=True, cwd=str(ROOT),
+            )
+            run = subprocess.run([binary], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn(marker, run.stdout)
 
     # 9. The named cases a reviewer looks for are in the unit.
     def test_unit_names_the_cases(self):
@@ -251,6 +285,9 @@ class ReadyCheckWiring(unittest.TestCase):
             "group category is retired with it",
             "the player who ordered the bot receives the report",
             "a core check whose initiator is gone reports to nobody",
+            "the poll skips the raised start",
+            "the reply sees the raised home check",
+            "a fresh replacement waits for the engine",
         ):
             self.assertIn(case, unit, f"missing case {case}")
 

@@ -10,6 +10,7 @@
 
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunLiquid.h"
 #include "slice/SliceHybridPolicy.h"
@@ -40,11 +41,13 @@
 #include "Player.h"
 #include "PathGenerator.h"
 #include "Unit.h"
+#include "World.h"
 
 #include "TbBotMgr.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbUnitHelpers.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/PullAggroEstimatePolicy.h"
 #include "playerbot/MoveFailNotePolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -56,6 +59,7 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "runtime/RemoteCommanderPolicy.h"
 #include "PlayerbotAIStorage.h"
 
 namespace TortoiseBots
@@ -146,6 +150,58 @@ bool InWorldPlayer(Player* player)
     return player && player->IsInWorld() && !player->IsBeingTeleported() && player->FindMap();   // GetMap() ASSERTs on a player with no map (Object.h:411)
 }
 
+// The rescue teleport's read of a plan point (Run::rescueScanWanted, DungeonRunPolicy.h StrandedTeleportTick): the living, not
+// evading creatures hostile to the lead bot within kRescueScanYd of the point, with their aggro reach at the party's lowest level.
+// A rescue never sends the lead bot onto a point nobody read, so the policy refuses the teleport while rescueRead is false.
+struct RescueHostileNear
+{
+    Unit const* lead = nullptr;
+    float x = 0.0f, y = 0.0f, z = 0.0f, range = 0.0f;
+    bool operator()(Unit* unit) const
+    {
+        if (!unit || !unit->IsCreature() || !unit->IsAlive() || static_cast<Creature*>(unit)->IsInEvadeMode() ||
+            !lead->IsHostileTo(unit))
+            return false;
+        float const dx = unit->GetPositionX() - x;
+        float const dy = unit->GetPositionY() - y;
+        float const dz = unit->GetPositionZ() - z;
+        return dx * dx + dy * dy + dz * dz <= range * range;
+    }
+};
+
+void ReadRescueFacts(Player* lead, std::vector<Player*> const& bots, float x, float y, float z, DungeonRun::Facts& f)
+{
+    Map* const map = lead->FindMap();
+    if (!map)
+        return;
+    uint32 lowest = lead->GetLevel();
+    for (Player* bot : bots)
+        if (bot && bot->IsAlive() && bot->FindMap() == map && bot->GetLevel() < lowest)
+            lowest = bot->GetLevel();
+    float const rate = sWorld->getRate(RATE_CREATURE_AGGRO);
+    std::list<Creature*> found;
+    RescueHostileNear check{lead, x, y, z, DungeonRun::kRescueScanYd};
+    Trinity::CreatureListSearcher<RescueHostileNear> searcher(lead, found, check);
+    Cell::VisitAllObjects(x, y, map, searcher, DungeonRun::kRescueScanYd);
+    for (Creature* creature : found)
+    {
+        ai::AggroMob mob;
+        mob.level = creature->GetLevel();
+        mob.detectionYd = ai::kAggroDetectionYd;
+        DungeonRun::StandPackReach reach;
+        reach.entry = creature->GetEntry();
+        reach.x = creature->GetPositionX();
+        reach.y = creature->GetPositionY();
+        reach.z = creature->GetPositionZ();
+        reach.reachYd = ai::AggroRadius(mob, lowest, rate);
+        f.rescueReach.push_back(reach);
+    }
+    f.rescueRead = true;
+    f.rescueReadX = x;
+    f.rescueReadY = y;
+    f.rescueReadZ = z;
+}
+
 fx::Config ReadConfig()
 {
     fx::Config c;
@@ -162,6 +218,16 @@ fx::Config ReadConfig()
     c.nearWipeStop = sPlayerbotAIConfig.dungeonRunNearWipeStop;
     c.nearWipeStopMinutes = sPlayerbotAIConfig.dungeonRunNearWipeStopMinutes;
     c.nearWipeStopParty = sPlayerbotAIConfig.dungeonRunNearWipeStopParty;
+    // The rescue switches (AiPlayerbot.DungeonRun*): read every tick, so a conf reload counts mid-run.
+    c.stragglerPull = sPlayerbotAIConfig.dungeonRunStragglerPull;
+    c.respawnNest = sPlayerbotAIConfig.dungeonRunRespawnNest;
+    c.pullStand = sPlayerbotAIConfig.dungeonRunPullStand;
+    c.standClearance = sPlayerbotAIConfig.dungeonRunStandClearance;
+    c.standDiscipline = sPlayerbotAIConfig.dungeonRunStandDiscipline;
+    c.walkBackRescue = sPlayerbotAIConfig.dungeonRunWalkBackRescue;
+    c.aggroEstimate = sPlayerbotAIConfig.dungeonRunAggroEstimate;
+    c.aggroCeiling = sPlayerbotAIConfig.dungeonRunAggroCeiling;
+    c.aggroWalkRing = sPlayerbotAIConfig.dungeonRunAggroWalkRing;
     return c;
 }
 
@@ -331,6 +397,17 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
                 names.push_back(slot.name);
             }
     ai::DungeonPlan const* plan = c.rec->run.plan;
+    // The direct-step test (#718): read only while the policy asks for it (a direct step is current, or the walk back's next point is one), as TortoiseBots
+    // reads it before such a step. The lead bot reads it for every living member, so a follower that may not take the lead bot's line never passes the gate.
+    float joinX = 0.0f, joinY = 0.0f, joinZ = 0.0f, joinGround = 0.0f;
+    bool const joinWanted = DungeonRun::DirectJoinWanted(c.rec->run, joinX, joinY, joinZ) && lead->IsAlive() && lead->FindMap();
+    if (joinWanted)
+    {
+        float const ground = directjoin::StepGround(lead, joinX, joinY, joinZ);
+        joinGround = ground > INVALID_HEIGHT ? ground : joinZ;
+    }
+    f.directJoinSupported = true;
+    f.directJoinRead = joinWanted;
     std::map<ObjectGuid, RunRec::RaidRole> roles;   // this tick's last known raid roles (a raid run only)
     for (size_t i = 0; i < order.size(); ++i)
     {
@@ -426,6 +503,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         m.offMapReturnable = false;         // no return teleports on ForeverCore (GM power, forced off): "not returnable" is the do-less answer
         // Progress: ms since the member last actually acted (a cast, a melee swing or a fired ranged shot, ReadMemberParticipation).
         m.actedMs = ReadMemberParticipation(*c.state, bot, c.nowMs);
+        if (joinWanted && !e.isLead)
+        {
+            directjoin::FollowerRead const join = directjoin::ReadFollower(bot, lead, c.map, joinX, joinY, joinZ, joinGround);
+            c.R().pathQueries += join.pathQueries;
+            c.R().losQueries += join.losQueries;
+            m.withLead = RemoteCommander::ChooseDirectJoin(join.horizontalToLead, join.verticalToLead, join.seesLead, join.pathComplete,
+                join.pathLength, join.ownLine) != RemoteCommander::DirectJoin::None;
+        }
         // The count answers one question the policy asks (`attackers == 0`, `> 0`), and kMaxListed is far past that: a dense raid pull costs a member a
         // bounded pass over its attacker set (and its pet's), not the whole pack.
         uint32 looked = 0;
@@ -1014,10 +1099,9 @@ void ReadLead(Ctx& c, Facts& f)
 }
 
 // ---- the current step ----
-// The matched spawn ids of the plan's step (S5 unit rows against this instance): the boss's own spawn and the boss search read them.
+// The boss step's own spawn (S5 unit rows against this instance): the boss search and OwnBoss read it.
 struct StepSpawns
 {
-    std::vector<uint32> all;        // spawn ids of the members matched or near, any role
     uint32 own = 0;                 // the boss row's spawn (role boss, entry = the step's)
 };
 
@@ -1035,7 +1119,6 @@ StepSpawns SpawnsOfStep(Ctx& c, ai::PlanStep const& step)
     {
         if (u.leg != step.leg || u.seq != step.seq || u.result == UnitResult::Missing || !u.spawnId)
             continue;
-        out.all.push_back(u.spawnId);
         if (u.role == "boss" && u.entry == step.entry)
             out.own = u.spawnId;
     }
@@ -1148,9 +1231,14 @@ public:
 
     bool BossSpawns(ai::PlanStep const& step, std::vector<fx::BossSpawnObs>& out) override
     {
+        ai::DungeonPlan const* plan = _c.rec->run.plan;
+        if (!step.entry || !_c.map || !plan || _c.map->GetId() != plan->map)
+            return false;
+        // Every spawn row of the boss entry on the run's map and difficulty, not only the step's own rows: a pooled boss spawns one of
+        // several rows per reset, and the one that died may belong to another step (or to no step). `own` stays the row nearest the point.
         StepSpawns const spawns = SpawnsOfStep(_c, step);
-        for (uint32 spawnId : spawns.all)
-            out.push_back(ObserveSpawn(_c, spawnId, spawnId == spawns.own));
+        for (SpawnRef const& spawn : SpawnsOfEntryOnMap(_c.map, step.entry))
+            out.push_back(ObserveSpawn(_c, spawn.spawnId, spawn.spawnId == spawns.own));
         return !out.empty();
     }
 
@@ -1494,6 +1582,9 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     if (f.leadAlive)
         f.doors = InstanceDoors(rec.run.plan->map);
     ReadStep(c, f);
+    // The rescue's own point read, only while the run asks for it (one grid scan per request, never per tick).
+    if (rec.run.rescueScanWanted && c.lead->IsAlive() && c.lead->IsInWorld())
+        ReadRescueFacts(c.lead, c.bots, rec.run.rescueScanX, rec.run.rescueScanY, rec.run.rescueScanZ, f);
     NotKnownField(c, "leadShotYd");
     NotKnownField(c, "members.actedMs(exact)");
     return finish(true);
