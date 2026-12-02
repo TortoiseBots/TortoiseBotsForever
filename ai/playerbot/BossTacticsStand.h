@@ -33,6 +33,12 @@ namespace ai
     // (BossMovementOwnerPolicy.h), the kill-pick reach does not own the bot. Rule off: the seat alone, as before.
     bool BossSeatVetoesReach(PlayerbotAI* ai, Player* bot);
 
+    // Whether `unit` is the one supported passive kill_first add (a Viscidus glob while the encounter is in progress,
+    // bot in combat, the glob alive and attackable): kill_first picks it before it fights anybody, and the current
+    // target check (InvalidTargetValue) keeps it until the first damage lands instead of dropping it as out of combat.
+    // Defined in forever/src/slice/SliceBossTactics.cpp.
+    bool PassiveKillFirstTarget(PlayerbotAI* ai, Player* bot, Unit* unit);
+
     // With the movement owner rule on, whether the owner keeps the caster reach from moving the bot (or stopping its
     // spline) toward `target` this tick. Rule off: false, the reach runs as before.
     bool BossOwnerHoldsCasterReach(PlayerbotAI* ai, Player* bot, Unit* target);

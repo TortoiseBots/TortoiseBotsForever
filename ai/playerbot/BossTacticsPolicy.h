@@ -4098,6 +4098,15 @@ namespace ai
         return bossHolderIndex == slot ? 0 : slot;
     }
 
+    // Whether a tank drops its post record for a non-main slot row on this read: it is not the post's tank now and its
+    // record is for this row's boss. Both directions of a swap: the slot's tank handing the post to tank 0, and tank 0
+    // handing it back when the slot's tank takes the boss again (Codex final review of #538: tank 0 kept its latch and
+    // start time, so a later handoff back to it reused the old 120 s deadline and the reservation kept naming it).
+    inline bool TankPostHandoffDropsRecord(int slot, int botIndex, int postTank, bool recordForThisBoss)
+    {
+        return slot > 0 && botIndex != postTank && recordForThisBoss;
+    }
+
     // The awaited unit has arrived when it stands within the row's radius of the spot, alive and selectable. Combat
     // is not asked: a unit that lands and becomes targetable before it enters combat is attacked by the posted tank.
     // An unselectable unit (a second boss still in the air) is not arrived, however close it circles.

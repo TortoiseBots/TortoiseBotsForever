@@ -48,8 +48,25 @@ class AhnQirajReviewFixes(unittest.TestCase):
         self.assertIn("int const postTank=TankPostHolderIndex(slot,bossHolder);", read)
         self.assertIn("if (roles.tanks[i]==victim) { bossHolder=int(i);break; }", read)
         hand = read[read.index("if (roles.botIndex!=postTank)"):]
-        self.assertLess(hand.index("g_tankPosts.erase(TortoiseBots::guid::Key(bot->GetGUID()));"), hand.index("continue;"))
+        # Codex final review of #538: any outgoing holder drops its record for this boss (tank 0 too), not only the
+        # slot's own tank.
+        self.assertNotIn("roles.botIndex==slot", read)
+        self.assertLess(hand.index("TankPostHandoffDropsRecord(slot,roles.botIndex,postTank,it->second.bossEntry==row->bossEntry)"),
+                        hand.index("continue;"))
+        self.assertLess(hand.index("g_tankPosts.erase(it);"), hand.index("continue;"))
         self.assertLess(read.index("TankPostHolderIndex("), read.index("Trinity::AllCreaturesOfEntryInRange check("))
+
+    def test_a_kill_first_glob_survives_the_current_target_check(self):
+        # Codex final review of #538: GetViscidusCombatTarget is a slice stand-in (null), so InvalidTargetValue dropped
+        # the passive glob kill_first picked before a ranged bot's first cast landed.
+        invalid = (ROOT / "ai/playerbot/strategy/values/InvalidTargetValue.cpp").read_text()
+        self.assertIn("if (target->GetEntry() == 15667 && PassiveKillFirstTarget(ai, bot, target)) return false;", invalid)
+        self.assertLess(invalid.index("PassiveKillFirstTarget(ai, bot, target)"),
+                        invalid.index("const bool validTarget = PossibleAttackTargetsValue::IsValid("))
+        stubs = (ROOT / "forever/src/slice/SliceLinkStubs.cpp").read_text()
+        self.assertNotIn("PassiveKillFirstTarget", stubs)
+        self.assertIn("bool PassiveKillFirstTarget(PlayerbotAI* ai, Player* bot, Unit* unit);",
+                      (ROOT / "ai/playerbot/BossTacticsStand.h").read_text())
 
     def test_viscidus_ranged_and_healer_seats_do_not_fight_the_spread(self):
         rows = insert_rows(_commentless(SQL.read_text()), "ai_boss_stand")

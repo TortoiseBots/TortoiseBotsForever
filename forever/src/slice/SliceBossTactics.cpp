@@ -2318,11 +2318,11 @@ static BossTankPost FindBossTankPostRead(PlayerbotAI* ai,Player* bot,BossTactics
         int const postTank=TankPostHolderIndex(slot,bossHolder);
         if (roles.botIndex!=postTank)
         {
-            if (!mainSlot && roles.botIndex==slot)
-            {
-                std::lock_guard<std::mutex> lock(g_tankPostMutex);
-                g_tankPosts.erase(TortoiseBots::guid::Key(bot->GetGUID()));
-            }
+            std::lock_guard<std::mutex> lock(g_tankPostMutex);
+            auto const it=g_tankPosts.find(TortoiseBots::guid::Key(bot->GetGUID()));
+            if (it!=g_tankPosts.end() &&
+                TankPostHandoffDropsRecord(slot,roles.botIndex,postTank,it->second.bossEntry==row->bossEntry))
+                g_tankPosts.erase(it);
             continue;
         }
         if (!boss && !mainSlot) continue;

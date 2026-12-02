@@ -1203,6 +1203,14 @@ static void TestTankPost_EngagesSelectableOutOfCombatSubject()
     CHECK(TankPostHolderIndex(1, 2) == 1);   // a third tank on the boss changes nothing
     CHECK(TankPostHolderIndex(2, 2) == 0);
     CHECK(TankPostHolderIndex(0, 0) == 0);   // a main-slot row stays the main tank's
+    // Both directions of the swap drop the outgoing holder's record (Codex final review of #538): tank 1 -> tank 0 ->
+    // tank 1 -> tank 0 never leaves a stale latch or start time behind.
+    CHECK(TankPostHandoffDropsRecord(1, 1, TankPostHolderIndex(1, 1), true));   // tank 1 took Fankriss: drops the post
+    CHECK(TankPostHandoffDropsRecord(1, 0, TankPostHolderIndex(1, 0), true));   // he went back to tank 0: tank 0 drops
+    CHECK(!TankPostHandoffDropsRecord(1, 1, TankPostHolderIndex(1, 0), true));  // the holder keeps its record
+    CHECK(!TankPostHandoffDropsRecord(1, 0, TankPostHolderIndex(1, 1), true));
+    CHECK(!TankPostHandoffDropsRecord(1, 0, TankPostHolderIndex(1, 0), false)); // a record for another boss stays
+    CHECK(!TankPostHandoffDropsRecord(0, 1, TankPostHolderIndex(0, 0), true));  // a main-slot row never hands over
     CHECK(TankPostArrived(true, true, true, 2.0f, 15.0f));
     CHECK(TankPostStep(in) == TankPostDecision::Engage);
     // The not-selectable case still holds.
