@@ -107,6 +107,14 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertIn("if (!claimOnly && dist<=radius) continue;", seek)
         self.assertIn("return FindBossSeekRead(ai,bot,false);", body(SLICE, "SeekTask FindBossSeek(PlayerbotAI* ai,Player* bot)"))
 
+    def test_the_spread_claim_has_the_walkers_eligibility(self):
+        # #538: the spread walker is ranged-only (BossSpreadSlotApplies); the claim reads the same predicate, so it never
+        # holds a melee bot or a seeker the walker refuses.
+        claims = body(SLICE, "BossMoverClaims ReadBossMoverClaims(")
+        self.assertIn("c.spread=BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),", claims)
+        for sig in ("bool BossTacticsSpreadSlotAction::isUseful(", "bool BossTacticsSpreadSlotTrigger::IsActive("):
+            self.assertIn("BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),", body(SLICE, sig), sig)
+
     def test_kill_pick_reach_is_measured_from_the_seat(self):
         pick = body(SLICE, "bool KillPickOutOfSeatReach(")
         self.assertIn("std::hypot(seat.x-unit->GetPositionX(),seat.y-unit->GetPositionY())", pick)
