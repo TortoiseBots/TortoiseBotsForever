@@ -452,7 +452,8 @@ static void NoteCheatMeal(bool counted, ItemKind kind) {{
 }}
 }}
 namespace BotCheatMask {{ enum {{ item = 1 }}; }}
-enum UnitState {{ UNIT_STATE_CHASE = 1, UNIT_STATE_FOLLOW = 2, UNIT_STAND_STATE_SIT = 4 }};
+enum UnitState {{ UNIT_STATE_CHASE = 1, UNIT_STATE_FOLLOW = 2 }};
+enum UnitStandStateType {{ UNIT_STAND_STATE_SIT = 1 }};
 enum MotionType {{ FOLLOW_MOTION_TYPE = 1 }};
 enum Difficulty {{ DIFFICULTY_NONE = 0 }};
 struct SpellInfo {{ uint32_t Id = 0; }};
@@ -466,7 +467,7 @@ struct Unit {{
     bool IsNonMeleeSpellCast(bool) const {{ return false; }}
     bool IsSitState() const {{ return sitState; }}
     void ClearUnitState(int) {{}}
-    void AddUnitState(int) {{}}
+    void SetStandState(UnitStandStateType) {{}}
     MotionMaster* GetMotionMaster() {{ return &motion; }}
     SpellHistory* GetSpellHistory() {{ return &history; }}
 }};
@@ -600,6 +601,21 @@ int main() {{
         run = subprocess.run([node, str(check), str(app)], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("behaviour refresh ok", run.stdout)
+
+    def test_no_stand_state_passed_to_unit_state(self):
+        """UNIT_STAND_STATE_* values must never be passed to UnitState helpers (UNIT_STAND_STATE_SIT == UNIT_STATE_DIED)."""
+        pat = re.compile(r"\b(?:Add|Clear|Has)UnitState\s*\([^)]*UNIT_STAND_STATE_")
+        hits = []
+        for root_name in ("ai", "forever"):
+            base = ROOT / root_name
+            for path in base.rglob("*"):
+                if path.suffix not in (".h", ".hpp", ".cpp", ".cc"):
+                    continue
+                text = path.read_text(encoding="utf-8", errors="ignore")
+                for m in pat.finditer(text):
+                    line = text.count("\n", 0, m.start()) + 1
+                    hits.append(f"{path.relative_to(ROOT)}:{line}: {m.group(0)}")
+        self.assertEqual(hits, [], "UNIT_STAND_STATE_* passed to UnitState API:\n" + "\n".join(hits))
 
 
 if __name__ == "__main__":
