@@ -180,6 +180,10 @@ static void TestProtWantedSeal()
     // Raids / solo (not 5-man) or the flag off: Righteousness above medium mana.
     CHECK(ProtPaladinWantedSeal(true, false, false, false, true) == ProtPaladinSeal::Righteousness);
     CHECK(ProtPaladinWantedSeal(false, true, false, false, true) == ProtPaladinSeal::Righteousness);
+    // Seal of Fury wins whenever it is known: its Judgement is the paladin taunt.
+    CHECK(ProtPaladinWantedSeal(true, true, false, true, true, true) == ProtPaladinSeal::Fury);
+    CHECK(ProtPaladinWantedSeal(true, true, true, false, true, true) == ProtPaladinSeal::Fury);
+    CHECK(ProtPaladinWantedSeal(false, false, false, false, false, true) == ProtPaladinSeal::Fury);
 }
 
 static void TestSealAvailability()

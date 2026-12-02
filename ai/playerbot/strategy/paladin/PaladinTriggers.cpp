@@ -79,13 +79,19 @@ bool ProtPaladinSealTrigger::IsActive()
     bool const inFiveMan = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid();
     bool const lowMana = AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana;
     bool const knowsWisdom = ai->HasSpell("seal of wisdom");
+    bool const knowsFury = ai->HasSpell("seal of fury");
 
     ProtPaladinSeal const wanted = ProtPaladinWantedSeal(
-        sPlayerbotAIConfig.protPaladinDungeonWisdom, inFiveMan, targetIsBoss, lowMana, knowsWisdom);
+        sPlayerbotAIConfig.protPaladinDungeonWisdom, inFiveMan, targetIsBoss, lowMana, knowsWisdom, knowsFury);
 
-    if (wisdom)
-        return wanted == ProtPaladinSeal::Wisdom && !ai->HasAura("seal of wisdom", bot);
-    return wanted == ProtPaladinSeal::Righteousness && !ai->HasAura("seal of righteousness", bot);
+    if (wanted != seal)
+        return false;
+    switch (seal)
+    {
+        case ProtPaladinSeal::Fury:   return !ai->HasAura("seal of fury", bot);
+        case ProtPaladinSeal::Wisdom: return !ai->HasAura("seal of wisdom", bot);
+        default:                      return !ai->HasAura("seal of righteousness", bot);
+    }
 }
 
 namespace

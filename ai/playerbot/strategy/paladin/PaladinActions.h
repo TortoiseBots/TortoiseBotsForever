@@ -11,6 +11,8 @@ namespace ai
 	BUFF_ACTION(CastSealOfLightAction, "seal of light");
 	BUFF_ACTION(CastSealOfWisdomAction, "seal of wisdom");
 	BUFF_ACTION(CastSealOfCommandAction, "seal of command");
+	// ForeverCore's tank Seal (level 10); its Judgement (Judgement of Fury) taunts, see CastFuryJudgementAction.
+	BUFF_ACTION(CastSealOfFuryAction, "seal of fury");
 
 	class CastJudgementAction : public CastMeleeDebuffSpellAction
 	{
@@ -22,6 +24,33 @@ namespace ai
 		// medium mana the 6 % cost is not worth it, and the seal that is up is usually
 		// Seal of Wisdom, the thing that refills the bar. Keep the seal, keep swinging.
 		virtual bool isUseful();
+	};
+
+	// The paladin taunt on ForeverCore: Judgement with Seal of Fury up is Judgement of Fury, which taunts the target for
+	// 4 sec and matches the top threat (classic_spell_pal_judgement_of_fury). Used like Taunt and Growl: on the tank's own
+	// target when it lost it ("lose aggro") and on a mob sitting on a non-tank member ("party member attacked"). No mana
+	// gate (a lost mob costs more than the mana), and the same stand-downs as the other class taunts.
+	class CastFuryJudgementAction : public CastSpellAction
+	{
+	public:
+		CastFuryJudgementAction(PlayerbotAI* ai) : CastSpellAction(ai, "judgement") { range = 10.0f; }
+		virtual std::string getName() override { return "fury judgement"; }
+		virtual bool isUseful() override
+		{
+			Unit* const target = GetTarget();
+			return target && ai->HasAura("seal of fury", bot) && target->GetVictim() != bot && CastSpellAction::isUseful() &&
+				!TauntRefusedByGate(ai, bot, target, "judgement") && !TauntTargetHeldByOtherTank(bot, target);
+		}
+	};
+
+	class CastFuryJudgementOnAttackerAction : public CastFuryJudgementAction
+	{
+	public:
+		CastFuryJudgementOnAttackerAction(PlayerbotAI* ai) : CastFuryJudgementAction(ai) {}
+		virtual std::string getName() override { return "fury judgement on attacker"; }
+
+	protected:
+		virtual std::string GetTargetName() override { return "attacker of non-tank target"; }
 	};
 
 	// judgements

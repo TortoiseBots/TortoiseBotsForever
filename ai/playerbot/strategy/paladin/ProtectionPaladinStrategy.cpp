@@ -41,11 +41,17 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "has greater blessing of salvation",
         NextAction::array(0, new NextAction("remove greater blessing of salvation", ACTION_EMERGENCY), NULL)));
 
-    // No paladin taunt on ForeverCore: Hand of Reckoning is a runecarving rune and Righteous Defense does not
-    // exist here, so a mob lost to a party member cannot be taunted back; the tank's ranged holy threat is Judgement.
+    // The paladin taunt on ForeverCore is Judgement with Seal of Fury up (Judgement of Fury: taunt + matched threat). The
+    // tank keeps the Seal up for the whole fight ("prot seal of fury" below), so a lost mob is simply judged back, at the
+    // warrior Taunt's priority; a mob on a non-tank member is judged back the same way. Without Seal of Fury (not learned
+    // yet) the plain Judgement stays as the ranged threat it always was. Hand of Reckoning is only a leftover rune spell
+    // here and Righteous Defense does not exist.
     triggers.push_back(new TriggerNode(
         "lose aggro",
-        NextAction::array(0, new NextAction("judgement", ACTION_MOVE), NULL)));
+        NextAction::array(0, new NextAction("fury judgement", ACTION_INTERRUPT + 1), new NextAction("judgement", ACTION_MOVE), NULL)));
+    triggers.push_back(new TriggerNode(
+        "party member attacked",
+        NextAction::array(0, new NextAction("fury judgement on attacker", ACTION_INTERRUPT + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "holy shield",
@@ -67,6 +73,11 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     // keeps Wisdom on 5-man trash and Righteousness on bosses / above medium
     // mana. A Judgement leaves the Seal up on this core, so the Righteousness
     // row may also fire after the tank judged from Wisdom.
+    // Seal of Fury, once learned, is the tank's Seal on every target (ProtPaladinWantedSeal): its Judgement is the taunt, so
+    // it goes up first in a fight and back up as soon as it drops, ahead of every other attack (Holy Shield is HIGH + 3).
+    triggers.push_back(new TriggerNode(
+        "prot seal of fury",
+        NextAction::array(0, new NextAction("seal of fury", ACTION_HIGH + 4), NULL)));
     triggers.push_back(new TriggerNode(
         "prot seal of wisdom",
         NextAction::array(0, new NextAction("seal of wisdom", ACTION_NORMAL + 4), NULL)));
@@ -264,14 +275,13 @@ void ProtectionPaladinBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
 {
     PaladinBuffStrategy::InitCombatTriggers(triggers);
 
-    // Righteous Fury drops when the tank dies or bubbles mid-fight; without
-    // a combat row it stays off until the pull ends. Ported from the donor's
-    // TankPaladinStrategy righteous-fury row (mod-playerbots
-    // TankPaladinStrategy.cpp:147-154, ACTION_HIGH + 8); kept at buff-level
-    // priority here so taunts and Holy Shield still win the tick.
+    // Righteous Fury is the tank's threat buff: a protection paladin always has it up. It drops when the tank dies or
+    // bubbles mid-fight, so it goes back up at once, ahead of Seal of Fury (HIGH + 4) and every attack; only the taunt
+    // (Judgement of Fury, INTERRUPT + 1) wins over it. The donor's row is ACTION_HIGH + 8 too (mod-playerbots
+    // TankPaladinStrategy.cpp:147-154).
     triggers.push_back(new TriggerNode(
         "righteous fury",
-        NextAction::array(0, new NextAction("righteous fury", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("righteous fury", ACTION_HIGH + 8), NULL)));
 }
 
 void ProtectionPaladinBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
