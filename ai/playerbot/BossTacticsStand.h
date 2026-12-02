@@ -42,4 +42,9 @@ namespace ai
 
     // The same for the melee reach (MeleeReachHeld), which AttackAction and the target choosers also run directly.
     bool BossOwnerHoldsMeleeReach(PlayerbotAI* ai, Player* bot, Unit* target);
+
+    // Whether this healer is held on a post's tank (FindTankPostHealDuty has a holder): its seat does not veto the heal
+    // reach toward the holder (#537). Declared here, not through BossTacticsActions.h, which ReachTargetActions.h cannot
+    // include (ChangeStrategyAction.h needs GenericActions.h complete).
+    bool BossHealerHeldOnPost(PlayerbotAI* ai, Player* bot);
 }

@@ -22,7 +22,6 @@
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/BossTacticsStand.h"
-#include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "CreatureAI.h"
 #include <cstdio>
 #include <ctime>
@@ -1193,7 +1192,7 @@ namespace ai
         // BossMovementOwnerPolicy.h), so the guard would otherwise refuse its walk to its holder forever.
         bool MoveIntoRange(Unit* target, float distance) override
         {
-            if (FindBossStand(ai, bot).valid && !FindTankPostHealDuty(ai, bot).holder)
+            if (FindBossStand(ai, bot).valid && !BossHealerHeldOnPost(ai, bot))
                 return false;
             return ReachTargetAction::MoveIntoRange(target, distance);
         }

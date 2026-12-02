@@ -124,6 +124,10 @@ side by charge and balcony descent, Sapphiron hiding behind an ice block, Razuvi
 Patchwerk's legacy soaker stances stay out until their own movement rules land; the seats and the hazard dodge are what
 run today.
 
+Known limits of the Naxxramas rows: on Loatheb every DPS kills spores, so buffed bots can kill the next spore before the
+unbuffed ones reach it (no recipient coordination); and Kel'Thuzad's seats stay valid while he is within 40 yd of his
+anchor, so a tank holding him off the anchor can leave a seated caster out of range (the seat holds the caster reach).
+
 ## Not on ForeverCore yet
 
 `add_crew`, pull gates, the seek walk-out and meet ladder, spread ring slots, and the
