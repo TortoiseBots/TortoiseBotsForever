@@ -93,6 +93,7 @@ namespace ai
         All = 12,      // avoid_cast: every bot leaves the blast while the spell is cast, tanks too (F4-A)
         Strict = 13,   // threat_successor: the row opts the boss into AiPlayerbot.DungeonRunThreatSuccessorStrict
         HoldSpot = 14, // tank_post: the post starts during another fight, latches its arrival and drags back
+        WithHealers = 15, // spread: the healers join the spread too (empty: ranged damage dealers only)
     };
 
     inline bool IsAuraTacticKind(BossTacticKind kind)
@@ -146,6 +147,10 @@ namespace ai
             case BossTacticKind::TankPost:
                 if (text == "hold_spot")
                     return TacticMode::HoldSpot;
+                break;
+            case BossTacticKind::Spread:
+                if (text == "with_healers")
+                    return TacticMode::WithHealers;
                 break;
             default:
                 break;
@@ -568,8 +573,10 @@ namespace ai
                 (row.targetEntry != 0 || row.spellId == 0 || !(row.param > 0.0f) || row.param > 300.0f))
                 return false;
             // spread: the spacing the answer needs, in yards; the spell only documents the splash.
+            // Its one mode word is `with_healers` (the row's join set: healers in); empty keeps them out.
             if (row.kind == BossTacticKind::Spread &&
-                (row.targetEntry != 0 || row.param < 5.0f || row.param > 30.0f))
+                (row.targetEntry != 0 || row.param < 5.0f || row.param > 30.0f ||
+                    (row.mode != TacticMode::Default && row.mode != TacticMode::WithHealers)))
                 return false;
             // needs_aura: the entry and the aura a bot must carry, and nothing else. The aura is the row's own gate, so
             // a health band or a bot aura could never be answered, and the kind takes no mode word.
@@ -2844,10 +2851,19 @@ namespace ai
         return best;
     }
 
-    // A spread row is for the ranged raid: melee keep their attack position.
-    inline bool BossSpreadSlotApplies(bool isRanged, bool isTank, bool seeking, bool memberClose)
+    // Who joins a spread is the row's own join set (t3y's call on #537/#538): the ranged damage dealers always, the
+    // healers only when a live spread row says `with_healers`; melee keep their attack position and tanks their boss.
+    // A healer is decided by the row, not by IsRanged (a priest or a druid healer reads as ranged).
+    inline bool BossSpreadJoins(bool isRanged, bool isHeal, bool healersJoin, bool isTank)
     {
-        return isRanged && !isTank && !seeking && memberClose;
+        if (isTank)
+            return false;
+        return isHeal ? healersJoin : isRanged;
+    }
+
+    inline bool BossSpreadSlotApplies(bool joins, bool seeking, bool memberClose)
+    {
+        return joins && !seeking && memberClose;
     }
 
     // The spread trigger reads GetDistance2d, which subtracts both combat reaches (pinned core
@@ -4070,6 +4086,17 @@ namespace ai
         bool slotMoved = false;           // the post's row is still in the fight, for another slot index (read by the end word only)
         std::uint64_t subjectGuid = 0;    // the awaited unit this read saw (0: none)
     };
+
+    // Which tank holds a tank_post row (t3y's call on #538, review b05a633 high 2): the row's slot names the tank, but
+    // after a tank swap the slot's tank may be the one holding the boss (Fankriss: tank 1 taunts at five Mortal Wound
+    // stacks). That tank keeps the boss and the post goes to the other tank, the main tank the swap relieved (slot 0).
+    // A later swap back hands it back. A main-slot row (0) is the main tank's own; -1 = nobody holds the boss.
+    inline int TankPostHolderIndex(int slot, int bossHolderIndex)
+    {
+        if (slot <= 0)
+            return 0;
+        return bossHolderIndex == slot ? 0 : slot;
+    }
 
     // The awaited unit has arrived when it stands within the row's radius of the spot, alive and selectable. Combat
     // is not asked: a unit that lands and becomes targetable before it enters combat is attacked by the posted tank.

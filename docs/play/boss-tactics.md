@@ -110,10 +110,17 @@ opt-in keys, off by default: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds
 `AiPlayerbot.DungeonRunBossSpread`, `AiPlayerbot.DungeonRunLinkedDeath`, `AiPlayerbot.DungeonRunSeekAura` and
 `AiPlayerbot.RaidReactions` (the ground-cloud dodge). Kill-first, behind and the stand seats need only `DungeonTactics`.
 
+A `spread` row names who joins it: the ranged damage dealers always, the healers only when its `tactic_mode` is
+`with_healers` (a healer is decided by its role, whatever its class), never melee or tanks. Each bot keeps the spacing
+from the other members of that join set. A `tank_post` row names its tank by `priority` (0 the main tank, 1 the first
+assist); when a tank swap puts that tank on the boss, it keeps the boss and the post passes to the main tank the swap
+relieved, and back again on the next swap.
+
 Ahn'Qiraj uses them for: Fankriss' Spawn of Fankriss focus and Vekniss Hatchling order, the off-tank post that waits at
-the pull centre for a Spawn, the five-stack Mortal Wound swap between the tanks, and the rear stand that keeps the tank
+the pull centre for a Spawn (after a five-stack swap the tank now on Fankriss keeps him and the other tank takes the
+post), the five-stack Mortal Wound swap between the tanks, and the rear stand that keeps the tank
 on the boss with melee, ranged and healers stacked behind it; and Viscidus' Glob of Viscidus focus when it shatters, the
-ranged spacing, and the seat ring that holds melee at the boss and ranged and healers at distance. The toxin cloud that
+ranged spacing (healers out: they keep their own seat), and the seat ring that holds melee at the boss and ranged and healers at distance. The toxin cloud that
 the Viscidus trigger places is a ground hazard: `AiPlayerbot.RaidReactions` on makes the `react` rows walk a bot out of
 it. The rows do not express everything TortoiseBots' Fankriss and Viscidus code did: the Fankriss control crew that
 chains crowd control on the focus Spawn and the no-area-damage rule while Fankriss is engaged, and Viscidus' frost-hit

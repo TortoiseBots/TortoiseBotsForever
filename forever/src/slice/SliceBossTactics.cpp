@@ -2164,6 +2164,22 @@ float BossSpreadYd(PlayerbotAI* ai,Player* bot,float fallback)
     return WidestSpreadYd(params,fallback);
 }
 
+// The live spread rows' join set: healers join when one of them says `with_healers` (BossSpreadJoins).
+static bool BossSpreadHealersJoin(PlayerbotAI* ai,Player* bot)
+{
+    if (!ai || !bot || !sPlayerbotAIConfig.dungeonRunBossSpread) return false;
+    BossTacticsFight const fight=ScanBossTactics(ai,bot);
+    for (BossTacticRow const* row:fight.rows)
+        if (row->kind==BossTacticKind::Spread && row->mode==TacticMode::WithHealers) return true;
+    return false;
+}
+
+// Whether this bot is in the live spread rows' join set.
+static bool BossSpreadJoinsBot(PlayerbotAI* ai,Player* bot)
+{
+    return BossSpreadJoins(ai->IsRanged(bot),PlayerbotAI::IsHeal(bot),BossSpreadHealersJoin(ai,bot),PlayerbotAI::IsTank(bot));
+}
+
 bool BossSpreadLive(PlayerbotAI* ai,Player* bot)
 {
     if (!ai || !bot || !sPlayerbotAIConfig.dungeonRunBossSpread) return false;
@@ -2181,10 +2197,13 @@ Player* NearestGroupMember(PlayerbotAI* ai,Player* bot,float& ydOut)
     float bestYd=0.0f;
     Group* group=bot?bot->GetGroup():nullptr;
     if (!group) { ydOut=0.0f;return nullptr; }
+    // The spacing is kept from the other members of the row's join set (BossSpreadJoins), not from a healer on its own
+    // seat when the row leaves the healers out.
+    bool const healersJoin=BossSpreadHealersJoin(ai,bot);
     for (Player* member:LiveGroupMembers(group))
     {
         if (!member || member==bot || !member->IsAlive() || member->GetMapId()!=bot->GetMapId() ||
-            !ai->IsRanged(member)) continue;
+            !BossSpreadJoins(ai->IsRanged(member),PlayerbotAI::IsHeal(member),healersJoin,PlayerbotAI::IsTank(member))) continue;
         float const yd=bot->GetDistance2d(member);
         if (!best || yd<bestYd) { best=member;bestYd=yd; }
     }
@@ -2198,7 +2217,7 @@ bool BossTacticsSpreadSlotAction::isUseful()
     if (!BossSpreadLive(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
     float yd=0.0f;
     Player* member=NearestGroupMember(ai,bot,yd);
-    return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
+    return BossSpreadSlotApplies(BossSpreadJoinsBot(ai,bot),BossSeeking(ai,bot),
         member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
 }
 
@@ -2234,7 +2253,7 @@ bool BossTacticsSpreadSlotTrigger::IsActive()
     if (!BossSpreadLive(ai,bot) || MoverYields(ai,bot,BossMover::Spread)) return false;
     float yd=0.0f;
     Player* member=NearestGroupMember(ai,bot,yd);
-    return BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
+    return BossSpreadSlotApplies(BossSpreadJoinsBot(ai,bot),BossSeeking(ai,bot),
         member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
 }
 
@@ -2286,10 +2305,26 @@ static BossTankPost FindBossTankPostRead(PlayerbotAI* ai,Player* bot,BossTactics
         if (row->kind!=BossTacticKind::TankPost) continue;
         int const slot=int(row->priority);
         bool const mainSlot=slot==0;
-        if (mainSlot?(roles.botIndex!=0):(roles.botIndex!=slot)) continue;
         Unit* boss=nullptr;
         for (Unit* unit:fight.units)
             if (unit->GetEntry()==row->bossEntry && unit->IsAlive()) { boss=unit;break; }
+        // After a tank swap the slot's tank may hold the boss: it keeps him and the post goes to the other tank
+        // (TankPostHolderIndex). The tank that hands the post over drops its record at once, so the reservation, the
+        // latch and the post healers follow the new holder instead of waiting out kTankPostLiveMs.
+        int bossHolder=-1;
+        if (Unit* victim=boss?boss->GetVictim():nullptr)
+            for (size_t i=0;i<roles.tanks.size();++i)
+                if (roles.tanks[i]==victim) { bossHolder=int(i);break; }
+        int const postTank=TankPostHolderIndex(slot,bossHolder);
+        if (roles.botIndex!=postTank)
+        {
+            if (!mainSlot && roles.botIndex==slot)
+            {
+                std::lock_guard<std::mutex> lock(g_tankPostMutex);
+                g_tankPosts.erase(TortoiseBots::guid::Key(bot->GetGUID()));
+            }
+            continue;
+        }
         if (!boss && !mainSlot) continue;
         // The awaited unit: the nearest living one of its entry to the spot, then to the boss.
         std::list<Creature*> creatures;
@@ -2492,13 +2527,13 @@ BossMoverClaims ReadBossMoverClaims(PlayerbotAI* ai,Player* bot)
     c.killPickReach=KillPickOutOfSeatReach(ai,bot,fight,seat);
     c.stand=seat.valid;
     if (c.killPickReach || c.stand) return c;
-    // The spread walker's own eligibility (BossSpreadSlotApplies: ranged, not a tank, not seeking), so the claim never
-    // holds a bot the walker refuses (#538 made the spread ranged-only).
+    // The spread walker's own eligibility (the row's join set, not seeking), so the claim never holds a bot the walker
+    // refuses.
     if (BossSpreadLive(ai,bot))
     {
         float yd=0.0f;
-        Player* member=NearestGroupMember(bot,yd);
-        c.spread=BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),
+        Player* member=NearestGroupMember(ai,bot,yd);
+        c.spread=BossSpreadSlotApplies(BossSpreadJoinsBot(ai,bot),BossSeeking(ai,bot),
             member && !SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f)));
     }
     return c;

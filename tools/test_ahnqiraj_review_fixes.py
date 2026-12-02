@@ -31,13 +31,25 @@ class AhnQirajReviewFixes(unittest.TestCase):
         self.assertIn("PassiveKillFirstAdd(row.map,row.bossEntry,row.targetEntry)", tactics)
         self.assertIn("ViscidusEncounterActive(bot)", tactics)
         self.assertIn('"attackers","possible targets no los"', tactics)
-        self.assertIn("!ai->IsRanged(member)", tactics)
+        self.assertIn("!BossSpreadJoins(ai->IsRanged(member),PlayerbotAI::IsHeal(member),healersJoin,PlayerbotAI::IsTank(member))", tactics)
 
     def test_viscidus_spread_is_ranged_only_and_uses_one_distance(self):
         tactics = TACTICS.read_text()
-        self.assertGreaterEqual(tactics.count("BossSpreadSlotApplies(ai->IsRanged(bot)"), 2)
+        # The join set is per row (t3y, #537/#538): BossSpreadJoins with the live rows' with_healers word.
+        self.assertGreaterEqual(tactics.count("BossSpreadSlotApplies(BossSpreadJoinsBot(ai,bot),BossSeeking(ai,bot),"), 2)
         self.assertIn("SpreadDestinationCentre(spread,bot->GetCombatReach(),member->GetCombatReach(),2.0f)", tactics)
         self.assertIn("!SpreadSlotClear(yd,BossSpreadYd(ai,bot,0.0f))", tactics)
+
+    def test_spawn_post_passes_to_the_other_tank_after_a_swap(self):
+        # Review b05a633 high 2, t3y's call: the tank that took Fankriss keeps him; the other tank takes the Spawn post.
+        tactics = TACTICS.read_text()
+        start = tactics.index("static BossTankPost FindBossTankPostRead(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight)\n{")
+        read = tactics[start:start + 6000]
+        self.assertIn("int const postTank=TankPostHolderIndex(slot,bossHolder);", read)
+        self.assertIn("if (roles.tanks[i]==victim) { bossHolder=int(i);break; }", read)
+        hand = read[read.index("if (roles.botIndex!=postTank)"):]
+        self.assertLess(hand.index("g_tankPosts.erase(TortoiseBots::guid::Key(bot->GetGUID()));"), hand.index("continue;"))
+        self.assertLess(read.index("TankPostHolderIndex("), read.index("Trinity::AllCreaturesOfEntryInRange check("))
 
     def test_viscidus_ranged_and_healer_seats_do_not_fight_the_spread(self):
         rows = insert_rows(_commentless(SQL.read_text()), "ai_boss_stand")

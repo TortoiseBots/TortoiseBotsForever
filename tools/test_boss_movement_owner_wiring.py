@@ -56,7 +56,7 @@ class BossMovementOwnerWiring(unittest.TestCase):
         for read in ("FreezeAuraOnBot(ai,bot,fight)", "FleeRowClaims(ai,bot,fight)", "FindBossCastDanger(ai,bot,fight)",
                      "FindBossFrontDanger(ai,bot,fight)", "FindBossTankPost(ai,bot,fight).valid",
                      "FindTankPostHealDuty(ai,bot).holder", "FindBossSeekRead(ai,bot,true).valid",
-                     "FindBossStand(ai,bot)", "KillPickOutOfSeatReach(ai,bot,fight,seat)", "NearestGroupMember(bot,yd)"):
+                     "FindBossStand(ai,bot)", "KillPickOutOfSeatReach(ai,bot,fight,seat)", "NearestGroupMember(ai,bot,yd)"):
             self.assertIn(read, claims)
         # In the policy's order, so the read can stop at the first claim.
         order = [claims.index(k) for k in ("c.survival=", "c.tankPost=", "c.dutyHealer=", "c.gather=",
@@ -108,12 +108,13 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertIn("return FindBossSeekRead(ai,bot,false);", body(SLICE, "SeekTask FindBossSeek(PlayerbotAI* ai,Player* bot)"))
 
     def test_the_spread_claim_has_the_walkers_eligibility(self):
-        # #538: the spread walker is ranged-only (BossSpreadSlotApplies); the claim reads the same predicate, so it never
-        # holds a melee bot or a seeker the walker refuses.
+        # #538: the spread walker takes the row's join set (BossSpreadJoinsBot); the claim reads the same predicate, so it
+        # never holds a melee bot, a left-out healer or a seeker the walker refuses.
         claims = body(SLICE, "BossMoverClaims ReadBossMoverClaims(")
-        self.assertIn("c.spread=BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),", claims)
+        self.assertIn("c.spread=BossSpreadSlotApplies(BossSpreadJoinsBot(ai,bot),BossSeeking(ai,bot),", claims)
+        self.assertIn("NearestGroupMember(ai,bot,yd)", claims)
         for sig in ("bool BossTacticsSpreadSlotAction::isUseful(", "bool BossTacticsSpreadSlotTrigger::IsActive("):
-            self.assertIn("BossSpreadSlotApplies(ai->IsRanged(bot),PlayerbotAI::IsTank(bot),BossSeeking(ai,bot),", body(SLICE, sig), sig)
+            self.assertIn("BossSpreadSlotApplies(BossSpreadJoinsBot(ai,bot),BossSeeking(ai,bot),", body(SLICE, sig), sig)
 
     def test_kill_pick_reach_is_measured_from_the_seat(self):
         pick = body(SLICE, "bool KillPickOutOfSeatReach(")
