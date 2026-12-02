@@ -536,17 +536,13 @@ bool IsRidingSpellRow(uint32_t spellId)
 
 bool RowMatchesTrainerType(CatalogRow const& row, TrainerType type)
 {
-    switch (type)
-    {
-    case TRAINER_TYPE_MOUNTS:
+    if (type == TRAINER_TYPE_MOUNTS)
         return row.riding && row.kind != Trainer::Type::Pet;
-    case TRAINER_TYPE_TRADESKILLS:
+    if (type == TRAINER_TYPE_TRADESKILLS)
         return row.kind == Trainer::Type::Tradeskill;
-    case TRAINER_TYPE_PETS:
+    if (type == TRAINER_TYPE_PETS)
         return row.kind == Trainer::Type::Pet || row.pet;
-    default:
-        return false;
-    }
+    return false;
 }
 
 TrainerCatalog const& Catalog()
