@@ -416,11 +416,11 @@ class NaxxRows(unittest.TestCase):
         # (ACTION_EMERGENCY) would pull it straight back, oscillating forever. Melee stay on the boss through
         # the ordinary tank-victim rule instead of a fixed seat.
         self.assertFalse(stand(15990, "melee"))
-        # Kel'Thuzad: two slots per point (20 and 29 yd out), so no valid seat strands a
+        # Kel'Thuzad: one slot per point, each 20 yd out, so no valid seat strands a
         # bot outside a 30-yd caster range of a boss held at the anchor.
         for row in self.stands:
             if int(row["boss_entry"]) == 15990 and row["role"] in ("ranged", "healer"):
-                self.assertLessEqual(int(row["slots"]), 2,
+                self.assertEqual(int(row["slots"]), 1,
                                      "KT seat row holds bots past spell range: %s" % (row,))
         # Seats must stay in range: every ranged/healer slot sits within 35 yd of
         # its anchor (a 30-yd caster range plus slack for a boss anywhere in the disk).

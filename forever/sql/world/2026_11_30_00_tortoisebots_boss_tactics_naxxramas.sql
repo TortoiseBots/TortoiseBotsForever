@@ -2,8 +2,8 @@
 --
 -- Creature entries come from the ForeverCore world DB: the eleven encounter bosses and the adds their scripts summon
 -- (Stalagg 15929, Feugen 15930, Crypt Guard 16573, Corpse Scarab 16698, Spore 16286, Zombie Chow 16360, and Kel'Thuzad's
--- four add types 16427/16428/16429/16441). Spell ids come from src/server/scripts/Northrend/Naxxramas: a spell the
--- script casts on this core is listed even where forever/data/waterys/tactic-spells.csv has no client-DB2 row (the
+-- four add types 16427/16428/16429/16441). Spell ids come from the classic scripts this core binds,
+-- src/server/scripts/Custom/Classic/instances/naxxramas/classic_boss_*.cpp: a spell the script casts is listed even where forever/data/waterys/tactic-spells.csv has no client-DB2 row (the
 -- report names those ids); a spell that the script does not cast is never listed.
 --
 -- Seats anchor at the boss's own spawn from world.creature (Sapphiron is spawned by the birth object at
@@ -30,7 +30,7 @@ INSERT INTO `ai_boss_tactic`
 (533, 16011, 'kill_first', 16286, 0, 1, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Loatheb: Spore 16286 first; its death leaves the Fungal Creep cloud'),
 (533, 16011, 'seek_aura', 16286, 29232, 50, 5, '', 0, 100, '', 10, 29234, 20, 2877.57, -3967.00, 274.188, 0,
- 'Loatheb: gather on the dying Spore for Fungal Creep 29232 (spawn cast 29234); spot is the tank hold'),
+ 'Loatheb: gather on the dying Spore for Fungal Creep 29232; spot is the tank hold. cycle 29234/20 s unused: classic_boss_loatheb never casts 29234 and summons a Spore every 13 s'),
 -- Patchwerk: damage dealers stay under the highest off-tank threat, so the soakers keep second and third place.
 (533, 16028, 'threat_successor', 0, 0, 0, 0, '', 0, 100, '', 7, 0, 0, 0, 0, 0, 0,
  'Patchwerk: damage dealers capped at the highest off-tank threat so the soakers hold Hateful Strike 28308'),
@@ -160,10 +160,9 @@ INSERT INTO `ai_boss_stand`
 -- encounter knows (sapphiron hide action, EMERGENCY+6, computes real cover behind Icebolt targets); fixed room
 -- coordinates cannot verify blocked line of sight and would compete with it at the same emergency priority.
 -- Seats return with destinations selected from actual iceblock positions. Interrupt + spread tactic rows stay.
--- Kel'Thuzad: main tank and guardian tank anchors, the ranged ring and the healer spot (donor coordinates).
 -- Kel'Thuzad: main tank anchor, the ranged ring and the healer spot (donor coordinates). Seats stay inside a
--- caster's range of a boss held at the anchor: two slots per point (20 and 29 yd out), so no valid seat strands
--- a bot out of spell range. The guardian add has no stand row: FindBossStand only seats a tank on the unit whose
+-- caster's range of a boss held at the anchor: one slot per point, each 20 yd out (ranged north and east, healer
+-- west), so no valid seat strands a bot out of spell range. The guardian add has no stand row: FindBossStand only seats a tank on the unit whose
 -- victim it already holds at melee range, so a per-boss Guardian seat could only ever select Kel'Thuzad's own
 -- tank; the Guardian tank is covered by the Patchwerk-style tank_post post instead (added below).
 (533, 15990, 1, 3716.38, -5106.78, 40, 'tank', 0, 0, 0, 0, 3709.19, -5104.86, 142.031, 1, 8000, 'cast',
