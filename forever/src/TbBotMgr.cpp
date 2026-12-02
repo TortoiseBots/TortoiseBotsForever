@@ -290,7 +290,7 @@ BotMgr& BotMgr::Instance()
 
 void BotMgr::LoadConfig()
 {
-    _enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Enable", false);
+    _enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Enable", true);
     _followDistance = sConfigMgr->GetFloatDefault("TortoiseBots.Spike.FollowDistance", 3.0f);
     _engineByDefault = sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false);
     _raidsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.Raid.Enable", false);

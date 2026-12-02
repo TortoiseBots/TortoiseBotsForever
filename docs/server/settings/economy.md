@@ -12,7 +12,7 @@ relates_to:
 
 # Economy & Auction House Settings
 
-These settings configure the bot-run Auction House market, vendor selling thresholds, travel mount rules, and level-up gear upkeep. They go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
+These settings configure the bot-run Auction House market, vendor selling thresholds, travel mount rules, and level-up gear and money upkeep. They go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
 
 Administrative auction house commands are documented in [Admin commands](../admin-commands.md).
 
@@ -35,6 +35,7 @@ Administrative auction house commands are documented in [Admin commands](../admi
 | [`AiPlayerbot.LowLevelVendorMaxDistance`](#aiplayerbotlowlevelvendormaxdistance) | `600` | Maximum yard radius below level 5 bots travel to a vendor. |
 | [`AiPlayerbot.MountBreakEvenFactor`](#aiplayerbotmountbreakevenfactor) | `1.5` | Safety factor on the distance before a bot mounts up. |
 | [`AiPlayerbot.PoolGearTopUpOnLevel`](#aiplayerbotpoolgeartopuponlevel) | `0` | Opt-in: fill a pool bot's empty or outdated gear slots when it levels up. |
+| [`AiPlayerbot.PoolMoneyTopUp`](#aiplayerbotpoolmoneytopup) | `0` | Opt-in: lift a broke pool bot to what its next class-trainer visit costs when it levels up. |
 | [`AiPlayerbot.BotLootRateUncommon` / `BotLootRateRare`](#aiplayerbotbotlootrateuncommon--botlootraterare) | `1.0` / `1.0` | Extra green and blue drop rolls on a masterless pool bot's own kills. |
 | [`AiPlayerbot.AhBot.Enabled`](#aiplayerbotahbotenabled) | `1` | The standalone offline auction-house seller stocks the houses on its own. |
 | [`AiPlayerbot.AhBot.Buyer.Enabled`](#aiplayerbotahbotbuyerenabled) | `0` | The seller buys players' listings out at TB's fair price. |
@@ -210,6 +211,19 @@ A pool bot at level 5 or higher gets its empty slots, and grey or white items si
 
 </details>
 
+### `AiPlayerbot.PoolMoneyTopUp`
+Tops up a broke masterless pool bot on level-up so it can afford its next class-trainer visit.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The fresh-bot seed leaves a pool bot with 1 gold times a random 1–5 per level in its purse, and each class rank costs gold at a trainer. A bot that spends that seed early then stays broke and cannot buy its next rank. With this on, the level-up packet checks the bot once per level: the floor is what the next trainer visit needs with the trip gate's reserves kept aside first (repair, ammo, auction deposit, guild, then every trainable class rank), capped at **1 gold per bot level** (level 20 ⇒ at most 20 gold). The bot is given the difference up to that floor, never more, and nothing when its purse already covers it. A bot that skipped several trainer visits is lifted only to the per-level cap, not the whole backlog; a restart gives every bot one check at its current level.
+
+Only a masterless pool bot is touched. Hired companions, guild-claimed bots and any bot with a live player master keep the purse their player manages, and gold-cheat bots are skipped because they never run short. The last level handled is kept in memory, not in the database.
+
+</details>
+
 ### `AiPlayerbot.BotLootRateUncommon` / `BotLootRateRare`
 Multipliers on a masterless pool bot's own green (uncommon) and blue (rare) drop chances.
 **Default:** `1.0` / `1.0` · **Values:** float, `1.0` or below = the server's rates, above `1.0` adds `(value - 1)` times the server's chance · **Restart:** needed
@@ -292,9 +306,6 @@ Multiplier on the buyer's fair value.
 **Default:** `1.0` · **Values:** float, `0` = buy nothing · **Restart:** no (`.tb ahbot reload`)
 
 ## Features and keys the Forever build does not use
-
-### `AiPlayerbot.PoolMoneyTopUp`
-**Not on ForeverCore yet.** The level-up money top-up for pool bots is not built.
 
 ### Unused economy keys
 

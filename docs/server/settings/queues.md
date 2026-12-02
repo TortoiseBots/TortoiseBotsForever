@@ -31,7 +31,7 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`AiPlayerbot.BotLfgMaxGroups`](#aiplayerbotbotlfgmaxgroups) | `aiplayerbot.conf` | `5` | The most crews at once. |
 | [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](#aiplayerbotbotlfggroupsonlywithplayersonline) | `aiplayerbot.conf` | `1` | Only form crews while a real player is online. |
 | [`AiPlayerbot.BotLfgChat`](#aiplayerbotbotlfgchat) | `aiplayerbot.conf` | `1` | Post a waiting crew in LookingForGroup and answer whispers. |
-| [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `0` | Turns the battleground round on. |
+| [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `1` | Turns the battleground round on. |
 | [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps the round plays (`wsg`, `ab`, `av`). |
 | [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots into a real player's WSG/AB queue. |
 | [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill's target per side for WSG and AB (it queues one more). |
@@ -127,7 +127,7 @@ can still be filled by a bot; it just has no chat entry point. Only read while
 
 ### `TortoiseBots.Bg.Enable`
 Turns the battleground round on.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
 With it off no bot queues for a battleground, no invitation is answered and nothing is cleaned out of a queue. Your own party bots still queue and enter with you through the battlemaster's Join as Group, because the core queues them for you.
 
@@ -204,4 +204,4 @@ These keys appear in the Turtle version's config, and the Forever template does 
 | `AiPlayerbot.RandomBotBgQueueInterval` | Cadence of the old autonomous seeder. |
 | `AiPlayerbot.RandomBotBgMaxQueuePerInterval` | Budget of the old autonomous seeder. |
 | `AiPlayerbot.WsgFlagRoles` | The old split of a Warsong Gulch team into attackers, defenders and midfielders. No battleground objective rows exist here. |
-| `AiPlayerbot.HireAllowPvP` | The old switch for hired companions in battlegrounds. No bot is hired on this build, so it changes nothing. |
+| `AiPlayerbot.HireAllowPvP` | Controls whether hired companions may enter battlegrounds (see [hiring settings](hiring.md)). |

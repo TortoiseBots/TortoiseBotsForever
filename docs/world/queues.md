@@ -104,7 +104,7 @@ otherwise independent. `.bot lfg join` remains the way to ask for your own group
 <a id="battleground-auto-queue-human-demand"></a>
 ## Battlegrounds: Warsong Gulch, Arathi Basin and Alterac Valley
 
-Bot battlegrounds are a separate round, **off by default** ([`TortoiseBots.Bg.Enable`](../server/settings/queues.md#tortoisebotsbgenable)). With it on:
+Bot battlegrounds are a separate round, **on by default** like the pool ([`TortoiseBots.Bg.Enable`](../server/settings/queues.md#tortoisebotsbgenable)). With it on:
 
 - **Three maps, AV opt-in:** Warsong Gulch, Arathi Basin and Alterac Valley ([`TortoiseBots.Bg.Maps`](../server/settings/queues.md#tortoisebotsbgmaps)). AV is off until an operator adds `av`: it needs ten players a side. The arenas and the random queue are not filled.
 - **Human demand first:** while a real player waits in one of those queues, pool bots of that bracket and faction queue on **both** sides until each side holds the module minimum plus one (five plus one by default; ten plus one for AV, never below the map's own minimum). At most five bots per side enter the queue per five-second check.

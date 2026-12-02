@@ -421,7 +421,7 @@ void LoadConfig()
     State& s = Get();
     bool const reload = s.configured;
     s.configured = true;
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.Enable", false);
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.Enable", true);
     s.createPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.CreatePerMinute", 30), 0, 600));
     s.maxCharacters = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.MaxCharacters", int32(world::DefaultMaxPoolCharacters)), 0, 100000));
     s.censusComposition = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.CensusComposition", true);

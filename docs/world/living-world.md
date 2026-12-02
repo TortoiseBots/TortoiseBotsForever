@@ -20,9 +20,9 @@ This page explains how free pool bots live in the world: how they travel, grind,
 
 Three switches decide whether a bot lives on its own:
 
-1. `TortoiseBots.Enable = 1` — the module runs at all (it is `0` in the template).
-2. `TortoiseBots.Pool.Enable = 1` and `.tb pool start` — the pool creates characters and keeps them in the world. The schedule never starts by itself, and the online target is `0` until it is set (`.tb pool population low|high|<n>`).
-3. The real bot engine on the bot: `TortoiseBots.Slice.EngineByDefault = 1`, or `.tb engine <bot> on` for one bot. Without it a logged-in bot only follows and assists.
+1. `TortoiseBots.Enable = 1` — the module runs at all (it is `1` in the template).
+2. `TortoiseBots.Pool.Enable = 1` and `TortoiseBots.Pool.TargetOnline = 20` — the pool creates characters and keeps them in the world, and starts itself when the world is up (`.tb pool stop` drains and pauses it; `.tb pool population low|high|<n>` changes the target for this run).
+3. The real bot engine on the bot: free pool bots always run it; a bot a GameMaster logs in by hand needs `TortoiseBots.Slice.EngineByDefault = 1`, or `.tb engine <bot> on` for one bot. Without it that bot only follows and assists.
 
 A bot is "free" when it has no master and no group: that is the pool bot this page is about. Your alts follow you instead.
 

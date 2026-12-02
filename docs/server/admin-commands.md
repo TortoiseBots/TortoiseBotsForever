@@ -98,7 +98,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb bg status` | Show the battleground bots: queues, brackets, instances and holds. |
 | `.tb bg events [since=<seq>]` | Show the battleground event ring. |
 
-The player-side form is `.bot lfg join|status|leave`; it follows the same rules. Battleground fill itself is off until `TortoiseBots.Bg.Enable = 1`, and only WSG and AB are wired by default; add `av` to `TortoiseBots.Bg.Maps` for Alterac Valley.
+The player-side form is `.bot lfg join|status|leave`; it follows the same rules. Battleground fill ships on (`TortoiseBots.Bg.Enable = 1`); set it to `0` to turn the round off. Only WSG and AB are wired by default; add `av` to `TortoiseBots.Bg.Maps` for Alterac Valley.
 
 ## Guild orders
 

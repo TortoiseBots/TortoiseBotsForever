@@ -14,7 +14,8 @@
 //
 // `.tb pool start|stop|status` (TbScripts.cpp): starts automatically at world startup when enabled with a positive
 // TargetOnline; `.tb pool stop` drains every pool bot at 5 logouts per second and keeps it stopped until `.tb pool start`
-// or the next restart. Everything is off by default (TortoiseBots.Pool.Enable = 0, TargetOnline = 0).
+// or the next restart. The pool is on by default (TortoiseBots.Pool.Enable = 1, TargetOnline = 20), so a fresh install
+// populates itself; both keys still turn it off.
 //
 // AiPlayerbot.RandomBotLoginWithPlayer (off by default): while no real (non-bot) session is online the pass plans no login
 // and drains the random pool bots at the ordinary five per second; the first real login puts the ordinary schedule back.

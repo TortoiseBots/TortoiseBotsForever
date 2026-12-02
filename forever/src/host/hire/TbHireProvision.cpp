@@ -97,6 +97,7 @@ struct Pending
     int specTab = -1;
     uint8_t gearTier = 0;
     uint8_t level = 1;
+    bool raidSlot = false;
     uint32_t cost = 0;
     ObjectGuid botGuid;
     bool claimed = false;
@@ -374,7 +375,8 @@ bool StepCreate(Pending& pending)
         hirer->SaveToDB();
         pending.charged = true;
     }
-    std::string const error = BotMgr::Instance().Login(guid, pending.master, false, false, false, true);
+    std::string const error = BotMgr::Instance().Login(guid, pending.master, false, false, false, true,
+        pending.raidSlot);
     if (!error.empty())
     {
         Abort(pending, error);
@@ -455,6 +457,27 @@ bool Enabled()
 bool HireAnywhere()
 {
     return sPlayerbotAIConfig.hireAnywhere;
+}
+
+uint32_t HiredOrMustering(Player* hirer)
+{
+    return hirer ? ActiveHires(hirer->GetGUID()) : 0;
+}
+
+uint32_t MusteringNotInGroup(Player* hirer, Group* group)
+{
+    if (!hirer)
+        return 0;
+    uint32_t count = 0;
+    for (Pending const& pending : g_pending)
+    {
+        if (pending.master != hirer->GetGUID())
+            continue;
+        if (group && !pending.botGuid.IsEmpty() && group->IsMember(pending.botGuid))
+            continue;
+        ++count;
+    }
+    return count;
 }
 
 uint32_t QuoteFee(Player* hirer, uint8_t level, uint8_t gearTier)
@@ -551,8 +574,10 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     facts.hireLevel = level;
     facts.activeHires = ActiveHires(hirer->GetGUID());
     facts.maxHires = sPlayerbotAIConfig.hireMaxBotsPerPlayer;
-    facts.groupMembers = group ? group->GetMembersCount() : 0;
-    facts.groupIsRaid = group && group->isRaidGroup();
+    // A raid-slot hire was authorized by a running raid job: the job owns the seat checks and the raid it
+    // joins may already be a raid. Every other hire still sees a full party or a raid as no room.
+    facts.groupMembers = selection.raidSlot ? 0 : (group ? group->GetMembersCount() : 0);
+    facts.groupIsRaid = !selection.raidSlot && group && group->isRaidGroup();
     uint32_t const cost = ChargeableHireFee(QuoteHireFee(FeeConfig(), facts.activeHires, level, tier),
         SecurityOf(hirer), sPlayerbotAIConfig.hireFreeMinSecurity);
     facts.canAfford = hirer->GetMoney() >= cost;
@@ -625,6 +650,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     pending.specTab = specTab;
     pending.gearTier = tier;
     pending.level = static_cast<uint8_t>(level);
+    pending.raidSlot = selection.raidSlot;
     pending.cost = cost;
     pending.started = time(nullptr);
     g_pending.push_back(pending);
@@ -646,6 +672,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
 
 void Update(uint32_t diff)
 {
+    UpdateRaid(diff);   // accepted raid jobs hire a couple of slots before the mustering pass
     if (g_pending.empty())
         return;
     g_elapsedMs += diff;

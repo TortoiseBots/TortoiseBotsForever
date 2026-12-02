@@ -315,6 +315,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot choice <bot|party|raid> <aura|aspect|curse|poison_mh|poison_oh|sting|pet> <value|auto> | status - the ordered buff, poison or demon, until logout");
     Say(player, "TortoiseBots: help: .bot service <bot> [portal <spellId> | conjure <food|water|healthstone>] - what a bot can conjure or portal");
     Say(player, "TortoiseBots: help: .bot hire <class> [race] [male/female] [tank/healer/dps|spec] [tier] [level=<n>] - hire a companion (recruiter unless HireAnywhere)");
+    Say(player, "TortoiseBots: help: .bot hire raid <preset|composition> [tier] [level=<n>] - hire a whole raid (needs HireAnywhere; presets zg, aq20, onyxia, mc, bwl, aq40, naxx)");
     Say(player, "TortoiseBots: help: .bot lfg join <dungeon id> <tank|healer|dps> | status | leave - the dungeon fill for your own character; bot crews advertise in LookingForGroup (whisper inv)");
     if (cmdr::SurfaceOn())
     {
@@ -327,6 +328,33 @@ bool HandleHelp(Player* player, Caller const& caller)
         Say(player, "TortoiseBots: help: .bot run start [<plan>] [from step <N> | from leg <leg>] [lead=player [tank <Bot>]] - lead the group you command through a dungeon plan");
         Say(player, "TortoiseBots: help: .bot run pause|resume|stop [reason]|status|events [since=<seq>] - pause, go on, end or read the run");
     }
+    return true;
+}
+
+// `.bot hire raid ...`: the command answers a refusal (and the add-on's refused line) at once, or the accepted
+// plan's quote; the queued job sends the `Hired N ...` summary and the add-on frame when it ends.
+bool HandleHireRaid(Player* player, std::string_view args)
+{
+    hire::RaidOutcome const out = hire::Raid(player, args);
+    if (!out.accepted)
+    {
+        Refuse(player, "hire", out.code.empty() ? "failed" : out.code.c_str(), out.message);
+        hire::SendRaidRefusedAddonLine(player, out);
+        return true;
+    }
+    char const* tierName = HireTierName(out.tier);
+    std::string line = "TortoiseBots: hire raid: hiring " + std::to_string(out.planned) + " companions: " +
+        std::to_string(out.planTanks) + " tank / " + std::to_string(out.planHealers) + " healer / " +
+        std::to_string(out.planDps) + " dps, tier " + std::to_string(out.tier);
+    if (tierName)
+        line += std::string(" (") + tierName + ")";
+    line += ", total fee " + std::to_string(out.quote) + " copper.";
+    if (out.capped)
+        line += " Capped by AiPlayerbot.HireMaxBotsPerPlayer or the free raid seats.";
+    if (out.convertedToRaid)
+        line += " Your party became a raid.";
+    line += " They arrive over the next few seconds; a summary follows.";
+    Say(player, line);
     return true;
 }
 
@@ -351,6 +379,8 @@ char const* HireStatusWord(hire::Status status)
 
 bool HandleHire(Player* player, std::string_view tail)
 {
+    if (Lower(FirstWord(tail)) == "raid")
+        return HandleHireRaid(player, AfterFirstWord(tail));
     hire::HireCommandParse const parse = hire::ParseHireCommand(tail, player->GetLevel(), hire::ShamanTankEnabled());
     if (!parse.ok)
     {

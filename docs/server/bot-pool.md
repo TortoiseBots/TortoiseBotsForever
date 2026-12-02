@@ -33,18 +33,21 @@ Three character-database tables hold the pool:
 
 ## Enabling and creating
 
+The pool ships on, so a fresh install needs no keys:
+
 ```ini
-# worldserver.conf.d/tortoisebots.conf
+# worldserver.conf.d/tortoisebots.conf (the shipped values)
 TortoiseBots.Enable = 1
 TortoiseBots.Pool.Enable = 1
+TortoiseBots.Pool.TargetOnline = 20
 TortoiseBots.Pool.CreatePerMinute = 30
 TortoiseBots.Pool.MaxCharacters = 50
 TortoiseBots.Pool.GearOnCreate = 1
 ```
 
-1. Set the keys.
-2. Create characters with [`.tb pool create <n>`](admin-commands.md#the-bot-pool). Creation is paced: one character per world tick at most, at most `CreatePerMinute` per minute, never past `MaxCharacters`.
-3. Set `TortoiseBots.Pool.TargetOnline` above `0`. The schedule starts automatically when the world is up (and after an active startup reset finishes); use [`.tb pool stop`](admin-commands.md#the-bot-pool) to drain and pause it, and [`.tb pool start`](admin-commands.md#the-bot-pool) to start or restart it manually.
+1. The first start creates characters toward `TargetOnline`; [`.tb pool create <n>`](admin-commands.md#the-bot-pool) makes more by hand. Creation is paced: one character per world tick at most, at most `CreatePerMinute` per minute, never past `MaxCharacters`.
+2. The schedule starts automatically when the world is up (and after an active startup reset finishes); use [`.tb pool stop`](admin-commands.md#the-bot-pool) to drain and pause it, and [`.tb pool start`](admin-commands.md#the-bot-pool) to start or restart it manually.
+3. Turn the pool off with `TortoiseBots.Pool.Enable = 0`. `TargetOnline = 0` keeps the schedule idle while the pool stays enabled.
 
 `CreatePerMinute = 0` means nothing may be created; `MaxCharacters = 0` means the pool cannot grow. `.tb pool create` creates only what still fits under the cap and refuses a full pool. If the core refuses one character (a race the realm's client data cannot create), that composition is skipped, the race is not rolled again for the rest of the job, the refusal is logged once, and creation continues; the job stops only when nothing it rolls can be created.
 
@@ -75,7 +78,7 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 
 | Key | Default | Meaning |
 | :--- | :---: | :--- |
-| `TortoiseBots.Pool.TargetOnline` | 0 | Bots to keep online. 0 runs the schedule but logs nobody in. Up to 5000. |
+| `TortoiseBots.Pool.TargetOnline` | 20 | Bots to keep online. 0 runs the schedule but logs nobody in. Up to 5000. |
 | `TortoiseBots.Pool.LoginsPerMinute` | 1800 | At most this many logins in any 60 seconds, and at most 30 per second. 0 = no logins. |
 | `TortoiseBots.Pool.SessionMinutes.Min` / `.Max` | 30 / 90 | A session's rolled length in minutes. A living bot in combat keeps its session until the fight ends. |
 | `TortoiseBots.Pool.OfflineMinutes.Min` / `.Max` | 5 / 20 | How long a bot stays away after its session. |

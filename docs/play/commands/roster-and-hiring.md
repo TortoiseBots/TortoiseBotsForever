@@ -97,6 +97,23 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 - Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `group-full`, `poor`, `tier-locked`, `failed`.
 - With `AiPlayerbot.VariedCompanionGear = 1`, companions of one class and spec get different but equally strong pieces: five rogues of one tier no longer wear five identical kits, and their average item levels stay within two item levels of each other. The two rings and the two trinkets always hold two different pieces.
 
+### `.bot hire raid`
+
+```text
+.bot hire raid <preset|composition> [tier] [level=<n>]
+```
+
+Hires a whole raid in one command. It is a command, not a recruiter page: set `AiPlayerbot.HireAnywhere = 1` (default 0), because a recruiter has no raid page. It also needs `AiPlayerbot.HireMaxBotsPerPlayer` high enough for the companions you ask for (the cap is 39 for a player), and `TortoiseBots.Raid.Enable = 1` when the roster needs a raid.
+
+- **Presets:** `zg` (Zul'Gurub), `aq20`, `onyxia` (`ony`), `mc` (Molten Core), `bwl` (Blackwing Lair), `aq40`, `naxx` (Naxxramas). The written-out names work too (`zul'gurub`, `molten core`, `blackwing lair`, `naxxramas`).
+- **Compositions:** counts by role (`3t 12h 24d`, or `3 tanks 12 healers 24 dps`), explicit slots (`3 warrior:tank 12 priest:healer 24 mage`), or a mix. Tanks fill first, then healers, then damage; within a role the configured spread (`AiPlayerbot.HireRaidSpread`) hands classes out round-robin. A tier word after the composition overrides the preset's own tier.
+- **Quote before creation:** the total fee for the whole planned roster is quoted up front. If you cannot pay it, the command refuses `poor` and nothing is created; the refusal names what you have and how many companions it would cover.
+- **Rooms and limits:** a raid holds you and 39 companions, so a group with real players leaves fewer hire seats. The request is cut to the smaller of your remaining companion cap and the free seats; asking for more than 39 companions is refused `too-many`, and a raid with no free seat `raid-full`. When the roster outgrows a party the party is converted to a raid; its leader must run the command (`not-leader`) and nobody may be in a five-player instance (`party-in-instance`).
+- **Level and tier:** `level=<n>` applies to the whole roster with the same clamp as a single hire, and a tier follows the same rules: it counts only at level 60, only up to your unlocked tier (`tier-locked` otherwise), and is ignored below 60.
+- **Batches:** the companions are hired two at a time, about every 250 ms, tanks first, then healers, then damage. A loading screen pauses the sequence, and it stops if you leave the group or go offline. Stopping mid-way reports how many arrived; each hire keeps the usual single-hire rollback.
+- **Summary:** the closing line reports how many companions arrived, their role split, the tier and the fee, followed by the addon's `TBM:HIRE_RAID|<ok|partial>|...` line.
+- Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `raid-full`, `too-many`, `poor`, `tier-locked`, `not-leader`, `raids-off`, `party-in-instance`, `busy`, `failed`.
+
 ## GameMaster Roster Commands
 
 ```text
@@ -302,4 +319,4 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Not on ForeverCore Yet
 
-Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot uninvite`, `.bot gear` tier and preset names and role spec ids are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+Recruiter menus, capital world-buff services, mercenary contracts, `.bot uninvite`, `.bot gear` tier and preset names and role spec ids are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.

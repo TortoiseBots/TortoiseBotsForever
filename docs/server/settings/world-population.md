@@ -21,12 +21,12 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
-| `TortoiseBots.Pool.Enable` | `0` | The bot pool: module-created level-1 characters on module-created accounts, logged in on a schedule. Off by default. |
+| `TortoiseBots.Pool.Enable` | `1` | The bot pool: module-created level-1 characters on module-created accounts, logged in on a schedule. On by default, so a fresh install is populated. |
 | `TortoiseBots.Pool.MaxCharacters` | `50` | Ceiling on the pool's total size. `0` creates nothing. |
 | `TortoiseBots.Pool.CensusComposition` | `1` | New characters follow the live server's class, race and gender shares. `0` keeps the balanced vanilla sequence. |
 | `TortoiseBots.Pool.CensusSpec` | `1` | A pool bot's spec is rolled with the live server's spec shares. `0` keeps the pool's own roll. |
 | `TortoiseBots.Pool.CreatePerMinute` | `30` | How many characters `pool create` may make per minute. `0` creates nothing. |
-| `TortoiseBots.Pool.TargetOnline` | `0` | How many pool bots `.tb pool start` keeps in the world. `0` runs the schedule but logs nobody in. |
+| `TortoiseBots.Pool.TargetOnline` | `20` | How many pool bots `.tb pool start` keeps in the world. `0` runs the schedule but logs nobody in. |
 | `TortoiseBots.Pool.LoginsPerMinute` | `1800` | Login cap per minute (and at most 30 per second). |
 | `TortoiseBots.Pool.SessionMinutes.Min` / `.Max` | `30` / `90` | A session's length, rolled per login. |
 | `TortoiseBots.Pool.OfflineMinutes.Min` / `.Max` | `5` / `20` | How long a bot stays away between sessions. |

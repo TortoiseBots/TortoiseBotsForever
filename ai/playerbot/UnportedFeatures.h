@@ -1,5 +1,5 @@
 // The closed list of "not ported yet" features (package R6A). Core-free: ForeverCore counts the calls of the helpers
-// that answer for one of these (forever/src/compat/TbCompat_Unported.h). One row per feature:
+// that answer for one of these (forever/src/host/TbUnported.h). One row per feature:
 // id (the enumerator), name (the text of the log line, the boot line and forever/docs/UNPORTED.md), what it is.
 // Add a row here, never a string at a call site.
 #pragma once
@@ -48,9 +48,8 @@
     X(TalentSpecs, "talent spec tables", "TalentSpec and ClassSpecs, the premade talent specs and their checks; no spec is read (R6B)") \
     X(PoolServices, "pool and hire services", "the legacy random-bot caches (RandomBotFacade prices and value rows, RandomBotAccountRegistry, AhBotSellerAccount) and the guild order store methods that are not ported; answers: no cache, no order (R6B). The pool identity itself is the host's BotMgr::IsPoolBot, the pinned gear cap is the remembered gear mode (host/gear/TbGearMode.cpp), and the hire, claim, autonomous-alt and activity-lease services are host code") \
     X(Tracing, "trace and observability services", "WhyTraceService, RunTraceService and ObservabilityEmitter are switched off on ForeverCore, every hook a no-op (R6B); the combat monitor is ported (host/cmd/TbCmdCombat.cpp)") \
-    X(BotFactory, "bot factory (ammo, pets)", "PlayerbotFactory ammo and hunter pet set-up and pet training; nothing is created (R6B)") \
     X(CampSpots, "camp spots table", "CampMgr, the table of camp spots (ai_playerbot_camp) and the active camp list; empty (R6B)") \
-    X(MiscLegacyServices, "other legacy services", "small out-of-slice helpers the slice links against: mount spell test, cheat mask parsing, emote variants, grind instance filter, meeting stone spot search, fishing session end, db store load, cast cancel log (R6B)") \
+    X(MiscLegacyServices, "other legacy services", "small out-of-slice helpers the slice links against: mount spell test, emote variants, grind instance filter, meeting stone spot search, fishing session end and fishing spot guard, guild charter petition, and the free-bot trainer table and battlemaster list") \
     /* --- slice 2, packages V2 and I2 (merged: one row per feature) --- */ \
     X(LootTables, "loot tables: shared drop maps", "the drop maps built from the loot templates through the shared value context (entry loot list, item drop list, loot chance); the shared context is not built on ForeverCore. The templates themselves (creature, game object, reference, item) are copied from the world database since slice 9 and read by the chest check") \
     X(GatheringLoot, "loot: game objects, pickpocketing and disenchant loot", "looting a game object (herb or ore node, goober) through the bot brain's own open path, pickpocketing and disenchant loot, and the loot templates of those types; chests (slice 9), the host herb/ore errand (W7), a fishing bobber (host errand) and skinning a looted corpse are looted") \

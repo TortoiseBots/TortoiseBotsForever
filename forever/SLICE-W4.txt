@@ -567,3 +567,9 @@ ai/playerbot/strategy/actions/SkillAction.cpp
 ai/playerbot/strategy/actions/SkipSpellsListAction.cpp
 ai/playerbot/strategy/actions/TaxiAction.cpp
 ai/playerbot/strategy/actions/TradeAction.cpp
+
+# Level-up money top-up (AiPlayerbot.PoolMoneyTopUp): the action rides the
+# "levelup" packet row in WorldPacketHandlerStrategy.cpp next to the gear
+# top-up. Pure rules in runtime/PoolMoneyTopUpPolicy.h; appended so the W1
+# prefix stays verbatim.
+ai/playerbot/strategy/actions/PoolMoneyTopUpAction.cpp

@@ -19,7 +19,7 @@ TortoiseBots fills a **ForeverCore** realm with bots and lets you take some of t
 ## What you need
 
 - A character to play, and one to four more characters on your own account that you want as bots.
-- A server that runs TortoiseBots **with the bot engine** and has the module switched on (`TortoiseBots.Enable = 1`, off by default).
+- A server that runs TortoiseBots **with the bot engine** and the module switched on (`TortoiseBots.Enable = 1`, on by default).
 - The [TortoiseBotsForeverManager](commands/addon.md) addon (`/tbfm`, also `/tb`, `/tbot` and `/tortoise`) in your client's `Interface/AddOns/` folder. Optional, but easier than typing commands. A server that enables the add-on hint sends one system line with the download link about 45 seconds after you log in without it; you are told once per character.
 
 The `.bot` command is for players only while `TortoiseBots.Player.Commands = 1` (the default). A server admin can turn it off; then only GameMasters may use `.bot`.
@@ -80,11 +80,11 @@ Other actions of the Turtle build — `cc <mark>`, `aoe`, `auto cc`, `sap`, `loo
 
 ## Free bots and the pool
 
-A fresh install has no bots in the world. The server admin enables the pool and starts it:
+A fresh install is populated: the module (`TortoiseBots.Enable = 1`), the pool (`TortoiseBots.Pool.Enable = 1`, `TargetOnline = 20`), the dungeon-finder fill (`AiPlayerbot.RandomBotLftEnabled = 1`) and the battleground fill (`TortoiseBots.Bg.Enable = 1`) ship on, so pool bots are created and logged in on the first start. To tune or quiet it:
 
-1. `TortoiseBots.Pool.Enable = 1` in `tortoisebots.conf` (`worldserver.conf.d/tortoisebots.conf`).
-2. `.tb pool create <n>` makes pool characters (up to `TortoiseBots.Pool.MaxCharacters`, 50 by default).
-3. `.tb pool start` keeps `TortoiseBots.Pool.TargetOnline` bots online (0 by default; `.tb pool population low|high` uses the 10/50 presets).
+1. `.tb pool create <n>` makes pool characters ahead of time (the pool also fills itself to `TargetOnline` at startup, up to `TortoiseBots.Pool.MaxCharacters`, 50 by default).
+2. `.tb pool start` keeps `TortoiseBots.Pool.TargetOnline` bots online (20 by default; `.tb pool population low|high` uses the 10/50 presets).
+3. Turn any service off: `TortoiseBots.Pool.Enable = 0` stops the pool, `TortoiseBots.Bg.Enable = 0` stops the battleground fill, and `TortoiseBots.Enable = 0` stops the module.
 
 Free bots quest, grind, loot, vendor, repair, train, run capital errands, fish, disenchant and may take a guild invite. The full list is in [What bots can do](features.md) and [Bot pool](../server/bot-pool.md).
 
