@@ -164,9 +164,11 @@ INSERT INTO `ai_boss_stand`
 (533, 15990, 1, 3716.38, -5106.78, 40, 'ranged', 0, 0, 1, 0, 3736.38, -5106.78, 142.031, 1, 8000, 'cast',
  'Kel''Thuzad: ranged ring east'),
 (533, 15990, 1, 3716.38, -5106.78, 40, 'healer', 0, 0, 0, 0, 3696.38, -5106.78, 142.031, 1, 8000, 'cast',
- 'Kel''Thuzad: healer spot'),
-(533, 15990, 1, 3716.38, -5106.78, 40, 'melee', 0, 0, 0, 0, 3716.38, -5100.78, 142.031, 1, 8000, 'cast',
- 'Kel''Thuzad: melee spot');
+ 'Kel''Thuzad: healer spot');
+-- Kel'Thuzad: no melee stand seat. The melee seat stood 8.3 yd from the tank seat while the encounter requires
+-- 10-yd spreading (spread row above): the spread action (ACTION_EMERGENCY+1) would push the melee bot out and the
+-- stand action (ACTION_EMERGENCY) would pull it straight back, oscillating forever. Melee stay on the boss through
+-- the ordinary tank-victim rule instead of a fixed seat.
 -- Four Horsemen: no corner stand seats. The rotation listener (FourHorsemenRotationPolicy) owns the
 -- corners: it reads them off the live horsemen, which the tanks drag out of the spawn cluster. Spawn-anchored
 -- seats go stale the moment a tank establishes a real corner (8-yd window on the spawn), and while the bosses

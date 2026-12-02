@@ -346,7 +346,9 @@ class NaxxRows(unittest.TestCase):
         # Anub'Rekhan: the summoned guard dies first, the scarabs after it.
         self.assertTrue(has(15956, "kill_first", target_entry="16573", priority="1"))
         self.assertTrue(has(15956, "kill_first", target_entry="16698", priority="3"))
-        # Loatheb: the spore is killed and the raid gathers on it for the Fungal Creep aura.
+        # Loatheb: the spore is killed and the raid gathers on it for the Fungal Creep aura. The gather owns the
+        # bot until the aura lands: stand rows must not fire mid-gather (the row's own arrival test goes quiet
+        # within 5 yd of the spore, exactly when unconditional stand rows would walk the bot off the cloud).
         self.assertTrue(has(16011, "kill_first", target_entry="16286"))
         self.assertTrue(has(16011, "seek_aura", target_entry="16286", spell_id="29232"))
         # Patchwerk: off-tank threat cap and a soak post beside the main tank.
@@ -367,6 +369,9 @@ class NaxxRows(unittest.TestCase):
         self.assertTrue(has(16428, "kill_first", priority="3"))
         self.assertTrue(has(16441, "kill_first", priority="4"))
         self.assertTrue(has(15990, "flee_on_aura", spell_id="27808"))
+        # The spread row is written for Frost Blast carriers and Detonate Mana victims (ranged/healer spacing);
+        # melee never spread by it (the trigger and action refuse melee: spreading would pull them out of attack
+        # range and oscillate against melee reach every tick).
         self.assertTrue(has(15990, "spread"))
         def stand(boss, role, **match):
             for row in self.stands:
@@ -406,10 +411,15 @@ class NaxxRows(unittest.TestCase):
         for role in ("tank", "ranged", "healer", "melee"):
             self.assertTrue(stand(16011, role, anchor="2", anchor_x="2877.57", anchor_y="-3967.00"),
                             "no destination anchor for Loatheb %s" % role)
+        # Kel'Thuzad: NO melee stand seat. The melee seat stood 8.3 yd from the tank seat while the encounter
+        # requires 10-yd spreading: spread (ACTION_EMERGENCY+1) would push the melee bot out and stand
+        # (ACTION_EMERGENCY) would pull it straight back, oscillating forever. Melee stay on the boss through
+        # the ordinary tank-victim rule instead of a fixed seat.
+        self.assertFalse(stand(15990, "melee"))
         # Kel'Thuzad: two slots per point (20 and 29 yd out), so no valid seat strands a
         # bot outside a 30-yd caster range of a boss held at the anchor.
         for row in self.stands:
-            if int(row["boss_entry"]) == 15990 and row["role"] in ("ranged", "healer", "melee"):
+            if int(row["boss_entry"]) == 15990 and row["role"] in ("ranged", "healer"):
                 self.assertLessEqual(int(row["slots"]), 2,
                                      "KT seat row holds bots past spell range: %s" % (row,))
         # Seats must stay in range: every ranged/healer slot sits within 35 yd of

@@ -125,9 +125,9 @@ class BossMovementOwnerWiring(unittest.TestCase):
         veto = body(SLICE, "bool BossSeatVetoesReach(")
         self.assertIn("if (!seatValid || !OwnershipOn()) return seatValid;", veto)  # rule off: the seat alone
         self.assertIn("SeatVetoesReach(seatValid,BossMovementOwnerOf(ai,bot))", veto)
-        # The heal reach keeps the plain seat veto: a healer's walk to its patient is no kill pick.
+        # The heal reach keeps the plain seat veto (a walk to a patient is no kill pick), except for a post healer (#537).
         heal = REACH[REACH.index("class ReachPartyMemberToHealAction"):]
-        self.assertIn("if (FindBossStand(ai, bot).valid)", heal[:heal.index("isUseful")])
+        self.assertIn("if (FindBossStand(ai, bot).valid && !FindTankPostHealDuty(ai, bot).holder)", heal[:heal.index("isUseful")])
 
     def test_off_keys_leave_every_mover_unchanged(self):
         on = body(SLICE, "bool OwnershipOn()")
