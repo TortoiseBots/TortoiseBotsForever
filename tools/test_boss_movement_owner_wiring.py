@@ -107,6 +107,19 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertIn("if (!claimOnly && dist<=radius) continue;", seek)
         self.assertIn("return FindBossSeekRead(ai,bot,false);", body(SLICE, "SeekTask FindBossSeek(PlayerbotAI* ai,Player* bot)"))
 
+    def test_the_spread_claim_has_the_walkers_eligibility(self):
+        # #537 round 11: the spread walker refuses melee; a claim it cannot act on would hold a melee bot off its reach.
+        claims = body(SLICE, "BossMoverClaims ReadBossMoverClaims(")
+        self.assertIn("(PlayerbotAI::IsHeal(bot) || ai->IsRanged(bot))", claims)
+        for sig in ("bool BossTacticsSpreadSlotAction::isUseful(", "bool BossTacticsSpreadSlotTrigger::IsActive("):
+            self.assertIn("if (!PlayerbotAI::IsHeal(bot) && !ai->IsRanged(bot)) return false;", body(SLICE, sig), sig)
+
+    def test_the_gather_claim_finds_the_cloud_on_the_grid(self):
+        # #537 round 12: a spore cloud is bound to the spore, never to the bot (bot->GetDynObject cannot see it).
+        read = body(SLICE, "SeekTask FindBossSeekRead(")
+        self.assertIn("BossSeekCloud(ai,bot,row->spellId,", read)
+        self.assertNotIn("bot->GetDynObject(", read)
+
     def test_kill_pick_reach_is_measured_from_the_seat(self):
         pick = body(SLICE, "bool KillPickOutOfSeatReach(")
         self.assertIn("std::hypot(seat.x-unit->GetPositionX(),seat.y-unit->GetPositionY())", pick)
