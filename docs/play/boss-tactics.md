@@ -31,6 +31,11 @@ starts and stops with each encounter. No raid boss rows ship yet, so in a raid n
   Divine Shield), or a paladin puts Hand of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
   boss. A seat is given up after three refused moves, and the bot falls back to its ordinary reach.
+- **One mover at a time**: with any of `DungeonRunTankPost`, `DungeonRunTankPostHealers`, `DungeonRunSeekAura`,
+  `DungeonRunBossSpread` or `DungeonRunAuraTactics` on, a bot obeys one boss mover per tick, in this order: survival
+  (freeze, flee, avoid cast, step behind), tank post, post healer, gather (until the buff lands), the walk to its
+  kill-first pick when that pick is out of reach from its seat, its seat, the spread. A lower mover waits instead of
+  walking the bot back (`ai/playerbot/BossMovementOwnerPolicy.h`). All five off: each mover acts as before.
 
 ## Which dungeons have rows
 
