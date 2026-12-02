@@ -5891,6 +5891,18 @@ int main()
         CHECK(!TankIgnoresUnit(true, std::vector<std::uint32_t>{}, engaged)); // no row
     }
 
+    // A settled tank post hold gives the tick back (Codex final review of #537 4b60f34b6): on the spot the action does
+    // nothing, off it (or any other step) it still walks.
+    {
+        CHECK(TankPostHoldSettled(TankPostDecision::Hold, 0.0f));
+        CHECK(TankPostHoldSettled(TankPostDecision::Hold, 2.0f));
+        CHECK(!TankPostHoldSettled(TankPostDecision::Hold, 2.5f));
+        CHECK(!TankPostHoldSettled(TankPostDecision::Walk, 0.5f));
+        CHECK(!TankPostHoldSettled(TankPostDecision::Leash, 0.5f));
+        CHECK(!TankPostHoldSettled(TankPostDecision::Drag, 0.5f));
+        CHECK(!TankPostHoldSettled(TankPostDecision::Engage, 0.5f));
+    }
+
     std::cout << "All boss tactics policy tests passed.\n";
     return 0;
 }

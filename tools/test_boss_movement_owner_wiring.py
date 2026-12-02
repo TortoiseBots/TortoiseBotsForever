@@ -44,6 +44,13 @@ class BossMovementOwnerWiring(unittest.TestCase):
             with self.subTest(signature):
                 self.assertIn("MoverYields(ai,bot,%s)" % mover, body(SLICE, signature))
 
+    def test_a_settled_tank_post_hold_gives_the_tick_back(self):
+        # Codex final review of 4b60f34b6: the walk guard skips a relaunch only while the spline runs, so a tank on its
+        # spot launched a zero-length move every tick and the success ended the turn. Dev returned false on a repeat.
+        action = body(SLICE, "bool BossTacticsTankPostAction::Execute(")
+        settled = action.index("if (TankPostHoldSettled(task.step,std::sqrt(bot->GetExactDist2dSq(task.x,task.y)))) return false;")
+        self.assertLess(settled, action.index("return WalkGuarded(task.x,task.y,task.z,nullptr);"))
+
     def test_survival_movers_never_yield(self):
         for signature in ("bool BossTacticsFreezeTrigger::IsActive()", "bool BossTacticsFleeTrigger::IsActive()",
                           "bool BossTacticsFleeAction::Execute(", "bool BossTacticsAvoidCastAction::Execute(",

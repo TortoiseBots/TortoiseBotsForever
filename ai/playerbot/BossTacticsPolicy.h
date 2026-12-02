@@ -4375,6 +4375,17 @@ namespace ai
     // selectable, and a stand seat yields the post (the record is kept). A waiting hold_spot post (its wait key on,
     // nothing latched yet) walks to its spot and holds there with no unit at all; once it ends (its unit died, its
     // window closed) its done record keeps the row from starting it again until the band closes.
+    // A tank already on its spot while the post waits: the action does nothing and returns false, so the tick goes
+    // to its threat abilities (the post still owns the bot's movement). The slice picks Hold within this of the spot.
+    // Before (#537 rounds 8-13), the walk guard only skipped a relaunch while the spline ran: once it finished, a
+    // settled Hold launched a zero-length move every tick and the success ended the turn (Codex final review of
+    // 4b60f34b6). Dev's coordinate guard returned false on the repeat.
+    constexpr float kTankPostHoldSettledYd = 2.0f;
+    inline bool TankPostHoldSettled(TankPostDecision step, float botToSpotYd)
+    {
+        return step == TankPostDecision::Hold && botToSpotYd <= kTankPostHoldSettledYd;
+    }
+
     inline TankPostDecision TankPostStep(const TankPostIn& in)
     {
         // A post that already ended for its band (a done record) does nothing: the row cannot start it again, and the

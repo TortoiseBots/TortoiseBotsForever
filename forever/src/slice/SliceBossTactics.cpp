@@ -2639,6 +2639,7 @@ bool BossTacticsTankPostAction::Execute(Event&)
         hasLast=true;
         return true;
     };
+    if (TankPostHoldSettled(task.step,std::sqrt(bot->GetExactDist2dSq(task.x,task.y)))) return false;
     if (task.step==TankPostDecision::Walk || task.step==TankPostDecision::Hold ||
         task.step==TankPostDecision::Leash)
         return WalkGuarded(task.x,task.y,task.z,nullptr);
