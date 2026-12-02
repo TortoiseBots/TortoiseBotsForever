@@ -159,6 +159,7 @@ jobs:
             Where-Object { $_.bits -eq '64' } |
             Where-Object { $_.light -eq $false } |
             Where-Object { $_.installer -eq 'exe' } |
+            Where-Object { $_.basever -like '3.*' } |
             Sort-Object -Descending @{ Expression = { [version]$_.basever } } |
             Select-Object -First 1
           [System.String]::Format("cache-key=openssl-{0}-win-{1}-{2}", $openSSL.basever, $openSSL.arch, $openSSL.bits) >> $env:GITHUB_OUTPUT
@@ -175,8 +176,9 @@ jobs:
         if: ${{ steps.cache-openssl.outputs.cache-hit != 'true' }}
         shell: pwsh
         run: |
-          (New-Object System.Net.WebClient).DownloadFile("${{ steps.openssl-info.outputs.url }}", "${{ env.TEMP }}\openssl.exe")
-          Start-Process -Wait -FilePath "${{ env.TEMP }}\openssl.exe" "/SILENT","/SP-","/SUPPRESSMSGBOXES",/DIR=${{ env.OPENSSL_ROOT_DIR }}
+          $installer = Join-Path $env:RUNNER_TEMP "openssl.exe"
+          curl.exe --fail --location --retry 5 --retry-delay 5 --retry-all-errors --continue-at - -o $installer "${{ steps.openssl-info.outputs.url }}"
+          Start-Process -Wait -FilePath $installer -ArgumentList "/SILENT","/SP-","/SUPPRESSMSGBOXES","/DIR=${{ env.OPENSSL_ROOT_DIR }}"
 
       - name: Download and install Boost
         uses: MarkusJx/install-boost@v2
