@@ -3,7 +3,7 @@
 // made). Both are found through ai/playerbot/TbCompatW1.h (`__has_include`), so the shared shim headers stay untouched.
 //
 // The rules this pair carries (spec 1.4 and decision D2): the spirit-healer leg only walks; the spirit healer revives through the
-// core's own handler (sickness, durability, bones); and the corpse run walks its door on the ghost's own map, revives at the
+// core's own handler (durability, bones; the sickness is taken off a bot unless TortoiseBots.World.BotResurrectionSickness); and the corpse run walks its door on the ghost's own map, revives at the
 // entrance after five minutes in an instance and hops a stopped ghost toward its body (CorpseEntrancePolicy.h, GhostStallPolicy.h).
 #pragma once
 
@@ -16,6 +16,8 @@
 #include "Map.h"
 #include "MiscPackets.h"          // WorldPackets::Misc::ReclaimCorpse
 #include "NPCPackets.h"            // WorldPackets::NPC::SpiritHealerActivate
+#include "Config.h"
+#include "host/TbCoreNames.h"
 #include "host/TbHostShareMobs.h"  // #24: the real-player table and the pool-share rule (PoolShareMobsPolicy.h)
 
 // ===============================================================================================================
@@ -251,7 +253,12 @@ inline bool ActivateSpiritHealerCompat(Player* bot, Unit* healer)
     WorldPackets::NPC::SpiritHealerActivate packet{ WorldPacket(CMSG_SPIRIT_HEALER_ACTIVATE) };
     packet.Healer = healer->GetGUID();
     bot->GetSession()->HandleSpiritHealerActivate(packet);
-    return bot->IsAlive();
+    if (!bot->IsAlive())
+        return false;
+    // Same rule as the engine's spirit healer step: a bot takes no resurrection sickness.
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.World.BotResurrectionSickness", false))
+        bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS);
+    return true;
 }
 
 // The core's release/rescue step: the ghost goes to the graveyard of its own team (Player::RepopAtGraveyard). The host's ghost

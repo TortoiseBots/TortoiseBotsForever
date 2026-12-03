@@ -3,6 +3,7 @@
 #include "ReviveFromCorpseAction.h"
 #include "playerbot/PlayerbotFactory.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "Config.h"
 #include "playerbot/FleeManager.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/ServerFacade.h"
@@ -46,7 +47,14 @@ namespace
         WorldPackets::NPC::SpiritHealerActivate packet{ WorldPacket(CMSG_SPIRIT_HEALER_ACTIVATE) };
         packet.Healer = healer->GetGUID();
         bot->GetSession()->HandleSpiritHealerActivate(packet);
-        return bot->IsAlive();
+        if (!bot->IsAlive())
+            return false;
+        // Bots run to their body by default and take the healer only when the
+        // body is out of reach or among the mobs that killed them: the sickness
+        // on top only sent them back into a fight at a quarter of their stats.
+        if (!sConfigMgr->GetBoolDefault("TortoiseBots.World.BotResurrectionSickness", false))
+            bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS);
+        return true;
     }
 
     // The map's own height with the retry of a vmap miss at the full search distance.

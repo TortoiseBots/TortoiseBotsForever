@@ -413,6 +413,18 @@ TortoiseBots.Dashboard.RunSummaryDir = ""
 TortoiseBots.Dashboard.Behaviour = 1
 
 #
+#    TortoiseBots.World.BotResurrectionSickness
+#        Description: Whether a bot revived at a spirit healer keeps Resurrection Sickness. Bots run back to
+#                     their body by default and take the healer only when the body is out of reach, lies among
+#                     the mobs that killed them or they keep dying on it; with the sickness on top they went
+#                     back into a fight at a quarter of their stats and died again. 0 removes the sickness
+#                     from a bot right after the healer revives it; players are never affected. 1 keeps it.
+#        Default:     0
+#
+
+TortoiseBots.World.BotResurrectionSickness = 0
+
+#
 #    TortoiseBots.World.Professions
 #        Description: Every bot's automatic gathering: a herb or ore node it passes (or, for a bot
 #                     under a player, one near that player) goes onto its loot list and is harvested

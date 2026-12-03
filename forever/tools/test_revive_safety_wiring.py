@@ -38,6 +38,12 @@ class TestReviveSafety(unittest.TestCase):
         sick = src.index("bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS) && sRandomBotFacade.IsFreeBot(bot)")
         self.assertLess(revenge, sick)
 
+    def test_healer_revive_takes_sickness_off_a_bot(self):
+        for rel in ("ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp", "forever/src/host/TbPoolHelpers.h"):
+            src = read(rel)
+            self.assertIn('GetBoolDefault("TortoiseBots.World.BotResurrectionSickness", false)', src)
+            self.assertIn("bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS)", src)
+
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
