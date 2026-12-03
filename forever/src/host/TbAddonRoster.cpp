@@ -11,6 +11,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfo.h"
+#include "host/TbAddonOrders.h"
 #include "host/TbAddonRosterPure.h"
 #include "host/TbUpdateCheck.h"
 #include "host/player/TbPlayerAuthPure.h"
@@ -274,7 +275,9 @@ void SendTrailer(Player* requester)
     for (std::string const& chunk : VerbsChunks(verbs))
         addon::Send(requester, chunk);
     addon::Send(requester, std::string(kVerbsEnd));
-    addon::Send(requester, CapsLine(CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester))));
+    std::vector<std::string> caps = CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester));
+    addonorders::AppendDynamicOrderCaps(caps);
+    addon::Send(requester, CapsLine(caps));
     addon::Send(requester, TransportLine(TransportFor(requester)));
 }
 

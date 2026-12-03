@@ -19,6 +19,12 @@ using namespace ai;
 
 bool MeleeAction::isUseful()
 {
+    // A party healer never melees (its swing stays off, HealerMayArmMeleeSwing).
+    // The off-spec kit's melee fallback must not point it at a mob the heal
+    // and damage rows already manage; only a solo healer uses it.
+    if (!TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr))
+        return false;
+
     // Already swinging at the current target and facing it: nothing to do.
     // Unit::Attack would refuse the same victim, so running melee only
     // logged "melee - FAILED" every tick. USELESS lets the tick fall through
@@ -30,6 +36,18 @@ bool MeleeAction::isUseful()
         sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
         return false;
     return true;
+}
+
+NextAction** MeleeAction::getPrerequisites()
+{
+    // A solo healer's kit has no "close" strategy, so the fallback armed the
+    // swing from wherever the bot stood: with no damage spell that lands, the
+    // target stayed at full health out of melee reach for the whole fight.
+    // Only the melee fallback carries the reach; a grouped healer never runs
+    // it, and a ranged bot keeps its spell rows ahead of the idle row.
+    if (TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr))
+        return NextAction::merge(NextAction::array(0, new NextAction("reach melee"), NULL), AttackAction::getPrerequisites());
+    return AttackAction::getPrerequisites();
 }
 
 bool UpdateStrategyDependenciesAction::Execute(Event& event)

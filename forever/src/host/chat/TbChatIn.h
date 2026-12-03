@@ -11,8 +11,8 @@
 // the link text with the S1-R1 rules).
 //
 // Before the inbox push, `Resolve` (and `.tb hear`) lets a host claim answer the line: the guild-join request, the #14
-// object words (`host/TbHostObjectUse.h`) and a whisper to a server-formed bot LFG crew leader (`host/TbHostBotLfg.h`). A
-// claimed line never reaches the engine.
+// object words (`host/TbHostObjectUse.h`), the `sendmail` and `trade <money>` words (`host/TbHostMail.h`) and a whisper
+// to a server-formed bot LFG crew leader (`host/TbHostBotLfg.h`). A claimed line never reaches the engine.
 //
 // The hook exists in both builds; without the engine no bot has a brain, so every line is refused with `no-engine` and the hook is inert.
 #pragma once

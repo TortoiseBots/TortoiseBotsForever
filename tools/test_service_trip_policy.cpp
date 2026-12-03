@@ -23,6 +23,7 @@ using ai::SERVICE_TRIP_COUNTER_ARRIVAL_YD;
 using ai::SERVICE_TRIP_HALL_ARRIVAL_YD;
 using ai::SERVICE_TRIP_PURPOSE_BITS;
 using ai::SERVICE_TRIP_RESCUE_COOLDOWN_SEC;
+using ai::ServiceTripArrivalApplies;
 using ai::ServiceTripArrivalRadius;
 using ai::ServiceTripIsServicePurpose;
 using ai::ServiceTripRescueEligible;
@@ -71,6 +72,19 @@ int main()
     CHECK(ServiceTripArrivalRadius(0x00000100) == SERVICE_TRIP_HALL_ARRIVAL_YD);     // banker
     CHECK(ServiceTripArrivalRadius(0x00000800) == SERVICE_TRIP_HALL_ARRIVAL_YD);     // battlemaster
     std::cout << "  [PASS] arrival radii: counter vs hall\n";
+
+    // The counters' arrival shortcut belongs to service destinations: a guild
+    // order leg is a service purpose by name, but its farm point is a herb or
+    // ore point and must not "arrive" because some auctioneer stands nearby.
+    CHECK(ServiceTripArrivalApplies(true, 1u << 10));   // AH counter
+    CHECK(ServiceTripArrivalApplies(true, 1u << 11));   // mailbox
+    CHECK(ServiceTripArrivalApplies(true, (1u << 7) | (1u << 8)));
+    CHECK(!ServiceTripArrivalApplies(false, 1u << 10)); // not a service purpose
+    CHECK(!ServiceTripArrivalApplies(true, 1u << 16));  // GatherHerbalism farm point
+    CHECK(!ServiceTripArrivalApplies(true, 1u << 15));  // GatherMining farm point
+    CHECK(!ServiceTripArrivalApplies(true, 1u << 12));  // Grind
+    CHECK(!ServiceTripArrivalApplies(true, 0));         // no destination
+    std::cout << "  [PASS] arrival shortcut is service-destination only\n";
 
     // Stable offset: same inputs give the same approach (the old per-tick
     // urand never converged), two bots differ, every approach stays inside

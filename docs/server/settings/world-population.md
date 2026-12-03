@@ -245,6 +245,18 @@ Lets a bot board the two taxi paths whose data needs repair.
 
 Bots do fly taxi routes. Two paths in the shipped flight data are incomplete (paths 274 and 355: missing node data). At `0` a bot refuses to board a flight that uses either path; at `1` it may fly them, which assumes the core has repaired that data.
 
+### `TortoiseBots.World.AllFlightPaths` (`tortoisebots.conf`)
+A bot knows every flight path its faction can use from login.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (read at each bot login)
+
+It boards the flight master it reaches and picks a route towards its destination instead of visiting every master first, which is what guild orders and free travel need. Fares and the money, faction and classic-continent checks are unchanged. A player's own characters and alts keep the paths they learned themselves. At `0` a bot learns a master's node only when it talks to one.
+
+### `TortoiseBots.World.BotResurrectionSickness` (`tortoisebots.conf`)
+Whether a bot revived at a spirit healer keeps Resurrection Sickness.
+**Default:** `0` · **Values:** `0` no sickness for bots, `1` keep it · **Restart:** not needed
+
+A bot runs back to its body by default and takes the spirit healer only when the body is out of reach, lies among the mobs that killed it, or it keeps dying on it. At `0` the sickness is taken off the bot right after the healer revives it, so it does not go back into a fight at a quarter of its stats. Players are never affected.
+
 ### `AiPlayerbot.StuckTravelTeleport`
 Lets a stuck masterless bot skip the rest of a trip.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed

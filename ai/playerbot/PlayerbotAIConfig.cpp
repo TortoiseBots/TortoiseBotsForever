@@ -1434,7 +1434,7 @@ bool PlayerbotAIConfig::Initialize()
     guildOrderAlwaysActive = config.GetBoolDefault("AiPlayerbot.GuildOrderAlwaysActive", true);
     guildOrderBankWithdraw = config.GetBoolDefault("AiPlayerbot.GuildOrderBankWithdraw", true);
     craftToolsAlways = config.GetBoolDefault("AiPlayerbot.CraftToolsAlways", true);
-    guildOrderBankGold = config.GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false);
+    guildOrderBankGold = config.GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true);
     guildOrderPlayerBuy = config.GetBoolDefault("AiPlayerbot.GuildOrderPlayerBuy", false);
     guildOrderSubOrders = config.GetBoolDefault("AiPlayerbot.GuildOrderSubOrders", true);
     uint32_t depth = static_cast<uint32_t>(config.GetIntDefault("AiPlayerbot.GuildOrderSubOrderDepth", 3));

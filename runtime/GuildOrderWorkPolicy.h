@@ -48,7 +48,8 @@ struct OrderStepDecision
 
 // Pure step-choice policy for an active guild order:
 // 1. Count have = delivered + inBags against want.
-// 2. When have >= want, deliver (guild bank in reach first, else mail).
+// 2. When have >= want, deliver (guild bank in reach first, else mail); with
+//    neither in reach the delivery leg walks to the nearest one.
 // 3. Otherwise acquire by source order, honouring the order's type: a craft
 //    order makes the item, then buys it, then farms it (its own farm is the
 //    last resort); a farm order only gathers (or fishes); a buy order only
@@ -81,8 +82,12 @@ inline OrderStepDecision DecideOrderStep(OrderStepInput const& in)
             out.reason = "deliver-mail";
             return out;
         }
-        out.action = OrderStepAction::CannotTravel;
-        out.reason = "cannot: travel";
+        // Both carriers are out of the 300-yard reach here, which is the
+        // normal case for stock gathered in the wild: the order keeps the
+        // delivery leg, and the host walks it to the nearest bank or mailbox
+        // instead of ending no-source with the stock still in the bags.
+        out.action = OrderStepAction::DeliverBags;
+        out.reason = "deliver-away";
         return out;
     }
 
@@ -153,6 +158,43 @@ inline OrderStepDecision DecideOrderStep(OrderStepInput const& in)
     out.action = OrderStepAction::CannotTravel;
     out.reason = "cannot: travel";
     return out;
+}
+
+// A bot bound to a real player whose movement kit will not leave (a stay, a
+// guard, a wander leash) never walks an order leg: the give is refused up
+// front instead of storing a row that only ever answers "cannot: travel".
+inline bool OrderTravelBlockedByMaster(bool hasRealPlayerMaster, bool canDriveTrip)
+{
+    return hasRealPlayerMaster && !canDriveTrip;
+}
+
+// What a tick does when the step choice found no source for the shortfall.
+enum class SourceFailureAction : uint8_t
+{
+    NeedList = 0, // park the row and ask the giver for the missing item
+    Retry = 1,    // the bot cannot act yet (the engine is still attaching): try again
+    Refuse = 2,   // nothing can source it: end the row with its refusal
+};
+
+// The first ticks after a login run before the bot's engine (PlayerbotAI)
+// exists, so a source verdict taken then names a bot that cannot act yet.
+// The wait gives the brain time to attach before the row is judged.
+inline constexpr uint32_t kSourceWaitAfterLoginMs = 30 * 1000;
+
+// A farm order's one source is the bot's own gathering. Its item must never
+// reach the need list: the giver was asked for what the bot was ordered to
+// farm, and the row parked on it until the slow ladder recheck. Anything else
+// missing can still be brought by the giver. A bot still waiting for its
+// engine retries instead of ending the order on a plan it could not read.
+inline SourceFailureAction DecideSourceFailure(OrderType type, uint32_t remaining, bool engineWaiting)
+{
+    if (remaining == 0)
+        return SourceFailureAction::Refuse;
+    if (engineWaiting)
+        return SourceFailureAction::Retry;
+    if (type == OrderType::Farm)
+        return SourceFailureAction::Refuse;
+    return SourceFailureAction::NeedList;
 }
 
 } // namespace GuildOrders

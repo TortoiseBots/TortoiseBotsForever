@@ -76,6 +76,18 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
         guild = read("forever/src/host/TbHostGuild.cpp")
         self.assertIn("ApplyBotRankOnJoin(invitee", guild)
 
+    def test_hired_companions_take_no_guild_orders(self):
+        access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
+        body = access[access.index("bool TakesGuildOrders(uint32_t guidLow)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertLess(body.index("IsHired(guid)"), body.index("IsOwnedBot(guid)"))
+        # The rank rule keeps its own narrower answer: a player's alt never moves rank.
+        rank = access[access.index("bool IsOrderBot(uint32_t guidLow)"):]
+        self.assertNotIn("IsOwnedBot", rank[:rank.index("\n}\n")])
+        for rel in ("forever/src/host/TbAddonOrders.cpp", "forever/src/host/TbHostGuildOrders.cpp",
+                    "forever/src/host/TbHostGuildOrderEnchant.cpp"):
+            self.assertIn("TakesGuildOrders(bot->GetGUID().GetCounter())", read(rel), rel)
+
     def test_management_gate_is_warmed_and_read(self):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
         join = read("forever/src/host/TbHostGuildJoin.cpp")
@@ -123,10 +135,14 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
         # The child links land in the move's own write, not a later one.
         self.assertLess(reassign.index("child.parentBotGuidLow = toBotGuidLow"),
                         reassign.index("MoveOrderRow(moved"))
-        self.assertIn("SetOrderWorking(fromBotGuidLow, false)", reassign)
+        # The old bot stays working only while its delivery stub hands the
+        # stock it already made over; the target takes the order either way.
+        self.assertIn("SetOrderWorking(fromBotGuidLow, handOver > 0)", reassign)
         self.assertIn("SetOrderWorking(toBotGuidLow, wasWorking)", reassign)
-        # The goal and the progress already handed over survive; the bot's own work state does not.
-        self.assertIn("moved.reportedHave = original.delivered;", reassign)
+        self.assertIn("stub.state = OrderState::Delivering;", reassign)
+        # The goal and the stock already made survive; the bot's own work state does not.
+        self.assertIn("moved.delivered = original.delivered + handOver;", reassign)
+        self.assertIn("moved.reportedHave = moved.delivered;", reassign)
         self.assertIn("ResetWorkState(moved)", reassign)
         for field in ("farmZoneId", "supplyStep", "workedTotalSec"):
             self.assertIn(f"record.{field} =", reassign, field)

@@ -19,7 +19,7 @@ You can command one bot directly by whispering it (`/w <BotName> <words>`). In t
 For the command words below, a bot reads only a whisper, a party line or a party-leader line. The multi-user object words ([below](#multi-user-objects-and-summons)) are also read from a raid line, addressed to the bot by name or with `all`:
 
 - The sender must be a **real player** in the world. A bot, a creature or the console cannot order a bot.
-- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers and the words of the owner tier below, which a claimed guild bot also takes from the player who claimed it, or from a guild officer whose rank may edit officer notes. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
+- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers, the occasional `wts` buy offer of a free pool bot (below), and the words of the owner tier below, which a claimed guild bot also takes from the player who claimed it, or from a guild officer whose rank may edit officer notes. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
 - The bot must be a **host bot running the AI engine**. Bots without an engine do nothing with these chat commands.
 - Lines longer than **255 bytes** are dropped, and addon-channel messages never command a bot.
 - The bot's `chat` strategy must be on. Every class kit gets it, so an ordinary bot always has it.
@@ -39,7 +39,7 @@ Commands fall into three tiers, checked before the bot acts:
 | Tier | Who may use it | Examples |
 | :--- | :--- | :--- |
 | **Group member** | The bot's master, its commander, or a member of its group | `follow`, `stay`, `attack`, `flee`, `pull`, `rti`, `position`, `who`, `stats`, `spells`, `c`, `help` |
-| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), a claimed guild bot's claimer or a guild officer whose rank may edit officer notes, or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `keep`, `destroy`, `outfit`, `mail`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
+| **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), a claimed guild bot's claimer or a guild officer whose rank may edit officer notes, or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `keep`, `destroy`, `outfit`, `mail`, `sendmail`, `trade`, `bank`, `gbank`, `gb`, `craft`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
 | **GM only** | A GameMaster | `debug`, `cdebug`, `cs`, `log`, `set value`, `reset ai`, `reset strats`, `reset values` |
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
@@ -132,11 +132,29 @@ The item is a link, a name from the bags or bank, or a bag/bank search; a bare `
 | `b` | `<item link or name>` | Owner or GM | Buys the item from the open vendor. |
 | `bb` | `<item link or name>` | Owner or GM | Buys back an item sold by mistake. |
 | `t` / `nt` | `[<item link or name>] [count]` | Owner or GM | Opens a trade with you (or with the player whose link you sent) and hands over the named items and any typed money. |
+| `trade` | `<money>` | Owner or GM | Opens a trade with the bot and puts the money on its side; it refuses more than the bot carries. |
+| `sendmail` | `<name> <item link\|money>` | Owner or GM | At a mailbox, mails one item or an amount of money to the named character. Soulbound and conjured items and guild-order stock are refused. A pool bot that nobody owns or has claimed into a guild sends an item cash-on-delivery at its sell price and never sends money; an owner's alt and a claimed guild bot mail money freely. |
 | `repair` | none | Owner or GM | Repairs at any repair npc in reach, including a summoned field repair bot. |
 | `mail` | `[?\|take\|delete\|read <filter>]` | Owner or GM | Reads, takes or deletes mail at a nearby mailbox. |
 | `ah` | `[vendor\|itemlink money]` | Owner or GM | Auctions items at a nearby auction house. |
 | `ah bid` | `[itemlink money]` | Owner or GM | Bids on an auction within the budget. |
 | `ah cancel` | `[itemlink\|all]` | Owner or GM | Cancels the bot's own auctions. |
+
+<a id="banking"></a>
+### Banking
+
+The module answers these words itself, before the bot's AI command list, and only the bot's owner or a GameMaster may use them. The bot must already stand beside the right banker; the word never walks it there.
+
+| Word | Parameters | What it does |
+| :--- | :--- | :--- |
+| `bank` / `bank ?` / `bank list` | none | Lists the personal bank. |
+| `bank <item link or name>` | `<item>` | Deposits every matching stack from the bags. |
+| `bank -<item link or name>` | `<item>` | Withdraws every matching stack from the bank into the bags. |
+| `gbank` / `gb` | none | Runs the order bot's pending guild-bank work at a guild banker: repays held guild gold, finishes a planned guild-gold withdrawal, and delivers the carried order items. |
+
+A bot with no banker in reach answers `no banker nearby` and stays where it is; when a banker is in sight but not at the counter, the answer adds how far it is (`no banker nearby (nearest 47 yd away)`), so a player at the wrong NPC knows to walk closer. `gbank` also answers `no guild` when the bot is guildless and `no pending bank work` when its order has nothing to bank. The core enforces the bot rank's tab and withdrawal rights: a tab the rank may not use answers `guild bank denied`, and the delivery then goes by mail with `bank denied, mailed ...` in the same line. The bank list opens with `=== Bank ===` and one clickable item link per item, with its total count; a deposit answers `put <item link> to bank` and a withdrawal `got <item link> from bank`. `bank: no '<item>' in my bags` and `bank: no '<item>' in my bank` say the item was not found, and `bank: no room` / `bank: bags full` say the bank or the bags are full.
+
+In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`, `all gbank`); a bare party `bank` or `gbank` is read by every bot in the party. Give a bank word as the whole line: a line chained with the command separator goes to the bot's own command list instead, so its other commands still run. The personal bank is the character bank: the account bank and guild bank item withdrawals are not available on ForeverCore.
 
 ### Quests
 
@@ -310,6 +328,49 @@ The bot sends the core's normal guild invite: itself when it is a free bot whose
 
 One handled request per player per 20 seconds; a repeat inside that window is answered silently. Declining an invite (including logging out with the invite open) starts a 10-minute cooldown before that guild will invite you again, and each guild sends at most 5 accepted invites per 10 minutes. Joining that guild and leaving it again, then asking once more inside those 10 minutes, waits out the same cooldown: the bot only sees an invite that did not end with you in the guild, and reads that as a decline. A handled request never reaches the bot's AI command list. A guild invite does not make the bot your companion; it keeps its own life, as [Getting started](../getting-started.md#guilds) explains.
 
+<a id="crafting-for-hire"></a>
+## Crafting for hire
+
+A bot that knows a trade-skill recipe makes one item for its owner on request; the whole service runs before the bot's AI command list, so it needs no chat strategy. Whisper the item link or the item id:
+
+```text
+/w Tanky craft [Linen Bag]
+/w Tanky craft 2568
+```
+
+The bot answers with the reagents it needs and the fee it charges, in copper, silver or gold:
+
+```text
+I will craft [Linen Bag] using reagents: [Linen Cloth]x3, [Coarse Thread] (craft fee: 62c).
+```
+
+Open a trade with the bot and put **exactly those reagents** in the window; no money yet. The bot accepts the hand-over, casts the craft, and opens a second trade with the finished item on its side. Put the fee in that window and accept. The bot only casts after your hand-over has completed, so it never spends a reagent it already carried or a stack a guild order is waiting for.
+
+`craft ?` lists the recipes the bot can make, as clickable links. `craft reset` drops the plan (`I will not craft anything.`).
+
+| Answer | When |
+| :--- | :--- |
+| `I cannot craft this.` | The bot has no recipe that creates that item, or the recipe has no reagents. |
+| `I cannot do that right now.` | The bot is dead, in combat, or in a running dungeon. |
+| `My bags are full.` | It has no free bag slot to put the finished item in. |
+| `Just the reagents for now, please.` | The reagent window holds an item the plan does not need, or money. |
+| `Just the fee in this window, please.` | The fee window holds an item; only the fee belongs there. |
+| `The craft failed.` | The game could not complete the cast after two tries. |
+| `The craft offer has expired.` | Fifteen minutes passed without a whisper or a trade action. |
+
+The word is Owner or GM tier: only the bot's owner, a claimed guild bot's claimer, a guild officer whose rank may edit officer notes, or a GameMaster may ask.
+
+<a id="pool-wts"></a>
+### Pool bots buying your item (`wts`)
+
+Whisper a free pool bot the word `wts` and an item link or id:
+
+```text
+/w SomeBot wts [Linen Cloth]
+```
+
+Now and then — about one whisper in five — it answers with a buy offer at its own price: `I'll buy [Linen Cloth] for 1s 20c.` It stays silent for an item the bot has no use for, for an item with no price, and on every other roll. A player's owned alt, a hired companion and a claimed guild bot never answer `wts`; only a free pool bot does.
+
 <a id="multi-user-objects-and-summons"></a>
 ## Multi-user objects, summons and soulstones
 
@@ -387,7 +448,7 @@ A success answers `soulstone on <Name>`.
 
 ## Not on ForeverCore yet
 
-These words belong to a larger feature of their own and are answered once that feature lands: `bank`, `gb`, `gbank`, `sendmail`, `craft`, `wts`, `unlock traded item`, `castnc`, `portal`, `summon`, `hire`, `lfg`, `bg free`, `flag`, `wander`, `cheat`, `ready` and `rebuff`.
+These words belong to a larger feature of their own and are answered once that feature lands: `unlock traded item`, `castnc`, `portal`, `summon`, `hire`, `lfg`, `bg free`, `flag`, `wander`, `cheat`, `ready` and `rebuff`.
 
 The bot-run guild's join request (`invite me`, `can i join`) is answered above, before the AI command list; the guild management words and `teleport <city>` are answered by the module itself, not the engine.
 

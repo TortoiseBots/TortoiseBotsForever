@@ -378,6 +378,9 @@ private:
         uint32 rescues = 0;
         uint32 teleports = 0;
         bool rescuedThisDeath = false;
+        bool ghostReviveSent = false;     // the bounded revive already moved this ghost to the graveyard
+        time_t rescueDeathTime = 0;       // corpse ghost time the per-death rescue state belongs to (a new death restarts it)
+        time_t lastRescueAt = 0;          // when the last rescue of this death ran (another is due only after a full deadline)
         bool wasGhost = false;            // the release teleport was already counted for this death
         time_t diedAt = 0;
         int reviveHow = -1;

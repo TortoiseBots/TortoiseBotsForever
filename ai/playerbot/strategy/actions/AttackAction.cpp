@@ -254,7 +254,10 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
 bool AttackAction::ArmsMeleeSwing()
 {
     // Why "ranged" bots without a ranged weapon still swing: see Attack().
-    return !ai->IsHeal(bot) &&
+    // A healer with no group is solo and may swing (HealerMayArmMeleeSwing,
+    // runtime/AttackOrderPolicy.h): its heal rows have nobody to heal and a
+    // refused damage cast leaves it no other way to damage the mob.
+    return TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr) &&
         (!ai->IsRanged(bot) || !bot->GetWeaponForAttack(RANGED_ATTACK, true));
 }
 

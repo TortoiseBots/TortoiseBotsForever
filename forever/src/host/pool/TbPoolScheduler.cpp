@@ -20,6 +20,7 @@
 #include "host/pool/TbPoolDayRhythm.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
+#include "host/pool/TbPoolScatter.h"
 #include "host/pool/TbPoolSpawn.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostGuildOrders.h"
@@ -257,6 +258,24 @@ void SeedBackstop(State& s, std::int64_t now)
     }
 }
 
+// The scatter sweep: a retry of a missed login scatter or the one-time correction of a misplaced bot. At most one move a
+// pass, so a start with many misplaced bots spreads the terrain loads a pick makes instead of stalling the world.
+void ScatterSweep(State& s)
+{
+    if (!Enabled() || s.stopping || !sPlayerbotAIConfig.enableRandomTeleports)
+        return;
+    for (auto& [guid, track] : s.bots)
+    {
+        if (track.state.phase != world::PoolPhase::Online || track.state.departingSinceMs)
+            continue;
+        Player* const player = BotMgr::Instance().FindBot(PlayerGuidOf(guid));
+        if (!player)
+            continue;
+        if (poolspawn::ScatterSweepBot(player))
+            return;
+    }
+}
+
 // The registry's ready rows are the pool. A row without a character (guid 0) is not the scheduler's; a row that is gone keeps its
 // track while the bot is still in the world (the drain has to reach it) and drops it once the bot is offline.
 void Refresh(State& s, std::int64_t now)
@@ -381,6 +400,9 @@ std::vector<world::PoolBotState> StatesOf(State const& s)
     {
         world::PoolBotState state = bot.state;
         state.guild = ClaimLifecycle::Instance().IsClaimed(std::uint32_t(state.guid));
+        // Only a bot still holding its slot needs the fact; an offline one is not a logout candidate.
+        state.guildOrder = state.phase != world::PoolPhase::Offline
+            && tbhost::guild_orders::OrderKeepsBotOnline(std::uint32_t(state.guid));
         state.accountOnline = state.accountId
             && (sWorld->FindSession(state.accountId) != nullptr
                 || std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId));
@@ -721,6 +743,8 @@ bool Pass(State& s)
     // Pool health: a stalled bot leaves before the plan counts it, and a fresh unseeded one gets its kit on its window.
     WatchStalls(s, now, elapsedMs);
     SeedBackstop(s, now);
+    // A missed spawn scatter and a bot stranded in a zone far below its level are corrected, one move a pass.
+    ScatterSweep(s);
 
     // A running shutdown countdown: once only the seconds the drain needs remain, the pass below becomes the stopping pass.
     MaybeStartShutdownDrain(s);

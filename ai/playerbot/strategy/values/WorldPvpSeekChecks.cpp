@@ -17,9 +17,9 @@ static bool NearGraveyard(Player* player)
 {
     for (Team team : { ALLIANCE, HORDE })
     {
-        WorldSafeLocsEntry const* grave = ObjectMgr::instance()->GetClosestGraveyard(
-            WorldLocation(player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ()),
-            static_cast<uint32>(team), player);
+        WorldSafeLocsEntry const* grave = ClosestGraveyardSafe(player,
+            player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(),
+            static_cast<uint32>(team));
         if (grave && grave->Loc.GetMapId() == player->GetMapId() &&
             player->GetDistance2d(grave->Loc.GetPositionX(), grave->Loc.GetPositionY()) < 80.0f)
             return true;

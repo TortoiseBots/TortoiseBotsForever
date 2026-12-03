@@ -413,6 +413,31 @@ TortoiseBots.Dashboard.RunSummaryDir = ""
 TortoiseBots.Dashboard.Behaviour = 1
 
 #
+#    TortoiseBots.World.BotResurrectionSickness
+#        Description: Whether a bot revived at a spirit healer keeps Resurrection Sickness. Bots run back to
+#                     their body by default and take the healer only when the body is out of reach, lies among
+#                     the mobs that killed them or they keep dying on it; with the sickness on top they went
+#                     back into a fight at a quarter of their stats and died again. 0 removes the sickness
+#                     from a bot right after the healer revives it; players are never affected. 1 keeps it.
+#        Default:     0
+#
+
+TortoiseBots.World.BotResurrectionSickness = 0
+
+#
+#    TortoiseBots.World.AllFlightPaths
+#        Description: A bot knows every flight path its faction can use from login: it boards any flight
+#                     master it reaches and picks a route towards its destination without visiting the
+#                     others first. Guild orders and free travel rely on this. Fares, the money check and
+#                     the faction and classic-continent checks are unchanged, and a player's own
+#                     characters and alts keep the paths they learned themselves. Off, a bot learns a
+#                     flight master only when it talks to one.
+#        Default:     1
+#
+
+TortoiseBots.World.AllFlightPaths = 1
+
+#
 #    TortoiseBots.World.Professions
 #        Description: Every bot's automatic gathering: a herb or ore node it passes (or, for a bot
 #                     under a player, one near that player) goes onto its loot list and is harvested
@@ -615,6 +640,18 @@ TortoiseBots.World.PoolShareMobs.GiveUpSeconds = 600
 #
 
 TortoiseBots.World.CapitalErrands = 1
+
+#
+#    TortoiseBots.World.IsolatedMapPortalExit
+#        Description: A free bot that has outgrown its zone - or found nothing to do - on a map with no walk, taxi or
+#                     portal link off it walks to a teleport portal on that map (the one that does not land in a town
+#                     hostile to its team, a capital first) and uses it. The real exit is a quest-gated teleport the
+#                     bots do not do yet, so when the object refuses the bot it is moved to the portal's own
+#                     destination. Never owned, hired or grouped bots, never a dungeon, raid or battleground.
+#        Default:     1
+#
+
+TortoiseBots.World.IsolatedMapPortalExit = 1
 
 #
 #    TortoiseBots.World.Downtime

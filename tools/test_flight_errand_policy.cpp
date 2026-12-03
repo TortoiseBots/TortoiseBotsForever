@@ -47,6 +47,13 @@ int main()
     CHECK(FlightTransportDestinationUsable(40, false, 10, true));
     std::cout << "  [PASS] outgrown destinations refused except capitals\n";
 
+    // 3b. An order trip farms where its order says: the outgrown floor is
+    //     the leisure rule and does not veto it, while the over-level
+    //     ceiling still protects the bot on landing.
+    CHECK(FlightTransportDestinationUsable(40, false, 10, false, true));
+    CHECK(!FlightTransportDestinationUsable(40, false, 46, false, true));
+    std::cout << "  [PASS] order trips may fly to an outgrown zone\n";
+
     // 4. A bot sitting in a capital never flies to another capital (donor
     //    GetOptimalFlightDestinations guard: that just shuffles cities).
     CHECK(!FlightTransportDestinationUsable(40, true, 30, true));

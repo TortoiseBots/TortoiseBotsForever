@@ -49,8 +49,10 @@ bool GiveOrder(OrderRecord record)
     return true;
 }
 
-bool CancelOrder(uint32_t botGuidLow)
+bool CancelOrder(uint32_t botGuidLow, bool* outDeliveryKept)
 {
+    if (outDeliveryKept)
+        *outDeliveryKept = false;
     auto const it = Store().orders.find(botGuidLow);
     if (it == Store().orders.end())
         return false;

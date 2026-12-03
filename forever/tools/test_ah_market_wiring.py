@@ -50,8 +50,8 @@ def check_sweep_wiring(pure, source, botmgr):
         raise AssertionError("TbBotMgr.cpp must tick the sweep for free bots")
     if "tbhost::ah_market::HasActiveErrand(me)" not in botmgr:
         raise AssertionError("TbBotMgr.cpp must pause the engine during a sweep walk or lift")
-    if botmgr.count("tbhost::ah_market::ClearBotAhMarket(") != 2:
-        raise AssertionError("TbBotMgr.cpp must clear the sweep state on both logout paths")
+    if botmgr.count("tbhost::ah_market::ClearBotAhMarket(") != 3:
+        raise AssertionError("TbBotMgr.cpp must clear the sweep state on both logout paths and when a guild order takes the bot")
 
 
 class TestAhMarketWiring(unittest.TestCase):

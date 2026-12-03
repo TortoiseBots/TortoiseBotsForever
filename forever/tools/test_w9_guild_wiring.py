@@ -38,7 +38,7 @@ class TestW9GuildWiring(unittest.TestCase):
             self.assertTrue(f"`{col}`" in sql or f"`{col}`" in migrations,
                             f"missing column `{col}` in the guild order schema")
 
-    def test_host_guild_uses_core_handlers_items_both_ways_no_mail_draft(self):
+    def test_host_guild_uses_core_handlers_items_both_ways(self):
         guild_cpp = read("forever/src/host/TbHostGuild.cpp")
         for sym in (
             "HandlePetitionBuy",
@@ -56,7 +56,12 @@ class TestW9GuildWiring(unittest.TestCase):
             "MailSendConfirmed",
         ):
             self.assertIn(sym, guild_cpp, f"missing {sym} in TbHostGuild.cpp")
-        self.assertNotIn("MailDraft", guild_cpp)
+        # The client send path stays the player-mail seam; the order
+        # hand-over helper beside it writes MailDraft directly so the
+        # receiver gets the stock at once (client mail delays an hour).
+        self.assertIn("bool SendMailNow", guild_cpp)
+        self.assertIn("MailDraft draft(subject, body)", guild_cpp)
+        self.assertIn("MAIL_CHECK_MASK_NONE, 0);", guild_cpp)
         # Items move both ways (deposit through the auto-store handler,
         # withdraw through the split-to-inventory one); gold too. The
         # explicit store handler is still not the seam used here.

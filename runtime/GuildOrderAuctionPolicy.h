@@ -188,6 +188,27 @@ inline std::size_t PickAuctionListing(std::vector<AuctionListing> const& listing
     return cover != kNoAuctionListing ? cover : partial;
 }
 
+// What one visit is expected to spend: the listings it would buy one after
+// another until the miss is covered or nothing fits. The banker leg funds the
+// whole visit once, so several listings never mean several trips.
+inline uint64_t PlannedAuctionVisitCost(std::vector<AuctionListing> listings, uint32_t missing)
+{
+    uint64_t cost = 0;
+    while (missing)
+    {
+        std::size_t const pick = PickAuctionListing(listings, missing);
+        if (pick == kNoAuctionListing)
+            break;
+        cost += listings[pick].buyout;
+        missing = listings[pick].count >= missing ? 0 : missing - listings[pick].count;
+        // Consumed: the pick policy ignores an empty entry, so the next round
+        // sees the rest of the snapshot.
+        listings[pick].count = 0;
+        listings[pick].buyout = 0;
+    }
+    return cost;
+}
+
 // Per-reagent memory of the auction leg: what stops a hand-off from bouncing
 // straight back to the same counter.
 struct AuctionLegCycle

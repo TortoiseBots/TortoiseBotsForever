@@ -212,6 +212,48 @@ inline void PruneNeedItems(std::vector<NeedItem>& need, std::vector<NeedItem> co
     need.resize(kept);
 }
 
+// One need entry against what the bot now holds of it (bags, delivered mail
+// and an accessible guild bank). Held counts never re-name an item: the
+// ladder merges a rediscovered shortage back in through MergeNeedItem.
+struct NeedArrival
+{
+    uint32_t itemId = 0;
+    uint32_t count = 0;
+    uint32_t held = 0;
+};
+
+// The list as arrivals leave it, in its original order: an entry the bot now
+// holds in full leaves, a partial arrival lowers the count to what is still
+// missing. A list with nothing arrived is returned unchanged.
+inline std::vector<NeedItem> ShrinkNeedItems(std::vector<NeedItem> const& need,
+    std::vector<NeedArrival> const& arrivals)
+{
+    std::vector<NeedItem> out;
+    out.reserve(need.size());
+    for (NeedItem const& item : need)
+    {
+        uint32_t held = 0;
+        for (NeedArrival const& arrival : arrivals)
+        {
+            if (arrival.itemId != item.itemId)
+                continue;
+            held = arrival.held;
+            break;
+        }
+        if (held >= item.count)
+            continue;
+        out.push_back(NeedItem{ item.itemId, item.count - held });
+    }
+    return out;
+}
+
+// A parked row whose list emptied resumes; a working row with an empty list
+// has nothing to wait for and carries on.
+inline bool NeedListResumes(bool parked, std::vector<NeedItem> const& remaining)
+{
+    return parked && remaining.empty();
+}
+
 // What a craft order does with what is left: supplyable work first, then a
 // running sub-order (work, not the player's items), then a park, and a plan
 // with nothing left to wait for goes back to the ladder.

@@ -55,17 +55,20 @@ and does nothing, so the two never stock the same houses. `TortoiseBots` does no
 ## The offline buyer (TBF #358)
 
 `AiPlayerbot.AhBot.Buyer.Enabled` (default `0`) makes the seller's own characters buy players' listings out at
-TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenBuyCycle`, both already read).
+TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off by default; the
+`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenBuyCycle` were already read).
 
-- Candidates (`TbHostAhBotBuyerPure.h`): a player's listing with a buyout, older than
-  `Buyer.MinListingAgeSeconds`, still running, not owned by a seller character or the seller account, and not
-  bid on by one. The poster and the current bidder must be offline: the settlement writes their mail inside its
-  transaction, and `MailDraft::SendMailTo` hands mail to a connected receiver's mailbox at once, before the
-  commit, so a connected party could claim gold from a sale that rolled back. Ownership is a tri-state
-  (`OwnerKind`): `guild::ClassifyPoolOwnership` says Player only when the character cache and the login account
-  lookup both name the account; a failed lookup stays Unknown (and is not cached), and Unknown is never bought.
-  Pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1` (TB parity; the default keeps conjured
-  buyer gold from turning back into pool gold).
+- Candidates (`TbHostAhBotBuyerPure.h`): a player's listing with a buyout (or, with `Buyer.BidAgainstPlayers` on,
+  only a minimum bid), older than `Buyer.MinListingAgeSeconds`, still running, not owned by a seller character or
+  the seller account, and not bid on by one. The current bidder must be offline: a buyout writes the sale's mail
+  inside its transaction, and `MailDraft::SendMailTo` hands mail to a connected receiver's mailbox at once, before
+  the commit, so a connected party could claim gold from a sale that rolled back. A buyout also waits for the poster
+  (his sold mail is written the same way); a bid writes the poster nothing, so an online poster is a bid candidate
+  and gets the core's owner-bid notification at once. Ownership is a tri-state (`OwnerKind`, the poster classified
+  whether or not he is online so an online pool bot stays pool): `guild::ClassifyPoolOwnership` says Player only
+  when the character cache and the login account lookup both name the account; a failed lookup stays Unknown (and is
+  not cached), and Unknown is never bought. Pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1`
+  (TB parity; the default keeps conjured buyer gold from turning back into pool gold).
 - The scan (`EnqueueBuyCycle`) is a bounded step of the tick slice: a house's listing ids are read into an index
   once per sweep, the tick budget is checked before every unit of work (an index chunk, one listing), and a
   step that runs out of budget resumes on the next tick: the cursor at the same id, and a partial index build at
@@ -84,10 +87,18 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   reads the pool's existing `npc_vendor` set (`ItemPool::IsVendorItem`, no second query) and never pays above
   what a vendor pays for the whole stack (`VendorStackValue`: the per-item sell price times the item count);
   trade goods are exempt.
-- **Buyouts only in this round.** `EvaluateAhBotBuyerCandidate` answering `Bid` is counted `SkippedBid=` and
-  left alone: the core has no public offline `PlaceBid` and writing `CHAR_UPD_AUCTION_BID` itself would leave
-  `_playerBidderAuctions` stale. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its place in the rule but changes
-  nothing; `Buyer.BidAgainstPlayers` is not read yet.
+- **Bids.** `EvaluateAhBotBuyerCandidate` answering `Bid` is acted on when
+  `Buyer.BidAgainstPlayers` is on (default off): the outbid bidder is mailed his money back, the seller character
+  becomes the bidder at the rule's amount (the minimum bid or next increment, or the whole fair value with
+  `Buyer.AlwaysBidMaxCalculatedPrice`), and an online poster gets the core's owner-bid notification at once. A listing with only a minimum bid is a candidate under the same
+  switch and is counted `SkippedBid=` only while it is off; a bid verdict on a buyout listing that the price
+  refuses is counted `SkippedPrice=`, so `SkippedBid=` counts configuration exclusions only. The core has no
+  public offline `PlaceBid`, so the module writes the auctionhouse row and the bidder-history row itself (the
+  columns the core's own `CHAR_UPD_AUCTION_BID` writes, plus `INSERT IGNORE` into `auction_bidders`). `_playerBidderAuctions` is left without the
+  seller character on purpose: its only reader is a connected player's own bid list, and the buyer's characters
+  never log in; a restart rebuilds the in-memory set from `auction_bidders`, and removing an auction erases an
+  absent id as a no-op. The bid is journaled and evidence-checked like a buyout (see below), and a listing an
+  offline seller character already bids on is never bid on again (`bidderIsSeller`).
 - The buyout is the core's own buyout sequence (`AuctionBotBuyer::BuyEntry`, `HandleAuctionPlaceBid`) in ONE
   transaction through the core's own calls: previous non-seller bidder refunded (`SendAuctionOutbid`), a copy of
   the posting with `Bidder`/`BidAmount` set for `SendAuctionSold`, and the listing removed (`RemoveAuction`) as
@@ -103,17 +114,23 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   (see below); the residual core risk is the retried statement itself, listed under the known limit.
 - Neither the commit answer nor the delete is proof of a sale: `MySQLConnection::ExecuteTransaction` ignores the
   result of its `COMMIT`, so a connection lost at that point still answers true, and a split can commit the
-  delete while the payouts roll back. Every buyout is journaled first (`tortoise_bots_ahbot_buyout`, created by
-  the module); after the transaction one read (`TbCharStore::BuyoutEvidenceFor`) says whether the auction row and
-  both payout mails are there. The sale is counted (`Bought=`, `Spent=`) only when the row is gone and both mails
-  exist; a row still there means nothing landed and the extracted node goes back with its journal row dropped; a
-  missing mail is rebuilt from the journal row (the core's own subject/body builders) and sent as a single
-  directly committed statement, then checked on the next tick. A restart calls `RecoverBuyouts` before any buy:
-  a row whose auction row is still there is dropped, a row whose row is gone gets its missing mail and its items
-  removed by the stored guids. Recovery runs only while the buyer is enabled: with it off nothing reads or writes
-  the journal, so the table is not probed at all (a characters database that is down is not asked on every world
-  tick) and rows a previous run left behind are finished the next time the buyer is on. A read that does not
-  answer keeps the settlement (and its listing) held, stops new buyouts (logged on the first failure and every
+  delete while the payouts roll back. Every settlement is journaled first (`tortoise_bots_ahbot_buyout`, created
+  by the module, its `kind` column saying buyout or bid); after the transaction one read says whether it landed.
+  A buyout reads the auction row and both payout mails (`TbCharStore::BuyoutEvidenceFor`); the sale is counted
+  (`Bought=`, `Spent=`) only when the row is gone and both mails exist, a row still there means nothing landed
+  and the extracted node goes back with its journal row dropped, and a missing mail is rebuilt from the journal
+  row (the core's own subject/body builders) and sent as a single directly committed statement, then checked on
+  the next tick. A bid reads the auctionhouse row's bidder and amount and the refund mail
+  (`TbCharStore::BidEvidenceFor`): the bid is counted (`Bids=`) only when the row names the seller character and
+  the refund is there; a row still on the previous bidder with no refund mail is put back untouched, and once
+  the refund landed the row is written to match it (`PersistBid`) instead of refunding the same bidder again. A
+  restart calls `RecoverBuyouts` before any buy: a buyout row whose auction row is still there is dropped, a row
+  whose row is gone gets its missing mail and its items removed by the stored guids; a bid row is finished the
+  same way, with the bid written where its refund already went out. Recovery runs only while the buyer is
+  enabled: with it off nothing reads or writes the journal, so the table is not probed at all (a characters
+  database that is down is not asked on every world tick) and rows a previous run left behind are finished the
+  next time the buyer is on. A read that does not
+  answer keeps the settlement (and its listing) held, stops new listings (logged on the first failure and every
   20th) and is retried every 30 s for as long as it takes: it is never given up, because that would leave the
   auction in the database but out of the live house, where its seller cannot cancel it. Every held auction is
   resolved on its own: one whose transaction has not answered, or one inside its 30 s retry delay, is skipped in
@@ -137,7 +154,6 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 
 ## Not ported
 
-- Bids (round 2 once the core has `AuctionHouseObject::PlaceBid`): round 1 buys out only.
 - TB's legacy owner-0 listing cleanup (no such listings exist on ForeverCore).
 - TB's per-faction password rotation (the account password is random, used once, never stored).
 
@@ -196,10 +212,14 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 1. A player posts an item at ~0.8x fair price with a buyout: within a few cycles it sells, the poster gets the
    sold mail with gold minus the cut, `.tb ahbot status` shows `Bought=` +1 and `Spent=` up.
 2. The same item at 5x fair price: never bought.
-3. A bid-only listing (no buyout): untouched, `SkippedBid=` grows.
-4. A commodity stack (e.g. Linen Cloth): the whole posting is bought, `Spent=` equals unit x count; a player
+3. A bid-only listing (no buyout) with `BidAgainstPlayers = 0`: untouched, `SkippedBid=` grows. With it `= 1`,
+   the listing gets a bid from a seller character, `.tb ahbot status` shows `Bids=` +1, a previous bidder receives
+   a refund mail, and an online owner gets the owner-bid message (a logged-off owner sees the bid on the listing).
+4. With `BidAgainstPlayers = 1` and `AlwaysBidMaxCalculatedPrice = 1`, the bid equals the fair value rather than
+   the listing's minimum bid.
+5. A commodity stack (e.g. Linen Cloth): the whole posting is bought, `Spent=` equals unit x count; a player
    holding a quote on it gets the core's normal refusal on confirm.
-5. A pool bot's listing is untouched with the default; `Buyer.IncludeBotListings = 1` buys it.
-6. The seller mailbox stays small (`PurgeMail` runs each seller cycle); `Buyer.Enabled = 0` + `.tb ahbot reload`
+6. A pool bot's listing is untouched with the default; `Buyer.IncludeBotListings = 1` buys it.
+7. The seller mailbox stays small (`PurgeMail` runs each seller cycle); `Buyer.Enabled = 0` + `.tb ahbot reload`
    buys nothing.
-7. `.tb ahbot status` `max-slice-us` stays under `AiPlayerbot.AhBot.TickBudgetUs`.
+8. `.tb ahbot status` `max-slice-us` stays under `AiPlayerbot.AhBot.TickBudgetUs`.

@@ -50,12 +50,34 @@ int main()
     f.bagItemsGained = 0;
     st = StepGatherErrand(f);
     Check(st.action == GatherErrandAction::FinishFail && std::string(st.failCode) == "node-gone", "looting: no rise, node gone: fail");
-    // Combat still wins.
+    // A mob that pulled the bot: the node is kept, the errand waits the fight out.
     f.phase = GatherPhase::Casting;
-    f.bagItemsGained = 3;
+    f.bagItemsGained = 0;
     f.inCombat = true;
+    f.combatElapsedMs = 1000;
     st = StepGatherErrand(f);
-    Check(st.action == GatherErrandAction::FinishFail && std::string(st.failCode) == "danger", "combat still fails the errand");
+    Check(st.action == GatherErrandAction::Wait && std::string(st.stateLabel) == "pending:combat", "combat waits, node kept");
+    // A fight that never ends releases the node instead of pinning the order to it.
+    f.combatElapsedMs = 30000;
+    st = StepGatherErrand(f);
+    Check(st.action == GatherErrandAction::FinishFail && std::string(st.failCode) == "danger", "a fight past its bound fails the errand");
+    // Loot that already landed still proves the gather, even in combat.
+    f.bagItemsGained = 3;
+    st = StepGatherErrand(f);
+    Check(st.action == GatherErrandAction::FinishOk, "bag rise after the cast beats the fight");
+
+    // A refused cast is retried instead of waiting out the node.
+    f.bagItemsGained = 0;
+    f.inCombat = false;
+    f.nodeExists = true;
+    f.phaseElapsedMs = 1600;
+    f.castRetryDue = true;
+    st = StepGatherErrand(f);
+    Check(st.action == GatherErrandAction::CastGather && st.nextPhase == GatherPhase::Casting, "a due retry casts again");
+    f.castRetryDue = false;
+    f.castRetryPending = true;
+    st = StepGatherErrand(f);
+    Check(st.action == GatherErrandAction::Wait, "a pending retry is not a timeout");
 
     std::printf("%s: test_gather_bag_proof (%d checks, %d failed)\n", failed ? "FAIL" : "PASS", checks, failed);
     return failed ? 1 : 0;

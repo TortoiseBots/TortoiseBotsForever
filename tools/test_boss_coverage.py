@@ -1,8 +1,7 @@
 """Tests for tools/boss_coverage.py: the rule, the replay and the CLI.
 
-The shared fixture data/boss/testdata/coverage_cases.json is the contract with
-the page's implementation (web/static/js/coverage.js): a rule change that lands
-on one side only fails the other side's test.
+The shared fixture data/boss/testdata/coverage_cases.json pins the rule's
+cases.
 """
 
 import argparse

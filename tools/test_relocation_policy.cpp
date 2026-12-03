@@ -44,13 +44,15 @@ static HopelessFacts GoodFacts()
     return facts;
 }
 
-static pure::Spot MakeSpot(std::uint32_t zone, std::int32_t level, std::uint8_t homeMask, bool capital)
+static pure::Spot MakeSpot(std::uint32_t zone, std::int32_t level, std::uint8_t homeMask, bool capital,
+    std::uint32_t map = 0)
 {
     pure::Spot spot;
     spot.zone = zone;
     spot.level = level;
     spot.homeMask = homeMask;
     spot.capital = capital;
+    spot.map = map;
     spot.name = std::to_string(zone);
     return spot;
 }
@@ -190,12 +192,12 @@ int main()
     // team's home zone.
     {
         std::vector<pure::Spot> spots;
-        spots.push_back(MakeSpot(12, 8, pure::kAreaTeamAlly, false));   // Elwynn, Alliance home
-        spots.push_back(MakeSpot(14, 12, 0, false));                    // the bot's own zone (Durotar)
-        spots.push_back(MakeSpot(85, 11, 0, true));                     // a capital
-        spots.push_back(MakeSpot(148, 13, 0, false));                   // Darkshore
-        spots.push_back(MakeSpot(215, 12, pure::kAreaTeamHorde, false)); // Mulgore, Horde home
-        spots.push_back(MakeSpot(400, 40, 0, false));                   // out of the band
+        spots.push_back(MakeSpot(12, 8, pure::kAreaTeamAlly, false, 0));   // Elwynn, Alliance home
+        spots.push_back(MakeSpot(14, 12, 0, false, 1));                    // the bot's own zone (Durotar)
+        spots.push_back(MakeSpot(85, 11, 0, true, 0));                     // a capital
+        spots.push_back(MakeSpot(148, 13, 0, false, 1));                   // Darkshore
+        spots.push_back(MakeSpot(215, 12, pure::kAreaTeamHorde, false, 1)); // Mulgore, Horde home
+        spots.push_back(MakeSpot(400, 40, 0, false, 0));                   // out of the band
 
         std::vector<std::size_t> const found =
             pure::RelocationCandidates(spots, 12, pure::Team::Alliance, 14);
@@ -211,6 +213,17 @@ int main()
         CHECK(spots[horde[0]].zone == 14);
         CHECK(spots[horde[1]].zone == 148);
         CHECK(spots[horde[2]].zone == 215);
+
+        // A bot working a guild order is rescued on its own continent only.
+        std::vector<std::size_t> const sameOne = pure::RelocationCandidates(spots, 12, pure::Team::Alliance, 14, 1);
+        CHECK(sameOne.size() == 1);
+        CHECK(spots[sameOne[0]].zone == 148);
+        std::vector<std::size_t> const sameZero = pure::RelocationCandidates(spots, 12, pure::Team::Alliance, 14, 0);
+        CHECK(sameZero.size() == 1);
+        CHECK(spots[sameZero[0]].zone == 12);
+        // No fitting spot on that continent: the rescue stays put.
+        spots.push_back(MakeSpot(500, 12, 0, false, 2));
+        CHECK(pure::RelocationCandidates(spots, 12, pure::Team::Alliance, 0, 9).empty());
     }
     std::cout << "  [PASS] a rescue picks another fitting zone\n";
 

@@ -320,7 +320,7 @@ bool TryMove(Player* bot)
 // Post-death rescue: the same validated spots, in the near window around the bot's level, minus the zone it stands in.
 // Unlike the alt start there is no band test on the current zone - the rescue is driven by the area the bot died in,
 // which can lie inside a zone whose average fits. The switch is the caller's (AiPlayerbot.RelocateHopelessDeaths).
-bool TryRelocate(Player* bot)
+bool TryRelocate(Player* bot, std::uint32_t sameMap)
 {
     if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
         return Refuse(bot, pure::Reason::Teleporting);
@@ -349,7 +349,7 @@ bool TryRelocate(Player* bot)
 
     bool teleportRefused = false;
     std::vector<std::size_t> const plan = pure::AttemptPlan(g_spots,
-        pure::RelocationCandidates(g_spots, botLevel, team, bot->GetZoneId()), {}, [](std::size_t count)
+        pure::RelocationCandidates(g_spots, botLevel, team, bot->GetZoneId(), sameMap), {}, [](std::size_t count)
     {
         return count ? std::size_t(urand(0, uint32(count - 1))) : std::size_t(0);
     });

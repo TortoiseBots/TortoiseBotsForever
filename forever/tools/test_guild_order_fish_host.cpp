@@ -22,6 +22,25 @@ static int g_failures = 0;
 
 int main()
 {
+    // A fishing source must really yield the item: a pool leftover a herb
+    // turns up in at 0.3 % is no reason to fish for it.
+    CHECK(UsefulFishingChance(100.0f));
+    CHECK(UsefulFishingChance(kUsefulFishingChancePercent));
+    CHECK(!UsefulFishingChance(0.3359f));
+    CHECK(!UsefulFishingChance(kUsefulFishingChancePercent - 0.01f));
+
+    // A group's explicit rows keep their chance; a chance-0 row takes its
+    // share of the remainder (Elwynn: one equal row after ~40 % explicit is
+    // the ~60 % main catch), and none once the explicit rows fill the group.
+    CHECK(GroupLootChancePercent(0.3359f, 40.0f, 1) == 0.3359f);
+    CHECK(GroupLootChancePercent(0.0f, 40.0f, 1) > 59.0f);
+    CHECK(GroupLootChancePercent(0.0f, 40.0f, 1) < 60.01f);
+    CHECK(GroupLootChancePercent(0.0f, 80.0f, 2) == 10.0f);
+    CHECK(GroupLootChancePercent(0.0f, 100.0f, 1) == 0.0f);
+    CHECK(GroupLootChancePercent(0.0f, 0.0f, 0) == 0.0f);
+    CHECK(UsefulFishingChance(GroupLootChancePercent(0.0f, 40.0f, 1)));
+    CHECK(!UsefulFishingChance(GroupLootChancePercent(0.3359f, 40.0f, 1)));
+
     // Not a fishing source: the store keeps its normal path.
     CHECK(DecideFishFarmVerdict(false, true, true, false) == FishFarmVerdict::NotFish);
     CHECK(DecideFishFarmVerdict(false, false, false, false) == FishFarmVerdict::NotFish);

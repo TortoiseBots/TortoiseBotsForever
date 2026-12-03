@@ -71,6 +71,17 @@ namespace ai
         return (std::stoul(purpose) & SERVICE_TRIP_PURPOSE_BITS) != 0;
     }
 
+    // The counters' arrival shortcut ("a banker is in reach, the trip is
+    // done") belongs to destinations that name a service NPC. A guild order
+    // leg is a service purpose by name, but its farm destination is a herb or
+    // ore point: its own arrival radius decides, or a nearby auctioneer would
+    // end the farm trip and the bot would stand in the city "working" the
+    // zone. Purpose bits are TravelValues.h's TravelDestinationPurpose.
+    inline bool ServiceTripArrivalApplies(bool purposeIsService, uint32_t destinationPurposeBits)
+    {
+        return purposeIsService && (destinationPurposeBits & SERVICE_TRIP_PURPOSE_BITS) != 0;
+    }
+
     // Arrival radius for a service NPC by its npc_flags (UNIT_NPC_FLAG_*).
     // Banker/battlemaster halls are rooms; everything else (auctioneer,
     // vendor, trainer, mailbox) is a counter. Flags arrive as 0 for an

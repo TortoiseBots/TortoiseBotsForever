@@ -6,6 +6,7 @@
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostGuildOrders.h"
 #include "host/TbHostTown.h"
 #include "host/TbUnitHelpers.h"
 #include "runtime/HireLifecycle.h"
@@ -184,20 +185,22 @@ void ForEachBagItem(Player* bot, Fn&& fn)
 }
 
 // The bag walk never yields an equipped piece, so the pure predicate's `equipped` is always false here.
-bool IsJunkItem(Item* item)
+bool IsJunkItem(Player* bot, Item* item)
 {
     ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
     if (!proto)
         return false;
-    return IsJunk(proto->GetQuality(), proto->GetSellPrice(), item->IsSoulBound(), false);
+    if (!IsJunk(proto->GetQuality(), proto->GetSellPrice(), item->IsSoulBound(), false))
+        return false;
+    return !tbhost::guild_orders::IsItemReservedForOrder(bot, proto->GetId());
 }
 
 bool HasJunk(Player* bot)
 {
     bool found = false;
-    ForEachBagItem(bot, [&found](Item* item)
+    ForEachBagItem(bot, [&found, bot](Item* item)
     {
-        if (!found && IsJunkItem(item))
+        if (!found && IsJunkItem(bot, item))
             found = true;
     });
     return found;
@@ -409,9 +412,9 @@ uint32_t DoVendor(Player* bot, Creature* vendor)
 
     // The guids are taken first: every sale moves the remaining items between bag slots.
     std::vector<std::pair<ObjectGuid, uint32_t>> junk;
-    ForEachBagItem(bot, [&junk](Item* item)
+    ForEachBagItem(bot, [&junk, bot](Item* item)
     {
-        if (IsJunkItem(item))
+        if (IsJunkItem(bot, item))
             junk.emplace_back(item->GetGUID(), item->GetCount());
     });
 

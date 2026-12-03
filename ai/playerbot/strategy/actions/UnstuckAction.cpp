@@ -2,6 +2,7 @@
 
 #include "playerbot/playerbot.h"
 #include "UnstuckAction.h"
+#include "CombatStuckGiveUp.h"
 #include "playerbot/policy/travel/LongStuckRescuePolicy.h"
 #include "playerbot/policy/travel/GraveyardTeleportPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
@@ -74,7 +75,7 @@ static bool LongStuckFallbackTeleport(PlayerbotAI* ai, Player* bot, Player* mast
 
     WorldPosition const botPos(bot);
     WorldPosition home(bot->m_homebind);
-    WorldSafeLocsEntry const* grave = sObjectMgr->GetClosestGraveyard(WorldLocation(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()), bot->GetTeam(), bot);
+    WorldSafeLocsEntry const* grave = ClosestGraveyardSafe(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetTeam());
     // Same guard as RepopAction: the core lookup can return a graveyard on
     // another map (entryFar) or thousands of yards away when the bot's zone
     // links nothing usable (GraveyardTeleportPolicy.h). Such a pick is not a
@@ -174,7 +175,9 @@ static bool LongStuckRescue(PlayerbotAI* ai, Event& event, Player* bot, Player* 
 // values, and a "current target" that survives the reset keeps the bot in
 // combat with a creature it just gave up on. Corpses and the bot itself are
 // never blacklisted; a corpse stays targeted for looting.
-static void GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot)
+// Declared in CombatStuckGiveUp.h: the combat-stuck trigger calls it too, so a
+// stand-off is ended even when a wedged reach owns every tick of the engine.
+bool ai::GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot, std::string const& extra)
 {
     AiObjectContext* context = ai->GetAiObjectContext();
 
@@ -182,10 +185,20 @@ static void GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot)
     ObjectGuid attackGuid = AI_VALUE(ObjectGuid, "attack target");
     if (!target && !attackGuid.IsEmpty())
         target = ai->GetUnit(attackGuid);
+    // Target selection clears "current target" between picks; the auto-attack
+    // victim is the same standoff for those ticks (a solo healer's fallback
+    // walks it in and arms the swing, so the victim can outlive the order).
+    if (!target)
+        target = bot->GetVictim();
+    // A target still at full health after the five-minute combat-stuck window
+    // has taken no damage from this bot: the fight is a standoff (refused
+    // casts, no line of sight), not a fight to finish. Such a target is given
+    // up even while it hits the bot, which otherwise kept the bot there.
+    bool const targetUnhurt = target && target->GetHealth() >= target->GetMaxHealth();
     if (!ShouldGiveUpCombatStuckTarget(target != nullptr,
         target && !sServerFacade.UnitIsDead(target), target == bot,
-        target && target->GetVictim() == bot))
-        return;
+        target && target->GetVictim() == bot, targetUnhurt))
+        return false;
 
     uint32 const nowMs = WorldTimer::getMSTime();
     uint32 const expiresAt = CombatStuckBlacklistExpiry(nowMs);
@@ -207,9 +220,10 @@ static void GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot)
     if (targetEntry)
         giveUpInfo << "|entry=" << targetEntry;
     giveUpInfo << "|dist=" << static_cast<int>(distanceToTarget)
-        << "|los=" << (inLos ? "1" : "0");
+        << "|los=" << (inLos ? "1" : "0") << extra;
     sPlayerbotAIConfig.logEvent(ai, "ReachGiveUp", targetName, giveUpInfo.str());
     ai->TellDebug(ai->GetMaster(), "Giving up on " + targetName + " - combat stuck, no progress for 5 min", "debug move");
+    return true;
 }
 
 // UnstuckTrip volume control. MoveStuckTrigger polls every 5 s and counts a bot

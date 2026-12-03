@@ -4,9 +4,11 @@
 #include "host/TbHostRelocate.h"
 
 #include "host/TbHostAltLevelZone.h"
+#include "host/TbAltLevelZonePure.h"
 #include "TbBotMgr.h"
 #include "runtime/AltBotService.h"
 #include "runtime/BotActivityLease.h"
+#include "runtime/GuildOrderStore.h"
 #include "runtime/PlayerbotAIStorage.h"
 
 #include "playerbot/LowbieGraveyardPolicy.h"
@@ -114,6 +116,18 @@ bool MoveToStart(Player* bot)
     return bot->TeleportTo(bot->m_homebind);
 }
 
+// A bot working a farm order farms around where it stands; the plan only
+// ever holds zones on the bot's own map. Carrying it to another continent
+// left the row pointing at points it could never reach, and the travel log
+// repeated crossmap/nolink until the order was cancelled.
+bool LiveFarmOrder(Player* bot)
+{
+    std::optional<TortoiseBots::GuildOrders::OrderRecord> const row =
+        TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
+    return row && !row->cancelled && row->type == TortoiseBots::GuildOrders::OrderType::Farm &&
+        !TortoiseBots::GuildOrders::IsFinished(row->state);
+}
+
 bool Hopeless(Player* bot, PlayerbotAI* ai, ai::RescueScope const& scope)
 {
     ai::HopelessFacts facts;
@@ -140,8 +154,25 @@ bool Hopeless(Player* bot, PlayerbotAI* ai, ai::RescueScope const& scope)
     }
 
     LeaveBotOnlyGroup(bot);
-    bool const moved = bot->GetLevel() < ai::LOWBIE_GRAVEYARD_MAX_LEVEL ? MoveToStart(bot)
-                                                                       : tbhost::altlevelzone::TryRelocate(bot);
+    // A live order keeps the bot on its own continent: a sub-10 bot whose
+    // start lies elsewhere stays put, and an older one is only rescued to a
+    // spot on the map it already farms.
+    bool const orderHolds = LiveFarmOrder(bot);
+    bool moved = false;
+    if (bot->GetLevel() < ai::LOWBIE_GRAVEYARD_MAX_LEVEL)
+    {
+        PlayerInfo const* const info = sObjectMgr->GetPlayerInfo(bot->GetRace(), bot->GetClass());
+        if (orderHolds && info && info->createPosition.Loc.GetMapId() != bot->GetMapId())
+        {
+            TC_LOG_INFO("tortoisebots", "TortoiseBots: farm order keeps {} level {} on map {}: its start is on map {}",
+                bot->GetName(), bot->GetLevel(), bot->GetMapId(), info->createPosition.Loc.GetMapId());
+            return false;
+        }
+        moved = MoveToStart(bot);
+    }
+    else
+        moved = tbhost::altlevelzone::TryRelocate(bot,
+            orderHolds ? bot->GetMapId() : tbhost::altlevelzone::pure::kAnyMap);
     if (!moved)
         return false;
 

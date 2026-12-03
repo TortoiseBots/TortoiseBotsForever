@@ -243,9 +243,9 @@ TortoiseBots::AltBotLocation DescribeLocation(Player* bot)
     }
     if (where.dungeonMap)
         where.haveExit = sObjectMgr->GetGoBackTrigger(bot->GetMapId()) != nullptr;
-    WorldSafeLocsEntry const* grave = sObjectMgr->GetClosestGraveyard(
-        WorldLocation(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()),
-        uint32(bot->GetTeam()), bot);
+    WorldSafeLocsEntry const* grave = ClosestGraveyardSafe(bot,
+        bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+        uint32(bot->GetTeam()));
     where.haveGrave = grave != nullptr;
     where.graveSameMap = grave && grave->Loc.GetMapId() == bot->GetMapId();
     return where;
@@ -298,9 +298,9 @@ bool Relocate(Player* bot, TortoiseBots::AltBotExitTarget target)
             bot->StopMoving();
             if (bot->InBattleground())
                 return bot->TeleportToBGEntryPoint();
-            WorldSafeLocsEntry const* grave = sObjectMgr->GetClosestGraveyard(
-                WorldLocation(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()),
-                uint32(bot->GetTeam()), bot);
+            WorldSafeLocsEntry const* grave = ClosestGraveyardSafe(bot,
+                bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                uint32(bot->GetTeam()));
             if (!grave)
                 return false;
             bool const ok = bot->TeleportTo(grave->Loc);

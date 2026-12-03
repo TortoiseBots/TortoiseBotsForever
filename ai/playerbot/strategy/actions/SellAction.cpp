@@ -12,9 +12,6 @@
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/RunGivenItemRegistry.h"
-#include "../../../../runtime/GuildOrderStore.h"
-#include "../../../../runtime/GuildOrderProtectedItems.h"
-#include "playerbot/GuildOrderCraft.h"
 #include "TbBotMgr.h"
 
 using namespace ai;
@@ -279,38 +276,9 @@ bool SellAction::Sell(Player* requester, Item* item, Creature* vendor)
     if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
         return false;
     // A guild order's protected items are never sold: quality and vendor
-    // filters bypass usage, so the check repeats the keep set here (order
-    // item, supply item, whole known-recipe reagent tree).
+    // filters bypass usage, so the check repeats the keep set here.
     if (item && ai->GetBot()->GetGuildId() && GuildOrderConsumesItem(ai->GetBot(), item->GetEntry()))
         return false;
-    // Same set computed fresh on this map thread: a sale cannot be undone,
-    // so a stale or not yet computed stored set must not let one through.
-    if (item && ai->GetBot()->GetGuildId())
-    {
-        uint32 const itemId = item->GetEntry();
-        std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
-            TortoiseBots::GuildOrders::Find(ai->GetBot()->GetGUID().GetCounter());
-        if (order && !order->cancelled && order->state == TortoiseBots::GuildOrders::OrderState::Working)
-        {
-            Player* owner = ai->GetBot();
-            std::unordered_set<uint32_t> kept;
-            TortoiseBots::GuildOrders::CollectOrderProtectedItems(order->itemId, false,
-                order->type == TortoiseBots::GuildOrders::OrderType::Craft ||
-                    order->type == TortoiseBots::GuildOrders::OrderType::Enchant, order->supplyItemId,
-                [owner](uint32_t parent) { return ai::KnownReagentsFor(owner, parent); },
-                [](uint32_t vendorItemId)
-                {
-                    ItemTemplate const* vendorProto = sObjectMgr->GetItemTemplate(vendorItemId);
-                    return vendorProto && ItemUsageValue::IsItemSoldByAnyVendor(vendorProto) &&
-                        !ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(vendorProto);
-                }, kept);
-            if (kept.count(itemId))
-            {
-                sPlayerbotAIConfig.logEvent(ai, "OrderKeepMiss", item->GetTemplate()->GetDefaultLocaleName(), std::to_string(itemId));
-                return false;
-            }
-        }
-    }
 
     if (!vendor)
         return false;

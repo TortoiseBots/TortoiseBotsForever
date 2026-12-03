@@ -16,6 +16,8 @@ namespace ai
         MeleeAction(PlayerbotAI* ai) : AttackAction(ai, "melee") {}
         virtual std::string GetTargetName() override { return "current target"; }
         virtual bool isUseful() override;
+        // A solo healer's kits own no melee reach row: the fallback walks it in.
+        virtual NextAction** getPrerequisites() override;
     };
 
     // The handler of the "successor white cap" trigger node (ThreatStrategy.cpp), there only to give the node relevance 100

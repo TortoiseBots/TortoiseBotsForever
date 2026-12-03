@@ -7,7 +7,6 @@ $bin = Join-Path $here 'tortoise-observability.exe'
 if (-not (Test-Path $bin)) { Write-Error "missing executable $bin" }
 function Get-Setting($name, $default) { $v = [Environment]::GetEnvironmentVariable($name); if ([string]::IsNullOrEmpty($v)) { $default } else { $v } }
 $dashArgs = @(
-  '-core', (Get-Setting 'TBDASH_CORE' 'forever'),
   '-db-host', (Get-Setting 'DB_HOST' '127.0.0.1'),
   '-db-port', (Get-Setting 'DB_PORT' '3306'),
   '-db-user', (Get-Setting 'DB_USER' 'trinity'),

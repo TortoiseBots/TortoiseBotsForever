@@ -519,9 +519,11 @@ namespace ai
 		// The nearest fish spot on `from`'s map whose zone requirement (a
 		// non-positive one always passes) is at most `maxZoneSkill`. Order
 		// bots fish where they stand, not through a planned zone, so this is
-		// the host errand's spot pick.
+		// the host errand's spot pick. `zoneAllowed` (optional) drops zones
+		// the caller cannot use, e.g. water whose table cannot yield the item.
 		bool NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, float maxDistance,
-			uint32 maxZoneSkill, WorldPosition& spot, uint32& zoneId, int32& zoneSkill) const;
+			uint32 maxZoneSkill, WorldPosition& spot, uint32& zoneId, int32& zoneSkill,
+			std::function<bool(uint32)> const& zoneAllowed = {}) const;
 
 		// Whether the loaded fish dataset holds any spot in a fishable zone: a
 		// build with no spots has no fishing errand to run.
@@ -532,7 +534,9 @@ namespace ai
 			auto const itr = destinationMap.find(TravelDestinationPurpose::Explore);
 			return itr != destinationMap.end() ? itr->second : EntryDestinationMap();
 		}
-		DestinationList GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag = (uint32)TravelDestinationPurpose::None, const std::vector<int32>& entries = {}, bool onlyPossible = true, float maxDistance = 10000.0f) const;
+		// `allMaps` skips the distance test, so destinations on a map the center cannot path to are returned too; a
+		// caller that teleports (the login scatter) uses it to search both continents from an island start.
+		DestinationList GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag = (uint32)TravelDestinationPurpose::None, const std::vector<int32>& entries = {}, bool onlyPossible = true, float maxDistance = 10000.0f, bool allMaps = false) const;
 		void GetPartitionsLock(bool getLock = true);
 		static bool IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info, uint32 purposeFlag = (uint32)TravelDestinationPurpose::None, int32 grindZoneFloor = 0, uint32 excludeZoneId = 0);
 		PartitionedTravelList GetPartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag = (uint32)TravelDestinationPurpose::None, const std::vector<int32>& entries = {}, bool onlyPossible = true, float maxDistance = 10000.0f, int32 grindZoneFloor = 0, uint32 excludeZoneId = 0) const;

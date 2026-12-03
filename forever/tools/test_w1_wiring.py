@@ -135,18 +135,47 @@ class CorpseRunTeleports(unittest.TestCase):
         self.assertEqual(REVIVE.count("ResurrectPlayer("), 1)
         self.assertNotIn("SpiritHealerCoreHandlerCompat", REVIVE)
 
-    def test_the_rescue_waits_for_the_policy_and_fires_once_per_death(self):
+    def test_the_ghost_rescue_covers_an_order_bot(self):
+        # A bot running a guild order is walking on its own even when a player
+        # has bound it: a dead one is a stopped order, so the five-minute
+        # rescue must not skip it (it used to lie dead until a manual revive).
+        self.assertIn("bool OrderDrivesBot(Player* bot)", MGR_CPP)
+        self.assertIn("tbhost::guild_orders::OrderLegDrivesBot(bot->GetGUID().GetCounter())", MGR_CPP)
+        life = func(MGR_CPP, "void BotMgr::TrackLife(")
+        self.assertIn("bool const rescueCovered = bot.free || OrderDrivesBot(me);", life)
+        self.assertIn("if (rescueCovered && !inBattleground)", life)
+        self.assertLess(life.index("rescueCovered"), life.index("GhostRescue(bot, me);"))
+
+    def test_the_rescue_waits_for_the_policy_and_fires_once_per_deadline(self):
         rescue = func(MGR_CPP, "void BotMgr::GhostRescue(")
         self.assertLess(rescue.index("bot.ghostRescue.Observe("), rescue.index("bot.ghostRescue.Due()"))
-        self.assertLess(rescue.index("!bot.ghostRescue.Due() || bot.rescuedThisDeath"), rescue.index("RepopAtGraveyardCompat(me)"))
+        # Both clocks gate the rescue: the stall rule for a ghost that stops making headway, and the hard deadline for
+        # the one that crawls (each tick's yard keeps the stall clock reset). The rescue itself raises the bot through
+        # the spirit healer's path, so a graveyard without a healer NPC is no longer a dead end.
+        self.assertLess(rescue.index("!bot.ghostRescue.Due() && !overdue"), rescue.index("RepopAtGraveyardCompat(me)"))
+        self.assertIn("GhostReviveDeadlinePassed(", rescue)
+        self.assertIn("me->ResurrectPlayer(0.5f, false);", rescue)
+        self.assertIn("me->SpawnCorpseBones();", rescue)
         self.assertIn("++bot.rescues;", rescue)
         self.assertIn("++bot.teleports;", rescue)
-        self.assertIn('"[W1] rescue bot={} reason=ghost-stuck', rescue)
+        self.assertIn('"[W1] rescue bot={} reason={} secs={} yd={:.1f}"', rescue)
         self.assertIn("bot.rescuedThisDeath = false;", func(MGR_CPP, "void BotMgr::TrackLife("))
+
+    def test_a_rescue_that_did_not_end_the_death_is_retried(self):
+        # One attempt per deadline, not per death: the raised bot can die again before the host sees it alive (or where
+        # it landed), and the corpse's ghost time is the core's own once-per-death id.
+        rescue = func(MGR_CPP, "void BotMgr::GhostRescue(")
+        self.assertIn("GhostRescueRepeatDue(time(nullptr), bot.lastRescueAt)", rescue)
+        self.assertIn("bot.lastRescueAt = time(nullptr);", rescue)
+        self.assertLess(rescue.index("diedAt != bot.rescueDeathTime"), rescue.index("bot.ghostRescue.Observe("))
+        self.assertIn("bot.ghostReviveSent = false;", rescue)
+        self.assertIn("bot.rescueDeathTime = diedAt;", rescue)
+        self.assertIn("GhostRescueRepeatDue", POLICY)
 
     def test_the_policy_is_five_minutes_and_five_yards(self):
         self.assertIn("5 * 60 * 1000", POLICY)
         self.assertIn("5.0f", POLICY)
+        self.assertIn("GHOST_REVIVE_DEADLINE_MS", POLICY)
         self.assertIn("corpseYd < _bestCorpse - GHOST_RESCUE_PROGRESS_YD", POLICY)
         self.assertIn("healerYd < _bestHealer - GHOST_RESCUE_PROGRESS_YD", POLICY)
 
@@ -163,7 +192,7 @@ class GrindAndState(unittest.TestCase):
     def test_dead_values_read_the_graveyard_through_the_core(self):
         self.assertNotIn("sMapStorage", DEAD)
         self.assertNotIn("GetClosestGraveYard", DEAD)
-        self.assertIn("ObjectMgr::instance()->GetClosestGraveyard(", DEAD)
+        self.assertIn("ClosestGraveyardSafe(", DEAD)
         self.assertIn("corpseMapEntry->IsDungeon()", DEAD)
 
     def test_state_carries_the_w1_keys(self):

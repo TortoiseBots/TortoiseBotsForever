@@ -42,6 +42,30 @@ static bool Scatter(Facts const& f = Facts())
         f.pinned, f.alive, f.inWorld, f.beingTeleported, f.enabled, f.level);
 }
 
+// A misplaced pool bot the scheduler sweep could move; each test turns one fact off.
+struct MoveFacts
+{
+    bool enabled = true;
+    bool headless = true;
+    bool pool = true;
+    bool master = false;
+    bool lineageAlt = false;
+    bool pinned = false;
+    bool alive = true;
+    bool inWorld = true;
+    bool beingTeleported = false;
+    bool inCombat = false;
+    bool busy = false;
+    bool onTrip = false;
+    bool misplaced = true;
+};
+
+static bool Move(MoveFacts const& f = MoveFacts())
+{
+    return MisplacedPoolBotMoveAllowed(f.enabled, f.headless, f.pool, f.master, f.lineageAlt, f.pinned,
+        f.alive, f.inWorld, f.beingTeleported, f.inCombat, f.busy, f.onTrip, f.misplaced);
+}
+
 int main()
 {
     // The eligible spawn scatters.
@@ -87,6 +111,37 @@ int main()
     CHECK(ai::IsNoLevellingZone(493));
     CHECK(!ai::IsNoLevellingZone(0));
     CHECK(!ai::IsNoLevellingZone(12));
+
+    // A misplaced pool bot: the zone is ten or more levels below it, or it stands on an island start at 10+.
+    CHECK(PoolBotZoneMisplaced(30, 40, true));
+    CHECK(PoolBotZoneMisplaced(31, 40, false));    // island: the level never decides
+    CHECK(!PoolBotZoneMisplaced(31, 40, true));
+    CHECK(PoolBotZoneMisplaced(12, 22, true));
+    CHECK(!PoolBotZoneMisplaced(12, 21, true));
+    CHECK(!PoolBotZoneMisplaced(0, 60, true));     // unrated zone on a continent: fail closed
+    CHECK(PoolBotZoneMisplaced(6, 20, true));      // Elwynn (6) at level 20
+    CHECK(!PoolBotZoneMisplaced(6, 15, true));     // nine above is not "far below"
+    CHECK(!PoolBotZoneMisplaced(60, 60, true));
+    CHECK(PoolBotZoneMisplaced(1, 10, false));     // island start, scatter floor
+    CHECK(!PoolBotZoneMisplaced(1, 9, false));     // below the floor the racial start is home
+    CHECK(PoolBotZoneMisplaced(0, 60, false));
+
+    // The correction moves one free, idle pool bot, and nothing else: a master, an alt, a pin, a fight, a trip, an
+    // errand/order, a group or an instance all keep it.
+    CHECK(Move());
+    { MoveFacts f; f.enabled = false; CHECK(!Move(f)); }
+    { MoveFacts f; f.headless = false; CHECK(!Move(f)); }
+    { MoveFacts f; f.pool = false; CHECK(!Move(f)); }
+    { MoveFacts f; f.master = true; CHECK(!Move(f)); }
+    { MoveFacts f; f.lineageAlt = true; CHECK(!Move(f)); }
+    { MoveFacts f; f.pinned = true; CHECK(!Move(f)); }
+    { MoveFacts f; f.alive = false; CHECK(!Move(f)); }
+    { MoveFacts f; f.inWorld = false; CHECK(!Move(f)); }
+    { MoveFacts f; f.beingTeleported = true; CHECK(!Move(f)); }
+    { MoveFacts f; f.inCombat = true; CHECK(!Move(f)); }
+    { MoveFacts f; f.busy = true; CHECK(!Move(f)); }
+    { MoveFacts f; f.onTrip = true; CHECK(!Move(f)); }
+    { MoveFacts f; f.misplaced = false; CHECK(!Move(f)); }
 
     std::printf("PASS: test_pool_scatter_policy (%d checks, 0 failed)\n", checks);
     return 0;

@@ -50,6 +50,29 @@ class AttackOrderWiringTest(unittest.TestCase):
         self.assertIn("isInFront(bot, target", fn)
         self.assertIn("return false;", fn)
 
+    def test_solo_healer_arms_the_swing_and_the_offdps_kit_carries_the_fallback(self):
+        # A healer in a party is hands-off; a solo healer must still be able to
+        # damage a mob when every damage spell is refused, so its swing is
+        # armed and the offdps kit keeps a melee row behind the spells.
+        fn = body(ATTACK, "bool AttackAction::ArmsMeleeSwing()", "\n}\n")
+        self.assertIn("TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr)", fn)
+        policy = (ROOT / "runtime/AttackOrderPolicy.h").read_text()
+        self.assertIn("inline bool HealerMayArmMeleeSwing(bool isHealer, bool inGroup)", policy)
+        self.assertIn("return !isHealer || !inGroup;", policy)
+        kit = (ROOT / "ai/playerbot/strategy/generic/ClassStrategy.cpp").read_text()
+        offdps = body(kit, "void OffdpsStrategy::InitCombatTriggers(", "\n}\n")
+        self.assertIn('"healer should attack"', offdps)
+        self.assertIn('new NextAction("melee", ACTION_IDLE)', offdps)
+        # A grouped healer's melee row must never point it at a mob.
+        melee = body(GENERIC, "bool MeleeAction::isUseful()", "\n}\n")
+        self.assertIn("TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr)", melee)
+        # The solo fallback also walks itself in: no healer kit owns a melee
+        # reach row, so arming the swing outside melee reach hit nothing.
+        reach = body(GENERIC, "NextAction** MeleeAction::getPrerequisites()", "\n}\n")
+        self.assertIn("TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr)", reach)
+        self.assertIn('new NextAction("reach melee")', reach)
+        self.assertIn("getPrerequisites() override", (ACTIONS / "GenericActions.h").read_text())
+
     def test_the_aura_gate_never_hides_the_distance_refusal(self):
         # A needs_aura target without its aura is refused, but the gate is its own `if` after the refusal chain: an
         # ordinary creature (no row, so no aura required) past the sight distance is still refused as too far while

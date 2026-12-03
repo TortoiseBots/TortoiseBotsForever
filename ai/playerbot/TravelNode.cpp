@@ -1567,7 +1567,138 @@ TravelNode* TravelNodeMap::addNode(WorldPosition pos, std::string preferedName, 
     m_nodes.push_back(newNode);
     m_map_nodes[pos.GetMapId()].push_back(newNode);
 
+    // A new node can close a map's only off-map path (or add one): the isolation answers are per graph, not per map.
+    {
+        std::lock_guard<std::mutex> lock(m_exitMutex);
+        m_mapIsolated.clear();
+    }
+
     return newNode;
+}
+
+bool TravelNodeMap::IsMapIsolated(uint32 mapId)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_exitMutex);
+        auto cached = m_mapIsolated.find(mapId);
+        if (cached != m_mapIsolated.end())
+            return cached->second;
+    }
+
+    bool isolated = false;
+    {
+        std::shared_lock<std::shared_timed_mutex> lock(m_nMapMtx);
+        auto nodes = m_map_nodes.find(mapId);
+        if (nodes != m_map_nodes.end() && !nodes->second.empty())
+        {
+            isolated = true;
+            for (TravelNode* node : nodes->second)
+            {
+                for (auto const& link : *node->getLinks())
+                {
+                    if (link.first->getMapId() == mapId)
+                        continue;
+                    // A vehicle link only carries a bot that already has a destination on the far side; the reason a
+                    // bot stands still on such a map is that its own search never offers one.
+                    if (link.second->getPathType() == TravelNodePathType::transport)
+                        continue;
+                    isolated = false;
+                    break;
+                }
+                if (!isolated)
+                    break;
+            }
+        }
+    }
+
+    // The graph only grows at start-up: cache once it is complete, and recompute while generation is still planned.
+    if (!gethasToGen())
+    {
+        std::lock_guard<std::mutex> lock(m_exitMutex);
+        m_mapIsolated[mapId] = isolated;
+    }
+    return isolated;
+}
+
+void TravelNodeMap::buildPortalExits()
+{
+    // The destination depends only on the template entry, not on the spawn, so it is resolved once per entry.
+    struct Destination
+    {
+        bool found = false;
+        uint32 mapId = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f, o = 0.0f;
+    };
+
+    std::unordered_map<uint32, Destination> byEntry;
+
+    for (auto const& pair : sObjectMgr->GetAllGameObjectData())
+    {
+        GameObjectData const& spawn = pair.second;
+
+        auto cached = byEntry.find(spawn.id);
+        if (cached == byEntry.end())
+        {
+            Destination destination;
+
+            GameObjectTemplate const* data = sObjectMgr->GetGameObjectTemplate(spawn.id);
+            if (data && data->type == GAMEOBJECT_TYPE_SPELLCASTER)
+            {
+                SpellInfo const* spell = sSpellMgr->GetSpellInfo(data->spellCaster.spell, DIFFICULTY_NONE);
+                if (spell && !spell->GetEffects().empty() && spell->GetEffects()[0].TriggerSpell)
+                    spell = sSpellMgr->GetSpellInfo(spell->GetEffects()[0].TriggerSpell, DIFFICULTY_NONE);
+
+                if (spell && spell->HasEffect(SPELL_EFFECT_TELEPORT_UNITS))
+                {
+                    if (SpellTargetPosition const* pos = sSpellMgr->GetSpellTargetPosition(spell->Id, EFFECT_0))
+                    {
+                        destination.found = true;
+                        destination.mapId = pos->GetMapId();
+                        destination.x = pos->GetPositionX();
+                        destination.y = pos->GetPositionY();
+                        destination.z = pos->GetPositionZ();
+                        destination.o = pos->GetOrientation();
+                    }
+                }
+            }
+
+            cached = byEntry.emplace(spawn.id, destination).first;
+        }
+
+        if (!cached->second.found)
+            continue;
+
+        Destination const& destination = cached->second;
+
+        TravelPortalExit exit;
+        exit.entry = spawn.id;
+        exit.mapId = spawn.mapId;
+        exit.x = spawn.spawnPoint.GetPositionX();
+        exit.y = spawn.spawnPoint.GetPositionY();
+        exit.z = spawn.spawnPoint.GetPositionZ();
+        exit.o = spawn.spawnPoint.GetOrientation();
+        exit.destMapId = destination.mapId;
+        exit.destX = destination.x;
+        exit.destY = destination.y;
+        exit.destZ = destination.z;
+        exit.destO = destination.o;
+        m_portalExits[spawn.mapId].push_back(exit);
+    }
+}
+
+std::vector<TravelPortalExit> const& TravelNodeMap::GetPortalExits(uint32 mapId)
+{
+    static std::vector<TravelPortalExit> const none;
+
+    std::lock_guard<std::mutex> lock(m_exitMutex);
+    if (!m_portalExitsBuilt)
+    {
+        buildPortalExits();
+        m_portalExitsBuilt = true;
+    }
+
+    auto exits = m_portalExits.find(mapId);
+    return exits == m_portalExits.end() ? none : exits->second;
 }
 
 // Shared navmesh walk-leg cache for TravelNodeMap::getRoute (startPos -> node

@@ -608,7 +608,7 @@ def check_w1_off_in_bg(mgr):
     life = life[:life.index("\nvoid BotMgr::")]
     assert "IsBattleground()" in life and "GhostRescue(bot, me);" in life
     assert re.search(r"inBattleground = [^;]*IsBattleground\(\)", life), "the battleground test reads the map"
-    assert "if (bot.free && !inBattleground)" in life, "the battleground test must guard the rescue"
+    assert "if (rescueCovered && !inBattleground)" in life, "the battleground test must guard the rescue"
     assert life.index("IsBattleground()") < life.index("GhostRescue(bot, me);")
     assert "ghostRescue.Reset()" in life
 

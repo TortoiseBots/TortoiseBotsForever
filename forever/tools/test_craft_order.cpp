@@ -128,6 +128,41 @@ int main()
         ++passed;
     }
 
+    // 9. A blocked component is supplied elsewhere: the ladder works the next
+    //    sourceable component instead of stopping on the blocked one.
+    {
+        ReagentRequirement blocked;
+        blocked.itemId = 2996;
+        blocked.needPerCraft = 2;
+        blocked.inBags = 0;
+        blocked.blocked = true;
+        ReagentRequirement gather;
+        gather.itemId = 2770;
+        gather.needPerCraft = 2;
+        gather.inBags = 0;
+        gather.canGather = true;
+        CraftReagentDecision const d = DecideCraftReagentStep({ blocked, gather });
+        assert(d.action == CraftReagentAction::Gather);
+        assert(d.reagentItemId == 2770);
+        assert(d.missingCount == 2);
+        ++passed;
+    }
+
+    // 9b. Only blocked components missing: wait on them, never start the
+    //     target craft with missing reagents.
+    {
+        ReagentRequirement blocked;
+        blocked.itemId = 2996;
+        blocked.needPerCraft = 1;
+        blocked.inBags = 0;
+        blocked.blocked = true;
+        CraftReagentDecision const d = DecideCraftReagentStep({ blocked });
+        assert(d.action == CraftReagentAction::MissingReagents);
+        assert(d.reagentItemId == 0);
+        assert(d.missingCount == 0);
+        ++passed;
+    }
+
     std::cout << "PASS: test_craft_order (" << passed << " checks, 0 failed)\n";
     return 0;
 }

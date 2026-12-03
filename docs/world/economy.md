@@ -94,5 +94,5 @@ flowchart TD
 
 ## Market administration
 
-- **Watch it:** the server log prints one `[W8] ah-market` line per seller pass and one `[W8] ah-market-buy` line per buyer scan, with the bot and result. `.tb ahbot status` shows the standalone seller: the account and its characters, each house's listings against its target, the counters, and the offline buyer's `Buyer=`/`Bought=`/`SkippedBid=`/`SkippedPrice=`/`Spent=`; `.tb ahbot reload|empty|update` reloads it, clears its listings or forces a cycle.
+- **Watch it:** the server log prints one `[W8] ah-market` line per seller pass and one `[W8] ah-market-buy` line per buyer scan, with the bot and result. `.tb ahbot status` shows the standalone seller: the account and its characters, each house's listings against its target, the counters, and the offline buyer's `Buyer=`/`Bought=`/`Bids=`/`SkippedBid=`/`SkippedPrice=`/`Spent=`; `.tb ahbot reload|empty|update` reloads it, clears its listings or forces a cycle.
 - **Keep the house honest:** [`AiPlayerbot.AhSellBlacklist`](../server/settings/economy.md#aiplayerbotahsellblacklist) names item ids bots never list; items any vendor sells without a stock limit are skipped automatically.

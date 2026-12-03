@@ -36,7 +36,7 @@ func testForeverCatalog(t *testing.T) *ForeverCatalog {
 }
 
 func TestForeverSpellEntry(t *testing.T) {
-	svc := &Service{cfg: Config{Core: "forever", ForeverData: testForeverCatalog(t)}}
+	svc := &Service{cfg: Config{ForeverData: testForeverCatalog(t)}}
 
 	hs := svc.foreverSpellEntry(78, 1, 0)
 	if hs.Name != "Heroic Strike" || hs.Subtext != "Rank 1" || hs.Icon != "132282" || hs.Cost != 150 || !hs.ClassSpell || hs.Passive {
@@ -74,7 +74,7 @@ func TestBuildForeverTalentsFixture(t *testing.T) {
 }
 
 func TestEnrichForeverSkillAndReputationTier(t *testing.T) {
-	svc := &Service{cfg: Config{Core: "forever", ForeverData: testForeverCatalog(t)}}
+	svc := &Service{cfg: Config{ForeverData: testForeverCatalog(t)}}
 	sk := SkillEntry{Skill: 43, Value: 300, Max: 300}
 	svc.enrichForeverSkill(&sk)
 	if sk.Name != "Swords" || sk.Category != 6 || sk.Icon != "135274" {
@@ -105,7 +105,6 @@ func TestEnrichForeverSkillAndReputationTier(t *testing.T) {
 func TestLoadAurasForever(t *testing.T) {
 	svc := &Service{
 		cfg: Config{
-			Core:        "forever",
 			ForeverData: testForeverCatalog(t),
 			LiveAuras: func(guid uint32) [][]int64 {
 				return [][]int64{{1459, 1200000, 1, 1}}

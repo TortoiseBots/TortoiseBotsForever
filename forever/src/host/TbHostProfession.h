@@ -57,7 +57,10 @@ uint32_t FindCraftSpellForItem(Player* bot, uint32_t itemId);
 // its reagents are in the bags: a craft order's leg sources those first.
 uint32_t FindCraftRecipeForItem(Player* bot, uint32_t itemId);
 bool IsReagentForBotProfessions(Player const* bot, uint32_t itemId);
-bool IsReagentForItem(uint32_t craftedItemId, uint32_t reagentItemId);
+// The direct reagents of any recipe that creates `craftedItemId`, from the
+// all-profession recipe cache. Read-only static data, so the order keep set
+// can walk the tree on any thread without a bot's spell map.
+std::vector<uint32_t> RecipeReagentsFor(uint32_t craftedItemId);
 
 // (The automatic node sweep is the engine's: the `gather` strategy in every bot's non-combat kit, gated by
 // TortoiseBots.World.Professions. The errands below are the explicit orders and the guild orders.)

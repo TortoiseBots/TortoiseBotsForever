@@ -1,6 +1,9 @@
 #pragma once
 #include "playerbot/strategy/Trigger.h"
 #include "../../runtime/PlayerbotAIStorage.h" // Headless storage shim
+#include "playerbot/strategy/actions/CombatStuckGiveUp.h"
+#include "playerbot/policy/combat/CombatStuckPolicy.h"
+#include "Unit.h"
 #include "MMapManager.h"
 
 namespace ai
@@ -202,14 +205,66 @@ namespace ai
 
             WorldPosition botPos(bot);
 
+            // No-damage stand-off: a fight the bot cannot hurt from where it stands (a refused cast behind a reach that
+            // cannot close the last body radius, a locked school, an immune target). The give-up used to run only from
+            // the unstuck action, which loses every tick to whatever wedged action owns the engine - a reach prerequisite
+            // is pushed above its own cast, so it is always chosen first and the cast behind it never runs. The bot then
+            // stood until it died (2026-12-03: 39 minutes on "reach spell", three attackers at 100 %, full mana, no
+            // give-up row). Triggers are polled whether or not their action wins, so the decision is safe here. The clock
+            // is independent of the engine's combat-start stamp, which Reset() clears mid-fight. PvE only: a duel or a
+            // player fight is not a wedge.
+            //
+            // The clock follows the fight, not the creature: a healer that re-selects an equally untouched mob (or
+            // clears its target for a tick) kept restarting a per-guid window and stood in combat for the whole session.
+            // The victim is a fallback for the ticks where target selection has just cleared "current target".
+            Unit* standoff = bot->duel ? nullptr : AI_VALUE(Unit*, "current target");
+            if (!standoff)
+                standoff = bot->GetVictim();
+            time_t const now = time(0);
+            bool const inCombat = sServerFacade.IsInCombat(bot);
+            bool const standoffCreature = standoff && standoff->IsCreature();
+            bool const standoffUnhurt = standoffCreature && !sServerFacade.UnitIsDead(standoff) &&
+                standoff->GetHealth() >= standoff->GetMaxHealth();
+            time_t const seen = AI_VALUE2(time_t, "manual time", "combat no damage seen");
+            time_t since = AI_VALUE2(time_t, "manual time", "combat no damage since");
+            uint32 const msSincePoll = seen && now > seen ? uint32(now - seen) * 1000u : 0;
+            if (!since || CombatStuckNoDamageClockRestarts(inCombat, standoff != nullptr, standoffCreature,
+                    standoffUnhurt, msSincePoll))
+                since = now;
+            SET_AI_VALUE2(time_t, "manual time", "combat no damage seen", now);
+            SET_AI_VALUE2(time_t, "manual time", "combat no damage since", since);
+            if (standoffUnhurt)
+            {
+                uint32 const msUnhurt = now > since ? uint32(now - since) * 1000u : 0;
+                if (CombatStuckNoDamageElapsed(!sServerFacade.UnitIsDead(standoff), standoff == bot, inCombat, true, msUnhurt) &&
+                    GiveUpCombatStuckTarget(ai, bot, "|nodmg=" + std::to_string(msUnhurt / 1000u)))
+                {
+                    SET_AI_VALUE2(time_t, "manual time", "combat no damage since", 0);
+                    SET_AI_VALUE2(time_t, "manual time", "combat no damage seen", 0);
+                    ai->TellDebug(ai->GetMaster(), "Stuck: no damage to the target for " +
+                        std::to_string(msUnhurt / 1000u) + " s, giving up", "debug stuck");
+                    return false;
+                }
+            }
+
             // Time in this fight, from the combat start stamp (set on combat start,
             // cleared on combat end). The old "time since last change" of the
             // "combat" value was only sampled here, inside combat, so it never
             // saw the gap between fights: after a bot's first fight every later
             // one counted as stuck within seconds and "unstuck" dropped the
             // target mid-fight (Oct 2026: in the 5 min before 45% of deaths).
+            // A combat state without the stamp (a fight carried across a
+            // rebuild, or a combat-start reaction missed) made this rule dead:
+            // the bot then stood in a fight for as long as the fight lasted
+            // (42-minute healer standoff, 2026-12-03). Stamp the first tick.
             time_t const combatStart = AI_VALUE(time_t, "combat start time");
-            uint32 timeSinceCombatChange = combatStart ? uint32(time(0) - combatStart) : 0;
+            if (!combatStart)
+            {
+                SET_AI_VALUE(time_t, "combat start time", time(0));
+                return false;
+            }
+
+            uint32 timeSinceCombatChange = uint32(time(0) - combatStart);
 
             if (timeSinceCombatChange > 5 * MINUTE)
             {

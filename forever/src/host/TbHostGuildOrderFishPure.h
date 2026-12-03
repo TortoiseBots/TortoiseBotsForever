@@ -13,6 +13,29 @@ namespace tbhost
 namespace guild_order_fish
 {
 
+// An area's fishing table only makes the item a fish order when it really
+// yields it: pool leftovers (a herb at 0.3 %) are not a fishing source the bot
+// should stand in water for.
+inline constexpr float kUsefulFishingChancePercent = 5.0f;
+
+inline bool UsefulFishingChance(float chancePercent)
+{
+    return chancePercent >= kUsefulFishingChancePercent;
+}
+
+// A loot group rolls its explicit chances in order, then picks one
+// equal-chanced (chance 0) row from what is left. So a zero row's real chance
+// is its share of the group's remainder, and it can be the main catch while a
+// tiny explicit pool leftover is not a reason to fish.
+inline float GroupLootChancePercent(float chance, float groupExplicitSum, std::uint32_t groupEqualRows)
+{
+    if (chance > 0.0f)
+        return chance;
+    if (!groupEqualRows || groupExplicitSum >= 100.0f)
+        return 0.0f;
+    return (100.0f - groupExplicitSum) / float(groupEqualRows);
+}
+
 enum class FishFarmVerdict : std::uint8_t
 {
     NotFish,           // not a fishing-loot item: leave the order to the normal path

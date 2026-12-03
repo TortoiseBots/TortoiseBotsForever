@@ -13,6 +13,7 @@
 #include "../../runtime/HireLifecycle.h"
 #include "../../runtime/policy/hire/HireLootPolicy.h"
 #include "../../runtime/RemoteCommanderTasks.h"
+#include "../../runtime/GuildOrderStore.h"
 #include "playerbot/GuildOrderSources.h"
 #include "host/TbBackpackSlots.h"
 
@@ -195,6 +196,20 @@ bool LootObject::HoldsWonLoot(Player* bot, GameObject* go)
     return loot && ai::HasWonLootFor(*loot, bot);
 }
 
+// A working farm order owns the bot's skinning: only a corpse whose skin can
+// yield the ordered item is queued. The free sweep otherwise emptied every
+// skinnable kill around the farm spot, so a Thick Leather order filled its
+// bags with Heavy Leather from whatever the grind happened to kill there.
+static bool FarmOrderSkipsCorpse(Player* bot, uint32_t creatureEntry)
+{
+    std::optional<TortoiseBots::GuildOrders::OrderRecord> const order =
+        TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
+    if (!order || order->cancelled || order->state != TortoiseBots::GuildOrders::OrderState::Working ||
+        order->type != TortoiseBots::GuildOrders::OrderType::Farm || !order->itemId)
+        return false;
+    return !ai::GuildOrderSkinMobFor(bot, creatureEntry);
+}
+
 void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
 {
     skillId = SKILL_NONE;
@@ -254,6 +269,8 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
             {
                 if (debug)
                     ai->TellDebug(ai->GetMaster(), "Creature flag skinnable and has skill.", "debug loot");
+                if (FarmOrderSkipsCorpse(bot, creature->GetEntry()))
+                    return;
                 this->guid = guid;
             }
             else if (debug)
@@ -500,7 +517,8 @@ bool LootObject::IsLootPossible(Player* bot)
         bool const shouldLoot = (holdsWonLoot || playerOrder)
             ? AI_VALUE2(bool, "should loot object", qualifier())
             : AI_VALUE2_LAZY(bool, "should loot object", qualifier());
-        if (!shouldLoot && !GuildOrderSkinMobFor(bot, guid.GetEntry()))
+        if (!shouldLoot && !GuildOrderSkinMobFor(bot, guid.GetEntry()) &&
+            !GuildOrderDropMobFor(bot, guid.GetEntry()))
             return false;
     }
 

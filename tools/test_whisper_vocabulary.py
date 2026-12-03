@@ -46,6 +46,8 @@ TB_WORDS = [
 # Words the host answers itself, before the engine's command list. The value is (file, symbol) evidence.
 HOST_ANSWERED = {
     'teleport': ('forever/src/host/TbEngineBrain.cpp', 'HandleMageTeleportWhisper'),
+    'sendmail': ('forever/src/host/TbHostMail.cpp', 'HandleWhisper'),
+    'trade': ('forever/src/host/TbHostMail.cpp', 'HandleWhisper'),
     'guild invite': ('forever/src/host/TbHostGuildJoin.cpp', 'HandleWhisper'),
     'guild join': ('forever/src/host/TbHostGuildJoin.cpp', 'HandleWhisper'),
     'guild promote': ('forever/src/host/TbHostGuildJoin.cpp', 'HandleWhisper'),
@@ -60,7 +62,6 @@ FEATURE_WORDS = {
     'bank': 'bank/gbank whisper words',
     'gb': 'bank/gbank whisper words',
     'gbank': 'bank/gbank whisper words',
-    'sendmail': 'mail whisper words',
     'craft': 'craft/wts whisper words',
     'wts': 'craft/wts whisper words',
     'unlock traded item': 'traded-item unlock',

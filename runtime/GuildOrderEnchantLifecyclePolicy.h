@@ -143,5 +143,17 @@ inline uint8_t EnchantRestartState(uint8_t stateComing, uint8_t stateEnchanting,
     return state;
 }
 
+// The order's chosen hours run on gathering wall time only, and stop once the
+// giver has traded any materials over: those are theirs and ending the row
+// would strand them in the bot's bags. Ready/Coming/Enchanting are the
+// giver's turn (the caller passes EnchantStatePausesOrderClocks).
+inline bool EnchantGatherTimedOut(bool giverTraded, bool pausesOrderClock, uint64_t gatheringMs,
+    uint32_t hours)
+{
+    if (giverTraded || pausesOrderClock || hours == 0)
+        return false;
+    return gatheringMs >= uint64_t(hours) * 3600ull * 1000ull;
+}
+
 } // namespace GuildOrders
 } // namespace TortoiseBots

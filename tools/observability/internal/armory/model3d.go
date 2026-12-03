@@ -1,7 +1,6 @@
 package armory
 
 import (
-	"errors"
 	"fmt"
 )
 
@@ -23,9 +22,6 @@ type ModelAppearance struct {
 	Customizations []ModelCustomization `json:"customizations"`
 	Items          [][2]uint32          `json:"items"`
 }
-
-// ErrModelUnsupported marks cores whose appearance data the viewer cannot use.
-var ErrModelUnsupported = errors.New("3D model preview is only available on ForeverCore")
 
 // Character equipment slots the preview reads.
 const (
@@ -99,11 +95,8 @@ func modelIDForRace(race, gender uint8) (uint32, bool, bool) {
 }
 
 // ModelAppearance returns the appearance payload for guid. It is nil when the
-// character does not exist and ErrModelUnsupported on other cores.
+// character does not exist.
 func (s *Service) ModelAppearance(guid uint32) (*ModelAppearance, error) {
-	if !s.isForever() {
-		return nil, ErrModelUnsupported
-	}
 	var out ModelAppearance
 	err := s.db.QueryRow(
 		`SELECT race, gender, class FROM characters WHERE guid = ? AND deleteDate IS NULL`, guid,

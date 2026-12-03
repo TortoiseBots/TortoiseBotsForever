@@ -440,13 +440,17 @@ void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
         bool const botsMayDuel = TortoiseBots::world::BotsMayDuel(GroupHasRealPlayer(bot), masterIsRealPlayer,
             TortoiseBots::run::BotInRunningRun(bot));
         uint8_t const myHpPct = static_cast<uint8_t>(std::clamp<float>(bot->GetHealthPct(), 0.0f, 100.0f));
+        // A bot working a guild order does not take a duel: the fight would
+        // drop the order's travel target and keep it from the hand-over. The
+        // bot's own player master can still call it to one.
+        bool const orderOwnsBot = tbhost::guild_orders::OrderLegDrivesBot(bot->GetGUID().GetCounter());
         bool const accept = (!challengerIsBot || botsMayDuel) && ShouldAcceptBotDuel(
             bot->IsAlive(),
             bot->IsInCombat(),
             challengerIsMaster,
             bot->GetLevel(),
             DuelMinLevel(),
-            myHpPct);
+            myHpPct) && (!orderOwnsBot || challengerIsMaster);
 
         WorldPackets::Duel::DuelResponse resp{ WorldPacket(CMSG_DUEL_RESPONSE) };
         resp.ArbiterGUID = *bot->m_playerData->DuelArbiter;
@@ -568,6 +572,11 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported())
         return;
 
+    // A guild order owns the bot's bags. A capital errand that banks or
+    // vendors while an order runs puts the stock it is gathering out of reach.
+    if (tbhost::guild_orders::HasOpenOrder(bot->GetGUID().GetCounter()))
+        return;
+
     uint64_t const nowMs = GameTime::GetGameTimeMS();
     BotErrandState& st = States()[bot->GetGUID()];
 
@@ -655,8 +664,7 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
         return;
     }
     if (tbhost::prof::HasActiveErrand(bot) || tbhost::guild_mail::HasActiveErrand(bot) ||
-        tbhost::guild_orders::HasActiveDisenchantErrand(bot) ||
-        tbhost::guild_orders::HasOpenOrder(bot->GetGUID().GetCounter()))
+        tbhost::guild_orders::HasActiveDisenchantErrand(bot))
     {
         logRefusal("busy-errand-or-order");
         return;

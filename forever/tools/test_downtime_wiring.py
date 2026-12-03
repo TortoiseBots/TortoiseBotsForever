@@ -92,7 +92,7 @@ def check_owner_gate(cpp):
 
 def check_combat_gate(botmgr):
     window = botmgr.split("bool const pauseEngineForErrand")[1].split(";")[0]
-    if "bot.owned && !me->IsInCombat() && tbhost::downtime::IsActive(guid)" not in window:
+    if "bot.owned && !me->IsInCombat() && !orderOwnsBot && tbhost::downtime::IsActive(guid)" not in window:
         raise AssertionError("the downtime pause must be off in combat")
 
 
@@ -329,7 +329,7 @@ def mutations():
         ("config-default-on", check_config, CONF.replace("TortoiseBots.World.Downtime = 0", "TortoiseBots.World.Downtime = 1")),
         ("no-sql", check_no_sql_or_compat, HOST_CPP + "\n// SELECT 1;\n"),
         ("owner-gate-dropped", check_owner_gate, HOST_CPP.replace("AddingOwnerBnetOf", "0")),
-        ("pause-in-combat", check_combat_gate, BOTMGR.replace("bot.owned && !me->IsInCombat() && tbhost::downtime::IsActive(guid)", "bot.owned && tbhost::downtime::IsActive(guid)")),
+        ("pause-in-combat", check_combat_gate, BOTMGR.replace("bot.owned && !me->IsInCombat() && !orderOwnsBot && tbhost::downtime::IsActive(guid)", "bot.owned && tbhost::downtime::IsActive(guid)")),
         ("repair-without-money", check_repair_money, HOST_CPP.replace("GetMoney() > 0", "GetMoney() >= 0")),
         ("map-guard-dropped", check_map_guard, HOST_CPP.replace("ArmStranded(window.mapId, bot->GetMapId())", "false")),
         ("map-guard-truthy", check_map_guard,

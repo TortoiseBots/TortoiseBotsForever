@@ -63,6 +63,7 @@ inline constexpr TextRow kTextRows[] = {
     { "tb_enchant_wrong_item", { "That item does not fit the enchant.", "그 아이템에는 이 마법 부여를 할 수 없어요.", "Cet objet ne convient pas à cet enchantement.", "Dieser Gegenstand passt nicht zur Verzauberung.", "这件物品无法使用该附魔。", "這件物品無法使用該附魔。", "Ese objeto no admite este encantamiento.", "Ese objeto no admite este encantamiento.", "Этот предмет не подходит для этого зачарования.", "", "Esse item não serve para este encantamento.", "Quell'oggetto non è adatto a questo incantamento." } }, // draft: unchecked translations, for native speakers to check
     { "tb_enchant_has_enchant", { "That item already carries an enchant. Bring one without it.", "그 아이템에는 이미 마법 부여가 되어 있어요. 마법 부여가 없는 것을 가져오세요.", "Cet objet est déjà enchanté. Apporte-en un sans enchantement.", "Dieser Gegenstand ist bereits verzaubert. Bring einen ohne Verzauberung.", "这件物品已有附魔，请带一件没有附魔的来。", "這件物品已有附魔，請帶一件沒有附魔的來。", "Ese objeto ya tiene un encantamiento. Trae uno que no lo tenga.", "Ese objeto ya tiene un encantamiento. Trae uno que no lo tenga.", "Этот предмет уже зачарован. Принеси предмет без зачарования.", "", "Esse item já tem um encantamento. Traga um sem encantamento.", "Quell'oggetto è già incantato. Portane uno senza incantamento." } }, // draft: unchecked translations, for native speakers to check
     { "tb_enchant_done", { "Enchanted, thank you.", "마법 부여를 마쳤어요, 고마워요.", "Enchantement terminé, merci.", "Verzaubert, vielen Dank.", "附魔完成，谢谢。", "附魔完成，謝謝。", "Encantado, gracias.", "Encantado, gracias.", "Зачарование готово, спасибо.", "", "Encantado, obrigado.", "Incantato, grazie." } }, // draft: unchecked translations, for native speakers to check
+    { "tb_guildorder_need", { "I still need {1}; trade it, mail it or put it in the guild bank.", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_enchant_ready_alliance", { "Your enchant is ready. Meet me in Stormwind.", "마법 부여 준비가 끝났어요. 스톰윈드에서 만나요.", "Ton enchantement est prêt. Retrouve-moi à Hurlevent.", "Deine Verzauberung ist fertig. Triff mich in Sturmwind.", "你的附魔已准备好，请到暴风城找我。", "你的附魔已準備好，請到暴風城找我。", "Tu encantamiento está listo. Nos vemos en Ventormenta.", "Tu encantamiento está listo. Nos vemos en Ventormenta.", "Твоё зачарование готово. Встретимся в Штормграде.", "", "Seu encantamento está pronto. Encontre-me em Ventobravo.", "Il tuo incantamento è pronto. Ci vediamo a Roccavento." } }, // draft: unchecked translations, for native speakers to check
     { "tb_enchant_ready_horde", { "Your enchant is ready. Meet me in Orgrimmar.", "마법 부여 준비가 끝났어요. 오그리마에서 만나요.", "Ton enchantement est prêt. Retrouve-moi à Orgrimmar.", "Deine Verzauberung ist fertig. Triff mich in Orgrimmar.", "你的附魔已准备好，请到奥格瑞玛找我。", "你的附魔已準備好，請到奧格瑞瑪找我。", "Tu encantamiento está listo. Nos vemos en Orgrimmar.", "Tu encantamiento está listo. Nos vemos en Orgrimmar.", "Твоё зачарование готово. Встретимся в Оргриммаре.", "", "Seu encantamento está pronto. Encontre-me em Orgrimmar.", "Il tuo incantamento è pronto. Ci vediamo a Orgrimmar." } }, // draft: unchecked translations, for native speakers to check
     { "tb_enchant_trade_timeout", { "Trade timed out. Press Meet when you are ready.", "거래 시간이 초과되었어요. 준비되면 '만나기'를 눌러 주세요.", "L'échange a expiré. Appuie sur « Rejoindre » quand tu es prêt(e).", "Der Handel ist abgelaufen. Drück auf „Treffen“, wenn du bereit bist.", "交易已超时。准备好后请点击“会面”。", "交易已逾時。準備好後請點擊「會面」。", "El intercambio ha caducado. Pulsa «Encontrarse» cuando estés listo.", "El intercambio ha caducado. Pulsa «Encontrarse» cuando estés listo.", "Время сделки истекло. Нажми «Встретиться», когда будешь готов(а).", "", "A troca expirou. Pressione «Encontrar» quando estiver pronto.", "Lo scambio è scaduto. Premi «Incontra» quando sei pronto." } }, // draft: unchecked translations, for native speakers to check
@@ -121,6 +122,22 @@ inline constexpr TextRow kTextRows[] = {
     { "tb_rpg_chat_4", { "Have you been to the capital lately?", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_rpg_chat_5", { "Stay safe out there.", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_rpg_chat_6", { "Busy day, is it?", "", "", "", "", "", "", "", "", "", "", "" } },
+
+    // host/TbHostCraftWhisper.cpp: the craft-for-hire plan and the pool bot's buy offer.
+    { "tb_craft_usage", { "Usage: 'craft <item link or id>', 'craft ?' or 'craft reset'.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_none", { "I cannot craft this.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_busy", { "I cannot do that right now.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_bags", { "My bags are full.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_reagents_only", { "Just the reagents for now, please.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_fee_only", { "Just the fee in this window, please.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_plan", { "I will craft {1} using reagents: {2} (craft fee: {3}).", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_known", { "I can craft: {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_no_crafts", { "I do not know any craft I can make.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_reset", { "I will not craft anything.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_ready", { "Your {1} is ready; pay {2} in the trade window.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_failed", { "The craft failed.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_craft_expired", { "The craft offer has expired.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_wts_offer", { "I'll buy {1} for {2}.", "", "", "", "", "", "", "", "", "", "", "" } },
 };
 
 } // namespace tbtext

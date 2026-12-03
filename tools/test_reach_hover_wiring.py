@@ -90,5 +90,24 @@ class HoverReachWiringTest(unittest.TestCase):
         self.assertIn("AiPlayerbot.RangedReachHoverTarget = 0", CONF)
 
 
+class CastReachAgreement(unittest.TestCase):
+    """A reach prerequisite and the cast it precedes must ask one question, or the prerequisite (pushed one hundredth
+    above its own cast) wins every tick and the cast behind it never runs."""
+
+    def test_reach_and_cast_share_one_predicate(self):
+        header = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.h").read_text()
+        cpp = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.cpp").read_text()
+        self.assertIn("bool SpellInCastReach(", header)
+        self.assertIn("tbhost::Distance(bot, target,", header)
+        self.assertIn("SizeFactor::CombatReach : SizeFactor::CombatReachWithMelee", header)
+        reach = body(ACTIONS, "bool IsWithinReach(Unit* target)", "virtual bool isUseful()")
+        self.assertIn("SpellInCastReach(", reach)
+        self.assertIn("AI_VALUE2(uint32, \"spell id\", spellName)", reach)
+        self.assertNotIn("CalcMinMaxRange(", reach)
+        possible = body(cpp, "bool CastSpellAction::isPossible()", "bool CastSpellAction::isUseful()")
+        self.assertIn("SpellInCastReach(", possible)
+        self.assertNotIn("CalcMinMaxRange(", possible)
+
+
 if __name__ == "__main__":
     unittest.main()

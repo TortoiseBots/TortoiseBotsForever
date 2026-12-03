@@ -778,18 +778,18 @@ namespace ai
 
         bool IsWithinReach(Unit* target)
         {
-            // GetSpellRange's combat-index result is only the caster's reach.
-            // Match the core melee spell envelope, including the target's reach
-            // and range modifiers (Spell::CheckRange), instead of chasing into it.
+            if (!target)
+                return false;
+            // One question, one test: the cast this reach precedes asks SpellInCastReach (CastSpellAction::isPossible),
+            // so the reach asks it too. The old exact-centre test against Spell::CalcMinMaxRange said "out of reach" to a
+            // point-blank spell the cast could already start (the two disagreed by one body radius), and the reach, pushed
+            // above its own cast, won every tick while the cast behind it never ran (2026-12-03: 39 minutes, three attackers).
             if (!spellName.empty())
             {
-                SpellInfo const* info = sSpellMgr->GetSpellInfo(
-                    AI_VALUE2(uint32, "spell id", spellName), DIFFICULTY_NONE);
-                if (info && info->RangeEntry && info->RangeEntry->ID == SPELL_RANGE_IDX_COMBAT)
-                {
-                    SpellRange const spellRange = Spell::CalcMinMaxRange(bot, target, false, info, false);
-                    return bot->GetExactDistSq(target) <= spellRange.Max * spellRange.Max;
-                }
+                uint32 const spellId = AI_VALUE2(uint32, "spell id", spellName);
+                SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+                if (info)
+                    return ai::SpellInCastReach(ai, bot, target, spellName, range, info);
             }
             if (range <= 0.0f && RequiresAttackableTarget())
                 return bot->IsWithinMeleeRange(target);

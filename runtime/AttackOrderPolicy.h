@@ -25,4 +25,17 @@ inline bool IsAlreadyAttackingTarget(bool victimIsTarget, bool wantMelee, bool m
     return !wantMelee || meleeArmed;
 }
 
+// Whether an order on this bot arms its auto-attack swing. A healer keeps
+// its hands off the swing only while it has a party to heal: a solo healer
+// has no heal rows to run, so its damage spells are all it has - and when a
+// cast cannot land (a wedged movement, no line of sight, a spell school
+// locked out) the healer stood in a fight it could never damage until
+// someone else ended it. With the swing armed it defends itself with its
+// weapon, the same fallback a caster without a wand already has.
+// inGroup: the bot carries a party of its own (not necessarily a real player).
+inline bool HealerMayArmMeleeSwing(bool isHealer, bool inGroup)
+{
+    return !isHealer || !inGroup;
+}
+
 } // namespace TortoiseBots

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -38,7 +37,6 @@ import (
 	"tortoise-observability/internal/history"
 	"tortoise-observability/internal/lanes"
 	"tortoise-observability/internal/live"
-	zoneproject "tortoise-observability/internal/map"
 	"tortoise-observability/internal/mapdir"
 	"tortoise-observability/internal/mechanics"
 	"tortoise-observability/internal/metrics"
@@ -166,7 +164,9 @@ func main() {
 	acceptReplay := flag.Bool("accept-replay", getEnv("TBDASH_ACCEPT_REPLAY", "") == "1", "Accept replayed telemetry (`turtle-agent dashboard-replay` marks it with \"replay\":true); off by default so a recording never shadows a live module (env TBDASH_ACCEPT_REPLAY=1)")
 	uiDefault := flag.String("ui", getEnv("TBDASH_UI", "v2"), "Default dashboard skin: v2 (dark navy and gold) or v1 (classic); each viewer can switch and the choice is kept in that browser (env TBDASH_UI)")
 	ui3d := flag.Bool("ui-3d", getEnv("TBDASH_UI_3D", "") == "1", "Enable the UI v2 3D model viewer (env TBDASH_UI_3D=1)")
-	core := flag.String("core", getEnv("TBDASH_CORE", "turtle"), "Core flavor: turtle (default) or forever (env TBDASH_CORE)")
+	// The shipped module's auto-start passes -core=forever. The daemon serves
+	// ForeverCore only, so the flag is a compatibility guard, not a choice.
+	core := flag.String("core", getEnv("TBDASH_CORE", "forever"), "Core flavour; only \"forever\" is accepted (env TBDASH_CORE)")
 	dbHost := flag.String("db-host", getEnv("DB_HOST", "127.0.0.1"), "MariaDB / MySQL host")
 	dbPort := flag.Int("db-port", getEnvInt("DB_PORT", 3306), "MariaDB / MySQL port")
 	dbUser := flag.String("db-user", getEnv("DB_USER", "mangos"), "MariaDB / MySQL user")
@@ -230,10 +230,10 @@ func main() {
 	flag.Parse()
 	*core = strings.ToLower(strings.TrimSpace(*core))
 	if *core == "" {
-		*core = "turtle"
+		*core = "forever"
 	}
-	if *core != "turtle" && *core != "forever" {
-		log.Fatalf("Unknown -core %q (want turtle or forever)", *core)
+	if *core != "forever" {
+		log.Fatalf("The dashboard serves ForeverCore only; -core %q is not supported", *core)
 	}
 	*uiDefault = normalizeUI(*uiDefault)
 	if *uiDefault == "" {
@@ -242,16 +242,14 @@ func main() {
 	if *uiDefault != "v1" && *uiDefault != "v2" {
 		log.Fatalf("Unknown -ui %q (want v1 or v2)", *uiDefault)
 	}
-	if *core == "forever" {
-		if !flagSet("db-name") && os.Getenv("DB_LOGIN") == "" {
-			*dbName = "auth"
-		}
-		if !flagSet("db-char") && os.Getenv("DB_CHAR") == "" {
-			*dbChar = "characters"
-		}
-		if !flagSet("db-world") && os.Getenv("DB_WORLD") == "" {
-			*dbWorld = "world"
-		}
+	if !flagSet("db-name") && os.Getenv("DB_LOGIN") == "" {
+		*dbName = "auth"
+	}
+	if !flagSet("db-char") && os.Getenv("DB_CHAR") == "" {
+		*dbChar = "characters"
+	}
+	if !flagSet("db-world") && os.Getenv("DB_WORLD") == "" {
+		*dbWorld = "world"
 	}
 	if !flagSet("fight-history-dir") && os.Getenv("TBDASH_FIGHT_HISTORY_DIR") == "" {
 		*fightHistoryDir = defaultHistoryDir(*activityStateFile)
@@ -263,7 +261,7 @@ func main() {
 	}
 
 	log.Println("=====================================================")
-	log.Println(" Tortoise WoW — Bot & Server Observability Platform")
+	log.Println(" ForeverCore — Bot & Server Observability Platform")
 	log.Println("=====================================================")
 
 	// 1. Authoritative state store (roster snapshots, server status, anomalies)
@@ -292,20 +290,7 @@ func main() {
 	// 2. Prometheus metrics
 	metricsRegistry := metrics.New()
 
-	// 3. Zone map projection engine
-	zoneData, err := web.FS.ReadFile("data/zones.json")
-	if err != nil {
-		log.Fatalf("Failed to read embedded zone coordinate data: %v", err)
-	}
-	projectionEngine, err := zoneproject.New(zoneData)
-	if err != nil {
-		log.Fatalf("Failed to initialize zone projection engine: %v", err)
-	}
-	log.Printf("[Map] Initialized coordinate projection engine with %d zones", len(projectionEngine.GetAllZones()))
-
-	// The session cookie is signed with HMAC-SHA256 keyed by SESSION_SECRET.
-	// There is no shipped default: unset, a random key is generated at
-	// startup, which is safe but ends every session on a restart.
+	// 3. Session cookie signing: there is no shipped default key.
 	sessionSecret := getEnv("SESSION_SECRET", "")
 	if sessionSecret == "" {
 		key := make([]byte, 32)
@@ -317,7 +302,6 @@ func main() {
 	}
 
 	authService, err := auth.NewService(auth.Config{
-		Core:       *core,
 		DBHost:     *dbHost,
 		DBPort:     *dbPort,
 		DBUser:     *dbUser,
@@ -329,7 +313,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialize auth service: %v", err)
 	}
-	log.Printf("[Auth] %s MySQL authentication ready against %s:%d/%s", *core, *dbHost, *dbPort, *dbName)
+	log.Printf("[Auth] ForeverCore MySQL authentication ready against %s:%d/%s", *dbHost, *dbPort, *dbName)
 
 	effectiveDataDir := *dataDir
 	if effectiveDataDir == "" && *itemsFile != "" {
@@ -353,15 +337,10 @@ func main() {
 	if resolvedItemsFile != "" {
 		itemCatalog = foreveritems.New(resolvedItemsFile)
 	}
-	var foreverCatalog *armory.ForeverCatalog
-	var foreverLookups *foreveritems.Lookups
-	if *core == "forever" {
-		foreverLookups = foreveritems.NewLookups(effectiveDataDir, *artDir)
-		foreverCatalog = armory.LoadForeverCatalog(effectiveDataDir, *artDir, foreverLookups)
-	}
+	foreverLookups := foreveritems.NewLookups(effectiveDataDir, *artDir)
+	foreverCatalog := armory.LoadForeverCatalog(effectiveDataDir, *artDir, foreverLookups)
 
 	armoryService, err := armory.NewService(armory.Config{
-		Core:        *core,
 		DBHost:      *dbHost,
 		DBPort:      *dbPort,
 		DBUser:      *dbUser,
@@ -376,27 +355,13 @@ func main() {
 		ArtDir:      *artDir,
 		ForeverData: foreverCatalog,
 		LiveAuras: func(guid uint32) [][]int64 {
-			if *core != "forever" {
-				return nil
-			}
 			bs, ok := store.BotStats(guid)
 			if !ok {
 				return nil
 			}
 			return bs.Auras
 		},
-		LiveGUIDs: func() []uint32 {
-			snap := store.Snapshot()
-			out := make([]uint32, 0, len(snap.Bots))
-			for _, b := range snap.Bots {
-				out = append(out, b.GUID)
-			}
-			return out
-		},
 		LiveStats: func(guid uint32) (armory.CharacterStats, bool) {
-			if *core != "forever" {
-				return armory.CharacterStats{}, false
-			}
 			bs, ok := store.BotStats(guid)
 			if !ok {
 				return armory.CharacterStats{}, false
@@ -527,8 +492,8 @@ func main() {
 	}
 
 	// Dungeon runs tab: one pass over the trace folder now, then a cheap directory check every few seconds. Requests read the in-memory index.
-	// ForeverCore: the module writes its run summaries to <LogsDir>/runs, next to the data tables, unless told otherwise.
-	if *traceDir == "" && *core == "forever" && effectiveDataDir != "" {
+	// The module writes its run summaries to <LogsDir>/runs, next to the data tables, unless told otherwise.
+	if *traceDir == "" && effectiveDataDir != "" {
 		*traceDir = filepath.Join(effectiveDataDir, "runs")
 	}
 	dungeonIndex := dungeons.NewIndex(*traceDir)
@@ -552,14 +517,14 @@ func main() {
 	}
 
 	// Dungeon and raid plans (the run leader's ai_dungeon_* rows, read-only, cached) for the map's plan layer, and the boss
-	// tactic rows the coverage view reads: opened here so the fight history's pack lookup can read them before the telemetry
+	// tactic rows the fight map draws: opened here so the fight history's pack lookup can read them before the telemetry
 	// listener starts, and both services share the one small pool.
 	plans.SetPatrolsDir(*patrolsDir)
 	var planSvc *plans.Service
 	var tacticSvc *bosstactics.Service
 	worldDB, worldErr := plans.OpenWorld(*dbHost, *dbPort, *dbUser, *dbPass, *dbWorld)
 	if worldErr != nil {
-		log.Printf("[Plans] world database: %v (the plan layer and the boss coverage rows are off)", worldErr)
+		log.Printf("[Plans] world database: %v (the plan layer and the boss tactic rows are off)", worldErr)
 	} else {
 		planSvc = plans.NewService(plans.NewSQLSource(worldDB))
 		tacticSvc = bosstactics.NewService(bosstactics.NewSQLSource(worldDB))
@@ -623,8 +588,7 @@ func main() {
 		}
 	}
 
-	udpListener := udp.NewListener(*udpHost, *udpPort, store, metricsRegistry, projectionEngine, hub)
-	udpListener.SetForever(*core == "forever")
+	udpListener := udp.NewListener(*udpHost, *udpPort, store, metricsRegistry, hub)
 	udpListener.SetCombatStore(combatStore)
 	udpListener.SetLiveSink(liveHub)
 	if historyStore != nil {
@@ -724,9 +688,6 @@ func main() {
 
 	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
 		loginHTML, _ := web.FS.ReadFile("login.html")
-		if *core == "forever" {
-			loginHTML = bytes.ReplaceAll(loginHTML, []byte("Tortoise WoW"), []byte("ForeverCore"))
-		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(loginHTML)
 	})
@@ -797,13 +758,6 @@ func main() {
 	}
 
 	indexHTML, _ := web.FS.ReadFile("index.html")
-	if *core == "forever" {
-		s := string(indexHTML)
-		s = strings.Replace(s, "<title>TortoiseBots — Server & Bot Observability</title>", "<title>ForeverCore — Server & Bot Observability</title>", 1)
-		s = strings.Replace(s, `<span class="brand-title">Tortoise WoW</span>`, `<span class="brand-title">ForeverCore</span>`, 1)
-		s = strings.Replace(s, `<span class="brand-version">1.18.1</span>`, `<span class="brand-version" data-core="forever"></span>`, 1)
-		indexHTML = []byte(s)
-	}
 	indexHTML = injectUIMeta(indexHTML, *uiDefault, *ui3d)
 	dashboardHandler := requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -977,11 +931,10 @@ func main() {
 	}))
 	mux.HandleFunc("GET /api/v1/plans/{plan}", requireAuth(plans.Handler(planSvc)))
 
-	// Which tabs this core feeds (the Raids, Raid coverage and Commanders pages say so when it does not).
-	mux.HandleFunc("GET /api/v1/core", requireAuth(coreHandler(*core)))
+	// Which tabs this core feeds (the Raids and Commanders pages say so when it does not).
+	mux.HandleFunc("GET /api/v1/core", requireAuth(coreHandler()))
 
-	// The boss tactic rows the coverage view compares with the boss table:
-	// read-only, one cached snapshot, filtered per map on the cached copy.
+	// The boss tactic rows the fight map draws: read-only, one cached snapshot, filtered per map on the cached copy.
 	mux.HandleFunc("GET /api/v1/boss/tactics", requireAuth(bosstactics.Handler(tacticSvc)))
 
 	// Combat fights ("a light Turtle Logs"): the module's per-fight numbers
@@ -1234,15 +1187,7 @@ func main() {
 			Desc:     q.Get("dir") != "asc",
 			Page:     qUint(q.Get("page")),
 		}
-		var (
-			page *armory.AuctionPage
-			err  error
-		)
-		if *core == "forever" {
-			page, err = armoryService.ListAuctionsForever(filter, itemCatalog)
-		} else {
-			page, err = armoryService.ListAuctions(filter)
-		}
+		page, err := armoryService.ListAuctionsForever(filter, itemCatalog)
 		if err != nil {
 			log.Printf("[Auctions] list failed: %v", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)

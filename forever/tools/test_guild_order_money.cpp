@@ -112,6 +112,41 @@ int main()
         CHECK(!MailOffersOrderItem(0, 0, 2771, 2770));    // another item
     }
 
+    // 5. The switch is the order-level gate: on, the guild pays first; off, the
+    //    order spends only the bot's own gold. An empty bank or a spent cap
+    //    leaves nothing to draw, so the same purchase falls back to the purse.
+    {
+        CHECK(GuildGoldFundsOrder(true, true, true, true));
+        CHECK(!GuildGoldFundsOrder(false, true, true, true));
+
+        // A bank with no copper and a cap with no room both draw nothing.
+        CHECK(GuildGoldDrawableAmount(true, true, true, 500, 0, 0) == 0);
+        CHECK(GuildGoldDrawableAmount(true, true, true, 0, 0, 500000) == 0);
+        CHECK(GuildGoldDrawableAmount(true, true, true, 500, 500, 500000) == 0);
+
+        // Held guild gold already covers the price: no banker trip.
+        CHECK(GuildGoldWithdrawPlan(300, 300, 500) == 0);
+        // The daily limit is the core's; the cap still bounds the plan here.
+        CHECK(GuildGoldWithdrawPlan(500, 0, 200) == 200);
+    }
+
+    // 6. A refused withdrawal is not retried for the same listing: the leg
+    //    gives up after its bounded trips, the bank stays off that listing for
+    //    the cooldown, and the buy falls back to the bot's own gold instead of
+    //    stalling at the banker.
+    {
+        CHECK(GuildGoldTopUpAllowed(42, 0, 100, true));
+        CHECK(!GuildGoldTopUpAllowed(42, 42, 100, true)); // same listing, already tried
+        CHECK(!GuildGoldTopUpAllowed(42, 0, 100, false)); // switch off
+        CHECK(!GuildGoldTopUpAllowed(42, 0, 0, true));    // nothing to withdraw
+        CHECK(BankTopUpCoolingDown(1000, 999));
+        CHECK(!BankTopUpCoolingDown(1000 + kBankTopUpCooldownMs, 1000));
+        CHECK(!BankerTopUpGivesUp(kBankerTopUpTrips - 1));
+        CHECK(BankerTopUpGivesUp(kBankerTopUpTrips));
+        CHECK(BankerWalkOutOfTime(kBankerTopUpWalkMs, 0) == false); // unset clock
+        CHECK(BankerWalkOutOfTime(1 + kBankerTopUpWalkMs, 1));
+    }
+
     if (g_failures == 0)
         std::printf("PASS: test_guild_order_money\n");
     else

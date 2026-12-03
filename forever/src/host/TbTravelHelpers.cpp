@@ -662,13 +662,15 @@ namespace ai
 namespace tbcompat
 {
 bool NearestFishingSpot(std::uint32_t mapId, float x, float y, float z, float maxDistanceYd,
-    std::uint32_t maxZoneSkill, FishingSpot& out)
+    std::uint32_t maxZoneSkill, FishingSpot& out,
+    std::function<bool(std::uint32_t)> const& zoneAllowed)
 {
     WorldPosition const from(mapId, x, y, z);
     WorldPosition spot;
     uint32 zone = 0;
     int32 zoneSkill = 0;
-    if (!sTravelMgr.NearestFishSpotOnMap(mapId, from, maxDistanceYd, maxZoneSkill, spot, zone, zoneSkill))
+    if (!sTravelMgr.NearestFishSpotOnMap(mapId, from, maxDistanceYd, maxZoneSkill, spot, zone, zoneSkill,
+            zoneAllowed))
         return false;
 
     out.mapId = mapId;

@@ -232,15 +232,20 @@ inline std::vector<std::size_t> Candidates(std::vector<Spot> const& spots, std::
 
 // Spots a post-death rescue may move a bot to: the alt start's near window and team rules, minus the zone the bot
 // stands in. A rescue that landed back in the same zone would walk the bot into the same guards or mobs. An unknown
-// current zone excludes nothing (the caller fails closed on the miss before asking).
+// current zone excludes nothing (the caller fails closed on the miss before asking). `sameMap` pins the rescue to one
+// continent: a bot working a guild order must not be moved off the ground its order can farm.
+inline constexpr std::uint32_t kAnyMap = 0xFFFFFFFFu;
+
 inline std::vector<std::size_t> RelocationCandidates(std::vector<Spot> const& spots, std::int32_t botLevel, Team team,
-    std::uint32_t currentZone)
+    std::uint32_t currentZone, std::uint32_t sameMap = kAnyMap)
 {
     std::vector<std::size_t> found = Candidates(spots, botLevel, kNearWindow, team);
-    if (!currentZone)
-        return found;
     found.erase(std::remove_if(found.begin(), found.end(),
-        [&spots, currentZone](std::size_t index) { return spots[index].zone == currentZone; }), found.end());
+        [&spots, currentZone, sameMap](std::size_t index)
+        {
+            return (currentZone && spots[index].zone == currentZone) ||
+                (sameMap != kAnyMap && spots[index].map != sameMap);
+        }), found.end());
     return found;
 }
 

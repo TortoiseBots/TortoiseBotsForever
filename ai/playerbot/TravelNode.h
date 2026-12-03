@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ctime>
+#include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
 #include "WorldPosition.h"
@@ -455,6 +456,17 @@ namespace ai
         uint32 currentGold = 0.0;
     };
 
+    // A game-object portal on a map and the point its spell moves the user to. Built once from the game-object spawns
+    // and the spell target positions (TravelNodeMap::GetPortalExits).
+    struct TravelPortalExit
+    {
+        uint32 entry = 0;
+        uint32 mapId = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f, o = 0.0f;
+        uint32 destMapId = 0;
+        float destX = 0.0f, destY = 0.0f, destZ = 0.0f, destO = 0.0f;
+    };
+
     //The container of all nodes.
     class TravelNodeMap
     {
@@ -560,10 +572,26 @@ namespace ai
         WorldPosition getMapOffset(uint32 mapId);
         WorldPosition GetMapOffset(uint32 mapId) { return getMapOffset(mapId); }
 
+        // True when every usable travel link from this map stays on it (vehicle transports do not count: they carry a
+        // bot only to a destination it already picked, and the destination search itself is what stands still here).
+        // A map without nodes is not isolated.
+        bool IsMapIsolated(uint32 mapId);
+
+        // The teleport portals standing on `mapId`, built on first use from the game-object spawns, the SPELLCASTER
+        // template's spell and that spell's spell_target_position. Never contains a portal whose spell has no target.
+        std::vector<TravelPortalExit> const& GetPortalExits(uint32 mapId);
+
         std::shared_timed_mutex m_nMapMtx;
     private:
+        void buildPortalExits();
+
         std::vector<TravelNode*> m_nodes;
         std::unordered_map<uint32, std::vector<TravelNode*>> m_map_nodes;
+
+        std::mutex m_exitMutex;
+        std::unordered_map<uint32, std::vector<TravelPortalExit>> m_portalExits;
+        bool m_portalExitsBuilt = false;
+        std::unordered_map<uint32, bool> m_mapIsolated;
 
         std::vector<std::pair<uint32, WorldPosition>> mapOffsets;
 

@@ -1,24 +1,24 @@
 package armory
 
-// Inventory slot layout mirrors the core (tortoise-wow src/game/Objects/Player.h):
+// Inventory slot layout mirrors ForeverCore's Player.h:
 //
-//	EquipmentSlots:    0-18  (EQUIPMENT_SLOT_START..EQUIPMENT_SLOT_TABARD)
-//	InventorySlots:    19-22 (INVENTORY_SLOT_BAG_START..INVENTORY_SLOT_BAG_END)
-//	InventoryPackSlots: 23-38 (INVENTORY_SLOT_ITEM_START..INVENTORY_SLOT_ITEM_END)
-//	BuyBackSlots:      69-80 (BUYBACK_SLOT_START..BUYBACK_SLOT_END)
+//	EquipmentSlots:     0-18  (EQUIPMENT_SLOT_START..EQUIPMENT_SLOT_TABARD)
+//	ProfessionSlots:   19-29  (profession gear, reagent bag)
+//	InventorySlots:    30-34  (INVENTORY_SLOT_BAG_START..REAGENT_BAG_SLOT)
+//	InventoryPackSlots: 35-62 (INVENTORY_SLOT_ITEM_START..INVENTORY_SLOT_ITEM_END)
+//	BuyBackSlots:      72-83  (BUYBACK_SLOT_START..BUYBACK_SLOT_END)
 //
 // character_inventory rows with bag=0 sit directly in one of those slots.
 // Rows with bag!=0 hold the item-instance GUID of the bag container and live
 // inside that bag (see Player::_SaveInventory / _LoadInventory).
 const (
 	EquipmentSlotEnd = 19
-	BagSlotStart     = 19
-	BagSlotEnd       = 23
-	BackpackStart    = 23
-	BackpackEnd      = 39
-	// BuyBackSlots 69-81 (core Player.h): vendor-sold items awaiting buyback.
-	BuybackStart = 69
-	BuybackEnd   = 81
+	BagSlotStart     = 30 // INVENTORY_SLOT_BAG_START
+	BagSlotEnd       = 35 // past REAGENT_BAG_SLOT (34)
+	BackpackStart    = 35 // INVENTORY_SLOT_ITEM_START
+	BackpackEnd      = 63 // INVENTORY_SLOT_ITEM_END
+	BuybackStart     = 72 // BUYBACK_SLOT_START
+	BuybackEnd       = 84 // BUYBACK_SLOT_END
 )
 
 type BotSummary struct {
@@ -45,16 +45,16 @@ type BotSummary struct {
 	// Guild is the guild name from the database (empty when guildless).
 	Guild string `json:"guild,omitempty"`
 	// Professions are the trade and secondary skills the character knows.
-	Professions []SkillEntry `json:"professions,omitempty"`
-	LevelTime   uint32       `json:"leveltime,omitempty"`
-	XP          uint32       `json:"xp,omitempty"`
-	RestBonus   float64      `json:"rest_bonus,omitempty"`
-	RestState   uint8        `json:"rest_state,omitempty"`
-	Honor       uint32       `json:"honor,omitempty"`
-	HonorLevel  uint32       `json:"honor_level,omitempty"`
-	TotalKills  uint32       `json:"total_kills,omitempty"`
-	TodayKills  uint16       `json:"today_kills,omitempty"`
-	YesterdayKills uint16    `json:"yesterday_kills,omitempty"`
+	Professions    []SkillEntry `json:"professions,omitempty"`
+	LevelTime      uint32       `json:"leveltime,omitempty"`
+	XP             uint32       `json:"xp,omitempty"`
+	RestBonus      float64      `json:"rest_bonus,omitempty"`
+	RestState      uint8        `json:"rest_state,omitempty"`
+	Honor          uint32       `json:"honor,omitempty"`
+	HonorLevel     uint32       `json:"honor_level,omitempty"`
+	TotalKills     uint32       `json:"total_kills,omitempty"`
+	TodayKills     uint16       `json:"today_kills,omitempty"`
+	YesterdayKills uint16       `json:"yesterday_kills,omitempty"`
 }
 
 type ItemSetPieceInfo struct {
@@ -76,8 +76,8 @@ type ItemSetInfo struct {
 	Bonuses []ItemSetBonusInfo `json:"bonuses,omitempty"`
 }
 
-// ItemDetail carries the tooltip-relevant fields from world.item_template:
-// combat/display attributes only, no assets, no icon files.
+// ItemDetail carries the tooltip-relevant fields from the module's item
+// catalogue: combat/display attributes only, no assets, no icon files.
 type ItemDetail struct {
 	Class             uint8        `json:"class"`
 	SubClass          uint8        `json:"subclass"`
@@ -131,16 +131,16 @@ type ItemEnchantmentInfo struct {
 }
 
 type EquippedItem struct {
-	Slot          uint8                 `json:"slot"`
-	ItemTemplate  uint32                `json:"item_template"`
-	Count         uint32                `json:"count"`
-	Name          string                `json:"name"`
-	Quality       uint8                 `json:"quality"`
-	ItemLevel     uint32                `json:"item_level"`
-	InventoryType uint32                `json:"inventory_type"`
-	DisplayID     uint32                `json:"display_id"`
-	// Icon is the icon *name* from world.item_display_info (e.g. INV_Sword_04).
-	// The dashboard renders no image files; names are informational only.
+	Slot          uint8  `json:"slot"`
+	ItemTemplate  uint32 `json:"item_template"`
+	Count         uint32 `json:"count"`
+	Name          string `json:"name"`
+	Quality       uint8  `json:"quality"`
+	ItemLevel     uint32 `json:"item_level"`
+	InventoryType uint32 `json:"inventory_type"`
+	DisplayID     uint32 `json:"display_id"`
+	// Icon is the item's icon fileDataId from the module's catalogue.
+	// The dashboard renders no image files; the id is informational only.
 	Icon         string                `json:"icon"`
 	Enchantments []ItemEnchantmentInfo `json:"enchantments,omitempty"`
 	Detail       ItemDetail            `json:"detail"`
@@ -172,54 +172,51 @@ type BagItem struct {
 	Detail       ItemDetail            `json:"detail"`
 }
 
-// CharacterStats mirrors tw_char.character_armory_stats with a fallback to
-// tw_char.character_stats (subset) when no armory row exists.
-// Source reports which layer produced the values: "armory_stats",
-// "character_stats", "live" (characters + player_levelstats base), or "none".
-// Both stat tables are empty until a character logs out
-// (Player::_SaveStats, SaveOnlyOnLogout), so online bots report "live".
+// CharacterStats reports how the values were produced: "live" from the
+// module's BOT_STATS (an online bot), "character_stats" from the character's
+// saved row, or "none".
 type CharacterStats struct {
-	Source            string  `json:"source"`
-	MaxHealth         uint32  `json:"maxhealth"`
-	MaxPower1         uint32  `json:"maxpower1"`
-	MaxPower2         uint32  `json:"maxpower2"`
-	MaxPower3         uint32  `json:"maxpower3"`
-	MaxPower4         uint32  `json:"maxpower4"`
-	MaxPower5         uint32  `json:"maxpower5"`
-	Strength          float64 `json:"strength"`
-	Agility           float64 `json:"agility"`
-	Stamina           float64 `json:"stamina"`
-	Intellect         float64 `json:"intellect"`
-	Spirit            float64 `json:"spirit"`
-	Armor             uint32  `json:"armor"`
-	ResHoly           uint32  `json:"res_holy"`
-	ResFire           uint32  `json:"res_fire"`
-	ResNature         uint32  `json:"res_nature"`
-	ResFrost          uint32  `json:"res_frost"`
-	ResShadow         uint32  `json:"res_shadow"`
-	ResArcane         uint32  `json:"res_arcane"`
-	BlockPct          float64 `json:"block_pct"`
-	DodgePct          float64 `json:"dodge_pct"`
-	ParryPct          float64 `json:"parry_pct"`
-	MeleeCritPct      float64 `json:"melee_crit_pct"`
-	RangedCritPct     float64 `json:"ranged_crit_pct"`
-	AttackPower       float64 `json:"attack_power"`
-	RangedAttackPower float64 `json:"ranged_attack_power"`
-	MeleeDamage       string  `json:"melee_damage"`
-	RangedDamage      string  `json:"ranged_damage"`
-	MeleeSpeed        float64 `json:"melee_speed"`
-	RangedSpeed       float64 `json:"ranged_speed"`
-	CastSpeed         float64 `json:"cast_speed"`
-	MeleeHit          float64 `json:"melee_hit"`
-	RangedHit         float64 `json:"ranged_hit"`
-	SpellHit          float64 `json:"spell_hit"`
-	SpellDamage       uint32  `json:"spell_damage"`
-	HealingPower      uint32  `json:"healing_power"`
-	SpellCritPct      float64 `json:"spell_crit_pct"`
-	ManaRegen         uint32  `json:"mana_regen"`
-	SpellDmgFire      uint32  `json:"spell_dmg_fire,omitempty"`
-	SpellDmgFrost     uint32  `json:"spell_dmg_frost,omitempty"`
-	SpellDmgShadow    uint32  `json:"spell_dmg_shadow,omitempty"`
+	Source            string             `json:"source"`
+	MaxHealth         uint32             `json:"maxhealth"`
+	MaxPower1         uint32             `json:"maxpower1"`
+	MaxPower2         uint32             `json:"maxpower2"`
+	MaxPower3         uint32             `json:"maxpower3"`
+	MaxPower4         uint32             `json:"maxpower4"`
+	MaxPower5         uint32             `json:"maxpower5"`
+	Strength          float64            `json:"strength"`
+	Agility           float64            `json:"agility"`
+	Stamina           float64            `json:"stamina"`
+	Intellect         float64            `json:"intellect"`
+	Spirit            float64            `json:"spirit"`
+	Armor             uint32             `json:"armor"`
+	ResHoly           uint32             `json:"res_holy"`
+	ResFire           uint32             `json:"res_fire"`
+	ResNature         uint32             `json:"res_nature"`
+	ResFrost          uint32             `json:"res_frost"`
+	ResShadow         uint32             `json:"res_shadow"`
+	ResArcane         uint32             `json:"res_arcane"`
+	BlockPct          float64            `json:"block_pct"`
+	DodgePct          float64            `json:"dodge_pct"`
+	ParryPct          float64            `json:"parry_pct"`
+	MeleeCritPct      float64            `json:"melee_crit_pct"`
+	RangedCritPct     float64            `json:"ranged_crit_pct"`
+	AttackPower       float64            `json:"attack_power"`
+	RangedAttackPower float64            `json:"ranged_attack_power"`
+	MeleeDamage       string             `json:"melee_damage"`
+	RangedDamage      string             `json:"ranged_damage"`
+	MeleeSpeed        float64            `json:"melee_speed"`
+	RangedSpeed       float64            `json:"ranged_speed"`
+	CastSpeed         float64            `json:"cast_speed"`
+	MeleeHit          float64            `json:"melee_hit"`
+	RangedHit         float64            `json:"ranged_hit"`
+	SpellHit          float64            `json:"spell_hit"`
+	SpellDamage       uint32             `json:"spell_damage"`
+	HealingPower      uint32             `json:"healing_power"`
+	SpellCritPct      float64            `json:"spell_crit_pct"`
+	ManaRegen         uint32             `json:"mana_regen"`
+	SpellDmgFire      uint32             `json:"spell_dmg_fire,omitempty"`
+	SpellDmgFrost     uint32             `json:"spell_dmg_frost,omitempty"`
+	SpellDmgShadow    uint32             `json:"spell_dmg_shadow,omitempty"`
 	SpellDmgNature    uint32             `json:"spell_dmg_nature,omitempty"`
 	SpellDmgArcane    uint32             `json:"spell_dmg_arcane,omitempty"`
 	SpellDmgHoly      uint32             `json:"spell_dmg_holy,omitempty"`
@@ -236,9 +233,9 @@ type CharacterStats struct {
 type SpellEntry struct {
 	Spell uint32 `json:"spell"`
 	Name  string `json:"name"`
-	// Subtext is the rank text from spell_template.nameSubtext.
+	// Subtext is the spell's rank text from the module's spell catalogue.
 	Subtext string `json:"subtext"`
-	// Description is the spell tooltip text from spell_template.description.
+	// Description is the spell tooltip text from the module's spell catalogue.
 	// It disambiguates same-name spells (e.g. pet-teaching "Survival
 	// Instinct (Cat)" vs the druid talent of the same name).
 	Description string `json:"description,omitempty"`
@@ -248,7 +245,7 @@ type SpellEntry struct {
 	// ($oN = over-time tick of the same effect, $aN = radius, $tN = amplitude).
 	Values []int32 `json:"values,omitempty"`
 	// Misc/Triggers resolve $aN (radius/misc) and triggered-spell links.
-	// Misc is signed: spell_template.effectMiscValueN can be -1 (unspecified).
+	// Misc is signed: an effect's misc value can be -1 (unspecified).
 	Misc     []int32  `json:"misc,omitempty"`
 	Triggers []uint32 `json:"triggers,omitempty"`
 	// DurationMs/RangeYd/CastMs resolve $d/$r/$c from the operator DBCs.
@@ -260,15 +257,13 @@ type SpellEntry struct {
 	Cost       int32   `json:"cost,omitempty"`
 	CostPct    float64 `json:"cost_pct,omitempty"`
 	School     uint32  `json:"school"`
-	IconID     uint32 `json:"icon_id"`
-	// Icon is the icon *name* from world.spellicon when that mirror table is
-	// populated, otherwise empty. No image files are served.
+	IconID     uint32  `json:"icon_id"`
+	// Icon is the spell's icon fileDataId from the module's catalogue.
 	Icon     string `json:"icon"`
 	Active   uint8  `json:"active"`
 	Disabled uint8  `json:"disabled"`
-	// ClassSpell marks a member of the character's class spellbook (SkillLine
-	// "Class Skills" + SkillLineAbility class mask). False when the operator
-	// DBCs are unavailable.
+	// ClassSpell marks a member of the character's class spellbook, from the
+	// spell catalogue's base level.
 	ClassSpell bool `json:"class_spell,omitempty"`
 	// Passive marks SPELL_ATTR_PASSIVE spells: talents and other effects the
 	// character never casts (Malice, Convection). A few legacy talent dummies
@@ -297,12 +292,12 @@ type SkillEntry struct {
 // TalentNode is one talent box. Rank is derived from the bot's known spells:
 // the highest learned rank spell in RankID order.
 type TalentNode struct {
-	TalentID uint32 `json:"talent_id"`
-	Row      uint32 `json:"row"`
-	Col      uint32 `json:"col"`
-	Rank     uint32 `json:"rank"`
-	MaxRank  uint32 `json:"max_rank"`
-	SpellID  uint32 `json:"spell_id"`
+	TalentID    uint32 `json:"talent_id"`
+	Row         uint32 `json:"row"`
+	Col         uint32 `json:"col"`
+	Rank        uint32 `json:"rank"`
+	MaxRank     uint32 `json:"max_rank"`
+	SpellID     uint32 `json:"spell_id"`
 	Name        string `json:"name"`
 	Icon        string `json:"icon,omitempty"`
 	Description string `json:"description,omitempty"`

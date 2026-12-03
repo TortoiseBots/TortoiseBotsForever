@@ -52,7 +52,7 @@ The offline seller stocks the neutral, alliance and horde auction houses on its 
 
 | Command | What it does |
 | :--- | :--- |
-| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending sell and buy work, the seller counters, and the buyer's `Buyer=`/`Bought=`/`SkippedBid=`/`SkippedPrice=`/`Spent=` counters. |
+| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending sell and buy work, the seller counters, and the buyer's `Buyer=`/`Bought=`/`Bids=`/`SkippedBid=`/`SkippedPrice=`/`Spent=` counters (`Bids=` counts settled offline bids, `SkippedBid=` listings the configuration refused to bid on). |
 | `.tb ahbot reload` | Re-reads the `AiPlayerbot.AhBot.*` keys, rebuilds the item pool and prices, and re-reads the seller characters. |
 | `.tb ahbot empty` | Removes every seller listing across the houses; a listing with a bid mails the bidder his money back. |
 | `.tb ahbot update` | Runs the expiry sweep and one sell and buy cycle now. |
@@ -105,13 +105,13 @@ The player-side form is `.bot lfg join|status|leave`; it follows the same rules.
 | Command | What it does |
 | :--- | :--- |
 | `.tb guildorder create <bot> <item id> <amount> [farm\|craft\|buy]` | Give a bot in a guild an order. The sender must be able to give orders in that guild. |
-| `.tb guildorder create <bot> enchant ...` | Order an enchant (the giver's item is enchanted by the bot). |
+| `.tb guildorder create <bot> enchant <spell link or id> [hours\|inf] [gold=<copper>] [bring=<item>,<item>]` | Order an enchant the bot knows: the giver's item is enchanted after a Meet. |
 | `.tb guildorder list\|status <bot>\|work <bot> [id]\|cancel <bot>` | Read and drive orders. |
 | `.tb guildorder search <bot> <farm\|craft\|buy\|enchant> [cat=<kind>] <text>` | Search the order catalogue. |
 | `.tb guildorder who [<bot\|guild id>] <craft\|farm\|enchant> <text>` | Find a bot that can make or gather the item. |
 | `.tb guildorder preview <bot> <farm\|craft\|buy> <item> <amount>`, `.tb guildorder steps <bot>` | Preview an order and its steps. |
 | `.tb guildorder access`, `.tb guildorder rank <rank>`, `.tb guildorder reassign <bot> <newBot>` | Bank access, the bots' shared guild rank, and moving an order. |
-| `.tb guildorder meet` | Bring the parties of an enchant order together. |
+| `.tb guildorder meet <bot>` | Bring the parties of an enchant order together. |
 | `.tb craftorder create <bot> <item id> <amount>` / `status <bot>` / `cancel <bot>` | A crafting order with its own status. |
 
 The order store needs the character-database table `tortoise_bots_guild_order`; if it is missing the command answers `store-unavailable` and the module disables persistence instead of failing the server. See [Install](install.md#database).

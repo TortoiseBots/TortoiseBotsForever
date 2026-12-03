@@ -106,8 +106,7 @@ class TestEnchantUpkeepWiring(unittest.TestCase):
         self.assertIn("DisenchantUpkeepWants", host)
         self.assertIn("EnchantUpkeepWants", host)
         self.assertIn("SharesWithRealPlayer", host)
-        self.assertIn("IsItemNeededByGuildOrder", host)
-        self.assertIn("DisenchantRowsHoldItem", host)
+        self.assertIn("IsItemReservedForOrder", host)
 
     def test_disenchant_loot_helper_is_shared_not_copied(self):
         hdr = read(DISENCHANT_HDR)

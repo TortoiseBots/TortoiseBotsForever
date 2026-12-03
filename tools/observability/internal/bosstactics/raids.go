@@ -10,7 +10,7 @@ import (
 )
 
 // raidsCSV is a copy of data/boss/raids.csv: the dashboard binary ships
-// without the repository, so the raid maps the coverage view covers are
+// without the repository, so the raid maps the fight map's rows cover are
 // embedded. A test keeps the copy equal to the committed file.
 //
 //go:embed raids.csv

@@ -11,6 +11,7 @@
 #include "runtime/GuildOrderContract.h"
 
 #include <cstdint>
+#include <vector>
 
 class ChatHandler;
 class Player;
@@ -47,8 +48,11 @@ bool IsEnchantOrderTrader(Player* bot, Player* trader);
 bool HasActiveEnchantErrand(Player* bot);
 
 // True when `itemId` is a reagent of the enchant spell `spellId`: the order
-// reserves it while the row runs (IsItemNeededByGuildOrder).
+// reserves it while the row runs (kept in the order keep set).
 bool IsEnchantReagent(uint32_t spellId, uint32_t itemId);
+// Every reagent id of the enchant spell, in spell order (the order keep set
+// lists them without a bot's spell map).
+std::vector<uint32_t> EnchantReagentsFor(uint32_t spellId);
 
 // Dropped on logout: the Meet request and the trade session are memory-only.
 void ForgetEnchantOrder(uint32_t botGuidLow);

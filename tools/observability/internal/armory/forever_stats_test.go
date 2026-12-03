@@ -8,7 +8,6 @@ import (
 func TestLoadStatsForeverPrefersLiveStats(t *testing.T) {
 	svc := &Service{
 		cfg: Config{
-			Core: "forever",
 			LiveStats: func(guid uint32) (CharacterStats, bool) {
 				if guid == 3125 {
 					return CharacterStats{

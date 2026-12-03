@@ -45,7 +45,7 @@ namespace ai
     constexpr std::int32_t FLIGHT_TRANSPORT_OUTGROWN_MARGIN = 10;
 
     inline bool FlightTransportDestinationUsable(std::uint32_t botLevel, bool botInCapital,
-        std::int32_t destAreaLevel, bool destZoneIsCapital)
+        std::int32_t destAreaLevel, bool destZoneIsCapital, bool allowOutgrown = false)
     {
         // Fail closed: no resolvable area (unloaded tile, cross-map node),
         // no flight. The walk layer never gets to vet a bot that never lands.
@@ -55,7 +55,10 @@ namespace ai
         if (destAreaLevel > (std::int32_t)botLevel + FLIGHT_TRANSPORT_LEVEL_CEILING_OVER_BOT)
             return false;
 
-        if (!destZoneIsCapital &&
+        // An order trip farms where its order says, however low the zone: its
+        // source planner already vetted the ground, so only the leisure
+        // outgrown rule is skipped for it.
+        if (!allowOutgrown && !destZoneIsCapital &&
             destAreaLevel + FLIGHT_TRANSPORT_OUTGROWN_MARGIN < (std::int32_t)botLevel)
             return false;
 

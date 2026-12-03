@@ -123,6 +123,17 @@ namespace ai
         virtual bool isUseful() override;
     };
 
+    // The way off a map the travel graph cannot take a bot off (TravelNodeMap::IsMapIsolated): walk to a teleport
+    // portal on the map that lands elsewhere, use it, and - when the object's own use is refused for a bot - move the
+    // bot to the portal spell's own destination. Pure decisions: policy/travel/IsolatedMapPortalPolicy.h.
+    class UseExitPortalAction : public MovementAction {
+    public:
+        UseExitPortalAction(PlayerbotAI* ai, std::string name = "use exit portal") : MovementAction(ai, name) {}
+
+        virtual bool Execute(Event& event) override;
+        virtual bool isUseful() override;
+    };
+
     class RequestTravelTargetAction : public Action, public Qualified {
     public:
         RequestTravelTargetAction(PlayerbotAI* ai, std::string name = "request travel target") : Action(ai, name), Qualified() {}

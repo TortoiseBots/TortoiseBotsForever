@@ -93,7 +93,9 @@ int main()
         ++passed;
     }
 
-    // 5. Bags count toward have; when have >= want, deliver bank first, else mail, else cannot: travel.
+    // 5. Bags count toward have; when have >= want, deliver bank first, else
+    //    mail. With both out of reach the delivery leg still owns the row:
+    //    a farm spot in the wild must not end no-source with the stock held.
     {
         OrderStepInput in;
         in.type = OrderType::Craft;
@@ -111,7 +113,10 @@ int main()
         assert(DecideOrderStep(in).action == OrderStepAction::DeliverMail);
 
         in.canDeliverMail = false;
-        assert(DecideOrderStep(in).action == OrderStepAction::CannotTravel);
+        OrderStepDecision const away = DecideOrderStep(in);
+        assert(away.action == OrderStepAction::DeliverBags);
+        assert(std::string(away.reason) == "deliver-away");
+        assert(away.remaining == 0);
         ++passed;
     }
 

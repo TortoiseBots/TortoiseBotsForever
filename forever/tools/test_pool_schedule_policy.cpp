@@ -9,8 +9,9 @@
 //   5. target lowered from 200 to 50 logs out the newest first.
 // Plus the rules the cases rest on: alternation by faction, oldest last_logout first, one session per account (ten characters
 // on an account share it), the dead wait and a fight's wait, the shutdown's no-login, the rolled session and offline lengths,
-// the track a vanished row must not lose, the level ladder (its band math, rounding and edge cases, the online target split
-// over the bands, the level cap's hard share at 0/10/100 percent, the pick order and its off switch), and the pass cost
+// the track a vanished row must not lose, an order bot held through its session's end and a target cut, the level ladder (its
+// band math, rounding and edge cases, the online target split over the bands, the level cap's hard share at 0/10/100 percent,
+// the pick order and its off switch), and the pass cost
 // (under 0.5 ms over 2000 bots, and over 2500 mixed-level bots with the ladder running).
 //
 // The simulator applies a pass the way the host scheduler does: a login becomes Loading (it holds a slot) and its session ends
@@ -281,6 +282,38 @@ int main()
         later.now = 5000;
         later.bots.push_back(OnlineBot(2, 2, 0, 9000));
         CHECK(later.Pass().logouts.empty());
+    }
+
+    // (2b) a bot working an open guild order keeps its session: its end and a lowered target leave it alone (another bot goes
+    // instead), a stop still drains it, and it leaves on the first pass after the order is finished.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 2;
+        sim.now = 10 * kMinute;
+        w::PoolBotState working = OnlineBot(1, 1, 0, 1000);          // its session ended long ago
+        working.guildOrder = true;
+        sim.bots.push_back(working);
+        sim.bots.push_back(OnlineBot(2, 2, 0, 1000));
+        w::PoolPass pass = sim.Pass();
+        CHECK(pass.logouts.size() == 1 && pass.logouts[0] == 2);     // the other bot's end is taken, the order bot is not
+        CHECK(pass.logins.empty());                                  // and its slot is not refilled
+        sim.Apply(pass);
+        sim.now += kSecond;
+        CHECK(sim.Pass().logouts.empty());                           // nothing else is due; the held slot stays filled
+        sim.settings.targetOnline = 0;                               // a target cut does not take the order bot either
+        CHECK(sim.Pass().logouts.empty());
+        sim.Find(1)->guildOrder = false;                             // the order finished (or expired): now it leaves
+        w::PoolPass after = sim.Pass();
+        CHECK(after.logouts.size() == 1 && after.logouts[0] == 1);
+    }
+    {
+        Sim sim;
+        sim.settings.targetOnline = 10;
+        sim.now = 10 * kMinute;
+        w::PoolBotState working = OnlineBot(1, 1, 0, sim.now + 10 * kMinute);
+        working.guildOrder = true;
+        sim.bots.push_back(working);
+        CHECK(sim.Pass(true).logouts.size() == 1);                  // `.tb pool stop` is still a hard drain
     }
 
     // (3) a bound bot never logs out: not on its session's end, not on a lowered target, not on a stop; and it does not count.

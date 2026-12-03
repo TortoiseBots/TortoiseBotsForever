@@ -141,10 +141,7 @@ bool ProtectedItem(Player* bot, uint32_t itemId)
 {
     if (!itemId)
         return true;
-    if (tbhost::guild_orders::IsItemNeededByGuildOrder(bot->GetGuildId(), itemId))
-        return true;
-    return TortoiseBots::GuildOrders::DisenchantRowsHoldItem(
-        tbhost::guild_orders::DisenchantQueued(bot->GetGUID().GetCounter()), itemId);
+    return tbhost::guild_orders::IsItemReservedForOrder(bot, itemId);
 }
 
 bool OtherErrand(Player* bot)

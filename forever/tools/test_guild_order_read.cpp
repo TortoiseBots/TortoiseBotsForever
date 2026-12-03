@@ -38,13 +38,37 @@ int main()
         FarmSkill const herbOk{ true, 120 };
         FarmSkill const miningOk{ true, 150 };
 
-        assert(FarmVerdict(false, 0, false, 0, herbOk, miningOk) == OrderReason::NoSource);
-        assert(FarmVerdict(true, 1, false, 0, none, miningOk) == OrderReason::NoSkill);
-        assert(FarmVerdict(true, 75, false, 0, herbLow, miningOk) == OrderReason::LowSkill);
-        assert(FarmVerdict(true, 75, false, 0, herbOk, none) == OrderReason::None);
-        assert(FarmVerdict(false, 0, true, 75, none, miningOk) == OrderReason::None);
+        assert(FarmVerdict(false, 0, 30, false, 0, false, 0, false, 0, herbOk, miningOk, none) == OrderReason::NoSource);
+        assert(FarmVerdict(false, 0, 30, true, 1, false, 0, false, 0, none, miningOk, none) == OrderReason::NoSkill);
+        assert(FarmVerdict(false, 0, 30, true, 75, false, 0, false, 0, herbLow, miningOk, none) == OrderReason::LowSkill);
+        assert(FarmVerdict(false, 0, 30, true, 75, false, 0, false, 0, herbOk, none, none) == OrderReason::None);
+        assert(FarmVerdict(false, 0, 30, false, 0, true, 75, false, 0, none, miningOk, none) == OrderReason::None);
         // Both kinds: an ore-capable bot serves an item whose herb lock is too high.
-        assert(FarmVerdict(true, 300, true, 75, herbLow, miningOk) == OrderReason::None);
+        assert(FarmVerdict(false, 0, 30, true, 300, true, 75, false, 0, herbLow, miningOk, none) == OrderReason::None);
+
+        // Skinning: the knife is part of the source. No profession is noskill,
+        // a knife-less skinner is nosource (the plan and loot stack both
+        // refuse it), a low skill is lowskill, and a covered corpse is ok.
+        FarmSkill const skinLow{ true, 100, true };
+        FarmSkill const skinOk{ true, 200, true };
+        FarmSkill const skinNoKnife{ true, 200, false };
+        assert(FarmVerdict(false, 0, 30, false, 0, false, 0, true, 150, none, none, none) == OrderReason::NoSkill);
+        assert(FarmVerdict(false, 0, 30, false, 0, false, 0, true, 150, none, none, skinLow) == OrderReason::LowSkill);
+        assert(FarmVerdict(false, 0, 30, false, 0, false, 0, true, 150, none, none, FarmSkill{ true, 100, false }) == OrderReason::LowSkill);
+        assert(FarmVerdict(false, 0, 30, false, 0, false, 0, true, 150, none, none, skinNoKnife) == OrderReason::NoSource);
+        assert(FarmVerdict(false, 0, 30, false, 0, false, 0, true, 150, none, none, skinOk) == OrderReason::None);
+        // A node source still serves an item whose skinner has no knife.
+        assert(FarmVerdict(false, 0, 30, true, 1, false, 0, true, 150, herbOk, none, skinNoKnife) == OrderReason::None);
+
+        // Drops: no profession is needed, only a creature the bot can kill.
+        // A mob up to two levels past the bot is ok; a higher one is norange;
+        // a drop source rescues an item no profession serves, and a node
+        // source still serves one whose drop is out of reach.
+        assert(FarmVerdict(true, 5, 30, false, 0, false, 0, false, 0, none, none, none) == OrderReason::None);
+        assert(FarmVerdict(true, 32, 30, false, 0, false, 0, false, 0, none, none, none) == OrderReason::None);
+        assert(FarmVerdict(true, 33, 30, false, 0, false, 0, false, 0, none, none, none) == OrderReason::NoRange);
+        assert(FarmVerdict(true, 40, 30, false, 0, false, 0, false, 0, none, none, none) == OrderReason::NoRange);
+        assert(FarmVerdict(true, 40, 30, true, 1, false, 0, false, 0, herbOk, none, none) == OrderReason::None);
         ++passed;
     }
 

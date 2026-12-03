@@ -25,7 +25,7 @@ This page is the index of the command surfaces the Forever build actually has. E
 | Channel | How you use it | What it carries |
 | :--- | :--- | :--- |
 | **`.bot` chat** | Typed in chat or bound to a macro | Ownership, movement, the party toggles and the panel verbs listed below. Handled by the module's player entry. |
-| **Whisper or party chat** | `/w <BotName> <words>`, or the same words in the bot's party | The bot's own command list (loot, vendors, quests, strategies, training), the automatic fill of an object you use, and, on a server that enables them, the multi-user object words (`use <object>`, `ritual <name>`, `soulstone [name]`) and a guildless player's request to join a bot-run guild. See [Whisper Commands](whispers.md). |
+| **Whisper or party chat** | `/w <BotName> <words>`, or the same words in the bot's party | The bot's own command list (loot, vendors, quests, strategies, training), the automatic fill of an object you use, the bank words (`bank`, `gbank`/`gb`), and, on a server that enables them, the multi-user object words (`use <object>`, `ritual <name>`, `soulstone [name]`) and a guildless player's request to join a bot-run guild. See [Whisper Commands](whispers.md). |
 | **Addon (TBM channel)** | The TortoiseBotsForeverManager addon | Party-wide orders (`action`), roster, inventory, behaviour, blessing, choice, totem, service, loot history, guild orders and run status. See [Addon](addon.md). |
 | **`.tb` console** | A GameMaster in chat, or the server console | Host commands: bot login and group, pool, plans and runs, orders, gear, talents, traces and test helpers. |
 
@@ -70,7 +70,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | Sets the party formation, or that one bot's. | [Party Actions](party-actions.md) |
 | `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies (all states), or restores their kit. | [Party Actions](party-actions.md) |
 | `.bot use [bot]` | The nearest usable object to you (a door, lever, chest, quest object) is used by the best scoped bot, which walks to it. | [Party Actions](party-actions.md) |
-| `.bot trade [bot]` | Opens a trade window with that bot, or with your selected bot. | [Party Actions](party-actions.md) |
+| `.bot trade [bot] [money]` | Opens a trade window with that bot, or with your selected bot, and puts `money` on its side when given. | [Party Actions](party-actions.md) |
 | `.bot downtime [bot]` | Sends the scoped owned alt on its town errand: class trainer, grey junk at a vendor, gear repair, then back to you. Off by default (`TortoiseBots.World.Downtime`). | [Party Actions](party-actions.md) |
 | `.bot stats [<bot>]` | One line about your fleet, or about one bot. | [Bot Panel](bot-panel.md) |
 | `.bot status <bot>` | Its lifecycle stage, whether an AI is attached, the movement word, its focus mark and its master. | [Bot Panel](bot-panel.md#bot-status) |

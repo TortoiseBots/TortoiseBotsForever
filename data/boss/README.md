@@ -26,7 +26,7 @@ and, when a code strategy already answers something, `code_answers.csv`.
 | `code_answers.csv` | the answers that live in C++ (a trigger, action or strategy), with a repo path per claim |
 | `names.json` | spell and creature names (plus known cast ms) used by `build` |
 | `../../tools/boss_data.py` | `build` / `check` / `coverage`; validates every citation and every answer |
-| `../../tools/boss_coverage.py` | the coverage rule shared with the page (`coverage_cases.json` keeps both sides equal) |
+| `../../tools/boss_coverage.py` | the coverage rule, shared with `boss_data.py coverage` (`coverage_cases.json` is its case fixture) |
 | `../../tools/observability/web/data/boss_abilities.json` | generated, committed, served |
 | `../../tools/observability/web/data/trash_abilities.json` | the trash table, minified: it loads with every page, so it stays small |
 
@@ -137,7 +137,7 @@ no boss panel is open; the boss panel wins.
 
 ## `ok=` reasons
 
-The coverage rule (`/coverage` on the page, `boss_data.py coverage` in a
+The coverage rule (`boss_data.py coverage` in a
 checkout) asks, for every ability, whether the bots have an answer for each of
 its needs: `interrupt`, `kill`, `front`, `tail`, `avoid`, `mark`, `dispel`,
 `purge` and `resist`. An ability whose flags derive no need at all shows as
@@ -218,8 +218,7 @@ that answer nothing. Rows come from replaying `data/sql/world` in file-name orde
 so an uncommitted row shows up at once. `--all` prints every line, `--json` the
 machine form, `--fail-on-missing` exits 1 when anything is missing. A `raids.csv`
 row whose map only the trash table has (`--trash-csv`) is skipped, since the
-report is per boss. `--db` refuses (exit 2) a table that hits the daemon's row cap, as a partial read would look complete. The page's
-"Raid coverage" tab reads the same rule from the running world DB.
+report is per boss. `--db` refuses (exit 2) a table that hits the daemon's row cap, as a partial read would look complete.
 
 ## Citations
 

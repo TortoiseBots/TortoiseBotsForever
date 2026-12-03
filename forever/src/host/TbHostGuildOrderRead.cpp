@@ -5,6 +5,9 @@
 #include "host/TbH3.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostGuild.h"
+#include "host/TbHostGuildOrderDrop.h"
+#include "host/TbHostGuildOrderFarm.h"
+#include "host/TbHostGuildOrderSkin.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTown.h"
@@ -25,12 +28,17 @@
 
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "playerbot/GuildOrderEnchants.h"
+#include "playerbot/GuildOrderSources.h"
+#include "playerbot/PlayerbotAI.h"
+#include "PlayerbotAIStorage.h"
 #include "runtime/GuildOrderCategoryPolicy.h"
 #include "runtime/GuildOrderEnchantPolicy.h"
 #include "runtime/GuildOrderReadPolicy.h"
 #include "runtime/GuildOrderSearchPolicy.h"
 #include "runtime/GuildOrderStepHistoryPolicy.h"
 #include "runtime/GuildOrderWhoSearchPolicy.h"
+#include "runtime/GuildOrderWorkPolicy.h"
+#include "runtime/policy/provision/GatherToolPolicy.h"
 
 #include <algorithm>
 #include <cctype>
@@ -123,6 +131,14 @@ FarmSkill BotFarmSkill(Player* bot, uint32_t skillId)
     return skill;
 }
 
+FarmSkill BotSkinSkill(Player* bot)
+{
+    FarmSkill skill = BotFarmSkill(bot, TortoiseBots::prof::SkillSkinning);
+    skill.hasTool = bot && TortoiseBots::HasAnyTool(
+        [bot](uint32_t id) { return bot->HasItemCount(id, 1); }, TortoiseBots::kSkinningKnifeIds);
+    return skill;
+}
+
 // ---- lazy item index: what a guild order can be given for ----
 
 struct RecipeFact
@@ -141,9 +157,11 @@ struct ItemRow
     uint32_t itemClass = 0;
     bool material = false;
     bool craftable = false;
-    uint8_t sources = 0; // SourceHerb | SourceOre
+    uint8_t sources = 0; // SourceHerb | SourceOre | SourceSkin | SourceDrop
     uint16_t herbReq = 0;
     uint16_t oreReq = 0;
+    uint16_t skinReq = 0;
+    uint16_t dropMinLevel = 0; // lowest level of a creature that drops it
     OrderItemCategory category = OrderItemCategory::Other;
 };
 
@@ -151,6 +169,9 @@ struct GatherReq
 {
     uint16_t herbReq = 0;
     uint16_t oreReq = 0;
+    uint16_t skinReq = 0;
+    bool drop = false;
+    uint16_t dropMinLevel = 0;
 };
 
 struct ItemIndex
@@ -226,8 +247,6 @@ std::unordered_map<uint32_t, GatherReq> BuildGatherIndex()
     LootMap refs;
     LoadLootTable("gameobject_loot_template", loot);
     LoadLootTable("reference_loot_template", refs);
-    if (loot.empty())
-        return gathers;
 
     for (auto const& [entry, tpl] : sObjectMgr->GetGameObjectTemplates())
     {
@@ -264,6 +283,35 @@ std::unordered_map<uint32_t, GatherReq> BuildGatherIndex()
             if (slot == 0 || reqSkill < slot)
                 slot = reqSkill;
         }
+    }
+
+    // A leather item is skinned from a creature: the smallest Skinning value
+    // among its creatures is the source's requirement, like a node's lock.
+    tbhost::guild_order_skin::LoadSkinSources();
+    for (auto const& [itemId, sources] : tbhost::guild_order_skin::SkinSourcesSnapshot())
+    {
+        uint32_t req = 0;
+        for (tbhost::guild_order_skin::SkinSource const& source : sources)
+            if (source.reqSkill && (!req || source.reqSkill < req))
+                req = source.reqSkill;
+        if (req)
+            gathers[itemId].skinReq = uint16_t(std::min<uint32_t>(req, 0xFFFF));
+    }
+
+    // A trade good is a drop source through its creatures. No skill is asked;
+    // the lowest creature level is the verdict's kill gate.
+    tbhost::guild_order_drop::LoadDropSources();
+    for (auto const& [itemId, sources] : tbhost::guild_order_drop::DropSourcesSnapshot())
+    {
+        uint32_t level = 0;
+        for (tbhost::guild_order_drop::DropSource const& source : sources)
+            if (source.level && (!level || source.level < level))
+                level = source.level;
+        if (!level)
+            continue;
+        GatherReq& req = gathers[itemId];
+        req.drop = true;
+        req.dropMinLevel = uint16_t(std::min<uint32_t>(level, 0xFFFF));
     }
     return gathers;
 }
@@ -350,8 +398,14 @@ ItemIndex BuildIndex()
                 row.sources |= SourceHerb;
             if (gather->second.oreReq)
                 row.sources |= SourceOre;
+            if (gather->second.skinReq)
+                row.sources |= SourceSkin;
+            if (gather->second.drop)
+                row.sources |= SourceDrop;
             row.herbReq = gather->second.herbReq;
             row.oreReq = gather->second.oreReq;
+            row.skinReq = gather->second.skinReq;
+            row.dropMinLevel = gather->second.dropMinLevel;
         }
         if (!row.sources && !row.craftable && !row.material)
             continue;
@@ -401,6 +455,20 @@ struct BotVerdict
 BotVerdict VerdictFor(Player* bot, OrderType type, ItemRow const& row)
 {
     BotVerdict out;
+    // A bot bound to a real player whose movement kit will not let it leave
+    // (a follow leash, a stay, a guard, a wander row) never walks an order
+    // leg. Refuse the give now instead of storing a row whose every tick
+    // answers "cannot: travel".
+    if (type != OrderType::Enchant)
+    {
+        PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+        if (ai && OrderTravelBlockedByMaster(ai->HasRealPlayerMaster(),
+                tbhost::guild_order_farm::CanDriveFarmTrip(ai)))
+        {
+            out.reason = OrderReason::Grouped;
+            return out;
+        }
+    }
     switch (type)
     {
         case OrderType::Farm:
@@ -415,13 +483,24 @@ BotVerdict VerdictFor(Player* bot, OrderType type, ItemRow const& row)
             }
             FarmSkill const herb = BotFarmSkill(bot, TortoiseBots::prof::SkillHerbalism);
             FarmSkill const mining = BotFarmSkill(bot, TortoiseBots::prof::SkillMining);
-            out.reason = FarmVerdict((row.sources & SourceHerb) != 0, row.herbReq,
-                (row.sources & SourceOre) != 0, row.oreReq, herb, mining);
+            FarmSkill const skinning = BotSkinSkill(bot);
+            out.reason = FarmVerdict((row.sources & SourceDrop) != 0, row.dropMinLevel,
+                uint32_t(bot->GetLevel()),
+                (row.sources & SourceHerb) != 0, row.herbReq,
+                (row.sources & SourceOre) != 0, row.oreReq,
+                (row.sources & SourceSkin) != 0, row.skinReq, herb, mining, skinning);
             if (out.reason == OrderReason::None)
             {
                 bool const herbServes = (row.sources & SourceHerb) && herb.has && herb.value >= row.herbReq;
-                out.skillId = herbServes ? TortoiseBots::prof::SkillHerbalism : TortoiseBots::prof::SkillMining;
-                out.skillValue = herbServes ? herb.value : mining.value;
+                bool const oreServes = !herbServes && (row.sources & SourceOre) && mining.has &&
+                    mining.value >= row.oreReq;
+                bool const skinServes = !herbServes && !oreServes && (row.sources & SourceSkin) &&
+                    skinning.has && skinning.value >= row.skinReq && skinning.hasTool;
+                out.skillId = herbServes ? TortoiseBots::prof::SkillHerbalism
+                    : (oreServes ? TortoiseBots::prof::SkillMining
+                        : (skinServes ? TortoiseBots::prof::SkillSkinning : 0));
+                out.skillValue = herbServes ? herb.value
+                    : (oreServes ? mining.value : (skinServes ? skinning.value : 0));
             }
             return out;
         }
@@ -460,6 +539,17 @@ std::string PlanSourcesToken(OrderType type, ItemRow const& row)
         case OrderType::Enchant: break;
     }
     return "-";
+}
+
+std::string ZoneNameFor(uint32_t zoneId)
+{
+    if (!zoneId)
+        return "-";
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(zoneId);
+    if (!area)
+        return "-";
+    char const* name = area->AreaName[LOCALE_enUS];
+    return name && *name ? name : "-";
 }
 
 std::vector<std::pair<uint32_t, uint32_t>> RecipeReagents(uint32_t spellId)
@@ -840,14 +930,22 @@ bool HandleWho(ChatHandler* handler, Words const& words, Player* sender)
             {
                 FarmSkill const herb = BotFarmSkill(view.bot, TortoiseBots::prof::SkillHerbalism);
                 FarmSkill const mining = BotFarmSkill(view.bot, TortoiseBots::prof::SkillMining);
-                bool const serves = FarmVerdict((row.sources & SourceHerb) != 0, row.herbReq,
-                    (row.sources & SourceOre) != 0, row.oreReq, herb, mining) == OrderReason::None;
+                FarmSkill const skinning = BotSkinSkill(view.bot);
+                bool const serves = FarmVerdict((row.sources & SourceDrop) != 0, row.dropMinLevel,
+                    uint32_t(view.bot->GetLevel()),
+                    (row.sources & SourceHerb) != 0, row.herbReq,
+                    (row.sources & SourceOre) != 0, row.oreReq,
+                    (row.sources & SourceSkin) != 0, row.skinReq, herb, mining, skinning) == OrderReason::None;
                 if (!serves)
                     continue;
                 bool const byHerb = (row.sources & SourceHerb) && herb.has && herb.value >= row.herbReq;
+                bool const byOre = !byHerb && (row.sources & SourceOre) && mining.has &&
+                    mining.value >= row.oreReq;
+                bool const bySkin = !byHerb && !byOre && (row.sources & SourceSkin) &&
+                    skinning.has && skinning.value >= row.skinReq && skinning.hasTool;
                 WhoBot who;
                 who.name = view.name;
-                who.skill = byHerb ? herb.value : mining.value;
+                who.skill = byHerb ? herb.value : (byOre ? mining.value : (bySkin ? skinning.value : 0));
                 who.busy = view.busy;
                 hit.bots.push_back(std::move(who));
                 continue;
@@ -1001,6 +1099,19 @@ bool HandlePreview(ChatHandler* handler, Words const& words, Player* sender)
     else
         verdict.reason = OrderReason::None;
 
+    // A farm order promises the zone the farm leg will walk to, not merely
+    // that the item exists somewhere: the leg farms its own continent only,
+    // so an item whose every source lies across the sea is refused here with
+    // the same verdict the leg would end with, instead of being accepted and
+    // ending nosource a minute later.
+    SourcePlan plan;
+    bool const planReady = type == OrderType::Farm && ai::GuildOrderSourcesReady();
+    if (planReady)
+    {
+        plan = ai::PlanGuildOrderSources(bot, itemId, OrderType::Farm, false);
+        verdict.reason = plan.zones.empty() ? plan.verdict : OrderReason::None;
+    }
+
     std::optional<OrderRecord> const existing = tbhost::guild_orders::FindOrder(botGuidLow);
     bool const replaces = existing.has_value() && !existing->cancelled;
 
@@ -1023,6 +1134,14 @@ bool HandlePreview(ChatHandler* handler, Words const& words, Player* sender)
         rec.S("sources", indexed ? SourcesToken(indexed->sources) : "-");
         if (verdict.skillId)
             rec.P("skill", { std::to_string(verdict.skillId), std::to_string(verdict.skillValue) });
+        // The zone the plan would walk to, named the same way the order row
+        // names it. No zone = nothing to farm there right now.
+        if (!plan.zones.empty())
+        {
+            rec.N("zoneid", plan.zones.front().zoneId)
+                .S("zone", ZoneNameFor(plan.zones.front().zoneId))
+                .N("chance", uint32_t(plan.zones.front().chance));
+        }
     }
     else if (type == OrderType::Craft)
     {

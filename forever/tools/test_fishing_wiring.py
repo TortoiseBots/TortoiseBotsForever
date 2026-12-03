@@ -74,11 +74,25 @@ class TestFishingWiring(unittest.TestCase):
     def test_open_water_is_the_executor_source(self):
         fish = read("forever/src/host/TbHostGuildOrderFish.cpp")
         if MUTATE:
-            fish = fish.replace("addOpenWaterItem(itemId, skill);", "addItem(itemId, skill);")
-        self.assertIn("addOpenWaterItem(itemId, skill)", fish)
+            fish = fish.replace("addOpenWaterItem(row.itemId, skill, row.areaId);",
+                                "addItem(row.itemId, skill);")
+        self.assertIn("addOpenWaterItem(row.itemId, skill, row.areaId)", fish)
         self.assertIn("IsOpenWaterFishingSource", fish)
+        # A pool leftover (Peacebloom at 0.33 %) is not a fish source: only an
+        # area row that really yields the item makes it fishable, and the
+        # errand fishes only in such an area.
+        self.assertIn("`Chance`", fish)
+        self.assertIn("UsefulFishingChance(effectiveChance)", fish)
+        self.assertIn("OpenWaterSourceArea", fish)
+        payload = read("forever/src/host/TbHostGuildOrderFishPure.h")
+        self.assertIn("kUsefulFishingChancePercent", payload)
         host = read("forever/src/host/TbHostFishing.cpp")
         self.assertIn("IsOpenWaterFishingSource", host)
+        self.assertIn("guild_order_fish::OpenWaterSourceArea(itemId, zone)", host)
+        store = read("forever/src/host/TbFishingStore.h")
+        self.assertIn("zoneAllowed", store)
+        travel = read("ai/playerbot/TravelMgr.cpp")
+        self.assertIn("if (zoneAllowed && !zoneAllowed(pointZone))", travel)
 
     def test_fishing_loot_is_no_longer_listed_unported(self):
         features = read("ai/playerbot/UnportedFeatures.h")
@@ -102,9 +116,9 @@ class TestFishingWiring(unittest.TestCase):
     def test_idle_tick_is_wired_and_pauses_the_engine(self):
         mgr = read("forever/src/TbBotMgr.cpp")
         if MUTATE:
-            mgr = mgr.replace("tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);", "")
+            mgr = mgr.replace("tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled && !orderOwnsBot);", "")
         self.assertIn('#include "host/TbHostFishing.h"', mgr)
-        self.assertIn("tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);", mgr)
+        self.assertIn("tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled && !orderOwnsBot);", mgr)
         self.assertIn("tbhost::fishing::HasActiveIdleErrand(me)", mgr)
 
     def test_idle_errand_tick_search_and_guard(self):

@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "DeadValues.h"
+#include "playerbot/GuildOrderSources.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/LowbieGraveyardPolicy.h"
 #include "playerbot/policy/death/SafeRevivePolicy.h"
@@ -51,10 +52,9 @@ GuidPosition GraveyardValue::Calculate()
         }
     }
 
-    WorldSafeLocsEntry const* ClosestGrave = ObjectMgr::instance()->GetClosestGraveyard(
-        WorldLocation(refPosition.getMapId(), refPosition.getX(), refPosition.getY(), refPosition.getZ()),
-        bot->GetTeam(),
-        bot
+    WorldSafeLocsEntry const* ClosestGrave = ClosestGraveyardSafe(bot,
+        refPosition.getMapId(), refPosition.getX(), refPosition.getY(), refPosition.getZ(),
+        bot->GetTeam()
     );
 
     if (!ClosestGrave)
@@ -166,8 +166,18 @@ bool ShouldSpiritHealerValue::Calculate()
     if (ai->HasActivePlayerMaster())
         return false;
 
+    // A bot under a live guild order runs to its body. The spirit healer's
+    // resurrection sickness is what kept the order out of the field for ten
+    // minutes at half strength, and a bot that died while sick (it fought in
+    // the camp that killed it) came back to the healer at another sickness:
+    // the corpse is the shorter road back to the work. A corpse that cannot
+    // be reached, or lies in the pack that killed the bot, still takes the
+    // healer through the safe-revive wait below; the long dead-time gates
+    // still bound a run that never arrives.
+    bool const orderBot = ai::GuildOrderKeepsBotActive(bot);
+
     //Nothing to lose
-    if (ai->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS, bot) || durability < 10)
+    if (!orderBot && (ai->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS, bot) || durability < 10))
         return true;
 
     //Died again after every corpse revive: three failed corpse runs in a row
@@ -180,7 +190,7 @@ bool ShouldSpiritHealerValue::Calculate()
     //The corpse run stays the default; a stalled run is hopped toward the body by
     //find corpse (GhostStallPolicy.h), and only the long dead-time gates below
     //hand a genuinely stuck ghost to the healer.
-    if (deathCount > DEATH_COUNT_BEFORE_REVIVING_AT_SPIRIT_HEALER &&
+    if (!orderBot && deathCount > DEATH_COUNT_BEFORE_REVIVING_AT_SPIRIT_HEALER &&
         !ShouldSkipDeathCountSpiritHeal(bot->GetLevel(), sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster()))
         return true;
 

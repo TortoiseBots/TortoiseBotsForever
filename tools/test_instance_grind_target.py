@@ -123,6 +123,11 @@ struct CanFreeMoveValue { static bool CanFreeTarget(PlayerbotAI*,GuidPosition) {
 struct Event {};
 namespace ai {
 struct GrindTargetValue { static bool IsAllowedInstanceTarget(PlayerbotAI*,Unit*); };
+// The production pick leaves the grind path while a Working craft order
+// waits or an order bot heals from a death; this fixture exercises selection
+// only, so neither ever holds.
+bool GuildOrderCraftWaiting(Player*) { return false; }
+bool GuildOrderRecovering(Player*) { return false; }
 struct AttackAction {
     int attacks=0;
     bool Execute(Event&) { ++attacks; return true; }

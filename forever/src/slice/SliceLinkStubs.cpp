@@ -171,10 +171,10 @@ bool IsSolniusAdd(Unit*) { NoteBoss(); return false; }
 // false exactly as before. StayWalkDueNow is the shared stay-walk rule and is no longer a stand-in either (R9): PositionAction.cpp is in the slice.
 
 // =====================================================================================================================
-// Startup tables of other managers. Owner file: GuildOrderSources.cpp. Nothing is built.
+// Startup tables of other managers. The farm-zone source index is real now
+// (host/TbHostGuildOrderFarm.cpp) and owns both readers the engine's order
+// travel pick asks: GuildOrderSourcesFor and GuildOrderZonesFor.
 // (The enchant catalogue is real now: host/TbHostGuildOrderEnchantIndex.cpp.)
-void BuildGuildOrderSourceIndex() { NotePool(); }
-std::vector<GuildOrderEntrySource> GuildOrderSourcesFor(uint32_t) { NotePool(); return {}; }
 
 // =====================================================================================================================
 // Misc legacy services. Owner files named per line.
@@ -226,9 +226,9 @@ InventoryResult RandomBotFacade::CanEquipUnseenItem(Player* player, uint8 slot, 
 {
     return player ? player->CanEquipNewItem(slot, dest, item, true) : EQUIP_ERR_ITEM_NOT_FOUND;
 }
-// GuildOrderStore.cpp (feature "pool and hire services"): no guild order exists, so nothing is protected and no bag-full note is kept.
+// GuildOrderStore.cpp (feature "pool and hire services"): the keep set is the host's (host/TbHostGuildOrders.cpp);
+// the bag-full note comes from the engine's own call and is not stored.
 namespace TortoiseBots { namespace GuildOrders {
-void RefreshOrderProtectedSet(Player*) { NotePool(); }
 void NoteBagsFull(uint32_t) { NotePool(); }
 } }
 // GuildOrderSources.cpp (same feature): no order is planned, so no bot carries a farm item, waits for a mail or uses a source.
@@ -327,20 +327,18 @@ uint32 TrainerSpendableMoney(PlayerbotAI* ai, TrainerType type)
 }
 
 // =====================================================================================================================
-// The travel chooser and walker call the order store, the guild bank access and the trainer trigger helpers. None is
-// ported, so each answers "nothing exists": no order (Find/RelistEntries are the host's), no bank, no trainer.
+// The travel chooser and walker call the order store, the guild bank access and the trainer trigger helpers. The guild
+// order store and its relist ledger are the host's (host/TbHostGuildOrders.cpp, bridged in TbHostOwnership.cpp), and the
+// auction-leg cycle lives in the host's auction provider: what the legacy travel path still asks here answers "nothing
+// exists" (no legacy supply step, no bank, no trainer).
 // =====================================================================================================================
 namespace TortoiseBots
 {
 namespace GuildOrders
 {
 void SetState(uint32_t, OrderState, OrderReason) { NotePool(); }
-void SetFarmZone(uint32_t, uint32_t, uint8_t, uint32_t, uint32_t) { NotePool(); }
 void SetSupply(uint32_t, SupplyStep, uint32_t, uint32_t, SupplyStep, OrderReason, uint32_t) { NotePool(); }
 void CommitAuctionZone(uint32_t, uint32_t) { NotePool(); }
-void NoteSearchFailed(uint32_t, uint32_t) { NotePool(); }
-void NoteSearchLanded(uint32_t) { NotePool(); }
-void NoteFarmZoneTargetFailed(uint32_t, uint32_t, uint32_t, float, float, float) { NotePool(); }
 uint32_t GuildBankTabCount(uint32_t) { NotePool(); return 0; }
 void NoteBankEmpty(uint32_t, uint32_t) { NotePool(); }
 void NoteMailEmpty(uint32_t, uint32_t) { NotePool(); }
@@ -360,17 +358,9 @@ bool IsOrderFishing(PlayerbotAI*) { NoteMisc(); return false; }
 bool BuyPetitionAction::canBuyPetition(Player*) { NoteMisc(); return false; }
 Unit* GuildOrderAuctioneerNear(PlayerbotAI*, Player*) { NotePool(); return nullptr; }
 uint32 OrderMailboxItems(Player*, uint32) { NotePool(); return 0; }
-std::vector<GuildOrderZoneSlice> GuildOrderZonesFor(int32_t) { NotePool(); return {}; }
-bool GuildOrderPreyHostileToBot(Player*, int32_t) { NotePool(); return false; }
+// GuildOrderPreyAttackableByBot is no longer a stand-in: the farm source index (host/TbHostGuildOrderFarm.cpp) owns it.
 // No spot is screened: every fishing destination counts as guarded and is skipped (LESS: none is walked).
 bool IsFishingSpotGuarded(Player*, WorldPosition const&, float) { NoteMisc(); return true; }
-TortoiseBots::GuildOrders::SourcePlan PlanGuildOrderSources(Player*, uint32_t, TortoiseBots::GuildOrders::OrderType, bool)
-{
-    NotePool();
-    TortoiseBots::GuildOrders::SourcePlan plan;
-    plan.verdict = TortoiseBots::GuildOrders::OrderReason::NoSource;
-    return plan;
-}
 void AdvanceGuildOrderAfterAuction(PlayerbotAI*, Player*, TortoiseBots::GuildOrders::OrderRecord const&, TortoiseBots::GuildOrders::OrderReason) { NotePool(); }
 }
 

@@ -104,7 +104,7 @@ class TestThieveryWiring(unittest.TestCase):
         self.assertGreaterEqual(mgr.count("tbhost::thievery::ForgetBot("), 2,
                                 "logout and finished-session cleanup both forget the state")
         # Free bots only: the tick sits behind bot.free like the other world services.
-        self.assertRegex(mgr, r"if \(bot\.free\)\s*\n\s*tbhost::thievery::TickThievery")
+        self.assertRegex(mgr, r"if \(bot\.free && !orderOwnsBot\)\s*\n\s*tbhost::thievery::TickThievery")
 
     def test_generic_mail_take_leaves_the_service_mail(self):
         mail_action = read(MAIL_ACTION)

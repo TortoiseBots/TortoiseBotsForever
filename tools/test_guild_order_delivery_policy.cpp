@@ -145,6 +145,28 @@ int main()
     CHECK(!DeliverySkipsBanker(1));
     CHECK(!DeliverySkipsBanker(5));
 
+    // The delivery walk keeps its own point: the engine's travel clock expires
+    // on fights, deaths and the flight staging, and taking another candidate
+    // there sends the bot to a farther mailbox.
+    CHECK(DeliveryTripStep(true, true, false) == DeliveryTripAction::Keep);
+    // Our clock ran out (a stop for a fight, a death) or the engine parked the
+    // destination in cooldown: re-arm the same point.
+    CHECK(DeliveryTripStep(true, false, false) == DeliveryTripAction::ReArm);
+    // Another purpose's pick holds the engine target: take ours back.
+    CHECK(DeliveryTripStep(false, true, false) == DeliveryTripAction::ReArm);
+    CHECK(DeliveryTripStep(false, false, false) == DeliveryTripAction::ReArm);
+    // The engine cleared the point after repeated failed moves: spend it,
+    // never walk into the same wall again.
+    CHECK(DeliveryTripStep(false, false, true) == DeliveryTripAction::Spend);
+
+    // A walk that keeps fighting or dying at the same place spends its
+    // budget and hands the stock over from where the bot stands.
+    CHECK(kDeliveryWalkStallSeconds == 8 * 60);
+    CHECK(!DeliveryWalkStalled(0));
+    CHECK(!DeliveryWalkStalled(7 * 60));
+    CHECK(DeliveryWalkStalled(8 * 60));
+    CHECK(DeliveryWalkStalled(9 * 60 + 59));
+
     // One request per bot pending; the drain takes all in arrival order.
     DeliveryQueue queue;
     CHECK(queue.PendingCount() == 0);

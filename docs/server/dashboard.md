@@ -110,7 +110,6 @@ It expects `tools/observability/tortoise-observability`. Its environment variabl
 
 | Variable | Default |
 | :--- | :--- |
-| `TBDASH_CORE` | `forever` |
 | `DB_HOST`, `DB_PORT` | `127.0.0.1`, `3310` |
 | `DB_USER`, `DB_PASSWORD` | `trinity`, `trinity` |
 | `DB_LOGIN`, `DB_CHAR`, `DB_WORLD` | `auth`, `characters`, `world` |
@@ -123,7 +122,7 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 ### Manual start
 
 ```bash
-./tortoise-observability -core forever \
+./tortoise-observability \
   -db-host 127.0.0.1 -db-port 3310 -db-user USER -db-pass PASSWORD \
   -db-name auth -db-char characters -db-world world \
   -http-host 127.0.0.1 -http-port 8095 -udp-host 127.0.0.1 -udp-port 9195 -min-gm-level 2
@@ -149,7 +148,6 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 | **Dungeon runs** | How did the traced runs go? | Run summaries from `-trace-dir`: success rate, clear times, boss kills, wipes, deaths. |
 | **Dungeons** | What is running now? | Instance copies with bots, member health, player badges. |
 | **Raids** | What raid copies hold bots? | Raid copies by group; a bound group links to its Commanders card, an unbound one carries its live fight window with `AiPlayerbot.ObservabilityRaids` on. |
-| **Raid coverage** | Which boss abilities have an answer? | The coded answers and the gaps. |
 | **Progress** | Are bots levelling? | XP per hour, level-up timeline, average gear item level. |
 | **Activity** | What happened? | Quests, rare loot, gathered nodes, kills. |
 | **Guild orders** | What are guild bots doing? | Orders, progress and destinations. |

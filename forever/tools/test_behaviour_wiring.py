@@ -155,12 +155,16 @@ class Hooks(unittest.TestCase):
         The companion route requires an active player master, so it is not a counted bot and records none."""
         for name in ("MoveToTravelTargetAction.cpp", "RpgSubActions.cpp"):
             text = read(ENGINE[name])
-            activations = text.count("ActivateTaxiPathTo(")
+            # The travel-target trip boards through the host's core-handler
+            # seam (tbhost::taxi::Fly, which flies the complete route); the
+            # RPG route still calls the core activation directly.
+            anchor = "tbhost::taxi::Fly(" if name == "MoveToTravelTargetAction.cpp" else "ActivateTaxiPathTo("
+            activations = text.count(anchor)
             flights = text.count("tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight)")
             self.assertGreater(activations, 0, f"{name}: the anchor moved")
             self.assertEqual(flights, activations, f"{name}: one flight recorded per taxi activation")
             self.assertGreater(text.index("tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight)"),
-                               text.index("ActivateTaxiPathTo("))
+                               text.index(anchor))
 
         companion = read(ENGINE["PlayerbotAI.cpp"])
         self.assertEqual(companion.count("ActivateTaxiPathTo("), 1)

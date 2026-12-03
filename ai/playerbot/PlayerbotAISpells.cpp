@@ -810,6 +810,17 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
             if (ai::CastStartBlockedByMove(bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING),
                 !bot->movespline->Finalized(), spellNeedsStandStill))
             {
+                // A bot with no player master has nobody to end its movement
+                // for it. A chase or walk whose spline never finalizes keeps
+                // this refusal coming every tick, while the instant casts (a
+                // shield, a buff) keep working - a healer then stands in a
+                // fight for minutes, self-buffed, dealing nothing. CastSpell's
+                // own StopMoving is never reached for a free bot because this
+                // probe refuses first. Stand it for a combat cast; the next
+                // tick's cast passes the gate.
+                if (!HasActivePlayerMaster() && sServerFacade.IsInCombat(bot) && bot->GetVictim())
+                    bot->StopMoving();
+
                 if (checkResult)
                 {
                     *checkResult = SPELL_FAILED_MOVING;

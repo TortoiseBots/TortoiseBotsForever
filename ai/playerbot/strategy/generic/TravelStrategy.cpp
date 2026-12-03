@@ -143,6 +143,13 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
             NextAction::array(0, new NextAction("request travel target::" + std::to_string((uint32)purpose), relevance), NULL)));
     }
 
+    // An isolated map (nothing but vehicle links off it) is left through one of its portals. The leave-outgrown Grind
+    // request below searches destinations within a radius this map's world sits beyond, so on such a map it can only
+    // come back empty; the portal trip stands above it whenever it applies.
+    triggers.push_back(new TriggerNode(
+        "val::should leave outgrown zone",
+        NextAction::array(0, new NextAction("use exit portal", 6.97f), NULL)));
+
     //Specific named exceptions
     const std::vector<std::tuple<std::string, std::string, float>> StringActions =
     {

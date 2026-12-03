@@ -70,10 +70,14 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
 
     def test_finished_row_holding_gold_parks(self):
         orders = read("forever/src/host/TbHostGuildOrders.cpp")
-        self.assertIn("IsFinished(record.state) && record.guildGoldHeld > 0", orders)
+        # A terminal row parks as a refund stub; a stocked keep row is not
+        # over and keeps watching the bank, so it stays a live row.
+        self.assertIn("IsTerminal(record.state) && record.guildGoldHeld > 0", orders)
         self.assertIn("record.cancelled = true;", orders)
-        # Cancelling a row that still holds gold parks the debt as a stub.
-        self.assertIn("if (it->second.guildGoldHeld > 0)", orders)
+        # Cancelling a row that still holds gold parks the debt as a stub; the
+        # branch-cancel helper decides that per row.
+        self.assertIn("if (row.guildGoldHeld > 0)", orders)
+        self.assertIn("bool CancelBranchRow(", orders)
         self.assertIn("refund stub the refund pass pays", orders)
         reassign = read("forever/src/host/TbHostGuildOrderReassign.cpp")
         self.assertIn("stub.cancelled = true;", reassign)

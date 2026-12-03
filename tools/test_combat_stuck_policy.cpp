@@ -13,6 +13,10 @@
 
 using ai::CombatStuckBlacklistExpiry;
 using ai::COMBAT_STUCK_BLACKLIST_MS;
+using ai::COMBAT_STUCK_NO_DAMAGE_MS;
+using ai::COMBAT_STUCK_NO_DAMAGE_POLL_GAP_MS;
+using ai::CombatStuckNoDamageClockRestarts;
+using ai::CombatStuckNoDamageElapsed;
 using ai::CombatStuckGiveUpReason;
 using ai::ShouldBlacklistCombatStuckEntry;
 using ai::ShouldGiveUpCombatStuckTarget;
@@ -37,6 +41,44 @@ int main()
     CHECK(!ShouldGiveUpCombatStuckTarget(true, true, true, false));
     CHECK(!ShouldGiveUpCombatStuckTarget(true, true, false, true));
     std::cout << "  [PASS] give-up needs a live non-self target\n";
+
+    // A target that has taken no damage at all in the whole combat-stuck
+    // window (still at full health) is given up even while it hits the bot:
+    // the bot cannot damage it, and a healer only has the damage rows being
+    // refused. The live healer standoff (shields only, target at 100 %,
+    // 42 minutes, no give-up) is exactly this case.
+    CHECK(ShouldGiveUpCombatStuckTarget(true, true, false, true, true));
+    CHECK(ShouldGiveUpCombatStuckTarget(true, true, false, false, true));
+    CHECK(!ShouldGiveUpCombatStuckTarget(true, true, false, true, false));
+    CHECK(!ShouldGiveUpCombatStuckTarget(true, false, false, true, true));
+    CHECK(!ShouldGiveUpCombatStuckTarget(true, true, true, true, true));
+    // The default keeps the old behaviour for callers that do not measure it.
+    CHECK(!ShouldGiveUpCombatStuckTarget(true, true, false, true));
+    std::cout << "  [PASS] an unhurt attacker is a standoff, not a fight\n";
+
+    // The no-damage window: five minutes with the target at full health in a fight the bot is in. It is the guard that
+    // the wedged-reach trace could not reach (a prerequisite always outranks its own cast), so the trigger polls it.
+    CHECK(COMBAT_STUCK_NO_DAMAGE_MS == 5u * 60u * 1000u);
+    CHECK(CombatStuckNoDamageElapsed(true, false, true, true, COMBAT_STUCK_NO_DAMAGE_MS));
+    CHECK(!CombatStuckNoDamageElapsed(true, false, true, true, COMBAT_STUCK_NO_DAMAGE_MS - 1));
+    CHECK(!CombatStuckNoDamageElapsed(true, false, true, false, 10u * 60u * 1000u));  // it took damage: a real fight
+    CHECK(!CombatStuckNoDamageElapsed(true, false, false, true, 10u * 60u * 1000u));  // out of combat: nothing to give up
+    CHECK(!CombatStuckNoDamageElapsed(false, false, true, true, 10u * 60u * 1000u));  // corpse: loot it
+    CHECK(!CombatStuckNoDamageElapsed(true, true, true, true, 10u * 60u * 1000u));     // never the bot itself
+    std::cout << "  [PASS] no damage for five minutes ends the standoff\n";
+
+    // The no-damage window follows the fight, not one creature: a carousel of
+    // untouched targets must not restart it, but real damage, a player fight,
+    // a fight that ended between polls, or a fresh bot must.
+    CHECK(COMBAT_STUCK_NO_DAMAGE_POLL_GAP_MS == 30u * 1000u);
+    CHECK(!CombatStuckNoDamageClockRestarts(true, true, true, true, 5000u));
+    CHECK(!CombatStuckNoDamageClockRestarts(true, false, false, false, 5000u));  // target cleared between picks
+    CHECK(CombatStuckNoDamageClockRestarts(true, true, true, false, 5000u));     // the bot hurt it: a real fight
+    CHECK(CombatStuckNoDamageClockRestarts(true, true, false, false, 5000u));    // player target: not a wedge
+    CHECK(CombatStuckNoDamageClockRestarts(false, true, true, true, 0u));        // fight over
+    CHECK(CombatStuckNoDamageClockRestarts(true, true, true, true, COMBAT_STUCK_NO_DAMAGE_POLL_GAP_MS + 1u));
+    CHECK(!CombatStuckNoDamageClockRestarts(true, true, true, true, COMBAT_STUCK_NO_DAMAGE_POLL_GAP_MS));
+    std::cout << "  [PASS] the clock follows the fight across target switches\n";
 
     // Only creature kinds are blacklisted: the entry list is keyed by
     // creature entry and drops grind destinations.

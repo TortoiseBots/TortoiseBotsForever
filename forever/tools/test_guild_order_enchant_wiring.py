@@ -18,6 +18,7 @@ import unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MUTATE = False
 INDEX = "forever/src/host/TbHostGuildOrderEnchantIndex.cpp"
+FARM = "forever/src/host/TbHostGuildOrderFarm.cpp"
 SERVICE = "forever/src/host/TbHostGuildOrderEnchant.cpp"
 HDR = "forever/src/host/TbHostGuildOrderEnchant.h"
 ORDERS = "forever/src/host/TbHostGuildOrders.cpp"
@@ -60,7 +61,11 @@ class TestEnchantWiring(unittest.TestCase):
             self.assertIn(symbol, index, f"missing {symbol} in {INDEX}")
         self.assertNotIn("BuildGuildOrderEnchantIndex", read(STUBS),
                          "the slice stub must be gone once the catalogue is real")
-        self.assertIn("BuildGuildOrderSourceIndex", read(STUBS))
+        # The farm-zone source index is real since the farm-zone feature: the
+        # slice stub must be gone with it, and the host file owns the build.
+        self.assertNotIn("BuildGuildOrderSourceIndex", read(STUBS),
+                         "the slice stub must be gone once the farm index is real")
+        self.assertIn("BuildGuildOrderSourceIndex", read(FARM))
 
     def test_command_surface(self):
         orders = read(ORDERS)
@@ -74,7 +79,8 @@ class TestEnchantWiring(unittest.TestCase):
 
     def test_tick_and_logout_hooks(self):
         orders = read(ORDERS)
-        self.assertIn("IsEnchantReagent(o.itemId, itemId)", orders)
+        self.assertIn("IsEnchantReagent(record.itemId, itemId)", orders)
+        self.assertIn("EnchantReagentsFor(record.itemId)", orders)
         self.assertIn("TickEnchantOrder owns this row", orders)
         self.assertIn("an enchant order runs without work", orders)
         self.assertIn("ForgetEnchantOrder(botGuidLow)", orders)
@@ -110,6 +116,27 @@ class TestEnchantWiring(unittest.TestCase):
         for forbidden in ("DepositItem", "GuildBank", "HandleAutoGuildBankItem"):
             self.assertNotIn(forbidden, service, f"{SERVICE} must not touch the guild bank")
         self.assertIn("mine->SetSpell(record.itemId);", service)
+
+    def test_live_fixes(self):
+        service = service_text()
+        # The spell latch is re-armed when the core clears it on an item change
+        # or a refused CheckCast, so the bot never accepts an unenchanted item.
+        self.assertIn("mine->GetSpell() != record.itemId", service)
+        # Refused opens count too, so a giver who never opens cannot be retried forever.
+        self.assertIn("++session.tries;", service)
+        self.assertIn("else if (session.tries >= ai::kEnchantTradeMaxTries)", service)
+        # A fresh session (no, or another, order) runs the restart downgrade;
+        # populating giverGuidLow first no longer makes it dead code.
+        self.assertIn("bool const freshSession =", service)
+        self.assertIn("if (freshSession)", service)
+        # Giver materials are recorded, the need list refreshes after the trade,
+        # and leftovers are mailed back on completion, timeout or cancel.
+        self.assertIn("add(session.given);", service)
+        self.assertIn("add(record.given);", service)
+        self.assertIn("record.needItems = MissingMaterials(bot, record.itemId);", service)
+        self.assertIn("QueueGivenLeftovers(bot, session, record,", service)
+        self.assertIn("tbhost::guild::SendMailNow", service)
+        self.assertIn("FindNearestMailbox", service)
 
     def test_read_verbs_accept_enchant(self):
         text = read(READ)

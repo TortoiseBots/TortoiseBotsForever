@@ -54,6 +54,7 @@ type GuildOrder struct {
 	ItemID      uint32           `json:"item_id"`
 	ItemName    string           `json:"item_name"`
 	Quality     uint8            `json:"quality"`
+	Icon        string           `json:"icon"`
 	Amount      uint32           `json:"amount"`
 	Hours       uint32           `json:"hours"`
 	Keep        bool             `json:"keep"`
@@ -73,8 +74,14 @@ type GuildOrder struct {
 	WorkedSec   uint32           `json:"worked_sec"`
 	NoGainSec   uint32           `json:"nogain_sec"`
 	GoldCap     uint32           `json:"gold_cap"`
-	GoldUsed    uint32           `json:"guild_gold_used"`
+	GoldCapSet  bool             `json:"gold_cap_set"`
+	GoldDrawn   uint32           `json:"guild_gold_withdrawn"`
+	GoldHeld    uint32           `json:"guild_gold_held"`
+	AhGoldSpent uint32           `json:"ah_gold_spent"`
+	StockTarget uint32           `json:"stock_target"`
 	Need        []GuildOrderNeed `json:"need"`
+	Bring       []GuildOrderNeed `json:"bring,omitempty"`
+	Given       []GuildOrderNeed `json:"given,omitempty"`
 	Cancelled   bool             `json:"cancelled"`
 	CreatedAt   int64            `json:"created_at"`
 	UpdatedAt   int64            `json:"updated_at"`
@@ -115,19 +122,19 @@ const (
 type GuildOrderTracker struct {
 	svc *Service
 
-	mu      sync.RWMutex
-	view    GuildOrdersView
-	steps   map[string][]GuildOrderStep // key: bot guid + created_at
-	seen    map[string]time.Time
-	names   map[uint32]itemName
-	carried bool // the carried column exists (newer module)
-	file    string
-	dirty   bool
+	mu    sync.RWMutex
+	view  GuildOrdersView
+	steps map[string][]GuildOrderStep // key: bot guid + created_at
+	seen  map[string]time.Time
+	names map[uint32]itemName
+	file  string
+	dirty bool
 }
 
 type itemName struct {
 	name    string
 	quality uint8
+	icon    string
 	vendor  bool // sold by a vendor without a stock limit
 }
 
@@ -135,7 +142,7 @@ type itemName struct {
 // so a dashboard restart does not lose it.
 func NewGuildOrderTracker(svc *Service, file string) *GuildOrderTracker {
 	t := &GuildOrderTracker{svc: svc, steps: map[string][]GuildOrderStep{}, seen: map[string]time.Time{},
-		names: map[uint32]itemName{}, carried: true, file: file}
+		names: map[uint32]itemName{}, file: file}
 	if file != "" {
 		if raw, err := os.ReadFile(file); err == nil {
 			if err := json.Unmarshal(raw, &t.steps); err != nil {
@@ -196,17 +203,12 @@ func orderKey(guid uint32, created int64) string {
 // Poll reads the table once and records the changes.
 func (t *GuildOrderTracker) Poll() {
 	now := time.Now()
-	if t.svc != nil && t.svc.isForever() {
-		t.mu.Lock()
-		t.view = GuildOrdersView{Orders: []GuildOrder{}, Relists: []GuildRelist{}, Polled: now.Unix(), Note: "not available on ForeverCore"}
-		t.mu.Unlock()
-		return
-	}
 	orders, err := t.load()
 	if err != nil {
 		t.mu.Lock()
 		if isMissingTableErr(err) {
-			t.view = GuildOrdersView{Orders: []GuildOrder{}, Relists: []GuildRelist{}, Polled: now.Unix(), Note: "not available on ForeverCore"}
+			t.view = GuildOrdersView{Orders: []GuildOrder{}, Relists: []GuildRelist{}, Polled: now.Unix(),
+				Note: "Guild order tables are not installed yet: apply the module's character-database SQL."}
 		} else {
 			t.view.Error = err.Error()
 			t.view.Polled = now.Unix()
@@ -267,6 +269,20 @@ func needText(need []GuildOrderNeed) string {
 	return strings.Join(parts, ", ")
 }
 
+// parseBring reads the module's ticked-reagent list: ids joined by "," (or "-"
+// when the giver brings nothing). The ticked reagents carry no count.
+func parseBring(s string) []GuildOrderNeed {
+	var out []GuildOrderNeed
+	for _, part := range strings.Split(s, ",") {
+		id, err := strconv.ParseUint(strings.TrimSpace(part), 10, 32)
+		if err != nil || id == 0 {
+			continue
+		}
+		out = append(out, GuildOrderNeed{ItemID: uint32(id)})
+	}
+	return out
+}
+
 // parseNeed reads the module's "itemId:count;itemId:count" list.
 func parseNeed(s string) []GuildOrderNeed {
 	var out []GuildOrderNeed
@@ -286,26 +302,13 @@ func parseNeed(s string) []GuildOrderNeed {
 }
 
 func (t *GuildOrderTracker) load() ([]GuildOrder, error) {
-	db := t.svc.db
-	carried := "0"
-	t.mu.RLock()
-	if t.carried {
-		carried = "o.carried"
-	}
-	t.mu.RUnlock()
 	q := `SELECT o.bot_guid, o.guild_id, o.giver_guid, o.parent_bot, o.type, o.item_id, o.amount, o.hours, o.keep,
-		o.delivered, ` + carried + `, o.state, o.reason, o.supply_step, o.supply_item, o.supply_count, o.farm_zone,
-		o.farm_item, o.farm_chance, o.deaths_in_zone, o.worked_total, o.worked_nogain, o.gold_cap,
-		o.guild_gold_withdrawn, o.need_items, o.cancelled,
-		UNIX_TIMESTAMP(o.created_at), UNIX_TIMESTAMP(o.updated_at)
+		o.delivered, o.carried, o.state, o.reason, o.supply_step, o.supply_item, o.supply_count, o.farm_zone,
+		o.farm_item, o.farm_chance, o.deaths_in_zone, o.worked_total, o.worked_nogain, o.gold_cap, o.gold_cap_set,
+		o.guild_gold_withdrawn, o.guild_gold_held, o.ah_gold_spent, o.need_items, o.cancelled,
+		o.bring, o.given, o.stock_target, o.created_at, o.updated_at
 		FROM tortoise_bots_guild_order o`
-	rows, err := db.Query(q)
-	if err != nil && t.carried && strings.Contains(err.Error(), "carried") {
-		t.mu.Lock()
-		t.carried = false
-		t.mu.Unlock()
-		return t.load()
-	}
+	rows, err := t.svc.db.Query(q)
 	if err != nil {
 		return nil, err
 	}
@@ -315,19 +318,22 @@ func (t *GuildOrderTracker) load() ([]GuildOrder, error) {
 	var farmItems []uint32
 	for rows.Next() {
 		var o GuildOrder
-		var keep, cancelled uint8
-		var needRaw string
+		var keep, cancelled, goldCapSet uint8
+		var needRaw, bringRaw, givenRaw string
 		var farmItem uint32
 		var created, updated int64
 		if err := rows.Scan(&o.BotGUID, &o.GuildID, &o.giverGUID, &o.ParentGUID, &o.Type, &o.ItemID, &o.Amount, &o.Hours, &keep,
 			&o.Delivered, &o.Carried, &o.State, &o.Reason, &o.Step, &o.SupplyID, &o.SupplyCount, &o.FarmZone,
-			&farmItem, &o.FarmChance, &o.DeathsZone, &o.WorkedSec, &o.NoGainSec, &o.GoldCap,
-			&o.GoldUsed, &needRaw, &cancelled, &created, &updated); err != nil {
+			&farmItem, &o.FarmChance, &o.DeathsZone, &o.WorkedSec, &o.NoGainSec, &o.GoldCap, &goldCapSet,
+			&o.GoldDrawn, &o.GoldHeld, &o.AhGoldSpent, &needRaw, &cancelled,
+			&bringRaw, &givenRaw, &o.StockTarget, &created, &updated); err != nil {
 			return nil, err
 		}
-		o.Keep, o.Cancelled = keep != 0, cancelled != 0
+		o.Keep, o.Cancelled, o.GoldCapSet = keep != 0, cancelled != 0, goldCapSet != 0
 		o.CreatedAt, o.UpdatedAt = created, updated
 		o.Need = parseNeed(needRaw)
+		o.Bring = parseBring(bringRaw)
+		o.Given = parseNeed(givenRaw)
 		if farmItem != 0 {
 			o.FarmItem = strconv.FormatUint(uint64(farmItem), 10)
 			farmItems = append(farmItems, farmItem)
@@ -337,12 +343,16 @@ func (t *GuildOrderTracker) load() ([]GuildOrder, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	return t.nameOrders(orders, farmItems)
+}
+
+// nameOrders fills bot, guild and item names in a few keyed reads. characters
+// is MyISAM and large, so it is never joined to anything, only looked up by
+// primary key. A ForeverCore enchant order's item_id is a spell, not an item.
+func (t *GuildOrderTracker) nameOrders(orders []GuildOrder, farmItems []uint32) ([]GuildOrder, error) {
 	if len(orders) == 0 {
 		return orders, nil
 	}
-
-	// Names in two short keyed reads: characters is MyISAM and large, so it
-	// is never joined to anything, only looked up by primary key.
 	guids := map[uint32]bool{}
 	guilds := map[uint32]bool{}
 	items := map[uint32]bool{}
@@ -353,11 +363,19 @@ func (t *GuildOrderTracker) load() ([]GuildOrder, error) {
 		}
 		guids[o.giverGUID] = true
 		guilds[o.GuildID] = true
-		items[o.ItemID] = true
+		if o.Type != "enchant" {
+			items[o.ItemID] = true
+		}
 		if o.SupplyID != 0 {
 			items[o.SupplyID] = true
 		}
 		for _, n := range o.Need {
+			items[n.ItemID] = true
+		}
+		for _, n := range o.Bring {
+			items[n.ItemID] = true
+		}
+		for _, n := range o.Given {
 			items[n.ItemID] = true
 		}
 	}
@@ -368,6 +386,17 @@ func (t *GuildOrderTracker) load() ([]GuildOrder, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A row whose bot is gone from the characters table has no name to show
+	// and no bot to cancel it: the module drops it on its next load, and the
+	// page must not carry it in the meantime either.
+	live := orders[:0]
+	for _, o := range orders {
+		if chars[o.BotGUID].name == "" {
+			continue
+		}
+		live = append(live, o)
+	}
+	orders = live
 	guildNames, _ := t.svc.guildNames(keysOf(guilds))
 	names := t.itemNames(keysOf(items))
 
@@ -379,6 +408,20 @@ func (t *GuildOrderTracker) load() ([]GuildOrder, error) {
 		o.Giver = chars[o.giverGUID].name
 		o.Guild = guildNames[o.GuildID]
 		o.ItemName, o.Quality = names[o.ItemID].name, names[o.ItemID].quality
+		o.Icon = names[o.ItemID].icon
+		if o.Type == "enchant" {
+			o.Quality = 0
+			o.ItemName = t.spellName(o.ItemID)
+			o.Icon = ""
+			if t.svc.cfg.Lookups != nil {
+				if sp, ok := t.svc.cfg.Lookups.GetSpell(o.ItemID); ok && sp.Icon != 0 {
+					o.Icon = strconv.FormatUint(uint64(sp.Icon), 10)
+				}
+			}
+			if o.ItemName == "" {
+				o.ItemName = fmt.Sprintf("Spell #%d", o.ItemID)
+			}
+		}
 		o.SupplyName, o.SupplyVend = names[o.SupplyID].name, names[o.SupplyID].vendor
 		if o.FarmItem != "" {
 			id, _ := strconv.ParseUint(o.FarmItem, 10, 32)
@@ -387,9 +430,27 @@ func (t *GuildOrderTracker) load() ([]GuildOrder, error) {
 		for j := range o.Need {
 			o.Need[j].Name = names[o.Need[j].ItemID].name
 		}
+		for j := range o.Bring {
+			o.Bring[j].Name = names[o.Bring[j].ItemID].name
+		}
+		for j := range o.Given {
+			o.Given[j].Name = names[o.Given[j].ItemID].name
+		}
 	}
 	sort.SliceStable(orders, func(i, j int) bool { return orders[i].CreatedAt > orders[j].CreatedAt })
 	return orders, nil
+}
+
+// spellName resolves an enchant order's spell id from the module's ForeverCore
+// spell catalog (ForeverCore keeps spell names in client data, not a world table).
+func (t *GuildOrderTracker) spellName(id uint32) string {
+	if t.svc == nil || t.svc.cfg.Lookups == nil {
+		return ""
+	}
+	if sp, ok := t.svc.cfg.Lookups.GetSpell(id); ok {
+		return sp.Name
+	}
+	return ""
 }
 
 type charInfo struct {
@@ -474,35 +535,42 @@ func (t *GuildOrderTracker) itemNames(ids []uint32) map[uint32]itemName {
 	}
 	t.mu.RUnlock()
 	if len(missing) > 0 {
+		// ForeverCore keeps item data in the module's catalogue, not a world
+		// table; the installed file is the authoritative names.
+		if t.svc.cfg.Items != nil {
+			found := make(map[uint32]itemName, len(missing))
+			for _, id := range missing {
+				if it, ok := t.svc.cfg.Items.Get(id); ok {
+					n := itemName{name: it.Name, quality: uint8(it.Quality)}
+					if it.Icon != 0 {
+						n.icon = strconv.FormatUint(uint64(it.Icon), 10)
+					}
+					found[id] = n
+				}
+			}
+			if len(found) > 0 {
+				t.mu.Lock()
+				for id, n := range found {
+					t.names[id] = n
+				}
+				t.mu.Unlock()
+			}
+		}
 		ph, args := inList(missing)
-		rows, err := t.svc.db.Query(fmt.Sprintf("SELECT entry, name, quality FROM %s.item_template WHERE entry IN (%s)",
+		vrows, err := t.svc.db.Query(fmt.Sprintf("SELECT DISTINCT item FROM %s.npc_vendor WHERE maxcount = 0 AND item IN (%s)",
 			t.svc.cfg.WorldDB, ph), args...)
 		if err == nil {
 			t.mu.Lock()
-			for rows.Next() {
+			for vrows.Next() {
 				var id uint32
-				var n itemName
-				if rows.Scan(&id, &n.name, &n.quality) == nil {
+				if vrows.Scan(&id) == nil {
+					n := t.names[id]
+					n.vendor = true
 					t.names[id] = n
 				}
 			}
 			t.mu.Unlock()
-			rows.Close()
-			vrows, err := t.svc.db.Query(fmt.Sprintf("SELECT DISTINCT item FROM %s.npc_vendor WHERE maxcount = 0 AND item IN (%s)",
-				t.svc.cfg.WorldDB, ph), args...)
-			if err == nil {
-				t.mu.Lock()
-				for vrows.Next() {
-					var id uint32
-					if vrows.Scan(&id) == nil {
-						n := t.names[id]
-						n.vendor = true
-						t.names[id] = n
-					}
-				}
-				t.mu.Unlock()
-				vrows.Close()
-			}
+			vrows.Close()
 		}
 	}
 	t.mu.RLock()

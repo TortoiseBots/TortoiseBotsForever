@@ -19,6 +19,9 @@ namespace ai
     private:
         int GetTargetingPlayerCount(Unit* unit);
         Unit* FindTargetForGrinding(int assistCount);
+        // A skin or drop farm order's own creatures around its spot: the
+        // deliberate hunt that keeps the bot off the zone's ordinary mobs.
+        Unit* FindOrderPrey();
         // Idle-starter fallback: a wider live scan for the nearest in-cap
         // XP mob when the normal pick came back empty and the bot holds no
         // travel destination. Throttled per bot (see

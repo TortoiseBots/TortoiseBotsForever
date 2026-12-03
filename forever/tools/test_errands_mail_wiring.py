@@ -45,6 +45,31 @@ def check_wiring(bot_mgr, conf_dist, errands_cpp, guild_mail_cpp):
         raise AssertionError("TbHostGuildMail.cpp missing HasActiveErrand")
     if "pauseEngineForErrand" not in bot_mgr or "tbhost::errands::HasActiveErrand" not in bot_mgr or "tbhost::guild_mail::HasActiveErrand" not in bot_mgr:
         raise AssertionError("TbBotMgr.cpp missing engine pause during active errand/guild-mail walk")
+    # A live guild order owns the bot: free-will errands must not start, keep
+    # walking or pause its engine while the order leg drives it.
+    if "tbhost::guild_orders::OrderLegDrivesBot(guid.GetCounter())" not in bot_mgr:
+        raise AssertionError("TbBotMgr.cpp missing the guild-order leg errand gate")
+    if "bot.free && _fishingEnabled && !orderOwnsBot" not in bot_mgr:
+        raise AssertionError("TbBotMgr.cpp still starts idle fishing during an order")
+    for gated in ("if (bot.free && !orderOwnsBot)\n            tbhost::thievery::TickThievery(me, diff);",
+                  "if (freePool && _capitalErrandsEnabled && !orderOwnsBot)",
+                  "if (freePool && !orderOwnsBot)\n            tbhost::ah_market::Tick(me, diff);",
+                  "if (freePool && _guildMailEnabled && !orderOwnsBot)",
+                  "(_disenchantUpkeepEnabled || _enchantGearEnabled) && !orderOwnsBot)"):
+        if gated not in bot_mgr:
+            raise AssertionError("TbBotMgr.cpp does not gate this errand on the order: " + gated)
+    if "ClearBotCapitalErrands(guid)" not in bot_mgr or "ClearBotAhMarket(guid)" not in bot_mgr:
+        raise AssertionError("TbBotMgr.cpp missing active-errand cleanup when an order takes the bot")
+    if "ClearBotGuildMail(guid)" not in bot_mgr or "ForgetProfessionUpkeep(guid.GetCounter())" not in bot_mgr:
+        raise AssertionError("TbBotMgr.cpp missing mail/upkeep errand cleanup under an order")
+    if "DisenchantForgetBot(guid.GetCounter())" not in bot_mgr or "TickDisenchantService(me, diff);" not in bot_mgr:
+        raise AssertionError("TbBotMgr.cpp keeps the disenchant service on an ordered bot")
+    # A bot ordered mid-duel stops taking challenges (its own master aside).
+    if "(!orderOwnsBot || challengerIsMaster)" not in errands_cpp:
+        raise AssertionError("TbHostCapitalErrands.cpp still accepts a duel during a guild order")
+    travel_cpp = read("ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp")
+    if "!IsGuildOrderTravelName(getQualifier()) &&\n        (AI_VALUE(bool, \"has guild travel order\") || AI_VALUE(bool, \"has guild order delivery\"))" not in travel_cpp:
+        raise AssertionError("travel chooser still picks a leisure trip while an order leg owns the bot")
 
 
 class TestErrandsMailWiring(unittest.TestCase):

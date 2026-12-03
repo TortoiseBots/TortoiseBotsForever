@@ -21,14 +21,24 @@
 
 namespace TbCharStore
 {
-// One bought listing, written to the journal before its settlement transaction: every field a payout mail needs,
-// so a mail a split or a restart lost can be rebuilt exactly. `RefundDue` is false when the core would write no
-// refund mail for the bidder (no bidder, a seller bid, or no character cache entry), and the settlement must not
-// wait for one.
+// What a journal row settles. A buyout removes the listing and owes the seller's sold mail plus the outbid
+// bidder's refund; a bid leaves the listing and owes only the outbid bidder's refund (the seller is paid by the
+// core when the auction ends). The kind is what a recovery pass branches on.
+enum class JournalKind : std::uint8_t
+{
+    Buyout = 0,
+    Bid = 1
+};
+
+// One settled listing, written to the journal before its settlement transaction: every field a payout mail needs,
+// so a mail a split or a restart lost can be rebuilt exactly. For a bid, `total` is the new bid, and
+// `bidderGuid`/`refund` are the outbid bidder and their money. `RefundDue` is false when there is no outbid bidder
+// (or its money is zero), and the settlement must not wait for a refund mail.
 struct BuyoutRecord
 {
     std::uint32_t auctionId = 0;
     std::uint32_t houseId = 0;
+    JournalKind kind = JournalKind::Buyout;
     std::uint64_t sellerGuid = 0;
     std::uint64_t buyerGuid = 0;
     std::uint64_t bidderGuid = 0;
@@ -53,6 +63,15 @@ struct BuyoutEvidence
 {
     bool auctionListed = false;
     bool soldMail = false;
+    bool refundMail = false;
+};
+
+// What one bid's evidence read says about the auctionhouse row and the refund mail.
+struct BidEvidence
+{
+    bool auctionListed = false;
+    std::uint64_t rowBidder = 0;
+    std::uint64_t rowAmount = 0;
     bool refundMail = false;
 };
 
@@ -108,18 +127,30 @@ inline void ExecuteAsync(std::string const& sql)
     CharacterDatabase.Execute(sql.c_str());
 }
 
-// The buyout journal (TBF #358): one row per bought listing, written before any money moves. A committed buyout
-// transaction can lose its head at a lost connection (the core retries a statement on a new autocommit connection),
-// and a restart loses the in-memory settlement; with the row, the deletion, the seller's sold mail and the bidder's
-// refund are checked from the database and the missing payout is sent again. `auction_id` is the primary key, so a
-// repeat of the insert is a no-op. The module creates the table itself (like the seller registry).
+// The settlement journal (TBF #358): one row per listing the buyer settled, written before any money moves. A
+// committed transaction can lose its head at a lost connection (the core retries a statement on a new autocommit
+// connection), and a restart loses the in-memory settlement; with the row, the deletion, the seller's sold mail,
+// the bid update and the outbid bidder's refund are checked from the database and the missing payout is sent
+// again. `auction_id` is the primary key, so a repeat of the insert is a no-op. The module creates the table itself
+// (like the seller registry).
 inline constexpr char const* kBuyoutTable = "tortoise_bots_ahbot_buyout";
 
 inline bool HasBuyoutJournal(bool* answered = nullptr)
 {
-    return HasColumns(kBuyoutTable, { "auction_id", "house_id", "seller_guid", "buyer_guid", "bidder_guid",
+    return HasColumns(kBuyoutTable, { "auction_id", "house_id", "kind", "seller_guid", "buyer_guid", "bidder_guid",
         "refund", "total", "buyout_price", "deposit", "item_entry", "item_count", "pet_species", "item_context",
         "bonus_ids", "item_guids" }, answered);
+}
+
+// A journal table from before bids: rows are buyouts, and the column the bid settlement reads is added in place.
+inline bool HasBuyoutJournalKind()
+{
+    return HasColumns(kBuyoutTable, { "kind" });
+}
+
+inline void AddBuyoutJournalKind()
+{
+    Execute("ALTER TABLE `tortoise_bots_ahbot_buyout` ADD COLUMN `kind` tinyint unsigned NOT NULL DEFAULT 0 AFTER `auction_id`");
 }
 
 inline void CreateBuyoutJournal()
@@ -127,6 +158,7 @@ inline void CreateBuyoutJournal()
     Execute("CREATE TABLE IF NOT EXISTS `tortoise_bots_ahbot_buyout` ("
         "`auction_id` bigint unsigned NOT NULL,"
         "`house_id` int unsigned NOT NULL,"
+        "`kind` tinyint unsigned NOT NULL DEFAULT 0,"
         "`seller_guid` bigint unsigned NOT NULL,"
         "`buyer_guid` bigint unsigned NOT NULL,"
         "`bidder_guid` bigint unsigned NOT NULL DEFAULT 0,"
@@ -218,6 +250,21 @@ inline std::string BonusListSql(std::vector<std::int32_t> const& ids)
     return Joiner(values);
 }
 
+// The auctionhouse row and bidder-history row a committed bid leaves, appended to the caller's transaction. The
+// core's own place-bid handler writes the same columns (CHAR_UPD_AUCTION_BID, auction_bidders), so a restart
+// rebuilds the posting's bidder; INSERT IGNORE makes a repeated attempt harmless (a split can commit the pair while
+// the update rolls back). Raw statements keep this header usable from the store tests' fakes, which carry no
+// prepared-statement surface.
+inline void AppendBidRow(CharacterDatabaseTransaction trans, BuyoutRecord const& record, std::uint8_t serverFlags)
+{
+    trans->Append(("UPDATE `auctionhouse` SET `bidder` = " + std::to_string(record.buyerGuid) +
+        ", `bidAmount` = " + std::to_string(record.total) +
+        ", `serverFlags` = " + std::to_string(static_cast<std::uint32_t>(serverFlags)) +
+        " WHERE `id` = " + std::to_string(record.auctionId)).c_str());
+    trans->Append(("INSERT IGNORE INTO `auction_bidders` (`auctionId`, `playerGuid`) VALUES (" +
+        std::to_string(record.auctionId) + ", " + std::to_string(record.buyerGuid) + ")").c_str());
+}
+
 // Is the journal row there? The journal write is the settlement's durable memory, so the buyer checks it landed
 // before it moves any money; a lost connection can answer a statement it did in fact commit, and a repeat is a
 // no-op, so a read-back is the honest answer.
@@ -230,14 +277,15 @@ inline std::optional<bool> BuyoutJournaled(std::uint32_t auctionId)
     return result->Fetch()[0].GetUInt64() != 0;
 }
 
-// The journal write that must land before the buyout transaction: the row is the settlement's durable memory.
+// The journal write that must land before the settlement transaction: the row is the settlement's durable memory.
 // True only when the database answered and the row is there.
 inline bool RecordBuyout(BuyoutRecord const& record)
 {
-    Execute("INSERT INTO `tortoise_bots_ahbot_buyout` (`auction_id`, `house_id`, `seller_guid`, `buyer_guid`, "
+    Execute("INSERT INTO `tortoise_bots_ahbot_buyout` (`auction_id`, `house_id`, `kind`, `seller_guid`, `buyer_guid`, "
         "`bidder_guid`, `refund`, `total`, `buyout_price`, `deposit`, `item_entry`, `item_count`, `pet_species`, "
         "`item_context`, `bonus_ids`, `item_guids`) VALUES (" +
         std::to_string(record.auctionId) + ", " + std::to_string(record.houseId) + ", " +
+        std::to_string(static_cast<std::uint32_t>(record.kind)) + ", " +
         std::to_string(record.sellerGuid) + ", " + std::to_string(record.buyerGuid) + ", " +
         std::to_string(record.bidderGuid) + ", " + std::to_string(record.refund) + ", " +
         std::to_string(record.total) + ", " + std::to_string(record.buyoutPrice) + ", " +
@@ -275,7 +323,7 @@ inline std::optional<std::vector<BuyoutRecord>> LoadBuyouts()
     if (count->Fetch()[0].GetUInt64() == 0)
         return std::vector<BuyoutRecord>{};
 
-    QueryResult result = Query("SELECT `auction_id`, `house_id`, `seller_guid`, `buyer_guid`, `bidder_guid`, "
+    QueryResult result = Query("SELECT `auction_id`, `house_id`, `kind`, `seller_guid`, `buyer_guid`, `bidder_guid`, "
         "`refund`, `total`, `buyout_price`, `deposit`, `item_entry`, `item_count`, `pet_species`, `item_context`, "
         "`bonus_ids`, `item_guids` FROM `tortoise_bots_ahbot_buyout` ORDER BY `auction_id`");
     if (!result)
@@ -287,19 +335,21 @@ inline std::optional<std::vector<BuyoutRecord>> LoadBuyouts()
         BuyoutRecord record;
         record.auctionId = fields[0].GetUInt32();
         record.houseId = fields[1].GetUInt32();
-        record.sellerGuid = fields[2].GetUInt64();
-        record.buyerGuid = fields[3].GetUInt64();
-        record.bidderGuid = fields[4].GetUInt64();
-        record.refund = fields[5].GetUInt64();
-        record.total = fields[6].GetUInt64();
-        record.buyoutPrice = fields[7].GetUInt64();
-        record.deposit = fields[8].GetUInt64();
-        record.itemEntry = fields[9].GetUInt32();
-        record.itemCount = fields[10].GetUInt32();
-        record.petSpecies = fields[11].GetUInt32();
-        record.context = std::uint8_t(fields[12].GetUInt8());
-        record.bonusIds = SplitBonusIds(fields[13].GetString());
-        record.itemGuids = SplitGuids(fields[14].GetString());
+        record.kind = fields[2].GetUInt8() == static_cast<std::uint8_t>(JournalKind::Bid) ? JournalKind::Bid
+                                                                                            : JournalKind::Buyout;
+        record.sellerGuid = fields[3].GetUInt64();
+        record.buyerGuid = fields[4].GetUInt64();
+        record.bidderGuid = fields[5].GetUInt64();
+        record.refund = fields[6].GetUInt64();
+        record.total = fields[7].GetUInt64();
+        record.buyoutPrice = fields[8].GetUInt64();
+        record.deposit = fields[9].GetUInt64();
+        record.itemEntry = fields[10].GetUInt32();
+        record.itemCount = fields[11].GetUInt32();
+        record.petSpecies = fields[12].GetUInt32();
+        record.context = std::uint8_t(fields[13].GetUInt8());
+        record.bonusIds = SplitBonusIds(fields[14].GetString());
+        record.itemGuids = SplitGuids(fields[15].GetString());
         rows.push_back(std::move(record));
     } while (result->NextRow());
     return rows;
@@ -319,6 +369,27 @@ inline std::optional<BuyoutEvidence> BuyoutEvidenceFor(std::uint32_t auctionId, 
         return std::nullopt;
     Field* fields = result->Fetch();
     return BuyoutEvidence{ fields[0].GetUInt64() != 0, fields[1].GetUInt64() != 0, fields[2].GetUInt64() != 0 };
+}
+
+// One read for a bid settlement: whether the auction row is still there, which bidder and amount it names, and
+// whether the outbid bidder's refund mail for THIS round is. The amount is what tells a committed bid from a
+// rolled-back one; the mail's gold is part of the match because the same bidder may already hold an outbid mail
+// from an earlier round of the same auction, and its subject would look the same. The mail is the proof the
+// refund is durable, because a split can commit it while the row update rolls back.
+inline std::optional<BidEvidence> BidEvidenceFor(std::uint32_t auctionId, std::uint64_t bidderGuid,
+    std::uint64_t refund, std::string const& refundSubject)
+{
+    QueryResult result = Query("SELECT "
+        "(SELECT COUNT(*) FROM `auctionhouse` WHERE `id` = " + std::to_string(auctionId) + "), "
+        "COALESCE((SELECT `bidder` FROM `auctionhouse` WHERE `id` = " + std::to_string(auctionId) + "), 0), "
+        "COALESCE((SELECT `bidAmount` FROM `auctionhouse` WHERE `id` = " + std::to_string(auctionId) + "), 0), "
+        "(SELECT COUNT(*) FROM `mail` WHERE `receiver` = " + std::to_string(bidderGuid) + " AND `money` = " +
+        std::to_string(refund) + " AND `subject` = '" + refundSubject + "')");
+    if (!result)
+        return std::nullopt;
+    Field* fields = result->Fetch();
+    return BidEvidence{ fields[0].GetUInt64() != 0, fields[1].GetUInt64(), fields[2].GetUInt64(),
+        fields[3].GetUInt64() != 0 };
 }
 
 // The characters database's size in bytes (data plus indexes), for the pool health panel: one information_schema read over

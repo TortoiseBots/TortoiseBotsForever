@@ -203,7 +203,8 @@ std::vector<AhListingView> QueryMarketByItemId(Player* bot, Creature const* auct
     std::vector<AhListingView> out;
     if (!bot || !bot->GetSession() || !itemId)
         return out;
-    AuctionHouseObject* house = FactionHouseOf(auctioneer);
+    AuctionHouseObject* house = auctioneer ? FactionHouseOf(auctioneer)
+                                           : sAuctionMgr->GetAuctionsMap(bot->GetFaction());
     if (!house)
         return out;
 

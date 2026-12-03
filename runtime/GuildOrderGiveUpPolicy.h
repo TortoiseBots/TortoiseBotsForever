@@ -21,9 +21,36 @@ namespace GuildOrders
 // farm zone, moves the bot to the next zone of the plan (wrapping around to
 // the first when the list is exhausted). Only time the bot actually works
 // counts: not while it waits in a group, not while delivering, not while
-// offline.
+// offline. The death count is what happened since the zone last paid: a gain
+// resets it, so a zone that has just killed the bot three times without a new
+// item is not worth standing in any longer.
 inline constexpr uint32_t kZoneMoveWorkedSeconds = 3600;
 inline constexpr uint32_t kZoneMoveDeaths = 3;
+
+// Deaths are grouped by the place they happened, not by the plan's farm zone:
+// most deaths of a bad leg happen on the road to the zone (a camp between the
+// bot and its plan) or on the far side of the zone, and a counter that only
+// watched the zone let nine to eleven deaths pass without a move. One place is
+// one hunting ground, the radius and window the engine's own death-cluster
+// escape uses (ai/playerbot/DeathClusterPolicy.h); a death elsewhere starts a
+// fresh count, so three separate ambushes do not move a healthy zone.
+inline constexpr float kOrderDeathPlaceYd = 300.0f;
+inline constexpr uint32_t kOrderDeathPlaceWindowMs = 15 * 60 * 1000;
+
+// Whether a death at (mapId, x, y) belongs to the same place as the previous
+// one. nowMs/prevMs are WorldTimer milliseconds; the difference is unsigned,
+// so it stays correct across the timer wrap.
+inline bool SameOrderDeathPlace(uint32_t prevMapId, float prevX, float prevY, uint32_t prevMs,
+    uint32_t mapId, float x, float y, uint32_t nowMs)
+{
+    if (!prevMapId || prevMapId != mapId)
+        return false;
+    if (nowMs - prevMs > kOrderDeathPlaceWindowMs)
+        return false;
+    float const dx = x - prevX;
+    float const dy = y - prevY;
+    return dx * dx + dy * dy <= kOrderDeathPlaceYd * kOrderDeathPlaceYd;
+}
 
 // Player-chosen farm time on `.bot order ... [hours|inf]`: whole hours 1-24,
 // or 0 for no time limit (the hours slot carries `inf` on the wire). No
@@ -40,6 +67,16 @@ enum class ZoneMoveTrigger : uint8_t
     Deaths,     // three deaths in this zone: the zone is too dangerous
 };
 
+// A zone the order already gathered the item in is workable through a few
+// empty searches, so only a real dry spell (the worked hour without a new
+// item) re-plans it. The caller also passes the stock it still carries,
+// because the flag itself lives in memory and a restart must not turn a
+// gathered zone back into an unknown one.
+inline bool FarmZoneHasProgress(bool gatheredInZone, uint32_t heldOfItem)
+{
+    return gatheredInZone || heldOfItem > 0;
+}
+
 inline ZoneMoveTrigger ClassifyZoneMove(uint32_t workedSinceNewItemSec, uint32_t deathsInZone)
 {
     if (deathsInZone >= kZoneMoveDeaths)
@@ -49,11 +86,11 @@ inline ZoneMoveTrigger ClassifyZoneMove(uint32_t workedSinceNewItemSec, uint32_t
     return ZoneMoveTrigger::None;
 }
 
-// Next zone of the plan after a move, re-plan or outgrown zone: the zone
-// after the listed one, or the stored index when the current zone is cleared
-// (a farm-rule move bumps the stored index first) or no longer planned.
-// Wraps around to the first when the list is exhausted; the caller treats
-// an empty plan as no source.
+// Next zone of the plan after a move or re-plan: the zone after the listed
+// one, or the stored index when the current zone is cleared (a farm-rule move
+// bumps the stored index first) or no longer planned. Wraps around to the
+// first when the list is exhausted; the caller treats an empty plan as no
+// source.
 inline size_t NextZonePick(bool listed, size_t listedIndex, uint32_t zoneIndex, size_t zoneCount)
 {
     if (zoneCount == 0)
@@ -80,11 +117,44 @@ inline bool SearchZoneMovesExhaustPlan(uint32_t zoneMoves, size_t planZones)
     return zoneMoves > 0 && zoneMoves >= limit;
 }
 
-// Whether the failed-search count moves the zone. Counts only consecutive
-// failures in one zone: a landed search resets it.
-inline bool SearchFailsMoveZone(uint32_t searchFailsInZone)
+// The plan rotates only on a farm verdict: the zone's spots run dry (the
+// failed-search count), three deaths in it, or an hour worked there without a
+// new item. Time spent walking is not a verdict on the zone, so a slow or
+// stalled trip holds the current zone instead of burning the plan.
+
+// A farm item with sources but no zone the bot can use right now (a login
+// still loading, terrain not resident yet) stays off the need list for this
+// long: one bad tick must not park the order for the ten-minute ladder.
+inline constexpr uint32_t kFarmPlanGraceMs = 2 * 60 * 1000;
+
+// `noPlanSinceMs` is 0 while a zone is available. True while the planless
+// stretch has not outlived the grace.
+inline bool FarmPlanGraceActive(uint32_t noPlanSinceMs, uint32_t nowMs)
 {
-    return searchFailsInZone >= kSearchFailZoneMove;
+    return noPlanSinceMs != 0 && nowMs - noPlanSinceMs < kFarmPlanGraceMs;
+}
+
+// The local 150-yard node search keeps offering a node the bot cannot work
+// (a cliff, a wall, another bot's claim): after this many failed attempts in
+// a row the leg walks to the planned zone instead of retrying the same spot.
+// The pause is short: the trip moves the bot on, and a permanent block left
+// a bot standing beside live nodes for the rest of the order. A landed node
+// resets the count.
+inline constexpr uint32_t kGatherMissesBeforeTrip = 1;
+inline constexpr uint32_t kGatherMissPauseMs = 2 * 60 * 1000;
+
+inline bool LocalGatherBlocked(uint32_t gatherMisses, uint32_t lastMissMs, uint32_t nowMs)
+{
+    return gatherMisses >= kGatherMissesBeforeTrip && nowMs - lastMissMs < kGatherMissPauseMs;
+}
+
+// Whether the failed-search count moves the zone. Counts only consecutive
+// failures in one zone: a landed search resets it. A zone that already
+// yielded the item keeps the bot through a few empty spots; only the worked
+// hour without a new item re-plans it.
+inline bool SearchFailsMoveZone(uint32_t searchFailsInZone, bool zoneGathered = false)
+{
+    return !zoneGathered && searchFailsInZone >= kSearchFailZoneMove;
 }
 
 // Auction-house visits that never reach an auctioneer. The search layer
@@ -185,6 +255,16 @@ inline bool DeliveryLostItsStock(OrderState state, OrderReason reason, uint32_t 
 inline uint32_t ReportedHave(uint32_t delivered, uint32_t reportedHave)
 {
     return delivered > reportedHave ? delivered : reportedHave;
+}
+
+// The have figure a pass writes after a gain or a hand-off: what reached the
+// guild plus the leftover the bot still carries, capped at the amount the
+// order asked for. A leftover stack above the quota is stock for a later
+// round, not progress on this one (a finished row must never read 4/3).
+inline uint32_t ReportedHaveOnGain(uint32_t delivered, uint32_t inBags, uint32_t amount)
+{
+    uint32_t const have = delivered + inBags;
+    return amount > 0 && have > amount ? amount : have;
 }
 
 // What the bot carries and has not delivered yet: the live bag and mailbox

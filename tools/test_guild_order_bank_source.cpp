@@ -176,6 +176,17 @@ static void TestTabGrant()
     }
 }
 
+static void TestOrderTravelBlockedByMaster()
+{
+    using namespace TortoiseBots::GuildOrders;
+    // A free bot or a normal companion travels for the order.
+    CHECK(!OrderTravelBlockedByMaster(false, true));
+    CHECK(!OrderTravelBlockedByMaster(false, false));
+    CHECK(!OrderTravelBlockedByMaster(true, true));
+    // A bot bound to a real player whose kit will not leave cannot: refuse.
+    CHECK(OrderTravelBlockedByMaster(true, false));
+}
+
 static void TestBankLaneTiming()
 {
     using namespace TortoiseBots::GuildOrders;
@@ -192,6 +203,7 @@ int main()
 {
     TestBankBeforeTheOtherLegs();
     TestCraftLegNeedsTheRecipeNotStock();
+    TestOrderTravelBlockedByMaster();
     TestTabGrant();
     TestBankLaneTiming();
     std::printf("PASS: test_guild_order_bank_source (%d checks, 0 failed)\n", checks);

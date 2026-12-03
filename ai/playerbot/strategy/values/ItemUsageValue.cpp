@@ -10,8 +10,7 @@
 #include "MountValues.h"
 #include "runtime/policy/provision/AmmoCheatPolicy.h"
 #include "BudgetValues.h"
-#include "runtime/GuildOrderStore.h"
-#include "../../../../runtime/GuildOrderDisenchantPolicy.h"
+#include "host/TbHostGuildOrders.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
@@ -189,24 +188,14 @@ ItemUsage ItemUsageValue::Calculate()
     if (!tbhost::IsItemTemplateUsable(proto))
         return ItemUsage::ITEM_USAGE_NONE;
 
-    // `.bot order` first: the bot keeps the order item, the current supply
-    // item, and (craft orders) the whole reagent tree through recipes it
-    // knows - it must not sell, auction or use them while the order runs.
-    // Above FORCE so an explicit keep/equip order cannot re-route them. The
-    // set lives in the store keyed by order + supply item: this map-thread
-    // gate recomputes it (its spell map is safe to read here) when the
-    // keys changed, and every consumer below only does a set lookup.
-    if (bot->GetGuildId())
-    {
-        TortoiseBots::GuildOrders::RefreshOrderProtectedSet(bot);
-        if (TortoiseBots::GuildOrders::IsOrderProtectedItem(bot, itemId))
-            return ItemUsage::ITEM_USAGE_GUILD_TASK;
-        // Disenchant service results wait for the mailbox: same shield as
-        // order stock, so nothing sells or uses them meanwhile.
-        if (TortoiseBots::GuildOrders::DisenchantRowsHoldItem(
-                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUID().GetCounter()), itemId))
-            return ItemUsage::ITEM_USAGE_GUILD_TASK;
-    }
+    // `.bot order` first: the bot keeps everything its order needs or
+    // produces - it must not sell, auction, destroy or use them while the
+    // order runs. Above FORCE so an explicit keep/equip order cannot re-route
+    // them. One host check covers the order and supply items, the reagent
+    // tree, the need and bring= lists, sub-order items and a disenchant
+    // drop-off still waiting for the mailbox.
+    if (bot->GetGuildId() && tbhost::guild_orders::IsItemReservedForOrder(bot, itemId))
+        return ItemUsage::ITEM_USAGE_GUILD_TASK;
 
     // A tool a recipe requires (Arclight Spanner, Gyromatic Micro-Adjustor,
     // Blacksmith Hammer) stays in the bags: selling or posting it leaves the

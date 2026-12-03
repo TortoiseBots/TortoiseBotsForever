@@ -107,6 +107,48 @@ int main()
         CHECK(std::strcmp(prof::EvaluateGatherNode(danger).code, "danger") == 0, "danger nearby -> danger");
     }
 
+    // 2b. A node is only skipped for a unit that is actually on the bot or would pull it.
+    {
+        prof::GatherThreatFacts t;
+        t.hostile = true;
+        t.alive = true;
+        t.botLevel = 57;
+        t.unitLevel = 10;
+        t.inCombat = true;
+        CHECK(!prof::IsGatherThreat(t), "a grey mob fighting nearby is not a threat");
+
+        t.targetsBot = true;
+        CHECK(!prof::IsGatherThreat(t), "a grey mob on the bot is not a reason to drop the node");
+
+        t.unitLevel = 50;
+        t.targetsBot = true;
+        CHECK(prof::IsGatherThreat(t), "a real mob fighting the bot is a threat");
+
+        t.targetsBot = false;
+        t.inCombat = false;
+        t.wouldAggro = true;
+        CHECK(prof::IsGatherThreat(t), "a real mob that would aggro is a threat");
+
+        t.inCombat = true;
+        t.wouldAggro = true;
+        CHECK(!prof::IsGatherThreat(t), "a mob busy with someone else does not block");
+
+        t.inCombat = false;
+        t.hostile = false;
+        CHECK(!prof::IsGatherThreat(t), "a friendly unit is no threat");
+
+        t.hostile = true;
+        t.alive = false;
+        CHECK(!prof::IsGatherThreat(t), "a corpse is no threat");
+
+        t.alive = true;
+        t.elite = true;
+        t.unitLevel = 40;
+        t.inCombat = false;
+        t.wouldAggro = true;
+        CHECK(prof::IsGatherThreat(t), "a low elite that would aggro is still a threat");
+    }
+
     // 3. Pick policy: settled pairs per class, free points = 0 picks nothing, fishing rejected.
     {
         auto pWar = prof::PickProfessionsToLearn(prof::ClassWarrior, 2, {});

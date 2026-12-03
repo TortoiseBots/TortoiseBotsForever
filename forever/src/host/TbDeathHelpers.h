@@ -6,6 +6,7 @@
 
 #include "MiscPackets.h"           // WorldPackets::Misc::RepopRequest / ResurrectResponse (the typed packets of the two handlers)
 #include "SpellPackets.h"          // WorldPackets::Spells::SelfRes (the typed packet of the self-resurrection handler)
+#include "host/TbGraveyardGuard.h" // the closest-graveyard lookup's AreaTable assertion (no zone below the map = row 0)
 
 // ===============================================================================================================
 // RELEASE SPIRIT (ReleaseSpiritAction.h: ReleaseSpiritAction, AutoReleaseSpiritAction)
@@ -25,6 +26,11 @@ inline bool RepopRequestCompat(Player* bot)
     WorldSession* const session = bot->GetSession();
     if (!session)
         return false;
+    if (bot->IsBeingTeleported() || bot->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION))
+        return false;
+    // The handler ends in Player::RepopAtGraveyard, whose zone lookup asserts the AreaTable row (TbGraveyardGuard.h).
+    if (!RepopZoneSafe(bot))
+        return RepopAtHomebind(bot);
     WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };
     session->HandleRepopRequest(packet);
     return bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
@@ -179,10 +185,11 @@ inline void GroupRemoveMemberCompat(Group* group, ObjectGuid const& guid) { grou
 
 // The graveyard nearest the bot for its team. T `sObjectMgr.GetClosestGraveYard(x, y, z, map, team)` (zone-linked, not proximity-bounded: the
 // caller's own distance test stays). F `ObjectMgr::GetClosestGraveyard(location, team, conditionObject)` (ObjectMgr.cpp:7330: the same zone
-// link, and the graveyard rows' conditions, e.g. the Horde-only Northern Durotar yard). A read; null when there is none.
+// link, and the graveyard rows' conditions, e.g. the Horde-only Northern Durotar yard). A read; null when there is none, and null
+// where the lookup would assert a missing AreaTable row (TbGraveyardGuard.h).
 inline WorldSafeLocsEntry const* ClosestGraveyardCompat(Player* bot)
 {
-    return sObjectMgr->GetClosestGraveyard(*bot, bot->GetTeam(), bot);
+    return ClosestGraveyardSafe(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetTeam());
 }
 
 // T: a Goblin or High Elf bot starts in a custom zone the bot pool excludes, so it comes back through its homebind instead of the racial start

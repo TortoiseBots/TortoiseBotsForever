@@ -405,33 +405,22 @@ bool CastSpellAction::isPossible()
     {
         canReach = true;
     }
+    else if (range == ATTACK_DISTANCE)
+    {
+        canReach = bot->IsWithinMeleeRange(spellTarget);
+    }
     else
     {
-        float dist = tbhost::Distance(bot, spellTarget, ai->IsRanged(bot) ? SizeFactor::CombatReach : SizeFactor::CombatReachWithMelee);
-        if (range == ATTACK_DISTANCE)
-        {
-            canReach = bot->IsWithinMeleeRange(spellTarget);
-        }
-        else
-        {
-            canReach = dist <= (range + sPlayerbotAIConfig.contactDistance);
-            if (!spellId)
-                return false;
+        if (!spellId)
+            return false;
 
-            SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-            if (!pSpellInfo)
-                return false;
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!pSpellInfo)
+            return false;
 
-            uint32 const rangeIdx = pSpellInfo->RangeEntry ? pSpellInfo->RangeEntry->ID : 1;
-            if (range != ATTACK_DISTANCE && rangeIdx != SPELL_RANGE_IDX_COMBAT && rangeIdx != SPELL_RANGE_IDX_SELF_ONLY && rangeIdx != SPELL_RANGE_IDX_ANYWHERE)
-            {
-                float max_range, min_range;
-                if (ai->GetSpellRange(GetSpellName(), &max_range, &min_range))
-                {
-                    canReach = dist < max_range && dist >= min_range;
-                }
-            }
-        }
+        // The same test the reach prerequisite asks (SpellInCastReach): when the two disagree, the prerequisite is
+        // pushed above its own cast, so it wins the tick and the cast never runs.
+        canReach = ai::SpellInCastReach(ai, bot, spellTarget, spellName, range, pSpellInfo);
     }
 
     if(!canReach)

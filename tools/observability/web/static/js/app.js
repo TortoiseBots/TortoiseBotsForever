@@ -877,7 +877,6 @@
     agentmaps: { hash: 'agent-maps', title: 'Agent maps' },
     commanders: { hash: 'commanders', title: 'Commanders' },
     'dungeon-runs': { hash: 'dungeon-runs', title: 'Dungeon runs' },
-    coverage: { hash: 'coverage', title: 'Raid coverage' },
     progress: { hash: 'progress', title: 'Progress' },
     activity: { hash: 'activity', title: 'Activity' },
     guildorders: { hash: 'guild-orders', title: 'Guild orders' },
@@ -967,15 +966,10 @@
     // The debugger with a fight picked (a finished one, or the live view) carries its view in the query: range, filter, aura pick,
     // night, replay place and speed, live window. Every part is checked alone and a bad one is dropped (FdView.fromQuery).
     const fdq = cmdMode === 'debug' && cmdFight && typeof FdView !== 'undefined' ? FdView.fromQuery(q, { live: cmdFight === 'live' }) : null;
-    // #/coverage[/<raid>][?missing=1][&boss=<entry>] is parsed by coverage.js, the one owner of the coverage route.
-    const cov = tab === 'coverage' && typeof Coverage !== 'undefined' && Coverage.parseHash
-      ? Coverage.parseHash(window.location.hash) : null;
-    return { tab, bot: Number.isFinite(bot) ? bot : null, ptab: q.get('p'), demo: q.get('demo') === '1', run: q.get('run'), map: Number.isFinite(map) && map > 0 ? map : null, cmd, cmdMode, cmdFight, cov, group: q.get('group'), fdq };
+    return { tab, bot: Number.isFinite(bot) ? bot : null, ptab: q.get('p'), demo: q.get('demo') === '1', run: q.get('run'), map: Number.isFinite(map) && map > 0 ? map : null, cmd, cmdMode, cmdFight, group: q.get('group'), fdq };
   }
 
   function routeHash(r) {
-    // The coverage route has its own query (missing, boss), owned by coverage.js.
-    if (r.tab === 'coverage' && typeof Coverage !== 'undefined' && Coverage.hash) return Coverage.hash(r.cov || {});
     const q = new URLSearchParams();
     if (r.bot !== null && r.bot !== undefined) {
       q.set('bot', r.bot);
@@ -1004,10 +998,9 @@
   // keeps the open raid tab it already shows, so a profile drawn over the Fight debugger closes back onto it.
   function go(partial, opts) {
     const cur = parseRoute();
-    const next = Object.assign({ tab: state.activeTab, bot: state.profileGuid, ptab: state.profileTab, run: state.activeTab === 'raids' ? state.raids.openKey : state.dungeons.openKey, group: state.raids.openGroup, demo: cur.demo, cmd: cur.cmd, cmdMode: cur.cmdMode, cmdFight: cur.cmdFight, cov: cur.cov, fdq: cur.fdq }, partial);
+    const next = Object.assign({ tab: state.activeTab, bot: state.profileGuid, ptab: state.profileTab, run: state.activeTab === 'raids' ? state.raids.openKey : state.dungeons.openKey, group: state.raids.openGroup, demo: cur.demo, cmd: cur.cmd, cmdMode: cur.cmdMode, cmdFight: cur.cmdFight, fdq: cur.fdq }, partial);
     if (partial.tab && !('bot' in partial)) next.bot = null;
     if (partial.tab && !('run' in partial)) next.run = null;
-    if (partial.tab && partial.tab !== 'coverage' && !('cov' in partial)) next.cov = null;
     if (partial.tab && partial.tab !== state.activeTab && !('cmd' in partial)) {
       next.cmd = null;
       next.cmdMode = null;
@@ -1045,7 +1038,6 @@
     else if (tab === 'dungeons' && state.dungeons.openKey !== prevRunKey) renderDungeons();
     else if (tab === 'raids' && (state.raids.openKey !== prevRaidRun || state.raids.openGroup !== prevRaidGroup)) renderRaids();
     else if (tab === 'commanders' && (fdPage.open !== prevCmd || fdPage.fight !== prevFight || fdPage.pending !== prevPending)) renderCommanders();
-    else if (tab === 'coverage') renderCoverage();
     routeApplied = true;
     if (r.map && tab === 'dungeon-runs') dgSelect(r.map); // #/dungeon-runs?map=209 (the glance panel's links)
     if (r.bot !== null) {
@@ -1075,7 +1067,6 @@
     else if (tab === 'dungeons') renderDungeons();
     else if (tab === 'raids') renderRaids();
     else if (tab === 'dungeon-runs') renderDgRuns();
-    else if (tab === 'coverage') renderCoverage();
     else if (tab === 'agentmaps') renderAgentMaps();
     else if (tab === 'roster') renderBotsTab();
     else if (tab === 'progress') renderProgress();
@@ -1096,11 +1087,11 @@
     if (!on && state.activeTab === 'commanders') go({ tab: 'overview' }, { replace: true });
   }
 
-  // What the game core feeds (GET /api/v1/core): the Raids, Raid coverage and Commanders tabs say so when it does not. The text comes from
+  // What the game core feeds (GET /api/v1/core): the Raids and Commanders tabs say so when it does not. The text comes from
   // CmdView.coreNotice; an older daemon without the route, or the Turtle core, shows no notice.
   function applyCoreNotices() {
     if (typeof CmdView === 'undefined' || !CmdView.coreNotice) return;
-    [['raids', 'core-note-raids'], ['coverage', 'core-note-coverage'], ['commanders', 'core-note-commanders']].forEach(([tab, id]) => {
+    [['raids', 'core-note-raids'], ['commanders', 'core-note-commanders']].forEach(([tab, id]) => {
       const box = document.getElementById(id);
       if (!box) return;
       const text = CmdView.coreNotice(state.core, tab);
@@ -1137,7 +1128,6 @@
     if (tab === 'dungeons') fetchDungeons();
     if (tab === 'raids') fetchRaids();
     if (tab === 'dungeon-runs') fetchDgRuns();
-    if (tab === 'coverage' || tab === 'commanders') { if (typeof covLoad === 'function') covLoad(); }
     if (tab === 'agentmaps') fetchAgentMaps();
     cmdLiveSync(); // the stream serves the Commanders tab: it closes when it is left and reopens when it is shown
   }
@@ -3140,6 +3130,7 @@
     companion: ['companion', 'badge badge-info', 'Owned alt following its player'],
     player: ['player', 'badge badge-success', 'Real player, not a bot'],
     own: ['own', 'badge', 'Player character (offline or unclassified)'],
+    corebot: ['core bot', 'badge', 'A bot of the core\'s own bot system, not run by TortoiseBots'],
   };
   function kindBadge(kind) {
     const b = KIND_BADGE[kind || 'pool'];
@@ -3341,7 +3332,7 @@
       `<button class="chip${active ? ' active' : ''}" data-kind="kind" data-v="${esc(value)}">${esc(label)} <b>${count}</b></button>`;
     const counts = {};
     base.forEach(r => { counts[r.kind] = (counts[r.kind] || 0) + 1; });
-    const order = ['pool', 'hired', 'claimed', 'alt', 'companion', 'player', 'own'];
+    const order = ['pool', 'hired', 'claimed', 'alt', 'companion', 'player', 'own', 'corebot'];
     el.kindChips.innerHTML =
       chip('all', 'Any kind', base.length, state.botsKindFilter === 'all') +
       order.filter(k => counts[k] || state.botsKindFilter === k)
@@ -3514,16 +3505,25 @@
   }
 
   // ---- Guild orders ------------------------------------------------------------
-  // One simple block per order: what, who, state, progress and one sentence on
-  // what the bot does now; the sub-orders it handed out sit right under it.
-  // A click opens the details: where the bot is and heads, the steps so far
-  // and what it looted or bought. Polled every 5 s while the tab is open.
-  const gord = { data: null, error: null, search: '', guild: '', show: 'active', open: {}, seq: 0, fetchedAt: 0 };
+  // One simple block per order: what, who, the type in a word, state, progress
+  // and one sentence on what the bot does now; the sub-orders it handed out sit
+  // right under it. A click opens a per-type stage stepper, where the bot is,
+  // the facts, the steps so far and what it looted or bought. Polled every 5 s
+  // while the tab is open. Rows keep a fixed order and the open state survives
+  // every poll.
+  const gord = { data: null, error: null, search: '', guild: '', show: 'progress', open: {}, seq: 0, fetchedAt: 0, html: '' };
   const GO_FINISHED = { done: 1, mailed: 1, cant: 1, noskill: 1, stocked: 1 };
   const GO_STATE = {
     working: ['Working', 'go-s-work'], waiting: ['Waiting', 'go-s-wait'], delivering: ['Delivering', 'go-s-work'],
     done: ['Done', 'go-s-done'], mailed: ['Mailed', 'go-s-done'], stocked: ['Stocked', 'go-s-done'],
+    ready: ['Ready', 'go-s-wait'], coming: ['Coming', 'go-s-work'], enchanting: ['Enchanting', 'go-s-work'],
     cant: ['Failed', 'go-s-fail'], noskill: ['Failed', 'go-s-fail']
+  };
+  const GO_TYPE = { farm: 'Farm', craft: 'Craft', buy: 'Buy', enchant: 'Enchant' };
+  // Where the bot is looking for the thing it still needs, in plain words.
+  const GO_SOURCE = {
+    bags: 'in its bags and mail', bank: 'from the guild bank', ah: 'on the auction house', farm: 'farmed',
+    craft: 'crafted', sub: 'from another guild bot', need: 'asked you', deliver: 'gathered'
   };
   const GO_REASON = {
     grouped: 'paused while in a group', noskill: 'does not have the profession', lowskill: 'profession skill too low',
@@ -3531,11 +3531,22 @@
     norecipe: 'does not know the recipe', stuck: 'got stuck', bagsfull: 'bags are full', nobank: 'no guild bank access',
     elite: 'only drops from elites', timeout: 'farm time ran out', noprogress: '3 hours without a single item',
     needitems: 'needs items from you', bankdenied: 'the guild bank refused', nobanker: 'cannot reach a guild banker',
-    noauctioneer: 'cannot reach an auctioneer', nolisting: 'nothing fitting on the auction house'
+    noauctioneer: 'cannot reach an auctioneer', nolisting: 'nothing fitting on the auction house',
+    enchant: 'could not enchant the item', bound: 'the item is bound to someone else',
+    needsprofession: 'needs the enchanting profession', cooldown: 'just came and went, try again later',
+    'cannot: travel': 'could not find a route there', walking: 'still walking there',
+    recovering: 'recovering after a death before going back',
+    dangerous: 'every source is too dangerous for the bot\'s level'
   };
   const GO_HOW = {
     bags: 'Looked in its bags and mail for', bank: 'Took from the guild bank:', ah: 'Bought on the auction house:',
     farm: 'Farmed', craft: 'Crafted', sub: 'Asked another bot for', need: 'Asked you for', deliver: 'Took it to the guild bank'
+  };
+  const GO_TRAIL = {
+    loot: 'Looted', gather: 'Gathered', skin: 'Skinned', roll: 'Won a roll', 'roll pending': 'Roll pending',
+    'vendor buy': 'Bought from a vendor', 'vendor sell': 'Sold to a vendor', 'AH buy': 'Bought on the auction house',
+    'AH list': 'Listed on the auction house', 'AH relist': 'Relisted the surplus',
+    'AH relist failed': 'Could not relist the surplus', mail: 'Mail', died: 'Died to'
   };
 
   function goFetch() {
@@ -3579,20 +3590,98 @@
   }
   const goB = s => `<strong>${esc(s)}</strong>`;
 
+  // A reason in plain words; an unknown internal token is never shown raw.
+  function goReason(r) {
+    r = String(r == null ? '' : r).trim();
+    if (!r || r === '-') return '';
+    if (GO_REASON[r]) return GO_REASON[r];
+    return r.replace(/[:_|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function goKids(kids, guid) {
+    return (kids && kids.get && kids.get(guid)) || [];
+  }
+  function goNeedsYou(o) {
+    return !GO_FINISHED[o.state] && ((o.need || []).length > 0 || o.reason === 'needitems');
+  }
+  function goTreeRunning(o, kids) {
+    if (!GO_FINISHED[o.state]) return true;
+    return goKids(kids, o.bot_guid).some(c => goTreeRunning(c, kids));
+  }
+  // The tab's three groups: waiting (on the player or on a hold such as a
+  // group), in progress (the rest still running) and finished.
+  function goTreeWaiting(o, kids) {
+    if (goTreeNeedsYou(o, kids)) return true;
+    return goTreeRunning(o, kids) && [o].concat(goKids(kids, o.bot_guid)).some(x => x.state === 'waiting');
+  }
+  function goGroup(o, kids) {
+    if (!goTreeRunning(o, kids)) return 'finished';
+    return goTreeWaiting(o, kids) ? 'waiting' : 'progress';
+  }
+  function goTreeNeedsYou(o, kids) {
+    if (goNeedsYou(o)) return true;
+    return goKids(kids, o.bot_guid).some(c => goTreeNeedsYou(c, kids));
+  }
+  // Needs you first, then running, then finished; newest first inside a group,
+  // the bot name as the stable tie-break. Children stay oldest first under
+  // their parent, the order the bot handed them out.
+  function goRank(o, kids) {
+    if (goTreeNeedsYou(o, kids)) return 0;
+    return goTreeRunning(o, kids) ? 1 : 2;
+  }
+  function goSortOrders(list, kids) {
+    return list.slice().sort((a, b) => {
+      const ra = goRank(a, kids), rb = goRank(b, kids);
+      if (ra !== rb) return ra - rb;
+      if (a.created_at !== b.created_at) return b.created_at - a.created_at;
+      return String(a.bot || '').localeCompare(String(b.bot || ''));
+    });
+  }
+  function goSortKids(list) {
+    return list.slice().sort((a, b) => (a.created_at - b.created_at) || String(a.bot || '').localeCompare(String(b.bot || '')));
+  }
+  // The guild select: full names, in-progress orders per guild, All first. It
+  // is hidden while there is only one guild.
+  function goGuildChoices(roots, kids) {
+    const names = [...new Set(roots.map(o => o.guild).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    if (names.length < 2) return [];
+    const count = new Map(names.map(n => [n, 0]));
+    let all = 0;
+    roots.forEach(o => {
+      if (!goTreeRunning(o, kids)) return;
+      all++;
+      if (count.has(o.guild)) count.set(o.guild, count.get(o.guild) + 1);
+    });
+    return [{ value: '', label: `All guilds (${all})` }].concat(names.map(n => ({ value: n, label: `${n} (${count.get(n)})` })));
+  }
+  function goTypeLabel(o) {
+    return GO_TYPE[o.type] || 'Order';
+  }
+  function goHave(o) {
+    return Math.min((o.delivered || 0) + (o.carried || 0), o.amount || 0);
+  }
+
   // One plain sentence: what the bot does right now.
   function goNow(o, kids) {
+    kids = kids || [];
     const item = o.supply_name || o.item_name;
     const n = o.supply_count ? `${o.supply_count}× ` : '';
     if (o.state === 'done') return `Delivered ${goB(o.amount + '× ' + o.item_name)} to the guild bank.`;
     if (o.state === 'mailed') return `Mailed ${goB(o.item_name)} to the guild master.`;
     if (o.state === 'stocked') return 'The guild bank holds the amount; refills when it drops.';
-    if (o.state === 'cant' || o.state === 'noskill') return `Gave up: ${esc(GO_REASON[o.reason] || o.reason)}.`;
+    if (o.state === 'ready') return 'The enchant is ready; meet the bot with the item.';
+    if (o.state === 'coming') return 'Coming to you to cast the enchant.';
+    if (o.state === 'enchanting') return 'Enchanting your item.';
+    if (o.state === 'cant' || o.state === 'noskill') {
+      const why = goReason(o.reason);
+      return `Gave up${why ? `: ${esc(why)}` : ''}.`;
+    }
     if ((o.need || []).length) return `Waiting for you: bring ${o.need.map(x => goB(x.count + '× ' + (x.name || x.item_id))).join(', ')} (trade, mail or guild bank).`;
     if (o.reason === 'grouped') return 'Paused while in a group.';
     switch (o.step) {
       case 'bags': return `Checking its bags and mail for ${goB(n + item)}.`;
       case 'bank': return `Getting ${goB(n + item)} from the guild bank.`;
-      case 'ah': return `Buying ${goB(n + item)} on the auction house.`;
+      case 'ah': return o.type === 'buy' ? `Looking for ${goB(n + item)} on the auction house.` : `Buying ${goB(n + item)} on the auction house.`;
       case 'farm': return o.supply_vendor ? `Buying ${goB(n + item)} from a vendor.`
         : `Farming ${goB(n + item)}${o.farm_zone ? ` in ${goB(getZoneName(o.farm_zone))}` : ''}.`;
       case 'craft': return `Crafting ${goB(n + item)}.`;
@@ -3602,18 +3691,23 @@
       }
       case 'deliver': return o.reason === 'bagsfull' ? 'Wants to deliver, but its bags are full.' : 'Taking it to the guild bank.';
     }
-    if (o.type === 'farm' && o.farm_zone) return `Farming ${goB(o.item_name)} in ${goB(getZoneName(o.farm_zone))}.`;
+    if (o.type === 'buy') return `Looking for ${goB(o.item_name)} on the auction house.`;
+    if (o.type === 'craft') return 'Working out what the recipe still needs.';
+    if (o.type === 'enchant') return `Gathering the materials for ${goB(o.item_name)}.`;
+    if (o.type === 'farm') {
+      return o.farm_zone ? `Farming ${goB(o.item_name)} in ${goB(getZoneName(o.farm_zone))}.` : `Getting ready to farm ${goB(o.item_name)}.`;
+    }
     return 'Just started.';
   }
 
   function goBar(o) {
     const want = Math.max(1, o.amount || 1);
-    const done = Math.min(100, (o.delivered / want) * 100);
-    return `<span class="go-bar" title="${esc(o.delivered)} of ${esc(o.amount)} in the guild bank"><span style="width:${done}%"></span></span><span class="go-count mono">${esc(o.delivered)}/${esc(o.amount)}</span>`;
+    const done = Math.min(100, ((o.delivered || 0) / want) * 100);
+    return `<span class="go-bar" title="${esc(o.delivered || 0)} of ${esc(o.amount)} in the guild bank"><span style="width:${done}%"></span></span><span class="go-count mono">${esc(o.delivered || 0)} / ${esc(o.amount || 0)} delivered</span>`;
   }
 
   function goPill(o) {
-    const [label, cls] = GO_STATE[o.state] || [o.state, 'go-s-work'];
+    const [label, cls] = GO_STATE[o.state] || ['Working', 'go-s-work'];
     return `<span class="go-pill ${cls}">${esc(label)}</span>`;
   }
 
@@ -3629,10 +3723,11 @@
     if (!out.length) return '<p class="go-muted">Nothing yet.</p>';
     return `<ul class="go-hist">${out.reverse().map(g => {
       const s = g.end;
+      const why = goReason(s.reason);
       const what = s.state === 'done' ? 'Delivered to the guild bank'
         : s.state === 'mailed' ? 'Mailed to the guild master'
-        : s.step && s.step !== '-' ? `${esc(GO_HOW[s.step] || s.step)}${s.item_name && s.step !== 'deliver' ? ` ${goB(s.item_name)}` : ''}${s.step === 'farm' && s.farm_zone ? ` in ${esc(getZoneName(s.farm_zone))}` : ''}`
-        : s.state === 'waiting' ? `Waiting${s.reason && s.reason !== '-' ? ` (${esc(GO_REASON[s.reason] || s.reason)})` : ''}` : 'Started';
+        : s.step && s.step !== '-' ? `${esc(GO_HOW[s.step] || 'Worked on it')}${s.item_name && s.step !== 'deliver' ? ` ${goB(s.item_name)}` : ''}${s.step === 'farm' && s.farm_zone ? ` in ${esc(getZoneName(s.farm_zone))}` : ''}`
+        : s.state === 'waiting' ? `Waiting${why ? ` — ${esc(why)}` : ''}` : 'Started';
       const notes = [];
       if (s.delivered > g.start.delivered) notes.push(`+${s.delivered - g.start.delivered} delivered`);
       if (s.deaths_in_zone > g.start.deaths_in_zone) notes.push(`died ${s.deaths_in_zone - g.start.deaths_in_zone}×`);
@@ -3646,7 +3741,7 @@
     const rows = trail.filter(t => t.at >= (o.created_at || 0) - 60 && t.kind !== 'died').slice(0, 10);
     if (!rows.length) return '<p class="go-muted">Nothing yet.</p>';
     return `<ul class="go-hist">${rows.map(t => `<li><span class="go-time">${esc(goClock(t.at))}</span>
-      <span>${esc(t.kind)}${t.item ? ` <span class="quality-text-${esc(t.quality || 1)}">${esc(t.item)}</span>` : ''}</span></li>`).join('')}</ul>`;
+      <span>${esc(GO_TRAIL[t.kind] || 'Action')}${t.item ? ` <span class="quality-text-${esc(t.quality || 1)}">${esc(t.item)}</span>` : ''}</span></li>`).join('')}</ul>`;
   }
 
   function goWhere(o) {
@@ -3659,117 +3754,308 @@
     return s + '.';
   }
 
-  // The fixed order a bot tries for each material; the current one is lit, so
-  // it is plain what comes next when this way fails.
-  const GO_LADDER = [['bags', 'bags & mail'], ['bank', 'guild bank'], ['ah', 'auction house'],
-    ['farm', 'farm / craft'], ['sub', 'another guild bot'], ['need', 'ask you'], ['deliver', 'deliver']];
-  function goPlan(o) {
-    if (GO_FINISHED[o.state]) return '';
-    const cur = o.step === 'craft' ? 'farm' : o.step;
-    const at = GO_LADDER.findIndex(([k]) => k === cur);
-    const what = o.supply_name && o.step !== 'deliver' ? ` for ${goB(o.supply_name)}` : '';
-    return `<div class="go-plan"><span class="go-muted">Plan${what}:</span> ${GO_LADDER.map(([k, label], i) =>
-      `<span class="${i === at ? 'go-plan-now' : i < at ? 'go-plan-past' : ''}">${esc(label)}</span>`).join(' <span class="go-muted">→</span> ')}</div>`;
+  // The zone a farm order works or last worked, if it names one.
+  function goZone(o) {
+    if (o.farm_zone) return getZoneName(o.farm_zone);
+    const steps = o.steps || [];
+    for (let i = steps.length - 1; i >= 0; i--) if (steps[i].farm_zone) return getZoneName(steps[i].farm_zone);
+    return '';
+  }
+  // When the current stage started: the newest history row that shows it.
+  function goSince(o, pred) {
+    const steps = o.steps || [];
+    for (let i = steps.length - 1; i >= 0; i--) if (pred(steps[i])) return steps[i].at;
+    return o.created_at || o.updated_at || 0;
+  }
+  // The materials a craft order needs, each with where the bot looks for it. A
+  // child order is the sub-order that supplies that material.
+  function goReagents(o, ch) {
+    ch = ch || [];
+    const out = [];
+    const seen = new Set();
+    const add = (id, name, count, source, note, mini, done) => {
+      const key = id || name;
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      out.push({ name: name || `item ${id || '?'}`, count: count || 0, source, note: note || '', mini: mini || '', done: !!done });
+    };
+    ch.forEach(c => add(c.item_id, c.item_name, c.amount, `from ${c.bot} (sub-order)`,
+      `${c.delivered || 0} / ${c.amount || 0} delivered`, `${c.bot_guid}:${c.created_at}`,
+      c.state === 'done' || c.state === 'mailed' || c.state === 'stocked'));
+    (o.need || []).forEach(n => add(n.item_id, n.name, n.count, 'asked you', 'waiting for you', '', false));
+    (o.bring || []).forEach(n => add(n.item_id, n.name, n.count, 'you bring it', '', '', false));
+    if (o.supply_name && o.step !== 'deliver') {
+      let source = GO_SOURCE[o.step] || 'still finding a source';
+      if (o.step === 'sub') {
+        const k = ch.find(c => c.item_id === o.supply_item && !GO_FINISHED[c.state]);
+        if (k) source = `from ${k.bot} (sub-order)`;
+      }
+      add(o.supply_item, o.supply_name, o.supply_count, source, '', '', false);
+    }
+    return out;
   }
 
-  function goDetails(o) {
+  // The stages the row's own state, step and history prove, per order type:
+  // done, current (with the moment it started), pending or failed (with the
+  // reason in words). Nothing is invented; a stage without evidence stays grey.
+  function goStages(o, ch) {
+    const steps = o.steps || [];
+    const ok = o.state === 'done' || o.state === 'mailed' || o.state === 'stocked';
+    const failed = !ok && (o.state === 'cant' || o.state === 'noskill');
+    const why = goReason(o.reason);
+    const amount = o.amount || 1;
+    const have = goHave(o);
+    const item = o.item_name || 'the item';
+    const seen = pred => steps.some(pred);
+    const at = pred => goSince(o, pred);
+    const out = [];
+    const add = (label, state, detail, since, rows) => out.push({
+      label, state, detail: detail || '', since: state === 'current' ? since || 0 : 0,
+      reason: state === 'failed' ? why : '', rows: rows || null
+    });
+    const build = (labels, details, cur, failAt, since) => {
+      for (let i = 0; i < labels.length; i++) {
+        let state;
+        if (failAt >= 0) state = i === failAt ? 'failed' : i < failAt ? 'done' : 'pending';
+        else state = i < cur ? 'done' : i === cur ? 'current' : 'pending';
+        add(labels[i], state, details[i], since[i]);
+      }
+    };
+
+    if (o.type === 'farm') {
+      const zone = goZone(o);
+      const deliver = o.step === 'deliver' || o.state === 'delivering';
+      const checked = ok || deliver || failed || !!zone || o.step === 'farm' || seen(s => s.farm_zone || s.step === 'farm');
+      const state0 = checked ? 'done' : 'current';
+      const state1 = ok || deliver || zone ? 'done' : state0 === 'done' && !failed ? 'current' : 'pending';
+      const state2 = ok || deliver ? 'done' : failed ? 'failed' : 'current';
+      const state3 = ok ? 'done' : deliver && !failed ? 'current' : 'pending';
+      add('Check bags & mail', state0, 'its bags and mail', at(s => s.step === 'bags'));
+      add('Travel to zone', state1, zone || 'no zone planned yet', at(s => s.farm_zone || s.step === 'farm'));
+      add('Gather / hunt', state2, `${have} of ${amount} gathered`, at(s => s.farm_zone));
+      add('Deliver (bank or mail)', state3, 'to the guild bank or your mailbox', at(s => s.step === 'deliver' || s.state === 'delivering'));
+      return out;
+    }
+
+    if (o.type === 'buy') {
+      const deliver = o.step === 'deliver' || o.state === 'delivering';
+      let cur;
+      if (ok) cur = 4;
+      else if (deliver) cur = 3;
+      else if (o.step === 'ah') cur = 1;
+      else cur = 0;
+      const failAt = !failed ? -1 : deliver || have > 0 ? 3 : 1;
+      build(['Check bags & mail', 'Auction house', 'Collect from mailbox', 'Deliver'],
+        ['its bags and mail', `looking for ${item}`, 'the bought items arrive by mail', 'to the guild bank or your mailbox'],
+        cur, failAt,
+        [at(s => s.step === 'bags'), at(s => s.step === 'ah'), at(s => s.step === 'deliver'), at(s => s.step === 'deliver')]);
+      return out;
+    }
+
+    if (o.type === 'craft') {
+      const deliver = o.step === 'deliver' || o.state === 'delivering';
+      let cur;
+      if (ok) cur = 3;
+      else if (deliver) cur = 2;
+      else if (have > 0) cur = 1;
+      else cur = 0;
+      let failAt = -1;
+      if (failed) {
+        if (deliver) failAt = 2;
+        else if (have > 0 || o.state === 'noskill' || o.reason === 'lowskill' || o.reason === 'norecipe') failAt = 1;
+        else failAt = 0;
+      }
+      const rows = goReagents(o, ch);
+      build(['Reagents', 'Craft', 'Deliver'],
+        ['', `${have} of ${amount} crafted`, 'to the guild bank or your mailbox'],
+        cur, failAt,
+        [at(s => s.reason === 'needitems' || (s.need && s.need !== '-')), at(s => s.delivered > 0 || s.state === 'delivering'), at(s => s.step === 'deliver')]);
+      out[0].rows = rows.length ? rows : null;
+      if (!rows.length) out[0].detail = out[0].state === 'done' ? 'all reagents gathered' : 'looking for the recipe materials';
+      return out;
+    }
+
+    // Enchant.
+    const ready = o.state === 'ready' || o.state === 'coming' || seen(s => s.state === 'ready' || s.state === 'coming');
+    let cur;
+    if (ok) cur = 4;
+    else if (o.state === 'enchanting') cur = 2;
+    else if (ready) cur = 1;
+    else cur = 0;
+    let failAt = -1;
+    if (failed) {
+      if (o.reason === 'enchant' || o.reason === 'bound') failAt = 2;
+      else if (ready) failAt = 1;
+      else failAt = 0;
+    }
+    const need = (o.need || []).map(n => `${n.count ? n.count + '× ' : ''}${n.name || n.item_id}`).join(', ');
+    build(['Materials', 'Meet', 'Enchant', 'Done'],
+      [need ? `you bring ${need}` : 'in its bags and mail', 'the bot meets you in its capital', 'in the trade', 'the enchant is on your item'],
+      cur, failAt,
+      [at(s => s.reason === 'needitems'), at(s => s.state === 'ready' || s.state === 'coming'), at(s => s.state === 'enchanting'), at(s => s.state === 'done')]);
+    return out;
+  }
+
+  // Horizontal on a wide screen, one per line on a narrow one.
+  function goStepper(o, ch) {
+    const stages = goStages(o, ch);
+    const done = stages.every(s => s.state === 'done');
+    const secs = Math.max(0, (o.updated_at || 0) - (o.created_at || 0)) || o.worked_sec || 0;
+    let html = '<ol class="go-steps">' + stages.map((s, i) => {
+      const mark = s.state === 'done' ? '✓' : s.state === 'failed' ? '✕' : String(i + 1);
+      const extra = [];
+      if (s.detail) extra.push(`<span class="go-step-detail">${esc(s.detail)}</span>`);
+      if (s.state === 'current' && s.since) extra.push(`<span class="go-step-since">since ${esc(goAgo(s.since))}</span>`);
+      if (s.state === 'failed' && s.reason) extra.push(`<span class="go-step-why">${esc(s.reason)}</span>`);
+      if (s.rows && s.rows.length) {
+        extra.push('<ul class="go-reagents">' + s.rows.map(r => {
+          const note = r.note ? ` <span class="go-muted">· ${esc(r.note)}</span>` : '';
+          const link = r.mini ? ` data-mini="${esc(r.mini)}"` : '';
+          const cls = `go-reagent${r.mini ? ' go-reagent-link' : ''}${r.done ? ' go-reagent-done' : ''}`;
+          return `<li class="${cls}"${link}><span class="go-reagent-name">${esc(r.name)}${r.count ? ` ×${esc(r.count)}` : ''}</span> <span class="go-muted">${esc(r.source)}</span>${note}</li>`;
+        }).join('') + '</ul>');
+      }
+      return `<li class="go-step go-step-${s.state}"><span class="go-step-mark">${mark}</span>` +
+        `<span class="go-step-body"><span class="go-step-label">${esc(s.label)}</span>${extra.join('')}</span></li>`;
+    }).join('') + '</ol>';
+    if (done) html += `<div class="go-total">All stages done${secs ? ` · total time ${esc(goDur(secs))}` : ''}.</div>`;
+    return html;
+  }
+
+  // The bot's profile opens over this tab on the given page (bags by default).
+  function goBotHref(o, ptab) {
+    return routeHash({ tab: 'guildorders', bot: o.bot_guid, ptab });
+  }
+
+  function goDetails(o, ch) {
     const facts = [
       `Given by ${goB(o.parent || o.giver || '?')}${o.parent ? ' (sub-order)' : ''} ${esc(goAgo(o.created_at))}`,
       `worked ${esc(goDur(o.worked_sec))}`,
       o.hours ? `time limit ${esc(o.hours)} h` : 'no time limit'
     ];
+    if (o.keep) facts.push(`keeps the bank at ${esc(o.stock_target || o.amount)} (refills when it drops)`);
+    if (o.gold_cap) facts.push(`auction cap ${formatMoney(o.gold_cap)}`);
+    if (o.ah_gold_spent) facts.push(`spent ${formatMoney(o.ah_gold_spent)} on the auction house`);
+    if (o.guild_gold_withdrawn || o.guild_gold_held) {
+      let gold = `${formatMoney(o.guild_gold_withdrawn || 0)} of guild gold drawn`;
+      if (o.guild_gold_held) gold += `, ${formatMoney(o.guild_gold_held)} still held`;
+      facts.push(gold);
+    }
+    const supply = list => (list || []).map(x => `${x.count ? x.count + '× ' : ''}${x.name || x.item_id}`).join(', ');
+    if ((o.bring || []).length) facts.push(`you bring ${esc(supply(o.bring))}`);
+    if ((o.given || []).length) facts.push(`your share ${esc(supply(o.given))}`);
     return `<div class="go-details">
-      <div class="go-facts">${goWhere(o)}<br><span class="go-muted">${facts.join(' · ')}</span></div>
-      ${goPlan(o)}
+      ${goStepper(o, ch)}
+      <div class="go-facts">${goWhere(o)} <span class="go-links"><a class="bot-link" href="${esc(goBotHref(o, 'bags'))}">Bags</a> · <a class="bot-link" href="${esc(goBotHref(o, 'professions'))}">Professions</a> · <a class="bot-link" href="${esc(goBotHref(o, 'overview'))}">Profile</a></span><br><span class="go-muted">${facts.join(' · ')}</span></div>
       <div class="go-cols"><div><h4>Steps</h4>${goHistory(o)}</div><div><h4>Looted and bought</h4>${goLoot(o)}</div></div>
     </div>`;
   }
 
-  function goRow(o, kids, depth) {
+  function goRow(o, ch, depth) {
     const key = `${o.bot_guid}:${o.created_at}`;
     const open = !!gord.open[key];
     const finished = GO_FINISHED[o.state];
     const cls = classNameById(o.class);
     const slow = !finished && o.nogain_sec > 1800 ? ` <span class="go-flag" title="No new item for ${esc(goDur(o.nogain_sec))}">slow</span>` : '';
-    return `<div class="go-row${depth ? ' go-child' : ''}${finished ? ' go-fin' : ''}${open ? ' go-open' : ''}">
+    const iconUrl = o.icon ? getItemIconUrl(o.icon) : null;
+    const icon = iconUrl ? `<img class="go-icon" src="${esc(iconUrl)}" alt="" loading="lazy" onerror="this.style.display='none'">` : '';
+    return `<div class="go-row${depth ? ' go-child' : ''}${finished ? ' go-fin' : ''}${open ? ' go-open' : ''}" id="go-row-${esc(key)}">
       <div class="go-line" data-key="${esc(key)}">
         <span class="go-chev">${open ? '▾' : '▸'}</span>
-        <span class="go-what">${depth ? '↳ ' : ''}<span class="quality-text-${esc(o.quality == null ? 1 : o.quality)}">${esc(o.item_name)}</span> ×${esc(o.amount)}</span>
-        <span class="go-who" style="color:${classColor(cls)}">${esc(o.bot)}</span>
+        ${icon}
+        <span class="go-what">${depth ? '↳ ' : ''}<span class="quality-text-${esc(o.quality == null ? 1 : o.quality)}">${esc(o.item_name)}</span> <span class="go-amount">×${esc(o.amount)}</span></span>
+        <span class="go-type">${esc(goTypeLabel(o))}</span>
+        <a class="go-who bot-link" style="color:${classColor(cls)}" title="Open ${esc(o.bot)}'s profile (bags)" href="${esc(goBotHref(o, 'bags'))}">${esc(o.bot)}</a>
         ${goPill(o)}${slow}
         <span class="go-prog">${goBar(o)}</span>
       </div>
-      <div class="go-sentence">${goNow(o, kids)}</div>
-      ${open ? goDetails(o) : ''}
+      <div class="go-sentence">${goNow(o, ch)}</div>
+      ${open ? goDetails(o, ch) : ''}
     </div>`;
   }
 
   function renderGuildOrders() {
     const list = document.getElementById('go-list');
     if (!list) return;
-    if (gord.error && !gord.data) { list.innerHTML = `<div class="card"><div class="table-empty">Could not load guild orders: ${esc(gord.error)}</div></div>`; return; }
+    if (gord.error && !gord.data) { gord.html = ''; list.innerHTML = `<div class="card"><div class="table-empty">Could not load guild orders: ${esc(gord.error)}</div></div>`; return; }
     const d = gord.data;
-    if (!d) { list.innerHTML = '<div class="card"><div class="table-empty">Loading guild orders…</div></div>'; return; }
-    if (d.error) { list.innerHTML = `<div class="card"><div class="table-empty">Could not read the orders: ${esc(d.error)}</div></div>`; return; }
+    if (!d) { gord.html = ''; list.innerHTML = '<div class="card"><div class="table-empty">Loading guild orders…</div></div>'; return; }
+    if (d.error) { gord.html = ''; list.innerHTML = `<div class="card"><div class="table-empty">Could not read the orders: ${esc(d.error)}</div></div>`; return; }
 
     const all = (d.orders || []).filter(o => !o.cancelled);
-    const guilds = [...new Set(all.map(o => o.guild).filter(Boolean))].sort();
-    const seg = document.getElementById('go-guild');
-    const segHtml = ['<button class="seg-btn" data-v="">All guilds</button>'].concat(guilds.map(g => `<button class="seg-btn" data-v="${esc(g)}">${esc(g)}</button>`)).join('');
-    if (seg.dataset.html !== segHtml) { seg.innerHTML = segHtml; seg.dataset.html = segHtml; }
-    seg.querySelectorAll('.seg-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.v === gord.guild));
-    seg.style.display = guilds.length > 1 ? '' : 'none';
-
     const byGuid = new Map(all.map(o => [o.bot_guid, o]));
     const kids = new Map();
     all.forEach(o => { if (o.parent_guid && byGuid.has(o.parent_guid)) { if (!kids.has(o.parent_guid)) kids.set(o.parent_guid, []); kids.get(o.parent_guid).push(o); } });
     const roots = all.filter(o => !(o.parent_guid && byGuid.has(o.parent_guid)));
-    const treeRunning = o => !GO_FINISHED[o.state] || (kids.get(o.bot_guid) || []).some(treeRunning);
-    const running = roots.filter(treeRunning);
-    const waitingYou = all.filter(o => !GO_FINISHED[o.state] && (o.need || []).length).length;
+
+    // One labelled select with the full guild names; hidden for a single guild.
+    const choices = goGuildChoices(roots, kids);
+    if (gord.guild && !choices.some(c => c.value === gord.guild)) gord.guild = '';
+    const guildSel = document.getElementById('go-guild');
+    const guildWrap = document.getElementById('go-guild-wrap');
+    if (guildSel) {
+      const opts = choices.map(c => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join('');
+      if (guildSel.innerHTML !== opts) guildSel.innerHTML = opts;
+      guildSel.value = gord.guild;
+      if (guildWrap) guildWrap.style.display = choices.length ? '' : 'none';
+      else guildSel.style.display = choices.length ? '' : 'none';
+    }
+
+    const inProgress = roots.filter(o => goGroup(o, kids) === 'progress');
+    const waiting = roots.filter(o => goGroup(o, kids) === 'waiting').length;
     const doneToday = roots.filter(o => (o.state === 'done' || o.state === 'mailed') && Date.now() / 1000 - o.updated_at < 86400).length;
     const kpi = (label, value, cls) => `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-value${cls ? ' ' + cls : ''}">${value}</div></div>`;
     document.getElementById('go-summary').innerHTML =
-      kpi('Orders in progress', running.length) +
-      kpi('Waiting for you', waitingYou, waitingYou ? 'go-kpi-warn' : '') +
+      kpi('In progress', inProgress.length) +
+      kpi('Waiting', waiting, waiting ? 'go-kpi-warn' : '') +
       kpi('Finished today', doneToday);
     document.getElementById('go-polled').textContent = d.polled ? `Updated ${goAgo(d.polled)}` : '';
 
     const q = gord.search.toLowerCase();
-    const matches = o => (!q || (o.bot || '').toLowerCase().includes(q) || (o.item_name || '').toLowerCase().includes(q)) || (kids.get(o.bot_guid) || []).some(matches);
-    const shown = roots.filter(o => (!gord.guild || o.guild === gord.guild) && matches(o) && (gord.show === 'all' || treeRunning(o)));
+    const matches = o => (!q || (o.bot || '').toLowerCase().includes(q) || (o.item_name || '').toLowerCase().includes(q)) || goKids(kids, o.bot_guid).some(matches);
+    const shown = goSortOrders(roots.filter(o => (!gord.guild || o.guild === gord.guild) && matches(o) && (gord.show === 'all' || goGroup(o, kids) === gord.show)), kids);
     const tree = (o, depth) => {
-      const ch = (kids.get(o.bot_guid) || []).slice().sort((a, b) => a.created_at - b.created_at);
+      const ch = goSortKids(goKids(kids, o.bot_guid));
       return goRow(o, ch, depth) + ch.map(c => tree(c, depth + 1)).join('');
     };
-    list.innerHTML = shown.length ? shown.map(o => `<div class="card go-order">${tree(o, 0)}</div>`).join('')
-      : `<div class="card"><div class="table-empty">${all.length ? 'No orders here. Pick "All" to see finished ones.' : 'No guild orders yet.'}</div></div>`;
+    const html = shown.length ? shown.map(o => `<div class="card go-order">${tree(o, 0)}</div>`).join('')
+      : `<div class="card"><div class="table-empty">${d.note ? esc(d.note) : all.length ? 'No orders in this group. Pick "All" to see every order.' : 'No guild orders yet.'}</div></div>`;
+    if (gord.html !== html) { list.innerHTML = html; gord.html = html; }
 
     const rel = d.relists || [];
     document.getElementById('go-relist-card').style.display = rel.length ? '' : 'none';
+    const relistState = r => {
+      if (r.state === 2) return 'Collected, goes to the guild bank next visit' + (r.held_gold || r.held_count ? ` (${formatMoney(r.held_gold || 0)}${r.held_count ? `, ${esc(r.held_count)} items` : ''} in hand)` : '');
+      if (r.state === 1) return 'Sale or return mail being collected';
+      return 'On the auction house';
+    };
     document.getElementById('go-relist-body').innerHTML = rel.map(r => `<tr><td>${esc(r.bot)}</td><td>${esc(r.item_name)}</td><td class="mono">${esc(r.count)}</td>
       <td class="mono">${formatMoney(r.buyout)}</td><td>${esc(goAgo(r.posted_at))}</td>
-      <td>${r.state === 2 ? 'Collected, goes to the guild bank next visit' : r.state === 1 ? 'Sale or return mail being collected' : 'On the auction house'}</td></tr>`).join('');
+      <td>${relistState(r)}</td></tr>`).join('');
   }
 
   function initGuildOrders() {
-    if (isForever) {
-      const tabLink = document.querySelector('.menu-item[data-tab="guildorders"]');
-      if (tabLink) tabLink.style.display = 'none';
-      return;
-    }
     let typing = null;
     document.getElementById('go-search').addEventListener('input', e => {
       clearTimeout(typing);
       typing = setTimeout(() => { gord.search = e.target.value.trim(); renderGuildOrders(); }, 200);
     });
-    document.getElementById('go-guild').addEventListener('click', e => {
-      const btn = e.target.closest('.seg-btn');
-      if (btn) { gord.guild = btn.dataset.v; renderGuildOrders(); }
+    document.getElementById('go-guild').addEventListener('change', e => {
+      gord.guild = e.target.value;
+      renderGuildOrders();
     });
     bindSeg(document.getElementById('go-show'), v => { gord.show = v; renderGuildOrders(); });
     document.getElementById('go-list').addEventListener('click', e => {
       if (e.target.closest('a')) return;
+      const mini = e.target.closest('.go-reagent-link');
+      if (mini && mini.dataset.mini) {
+        const key = mini.dataset.mini;
+        gord.open[key] = !gord.open[key];
+        renderGuildOrders();
+        const row = document.getElementById(`go-row-${key}`);
+        if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
       const line = e.target.closest('.go-line');
       if (!line) return;
       gord.open[line.dataset.key] = !gord.open[line.dataset.key];
@@ -8947,61 +9233,6 @@
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y), name: displayZoneName(zb.name) };
   }
 
-  // ---- raid coverage (web/static/js/coverage.js) ----
-  // The boss table plus the world DB's tactic rows, read once when the table is loaded and on the view's Reload button (never
-  // polled). rows === undefined means "not asked yet"; null means the read failed, and the view shows the unknown-statuses
-  // banner. The table is the raw document because coverage needs maps[] and codeAnswers[].
-  let covRows;
-  let covResult = null;
-  function covTable() {
-    return typeof BossPanel !== 'undefined' && BossPanel.raw ? BossPanel.raw() : null;
-  }
-  function covCompute() {
-    const table = covTable();
-    if (!table || typeof Coverage === 'undefined' || !Coverage.compute) return null;
-    covResult = Coverage.compute(table, covRows === undefined ? null : covRows);
-    return covResult;
-  }
-  function covFetch(force) {
-    if (!force && covRows !== undefined) { covCompute(); return Promise.resolve(covRows); }
-    return fetch('/api/v1/boss/tactics' + (force ? '?refresh=1' : ''), { credentials: 'same-origin' })
-      .then(r => (r && r.ok ? r.json() : null))
-      .then(d => { covRows = d || null; covCompute(); return covRows; })
-      .catch(() => { covRows = null; covCompute(); return null; });
-  }
-  function covLoad() {
-    return covFetch(false).then(() => {
-      if (state.activeTab === 'coverage') renderCoverage();
-      else if (state.activeTab === 'commanders') renderCommanders();
-    });
-  }
-  function covForBoss(entry) {
-    if (covRows === undefined) return undefined;
-    if (!covResult) covCompute();
-    return covResult && typeof Coverage !== 'undefined' && Coverage.forBoss ? Coverage.forBoss(covResult, entry) : undefined;
-  }
-  function covBind(root, covState) {
-    const box = root.querySelector('#cov-missing');
-    if (box) box.addEventListener('change', () => { window.location.hash = Coverage.hash(Object.assign({}, covState, { missing: box.checked })); });
-    const reload = root.querySelector('#cov-reload');
-    if (reload) reload.addEventListener('click', () => { reload.disabled = true; covFetch(true).then(() => renderCoverage()); });
-  }
-  function renderCoverage() {
-    const root = document.getElementById('cov-root');
-    if (!root) return;
-    if (typeof Coverage === 'undefined' || !Coverage.renderRaid) { root.innerHTML = '<p class="cov-empty">The coverage script did not load.</p>'; return; }
-    const table = covTable();
-    if (!table) { root.innerHTML = '<p class="cov-empty">The boss table is not loaded.</p>'; return; }
-    if (!covResult) covCompute();
-    const covState = parseRoute().cov || { raid: null, missing: false, boss: null };
-    root.innerHTML = Coverage.renderRaid(covResult, covState, { esc: esc });
-    covBind(root, covState);
-    if (covState.boss) {
-      const card = root.querySelector('.cov-boss[data-entry="' + Number(covState.boss) + '"]');
-      if (card) card.scrollIntoView({ block: 'start' });
-    }
-  }
-
   // ---- boss abilities (web/static/js/bosspanel.js) ----
   // The committed boss table is one file for every raid; its phase latch is remembered per fight, so a boss that healed back
   // over an hp< threshold keeps the phase the group saw. Missing file or an older daemon: no panel and no map changes.
@@ -9022,9 +9253,7 @@
   // that report is drawn with the table's ranks and not the rank the report carried.
   function cmdBossTableLoaded() {
     (state.commanders.list || []).forEach(bind => cmdApplyBossRanks(bind));
-    covCompute();
     if (state.activeTab === 'commanders') renderCommanders();
-    else if (state.activeTab === 'coverage') renderCoverage();
   }
   function cmdBossPanels(bind, fight, mobs, events, startMs, nowMs) {
     const panel = typeof BossPanel !== 'undefined' ? BossPanel : null, table = cmdBossTable();
@@ -9066,7 +9295,7 @@
   function cmdBossPanelsHtml(panels) {
     if (typeof BossPanel === 'undefined' || !BossPanel.render) return '';
     const table = cmdBossTable();
-    return (panels || []).map(p => BossPanel.render(table, p, { open: true, esc: esc, coverage: covForBoss(p.boss.entry) })).join('');
+    return (panels || []).map(p => BossPanel.render(table, p, { open: true, esc: esc })).join('');
   }
   // The debugger shows the panels in its rail, the Live card under the map; one panel, painted where the view puts it.
   // A card with no panel takes the fallback instead (the Live card's trash list), decided here so the one box is
@@ -13293,15 +13522,23 @@
   // ---- the fight on the map (web/static/js/fightmap.js): trails, mechanic markers, heat and the unit focus ----
   let fmSeq = 0;
   let fmTacBusy = false;
+  let fmTactics;
 
-  // The boss rows of the world database (the coverage view's one cached read of GET /api/v1/boss/tactics: no second fetch path). A page that
-  // has not asked yet asks once, and the maps are drawn again when the answer is in.
+  // The boss rows of the world database (GET /api/v1/boss/tactics), read once. A page that has not asked yet asks once, and
+  // the maps are drawn again when the answer is in.
   function fdMapTactics() {
-    if (covRows === undefined && !fmTacBusy && typeof covFetch === 'function') {
+    if (fmTactics === undefined && !fmTacBusy) {
       fmTacBusy = true;
-      covFetch(false).then(() => { fmTacBusy = false; cmdCards.forEach((_, k) => { const fd = cmdFd[k]; if (fd && fd.mode === 'debug') drawCmdMap(k); }); });
+      fetch('/api/v1/boss/tactics', { credentials: 'same-origin' })
+        .then(r => (r && r.ok ? r.json() : null))
+        .catch(() => null)
+        .then(d => {
+          fmTactics = d || null;
+          fmTacBusy = false;
+          cmdCards.forEach((_, k) => { const fd = cmdFd[k]; if (fd && fd.mode === 'debug') drawCmdMap(k); });
+        });
     }
-    return covRows && Array.isArray(covRows.tactics) ? covRows.tactics : [];
+    return fmTactics && Array.isArray(fmTactics.tactics) ? fmTactics.tactics : [];
   }
 
   // What the Fight layers draw from, or null outside the debugger: the picked finished fight with its loaded track, or the live view's own
@@ -13342,7 +13579,7 @@
     const tac = fdMapTactics();
     const r = src.range;
     const k = [src.k, r ? Math.round(r.from) + '-' + Math.round(r.to) : '', on.trails ? 1 : 0, on.marks ? 1 : 0, on.heat ? 1 : 0, on.summons ? 1 : 0,
-      tac.length, covRows && covRows.loadedAt || '', mapId, src.fight.boss || 0].join('|');
+      tac.length, fmTactics && fmTactics.loadedAt || '', mapId, src.fight.boss || 0].join('|');
     if (card._fmModel && card._fmModel.k === k) return card._fmModel.m;
     const m = FightMap.model({ frames: src.frames, fight: src.fight, range: r, tactics: tac, mapId, boss: src.fight.boss || 0, fit: !src.live }, on);
     card._fmModel = { k, m };

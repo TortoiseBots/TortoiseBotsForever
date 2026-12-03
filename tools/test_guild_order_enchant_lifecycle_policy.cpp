@@ -99,6 +99,14 @@ int main()
     CHECK(EnchantRestartState(9, 10, 8, 7, false, 10) == 8);
     CHECK(EnchantRestartState(9, 10, 8, 7, false, 0) == 0);
 
+    // Gather clock: hours run until the limit, pause in the meet states, and
+    // never end a row after the giver handed materials over.
+    CHECK(!EnchantGatherTimedOut(false, false, 2ull * 3600ull * 1000ull - 1, 2));
+    CHECK(EnchantGatherTimedOut(false, false, 2ull * 3600ull * 1000ull, 2));
+    CHECK(!EnchantGatherTimedOut(false, true, 2ull * 3600ull * 1000ull, 2));
+    CHECK(!EnchantGatherTimedOut(true, false, 3ull * 3600ull * 1000ull, 2));
+    CHECK(!EnchantGatherTimedOut(false, false, 3ull * 3600ull * 1000ull, 0));
+
     if (failures)
     {
         std::printf("enchant-lifecycle policy: %d FAILURES\n", failures);

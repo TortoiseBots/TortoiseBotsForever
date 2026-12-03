@@ -40,6 +40,7 @@ struct FakeStore
     std::unordered_map<uint32_t, OrderRecord> orders;
     std::unordered_map<uint32_t, bool> working;
     std::unordered_map<uint64_t, uint32_t> refunds; // (bot << 32) | guild -> gold_owed
+    std::unordered_map<uint64_t, uint32_t> bags;    // (bot << 32) | item -> carried count
     bool refundAvailable = true;
     uint32_t failNextGive = 0;   // GiveOrder (a child link) refuses
     uint32_t failNextMove = 0;   // the move refuses before writing anything
@@ -54,6 +55,7 @@ struct FakeStore
         orders.clear();
         working.clear();
         refunds.clear();
+        bags.clear();
         refundAvailable = true;
         failNextGive = 0;
         failNextMove = 0;
@@ -93,7 +95,7 @@ namespace tbhost
 {
 namespace guild_order_access
 {
-bool IsOrderBot(uint32_t guidLow)
+bool TakesGuildOrders(uint32_t guidLow)
 {
     return guidLow == 200;
 }
@@ -108,6 +110,15 @@ std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
     if (it == Store().orders.end())
         return std::nullopt;
     return it->second;
+}
+
+uint32_t BotBagItemCount(Player* bot, uint32_t itemId)
+{
+    if (!bot || !itemId)
+        return 0;
+    uint64_t const key = (uint64_t(bot->GetGUID().GetCounter()) << 32) | itemId;
+    auto const it = Store().bags.find(key);
+    return it != Store().bags.end() ? it->second : 0;
 }
 
 bool WriteOrder(OrderRecord record)
@@ -251,6 +262,19 @@ void SetupTarget()
     target.guid = ObjectGuid::Create<HighGuid::Player>(200);
     target.guildId = 7;
     Players()[200] = &target;
+}
+
+void SetupSource()
+{
+    static Player source;
+    source.guid = ObjectGuid::Create<HighGuid::Player>(100);
+    source.guildId = 7;
+    Players()[100] = &source;
+}
+
+void SetBags(uint32_t botGuidLow, uint32_t itemId, uint32_t count)
+{
+    Store().bags[(uint64_t(botGuidLow) << 32) | itemId] = count;
 }
 
 // A successful move parks the source's held gold as a refund stub and gives the
@@ -490,6 +514,112 @@ void TestMissingRefundSchemaWritesNothing()
     }
 }
 
+// The stock the old bot already made travels on its own delivery row: the row
+// moves with that stock counted as supplied, the new bot does not make a
+// second copy, and the old bot hands the first one to the giver.
+void TestHeldStockMovesAsADeliveryStub()
+{
+    Store().Reset();
+    SetupSource();
+    SetupTarget();
+    OrderRecord source = SourceOrder();
+    source.itemId = 2996;
+    source.amount = 3;
+    source.delivered = 1;
+    Store().orders[100] = source;
+    SetBags(100, 2996, 1);
+
+    std::string code, detail;
+    CHECK(ReassignOrder(100, 200, code, detail));
+    CHECK(Store().moves == 1);
+    CHECK(Store().deletes == 0);
+    CHECK(Store().orders.count(200) == 1);
+    if (Store().orders.count(200))
+    {
+        OrderRecord const& moved = Store().orders[200];
+        CHECK(moved.itemId == 2996);
+        CHECK(moved.delivered == 2);   // the 1 handed over before + the 1 carried
+        CHECK(moved.amount == 3);
+        CHECK(!moved.cancelled);
+        CHECK(moved.state == OrderState::Working);
+    }
+    CHECK(Store().orders.count(100) == 1);
+    if (Store().orders.count(100))
+    {
+        OrderRecord const& stub = Store().orders[100];
+        CHECK(!stub.cancelled);
+        CHECK(stub.state == OrderState::Delivering);
+        CHECK(stub.itemId == 2996);
+        CHECK(stub.amount == 2);       // the 1 handed over before + the carried 1
+        CHECK(stub.delivered == 1);
+        CHECK(stub.giverGuidLow == 9);
+        CHECK(stub.supplyStep == SupplyStep::Deliver);
+    }
+    CHECK(IsOrderWorking(100));        // the delivery stub keeps the old bot working
+}
+
+// A child's stock still goes to its parent: the stub keeps the parent link,
+// so the branch keeps counting the item as covered while it travels.
+void TestFullyHeldChildKeepsItsParentLinkOnTheStub()
+{
+    Store().Reset();
+    SetupSource();
+    SetupTarget();
+    OrderRecord source = SourceOrder();
+    source.type = OrderType::Craft;
+    source.itemId = 2996;
+    source.amount = 3;
+    source.giverGuidLow = 300;
+    source.parentBotGuidLow = 300;
+    Store().orders[100] = source;
+    SetBags(100, 2996, 3);
+
+    std::string code, detail;
+    CHECK(ReassignOrder(100, 200, code, detail));
+    CHECK(Store().orders.count(200) == 1);
+    if (Store().orders.count(200))
+    {
+        OrderRecord const& moved = Store().orders[200];
+        CHECK(moved.delivered == 3);   // nothing left to make
+        CHECK(moved.amount == 3);
+        CHECK(moved.parentBotGuidLow == 300);
+    }
+    CHECK(Store().orders.count(100) == 1);
+    if (Store().orders.count(100))
+    {
+        OrderRecord const& stub = Store().orders[100];
+        CHECK(!stub.cancelled);
+        CHECK(stub.state == OrderState::Delivering);
+        CHECK(stub.amount == 3);
+        CHECK(stub.delivered == 0);
+        CHECK(stub.parentBotGuidLow == 300);
+        CHECK(stub.giverGuidLow == 300);
+    }
+}
+
+// Stock past the order's quota is not part of the move: only what the order
+// still misses is handed over, the rest stays the old bot's.
+void TestSurplusStockStaysWithTheOldBot()
+{
+    Store().Reset();
+    SetupSource();
+    SetupTarget();
+    OrderRecord source = SourceOrder();
+    source.itemId = 2996;
+    source.amount = 2;
+    Store().orders[100] = source;
+    SetBags(100, 2996, 5);
+
+    std::string code, detail;
+    CHECK(ReassignOrder(100, 200, code, detail));
+    CHECK(Store().orders.count(200) == 1);
+    if (Store().orders.count(200))
+        CHECK(Store().orders[200].delivered == 2);
+    CHECK(Store().orders.count(100) == 1);
+    if (Store().orders.count(100))
+        CHECK(Store().orders[100].amount == 2);   // the quota, not the surplus
+}
+
 } // namespace
 
 int main()
@@ -502,6 +632,9 @@ int main()
     TestUnconfirmedMoveWithHeldGoldLeavesNoStaleStubPayable();
     TestTargetDebtMovesIntoTheLedgerOnce();
     TestMissingRefundSchemaWritesNothing();
+    TestHeldStockMovesAsADeliveryStub();
+    TestFullyHeldChildKeepsItsParentLinkOnTheStub();
+    TestSurplusStockStaysWithTheOldBot();
 
     if (g_failures == 0)
         std::printf("PASS: test_guild_order_reassign\n");

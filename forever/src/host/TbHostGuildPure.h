@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace tbhost
 {
@@ -35,6 +36,38 @@ inline DeliveryStackPlan PlanDeliveryStack(uint32_t stackCount, uint32_t missing
     if (stackCount > missingCount)
         return { missingCount, true, missingCount };
     return { stackCount, false, 0 };
+}
+
+// One delivery pass hands over everything the order still misses, smallest
+// stacks first, splitting the stack that would overshoot. One stack per mail
+// and several per pass, so a delivery spread over many stacks ends in the same
+// tick instead of one stack per tick.
+struct DeliveryPassPlan
+{
+    std::vector<uint32_t> takes; // per visited stack, smallest first
+    uint32_t delivered = 0;
+};
+
+inline DeliveryPassPlan PlanDeliveryPass(std::vector<uint32_t> const& stackCounts, uint32_t missingCount)
+{
+    DeliveryPassPlan plan;
+    if (!missingCount)
+        return plan;
+    std::vector<uint32_t> stacks = stackCounts;
+    std::sort(stacks.begin(), stacks.end());
+    uint32_t left = missingCount;
+    for (uint32_t stack : stacks)
+    {
+        if (!left)
+            break;
+        if (!stack)
+            continue;
+        uint32_t const take = std::min(stack, left);
+        plan.takes.push_back(take);
+        plan.delivered += take;
+        left -= take;
+    }
+    return plan;
 }
 
 struct MailRecipientDecision

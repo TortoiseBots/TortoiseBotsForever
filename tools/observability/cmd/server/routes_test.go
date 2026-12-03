@@ -35,7 +35,7 @@ func TestTrackRouteWired(t *testing.T) {
 	}
 }
 
-// TestBossTacticsRouteWired guards the coverage route: it must stay behind
+// TestBossTacticsRouteWired guards the fight map's tactic route: it must stay behind
 // the GM session and read the world database the plans already opened.
 func TestBossTacticsRouteWired(t *testing.T) {
 	src, err := os.ReadFile("main.go")

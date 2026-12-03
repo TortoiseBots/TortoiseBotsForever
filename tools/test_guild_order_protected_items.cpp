@@ -115,6 +115,23 @@ int main()
     CHECK(kept.empty());
     CHECK(!CollectOrderProtectedItems(0, false, true, 0, KnownReagents, kept));
 
+    // The membership form answers the same tree without building it.
+    CHECK(OrderTreeContains(7189, 0, 7189, KnownReagents));
+    CHECK(OrderTreeContains(7189, 0, 10026, KnownReagents));
+    CHECK(OrderTreeContains(7189, 0, 3858, KnownReagents));
+    CHECK(OrderTreeContains(7189, 10559, 3858, KnownReagents));
+    CHECK(OrderTreeContains(7189, 3858, 3858, KnownReagents));
+    CHECK(!OrderTreeContains(7189, 0, 2592, KnownReagents));
+    CHECK(!OrderTreeContains(7189, 0, 0, KnownReagents));
+    // An unknown intermediate stops the walk, like the collecting form.
+    CHECK(OrderTreeContains(7189, 0, 10559, noTube));
+    CHECK(!OrderTreeContains(7189, 0, 3860, noTube));
+    // A vendor-unlimited reagent is a member; its own reagents are not walked.
+    CHECK(OrderTreeContains(7189, 0, 10559, KnownReagents, vendorTube));
+    CHECK(!OrderTreeContains(7189, 0, 3860, KnownReagents, vendorTube));
+    // The supply root is always expanded, even when a vendor sells it.
+    CHECK(OrderTreeContains(7189, 10559, 3860, KnownReagents, vendorTube));
+
     if (failures == 0)
         std::printf("test_guild_order_protected_items ok\n");
     return failures ? 1 : 0;

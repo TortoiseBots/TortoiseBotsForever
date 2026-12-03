@@ -42,7 +42,7 @@ class LeftOut(unittest.TestCase):
 
     def test_host_upkeep_owns_both_and_runs_for_free_bots_only(self):
         botmgr = read("forever/src/TbBotMgr.cpp")
-        self.assertIn("if (freePool && (_disenchantUpkeepEnabled || _enchantGearEnabled))", botmgr)
+        self.assertIn("if (freePool && (_disenchantUpkeepEnabled || _enchantGearEnabled) && !orderOwnsBot)", botmgr)
         self.assertIn("tbhost::upkeep::TickProfessionUpkeep(me, diff, _disenchantUpkeepEnabled, _enchantGearEnabled)", botmgr)
         header = read("forever/src/host/TbHostProfessionUpkeep.h")
         for symbol in ("TickProfessionUpkeep", "HasActiveUpkeepCast", "EnchantWeightFor"):

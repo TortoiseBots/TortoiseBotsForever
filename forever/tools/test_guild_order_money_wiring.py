@@ -110,11 +110,18 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
 
     def test_auction_buy_carries_a_price_ceiling(self):
         orders = read(ORDERS)
+        if MUTATE:
+            orders = orders.replace("PriceCeiling(l.itemId)", "0")
         self.assertIn("static uint64_t PriceCeiling(uint32_t itemId)", orders)
         self.assertIn("ai::AhComputeMaxUnitPrice(tbhost::ah::UnitValue(proto)", orders)
-        if MUTATE:
-            orders = orders.replace("in.maxUnitPrice = PriceCeiling(l.itemId);", "")
-        self.assertEqual(orders.count("in.maxUnitPrice = PriceCeiling(l.itemId);"), 2)
+        # One filtered candidate list feeds both the probe and the buy, so the
+        # ceiling cannot be enforced on one path and forgotten on the other.
+        candidates = body(orders, "std::vector<AuctionListing> CandidatesFrom(")
+        self.assertIn("PriceCeiling(l.itemId)", candidates)
+        self.assertIn("CandidatesFrom(bot, botGuidLow, listings, 1, maxCopper, drawable)",
+                      body(orders, "bool CanBuyOnAuction("))
+        self.assertIn("CandidatesFrom(bot, botGuidLow, listings",
+                      body(orders, "bool StepBuyOnAuction("))
 
     def test_cod_mail_is_never_an_orders_supply(self):
         town_h = read("forever/src/host/TbHostTown.h")
@@ -169,6 +176,19 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertNotIn("CharacterDatabase.CommitTransaction", orders)
         self.assertIn("TbCharStore::Transaction(statements)", orders)
 
+    def test_orders_of_deleted_bots_are_dropped_on_load(self):
+        orders = read(ORDERS)
+        load = orders[orders.index("void LoadOrders()"):]
+        load = load[:load.index("\n}\n")]
+        # A row whose bot is gone cannot run and cannot be cancelled by name:
+        # the cache holds only live characters, so a miss drops the row from
+        # both the store and the table after the read finished.
+        self.assertIn("sCharacterCache->GetCharacterNameByGuid(", load)
+        self.assertIn("orphans.push_back(record.botGuidLow);", load)
+        self.assertIn("TbCharStore::Execute(OrderDeleteSql(botGuidLow));", load)
+        self.assertLess(load.index("} while (result->NextRow());"),
+                        load.index("TbCharStore::Execute(OrderDeleteSql(botGuidLow));"))
+
     def test_docs_name_the_giver_right(self):
         settings = read("docs/server/settings/guild-orders.md")
         supply = read("docs/developers/guild-supply.md")
@@ -176,36 +196,52 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertRegex(settings, r"giver|gave the order")
         self.assertIn("withdraw-gold", supply)
 
-    def test_bank_gold_defaults_to_off(self):
+    def test_bank_gold_ships_on(self):
         cfg_cpp = read("ai/playerbot/PlayerbotAIConfig.cpp")
         if MUTATE:
             cfg_cpp = cfg_cpp.replace(
-                'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)',
                 'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true)',
+                'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)',
             )
-        self.assertTrue(
-            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)' in cfg_cpp,
-            "PlayerbotAIConfig.cpp must default AiPlayerbot.GuildOrderBankGold to false",
+        self.assertIn(
+            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true)', cfg_cpp,
+            "PlayerbotAIConfig.cpp must default AiPlayerbot.GuildOrderBankGold to true",
         )
-        self.assertFalse(
-            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", true)' in cfg_cpp,
-            "PlayerbotAIConfig.cpp must not default AiPlayerbot.GuildOrderBankGold to true",
+        self.assertNotIn(
+            'GetBoolDefault("AiPlayerbot.GuildOrderBankGold", false)', cfg_cpp,
+            "PlayerbotAIConfig.cpp must not default AiPlayerbot.GuildOrderBankGold to false",
         )
 
         conf = read("forever/conf/aiplayerbot.conf.dist")
-        self.assertRegex(conf, r"(?m)^AiPlayerbot\.GuildOrderBankGold = 0$")
+        self.assertRegex(conf, r"(?m)^AiPlayerbot\.GuildOrderBankGold = 1$")
 
         keys_doc = read("docs/server/config-keys.md")
-        self.assertIn("| `AiPlayerbot.GuildOrderBankGold` | `0` |", keys_doc)
+        self.assertIn("| `AiPlayerbot.GuildOrderBankGold` | `1` |", keys_doc)
 
         settings = read("docs/server/settings/guild-orders.md")
         self.assertRegex(
             settings,
-            r"(?m)^\| \[`AiPlayerbot\.GuildOrderBankGold`\]\(#aiplayerbotguildorderbankgold\) \| `0` \|.*Off by default; turn it on after your own live check\.",
+            r"(?m)^\| \[`AiPlayerbot\.GuildOrderBankGold`\]\(#aiplayerbotguildorderbankgold\) \| `1` \|",
         )
+        self.assertNotIn("Off by default; turn it on after your own live check.", settings)
         section = settings[settings.index("### `AiPlayerbot.GuildOrderBankGold`"):]
-        self.assertIn("**Default:** `0`", section)
-        self.assertIn("Off by default; turn it on after your own live check.", section)
+        self.assertIn("**Default:** `1`", section)
+        self.assertIn("Off, orders spend only the bot's own gold.", section)
+
+    def test_refused_bank_withdrawal_hands_the_buy_to_the_purse(self):
+        orders = read(ORDERS)
+        if MUTATE:
+            orders = orders.replace("NoteGoldTopUpFailed(botGuidLow, auctionId);", "", 1)
+        give_up = body(orders, "void GiveUpBankerLeg(")
+        # A refused/empty bank is remembered for that listing and named on the
+        # order, so the next tick does not walk back to the same banker.
+        self.assertIn("NoteGoldTopUpFailed(botGuidLow, auctionId)", give_up)
+        self.assertIn("OrderReason::BankDenied", give_up)
+        # The give-up does not end the tick: the buy below it runs with the
+        # bot's own gold instead of stalling on the bank.
+        buy = body(orders, "bool StepBuyOnAuction(")
+        self.assertLess(buy.index("GiveUpBankerLeg(botGuidLow"), buy.index("ReachCounter("))
+        self.assertIn("StepGuildGoldTopUp(", buy)
 
 
 if __name__ == "__main__":

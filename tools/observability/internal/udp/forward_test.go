@@ -37,7 +37,7 @@ func newForwardListener(t *testing.T, targets []string) (*Listener, *countingHub
 	t.Helper()
 	store := state.New(state.Config{RosterTTL: 30 * time.Second}, ringbuf.New(16))
 	hub := &countingHub{counts: map[string]int{}}
-	l := NewListener("127.0.0.1", 0, store, nil, nil, hub)
+	l := NewListener("127.0.0.1", 0, store, nil, hub)
 	if err := l.SetForwards(targets); err != nil {
 		t.Fatalf("SetForwards: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestDeadForwardTargetDoesNotBreakProcessing(t *testing.T) {
 func TestSetForwardsRejectsInvalidAddress(t *testing.T) {
 	for _, bad := range []string{"", "no-port-here", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:99999"} {
 		store := state.New(state.Config{RosterTTL: 30 * time.Second}, ringbuf.New(16))
-		l := NewListener("127.0.0.1", 0, store, nil, nil, &countingHub{counts: map[string]int{}})
+		l := NewListener("127.0.0.1", 0, store, nil, &countingHub{counts: map[string]int{}})
 		if err := l.SetForwards([]string{bad}); err == nil {
 			t.Fatalf("forward target %q was accepted", bad)
 		}
@@ -152,7 +152,7 @@ func TestSetForwardsRefusesItsOwnListenAddress(t *testing.T) {
 	_ = probe.Close()
 
 	store := state.New(state.Config{RosterTTL: 30 * time.Second}, ringbuf.New(16))
-	l := NewListener("127.0.0.1", port, store, nil, nil, &countingHub{counts: map[string]int{}})
+	l := NewListener("127.0.0.1", port, store, nil, &countingHub{counts: map[string]int{}})
 	if err := l.SetForwards([]string{"127.0.0.1:" + strconv.Itoa(port)}); err == nil {
 		t.Fatal("a forward target equal to the listen address was accepted")
 	}
@@ -201,7 +201,7 @@ func loopListener(t *testing.T, host string, port int, target string) (*Listener
 	t.Helper()
 	store := state.New(state.Config{RosterTTL: 30 * time.Second}, ringbuf.New(16))
 	hub := &countingHub{counts: map[string]int{}}
-	l := NewListener(host, port, store, nil, nil, hub)
+	l := NewListener(host, port, store, nil, hub)
 	targets, err := openForwards([]string{target})
 	if err != nil {
 		t.Fatalf("openForwards: %v", err)

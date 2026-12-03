@@ -85,6 +85,50 @@ inline DeliveryOutcome ClassifyDelivery(uint32_t delivered, uint32_t amount, boo
     return DeliveryOutcome::BackToWork;
 }
 
+// The delivery walk is the engine's travel target, and that clock is twice
+// the straight-line walk. Fights, deaths and the flight-master staging make a
+// real trip take longer, so a target that runs out mid-walk is not a failed
+// point: the leg re-arms its own point. Only a point the engine dropped after
+// its failed-move budget proved it cannot walk is spent and the next
+// candidate taken.
+enum class DeliveryTripAction : uint8_t
+{
+    Keep,    // the target is still ours and walking
+    ReArm,   // set the same point again, a fresh travel clock
+    Spend,   // the point is done: take the next candidate
+};
+
+// Whether the current delivery point is being walked, re-armed or spent.
+// `samePoint`: the travel target still holds the leg's own destination.
+// `targetActive`: its status is ready, travelling or working (not expired,
+// cooling down, preparing or none).
+// `nullDestination`: the engine cleared the target (its failed-move budget).
+inline DeliveryTripAction DeliveryTripStep(bool samePoint, bool targetActive, bool nullDestination)
+{
+    // Our own point stays the walk while the bot is on the order: a stop for
+    // a fight, a death or a stray errand only ran the clock out, and taking
+    // another candidate there walks the bot away from the nearest point.
+    if (samePoint)
+        return targetActive ? DeliveryTripAction::Keep : DeliveryTripAction::ReArm;
+    // A target the engine cleared after its failed-move budget is a point it
+    // proved it cannot walk: spend it.
+    if (!targetActive && nullDestination)
+        return DeliveryTripAction::Spend;
+    // Another purpose's pick holds the engine target: take ours back.
+    return DeliveryTripAction::ReArm;
+}
+
+// A delivery walk that keeps fighting or dying at the same place never
+// reaches the box: after this long on one candidate the leg stops walking and
+// hands the stock over from where the bot stands (instant mail needs no
+// mailbox). A normal delivery walk reaches a same-map point in well under it.
+inline constexpr uint32_t kDeliveryWalkStallSeconds = 8 * 60;
+
+inline bool DeliveryWalkStalled(uint32_t secondsOnPoint)
+{
+    return secondsOnPoint >= kDeliveryWalkStallSeconds;
+}
+
 // A timed-out (or gain-stalled) delivery never goes back to work: the farm
 // time is spent or the watchdog bit, so whatever reached the guild is the
 // final count and the order ends with the reason kept.

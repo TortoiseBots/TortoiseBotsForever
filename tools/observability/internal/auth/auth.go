@@ -2,11 +2,9 @@ package auth
 
 import (
 	"crypto/hmac"
-	"crypto/sha1"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -17,7 +15,6 @@ import (
 )
 
 type Config struct {
-	Core       string
 	DBHost     string
 	DBPort     int
 	DBUser     string
@@ -67,15 +64,6 @@ func NewService(cfg Config) (*Service, error) {
 	}, nil
 }
 
-// CalculateShaPassHash returns SHA1(UPPER(username) + ":" + UPPER(password)) in hex uppercase,
-// matching the core hexEncodeByteArray storage so comparisons stay case-insensitive.
-func CalculateShaPassHash(username, password string) string {
-	combined := strings.ToUpper(username) + ":" + strings.ToUpper(password)
-	hasher := sha1.New()
-	hasher.Write([]byte(combined))
-	return strings.ToUpper(hex.EncodeToString(hasher.Sum(nil)))
-}
-
 // Authenticate verifies the user against the database and checks for gmlevel/rank >= MinGMLevel.
 func (s *Service) Authenticate(username, password string) (*SessionData, error) {
 	username = strings.TrimSpace(username)
@@ -83,54 +71,7 @@ func (s *Service) Authenticate(username, password string) (*SessionData, error) 
 		return nil, fmt.Errorf("username and password are required")
 	}
 
-	if s.cfg.Core == "forever" {
-		return s.authenticateForever(username, password)
-	}
-
-	hash := CalculateShaPassHash(username, password)
-
-	// Primary query: Penqle tw_logon uses account.rank. RANK is reserved on
-	// MySQL 8, so the column is always table-qualified. Hash comparison is
-	// case-insensitive so lowercase-computed hashes match uppercase storage.
-	var accountID uint32
-	var rank uint32
-
-	query := `SELECT a.id, a.rank FROM account a WHERE UPPER(a.username) = UPPER(?) AND UPPER(a.sha_pass_hash) = UPPER(?) LIMIT 1`
-	err := s.db.QueryRow(query, username, hash).Scan(&accountID, &rank)
-	if err != nil {
-		// Fallback query: check if account_access table exists (legacy MaNGOS/Trinity style)
-		fallbackQuery := `
-			SELECT a.id, aa.gmlevel
-			FROM account a
-			JOIN account_access aa ON a.id = aa.id
-			WHERE UPPER(a.username) = UPPER(?) AND UPPER(a.sha_pass_hash) = UPPER(?) LIMIT 1`
-		fbErr := s.db.QueryRow(fallbackQuery, username, hash).Scan(&accountID, &rank)
-		if fbErr != nil {
-			return nil, fmt.Errorf("invalid username or password")
-		}
-	} else {
-		// A zero-rank account row must not mask a real GM level stored in
-		// account_access: take the highest of both sources.
-		var accessRank uint32
-		accessQuery := `SELECT gmlevel FROM account_access WHERE id = ? ORDER BY gmlevel DESC LIMIT 1`
-		if accessErr := s.db.QueryRow(accessQuery, accountID).Scan(&accessRank); accessErr == nil && accessRank > rank {
-			rank = accessRank
-		}
-	}
-
-	minLevel := s.minLevel()
-	if rank < minLevel {
-		// Same error text as a wrong credential: a wrong password and a
-		// right password with too low a rank are indistinguishable.
-		return nil, fmt.Errorf("invalid username or password")
-	}
-
-	return &SessionData{
-		AccountID: accountID,
-		Username:  strings.ToUpper(username),
-		Rank:      rank,
-		ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
-	}, nil
+	return s.authenticateForever(username, password)
 }
 
 // minLevel is the configured minimum GM rank (2, game master, when unset).
@@ -148,24 +89,9 @@ func (s *Service) minLevel() uint32 {
 // the check, so the stream is closed rather than fed without revalidation;
 // the client reconnects and the login path decides again.
 func (s *Service) RecheckAccount(accountID uint32) error {
-	if s.cfg.Core == "forever" {
-		rank, err := s.foreverRank(accountID)
-		if err != nil {
-			return fmt.Errorf("rank check: %w", err)
-		}
-		if rank < s.minLevel() {
-			return fmt.Errorf("account %d no longer meets the minimum GM rank", accountID)
-		}
-		return nil
-	}
-
-	var rank uint32
-	if err := s.db.QueryRow(`SELECT a.rank FROM account a WHERE a.id = ? LIMIT 1`, accountID).Scan(&rank); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	rank, err := s.foreverRank(accountID)
+	if err != nil {
 		return fmt.Errorf("rank check: %w", err)
-	}
-	var accessRank uint32
-	if err := s.db.QueryRow(`SELECT gmlevel FROM account_access WHERE id = ? ORDER BY gmlevel DESC LIMIT 1`, accountID).Scan(&accessRank); err == nil && accessRank > rank {
-		rank = accessRank
 	}
 	if rank < s.minLevel() {
 		return fmt.Errorf("account %d no longer meets the minimum GM rank", accountID)

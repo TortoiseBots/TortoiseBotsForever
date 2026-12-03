@@ -123,7 +123,7 @@ def check_shared_move(cpp):
     assert "TortoiseBots::engine::AvoidHostileTowns()" in move, "a guarded hostile-town point is skipped"
     assert "TELE_TO_NOT_UNSUMMON_PET" in move, "the move keeps the bot's pet"
     assert "bot->TeleportTo(WorldLocation(spot.map, spot.x, spot.y, spot.z, bot->GetOrientation())" in move
-    for signature in ("bool TryMove(Player* bot)", "bool TryRelocate(Player* bot)"):
+    for signature in ("bool TryMove(Player* bot)", "bool TryRelocate(Player* bot, std::uint32_t sameMap)"):
         assert "MoveToSpot(bot, spot, teleportRefused)" in body(cpp, signature), \
             f"{signature} must go through the one spot move"
 

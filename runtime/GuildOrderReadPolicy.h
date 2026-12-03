@@ -2,6 +2,7 @@
 
 #include "GuildOrderCategoryPolicy.h"
 #include "GuildOrderContract.h"
+#include "GuildOrderSourcesPolicy.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -64,37 +65,62 @@ inline bool IsBrowsableCategory(OrderItemCategory category)
            category == OrderItemCategory::Cloth;
 }
 
-// One gathering profession of a bot.
+// One gathering profession of a bot. hasTool is only meaningful for
+// skinning: the corpse cannot be skinned without a skinning knife.
 struct FarmSkill
 {
     bool has = false;
     uint32_t value = 0;
+    bool hasTool = true;
 };
 
-// A farm item is servable when one of its node kinds matches a profession the
-// bot has at the node's lock skill. herbReq/oreReq are the smallest lock skill
-// seen across that kind's nodes (0 = no requirement). A source kind the bot
-// has no profession for is no skill; a kind it has below the lock is low
-// skill; only when every kind fails is the item refused.
-inline OrderReason FarmVerdict(bool herbSource, uint16_t herbReq, bool oreSource, uint16_t oreReq,
-    FarmSkill herb, FarmSkill mining)
+// A farm item is servable when one of its source kinds matches a profession
+// the bot has at the source's skill, or when a creature drops it at a level
+// the bot can kill (dropMinLevel is the lowest such creature's level). herbReq
+// and oreReq are the smallest lock skill seen across that kind's nodes;
+// skinReq is the smallest Skinning value its creatures ask for (0 = no
+// requirement). A source kind the bot has no profession for is no skill; a
+// kind it has below the source is low skill; a skin source whose knife is
+// missing is no source at all (the plan and the loot stack both refuse it).
+// Only when every kind fails is the item refused.
+inline OrderReason FarmVerdict(bool dropSource, uint16_t dropMinLevel, uint32_t botLevel,
+    bool herbSource, uint16_t herbReq, bool oreSource, uint16_t oreReq,
+    bool skinSource, uint16_t skinReq, FarmSkill herb, FarmSkill mining, FarmSkill skinning)
 {
-    if (!herbSource && !oreSource)
+    if (!dropSource && !herbSource && !oreSource && !skinSource)
         return OrderReason::NoSource;
+    bool const dropFits = dropSource && DropSourceLevelFits(dropMinLevel, botLevel);
+    if (dropFits)
+        return OrderReason::None;
 
     bool anyProfession = false;
-    auto serves = [&anyProfession](bool source, uint16_t req, FarmSkill const& skill) -> bool
+    bool toolBlocked = false;
+    auto serves = [&anyProfession, &toolBlocked](bool source, uint16_t req, FarmSkill const& skill,
+        bool needsTool) -> bool
     {
         if (!source || !skill.has)
             return false;
         anyProfession = true;
-        return skill.value >= req;
+        if (skill.value < req)
+            return false;
+        if (needsTool && !skill.hasTool)
+        {
+            toolBlocked = true;
+            return false;
+        }
+        return true;
     };
 
-    if (serves(herbSource, herbReq, herb))
+    if (serves(herbSource, herbReq, herb, false))
         return OrderReason::None;
-    if (serves(oreSource, oreReq, mining))
+    if (serves(oreSource, oreReq, mining, false))
         return OrderReason::None;
+    if (serves(skinSource, skinReq, skinning, true))
+        return OrderReason::None;
+    if (toolBlocked)
+        return OrderReason::NoSource;
+    if (dropSource)
+        return OrderReason::NoRange;
     return anyProfession ? OrderReason::LowSkill : OrderReason::NoSkill;
 }
 

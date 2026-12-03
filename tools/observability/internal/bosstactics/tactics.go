@@ -1,9 +1,9 @@
 // Package bosstactics reads the module's boss rows from the world database
 // (ai_boss_tactic, the role seats of ai_boss_stand and the plans'
-// kill_first lists) for the dashboard's raid coverage view. The module reads
+// kill_first lists) for the fight map's mechanic markers. The module reads
 // the same tables at startup and on `.bot run reloadplans`; the dashboard
 // reads them read-only, caches one snapshot and filters it per map, so the
-// page shows what the running server's bots have.
+// fight map shows what the running server's bots have.
 package bosstactics
 
 import (
@@ -41,8 +41,7 @@ const (
 
 	// mysqlNoSuchTable is MySQL's "table doesn't exist": an older world
 	// database (or one without the boss module) answers that for a table it
-	// never got, and the coverage view treats it as "no rows", not as an
-	// error.
+	// never got, and the reader treats it as "no rows", not as an error.
 	mysqlNoSuchTable = 1146
 
 	// mysqlBadColumn is MySQL's "unknown column" (1054): a world database from before the seek_aura migration has no
@@ -127,8 +126,8 @@ type Snapshot struct {
 	Source        string     `json:"source"`
 	LoadedAt      string     `json:"loadedAt"`
 	Truncated     bool       `json:"truncated,omitempty"`
-	// TruncatedAt is the row cap that was hit; the page names it in the
-	// incomplete-coverage banner.
+	// TruncatedAt is the row cap that was hit, so a reader can tell a
+	// partial read from a complete one.
 	TruncatedAt int `json:"truncatedAt,omitempty"`
 }
 

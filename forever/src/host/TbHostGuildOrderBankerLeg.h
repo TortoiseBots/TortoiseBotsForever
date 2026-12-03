@@ -23,8 +23,9 @@ namespace guild_orders
 
 // An auction-funded guild-gold top-up walks to a banker this close only: the
 // auctioneer the buy came from must stay in reach afterwards, and a guild bank
-// across the city would strand the bot between the two.
-inline constexpr float kBankerLegSearchYd = 80.0f;
+// across the city would strand the bot between the two. Capital vaults stand
+// up to ~120 yd from their auction counter (Stormwind), so 80 yd never found one.
+inline constexpr float kBankerLegSearchYd = 150.0f;
 
 enum class BankerLegResult : uint8_t
 {

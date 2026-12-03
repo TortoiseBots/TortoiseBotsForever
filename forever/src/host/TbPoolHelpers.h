@@ -3,7 +3,7 @@
 // made). Both are found through ai/playerbot/TbCompatW1.h (`__has_include`), so the shared shim headers stay untouched.
 //
 // The rules this pair carries (spec 1.4 and decision D2): the spirit-healer leg only walks; the spirit healer revives through the
-// core's own handler (sickness, durability, bones); and the corpse run walks its door on the ghost's own map, revives at the
+// core's own handler (durability, bones; the sickness is taken off a bot unless TortoiseBots.World.BotResurrectionSickness); and the corpse run walks its door on the ghost's own map, revives at the
 // entrance after five minutes in an instance and hops a stopped ghost toward its body (CorpseEntrancePolicy.h, GhostStallPolicy.h).
 #pragma once
 
@@ -16,7 +16,10 @@
 #include "Map.h"
 #include "MiscPackets.h"          // WorldPackets::Misc::ReclaimCorpse
 #include "NPCPackets.h"            // WorldPackets::NPC::SpiritHealerActivate
+#include "Config.h"
+#include "host/TbCoreNames.h"
 #include "host/TbHostShareMobs.h"  // #24: the real-player table and the pool-share rule (PoolShareMobsPolicy.h)
+#include "host/TbGraveyardGuard.h" // the closest-graveyard lookup's AreaTable assertion
 
 // ===============================================================================================================
 // GRIND TARGETS (GrindTargetValue.cpp)
@@ -87,9 +90,10 @@ inline bool PoolQuestObjectiveGivenUpCompat(Player* bot, uint32 questId, uint8 o
 // ===============================================================================================================
 
 // The closest graveyard for a location, team-conditioned through `who` (F conditions and phases are checked against the player).
+// Null where the core lookup would assert a missing AreaTable row (TbGraveyardGuard.h).
 inline WorldSafeLocsEntry const* ClosestGraveyardCompat(WorldObject* who, uint32 mapId, float x, float y, float z, uint32 team)
 {
-    return ObjectMgr::instance()->GetClosestGraveyard(WorldLocation(mapId, x, y, z), team, who);
+    return ClosestGraveyardSafe(who, mapId, x, y, z, team);
 }
 
 inline uint32 SafeLocMapIdCompat(WorldSafeLocsEntry const* entry)
@@ -251,15 +255,23 @@ inline bool ActivateSpiritHealerCompat(Player* bot, Unit* healer)
     WorldPackets::NPC::SpiritHealerActivate packet{ WorldPacket(CMSG_SPIRIT_HEALER_ACTIVATE) };
     packet.Healer = healer->GetGUID();
     bot->GetSession()->HandleSpiritHealerActivate(packet);
-    return bot->IsAlive();
+    if (!bot->IsAlive())
+        return false;
+    // Same rule as the engine's spirit healer step: a bot takes no resurrection sickness.
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.World.BotResurrectionSickness", false))
+        bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS);
+    return true;
 }
 
 // The core's release/rescue step: the ghost goes to the graveyard of its own team (Player::RepopAtGraveyard). The host's ghost
-// rescue is its only caller in W1.
+// rescue is its only caller in W1. Where the core's zone lookup would assert a missing AreaTable row (TbGraveyardGuard.h) the
+// ghost goes to its homebind instead, as the core itself does for a ghost with no graveyard below the map.
 inline bool RepopAtGraveyardCompat(Player* bot)
 {
     if (!bot || !bot->FindMap())
         return false;
+    if (!RepopZoneSafe(bot))
+        return RepopAtHomebind(bot);
     bot->RepopAtGraveyard();
     return true;
 }

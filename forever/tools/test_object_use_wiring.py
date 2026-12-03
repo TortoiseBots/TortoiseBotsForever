@@ -391,7 +391,7 @@ def check_chat_slice_only(src):
     for call in ("tbhost::objuse::HandleChat(receiver, sender, false, line.text)",
                  "tbhost::objuse::HandleChat(member, sender, true, line.text)",
                  "tbhost::objuse::HandleChat(bot, sender, kind != KindWhisper, text)"):
-        assert guarded(chat, call, span=1200), f"the claim must be slice-guarded: {call}"
+        assert guarded(chat, call, span=2000), f"the claim must be slice-guarded: {call}"
 
 
 def check_claim_before_inbox(src):

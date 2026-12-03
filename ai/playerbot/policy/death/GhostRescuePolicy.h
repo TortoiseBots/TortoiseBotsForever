@@ -8,12 +8,37 @@
 // spirit healer) and the tick length; this struct owns the decision.
 
 #include <cstdint>
+#include <ctime>
 
 namespace TortoiseBots
 {
 
 inline constexpr std::uint32_t GHOST_RESCUE_STALL_MS = 5 * 60 * 1000;
 inline constexpr float GHOST_RESCUE_PROGRESS_YD = 5.0f;
+
+// The hard bound of a free bot's death, whatever the walk is doing. A slow crawl (a yard gained every few seconds) keeps the
+// stall clock reset, and many classic graveyards have no spirit healer NPC in the world data, so the walking rules alone can
+// leave a ghost standing for hours. Past this the host moves the ghost to the graveyard and revives it through the spirit
+// healer's own path, with no healer NPC needed.
+inline constexpr std::uint32_t GHOST_REVIVE_DEADLINE_MS = 5 * 60 * 1000;
+
+inline bool GhostReviveDeadlinePassed(std::uint64_t deadSecs)
+{
+    return deadSecs * 1000ULL >= GHOST_REVIVE_DEADLINE_MS;
+}
+
+// A rescue that did not end the death (the bot was raised where it will die again, the graveyard teleport was refused,
+// or the host never saw it happen) must not consume the bound: the one-shot per death left bots lying for fifteen to
+// twenty minutes at a stretch (2026-12-03). Another attempt is due after a full deadline since the last one, so a death
+// that goes on is retried every five minutes instead of staying down for the rest of the session.
+inline bool GhostRescueRepeatDue(std::time_t now, std::time_t lastRescueAt)
+{
+    if (!lastRescueAt)
+        return true;
+    if (now <= lastRescueAt)
+        return false;   // the same second, or the clock moved back: no full deadline has passed
+    return GhostReviveDeadlinePassed(static_cast<std::uint64_t>(now - lastRescueAt));
+}
 
 class GhostRescueProgress
 {

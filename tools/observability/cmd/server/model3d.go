@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -25,8 +24,7 @@ func model3dCharacterHandler(svc *armory.Service, enabled bool) http.HandlerFunc
 		}
 		appearance, err := svc.ModelAppearance(uint32(guid))
 		if err != nil {
-			if errors.Is(err, armory.ErrModelUnsupported) || strings.Contains(err.Error(), "not found") ||
-				strings.Contains(err.Error(), "has no model") {
+			if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "has no model") {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}

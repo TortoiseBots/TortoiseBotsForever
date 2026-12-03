@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 namespace tbcompat
 {
@@ -20,10 +21,13 @@ struct FishingSpot
 
 // Nearest fish location on `mapId` within `maxDistanceYd` whose zone does not
 // demand more than `maxZoneSkill` (a non-positive requirement always passes).
-// False when the store holds none (travel_fishing compat disabled, the
-// FISH_LOCATION table missing or every spot out of range).
+// `zoneAllowed` (optional) drops zones the caller cannot use, e.g. water whose
+// table cannot yield the ordered item. False when the store holds none
+// (travel_fishing compat disabled, the FISH_LOCATION table missing or every
+// spot out of range).
 bool NearestFishingSpot(std::uint32_t mapId, float x, float y, float z, float maxDistanceYd,
-    std::uint32_t maxZoneSkill, FishingSpot& out);
+    std::uint32_t maxZoneSkill, FishingSpot& out,
+    std::function<bool(std::uint32_t)> const& zoneAllowed = {});
 
 // Whether the fish-location store holds at least one spot with a fishable
 // zone. False when the FISH_LOCATION rows were never loaded.

@@ -24,6 +24,7 @@
 #include "host/TbAddonActions.h"
 #include "host/TbHostDowntime.h"
 #include "host/TbAddonTrade.h"
+#include "host/TbHostMailPure.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCmd.h"
 #include "playerbot/PlayerbotAI.h"
@@ -414,19 +415,47 @@ bool HandleUse(Player* player, std::string_view tail)
 
 bool HandleTrade(Player* player, std::string_view tail)
 {
+    std::vector<std::string> const words = Words(tail);
+    if (words.size() > 2)
+    {
+        player::Refuse(player, "trade", "invalid", "Usage: .bot trade [bot] [money]");
+        return true;
+    }
+
     Player* bot = nullptr;
-    std::string const name = Trim(tail);
-    if (!name.empty())
+    if (!words.empty())
     {
         std::string why;
-        if (!player::ResolveBot(name, bot, why))
+        if (!player::ResolveBot(words[0], bot, why))
         {
-            player::Refuse(player, "trade", "no-bot", "No online owned bot named " + name + ".");
+            player::Refuse(player, "trade", "no-bot", "No online owned bot named " + words[0] + ".");
             return true;
         }
     }
+
+    std::uint64_t copper = 0;
+    if (words.size() == 2 && !TortoiseBots::mail::ParseMoney(words[1], copper))
+    {
+        player::Refuse(player, "trade", "invalid", "Usage: .bot trade [bot] [money]");
+        return true;
+    }
+
     std::string code, detail, openedWith;
+    if (copper != 0)
+    {
+        TortoiseBots::mail::TradeGoldPlan const plan = TortoiseBots::mail::JudgeTradeGold(copper, bot ? bot->GetMoney() : 0);
+        if (!plan.ok)
+        {
+            player::Refuse(player, "trade", plan.code, plan.text);
+            return true;
+        }
+    }
     if (!trade::Request(player, bot, code, detail, openedWith))
+    {
+        player::Refuse(player, "trade", code.empty() ? "failed" : code.c_str(), detail);
+        return true;
+    }
+    if (copper != 0 && !trade::PlaceGold(bot, player, copper, code, detail))
     {
         player::Refuse(player, "trade", code.empty() ? "failed" : code.c_str(), detail);
         return true;

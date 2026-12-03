@@ -2916,7 +2916,8 @@ bool TravelMgr::FishZoneNearestSpot(uint32 zoneId, WorldPosition const& from, Wo
 }
 
 bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, float maxDistance,
-    uint32 maxZoneSkill, WorldPosition& spot, uint32& zoneId, int32& zoneSkill) const
+    uint32 maxZoneSkill, WorldPosition& spot, uint32& zoneId, int32& zoneSkill,
+    std::function<bool(uint32)> const& zoneAllowed) const
 {
     bool found = false;
     float bestDistance = maxDistance;
@@ -2930,6 +2931,8 @@ bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, fl
 
         uint32 const pointZone = GetFishZone(point);
         if (!pointZone)
+            continue;
+        if (zoneAllowed && !zoneAllowed(pointZone))
             continue;
 
         int32 const required = tbhost::travel::FishingBaseSkill(pointZone);
@@ -2945,7 +2948,7 @@ bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, fl
     return found;
 }
 
-DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance) const
+DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const
 {
     WorldPosition center = info.getPosition();
     DestinationList retDests;
@@ -2965,9 +2968,12 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
 
                 for (auto& dest : it->second)
                 {
-                    float dist = dest->DistanceTo(center);
-                    if (dist == FLT_MAX || (maxDistance > 0 && dist > maxDistance))
-                        continue;
+                    if (!allMaps)
+                    {
+                        float const dist = dest->DistanceTo(center);
+                        if (dist == FLT_MAX || (maxDistance > 0 && dist > maxDistance))
+                            continue;
+                    }
 
                     if (onlyPossible && !dest->IsPossible(info))
                         continue;
@@ -2982,9 +2988,12 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
             {
                 for (auto& dest : dests)
                 {
-                    float dist = dest->DistanceTo(center);
-                    if (dist == FLT_MAX || (maxDistance > 0 && dist > maxDistance))
-                        continue;
+                    if (!allMaps)
+                    {
+                        float const dist = dest->DistanceTo(center);
+                        if (dist == FLT_MAX || (maxDistance > 0 && dist > maxDistance))
+                            continue;
+                    }
 
                     if (onlyPossible && !dest->IsPossible(info))
                         continue;

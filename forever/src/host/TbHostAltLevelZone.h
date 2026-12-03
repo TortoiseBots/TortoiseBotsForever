@@ -4,6 +4,8 @@
 // Slice-only (the TbHost name keeps it out of the option-OFF build), world thread only.
 #pragma once
 
+#include <cstdint>
+
 class Player;
 
 namespace tbhost
@@ -24,8 +26,9 @@ bool TryMove(Player* bot);
 
 // Moves `bot` to a validated point of a level-fitting zone other than the one it stands in, for the post-death
 // rescue: level 10+, alive, not in combat or flight, not in an instance, not grouped with a real player. No band test
-// on the current zone (the rescue is driven by the area the bot died in). True only when a teleport was queued;
-// every refusal is logged and answers false.
-bool TryRelocate(Player* bot);
+// on the current zone (the rescue is driven by the area the bot died in). `sameMap` keeps the move on one continent
+// (a bot working a guild order carries its farm zone there); `pure::kAnyMap` leaves the choice open. True only when a
+// teleport was queued; every refusal is logged and answers false.
+bool TryRelocate(Player* bot, std::uint32_t sameMap);
 } // namespace altlevelzone
 } // namespace tbhost

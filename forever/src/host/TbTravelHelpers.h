@@ -80,6 +80,17 @@ inline AreaTableEntry const* AreaDbEntryWL4(uint32 areaId)
     return areaId ? sAreaTableStore.LookupEntry(areaId) : nullptr;
 }
 
+// The area's team with the zone fallback the core's own enemy-home rule uses: a
+// sub-area usually carries none and inherits its parent zone's. A farm planner that
+// read only the sub-area's row planned Horde zones for an Alliance bot.
+inline uint32 AreaTeamInheritedWL4(AreaTableEntry const* area)
+{
+    uint32 const team = AreaTeamWL4(area);
+    if (team != AREATEAM_NONE || !area || !area->ParentAreaID)
+        return team;
+    return AreaTeamWL4(AreaDbEntryWL4(area->ParentAreaID));
+}
+
 // The area table's row count and row lookup (Turtle `sAreaStore.GetMaxEntry()`/`LookupEntry<AreaEntry>`, ForeverCore
 // `sAreaTableStore`).
 inline uint32 AreaStoreCountWL4()

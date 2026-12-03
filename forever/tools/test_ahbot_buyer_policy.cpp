@@ -116,7 +116,39 @@ int main()
         CHECK(!Accepted(facts));
     }
 
-    // A listing with no buyout only takes a bid: never a candidate, but counted in skipped-bid.
+    // The configuration decides whether a bid-only listing is a candidate; a buyout listing always is.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        CHECK(IsBuyerCandidate(facts, false, 300, false));
+        CHECK(IsBuyerCandidate(facts, false, 300, true));
+
+        facts.buyoutOrUnitPrice = 0;
+        CHECK(!IsBuyerCandidate(facts, false, 300, false));   // skipped and counted instead
+        CHECK(IsBuyerCandidate(facts, false, 300, true));     // the bid switch makes it a candidate
+
+        // The pool and offline rules still apply to a bid-only listing with bidding on.
+        facts.ownerKind = OwnerKind::Pool;
+        CHECK(!IsBuyerCandidate(facts, false, 300, true));
+        CHECK(IsBuyerCandidate(facts, true, 300, true));
+
+        // A poster who is still online may be bid on (the bid writes him no mail and notifies him at once), but a
+        // connected bidder never: his refund would reach a live mailbox before the commit.
+        facts = APlayerListing();
+        facts.buyoutOrUnitPrice = 0;
+        facts.ownerConnected = true;
+        CHECK(IsBuyerCandidate(facts, true, 300, true));  // the bid switch admits an online poster
+        CHECK(IsBidCandidate(facts, true, 300));
+        CHECK(!IsBuyerCandidate(facts, true, 300, false));  // a buyout still waits for him to log off
+
+        facts = APlayerListing();
+        facts.buyoutOrUnitPrice = 0;
+        facts.bidderConnected = true;
+        CHECK(!IsBuyerCandidate(facts, true, 300, true));
+        CHECK(!IsBidCandidate(facts, true, 300));
+    }
+
+    // A listing with no buyout only takes a bid: never a buyout candidate, but counted in skipped-bid when the
+    // configuration excludes it.
     {
         BuyCandidateFacts facts = APlayerListing();
         facts.buyoutOrUnitPrice = 0;
@@ -167,33 +199,58 @@ int main()
         CHECK(ClampBuyerCopper(std::numeric_limits<std::uint64_t>::max()) == kBuyerMaxCopper);
     }
 
-    // The TB rule answers Bid when there is no buyout (or when the bid stays under a buyout): round 1 must not
-    // act on that. A buyout under the fair value is acted on.
+    // The TB rule answers Bid when there is no buyout (or when the bid stays under a buyout). With bidding on the
+    // bid is acted on; with it off the verdict is a configuration skip. A buyout under the fair value is always acted
+    // on, whatever the bid switch says.
     {
         ai::AhBotBuyEval const bid = ai::EvaluateAhBotBuyerCandidate(
             /*buyout*/ 0, /*currentBid*/ 0, /*startbid*/ 100, /*outbidIncrement*/ 5,
             /*fairPerUnit*/ 1000, /*stackCount*/ 1, /*vendorSellPrice*/ 0,
             /*alwaysBidMax*/ false, /*preventOverpay*/ true);
         CHECK(bid.action == ai::AhBotBuyDecision::Bid);
-        CHECK(!ActOn(bid));
+        CHECK(BuyerActFor(bid, true) == BuyerAct::Bid);
+        CHECK(BuyerActFor(bid, false) == BuyerAct::None);
+        CHECK(BidRefusedByConfig(bid, false));
+        CHECK(!BidRefusedByConfig(bid, true));
+
+        // `AlwaysBidMaxCalculatedPrice` bids the whole fair value, not the posting's minimum.
+        ai::AhBotBuyEval const maxBid = ai::EvaluateAhBotBuyerCandidate(
+            0, 0, 100, 5, 1000, 1, 0, /*alwaysBidMax*/ true, true);
+        CHECK(maxBid.action == ai::AhBotBuyDecision::Bid);
+        CHECK(maxBid.amount == 1000);
 
         ai::AhBotBuyEval const buyout = ai::EvaluateAhBotBuyerCandidate(
             500, 0, 100, 5, 1000, 1, 0, false, true);
         CHECK(buyout.action == ai::AhBotBuyDecision::Buyout);
-        CHECK(ActOn(buyout));
+        CHECK(BuyerActFor(buyout, true) == BuyerAct::Buyout);
+        CHECK(BuyerActFor(buyout, false) == BuyerAct::Buyout);
 
+        // A buyout above the fair value is refused, but the listing's own minimum bid is still a bid.
         ai::AhBotBuyEval const tooExpensive = ai::EvaluateAhBotBuyerCandidate(
             5000, 0, 100, 5, 1000, 1, 0, false, true);
-        CHECK(tooExpensive.action != ai::AhBotBuyDecision::Buyout);
-        CHECK(!ActOn(tooExpensive));
+        CHECK(tooExpensive.action == ai::AhBotBuyDecision::Bid);
+        CHECK(BuyerActFor(tooExpensive, true) == BuyerAct::Bid);
+        CHECK(BuyerActFor(tooExpensive, false) == BuyerAct::None);
+
+        // A minimum bid above the fair value is a price skip, never a configuration skip.
+        ai::AhBotBuyEval const minimumTooHigh = ai::EvaluateAhBotBuyerCandidate(
+            0, 0, 5000, 5, 1000, 1, 0, false, true);
+        CHECK(minimumTooHigh.action == ai::AhBotBuyDecision::Skip);
+        CHECK(BuyerActFor(minimumTooHigh, true) == BuyerAct::None);
+        CHECK(!BidRefusedByConfig(minimumTooHigh, true));
     }
 
-    // The vendor guard: an item the pool's vendor set holds is not bought above its vendor sell price.
+    // The vendor guard: an item the pool's vendor set holds is not bought or bid above its vendor sell price.
     {
         ai::AhBotBuyEval const overVendor = ai::EvaluateAhBotBuyerCandidate(
             500, 0, 100, 5, 1000, 1, /*vendorSellPrice*/ 400, false, /*preventOverpay*/ true);
         CHECK(overVendor.action == ai::AhBotBuyDecision::Skip);
-        CHECK(!ActOn(overVendor));
+        CHECK(BuyerActFor(overVendor, true) == BuyerAct::None);
+
+        ai::AhBotBuyEval const overVendorBid = ai::EvaluateAhBotBuyerCandidate(
+            0, 0, 100, 5, 1000, 1, /*vendorSellPrice*/ 90, false, /*preventOverpay*/ true);
+        CHECK(overVendorBid.action == ai::AhBotBuyDecision::Skip);
+        CHECK(BuyerActFor(overVendorBid, true) == BuyerAct::None);
 
         ai::AhBotBuyEval const underVendor = ai::EvaluateAhBotBuyerCandidate(
             300, 0, 100, 5, 1000, 1, 400, false, true);
@@ -223,7 +280,7 @@ int main()
         ai::AhBotBuyEval const stackOverVendor = ai::EvaluateAhBotBuyerCandidate(
             2500, 0, 100, 5, 2000, 20, stackValue, false, true);
         CHECK(stackOverVendor.action == ai::AhBotBuyDecision::Skip);
-        CHECK(!ActOn(stackOverVendor));
+        CHECK(BuyerActFor(stackOverVendor, true) == BuyerAct::None);
     }
 
     // The per-cycle candidate count comes from TB's "a-b" range.
@@ -235,20 +292,23 @@ int main()
         CHECK(PickCount({ 5, 2 }, 9) == 5);   // ParseAhBotRange never yields this; the count still cannot exceed it
     }
 
-    // A connected poster or bidder is left alone: the settlement's mail would reach their live mailbox before the
-    // database has the sale, and a rolled-back settlement would then pay gold out of nowhere.
+    // A buyout waits for a connected poster and a connected bidder: its sold mail or refund would reach a live
+    // mailbox before the database has the sale, and a rolled-back settlement would then pay gold out of nowhere.
+    // A bid writes the poster nothing, so an online poster may be bid on; a connected bidder is still excluded.
     {
         BuyCandidateFacts facts = APlayerListing();
         facts.ownerConnected = true;
         CHECK(!Accepted(facts));
         CHECK(!Accepted(facts, true));
         CHECK(!IsBidOnlyListing(facts, true, 300));
+        CHECK(IsBidCandidate(facts, true, 300));
 
         facts = APlayerListing();
         facts.bidderConnected = true;
         CHECK(!Accepted(facts));
         CHECK(!Accepted(facts, true));
         CHECK(!IsBidOnlyListing(facts, true, 300));
+        CHECK(!IsBidCandidate(facts, true, 300));
     }
 
     // The scan cursor: a rotated start, one wrap so the ids before it are still examined, then a rebuild.
@@ -681,6 +741,78 @@ int main()
         // A backed-off entry does not spend the budget either.
         plan = SettlementReadPlan({ slot(true, false), slot(true, true) }, 1);
         CHECK(!plan[0] && plan[1]);
+    }
+
+    // What a bid settlement's evidence asks for. The refund is never paid twice: once its mail is there, a row that
+    // did not take the bid is finished by writing the row, never by restoring the posting the refund paid to outbid.
+    {
+        auto plan = [](bool listed, bool rowBuyer, bool rowAmount, bool rowPrevious, bool refundDue, bool refundMail,
+                       bool refundPayable = true)
+        {
+            BidSettlementFacts facts;
+            facts.auctionListed = listed;
+            facts.rowBidderIsBuyer = rowBuyer;
+            facts.rowAmountIsBid = rowAmount;
+            facts.rowBidderIsPrevious = rowPrevious;
+            facts.refundDue = refundDue;
+            facts.refundMail = refundMail;
+            facts.refundPayable = refundPayable;
+            return PlanBidSettlement(facts);
+        };
+
+        // No outbid bidder: a landed row finishes, a row still on the previous (empty) bidder goes back.
+        BidSettlementStep step = plan(true, true, true, false, false, false);
+        CHECK(step.finish && !step.restore && !step.applyBid && !step.sendRefund);
+        step = plan(true, false, false, true, false, false);
+        CHECK(step.restore && !step.finish && !step.sendRefund);
+
+        // An outbid bidder: the landed row owes his refund, then finishes.
+        step = plan(true, true, true, false, true, false);
+        CHECK(step.sendRefund && !step.finish && !step.restore);
+        step = plan(true, true, true, false, true, true);
+        CHECK(step.finish && !step.sendRefund);
+
+        // The refund committed but the row did not take the bid: write the row, never restore.
+        step = plan(true, false, false, true, true, true);
+        CHECK(step.applyBid && !step.restore && !step.finish && !step.sendRefund);
+
+        // Nothing landed: the posting goes back untouched, and no refund is owed because none was sent.
+        step = plan(true, false, false, true, true, false);
+        CHECK(step.restore && !step.sendRefund && !step.applyBid);
+
+        // The listing left the house: the core used the live posting, so only a missing refund is sent.
+        step = plan(false, false, false, false, true, false);
+        CHECK(step.sendRefund && !step.finish);
+        step = plan(false, false, false, false, true, true);
+        CHECK(step.finish && !step.sendRefund);
+        // A deleted bidder can never be paid: the bid finishes without the refund instead of waiting forever.
+        step = plan(false, false, false, false, true, false, /*refundPayable*/ false);
+        CHECK(step.finish && !step.sendRefund);
+        step = plan(true, true, true, false, true, false, false);
+        CHECK(step.finish && !step.sendRefund);
+
+        // Another bidder holds the listing: this bid is moot and nothing of it is written over the newer state.
+        step = plan(true, false, false, false, true, true);
+        CHECK(step.finish && !step.restore && !step.applyBid && !step.sendRefund);
+        // The bot holds the row at another amount: the refund is still owed, the amount is never overwritten.
+        step = plan(true, true, false, false, true, false);
+        CHECK(step.sendRefund && !step.finish && !step.restore && !step.applyBid);
+        step = plan(true, true, false, false, true, true);
+        CHECK(step.finish && !step.restore && !step.applyBid);
+    }
+
+    // The bid's previous-bidder refund is owed only while the outbid bidder exists; the evidence read proves the
+    // mail, not the transaction's answer, because the core's retried statement can split the two.
+    {
+        BidSettlementFacts facts;
+        facts.auctionListed = true;
+        facts.rowBidderIsBuyer = true;
+        facts.rowAmountIsBid = true;
+        facts.refundDue = true;
+        facts.refundMail = false;
+        facts.refundPayable = false;
+        BidSettlementStep const step = PlanBidSettlement(facts);
+        CHECK(step.finish && !step.sendRefund);
     }
 
     // The journal probe: never with the buyer off, and at most once per retry interval after a failed lookup.

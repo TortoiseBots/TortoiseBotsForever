@@ -1,12 +1,12 @@
 #pragma once
 
 // Pure rules of the offline auction-house buyer (TBF #358), ported from TB runtime/AhBotService.cpp
-// (EnqueueBuyCycle, StepBuyOne): which of a house's listings may be bought, what a whole posting costs, and
-// which verdict this round acts on. No core includes: forever/tools/test_ahbot_buyer_policy.cpp builds this
-// header on its own.
+// (EnqueueBuyCycle, StepBuyOne): which of a house's listings may be bought or outbid, what a whole posting
+// costs, and what one bid settlement's evidence read says to do. No core includes:
+// forever/tools/test_ahbot_buyer_policy.cpp builds this header on its own.
 //
-// Round 1 is buyout-only. A posting the TB rule answers `Bid` is counted and left alone until the core has a
-// public offline PlaceBid; `ActOn` is the single place that decision lives.
+// A bid is settled like a buyout: the refund mail and the auctionhouse row are written in one transaction, read
+// back, and finished from the database when the core's retried statement splits them.
 
 #include "runtime/policy/ah/AhBotServicePolicy.h"
 
@@ -211,6 +211,81 @@ inline SettlementStep PlanSettlement(SettlementFacts const& facts)
     return step;
 }
 
+// What one bid settlement's evidence read says: whether the auction row is still listed, which bidder/bid it
+// names, and whether the outbid bidder's refund mail is there. `rowBidderIsPrevious` covers a row whose bidder is
+// still the one this bid outbid, including no bidder at all.
+struct BidSettlementFacts
+{
+    bool auctionListed = false;
+    bool rowBidderIsBuyer = false;
+    bool rowAmountIsBid = false;
+    bool rowBidderIsPrevious = false;
+    bool refundDue = false;
+    bool refundMail = false;
+    bool refundPayable = true;
+};
+
+// What one bid settlement offers a pass: put the posting back, write the bid the refund already paid for, send
+// the missing refund, finish the bid, or (when another bidder holds the listing) drop the row without touching it.
+struct BidSettlementStep
+{
+    bool restore = false;
+    bool applyBid = false;
+    bool sendRefund = false;
+    bool finish = false;
+};
+
+// A bid writes the refund mail and the auctionhouse row in one transaction. The core retries a statement on a new
+// autocommit connection after a lost connection, so the mail can commit while the row update rolls back; the row is
+// never restored once a refund has gone out (that would pay it twice), and the refund is sent again only while the
+// bid is the one that took effect.
+inline BidSettlementStep PlanBidSettlement(BidSettlementFacts const& facts)
+{
+    auto const oweRefund = [&facts] { return facts.refundDue && !facts.refundMail && facts.refundPayable; };
+
+    BidSettlementStep step;
+    if (!facts.auctionListed)
+    {
+        // The listing left the house: the core's expiry or buyout already used the live posting, so the bid is part
+        // of that sale. Only a refund that is still owed and payable is sent; an unpayable one cannot block the end.
+        step.sendRefund = oweRefund();
+        step.finish = !step.sendRefund;
+        return step;
+    }
+
+    if (facts.rowBidderIsBuyer && facts.rowAmountIsBid)
+    {
+        step.sendRefund = oweRefund();
+        step.finish = !step.sendRefund;
+        return step;
+    }
+
+    if (facts.rowBidderIsPrevious)
+    {
+        if (facts.refundMail)
+        {
+            // The refund committed and the bid update did not: finishing means writing the bid, never paying the
+            // refund a second time.
+            step.applyBid = true;
+            return step;
+        }
+        step.restore = true;  // nothing landed: the posting goes back untouched
+        return step;
+    }
+
+    if (facts.rowBidderIsBuyer)
+    {
+        // The row names the bot at another amount: something changed it after this bid took effect. The outbid
+        // bidder is still owed, but this settlement's amount is never written over the newer one.
+        step.sendRefund = oweRefund();
+        step.finish = !step.sendRefund;
+        return step;
+    }
+
+    step.finish = true;  // another bidder holds the listing: this bid is moot
+    return step;
+}
+
 // What one held settlement offers a pass: whether its transaction has answered, and whether its next read is due.
 struct SettlementSlot
 {
@@ -267,16 +342,19 @@ struct BuyCandidateFacts
 // must not own or have bid on it, ownership must be verified (a player, or a pool account it may include), and a
 // pool character's listing is a conjured-gold loop unless the owner asks for it.
 //
-// The poster and the current bidder must also be offline. The settlement writes their mail (the sold payout, the
-// refund of an outbid bidder) inside its transaction, and the core hands mail to a connected player's mailbox the
-// moment it is written (MailDraft::SendMailTo), before the commit. A connected party could then claim gold from a
-// sale the database rolled back, so their listing waits for them to log off.
+// The current bidder must be offline: the settlement writes his refund inside its transaction, and the core hands
+// mail to a connected player's mailbox the moment it is written (MailDraft::SendMailTo), before the commit, so he
+// could claim gold from a bid the database rolled back. A buyout writes the poster's sold mail the same way and so
+// also waits for the poster offline (`ownerOnlineOk` false); a bid writes the poster nothing and may notify an
+// online poster at once, so a bid candidate passes `ownerOnlineOk` true.
 inline bool IsMarketListing(BuyCandidateFacts const& facts, bool includeBotListings,
-    std::uint32_t minListingAgeSeconds)
+    std::uint32_t minListingAgeSeconds, bool ownerOnlineOk = false)
 {
     if (facts.ownerEmpty || facts.ownerIsSeller || facts.ownerIsSellerAccount || facts.bidderIsSeller)
         return false;
-    if (facts.ownerConnected || facts.bidderConnected)
+    if (facts.ownerConnected && !ownerOnlineOk)
+        return false;
+    if (facts.bidderConnected)
         return false;
     if (facts.expired)
         return false;
@@ -289,18 +367,39 @@ inline bool IsMarketListing(BuyCandidateFacts const& facts, bool includeBotListi
     return true;
 }
 
-// Round 1 candidates need a buyout; a listing without one is only counted as skipped-bid (see IsBidOnlyListing).
+// A buyout candidate needs a price; a listing without one can only be bid on.
 inline bool IsBuyCandidate(BuyCandidateFacts const& facts, bool includeBotListings,
     std::uint32_t minListingAgeSeconds)
 {
     return IsMarketListing(facts, includeBotListings, minListingAgeSeconds) && facts.buyoutOrUnitPrice > 0;
 }
 
-// A player's listing the seller would have to bid on: nothing to buy out, so round 1 counts it and leaves it.
+// A player's listing the seller can only bid on: nothing to buy out. With bidding off it is counted in
+// SkippedBid= and left alone; with it on it is a candidate like any other.
 inline bool IsBidOnlyListing(BuyCandidateFacts const& facts, bool includeBotListings,
     std::uint32_t minListingAgeSeconds)
 {
     return IsMarketListing(facts, includeBotListings, minListingAgeSeconds) && facts.buyoutOrUnitPrice == 0;
+}
+
+// A listing the buyer may bid on: the market rules with a connected poster allowed, because a bid writes the
+// poster nothing (the core's own bid handler notifies an online owner at once). A buyout verdict from such a
+// candidate still waits for the poster to log off, because its sold mail must not reach a live mailbox first.
+inline bool IsBidCandidate(BuyCandidateFacts const& facts, bool includeBotListings,
+    std::uint32_t minListingAgeSeconds)
+{
+    return IsMarketListing(facts, includeBotListings, minListingAgeSeconds, /*ownerOnlineOk*/ true);
+}
+
+// A listing the cycle may re-check and act on: a buyout listing always, and with bidding on any listing a bid may
+// take (a bid-only one, or one whose poster is still online). The bid-only listing the configuration excludes is
+// the one SkippedBid= counts.
+inline bool IsBuyerCandidate(BuyCandidateFacts const& facts, bool includeBotListings,
+    std::uint32_t minListingAgeSeconds, bool bidAgainstPlayers)
+{
+    if (IsBuyCandidate(facts, includeBotListings, minListingAgeSeconds))
+        return true;
+    return bidAgainstPlayers && IsBidCandidate(facts, includeBotListings, minListingAgeSeconds);
 }
 
 // What the whole posting costs. A commodity stores a unit price (the core's IsCommodity) and every item in it
@@ -340,10 +439,28 @@ inline std::uint32_t VendorStackValue(std::uint32_t perItemSellPrice, std::uint3
     return ClampBuyerCopper(std::uint64_t(perItemSellPrice) * count);
 }
 
-// Round 1 acts on a buyout only; a Bid verdict (and a Skip) changes nothing.
-inline bool ActOn(ai::AhBotBuyEval const& eval)
+// What the buyer acts on. A buyout always; a Bid verdict only when the configuration bids against players, which
+// is the single place that switch turns a verdict into an action.
+enum class BuyerAct : std::uint8_t
 {
-    return eval.action == ai::AhBotBuyDecision::Buyout;
+    None = 0,
+    Bid,
+    Buyout
+};
+
+inline BuyerAct BuyerActFor(ai::AhBotBuyEval const& eval, bool bidAgainstPlayers)
+{
+    if (eval.action == ai::AhBotBuyDecision::Buyout)
+        return BuyerAct::Buyout;
+    if (eval.action == ai::AhBotBuyDecision::Bid && bidAgainstPlayers)
+        return BuyerAct::Bid;
+    return BuyerAct::None;
+}
+
+// A Bid the configuration turned off: counted as a configuration skip, never as a price skip.
+inline bool BidRefusedByConfig(ai::AhBotBuyEval const& eval, bool bidAgainstPlayers)
+{
+    return eval.action == ai::AhBotBuyDecision::Bid && !bidAgainstPlayers;
 }
 
 // The `BuyCandidatesPerBuyCycle` "a-b" range as one count, from one roll in [0, max-min].

@@ -1,3 +1,4 @@
+#include "AuctionHouseMgr.h"
 #include "host/TbOnyxia.h"
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
@@ -25,6 +26,7 @@
 #include "host/hire/TbHireWorldBuffs.h"
 #include "host/TbPet.h"
 #include "host/TbHostTravelPurposes.h"
+#include "host/TbHostTaxi.h"
 #include "host/TbAddonAi.h"
 #include "host/hire/TbHireRecruiter.h"
 #include "host/TbItemTemplateHelpers.h"
@@ -172,6 +174,7 @@
 #include "host/TbAddonInv.h"
 #include "host/TbAddonBehaviorService.h"
 #include "host/TbAddonTrade.h"
+#include "host/TbHostCraftWhisper.h"
 #include "host/TbAddonProfessions.h"
 #include "host/TbAddonLootLog.h"
 #include "host/TbAddonOrders.h"
@@ -803,6 +806,11 @@ public:
         {
             TC_LOG_INFO("tortoisebots", "bot {} entered the world on map {}", player->GetName(), player->GetMapId());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // Every flight path its team can use, learned once at login: the travel layer checks the taxi
+            // mask directly, and a bot has no player to visit each master. Owned characters and alts keep
+            // their own masks.
+            if (!BotMgr::Instance().IsOwnedBot(player->GetGUID()))
+                tbhost::taxi::LearnAllTeamNodes(player);
             // The start level before the level-bound spell, talent and profession syncs below.
             TortoiseBots::poolspawn::ApplyStartLevel(player);
             tbhost::prof::ClearBotErrands(player->GetGUID());
@@ -820,6 +828,9 @@ public:
             // A bot that went offline (or died) mid-fishing errand logs back in
             // with the pole in hand and would fight with a tool.
             tbhost::fishing::RepairPoleInHand(player);
+            // The work flag is memory-only: resume the row a relog or a world
+            // restart left behind.
+            tbhost::guild_orders::OnBotLogin(player);
 #endif
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
@@ -958,6 +969,10 @@ public:
 
     void OnLogout(Player* player) override
     {
+        // The core settles a posting's deposit on a later world tick; its branch for a poster who is already gone
+        // advances the iterator before reading it and crashes. Settling it now keeps every logout off that branch.
+        if (sAuctionMgr->PendingAuctionCount(player))
+            sAuctionMgr->PendingAuctionProcess(player);
         if (BotMgr::Instance().IsBot(player->GetGUID()))
             TC_LOG_INFO("tortoisebots", "bot {} left the world", player->GetName());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -2513,6 +2528,9 @@ void AddSC_tortoisebots()
     TortoiseBots::behsvc::RegisterAddonVerbsBehaviorService(); // #133 c-behsvc: `behavior` + `service` addon verbs
     TortoiseBots::inv::RegisterAddonVerbsInv();   // #134 i-inv: the `inv`/`inventory`/`item` verbs + `inventory` cap (host/TbAddonInv.cpp)
     TortoiseBots::trade::RegisterAddonVerbsTrade(); // #134 P134-C: `trade` addon verb + trade window driver
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    tbhost::craftwhisper::RegisterScripts();        // the `craft` plan windows and the pool `wts` answer
+#endif
     TortoiseBots::professions::RegisterAddonVerbsProfessions(); // #134 P134-D: `professions` verb + `professions` cap (host/TbAddonProfessions.cpp)
     TortoiseBots::lootlog::RegisterAddonVerbsLootLog(); // #134 i-loot: `lootlog` verb + `loot-log` cap (host/TbAddonLootLog.cpp)
     TortoiseBots::aipreset::RegisterAddonVerbsAi(); // #135 P135-C: `ai` verb + `ai` cap (host/TbAddonAi.cpp)

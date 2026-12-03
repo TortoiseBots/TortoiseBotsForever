@@ -68,6 +68,7 @@ Feature const kFeatures[] = {
     { "auto-food", "TortoiseBots.AutoFood", true, 1, "Auto food" },
     { "class-quests", "TortoiseBots.ClassQuestSpells", true, 0, "Class quest spells" },
     { "world-gather", "TortoiseBots.World.Professions", true, 1, "Gathering" },
+    { "world-all-flight-paths", "TortoiseBots.World.AllFlightPaths", true, 1, "All flight paths known" },
     { "world-fishing", "TortoiseBots.World.Fishing", true, 1, "Free-bot fishing" },
     { "world-disenchant", "TortoiseBots.World.Disenchant", true, 1, "Free-bot disenchanting" },
     { "world-enchant-gear", "TortoiseBots.World.EnchantGear", true, 1, "Free-bot gear enchanting" },

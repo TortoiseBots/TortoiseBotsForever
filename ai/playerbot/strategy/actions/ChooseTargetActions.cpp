@@ -12,6 +12,7 @@
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
+#include "playerbot/GuildOrderSources.h"
 #include "playerbot/strategy/values/WorldPvpSeekChecks.h"
 #include "playerbot/strategy/values/WorldPvpSeekLog.h"
 #include "../../../../runtime/policy/pvp/WorldPvpFightPolicy.h"
@@ -59,6 +60,13 @@ bool AttackAnythingAction::isUseful()
     if (isRevenge)
         return true;
 
+    // An order bot healing from a death (resurrection sickness or under half
+    // health) starts no new fight: the camp that killed it is where it stands,
+    // and each new pull there ended at the spirit healer with a fresh sickness.
+    // The revenge above still answers everything that attacks it.
+    if (ai::GuildOrderRecovering(bot))
+        return false;
+
     // Healers start no fights on their own: without a dps kit (offdps) the
     // order would arm a target the combat engine never swings at. Revenge
     // above already answered, so this gate only ever refuses a NEW pull.
@@ -70,6 +78,13 @@ bool AttackAnythingAction::isUseful()
     // first. Over half of all revives died again within 10 min (Oct 2026
     // pool). Revenge above still answers anything that attacks it.
     if (ai->InReviveGrace() && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster())
+        return false;
+
+    // The same for the whole resurrection sickness: at a quarter of its stats a
+    // free bot that pulls a mob its own level dies again, back at the healer
+    // with a fresh sickness. Revenge above still answers anything that attacks.
+    if (bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS) && sRandomBotFacade.IsFreeBot(bot) &&
+        !ai->HasRealPlayerMaster())
         return false;
 
     // A finished quest waiting at its taker is the bot's own business: the walk

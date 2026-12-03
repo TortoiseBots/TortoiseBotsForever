@@ -58,8 +58,6 @@ type AuctionRow struct {
 	Detail        *ItemDetail           `json:"detail,omitempty"`
 
 	buyGUID     uint32
-	itemGUID    uint32
-	displayID   uint32
 	durability  uint32
 	rawEnchants string
 }
@@ -263,45 +261,17 @@ func parseCreatedAt(raw sql.NullString) int64 {
 	return 0
 }
 
-// auctionHouse follows AuctionHouseMgr::GetAuctionHouseTeam: 1-3 Alliance,
-// 4-6 Horde, anything else neutral.
+// auctionHouse follows ForeverCore's AuctionHouseMgr::GetAuctionsById:
+// 1 neutral, 2 alliance, 6 horde, 7 goblin (neutral); every other id falls
+// back to the neutral house.
 func auctionHouse(id uint32) string {
-	switch {
-	case id >= 1 && id <= 3:
+	switch id {
+	case 2:
 		return "alliance"
-	case id >= 4 && id <= 6:
+	case 6:
 		return "horde"
 	}
 	return "neutral"
-}
-
-// ListAuctions returns one page of the auction house plus a whole-market
-// summary and AH bot breakdown. Read-only, and kept to short indexed
-// statements: auction, characters and item_display_info are MyISAM, so long
-// reads or unindexed joins hold table locks that stall the core's character
-// saves.
-func (s *Service) ListAuctions(f AuctionFilter) (*AuctionPage, error) {
-	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("armory database is not initialized")
-	}
-	ahbot, err := s.loadAhBotData()
-	if err != nil {
-		return nil, err
-	}
-	sellerSet := make(map[uint32]bool, len(ahbot.Sellers))
-	for _, sr := range ahbot.Sellers {
-		sellerSet[sr.GUID] = true
-	}
-	all, err := s.loadAuctions(sellerSet)
-	if err != nil {
-		return nil, err
-	}
-
-	page := buildAuctionPage(all, f, ahbot)
-	if err := s.fillPageDetails(page.Rows); err != nil {
-		return nil, err
-	}
-	return page, nil
 }
 
 // ListAuctionsForever returns one page of the auction house on ForeverCore
@@ -628,6 +598,17 @@ func buildAhBotSummary(all []AuctionRow, data ahBotData) AhBotSummary {
 	return out
 }
 
+// ahSellerAccountQuery builds the AH seller account lookup. ForeverCore has
+// no account.banned column; an active ban is a row in account_banned.
+func ahSellerAccountQuery(logonDB, placeholders string) string {
+	return fmt.Sprintf(`SELECT a.id, a.username,
+		EXISTS(SELECT 1 FROM %[1]s.account_banned b
+		       WHERE b.id = a.id AND b.active = 1
+		         AND (b.unbandate > UNIX_TIMESTAMP() OR b.unbandate = b.bandate)),
+		a.locked
+		FROM %[1]s.account a WHERE a.id IN (%[2]s)`, logonDB, placeholders)
+}
+
 func (s *Service) loadAhBotData() (ahBotData, error) {
 	out := ahBotData{
 		Chars:    map[uint32]ahBotCharRecord{},
@@ -705,10 +686,7 @@ func (s *Service) loadAhBotData() (ahBotData, error) {
 	if s.cfg.LogonDB != "" && len(accArgs) > 0 {
 		out.AccountCheck = true
 		accPlaceholders := "?" + strings.Repeat(",?", len(accArgs)-1)
-		arows, err := s.db.Query(
-			fmt.Sprintf("SELECT id, username, banned, locked FROM %s.account WHERE id IN (%s)", s.cfg.LogonDB, accPlaceholders),
-			accArgs...,
-		)
+		arows, err := s.db.Query(ahSellerAccountQuery(s.cfg.LogonDB, accPlaceholders), accArgs...)
 		if err != nil {
 			return out, err
 		}
@@ -732,11 +710,8 @@ func (s *Service) loadAhBotData() (ahBotData, error) {
 	}
 
 	// Indexed lookup via idx_receiver on mail (InnoDB); if seller mail is purged,
-	// totalMail stays 0 and Rates.Derivable stays false. Two schema differences are handled here:
-	//   * a 1.12 auction subject ends at `:0:<type>`, ForeverCore appends `:auctionId:itemCount:...`,
-	//     so both endings match;
-	//   * `isDeleted` exists on the 1.12 mail table only. The seller never reads (or deletes) its
-	//     mail, so the filter is not needed on either core.
+	// totalMail stays 0 and Rates.Derivable stays false. A sold auction's subject
+	// ends at `:0:2` or, with the trailing ids ForeverCore appends, `:0:2:...`.
 	cutoff := time.Now().Unix() - 3600
 	mailArgs := make([]interface{}, 0, 2+len(guidArgs))
 	mailArgs = append(mailArgs, cutoff, cutoff)
@@ -757,69 +732,11 @@ func (s *Service) loadAhBotData() (ahBotData, error) {
 	return out, nil
 }
 
-// loadAuctions reads every auction with its item and seller in two short
-// statements (~5 ms and ~20 ms on a 7k-auction, 1k-character realm).
-func (s *Service) loadAuctions(ahbotSellers map[uint32]bool) ([]AuctionRow, error) {
-	rows, err := s.db.Query(fmt.Sprintf(`
-		SELECT a.id, a.houseid, a.itemguid, a.item_template, a.itemowner, a.buyguid, a.startbid, a.lastbid, a.buyoutprice, a.time,
-		       it.name, it.quality, it.class, it.required_level, it.item_level, it.display_id
-		FROM auction a
-		JOIN %s.item_template it ON it.entry = a.item_template
-	`, s.cfg.WorldDB))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	all := []AuctionRow{}
-	for rows.Next() {
-		var r AuctionRow
-		var houseID uint32
-		if err := rows.Scan(&r.ID, &houseID, &r.itemGUID, &r.ItemTemplate, &r.SellerGUID, &r.buyGUID, &r.StartBid, &r.Bid, &r.Buyout, &r.ExpireAt,
-			&r.Name, &r.Quality, &r.ItemClass, &r.RequiredLevel, &r.ItemLevel, &r.displayID); err != nil {
-			return nil, err
-		}
-		r.House = auctionHouse(houseID)
-		r.Count = 1
-		all = append(all, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// A seller is a pool bot when its account is in tortoise_bots_pool_account,
-	// an AH bot when its guid is registered in tortoise_bots_ahbot_seller, and
-	// owner 0 is the module's legacy ownerless market listing.
-	sellers := map[uint32]auctionSellerInfo{}
-	srows, err := s.db.Query(`
-		SELECT c.guid, c.name, c.class, p.account_id IS NOT NULL
-		FROM characters c
-		LEFT JOIN tortoise_bots_pool_account p ON p.account_id = c.account
-		WHERE c.guid IN (SELECT DISTINCT itemowner FROM auction)
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer srows.Close()
-	for srows.Next() {
-		var guid uint32
-		var si auctionSellerInfo
-		if err := srows.Scan(&guid, &si.name, &si.class, &si.bot); err != nil {
-			return nil, err
-		}
-		sellers[guid] = si
-	}
-	if err := srows.Err(); err != nil {
-		return nil, err
-	}
-
-	assignAuctionSellers(all, sellers, ahbotSellers)
-	return all, nil
-}
-
 type auctionSellerInfo struct {
-	name  string
-	class uint8
-	bot   bool
+	name   string
+	class  uint8
+	bot    bool
+	market bool
 }
 
 func assignAuctionSellers(all []AuctionRow, sellers map[uint32]auctionSellerInfo, ahbotSellers map[uint32]bool) {
@@ -827,7 +744,7 @@ func assignAuctionSellers(all []AuctionRow, sellers map[uint32]auctionSellerInfo
 		r := &all[i]
 		si, ok := sellers[r.SellerGUID]
 		switch {
-		case r.SellerGUID == 0:
+		case r.SellerGUID == 0, si.market:
 			r.SellerKind = "market"
 		case ahbotSellers[r.SellerGUID]:
 			r.SellerKind = "ahbot"
@@ -849,7 +766,7 @@ func clampUint32(v uint64) uint32 {
 
 func (s *Service) loadAuctionsForever(ahbotSellers map[uint32]bool, items *foreveritems.Store) ([]AuctionRow, error) {
 	rows, err := s.db.Query(`
-		SELECT a.id, a.auctionHouseId, ai.itemGuid, ii.itemEntry, ii.count,
+		SELECT a.id, a.auctionHouseId, ii.itemEntry, ii.count,
 		       COALESCE(ii.durability, 0), COALESCE(ii.enchantments, ''),
 		       a.owner, a.bidder, a.minBid, a.bidAmount, a.buyoutOrUnitPrice, a.endTime
 		FROM auctionhouse a
@@ -866,14 +783,13 @@ func (s *Service) loadAuctionsForever(ahbotSellers map[uint32]bool, items *forev
 		var r AuctionRow
 		var houseID, count, durability uint32
 		var rawEnchants string
-		var itemGUID, owner, bidder, minBid, bidAmt, buyout uint64
-		if err := rows.Scan(&r.ID, &houseID, &itemGUID, &r.ItemTemplate, &count,
+		var owner, bidder, minBid, bidAmt, buyout uint64
+		if err := rows.Scan(&r.ID, &houseID, &r.ItemTemplate, &count,
 			&durability, &rawEnchants,
 			&owner, &bidder, &minBid, &bidAmt, &buyout, &r.ExpireAt); err != nil {
 			return nil, err
 		}
 		r.House = auctionHouse(houseID)
-		r.itemGUID = clampUint32(itemGUID)
 		r.SellerGUID = clampUint32(owner)
 		r.buyGUID = clampUint32(bidder)
 		r.StartBid = clampUint32(minBid)
@@ -920,10 +836,19 @@ func (s *Service) loadAuctionsForever(ahbotSellers map[uint32]bool, items *forev
 
 func (s *Service) loadForeverSellers() (map[uint32]auctionSellerInfo, error) {
 	sellers := map[uint32]auctionSellerInfo{}
+	// pool-spawn is the module's record of a character it spawned as a pool
+	// bot. The core AH bot's seller alts have no logon account at all, which
+	// marks the market's own listings; real players have both.
+	marketJoin, marketCol := "", "0"
+	if s.cfg.LogonDB != "" {
+		marketJoin = fmt.Sprintf("LEFT JOIN %s.account acc ON acc.id = c.account", s.cfg.LogonDB)
+		marketCol = "acc.id IS NULL"
+	}
 	srows, err := s.db.Query(`
-		SELECT c.guid, c.name, c.class, p.account_id IS NOT NULL
+		SELECT c.guid, c.name, c.class, f.guid IS NOT NULL, ` + marketCol + `
 		FROM characters c
-		LEFT JOIN tortoise_bots_pool_account p ON p.account_id = c.account
+		LEFT JOIN tortoise_bots_player_flag f ON f.guid = c.guid AND f.flag = 'pool-spawn'
+		` + marketJoin + `
 		WHERE c.guid IN (SELECT DISTINCT owner FROM auctionhouse)
 	`)
 	if err != nil {
@@ -953,70 +878,10 @@ func (s *Service) loadForeverSellers() (map[uint32]auctionSellerInfo, error) {
 	for srows.Next() {
 		var guid uint64
 		var si auctionSellerInfo
-		if err := srows.Scan(&guid, &si.name, &si.class, &si.bot); err != nil {
+		if err := srows.Scan(&guid, &si.name, &si.class, &si.bot, &si.market); err != nil {
 			return nil, err
 		}
 		sellers[clampUint32(guid)] = si
 	}
 	return sellers, srows.Err()
-}
-
-// fillPageDetails adds stack counts and icons for one page only.
-// item_display_info has no index on ID, so it is never joined to the whole
-// auction table.
-func (s *Service) fillPageDetails(page []AuctionRow) error {
-	if len(page) == 0 {
-		return nil
-	}
-	placeholders := "?" + strings.Repeat(",?", len(page)-1)
-	itemArgs := make([]interface{}, len(page))
-	displayArgs := make([]interface{}, len(page))
-	for i, r := range page {
-		itemArgs[i] = r.itemGUID
-		displayArgs[i] = r.displayID
-	}
-
-	counts := map[uint32]uint32{}
-	rows, err := s.db.Query("SELECT guid, `count` FROM item_instance WHERE guid IN ("+placeholders+")", itemArgs...)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var guid, count uint32
-		if err := rows.Scan(&guid, &count); err != nil {
-			rows.Close()
-			return err
-		}
-		counts[guid] = count
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	icons := map[uint32]string{}
-	rows, err = s.db.Query(fmt.Sprintf("SELECT ID, icon FROM %s.item_display_info WHERE ID IN (%s)", s.cfg.WorldDB, placeholders), displayArgs...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id uint32
-		var icon string
-		if err := rows.Scan(&id, &icon); err != nil {
-			return err
-		}
-		icons[id] = icon
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	for i := range page {
-		if c := counts[page[i].itemGUID]; c > 0 {
-			page[i].Count = c
-		}
-		page[i].Icon = icons[page[i].displayID]
-	}
-	return nil
 }

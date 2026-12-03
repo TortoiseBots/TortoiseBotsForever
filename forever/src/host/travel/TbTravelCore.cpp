@@ -9,6 +9,8 @@
 
 #include "host/TbWorldQueryHelpers.h"
 
+#include "AuctionHouseMgr.h"
+#include "DataStores/DB2Stores.h"
 #include "Entities/Creature/CreatureData.h"
 #include "Entities/Creature/GossipDef.h"
 #include "Entities/GameObject/GameObjectData.h"
@@ -245,6 +247,14 @@ namespace
         return maps;
     }
 
+    // The auctioneer spawns themselves, with the house they sell in: the
+    // guild order's auction leg sends a bot with no counter in reach to one.
+    std::vector<TortoiseBots::GuildOrders::AuctioneerSpawn>& AuctionHouseSpawnData()
+    {
+        static std::vector<TortoiseBots::GuildOrders::AuctioneerSpawn> spawns;
+        return spawns;
+    }
+
     EntryTravelPurposeMap const& TravelEntryPurposeMapData()
     {
         static_assert(travel_errand::GenericRpg == uint32(TravelDestinationPurpose::GenericRpg), "purpose bit: GenericRpg");
@@ -316,8 +326,17 @@ namespace
                 if (npcFlags & UNIT_NPC_FLAG_AUCTIONEER)
                 {
                     purpose |= travel_errand::AuctionHouse;
+                    uint32 houseId = 0;
+                    AuctionHouseEntry const* house = AuctionHouseMgr::GetAuctionHouseEntry(info.faction, &houseId);
+                    FactionTemplateEntry const* faction = sFactionTemplateStore.LookupEntry(info.faction);
+                    uint32_t const factionGroup = faction ? uint32_t(faction->FactionGroup) : 0;
                     for (auto const& spawn : spawnRow->second)
+                    {
                         AuctionHouseMapData().insert(spawn.getMapId());
+                        if (house)
+                            AuctionHouseSpawnData().push_back({ spawn.getMapId(), houseId,
+                                spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getO(), factionGroup });
+                    }
                 }
 
                 if (purpose > 0)
@@ -383,6 +402,11 @@ EntryTravelPurposeMap const& PurposeMap()
 std::set<uint32> const& AuctionHouseMaps()
 {
     return AuctionHouseMapData();
+}
+
+std::vector<TortoiseBots::GuildOrders::AuctioneerSpawn> const& AuctionHouseSpawns()
+{
+    return AuctionHouseSpawnData();
 }
 
 int32 CreatureMaxLevel(uint32 entry)

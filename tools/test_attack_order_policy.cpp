@@ -36,6 +36,14 @@ int main()
     CHECK(!IsAlreadyAttackingTarget(false, true, false));
     CHECK(!IsAlreadyAttackingTarget(false, false, false));
 
+    // A party healer keeps its hands off the swing; a solo healer has nobody
+    // to heal and arms it, so a refused damage cast cannot leave it harmless
+    // (the 42-minute healer standoff: shields only, target at full health).
+    CHECK(!HealerMayArmMeleeSwing(true, true));
+    CHECK(HealerMayArmMeleeSwing(true, false));
+    CHECK(HealerMayArmMeleeSwing(false, true));
+    CHECK(HealerMayArmMeleeSwing(false, false));
+
     std::printf("test_attack_order_policy: %d checks passed\n", checks);
     return 0;
 }

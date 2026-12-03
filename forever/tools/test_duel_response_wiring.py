@@ -33,7 +33,7 @@ class EveryBotAnswers(unittest.TestCase):
         text = read(MGR)
         start = text.index("void BotMgr::Update(uint32 diff)")
         call = text.index("tbhost::errands::TickDuelResponse(me);", start)
-        guard = text.index("if (freePool && _capitalErrandsEnabled)", call)
+        guard = text.index("if (freePool && _capitalErrandsEnabled && !orderOwnsBot)", call)
         # The call is at the lambda's own level, not inside the free-bot guard's block.
         line = text[text.rfind("\n", 0, call) + 1:call]
         self.assertEqual(line, " " * 8, "TickDuelResponse is nested deeper than the per-bot body")

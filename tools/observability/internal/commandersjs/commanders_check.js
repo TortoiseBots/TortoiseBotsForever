@@ -598,24 +598,21 @@ assert.deepStrictEqual(C.labelFit([{ name: "no id" }, { id: "x", name: "X", x: 0
 
  // ---- the notice a tab shows on a core that does not feed it (ForeverCore)
 {
-  const forever = { core: "forever", ported: { raids: false, coverage: false, commander_orders: false, combat: false } };
-  const turtle = { core: "turtle", ported: { raids: true, coverage: true, commander_orders: true, combat: true } };
+  const forever = { core: "forever", ported: { raids: false, commander_orders: false, combat: false } };
+  const turtle = { core: "turtle", ported: { raids: true, commander_orders: true, combat: true } };
   assert.ok(/Raids are not ported to ForeverCore/.test(C.coreNotice(forever, "raids")));
   assert.ok(/live fight window/.test(C.coreNotice(forever, "raids")));
-  assert.ok(/do not read the boss tactic rows/.test(C.coreNotice(forever, "coverage")));
-  // the rows the module's five-man engine reads are fed: no coverage notice
-  assert.strictEqual(C.coreNotice({ core: "forever", ported: { coverage: true } }, "coverage"), "");
   const cmd = C.coreNotice(forever, "commanders");
   assert.ok(/orders, the live combat window/.test(cmd) && /plan, step, phase/.test(cmd));
   assert.ok(/\.tb run start/.test(C.coreNotice(forever, "commanders-empty")));
   // no notice on the Turtle core, on an unknown tab, with no answer (an older daemon) or with a malformed one
-  ["raids", "coverage", "commanders", "commanders-empty", "overview"].forEach((tab) => assert.strictEqual(C.coreNotice(turtle, tab), ""));
+  ["raids", "commanders", "commanders-empty", "overview"].forEach((tab) => assert.strictEqual(C.coreNotice(turtle, tab), ""));
   assert.strictEqual(C.coreNotice(forever, "overview"), "");
   assert.strictEqual(C.coreNotice(null, "raids"), "");
   assert.strictEqual(C.coreNotice({ core: "forever" }, "raids"), "");
   assert.strictEqual(C.coreNotice({ core: "forever", ported: "no" }, "raids"), "");
   // only what is reported missing is named
-  assert.strictEqual(C.coreNotice({ core: "forever", ported: { raids: true, coverage: true, commander_orders: true, combat: false } }, "commanders").includes("orders,"), false);
+  assert.strictEqual(C.coreNotice({ core: "forever", ported: { raids: true, commander_orders: true, combat: false } }, "commanders").includes("orders,"), false);
   assert.ok(/live combat window/.test(C.coreNotice({ core: "forever", ported: { combat: false } }, "commanders")));
 }
 

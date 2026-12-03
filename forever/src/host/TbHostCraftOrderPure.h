@@ -32,6 +32,10 @@ struct ReagentRequirement
     // lane is open (setting on, not denied; a banker in reach is checked
     // when the withdraw runs).
     bool canBank = false;
+    // This component is already being supplied elsewhere (a running
+    // sub-order, a queued request, or the player's need list): the ladder
+    // skips it and works the remaining components instead of stopping here.
+    bool blocked = false;
 };
 
 struct CraftReagentDecision
@@ -48,10 +52,19 @@ struct CraftReagentDecision
 // search.
 inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequirement> const& reagents)
 {
+    bool blockedMissing = false;
     for (ReagentRequirement const& r : reagents)
     {
         if (r.needPerCraft == 0 || r.inBags >= r.needPerCraft)
             continue;
+        if (r.blocked)
+        {
+            // Supplied elsewhere: keep it out of this pass so the other
+            // components still get sourced (parallel sub-orders, a need-list
+            // item the player will bring).
+            blockedMissing = true;
+            continue;
+        }
         uint32_t const missing = r.needPerCraft - r.inBags;
         if (r.canBank)
             return { CraftReagentAction::WithdrawBank, r.itemId, missing };
@@ -63,6 +76,10 @@ inline CraftReagentDecision DecideCraftReagentStep(std::vector<ReagentRequiremen
             return { CraftReagentAction::Gather, r.itemId, missing };
         return { CraftReagentAction::MissingReagents, r.itemId, missing };
     }
+    // Nothing sourceable is left and at least one component is supplied
+    // elsewhere: wait on it instead of trying the target craft.
+    if (blockedMissing)
+        return { CraftReagentAction::MissingReagents, 0, 0 };
     return { CraftReagentAction::CraftTarget, 0, 0 };
 }
 

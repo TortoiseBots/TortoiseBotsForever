@@ -11,7 +11,7 @@
 // client would: CMSG_CAST_SPELL with the stack as the item target
 // (SpellHandler.cpp:229 -> Spell.cpp:110), the item's loot window through
 // CMSG_LOOT_ITEM (LootPackets.h), and the result mails through
-// tbhost::guild::SendMail (HandleSendMail, TbHostGuild.cpp:271). The skill
+// tbhost::guild::SendMailNow (TbHostGuild.cpp). The skill
 // and loot gates are the core's own (Item::GetDisenchantLootId /
 // GetDisenchantSkillRequired, Item.cpp:2491,2521), not TB's item-level
 // formula: the cast check in Spell.cpp:8213-8237 reads the same two.
@@ -191,13 +191,15 @@ bool MailItem(Player* bot, ObjectGuid const& mailbox, uint32_t senderLow, Item* 
 {
     if (!bot || !item || !senderLow)
         return false;
+    if (!bot->GetGameObjectIfCanInteractWith(mailbox, GAMEOBJECT_TYPE_MAILBOX))
+        return false;
     std::string recipient;
     if (!sCharacterCache->GetCharacterNameByGuid(ObjectGuid::Create<HighGuid::Player>(senderLow), recipient))
         return false;
     std::vector<ObjectGuid> attachments;
     attachments.push_back(item->GetGUID());
     std::string failReason;
-    if (!tbhost::guild::SendMail(bot, mailbox, recipient, subject, body, 0, attachments, &failReason))
+    if (!tbhost::guild::SendMailNow(bot, recipient, subject, body, attachments, &failReason))
     {
         TC_LOG_DEBUG("tortoisebots", "[W9] disenchant-mail bot={} to={} failed={}", bot->GetName(), recipient, failReason);
         return false;

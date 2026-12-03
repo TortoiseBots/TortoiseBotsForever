@@ -5,9 +5,8 @@ The rule is in specs/fd-tactics-coverage.md of the audit repo: every ability and
 every add line carries needs (interrupt, kill, front, tail, avoid, mark, dispel,
 purge, resist); a need is answered by a tactic row, a stand set or a code answer
 listed in data/boss/code_answers.csv. `python3 tools/boss_data.py coverage`
-prints the gaps, boss by boss; the dashboard runs the same rule in
-web/static/js/coverage.js, and data/boss/testdata/coverage_cases.json keeps the
-two implementations equal.
+prints the gaps, boss by boss; data/boss/testdata/coverage_cases.json keeps
+the rule's cases pinned.
 
 Rows come from replaying data/sql/world/*.sql (`INSERT`/`REPLACE INTO`, the
 scoped `DELETE`s and the `UPDATE ... SET ... WHERE ...` statements of

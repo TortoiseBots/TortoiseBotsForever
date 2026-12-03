@@ -47,6 +47,8 @@ enum class OrderReason : uint8_t
     Bound,
     NeedsProfession,
     Cooldown,
+    // Every place the item comes from has creatures too strong for the bot.
+    Dangerous,
 };
 
 struct NeedItem
@@ -215,13 +217,14 @@ inline char const* ReasonToken(OrderReason reason)
         case OrderReason::Bound:    return "bound";
         case OrderReason::NeedsProfession: return "needsprofession";
         case OrderReason::Cooldown: return "cooldown";
+        case OrderReason::Dangerous: return "dangerous";
     }
     return "-";
 }
 
 inline bool ParseReason(std::string const& token, OrderReason& out)
 {
-    for (uint8_t i = 0; i <= uint8_t(OrderReason::Cooldown); ++i)
+    for (uint8_t i = 0; i <= uint8_t(OrderReason::Dangerous); ++i)
         if (token == ReasonToken(OrderReason(i))) { out = OrderReason(i); return true; }
     return false;
 }
@@ -241,6 +244,7 @@ inline OrderState StateForReason(OrderReason reason)
         case OrderReason::LowSkill: return OrderState::NoSkill;
         case OrderReason::LowLevel:
         case OrderReason::NoRange:
+        case OrderReason::Dangerous:
         case OrderReason::NoSource:
         case OrderReason::NoRecipe:
         case OrderReason::Elite:
@@ -357,12 +361,14 @@ struct OrderRecord
     uint32_t farmItemId = 0;   // item actually farmed: order item, or the reagent of the current craft leg (0 = order item)
     bool farmRest = false;     // buy order whose AH attempt is over: farm what is missing
     uint32_t deathsInZone = 0; // deaths in the current farm zone
+    bool farmZoneGathered = false; // memory-only: the current farm zone already yielded the order item
     uint32_t searchFailsInZone = 0; // consecutive rejected/empty order-leg searches in farmZoneId
     uint32_t searchZoneMoves = 0; // farm-zone moves forced by failed searches since the last landed pick
     uint32_t workedSinceNewItemSec = 0;
     uint32_t committedAuctionZoneId = 0; // the city the bot committed to for the AH leg (0 = pick one)
     uint32_t arrivedAuctionVisits = 0; // arrived trips with no auctioneer in reach on the AH leg
     bool handedOver = false; // memory-only: the parent already went to fetch this delivered sub-order
+    bool deliverNow = false; // memory-only: a cancel hands the carried stock over where the bot stands, no walk
     bool readyWhispered = false; // memory-only: the enchant ready whisper went out (a relapse never repeats it)
     uint32_t workedTotalSec = 0; // worked time over the whole order, ends it at hours
     uint32_t workedNoGainSec = 0; // worked time since the bot last gained an order item (the progress watchdog)
@@ -388,13 +394,15 @@ struct DisenchantQueueEntry
 };
 
 // Protected item ids for the running order: the order item, the current
-// supply-leg item, and (craft orders) the whole reagent tree through recipes
-// the bot knows. Memory only (never persisted: recomputed from the bot's
-// known recipes after a restart); guarded by the store mutex. Every consumer
-// (sell, AH post, destroy, disenchant, equip, give, trade, mail, use/eat/
-// drink/potion) only asks the store whether an item id is protected: a set
-// lookup, no spell-map walk, no tree walk, no per-item recompute. A cancelled
-// (parked refund stub) or finished order protects nothing.
+// supply-leg item, the need and bring= lists, sub-order items, an enchant
+// order's reagents, and the whole reagent tree below the order and supply
+// items. Memory only (rebuilt on demand from the global recipe cache, so it
+// survives a restart by construction); guarded by the store mutex. Every
+// consumer (sell, AH post, destroy, disenchant, equip, give, trade, mail,
+// use/eat/drink/potion) only asks whether an item id is protected: a set
+// lookup, no bot spell-map walk, no per-item tree rebuild while the
+// fingerprint is unchanged. A cancelled (parked refund stub) or finished
+// order protects nothing.
 struct OrderProtectedSet
 {
     std::unordered_set<uint32_t> items;
@@ -402,6 +410,7 @@ struct OrderProtectedSet
     uint32_t supplyItemId = 0; // supply item the set was computed for
     bool orderIsCraft = false; // craft flag the set was computed for
     bool valid = false; // the set matches the keys above
+    uint64_t fingerprint = 0; // every input the set was built from (keys, need and bring lists, sub-order items)
 };
 
 // Source kinds, as listed in TBM:ORDER_ITEM <sources>.
@@ -439,10 +448,20 @@ struct FarmZone
     double score = 0.0;   // spawns x chance
     bool onBotMap = false; // has spawns on the map the bot is on
     float distanceSq = -1.0f; // squared distance to the nearest sample spawn on the bot's map; < 0 = none there
-    // The travel layer's route gate accepts that sample spawn as a destination
-    // from where the bot stands. False ranks the zone after the zones it
-    // accepts; the gate can be wrong about one sample of a zone, so the zone
-    // stays in the plan and only the failure memory drops it.
+    uint8_t sources = 0;  // SourceFlag bits that contribute spawns here
+    int32_t zoneLevel = 0; // the zone's level, 0 = unknown
+    // A solo bot farms safely here: the zone is not above its level. Order
+    // bots died again and again in zones a few levels up, so a safe zone ranks
+    // before a nearer one that is not.
+    bool safe = false;
+    // Expected items per minute at the zone's best safe spot for this bot,
+    // walk included; 0 = no safe spot known (or not on the bot's map).
+    float spotScore = 0.0f;
+    // A far zone this bot can travel to now: near zones walk, far ones need a
+    // taxi route from the bot's flight master. False ranks the zone after the
+    // zones the travel layer can serve; it stays in the plan, because a route
+    // can open up (a taxi node learned) and the failure memory still drops a
+    // zone that really cannot be reached.
     bool reachable = true;
 };
 

@@ -77,6 +77,11 @@ int main()
     // Have never drops below what already reached the guild.
     CHECK(ReportedHaveThisPass(false, false, 0, 0, 4, 7) == 7);
 
+    // The write after a hand-off caps the leftover in the bags at the order's
+    // amount: a mailed 3 with one herb left never reports 4.
+    CHECK(ReportedHaveOnGain(3, 1, 3) == 3);
+    CHECK(ReportedHaveOnGain(2, 1, 3) == 3);
+
     if (failures == 0)
         std::printf("test_guild_order_terminal_reporting ok\n");
     return failures ? 1 : 0;

@@ -101,5 +101,14 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
     std::string const& subject, std::string const& body, uint64_t copper,
     std::vector<ObjectGuid> const& attachmentGuids, std::string* failReason = nullptr);
 
+// Mail SEND that reaches the receiver at once: the item hand-over runs
+// through MailDraft with no delivery delay instead of the client packet,
+// whose one-hour item delay would hold a finished order in the receiver's
+// mailbox. Postage is not charged and the mailbox is not validated: the
+// caller owns reachability.
+bool SendMailNow(Player* sender, std::string const& targetName, std::string const& subject,
+    std::string const& body, std::vector<ObjectGuid> const& attachmentGuids,
+    std::string* failReason = nullptr);
+
 } // namespace guild
 } // namespace tbhost

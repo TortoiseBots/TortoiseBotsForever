@@ -51,20 +51,50 @@ inline PoolSpawnDecision DecidePoolSpawn(bool isPoolBot, bool hasMaster, bool is
 // TryRandomTeleport does (runtime/BotManager.cpp:276-300). Lower levels keep their racial start: their quests are there.
 inline constexpr std::uint32_t kScatterMinLevel = 10;
 
-// The login scatter's eligibility. Every fact comes from the login: `freshSpawn` is the spawn marker this same login
-// consumed, `headless` its daemon session, `pinned` the engine facade's pinned-bot set, and the rest the bot's own
-// state and the AiPlayerbot.EnableRandomTeleports switch. A miss leaves the bot where it spawned.
-inline bool ScatterFreshPoolBotAllowed(bool freshSpawn, bool headless, bool isPoolBot, bool hasMaster,
+// The login scatter's eligibility. Every fact comes from the login: `due` is the spawn's scatter still being owed (its
+// first login, or a retry of one that missed), `headless` its daemon session, `pinned` the engine facade's pinned-bot
+// set, and the rest the bot's own state and the AiPlayerbot.EnableRandomTeleports switch. A miss leaves the bot where
+// it spawned.
+inline bool ScatterFreshPoolBotAllowed(bool due, bool headless, bool isPoolBot, bool hasMaster,
                                        bool isLineageAlt, bool grouped, bool pinned, bool alive, bool inWorld,
                                        bool beingTeleported, bool randomTeleportsEnabled, std::uint32_t level)
 {
-    if (!freshSpawn || !headless || !randomTeleportsEnabled)
+    if (!due || !headless || !randomTeleportsEnabled)
         return false;
     if (!PoolSpawnSubject(isPoolBot, hasMaster, isLineageAlt))
         return false;
     if (grouped || pinned || !alive || !inWorld || beingTeleported)
         return false;
     return level >= kScatterMinLevel;
+}
+
+// A pool bot standing in a zone rated this many levels or more below its own, or on an island start map, is misplaced:
+// its spawn scatter never landed (an island start has no destination on its own map) or the move failed before it
+// became one-shot. A zone level of 0 is unrated, so only the map decides then.
+inline constexpr std::int32_t kMisplacedZoneSlack = 10;
+
+inline bool PoolBotZoneMisplaced(std::int32_t zoneLevel, std::uint32_t botLevel, bool overworldMap)
+{
+    if (botLevel < kScatterMinLevel)
+        return false;
+    if (!overworldMap)
+        return true;
+    return zoneLevel > 0 && zoneLevel + kMisplacedZoneSlack <= std::int32_t(botLevel);
+}
+
+// The scheduler sweep's eligibility for that one correction. `busy` is the day rhythm's fact (group, trade, instance,
+// flight, queue, errand, guild order); `onTrip` is the travel target the bot is walking to, so a bot that is going
+// somewhere is never ripped out of it.
+inline bool MisplacedPoolBotMoveAllowed(bool enabled, bool headless, bool isPoolBot, bool hasMaster,
+                                        bool isLineageAlt, bool pinned, bool alive, bool inWorld,
+                                        bool beingTeleported, bool inCombat, bool busy, bool onTrip,
+                                        bool zoneMisplaced)
+{
+    if (!enabled || !headless || !zoneMisplaced)
+        return false;
+    if (!PoolSpawnSubject(isPoolBot, hasMaster, isLineageAlt))
+        return false;
+    return !pinned && alive && inWorld && !beingTeleported && !inCombat && !busy && !onTrip;
 }
 
 struct SpawnLevelRange

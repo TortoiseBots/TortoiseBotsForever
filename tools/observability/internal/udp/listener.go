@@ -12,7 +12,6 @@ import (
 	"time"
 	"tortoise-observability/internal/combat"
 	"tortoise-observability/internal/history"
-	zoneproject "tortoise-observability/internal/map"
 	"tortoise-observability/internal/metrics"
 	"tortoise-observability/internal/model"
 	"tortoise-observability/internal/state"
@@ -38,7 +37,6 @@ type Listener struct {
 	store      *state.Store
 	combat     *combat.Store
 	metricsReg *metrics.Registry
-	zoneProj   *zoneproject.Engine
 	hub        Hub
 	live       LiveSink
 	history    HistorySink
@@ -52,7 +50,6 @@ type Listener struct {
 	// recording that reached a production daemon would shadow the real roster
 	// until the module restarts. Off unless the operator asked for replays.
 	acceptReplay  atomic.Bool
-	forever       bool
 	replayDropped atomic.Int64
 	replayLogAt   atomic.Int64 // unix nanoseconds of the last drop log line
 }
@@ -76,16 +73,11 @@ func (l *Listener) SetHistory(h HistorySink) { l.history = h }
 // -accept-replay flag); call it before Start.
 func (l *Listener) SetAcceptReplay(on bool) { l.acceptReplay.Store(on) }
 
-// SetForever switches position projection to ForeverCore's client UiMap
-// coordinates (ui_map/ui_x/ui_y) instead of Turtle's DBC zone bounds.
-func (l *Listener) SetForever(on bool) { l.forever = on }
-
-func NewListener(host string, port int, store *state.Store, mr *metrics.Registry, zp *zoneproject.Engine, hub Hub) *Listener {
+func NewListener(host string, port int, store *state.Store, mr *metrics.Registry, hub Hub) *Listener {
 	return &Listener{
 		addr:       fmt.Sprintf("%s:%d", host, port),
 		store:      store,
 		metricsReg: mr,
-		zoneProj:   zp,
 		hub:        hub,
 		stopChan:   make(chan struct{}),
 	}
@@ -417,9 +409,6 @@ func (l *Listener) processPacket(data []byte) {
 			}
 		}
 	case "BOT_STATS":
-		if !l.forever {
-			return
-		}
 		var bs state.BotStatsPayload
 		if err := json.Unmarshal(data, &bs); err != nil {
 			return
@@ -455,23 +444,17 @@ type liveEventsFrame struct {
 	Cur  uint64 `json:"cur"`
 }
 
+// project places a unit on the client's own map: the module sends the UiMap
+// id and the position as percentages (ui_map/ui_x/ui_y), so no DBC lookup is
+// needed. A unit without a ui_map is not on any map.
 func (l *Listener) project(bot *model.BotSnapshot) {
-	if l.forever {
-		if bot.UIMap > 0 {
-			bot.Projected = true
-			bot.PctX = bot.UIX
-			bot.PctY = bot.UIY
-		} else {
-			bot.Projected = false
-			bot.PctX = 0
-			bot.PctY = 0
-		}
-		return
-	}
-	px, py, ok := l.zoneProj.Project(bot.MapID, bot.ZoneID, bot.X, bot.Y)
-	bot.Projected = ok
-	if ok {
-		bot.PctX = px
-		bot.PctY = py
+	if bot.UIMap > 0 {
+		bot.Projected = true
+		bot.PctX = bot.UIX
+		bot.PctY = bot.UIY
+	} else {
+		bot.Projected = false
+		bot.PctX = 0
+		bot.PctY = 0
 	}
 }

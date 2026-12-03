@@ -411,7 +411,14 @@ void OffhealRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 
 void OffdpsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-
+    // Every damage spell of the kit can be refused at the same target (a
+    // cast blocked by movement, line of sight, a locked spell school) while
+    // the fight goes on. A solo healer still has its weapon, and this row
+    // swings it instead of standing in a fight that never ends; a grouped
+    // healer never runs it (ArmsMeleeSwing leaves the swing off).
+    triggers.push_back(new TriggerNode(
+        "healer should attack",
+        NextAction::array(0, new NextAction("melee", ACTION_IDLE), NULL)));
 }
 
 void OffdpsStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

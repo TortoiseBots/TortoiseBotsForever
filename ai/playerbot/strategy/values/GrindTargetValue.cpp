@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/GuildOrderSources.h"
 #include "GrindTargetValue.h"
 #include "playerbot/GroupMembers.h"
 #include "RtiTargetValue.h"
@@ -15,11 +16,13 @@
 #include "host/TbCreatureRank.h"
 #include "host/TbGridHelpers.h"
 #include "host/TbHostShareMobs.h"
+#include "host/TbHostGuildOrderFarm.h"
 #include "host/TbIgnore.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/policy/world/FreeGrindPolicy.h"
 #include "playerbot/policy/world/RareHuntPolicy.h"
 #include "playerbot/GrindSpotPolicy.h"
+#include "runtime/GuildOrderSourcesPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "GridNotifiers.h"
@@ -132,10 +135,63 @@ Unit* GrindTargetValue::Calculate()
     // no travel destination, so without this it idles until a mob wanders
     // into the 60 yd scan. A low-level masterless bot then walks to the
     // nearest in-cap XP mob instead of gossip-touring the camp.
-    if (!target)
+    if (!target && !ai::GuildOrderCraftWaiting(bot) && !ai::GuildOrderRecovering(bot))
         target = FindIdleFallbackTarget();
 
     return target;
+}
+
+Unit* GrindTargetValue::FindOrderPrey()
+{
+    if (!tbhost::guild_order_farm::OrderPreyHuntActive(bot))
+        return nullptr;
+
+    // A skin or drop order parked on its spot hunts the order's own
+    // creatures, not whichever skinnable mob wandered in: the spot's spawns
+    // may stand outside the normal 60 yd candidate scan, and a neutral beast
+    // (a boar) never pulls the bot itself. The attack still goes through the
+    // ordinary combat rules; only the pick is steered.
+    std::list<Unit*> units;
+    TortoiseBots::units::VisitUnfriendlyUnits(bot, TortoiseBots::GuildOrders::kOrderDropHuntYd, units);
+
+    Unit* best = nullptr;
+    float bestDist = 0.0f;
+    for (Unit* unit : units)
+    {
+        if (!unit || !sServerFacade.IsAlive(unit) || !IsAllowedInstanceTarget(ai, unit))
+            continue;
+
+        Creature* creature = dynamic_cast<Creature*>(unit);
+        if (!creature || (!ai::GuildOrderSkinMobFor(bot, creature->GetEntry()) &&
+            !ai::GuildOrderDropMobFor(bot, creature->GetEntry())))
+            continue;
+        if (creature->CanNotReachTarget() || creature->IsInEvadeMode())
+            continue;
+        // The order's own kill window (bot + 2) already passed in
+        // GuildOrderDropMobFor; the grind's pull cap is stricter below level
+        // 10 (+1), so the hunt never starts a fight the grind would refuse.
+        if (!ai::PullLevelWithinCap((int)unit->GetLevel(), bot->GetLevel(), ai->HasRealPlayerMaster()))
+            continue;
+        if (!AttackersValue::IsValid(unit, bot, nullptr, false, false))
+            continue;
+        if (creature->hasLootRecipient() && !creature->isTappedBy(bot))
+            continue;
+        if (!PossibleAttackTargetsValue::IsPossibleTarget(unit, bot,
+                TortoiseBots::GuildOrders::kOrderDropHuntYd, false))
+            continue;
+        // Same free-bot rule as any other pull: a kill that moves a standing
+        // or a service NPC stays refused. A neutral creature is allowed.
+        if (sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
+            !TortoiseBots::world::FreeBotMayStartFight(FreeGrindFactsOf(unit, bot)))
+            continue;
+
+        float const dist = sServerFacade.GetDistance2d(bot, unit);
+        if (best && dist >= bestDist)
+            continue;
+        best = unit;
+        bestDist = dist;
+    }
+    return best;
 }
 
 Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
@@ -233,6 +289,20 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         return unit;
     }
 
+    // Self-defence above answers anything already fighting the bot. A craft
+    // order's next step (a reagent mail, the walk to it, the cast) only runs
+    // out of combat, so the bot opens no new fight while it waits. An order
+    // bot healing from a death is in the same bind: the camp that killed it
+    // is where it stands, and a new pull there cost it the next revive too.
+    if (ai::GuildOrderCraftWaiting(bot) || ai::GuildOrderRecovering(bot))
+        return nullptr;
+
+    // A skin or drop farm order parked on its spot hunts the order's own
+    // creatures before the zone's ordinary mobs: that is the work it was sent
+    // to do.
+    if (Unit* orderPrey = FindOrderPrey())
+        return orderPrey;
+
     std::list<ObjectGuid> targets = *context->GetValue<std::list<ObjectGuid> >("possible targets");
 
     if (targets.empty())
@@ -265,6 +335,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
     }
 
     std::unordered_map<uint32, bool> needForQuestCache;
+    std::unordered_map<uint32, bool> orderPreyCache;
 
     for (std::list<ObjectGuid>::iterator tIter = targets.begin(); tIter != targets.end(); tIter++)
     {
@@ -405,6 +476,22 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             {
                 needForQuest = AI_VALUE2(bool, "need for quest", std::to_string(entry));
                 needForQuestCache[entry] = needForQuest;
+            }
+        }
+
+        // The guild order's own prey (a creature whose skin or body loot the
+        // order farms) is the reason the bot stands in this zone: it is never
+        // skipped like an unneeded mob and is picked before the other mobs.
+        if (entry)
+        {
+            auto preyIt = orderPreyCache.find(entry);
+            if (preyIt == orderPreyCache.end())
+                preyIt = orderPreyCache.emplace(entry,
+                    GuildOrderSkinMobFor(bot, entry) || GuildOrderDropMobFor(bot, entry)).first;
+            if (preyIt->second)
+            {
+                needForQuest = true;
+                newdistance = std::max(0.0f, newdistance - 30.0f);
             }
         }
 

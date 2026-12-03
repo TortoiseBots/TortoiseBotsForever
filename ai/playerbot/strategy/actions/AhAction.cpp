@@ -143,6 +143,15 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         if (!proto)
             continue;
 
+        // Order stock is never listed, whatever the item class and whatever
+        // an explicit sell word says.
+        if (tbhost::guild_orders::IsItemReservedForOrder(bot, proto->GetId()))
+        {
+            if (lastSellFail.empty())
+                lastSellFail = "order-stock";
+            continue;
+        }
+
         RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
         ItemUsage const usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
         bool const isUpgrade = (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP);

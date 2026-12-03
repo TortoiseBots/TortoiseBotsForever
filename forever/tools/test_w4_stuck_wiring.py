@@ -81,7 +81,7 @@ class UnstuckActionPort(unittest.TestCase):
             self.assertNotIn(gone, UNSTUCK, gone)
 
     def test_every_core_read_goes_to_the_core(self):
-        for used in ("sObjectMgr->GetClosestGraveyard(WorldLocation(bot->GetMapId()", "grave->Loc.GetMapId()",
+        for used in ("ClosestGraveyardSafe(bot, bot->GetMapId()", "grave->Loc.GetMapId()",
                      "grave->Loc.GetPositionX()", "grave->Loc.GetPositionY()", "grave->Loc.GetPositionZ()",
                      "bot->m_homebind", "bot->m_homebindAreaId", "bot->TeleportTo(bot->m_homebind)"):
             self.assertIn(used, UNSTUCK, used)

@@ -24,6 +24,27 @@ func TestIsMissingTableErr(t *testing.T) {
 	}
 }
 
+func TestAuctionHouse(t *testing.T) {
+	cases := map[uint32]string{
+		1: "neutral", 2: "alliance", 6: "horde", 7: "neutral", 3: "neutral",
+	}
+	for id, want := range cases {
+		if got := auctionHouse(id); got != want {
+			t.Errorf("auctionHouse(%d) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestAhSellerAccountQuery(t *testing.T) {
+	q := ahSellerAccountQuery("auth", "?,?")
+	if strings.Contains(q, "banned,") || strings.Contains(q, ".banned") {
+		t.Fatalf("account query must not read a banned column: %s", q)
+	}
+	if !strings.Contains(q, "account_banned") || !strings.Contains(q, "a.locked") {
+		t.Fatalf("account query should read account_banned and account.locked: %s", q)
+	}
+}
+
 func TestParseCreatedAt(t *testing.T) {
 	if got := parseCreatedAt(sql.NullString{}); got != 0 {
 		t.Fatalf("null created_at = %d, want 0", got)
@@ -222,11 +243,8 @@ func TestBuildAhBotSummary_HealthDegradedAndUnhealthy(t *testing.T) {
 }
 
 func TestListAuctionsNilDB(t *testing.T) {
-	if _, err := (&Service{}).ListAuctions(AuctionFilter{}); err == nil {
-		t.Fatal("expected error when armory Service DB is nil")
-	}
 	if _, err := (&Service{}).ListAuctionsForever(AuctionFilter{}, nil); err == nil {
-		t.Fatal("expected error when armory Service DB is nil on Forever")
+		t.Fatal("expected error when armory Service DB is nil")
 	}
 }
 
@@ -243,11 +261,13 @@ func TestAssignAuctionSellersAndClamp(t *testing.T) {
 		{ID: 2, SellerGUID: 10},
 		{ID: 3, SellerGUID: 20},
 		{ID: 4, SellerGUID: 30},
+		{ID: 5, SellerGUID: 40},
 	}
 	sellers := map[uint32]auctionSellerInfo{
 		10: {name: "AhSeller", class: 1},
 		20: {name: "BotChar", class: 8, bot: true},
 		30: {name: "PlayerChar", class: 5},
+		40: {name: "MarketAlt", class: 2, market: true},
 	}
 	assignAuctionSellers(rows, sellers, map[uint32]bool{10: true})
 
@@ -262,5 +282,8 @@ func TestAssignAuctionSellersAndClamp(t *testing.T) {
 	}
 	if rows[3].SellerKind != "player" || rows[3].SellerName != "PlayerChar" {
 		t.Fatalf("row 3 = %+v, want player PlayerChar", rows[3])
+	}
+	if rows[4].SellerKind != "market" || rows[4].SellerName != "MarketAlt" {
+		t.Fatalf("row 4 = %+v, want market MarketAlt", rows[4])
 	}
 }

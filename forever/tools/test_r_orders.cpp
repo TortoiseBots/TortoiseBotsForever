@@ -38,6 +38,35 @@ int main()
             "F3a: stack <= missing needs no split");
     }
 
+    // Finding 3a-2: one pass hands over every stack the order still misses,
+    // smallest first, so a delivery split over one-item stacks never stalls on
+    // its first mail.
+    {
+        DeliveryPassPlan const threeSingles = PlanDeliveryPass({ 1, 1, 1 }, 2);
+        CHECK(threeSingles.delivered == 2 && threeSingles.takes.size() == 2,
+            "F3a-2: three one-item stacks hand over two in one pass");
+        CHECK(threeSingles.takes[0] == 1 && threeSingles.takes[1] == 1,
+            "F3a-2: one item per visited stack");
+
+        DeliveryPassPlan const mixed = PlanDeliveryPass({ 5, 3 }, 4);
+        CHECK(mixed.delivered == 4 && mixed.takes.size() == 2,
+            "F3a-2: smallest stack first, the rest from the next");
+        CHECK(mixed.takes[0] == 3 && mixed.takes[1] == 1,
+            "F3a-2: the stack that would overshoot is split");
+
+        DeliveryPassPlan const whole = PlanDeliveryPass({ 2 }, 2);
+        CHECK(whole.delivered == 2 && whole.takes.size() == 1 && whole.takes[0] == 2,
+            "F3a-2: a whole stack that fits leaves in one take");
+
+        DeliveryPassPlan const fewer = PlanDeliveryPass({ 1, 2 }, 10);
+        CHECK(fewer.delivered == 3 && fewer.takes.size() == 2,
+            "F3a-2: fewer items than asked still hands over all of them");
+
+        DeliveryPassPlan const none = PlanDeliveryPass({ 4, 4 }, 0);
+        CHECK(none.delivered == 0 && none.takes.empty(),
+            "F3a-2: nothing to hand over moves nothing");
+    }
+
     // Finding 3b: never mail a real player (non-bot) by default on console-created orders,
     // unless the requester is the receiver who asked. Personal craft orders (guild 0)
     // always mail the ordering player, even when the console defaulted it to the bot itself.

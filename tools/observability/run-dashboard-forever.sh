@@ -9,7 +9,6 @@ if [[ ! -x "$BIN" ]]; then
   exit 1
 fi
 
-export TBDASH_CORE="${TBDASH_CORE:-forever}"
 export DB_HOST="${DB_HOST:-127.0.0.1}"
 export DB_PORT="${DB_PORT:-3310}"
 export DB_USER="${DB_USER:-trinity}"
@@ -24,7 +23,6 @@ export UDP_PORT="${UDP_PORT:-9195}"
 export MIN_GM_LEVEL="${MIN_GM_LEVEL:-2}"
 
 exec "$BIN" \
-  -core "$TBDASH_CORE" \
   -db-host "$DB_HOST" \
   -db-port "$DB_PORT" \
   -db-user "$DB_USER" \

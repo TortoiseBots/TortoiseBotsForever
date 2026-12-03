@@ -24,8 +24,6 @@ constexpr uint32_t kOtherGuild = 9;
 constexpr uint32_t kItem = 3857; // mageweave cloth, a stack that splits
 constexpr uint64_t kNow = 2000000000;
 constexpr uint64_t kDurationSec = kRelistDurationMinutes * 60;
-constexpr uint32_t kBuyout = 5200; // 13 x 400
-constexpr uint32_t kBid = 4940;    // 95% of the buyout
 constexpr uint32_t kDeposit = 130;
 
 RelistLedgerEntry Posted(uint32_t count = 13, uint32_t unitPrice = 400, uint64_t postedAtSec = kNow,
@@ -38,18 +36,20 @@ RelistLedgerEntry Posted(uint32_t count = 13, uint32_t unitPrice = 400, uint64_t
     entry.itemId = kItem;
     entry.count = count;
     entry.unitPrice = unitPrice;
-    entry.bid = kBid;
-    entry.buyout = kBuyout;
+    entry.bid = 0; // a commodity posting has no start bid
+    entry.buyout = uint32_t(uint64_t(unitPrice) * count);
     entry.deposit = kDeposit;
     entry.postedAtSec = postedAtSec;
     entry.expiresAtSec = postedAtSec + kDurationSec;
     return entry;
 }
 
-// The core writes the item, the random property and the notification state
-// into the subject, and the listing terms into the body of a sale.
-RelistMail SoldMail(uint32_t itemId = kItem, uint32_t money = 5100, uint32_t bid = kBuyout,
-    uint32_t buyout = kBuyout, uint32_t deposit = kDeposit)
+// A sold commodity's body is "<bidder>:<total paid>:<units sold>:<deposit
+// share>:<cut>:0" (AuctionHouseMgr::BuildAuctionSoldMailBody from the
+// commodity purchase). The row is identified by the unit price and the units
+// sold; the body carries no auction id.
+RelistMail SoldMail(uint32_t itemId = kItem, uint32_t money = 5100, uint32_t soldCount = 13,
+    uint32_t unitPrice = 400, uint32_t deposit = kDeposit)
 {
     RelistMail mail;
     mail.auction = true;
@@ -57,8 +57,8 @@ RelistMail SoldMail(uint32_t itemId = kItem, uint32_t money = 5100, uint32_t bid
     mail.subjectState = kRelistMailSuccessful;
     mail.money = money;
     mail.bodyParsed = true;
-    mail.bodyBid = bid;
-    mail.bodyBuyout = buyout;
+    mail.bodyBid = uint32_t(uint64_t(unitPrice) * soldCount);
+    mail.bodyBuyout = soldCount;
     mail.bodyDeposit = deposit;
     return mail;
 }
@@ -185,18 +185,20 @@ int main()
     noBody.bodyParsed = false;
     CHECK(RelistMailMatch(Posted(), noBody, kNow) == RelistMailKind::None);
 
-    // An unrelated auction of the same item never settles the row: a
-    // different buyout, a different deposit, or a bid outside the posting's
-    // start bid ... buyout range is another listing.
-    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 6100, 5700, 6000, kDeposit), kNow) ==
+    // An unrelated sale of the same item never settles the row: a different
+    // unit price, a deposit larger than the posting paid, or more units sold
+    // than the row still holds is another listing.
+    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 6100, 13, 461), kNow) ==
         RelistMailKind::None);
-    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5400, 5130, kBuyout, 260), kNow) ==
+    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5100, 13, 400, 260), kNow) ==
         RelistMailKind::None);
-    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5100, kBid - 1), kNow) == RelistMailKind::None);
-    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5400, kBuyout + 1), kNow) == RelistMailKind::None);
-    // A bid at the posted start bid and a buyout purchase both settle.
-    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5100, kBid), kNow) == RelistMailKind::Sold);
-    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5100, kBuyout), kNow) == RelistMailKind::Sold);
+    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5100, 13, 399), kNow) == RelistMailKind::None);
+    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5100, 13, 401), kNow) == RelistMailKind::None);
+    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 5100, 14, 400), kNow) == RelistMailKind::None);
+    // A full sale settles, and so does a buyer taking only part of the stack.
+    CHECK(RelistMailMatch(Posted(), SoldMail(), kNow) == RelistMailKind::Sold);
+    CHECK(RelistMailMatch(Posted(), SoldMail(kItem, 1600, 4, 400, 40), kNow) ==
+        RelistMailKind::Sold);
 
     // An expired listing returns the posted stack, but only once its listing
     // time is over; a won-auction mail of the same item is the bot's own
@@ -222,19 +224,18 @@ int main()
     // that fits both is ambiguous: the ledger consumes neither.
     {
         std::vector<RelistLedgerEntry> rows{Posted(), Posted(13, 400, kNow, kOtherGuild)};
-        rows[0].buyout = 5200;
-        rows[0].bid = 4940;
-        rows[1].buyout = 6000;
-        rows[1].bid = 5700;
+        rows[0].unitPrice = 400;
+        rows[1].unitPrice = 461;
+        rows[1].buyout = 5993;
         size_t index = 99;
-        CHECK(RelistMatchCount(rows, SoldMail(kItem, 5100, 4940, 5200, kDeposit), kNow, index) == 1);
+        CHECK(RelistMatchCount(rows, SoldMail(kItem, 5100, 13, 400), kNow, index) == 1);
         CHECK(index == 0);
-        ReadMail(rows[index], SoldMail(kItem, 5100, 4940, 5200, kDeposit));
+        ReadMail(rows[index], SoldMail(kItem, 5100, 13, 400));
         CHECK(rows[0].state == RelistState::Received && rows[0].heldGold == 5100);
         CHECK(rows[0].guildId == kGuild && rows[1].state == RelistState::Posted);
-        CHECK(RelistMatchCount(rows, SoldMail(kItem, 5800, 5700, 6000, kDeposit), kNow, index) == 1);
+        CHECK(RelistMatchCount(rows, SoldMail(kItem, 5993, 13, 461), kNow, index) == 1);
         CHECK(index == 1);
-        ReadMail(rows[index], SoldMail(kItem, 5800, 5700, 6000, kDeposit));
+        ReadMail(rows[index], SoldMail(kItem, 5993, 13, 461));
         CHECK(rows[1].state == RelistState::Received && rows[1].guildId == kOtherGuild);
 
         std::vector<RelistLedgerEntry> twins{Posted(), Posted(13, 400, kNow, kOtherGuild)};

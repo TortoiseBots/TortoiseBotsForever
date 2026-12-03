@@ -5,9 +5,40 @@
 #include "playerbot/HealerManaPolicy.h"
 #include "playerbot/policy/heal/HealDownrankPolicy.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "host/TbUnitFacts.h"
 
 namespace ai
 {
+    // The cast's reach test, shared with the reach prerequisite it generates, so the two can never disagree about the
+    // same spell. The reach used to compare the exact centre distance with Spell::CalcMinMaxRange, which is one body
+    // radius stricter than this edge-to-edge test: a point-blank spell (RangeEntry SPELL_RANGE_IDX_COMBAT) was ready to
+    // cast while its prerequisite still "needed" to move. The prerequisite is pushed above its own cast, so it won every
+    // tick and the cast behind it never ran (2026-12-03: a priest stood on three attackers for 39 minutes, full mana).
+    // range is the spell's max range (PlayerbotAI::GetSpellRange: the caster's combat reach for the combat index).
+    inline bool SpellInCastReach(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName, float range,
+        SpellInfo const* info)
+    {
+        if (!ai || !bot || !target || target == bot)
+            return true;
+        if (range == ATTACK_DISTANCE)
+            return bot->IsWithinMeleeRange(target);
+        if (!info)
+            return false;
+
+        float const distance = tbhost::Distance(bot, target,
+            ai->IsRanged(bot) ? SizeFactor::CombatReach : SizeFactor::CombatReachWithMelee);
+
+        bool canReach = distance <= (range + sPlayerbotAIConfig.contactDistance);
+        uint32 const rangeIdx = info->RangeEntry ? info->RangeEntry->ID : 1;
+        if (rangeIdx != SPELL_RANGE_IDX_COMBAT && rangeIdx != SPELL_RANGE_IDX_SELF_ONLY && rangeIdx != SPELL_RANGE_IDX_ANYWHERE)
+        {
+            float maxRange, minRange;
+            if (ai->GetSpellRange(spellName, &maxRange, &minRange))
+                canReach = distance < maxRange && distance >= minRange;
+        }
+        return canReach;
+    }
+
     // Issue #T7: several buffers in one party picked the same target in the same
     // tick - a freshly hired member has no auras yet, so every buffer decided
     // "it lacks my buff" before the first cast (1.5 s) had landed the aura, and

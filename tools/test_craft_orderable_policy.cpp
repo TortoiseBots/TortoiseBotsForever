@@ -90,7 +90,7 @@ int main()
     CHECK(std::string(CraftOrderRefusal(OrderReason::NoRecipe)).find('|') == std::string::npos);
 
     // Fits the existing contract: token round-trips, states stay safe for old addons.
-    for (uint8_t i = 0; i <= uint8_t(OrderReason::Cooldown); ++i)
+    for (uint8_t i = 0; i <= uint8_t(OrderReason::Dangerous); ++i)
     {
         OrderReason back = OrderReason::None;
         CHECK(ParseReason(ReasonToken(OrderReason(i)), back) && back == OrderReason(i));

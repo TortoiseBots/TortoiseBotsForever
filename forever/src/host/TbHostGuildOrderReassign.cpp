@@ -4,6 +4,7 @@
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderAccessPure.h"
 #include "host/TbHostGuildOrders.h"
+#include "host/TbHostProfession.h"
 
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -12,6 +13,7 @@
 
 #include "runtime/GuildOrderContract.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -83,6 +85,7 @@ void ResetWorkState(OrderRecord& record)
     record.zoneIndex = 0;
     record.farmItemId = 0;
     record.deathsInZone = 0;
+    record.farmZoneGathered = false;
     record.searchFailsInZone = 0;
     record.searchZoneMoves = 0;
     record.bankEmptyItemId = 0;
@@ -130,7 +133,7 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
         IsFinished(targetRow->state), targetRow->state == OrderState::Stocked);
     Player* target = sourceHasOrder ? FindOnlineBotLow(toBotGuidLow) : nullptr;
     bool const targetOnlineInGuild = target && orderHasGuild && target->GetGuildId() == source->guildId;
-    bool const targetIsOrderBot = sourceHasOrder && guild_order_access::IsOrderBot(toBotGuidLow);
+    bool const targetIsOrderBot = sourceHasOrder && guild_order_access::TakesGuildOrders(toBotGuidLow);
 
     guild_order_access::ReassignVerdict const verdict = guild_order_access::CheckReassign(
         sourceHasOrder, fromBotGuidLow == toBotGuidLow, orderHasGuild,
@@ -151,6 +154,20 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
     }
     OrderRecord moved = original;
     moved.botGuidLow = toBotGuidLow;
+    // What the old bot already made for the order travels on its own delivery
+    // row instead of staying in its bags: the new bot starts from that count
+    // (no second copy is crafted) and the old bot hands the stock to the same
+    // recipient it would have used (the parent bot, or the giver).
+    Player* sourceBot = FindOnlineBotLow(fromBotGuidLow);
+    uint32_t const outstanding = original.amount > original.delivered ? original.amount - original.delivered : 0;
+    uint32_t const held = sourceBot ? BotBagItemCount(sourceBot, original.itemId) : 0;
+    uint32_t const handOver = std::min(held, outstanding);
+    // A sub-order follows the new bot's own ability: one that knows the recipe
+    // crafts it, otherwise it farms the item. A top-level order keeps the type
+    // the player gave.
+    if (original.parentBotGuidLow && target)
+        moved.type = tbhost::prof::FindCraftRecipeForItem(target, original.itemId) != 0
+            ? OrderType::Craft : OrderType::Farm;
     // Unspent guild gold on either bot stays with the bot whose purse holds
     // it: the old bot keeps a refund stub, and GiveOrder moves any prior debt
     // on `toBotGuidLow` into the separate refund ledger.
@@ -158,16 +175,40 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
     moved.guildGoldWithdrawn = original.guildGoldWithdrawn > original.guildGoldHeld
         ? original.guildGoldWithdrawn - original.guildGoldHeld
         : 0;
-    moved.reportedHave = original.delivered;
     ResetWorkState(moved);
+    moved.delivered = original.delivered + handOver;
+    moved.reportedHave = moved.delivered;
 
     // The move is one transaction: the destination row (and the refund carry
-    // a replaced target row needs), the children and the source's refund stub
-    // or its removal land together. A lost write therefore cannot leave the
-    // order on both bots or on neither, and the store reconciles the rows it
-    // wrote when the database cannot answer for them.
+    // a replaced target row needs), the children and the source's refund or
+    // delivery stub (or its removal) land together. A lost write therefore
+    // cannot leave the order on both bots or on neither, and the store
+    // reconciles the rows it wrote when the database cannot answer for them.
     std::optional<OrderRecord> sourceStub;
-    if (original.guildGoldHeld > 0)
+    if (handOver > 0)
+    {
+        // A delivery stub is still the same child: its parent link and giver
+        // are kept, so the stock reaches the parent (or the giver) and the
+        // parent keeps counting the item as covered while it travels.
+        OrderRecord stub = original;
+        stub.amount = original.delivered + handOver;
+        stub.state = OrderState::Delivering;
+        stub.reason = OrderReason::None;
+        stub.cancelled = false;
+        stub.supplyStep = SupplyStep::Deliver;
+        stub.supplyReturnStep = SupplyStep::None;
+        stub.supplyItemId = original.itemId;
+        stub.supplyCount = 0;
+        stub.supplyGoldCount = 0;
+        stub.needItems.clear();
+        stub.needWhispered = false;
+        stub.needBankDenied = false;
+        stub.handedOver = false;
+        stub.reportedHave = stub.delivered;
+        stub.reportedCarry = 0;
+        sourceStub = stub;
+    }
+    else if (original.guildGoldHeld > 0)
     {
         // A refund stub is not an order: only the debt is left, so the refund
         // sweep collects it at the old bot's next banker visit.
@@ -218,11 +259,13 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
     }
 
     bool const wasWorking = IsOrderWorking(fromBotGuidLow);
-    SetOrderWorking(fromBotGuidLow, false);
     SetOrderWorking(toBotGuidLow, wasWorking);
+    // The old bot keeps working while its delivery stub runs; otherwise nothing
+    // is left for it.
+    SetOrderWorking(fromBotGuidLow, handOver > 0);
 
-    TC_LOG_INFO("tortoisebots", "[W9] reassign from={} to={} item={} have={} want={}",
-        fromBotGuidLow, toBotGuidLow, moved.itemId, moved.delivered, moved.amount);
+    TC_LOG_INFO("tortoisebots", "[W9] reassign from={} to={} item={} have={} want={} handed={}",
+        fromBotGuidLow, toBotGuidLow, moved.itemId, moved.delivered, moved.amount, handOver);
     return true;
 }
 

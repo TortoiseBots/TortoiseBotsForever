@@ -155,8 +155,6 @@ assert.ok(!ctx.cmdLegendHtml({}).includes("Boss: purple"), "no boss layer, no en
   const stored = { commander: "c", mobs_map: 409, mobs: [{ entry: 57643, rank: "b" }, { entry: 57642, rank: "b" }] };
   ctx.state = { activeTab: "commanders", commanders: { list: [stored] } };
   let painted = null;
-  ctx.covCompute = () => {};
-  ctx.renderCoverage = () => {};
   ctx.renderCommanders = () => { painted = stored.mobs.map((m) => m.rank); };
   const data = ctx.BossPanel.data;
   ctx.BossPanel.data = () => null; // the first report lands while the static table is still loading

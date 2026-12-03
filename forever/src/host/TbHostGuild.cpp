@@ -9,6 +9,7 @@
 #include "AccountMgr.h"
 #include "CellImpl.h"
 #include "CharacterCache.h"
+#include "DatabaseEnv.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "GridNotifiers.h"
@@ -27,6 +28,7 @@
 #include "PetitionPackets.h"
 #include "Player.h"
 #include "SocialMgr.h"
+#include "StringConvert.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -324,6 +326,11 @@ bool LeaveGuild(Player* bot, std::string* failReason)
     uint64_t const guildId = bot->GetGuildId();
     if (!guildId)
         return SetFail(failReason, "not-in-guild");
+    // A sole leader's leave disbands the guild, and the core's Disband runs itself a second time through
+    // DeleteMember on an already freed Guild (worldserver crash).
+    if (Guild const* guild = sGuildMgr->GetGuildById(guildId))
+        if (guild->GetLeaderGUID() == bot->GetGUID() && guild->GetMembersCount() <= 1)
+            return SetFail(failReason, "sole-leader");
 
     WorldPackets::Guild::GuildLeave packet{ WorldPacket(CMSG_GUILD_LEAVE) };
     bot->GetSession()->HandleGuildLeave(packet);
@@ -805,6 +812,93 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
 
     TC_LOG_INFO("tortoisebots", "[W9] mail-send bot={} to={} items={} copper={}",
         sender->GetName(), targetName, uint32_t(attachmentGuids.size()), copper);
+    return true;
+}
+
+bool SendMailNow(Player* sender, std::string const& targetName, std::string const& subject,
+    std::string const& body, std::vector<ObjectGuid> const& attachmentGuids, std::string* failReason)
+{
+    if (!sender || !sender->GetSession() || !sender->IsInWorld())
+        return SetFail(failReason, "not-in-world");
+    if (targetName.empty())
+        return SetFail(failReason, "empty-target");
+    if (attachmentGuids.empty())
+        return SetFail(failReason, "no-items");
+    if (attachmentGuids.size() > MAX_CLIENT_MAIL_ITEMS)
+        return SetFail(failReason, "too-many-attachments");
+
+    std::string name = targetName;
+    std::string surname;
+    if (size_t const space = name.find(' '); space != std::string::npos)
+    {
+        surname = name.substr(space + 1);
+        name.erase(space);
+    }
+    ObjectGuid receiverGuid;
+    if (normalizePlayerName(name))
+    {
+        if (surname.empty())
+            receiverGuid = sCharacterCache->GetCharacterGuidByName(name);
+        else if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByName(name))
+            if (entry->Surname.empty() || StringEqualI(entry->Surname, surname))
+                receiverGuid = entry->Guid;
+    }
+    if (!receiverGuid)
+        return SetFail(failReason, "no-recipient");
+    if (receiverGuid == sender->GetGUID())
+        return SetFail(failReason, "self");
+
+    std::vector<Item*> items;
+    uint32_t trackEntry = 0;
+    uint32_t beforeCount = 0;
+    for (ObjectGuid const& guid : attachmentGuids)
+    {
+        Item* item = sender->GetItemByGuid(guid);
+        if (!item)
+            return SetFail(failReason, "no-items");
+        if (item->IsNotEmptyBag())
+            return SetFail(failReason, "bag-not-empty");
+        if (!item->CanBeTraded(true))
+            return SetFail(failReason, "bound");
+        if (std::find(items.begin(), items.end(), item) != items.end())
+            return SetFail(failReason, "duplicate-item");
+        if (!trackEntry)
+        {
+            trackEntry = item->GetEntry();
+            beforeCount = trackEntry ? sender->GetItemCount(trackEntry, false) : 0;
+        }
+        items.push_back(item);
+    }
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    MailDraft draft(subject, body);
+    for (Item* item : items)
+    {
+        item->SetNotRefundable(sender);
+        sender->MoveItemFromInventory(item->GetBagSlot(), item->GetSlot(), true);
+        item->DeleteFromInventoryDB(trans);
+        item->SetOwnerGUID(receiverGuid);
+        // A moved item is otherwise left UNCHANGED, and SaveToDB then writes
+        // nothing; the receiver would keep the bot as its owner.
+        if (item->GetState() != ITEM_NEW)
+            item->FSetState(ITEM_CHANGED);
+        item->SaveToDB(trans);
+        draft.AddItem(item);
+    }
+    // The client send path stamps every item mail with the one-hour delivery
+    // delay. An order hand-over is not a player letter: it must reach the
+    // giver, the guild master or the parent bot at once.
+    draft.SendMailTo(trans,
+        MailReceiver(ObjectAccessor::FindConnectedPlayer(receiverGuid), receiverGuid.GetCounter()),
+        MailSender(sender), MAIL_CHECK_MASK_NONE, 0);
+    sender->SaveInventoryAndGoldToDB(trans);
+    CharacterDatabase.CommitTransaction(trans);
+
+    uint32_t const afterCount = trackEntry ? sender->GetItemCount(trackEntry, false) : 0;
+    if (beforeCount && afterCount >= beforeCount)
+        return SetFail(failReason, "mail-refused");
+    TC_LOG_INFO("tortoisebots", "[W9] mail-send-now bot={} to={} items={}",
+        sender->GetName(), targetName, uint32_t(attachmentGuids.size()));
     return true;
 }
 

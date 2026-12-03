@@ -51,6 +51,8 @@ uint64_t GetDeposit(Player const* bot, Creature const* auctioneer, Item const* i
     uint32_t runTimeMinutes, bool isCommodity);
 
 // Read market without sending packets (uses BuildListAuctionItems / BuildListBuckets / BuildListOwnedItems).
+// `auctioneer` may be null: the bot's own faction house is then read, so an order can price a listing before
+// travelling to a counter (the faction house is the one its auctioneers sell in).
 std::vector<AhListingView> QueryMarketByItemId(Player* bot, Creature const* auctioneer, uint32_t itemId);
 std::vector<AhListingView> QueryMarketByName(Player* bot, Creature const* auctioneer, std::string const& nameSubstr,
     uint32_t offset = 0);

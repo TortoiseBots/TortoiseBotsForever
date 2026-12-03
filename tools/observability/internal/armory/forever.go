@@ -10,38 +10,38 @@ import (
 	"tortoise-observability/internal/model"
 )
 
-func (s *Service) isForever() bool {
-	return s != nil && s.cfg.Core == "forever"
+// foreverBotFilter is the pool's own account registry: the module creates and
+// owns those accounts, so every character on one is a pool bot (claimed or
+// not). Everything else is a player character.
+func (s *Service) foreverBotFilter(alias string) (string, []interface{}) {
+	return "EXISTS (SELECT 1 FROM tb_pool_account p WHERE p.account_id = " + alias + ".account)", nil
 }
 
-func (s *Service) foreverBotFilter(alias string) (string, []interface{}) {
-	var guids []uint32
-	if s.cfg.LiveGUIDs != nil {
-		seen := make(map[uint32]struct{})
-		for _, g := range s.cfg.LiveGUIDs() {
-			if g == 0 {
-				continue
-			}
-			if _, ok := seen[g]; ok {
-				continue
-			}
-			seen[g] = struct{}{}
-			guids = append(guids, g)
-		}
-	}
-	if len(guids) == 0 {
-		return alias + ".online <> 0", nil
-	}
-	ph, args := inList(guids)
-	return fmt.Sprintf("(%s.online <> 0 OR %s.guid IN (%s))", alias, alias, ph), args
+// botKindCase names a character's database-side kind: a claimed pool bot, a
+// pool bot, a bot of the core's own bot system, or a player character. The
+// live roster overrides it with what the module reports while it is online.
+const botKindCase = `CASE WHEN cl.bot_guid IS NOT NULL THEN 'claimed'
+	WHEN p.account_id IS NOT NULL THEN 'pool'
+	WHEN cb.id IS NOT NULL THEN 'corebot'
+	ELSE 'own' END`
+
+// coreBotJoin finds characters on the core's own bot accounts (Battle.net
+// logins on the PLAYERBOT-V2.LOCAL domain): bots, but not ours.
+func (s *Service) coreBotJoin() string {
+	return fmt.Sprintf(`LEFT JOIN %[1]s.account ca ON ca.id = c.account
+		LEFT JOIN %[1]s.battlenet_accounts cb ON cb.id = ca.battlenet_account AND cb.email LIKE '%%@PLAYERBOT-V2.LOCAL'`, s.cfg.LogonDB)
 }
 
 func (s *Service) listBotsForever(query string) ([]BotSummary, error) {
-	filter, args := s.foreverBotFilter("c")
 	sqlQuery := `
-		SELECT c.guid, c.name, COALESCE(c.surname, ''), c.race, c.class, c.gender, c.level, c.money, c.totaltime, c.online, c.zone, c.map
+		SELECT c.guid, c.name, COALESCE(c.surname, ''), c.race, c.class, c.gender, c.level, c.money, c.totaltime, c.online, c.zone, c.map,
+		       ` + botKindCase + `
 		FROM characters c
-		WHERE c.deleteDate IS NULL AND ` + filter
+		LEFT JOIN tb_pool_account p ON p.account_id = c.account
+		LEFT JOIN tortoise_bots_claimed cl ON cl.bot_guid = c.guid
+		` + s.coreBotJoin() + `
+		WHERE c.deleteDate IS NULL`
+	var args []interface{}
 	if query != "" {
 		sqlQuery += " AND (c.name LIKE ? ESCAPE '\\\\' OR c.surname LIKE ? ESCAPE '\\\\')"
 		needle := "%" + likeEscape(query) + "%"
@@ -58,10 +58,9 @@ func (s *Service) listBotsForever(query string) ([]BotSummary, error) {
 	bots := []BotSummary{}
 	for rows.Next() {
 		var b BotSummary
-		if err := rows.Scan(&b.GUID, &b.Name, &b.Surname, &b.Race, &b.Class, &b.Gender, &b.Level, &b.Money, &b.TotalTime, &b.Online, &b.Zone, &b.Map); err != nil {
+		if err := rows.Scan(&b.GUID, &b.Name, &b.Surname, &b.Race, &b.Class, &b.Gender, &b.Level, &b.Money, &b.TotalTime, &b.Online, &b.Zone, &b.Map, &b.Kind); err != nil {
 			return nil, err
 		}
-		b.Kind = "pool"
 		bots = append(bots, b)
 	}
 	if err := rows.Err(); err != nil {
@@ -181,13 +180,17 @@ func (s *Service) foreverItemMeta(entry uint32, curDurability *uint32) (name str
 	return fmt.Sprintf("Item #%d", entry), 1, 0, 0, "", ItemDetail{}
 }
 
-func (s *Service) getBotProfileForever(guid uint32) (*BotProfile, error) {
+func (s *Service) GetBotProfile(guid uint32) (*BotProfile, error) {
 	var profile BotProfile
 
 	summaryQuery := `
 		SELECT c.guid, c.name, COALESCE(c.surname, ''), c.race, c.class, c.gender, c.level, c.money, c.totaltime, c.online, c.zone, c.map,
-		       c.leveltime, c.xp, c.rest_bonus, c.restState, c.honor, c.honorLevel, c.totalKills, c.todayKills, c.yesterdayKills
+		       c.leveltime, c.xp, c.rest_bonus, c.restState, c.honor, c.honorLevel, c.totalKills, c.todayKills, c.yesterdayKills,
+		       ` + botKindCase + `
 		FROM characters c
+		LEFT JOIN tb_pool_account p ON p.account_id = c.account
+		LEFT JOIN tortoise_bots_claimed cl ON cl.bot_guid = c.guid
+		` + s.coreBotJoin() + `
 		WHERE c.guid = ? AND c.deleteDate IS NULL
 	`
 	err := s.db.QueryRow(summaryQuery, guid).Scan(
@@ -197,14 +200,14 @@ func (s *Service) getBotProfileForever(guid uint32) (*BotProfile, error) {
 		&profile.Summary.Zone, &profile.Summary.Map,
 		&profile.Summary.LevelTime, &profile.Summary.XP, &profile.Summary.RestBonus,
 		&profile.Summary.RestState, &profile.Summary.Honor, &profile.Summary.HonorLevel,
-		&profile.Summary.TotalKills, &profile.Summary.TodayKills, &profile.Summary.YesterdayKills)
+		&profile.Summary.TotalKills, &profile.Summary.TodayKills, &profile.Summary.YesterdayKills,
+		&profile.Summary.Kind)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("bot %d not found", guid)
 		}
 		return nil, err
 	}
-	profile.Summary.Kind = "pool"
 
 	_ = s.db.QueryRow(
 		"SELECT g.name FROM guild_member gm JOIN guild g ON g.guildid = gm.guildid WHERE gm.guid = ?",
@@ -241,7 +244,7 @@ func (s *Service) getBotProfileForever(guid uint32) (*BotProfile, error) {
 		return nil, err
 	}
 
-	// Equipped bags (bag=0, slots 19..22).
+	// Equipped bags (bag=0, slots 30..34 with the reagent bag).
 	profile.Bags = []BagContainer{}
 	bagRows, err := s.db.Query(fmt.Sprintf(`
 		SELECT ci.slot, ci.item, ii.itemEntry, COALESCE(ii.`+"`count`"+`, 1)
@@ -304,14 +307,14 @@ func (s *Service) getBotProfileForever(guid uint32) (*BotProfile, error) {
 		}
 	}
 
-	// Backpack (bag=0, slots 23..38).
+	// Backpack (bag=0, slots 35..62).
 	bp, err := s.scanForeverSlotItems(guid, BackpackStart, BackpackEnd)
 	if err != nil {
 		return nil, err
 	}
 	profile.Backpack = bp
 
-	// Buyback (bag=0, slots 69..80).
+	// Buyback (bag=0, slots 72..83).
 	bb, err := s.scanForeverSlotItems(guid, BuybackStart, BuybackEnd)
 	if err != nil {
 		return nil, err
@@ -397,6 +400,7 @@ func (s *Service) getBotProfileForever(guid uint32) (*BotProfile, error) {
 		return nil, err
 	}
 	profile.Pet = pet
+	profile.Lineage = s.lineage(guid)
 
 	return &profile, nil
 }
@@ -559,7 +563,7 @@ func (s *Service) gearRollupForever() (map[uint32]model.BotGear, error) {
 		JOIN characters c ON c.guid = ci.guid
 		WHERE ci.bag = 0 AND ci.slot >= 0 AND ci.slot < %d
 		  AND ci.slot NOT IN (%d, %d)
-		  AND c.deleteDate IS NULL AND %s
+		  AND c.deleteDate IS NULL AND (%s OR c.online <> 0)
 	`, EquipmentSlotEnd, slotShirt, slotTabard, filter)
 
 	rows, err := s.db.Query(query, args...)

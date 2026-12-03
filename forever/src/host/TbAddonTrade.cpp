@@ -3,6 +3,7 @@
 #include "runtime/PoolBotTradePolicy.h"
 #include "host/TbAddonTrade.h"
 #include "host/TbAddonTradePure.h"
+#include "host/TbHostMailPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -14,6 +15,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/run/TbRunHooks.h"
 #include "host/TbHostGuildOrderEnchant.h"
+#include "host/TbHostCraftWhisper.h"
 #include "host/TbHostThievery.h"
 #include "TbBotMgr.h"
 #include "playerbot/PlayerbotAI.h"
@@ -384,6 +386,10 @@ public:
             // accept are driven there (TbHostGuildOrderEnchant.cpp).
             if (trader && tbhost::guild_orders::IsEnchantOrderTrader(bot, trader))
                 continue;
+            // A craft-for-hire plan drives both its windows itself (reagents, then the fee): leaving the window to the
+            // generic driver would accept the fee window before the player paid.
+            if (trader && tbhost::craftwhisper::HandlesTrade(bot, trader))
+                continue;
 
             TradeData* hisTrade = trader ? trader->GetTradeData() : nullptr;
             player::Verdict const ownerVerdict = trader ? CheckOwnerVerdict(trader, bot) : player::Verdict::NotYours;
@@ -501,6 +507,37 @@ public:
 };
 } // namespace
 
+// Opens the window with `bot` and nobody else's consent: the caller has already checked who may
+// order the bot (trade::Request's owner verdict, or the chat owner gate of TbHostMail.cpp).
+bool OpenWindow(Player* requester, Player* bot, std::string& code, std::string& detail)
+{
+    if (!requester || !requester->GetSession())
+    {
+        code = "requester";
+        detail = "Requester must be in world.";
+        return false;
+    }
+    if (!bot || !BotMgr::Instance().IsBot(bot->GetGUID()) || !bot->IsInWorld())
+    {
+        code = "no-bot";
+        detail = "Target an alive companion bot to trade.";
+        return false;
+    }
+    if (!bot->IsAlive())
+    {
+        code = "dead";
+        detail = "The bot must be alive.";
+        return false;
+    }
+    if (!OpenTradeWith(bot, requester))
+    {
+        code = "busy";
+        detail = "Trade could not be opened (busy, too far, or in combat).";
+        return false;
+    }
+    return true;
+}
+
 // TB's `.bot trade` (commands/Upkeep.cpp HandleTrade) and the addon's `trade` verb: the trade window with `bot`,
 // or with the requester's selection when `bot` is null. `openedWith` is the bot the window opened with.
 bool Request(Player* requester, Player* bot, std::string& code, std::string& detail, std::string& openedWith)
@@ -529,19 +566,43 @@ bool Request(Player* requester, Player* bot, std::string& code, std::string& det
         detail = "You cannot trade with that bot.";
         return false;
     }
-    if (!bot->IsAlive())
-    {
-        code = "dead";
-        detail = "The bot must be alive.";
+    if (!OpenWindow(requester, bot, code, detail))
         return false;
-    }
-    if (!OpenTradeWith(bot, requester))
-    {
-        code = "busy";
-        detail = "Trade could not be opened (busy, too far, or in combat).";
-        return false;
-    }
     openedWith = bot->GetName();
+    return true;
+}
+
+// Puts `copper` on the bot's side of the open window through the core's trade-gold handler.
+// The bot must be trading with `requester`, and it must carry the coins: the core only rejects
+// an overdraw when the trade is accepted, which is too late to tell the player.
+bool PlaceGold(Player* bot, Player* requester, std::uint64_t copper, std::string& code, std::string& detail)
+{
+    if (!bot || !requester || !bot->GetSession() || bot->GetTrader() != requester || !bot->GetTradeData())
+    {
+        code = "no-trade";
+        detail = "There is no open trade window with that bot.";
+        return false;
+    }
+
+    mail::TradeGoldPlan const plan = mail::JudgeTradeGold(copper, bot->GetMoney());
+    if (!plan.ok)
+    {
+        code = plan.code;
+        detail = plan.text;
+        return false;
+    }
+
+    WorldPackets::Trade::SetTradeGold packet{ WorldPacket(CMSG_SET_TRADE_GOLD) };
+    packet.Coinage = copper;
+    bot->GetSession()->HandleSetTradeGoldOpcode(packet);
+
+    TradeData* const trade = bot->GetTradeData();
+    if (!trade || trade->GetMoney() != copper)
+    {
+        code = "failed";
+        detail = "The trade window refused the money.";
+        return false;
+    }
     return true;
 }
 
@@ -665,6 +726,18 @@ void RegisterAddonVerbsTrade() { }
 bool HandleItemTrade(Player*, std::string_view) { return false; }
 bool PlaceItemInOpenTrade(Player*, Player*, Item*, std::uint8_t, std::uint8_t) { return false; }
 bool Request(Player*, Player*, std::string& code, std::string& detail, std::string&)
+{
+    code = "no-engine";
+    detail = "the engine is not built in";
+    return false;
+}
+bool OpenWindow(Player*, Player*, std::string& code, std::string& detail)
+{
+    code = "no-engine";
+    detail = "the engine is not built in";
+    return false;
+}
+bool PlaceGold(Player*, Player*, std::uint64_t, std::string& code, std::string& detail)
 {
     code = "no-engine";
     detail = "the engine is not built in";
