@@ -1196,6 +1196,21 @@ static void TestTankPost_EngagesSelectableOutOfCombatSubject()
     in.subjectSelectable = true;
     in.subjectToSpotYd = 2.0f;
     in.botToSpotYd = 1.0f;
+    // Fankriss' Spawn post (slot 1) after a tank swap goes to the other tank (t3y's call on #538).
+    CHECK(TankPostHolderIndex(1, 0) == 1);   // tank 0 holds Fankriss: tank 1 takes the Spawn
+    CHECK(TankPostHolderIndex(1, -1) == 1);  // nobody holds him yet
+    CHECK(TankPostHolderIndex(1, 1) == 0);   // tank 1 took Fankriss at five stacks: tank 0 takes the Spawn
+    CHECK(TankPostHolderIndex(1, 2) == 1);   // a third tank on the boss changes nothing
+    CHECK(TankPostHolderIndex(2, 2) == 0);
+    CHECK(TankPostHolderIndex(0, 0) == 0);   // a main-slot row stays the main tank's
+    // Both directions of the swap drop the outgoing holder's record (Codex final review of #538): tank 1 -> tank 0 ->
+    // tank 1 -> tank 0 never leaves a stale latch or start time behind.
+    CHECK(TankPostHandoffDropsRecord(1, 1, TankPostHolderIndex(1, 1), true));   // tank 1 took Fankriss: drops the post
+    CHECK(TankPostHandoffDropsRecord(1, 0, TankPostHolderIndex(1, 0), true));   // he went back to tank 0: tank 0 drops
+    CHECK(!TankPostHandoffDropsRecord(1, 1, TankPostHolderIndex(1, 0), true));  // the holder keeps its record
+    CHECK(!TankPostHandoffDropsRecord(1, 0, TankPostHolderIndex(1, 1), true));
+    CHECK(!TankPostHandoffDropsRecord(1, 0, TankPostHolderIndex(1, 0), false)); // a record for another boss stays
+    CHECK(!TankPostHandoffDropsRecord(0, 1, TankPostHolderIndex(0, 0), true));  // a main-slot row never hands over
     CHECK(TankPostArrived(true, true, true, 2.0f, 15.0f));
     CHECK(TankPostStep(in) == TankPostDecision::Engage);
     // The not-selectable case still holds.
@@ -5264,6 +5279,36 @@ int main()
         CHECK(WidestSpreadYd({10.0f, 12.0f, 11.0f}, 10.0f) == 12.0f);
         CHECK(WidestSpreadYd({6.0f}, 10.0f) == 10.0f);
         CHECK(WidestSpreadYd({}, 10.0f) == 10.0f);
+        // The join set is the row's (with_healers or not): ranged DPS always, healers only on a with_healers row,
+        // melee never, tanks never.
+        CHECK(BossSpreadJoins(true, false, false, false));     // ranged DPS
+        CHECK(BossSpreadJoins(true, false, true, false));
+        CHECK(!BossSpreadJoins(false, false, true, false));    // melee DPS, even on a with_healers row
+        CHECK(!BossSpreadJoins(true, true, false, false));     // a priest healer reads as ranged: out by default
+        CHECK(BossSpreadJoins(true, true, true, false));       // in on a with_healers row
+        CHECK(BossSpreadJoins(false, true, true, false));      // a holy paladin too
+        CHECK(!BossSpreadJoins(false, true, false, false));
+        CHECK(!BossSpreadJoins(true, false, true, true));      // tanks never
+        CHECK(!BossSpreadJoins(false, true, true, true));
+        CHECK(BossSpreadSlotApplies(true, false, true));
+        CHECK(!BossSpreadSlotApplies(false, false, true));
+        CHECK(!BossSpreadSlotApplies(true, true, true));      // seeking
+        CHECK(!BossSpreadSlotApplies(true, false, false));    // nobody close
+        CHECK(ParseTacticMode(BossTacticKind::Spread, "with_healers") == TacticMode::WithHealers);
+        CHECK(ParseTacticMode(BossTacticKind::Spread, "hold_spot") == TacticMode::Invalid);
+        CHECK(ParseTacticMode(BossTacticKind::TankPost, "with_healers") == TacticMode::Invalid);
+        // Viscidus 10 yd spread with 1.5 yd reaches: 15 yd center, measured 12 yd, so arrival clears.
+        float const spreadCentre = SpreadDestinationCentre(10.0f, 1.5f, 1.5f, 2.0f);
+        float const arrived = spreadCentre - 1.5f - 1.5f;
+        CHECK(arrived >= 10.0f);
+        CHECK(SpreadSlotClear(arrived, 10.0f));
+        CHECK(!BossSpreadSlotApplies(true, false, !SpreadSlotClear(arrived, 10.0f)));
+        CHECK(PassiveKillFirstCandidate(true, true, true, true));
+        CHECK(!PassiveKillFirstCandidate(false, true, true, true));
+        CHECK(!PassiveKillFirstCandidate(true, false, true, true));
+        CHECK(!PassiveKillFirstCandidate(true, true, false, true));
+        CHECK(!PassiveKillFirstCandidate(true, true, true, false));
+        CHECK(!PassiveKillFirstCandidate(true, true, true, false));
     }
 
     // TestTauntAfterCastFiresOnTankBanish: Jin'do's Banish 24466 teleports a random player, the tank included, onto
