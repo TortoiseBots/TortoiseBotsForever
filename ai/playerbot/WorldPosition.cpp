@@ -1989,7 +1989,13 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
         if (!unit) continue;
 
+        // A hostile, aggressive creature pulls from its aggro radius, not from
+        // melee range: counting only melee range let a ghost revive inside the
+        // camp that killed it and die again within seconds.
         float attackDistance = unit->GetMeleeRange(bot);
+        if (Creature const* creature = unit->ToCreature())
+            if (creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot))
+                attackDistance = std::max(attackDistance, creature->GetAttackDistance(bot) + 2.0f);
         if (this->sqDistance(unit) > attackDistance * attackDistance)
             continue;
 

@@ -72,6 +72,13 @@ bool AttackAnythingAction::isUseful()
     if (ai->InReviveGrace() && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster())
         return false;
 
+    // The same for the whole resurrection sickness: at a quarter of its stats a
+    // free bot that pulls a mob its own level dies again, back at the healer
+    // with a fresh sickness. Revenge above still answers anything that attacks.
+    if (bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS) && sRandomBotFacade.IsFreeBot(bot) &&
+        !ai->HasRealPlayerMaster())
+        return false;
+
     // A finished quest waiting at its taker is the bot's own business: the walk
     // to the hand-in must not lose to "attack before being attacked", or a bot
     // with a level-appropriate mob in front of it never takes a step. Scoped to
