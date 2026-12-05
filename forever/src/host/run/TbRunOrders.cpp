@@ -1299,6 +1299,9 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         case od::Verb::Gossip:
             return ctx.runRec ? tasks::BeginGossip(*ctx.runRec, party.lead, party.bots, p.task, nowMs)
                               : Refuse("unsupported", "The order `gossip` is not carried out by `.tb cmd` (the run's own gossip steps are).");
+        case od::Verb::Ritual:
+            return ctx.runRec ? tasks::BeginRitual(*ctx.runRec, party.lead, party.bots, p.ritual, nowMs)
+                              : Refuse("unsupported", "ritual is a run-owned group task.");
         default:
             break;
     }

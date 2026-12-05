@@ -384,6 +384,38 @@ static void TestFarHoldIsApproached()
     CHECK(!r.eventOn && r.eventMs == 0);
 }
 
+// A ritual step whose altar is out of sight (a party revived at the entrance
+// after a wipe at a placed run's own start step: no walk back, no rescue)
+// approaches it first; the module's task refuses `too-far` from there and only
+// gathers from near the altar. The order goes out once the lead bot is near.
+static void TestFarRitualIsApproached()
+{
+    DungeonPlan plan;
+    plan.steps = {KeepersRitual(), KeepersHold()};
+    Run r = Start(&plan);
+    Facts f = Party();
+    f.seen = false;
+    f.approachKnown = true;
+    f.approachX = 40;
+    CHECK(Tick(r, f) == "move 40.0 0.0 0.0");
+    CHECK(!r.orderSent && r.state == State::Running && Has(r.note, "ritual altar"));
+    // Walking: still no ritual order while the altar is out of sight.
+    for (int i = 0; i < 5; ++i)
+        CHECK(Tick(r, f).compare(0, 7, "ritual ") != 0);
+    // At the hop's end, with the altar in sight: the order goes out.
+    f.leadX = 40;
+    f.seen = true;
+    std::string sent;
+    for (int i = 0; i < 4 && sent.empty(); ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (o.compare(0, 7, "ritual ") == 0)
+            sent = o;
+    }
+    CHECK(sent == "ritual entry:130511@104.8,272.5,-26.5 Tanky Mage Heals");
+    CHECK(r.phase == Phase::AwaitTask);
+}
+
 static void TestFightAtTheRitualIsTheHolds()
 {
     // The first Stone Keeper wakes with the ritual's cast: combat starts in the
@@ -1045,6 +1077,7 @@ int main()
     TestHoldByUnitsAndItsCeiling();
     TestHoldDoneByObject();
     TestFarHoldIsApproached();
+    TestFarRitualIsApproached();
     TestFightAtTheRitualIsTheHolds();
     TestInterruptedReplyWhileEventRunsStillReachesTheHold();
     TestRetryWaitsForTheEncounterToReset();

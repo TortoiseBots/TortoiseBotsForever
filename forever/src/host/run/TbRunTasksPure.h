@@ -40,6 +40,28 @@ constexpr int kLootNone = -1;                   // the policy's "no group / not 
 inline char const* LootRightsText() { return "nothing this bot may loot"; }
 inline char const* LootEmptyText() { return "Nothing is left to loot"; }
 
+// The answer to a chest the bot's loot code refuses (LootObject::IsLootPossible's why, #874): the condition by name, so a stalled chest says which
+// one held it ("bags-full", "not-for-quest", "in-use", "key-missing", ...) instead of a guess list.
+inline std::string LootRefusalText(std::string const& why)
+{
+    std::string plain;
+    if (why == "bags-full")
+        plain = "its bags are full";
+    else if (why == "not-for-quest" || why == "no-quest-items")
+        plain = "the contents are quest-only and this bot has no use for them";
+    else if (why == "in-use")
+        plain = "the object is in use or already open";
+    else if (why == "key-missing")
+        plain = "the lock needs a key the bot does not carry";
+    else if (why == "no-skill" || why == "skill-too-low")
+        plain = "the lock needs a skill the bot lacks";
+    else if (why == "no-object")
+        plain = "the object is gone or no longer lootable";
+    else
+        plain = "the loot code refused it";
+    return "Nothing in it for this bot: " + plain + " (refused: " + (why.empty() ? std::string("unknown") : why) + ").";
+}
+
 // ---- the grammar ----
 enum class Verb : uint8_t { None, Open, Loot, LootMethod, Use, Gossip };
 enum class OwnerKind : uint8_t { Run, Commander };
@@ -332,6 +354,8 @@ struct TaskRec
     bool scriptUse = false;         // a goober: its script handles the use (GameObject::Use, GOOBER case: `OnGossipHello` / the linked event), so the object's own state may never change
     uint32_t actMs = 0;             // since the use was delivered
     std::string lastCode, lastMessage;
+    uint32_t openSpell = 0;         // a chest: the opening cast the act started (0: none was running when the act returned)
+    bool castSeen = false;          // a chest: an opening cast was seen at the act or at any later look
 };
 
 // The two item-use failures the policy sends the order again after (runtime/DungeonRunPolicy.h TaskResendable), and the texts both halves use.
@@ -382,6 +406,8 @@ struct Obs
     bool objectPresent = true;
     uint32_t objectState = 0;       // PackState now
     // the act (a loot window)
+    bool lootViewPresent = false;
+    bool openingCastActive = false;
     bool watchFound = false;        // the ledger still holds this bot's watch
     bool windowFinished = false;
     bool windowRefused = false;
@@ -471,6 +497,8 @@ inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
         return Failed(RC::kCodeUnavailable, "An item use runs on a bot, never on a player's character.");
 
     r.totalMs += diffMs;
+    if (r.lootLike && o.openingCastActive)
+        r.castSeen = true;
     if (r.actStarted)
         r.actMs += diffMs;
 
@@ -555,6 +583,18 @@ inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
                 {
                     code = r.lastCode;
                     message = r.lastMessage;
+                }
+                else if (r.lootLike && r.state.stage == RC::TaskStage::Act)
+                {
+                    message = std::string("Loot timed out: act-started=") + (r.actStarted ? "yes" : "no") +
+                        ", watch=" + (o.watchFound ? "yes" : "no") +
+                        ", loot-view=" + (o.lootViewPresent ? "yes" : "no") +
+                        ", cast-active=" + (o.openingCastActive ? "yes" : "no") +
+                        ", window-finished=" + (o.windowFinished ? "yes" : "no") +
+                        ", in-range=" + (o.inRange ? "yes" : "no") +
+                        ", items-taken=" + std::to_string(o.itemsTaken) +
+                        ", open-spell=" + std::to_string(r.openSpell) +
+                        ", cast-seen=" + (r.castSeen ? "yes" : "no") + ".";
                 }
                 else if (r.kind == Kind::Open && !r.lootLike && r.state.stage == RC::TaskStage::Act)
                 {

@@ -55,7 +55,7 @@ class BlockedNodeNotesBagsFull(unittest.TestCase):
         self.assertIn("NoteGuildOrderBagsFull(bot);", possible)
         gate = possible.index("HasBagRoomForLoot(ai, bot)")
         note = possible.index("NoteGuildOrderBagsFull(bot);", gate)
-        ret = possible.index("return false;", note)
+        ret = possible.index('return LootRefused(why, "bags-full");', note)   # the refusal names its condition (#874)
         self.assertLess(note, ret)
         self.assertIn("void NoteGuildOrderBagsFull(Player* bot);", SOURCES_H)
 

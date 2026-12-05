@@ -4,6 +4,7 @@
 #include "forever/src/host/run/TbRunOrdersPure.h"
 #include "forever/src/host/run/TbRunTasksPure.h"
 #include "runtime/DungeonRunPolicy.h"
+#include "forever/src/host/run/TbRunRitualPure.h"
 
 #include <cstdio>
 
@@ -508,6 +509,52 @@ static void TestChestCastBudget()
     CHECK(door.state.actBudgetMs == before);
 }
 
+static void TestLootTimeoutEvidence()
+{
+    for (bool view : {false, true})
+    {
+        tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+        r.state.stage = RC::TaskStage::Act;
+        r.actStarted = true;
+        tk::Obs o;
+        o.inRange = true;
+        o.watchFound = true;
+        o.lootViewPresent = view;
+        tk::Step s = Run(r, o, 80);
+        CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeTimeout);
+        CHECK(s.message.find(view ? "loot-view=yes" : "loot-view=no") != std::string::npos);
+        CHECK(s.message.find("items-taken=0") != std::string::npos);
+        CHECK(s.message.find("open-spell=0, cast-seen=no") != std::string::npos);
+    }
+    // #874: a cast seen at any look is kept for the timeout's evidence, with the spell the act started.
+    tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+    r.state.stage = RC::TaskStage::Act;
+    r.actStarted = true;
+    r.openSpell = 6477;
+    tk::Obs o;
+    o.inRange = true;
+    o.watchFound = true;
+    o.openingCastActive = true;
+    tk::Advance(r, o, RC::kTaskTickMs);
+    o.openingCastActive = false;
+    tk::Step s = Run(r, o, 80);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeTimeout);
+    CHECK(s.message.find("cast-active=no") != std::string::npos);
+    CHECK(s.message.find("open-spell=6477, cast-seen=yes") != std::string::npos);
+}
+
+// #874: a chest the loot code refuses answers with the condition by name, not a list of guesses.
+static void TestLootRefusalText()
+{
+    std::string const bags = tk::LootRefusalText("bags-full");
+    CHECK(bags.find("bags are full") != std::string::npos && bags.find("(refused: bags-full)") != std::string::npos);
+    CHECK(tk::LootRefusalText("not-for-quest").find("quest-only") != std::string::npos);
+    CHECK(tk::LootRefusalText("in-use").find("(refused: in-use)") != std::string::npos);
+    CHECK(tk::LootRefusalText("bone-chew-toy").find("(refused: bone-chew-toy)") != std::string::npos);
+    CHECK(tk::LootRefusalText("").find("(refused: unknown)") != std::string::npos);
+    CHECK(tk::LootRefusalText("bags-full").find(" or ") == std::string::npos);
+}
+
 static void TestTargets()
 {
     uint64_t key = 0;
@@ -665,8 +712,77 @@ static void TestGossipAndCommanderP6()
     CHECK(std::string(tk::VerbName(tk::Verb::Use)) == "use");
 }
 
+static void TestRunRitual()
+{
+    namespace R = tk::ritual;
+    R::State s;
+    R::Observation o;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Gather);
+    CHECK(s.used == 0);
+    o.allReady = true;
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        o.uniqueUsers = i;
+        CHECK(R::Advance(s, o, 3, 250).action == R::Action::Use);
+        R::Used(s, 3);
+    }
+    // A persistent altar clears its users before the next observation.
+    o.uniqueUsers = 0;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Wait);
+    o.eventStarted = true;
+    o.eventReset = false;
+    o.inCombat = true;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Done);
+    o.valid = false;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Fail);
+    for (unsigned bad = 0; bad < 6; ++bad)
+    {
+        R::State fresh;
+        R::Observation obs;
+        obs.allReady = true;
+        if (bad == 0) obs.valid = false;
+        if (bad == 1) obs.inCombat = true;
+        if (bad == 2) obs.eventReset = false;
+        if (bad == 3) obs.eventStarted = true; // not our final use
+        if (bad == 4) obs.uniqueUsers = 1;    // foreign or stale participant
+        CHECK(R::Advance(fresh, obs, 3, bad == 5 ? R::kGatherMs : 250).action == R::Action::Fail);
+    }
+    R::State interrupted;
+    R::Observation joined;
+    joined.allReady = true;
+    CHECK(R::Advance(interrupted, joined, 3, 250).action == R::Action::Use);
+    R::Used(interrupted, 3);
+    // The core refused the use: count did not advance.
+    CHECK(R::Advance(interrupted, joined, 3, 250).action == R::Action::Fail);
+    joined.uniqueUsers = 1;
+    joined.allReady = false;
+    CHECK(R::Advance(interrupted, joined, 3, 250).action == R::Action::Fail);
+    R::State noEvent;
+    for (int i = 0; i < 3; ++i) R::Used(noEvent, 3);
+    R::Observation silent;
+    CHECK(R::Advance(noEvent, silent, 3, R::kConfirmMs).action == R::Action::Fail);
+
+    RC::RitualHoldSet holds;
+    CHECK(holds.Reserve(11, 1));
+    CHECK(holds.Claimed(11) && !holds.Holds(11)); // gathering can still move
+    CHECK(!holds.Reserve(11, 2));
+    holds.Hold(11); // a legacy holder cannot take a reservation
+    CHECK(!holds.Holds(11));
+    CHECK(holds.HoldReserved(11, 1));
+    holds.ReleaseReserved(11, 2);
+    CHECK(holds.Holds(11));
+    holds.Release(11); // explicit replacement cancels the reservation
+    CHECK(!holds.ReservedBy(11, 1));
+    holds.Hold(11);
+    holds.ReleaseReserved(11, 1); // old task cleanup cannot clear a new holder
+    CHECK(holds.Holds(11));
+    holds.Clear();
+    CHECK(holds.Empty() && !holds.Claimed(11));
+}
+
 int main()
 {
+    TestRunRitual();
     TestGrammar();
     TestGossip();
     TestMethod();
@@ -677,7 +793,9 @@ int main()
     TestGoober();
     TestUseItem();
     TestLoot();
+    TestLootRefusalText();
     TestChestCastBudget();
+    TestLootTimeoutEvidence();
     TestTargets();
     TestExecutorTexts();
     TestGossip();

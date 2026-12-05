@@ -415,14 +415,38 @@ inline RitualState MakeRitual(uint32_t members, uint32_t required, uint32_t slow
 class RitualHoldSet
 {
 public:
-    void Hold(uint64_t bot) { m_bots.insert(bot); }
-    void Release(uint64_t bot) { m_bots.erase(bot); }
+    void Hold(uint64_t bot) { if (!m_reservations.count(bot)) m_bots.insert(bot); }
+    void Release(uint64_t bot) { m_bots.erase(bot); m_reservations.erase(bot); }
+    // A gathering reservation excludes other ritual systems without freezing movement.
+    bool Claimed(uint64_t bot) const { return Holds(bot) || m_reservations.count(bot) != 0; }
+    bool Reserve(uint64_t bot, uint64_t token)
+    {
+        if (!token || Claimed(bot)) return false;
+        m_reservations[bot] = token;
+        return true;
+    }
+    bool ReservedBy(uint64_t bot, uint64_t token) const
+    {
+        auto it = m_reservations.find(bot);
+        return token && it != m_reservations.end() && it->second == token;
+    }
+    bool HoldReserved(uint64_t bot, uint64_t token)
+    {
+        if (!ReservedBy(bot, token)) return false;
+        m_bots.insert(bot);
+        return true;
+    }
+    void ReleaseReserved(uint64_t bot, uint64_t token)
+    {
+        if (ReservedBy(bot, token)) Release(bot);
+    }
     bool Holds(uint64_t bot) const { return !m_bots.empty() && m_bots.count(bot) != 0; }
     bool Empty() const { return m_bots.empty(); }
-    void Clear() { m_bots.clear(); }
+    void Clear() { m_bots.clear(); m_reservations.clear(); }
 
 private:
     std::unordered_set<uint64_t> m_bots;
+    std::unordered_map<uint64_t, uint64_t> m_reservations;
 };
 
 inline RitualHoldSet& RitualHolds()

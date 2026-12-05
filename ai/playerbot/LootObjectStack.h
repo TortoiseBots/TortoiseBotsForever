@@ -20,7 +20,8 @@ namespace ai
 
     public:
         bool IsEmpty() { return !guid; }
-        bool IsLootPossible(Player* bot);
+        // why (optional): the condition that refused, a short constant ("bags-full", "not-for-quest", "in-use"...).
+        bool IsLootPossible(Player* bot, char const** why = nullptr);
 
         // True when a game object's loot holds a resolved roll this bot won and the core
         // kept on it (LootItem::rollWinnerGUID). Static because the open path asks the

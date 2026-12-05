@@ -1870,9 +1870,11 @@ public:
         Group* group = lead->GetGroup();
         if (!group)
             return false;
-        out.inputs.push_back(step.kind == ai::PlanStepKind::Open || step.kind == ai::PlanStepKind::UseOn ? step.item : step.entry);
-        if (step.param)
-            out.inputs.push_back(step.param);
+        if (step.kind != ai::PlanStepKind::Ritual)
+        {
+            out.inputs.push_back(step.kind == ai::PlanStepKind::Open || step.kind == ai::PlanStepKind::UseOn ? step.item : step.entry);
+            if (step.param) out.inputs.push_back(step.param);
+        }
         std::vector<ObjectGuid> members{ lead->GetGUID() };
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (slot.guid != lead->GetGUID() && members.size() < fx::kMaxMembers)

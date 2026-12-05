@@ -147,9 +147,14 @@ static void TestParse()
     CHECK(p.verb == od::Verb::Bring && p.bot == "Mheal");
     CHECK(CodeOf("bring") == "invalid");
     CHECK(CodeOf("bring Mheal Mheal") == "invalid");
+    p = Parse("ritual entry:130511@104.8,272.5,-26.5 Abtank Abhunt Abrogue");
+    CHECK(p.verb == od::Verb::Ritual && p.ritual.bots.size() == 3 && p.ritual.spec.entry == 130511);
+    CHECK(CodeOf("ritual 5 A a") == "invalid");
+    CHECK(CodeOf("ritual 5 A") == "invalid");
+    CHECK(CodeOf("ritual bad-target A B") == "invalid");
     // Refused by grammar: the verbs the module does not carry out are `unsupported`, a broken one `invalid`.
     for (char const* order : { "escape from 1 2 3 4 5 6", "fetch 1 2 3", "return Mdps 389", "rejoin Mdps",
-             "ritual 5 A B", "state 5", "enter near" })
+             "state 5", "enter near" })
     {
         Parse(order, false);
         CHECK(CodeOf(order) == "unsupported");

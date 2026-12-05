@@ -91,6 +91,14 @@ Player-facing entry points:
 
 ## Lifecycle and shutdown
 
+Run rituals keep only GUIDs, run/step identity and plain observations between
+world ticks. Participant reservations exclude player autofill while allowing
+approach movement; the AI hold starts only at the altar. A token identifies the
+reservation, so cancellation cannot release a newer owner's hold. Every tick
+rechecks roster ownership, instance and explicit-order sequence. Pause, stop or
+step change releases the task's reservations and its own movement/casts. A newer
+explicit order wins. No core changes or background world access are involved.
+
 `BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted, because the legacy engine holds a `Player` pointer. At server shutdown the module saves and logs out every bot while the world is still up. A bot whose master logs out waits for the configured grace period, then logs out; an owned bot leaves with its owner instead of waiting. The dead-to-alive transition in `BotMgr::TrackLife` is also where the post-revive rescue runs (`relocate::PostRevive`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): it moves a masterless bot that keeps dying where it cannot survive, and sends a stranded sub-10 bot home.
 
 ## Policy headers by domain

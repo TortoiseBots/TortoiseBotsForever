@@ -20291,7 +20291,7 @@ inline std::vector<std::string> RitualBots(const Facts& f, std::uint32_t want)
 // ritual: `cmd ritual` for `param` bots (the commander's own order: they walk
 // to the object, use it in turn and hold still until it has cast), then its
 // one answer. An ERR pauses with the module's words; it never waits blind.
-inline void RitualStep(Run& r, const Facts& f, const PlanStep& s, std::string& order)
+inline void RitualStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
     std::string const what = "ritual " + std::to_string(s.entry);
     std::uint32_t const want = s.param ? s.param : ai::kPlanDefaultRitualBots;
@@ -20319,6 +20319,19 @@ inline void RitualStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
                     std::to_string(f.eventData) + ")";
                 return;
             }
+        }
+        // Out of sight of the altar: approach it first, as a far hold does. The
+        // module's ritual task refuses an order whose lead bot is beyond
+        // AiPlayerbot.ReactDistance of the altar (`too-far`) and only gathers the
+        // participants from near it; kSeeYd is inside that reach. A party revived
+        // at the entrance after a wipe at a placed run's own start step gets no
+        // walk back and no placed-run rescue (nothing lies between the start step
+        // and this one), so without this the order went out from the entrance
+        // (Uldaman keepers altar, Dec 4 2026: refused too-far after the regroup).
+        if (!f.seen || r.phase == Phase::Walk)
+        {
+            ApproachHop(r, f, s, dt, order, "ritual altar");
+            return;
         }
         if (f.carrierBusy)
         {
@@ -28561,7 +28574,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             NextStep(r, "rested");
             break;
         case PlanStepKind::Ritual:
-            RitualStep(r, f, *s, order);
+            RitualStep(r, f, *s, dt, order);
             break;
         case PlanStepKind::Gossip:
             GossipStep(r, f, *s, dt, order);

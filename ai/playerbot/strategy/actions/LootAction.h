@@ -17,6 +17,9 @@ namespace ai
     public:
         OpenLootAction(PlayerbotAI* ai) : MovementAction(ai, "open loot") {}
         virtual bool Execute(Event& event) override;
+        // The condition IsLootPossible refused the last Execute with (nullptr: it did not refuse). Execute then
+        // returned false and dropped the target: a refusal is not an open (#874).
+        char const* LastRefusal() const { return refusal; }
 
     private:
         bool DoLoot(LootObject& lootObject);
@@ -26,6 +29,7 @@ namespace ai
         bool CanOpenLock(uint32 skillId, uint32 reqSkillValue);
         // DoLoot stopped a still-moving bot instead of casting: no open attempt was made.
         bool stoppedForCast = false;
+        char const* refusal = nullptr;
     };
 
     class StoreLootAction : public Action

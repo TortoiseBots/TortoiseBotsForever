@@ -1817,6 +1817,28 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             }
             break;
         }
+        case ai::PlanStepKind::Ritual:
+        {
+            f.carrier = lead.name;
+            TaskView view;
+            if (w.TaskBags(*step, view))
+            {
+                f.carrierBusy = !view.busyKeys.empty();
+                if (run.orderSent)
+                {
+                    f.taskReply = view.reply;
+                    f.taskText = view.replyText;
+                }
+            }
+            if (auto const* hold = DungeonRun::EventHoldAhead(run))
+                if ((hold->flags & ai::kPlanFlagDoneData) && (hold->flags & ai::kPlanFlagEncounter))
+                {
+                    long long value = -1;
+                    if (w.InstanceData(hold->entry, value)) f.eventData = value;
+                    else w.NotKnown("eventData");
+                }
+            break;
+        }
         case ai::PlanStepKind::Gossip:
         {
             // The door the talk opens: looked up by entry within kPlanDoorSearchYd of the row's point (it stands farther
@@ -1914,7 +1936,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             break;
         }
         default:
-            // ritual, use_on: not read (no plan of this slice has one); such a step reads as "nothing there" and the policy waits its own timeout and pauses.
+            // use_on is not read here; unsupported kinds remain unknown rather than claiming success.
             w.NotKnown("stepKind");
             break;
     }

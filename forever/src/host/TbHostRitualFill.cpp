@@ -195,7 +195,7 @@ bool OwnerHere(Player* bot, Player* owner, std::uint32_t mapId)
 
 bool HeldByCommander(Player* bot)
 {
-    return TortoiseBots::RemoteCommander::RitualHolds().Holds(GuidKeyCompat(bot->GetGUID()));
+    return TortoiseBots::RemoteCommander::RitualHolds().Claimed(GuidKeyCompat(bot->GetGUID()));
 }
 
 // Releases the engine hold and stands the bot down. The bot's own AI takes it from its next tick.

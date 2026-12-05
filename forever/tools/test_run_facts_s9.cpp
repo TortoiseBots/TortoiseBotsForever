@@ -142,7 +142,7 @@ void Read(Facts& f, World& w, Run& r, float x, float y)
     fx::ReadLeadFacts(f, lo);
     f.pointLiquid = [](float, float, float) { return false; };
     fx::LeadView lead;
-    lead.x = x; lead.y = y; lead.z = 0; lead.alive = true; lead.mapId = 36; lead.name = "Mtank";
+    lead.x = x; lead.y = y; lead.z = 0; lead.alive = true; lead.mapId = r.plan ? r.plan->map : 36; lead.name = "Mtank";
     w.runRef = &r;
     DungeonRun::MoveProbeCache probe;
     fx::ReadStepFacts(f, r, lead, probe, w);
@@ -484,8 +484,69 @@ void TestDoorFacts()
     }
 }
 
+void TestRitualFacts()
+{
+    class RitualWorld : public World
+    {
+    public:
+        long long event = 0;
+        std::uint32_t requested = 0;
+        bool InstanceData(std::uint32_t id, long long& out) override
+        {
+            requested = id;
+            out = event;
+            return true;
+        }
+    };
+    for (std::uint32_t id : {1u, 2u})
+    {
+        ai::DungeonPlan plan;
+        plan.map = 70;
+        PlanStep start;
+        start.kind = ai::PlanStepKind::Ritual;
+        start.entry = id == 1 ? 130511 : 133234;
+        start.param = 3;
+        PlanStep hold;
+        hold.kind = ai::PlanStepKind::Hold;
+        hold.entry = id;
+        hold.param = 3;
+        hold.flags = ai::kPlanFlagDoneData | ai::kPlanFlagEncounter;
+        plan.steps = {start, hold};
+        Run r = Start(&plan, 0);
+        RitualWorld w;
+        w.view.reply = 1; // stale reply from an earlier task must not advance
+        Facts before;
+        Read(before, w, r, 0, 0);
+        CHECK(before.carrier == "Mtank" && before.taskReply == 0 && before.eventData == 0);
+        CHECK(w.requested == id && !w.notKnown.count("stepKind"));
+        r.orderSent = true;
+        w.view.reply = 0;
+        w.view.busyKeys = {1, 2, 3};
+        Facts busy;
+        Read(busy, w, r, 0, 0);
+        CHECK(busy.carrierBusy && busy.taskReply == 0);
+        w.view.busyKeys.clear();
+        w.view.reply = 1;
+        w.view.replyText = "instance event started";
+        w.event = 1;
+        Facts done;
+        Read(done, w, r, 0, 0);
+        CHECK(!done.carrierBusy && done.taskReply == 1 && done.eventData == 1);
+        std::string order;
+        RitualStep(r, done, plan.steps[0], kTickMs, order);
+        CHECK(r.step == 1 && order.empty()); // next is the hold, not dungeon completion
+        Run alreadyDone = Start(&plan, 0);
+        w.event = 3;
+        Facts skipped;
+        Read(skipped, w, alreadyDone, 0, 0);
+        RitualStep(alreadyDone, skipped, plan.steps[0], kTickMs, order);
+        CHECK(alreadyDone.step == 1 && order.empty());
+    }
+}
+
 int main()
 {
+    TestRitualFacts();
     auto table = MakePlan();
     ai::DungeonPlan const* plan = table->Find("s9test");
     if (!plan || plan->steps.size() != kSteps)
