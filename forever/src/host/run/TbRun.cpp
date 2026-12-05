@@ -12,6 +12,7 @@
 #include "host/TbCcPure.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunBindingPure.h"
+#include "host/run/TbRunBossUnits.h"
 #include "host/run/TbRunCombatPure.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFacts.h"
@@ -1890,6 +1891,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
         return;
     }
     SnapshotStepFacts(rec, facts);              // S9 (C9): the run keys and the step-end events read what the policy is about to decide on
+    // #873: a boss step whose row groups the encounter (a "first" unit list) is decided by its unit rows, not by the boss's corpse. The evidence of the
+    // boss's death is held back, so the policy cannot end the step while a first unit is up; the post-tick call below ends it when they are all dead.
+    std::size_t const bossStepBefore = run.step;
+    bossunits::Facts const bossUnits = bossunitshost::ReadStepUnits(rec);
+    bossunitshost::HoldEvidence(facts, bossUnits);
     run.liveTactics = &ai::GetBossTactics();
     // An order the executor accepted earlier failed when the bot's engine ran it: the policy hears it as any refusal, before it decides this tick.
     std::vector<LateFailure> late;
@@ -1927,6 +1933,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
         DecisionCaptureService::Instance().AfterTick(captureKey, run, order);
         ApplyCombatDrops(run);
     }
+    // #873: the group rule's own end. The policy's evidence was held back, so a boss step whose boss and every first unit are confirmed dead ends here,
+    // with the event saying the encounter state did not move. The policy's other transitions are untouched: a step it advanced is not read again.
+    if (bossunitshost::FinishStepByUnits(rec, bossStepBefore, bossUnits))
+        Note(rec, nowMs, "boss", int32(bossStepBefore), bossunits::DoneNote());
     // G8 (item 5): the regroup's gather ceiling ended in a pause. A revived member that is still walking back (or drinking first) is waited for a bounded time more
     // by the policy's own resume (a fresh regroup, its gather ceiling sized by the farthest bot), instead of a pause nobody asked for; the host has no `summon`
     // (decision D3), this is the choice that does less.
