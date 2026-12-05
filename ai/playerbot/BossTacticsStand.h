@@ -46,4 +46,8 @@ namespace ai
     // Whether any boss tactic's movement owner holds this bot this tick (BossMovementOwnerOf, BossMovementOwnerPolicy.h): a
     // post, the seek, the kill-pick reach, a seat or the spread. The run's water teleport leaves such a bot alone.
     bool BossMovementOwnedByTactics(PlayerbotAI* ai, Player* bot);
+    // Whether this healer is held on a post's tank (FindTankPostHealDuty has a holder): its seat does not veto the heal
+    // reach toward the holder (#537). Declared here, not through BossTacticsActions.h, which ReachTargetActions.h cannot
+    // include (ChangeStrategyAction.h needs GenericActions.h complete).
+    bool BossHealerHeldOnPost(PlayerbotAI* ai, Player* bot);
 }

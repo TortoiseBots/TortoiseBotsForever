@@ -44,6 +44,13 @@ class BossMovementOwnerWiring(unittest.TestCase):
             with self.subTest(signature):
                 self.assertIn("MoverYields(ai,bot,%s)" % mover, body(SLICE, signature))
 
+    def test_a_settled_tank_post_hold_gives_the_tick_back(self):
+        # Codex final review of 4b60f34b6: the walk guard skips a relaunch only while the spline runs, so a tank on its
+        # spot launched a zero-length move every tick and the success ended the turn. Dev returned false on a repeat.
+        action = body(SLICE, "bool BossTacticsTankPostAction::Execute(")
+        settled = action.index("if (TankPostHoldSettled(task.step,std::sqrt(bot->GetExactDist2dSq(task.x,task.y)))) return false;")
+        self.assertLess(settled, action.index("return WalkGuarded(task.x,task.y,task.z,nullptr);"))
+
     def test_survival_movers_never_yield(self):
         for signature in ("bool BossTacticsFreezeTrigger::IsActive()", "bool BossTacticsFleeTrigger::IsActive()",
                           "bool BossTacticsFleeAction::Execute(", "bool BossTacticsAvoidCastAction::Execute(",
@@ -107,6 +114,19 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertIn("if (!claimOnly && dist<=radius) continue;", seek)
         self.assertIn("return FindBossSeekRead(ai,bot,false);", body(SLICE, "SeekTask FindBossSeek(PlayerbotAI* ai,Player* bot)"))
 
+    def test_the_spread_claim_has_the_walkers_eligibility(self):
+        # #537 round 11: the spread walker refuses melee; a claim it cannot act on would hold a melee bot off its reach.
+        claims = body(SLICE, "BossMoverClaims ReadBossMoverClaims(")
+        self.assertIn("(PlayerbotAI::IsHeal(bot) || ai->IsRanged(bot))", claims)
+        for sig in ("bool BossTacticsSpreadSlotAction::isUseful(", "bool BossTacticsSpreadSlotTrigger::IsActive("):
+            self.assertIn("if (!PlayerbotAI::IsHeal(bot) && !ai->IsRanged(bot)) return false;", body(SLICE, sig), sig)
+
+    def test_the_gather_claim_finds_the_cloud_on_the_grid(self):
+        # #537 round 12: a spore cloud is bound to the spore, never to the bot (bot->GetDynObject cannot see it).
+        read = body(SLICE, "SeekTask FindBossSeekRead(")
+        self.assertIn("BossSeekCloud(ai,bot,row->spellId,", read)
+        self.assertNotIn("bot->GetDynObject(", read)
+
     def test_kill_pick_reach_is_measured_from_the_seat(self):
         pick = body(SLICE, "bool KillPickOutOfSeatReach(")
         self.assertIn("std::hypot(seat.x-unit->GetPositionX(),seat.y-unit->GetPositionY())", pick)
@@ -125,9 +145,11 @@ class BossMovementOwnerWiring(unittest.TestCase):
         veto = body(SLICE, "bool BossSeatVetoesReach(")
         self.assertIn("if (!seatValid || !OwnershipOn()) return seatValid;", veto)  # rule off: the seat alone
         self.assertIn("SeatVetoesReach(seatValid,BossMovementOwnerOf(ai,bot))", veto)
-        # The heal reach keeps the plain seat veto: a healer's walk to its patient is no kill pick.
+        # The heal reach keeps the plain seat veto (a walk to a patient is no kill pick), except for a post healer (#537).
         heal = REACH[REACH.index("class ReachPartyMemberToHealAction"):]
-        self.assertIn("if (FindBossStand(ai, bot).valid)", heal[:heal.index("isUseful")])
+        self.assertIn("if (FindBossStand(ai, bot).valid && !BossHealerHeldOnPost(ai, bot))", heal[:heal.index("isUseful")])
+        self.assertIn("FindTankPostHealDuty(ai,bot).holder!=nullptr", body(SLICE, "bool BossHealerHeldOnPost("))
+        self.assertNotIn("strategy/actions/BossTacticsActions.h", REACH)  # include cycle via ChangeStrategyAction.h
 
     def test_off_keys_leave_every_mover_unchanged(self):
         on = body(SLICE, "bool OwnershipOn()")

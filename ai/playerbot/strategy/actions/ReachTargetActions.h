@@ -1190,9 +1190,11 @@ namespace ai
 
         // A stand set that seats this healer (ai_boss_stand) wins over the walk to its patient, as it does over the
         // caster reach: otherwise the heal walk and the stand walk pull the bot back and forth across the lane.
+        // A healer held on a post's tank is exempt: its seat never moves it (the duty healer outranks the stand in
+        // BossMovementOwnerPolicy.h), so the guard would otherwise refuse its walk to its holder forever.
         bool MoveIntoRange(Unit* target, float distance) override
         {
-            if (FindBossStand(ai, bot).valid)
+            if (FindBossStand(ai, bot).valid && !BossHealerHeldOnPost(ai, bot))
                 return false;
             return ReachTargetAction::MoveIntoRange(target, distance);
         }

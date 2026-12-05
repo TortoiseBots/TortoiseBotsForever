@@ -563,6 +563,33 @@ void TestUpgrade()
     Report const report = Replay(upgraded);
     CHECK(report.pass);
 
+    // A real old capture omits newly added fields, unlike the schema-only case above.
+    std::string oldRunSchema = RemoveLine(kDecisionSchemaText, "  walkGoalZ: float");
+    CHECK(oldRunSchema != kDecisionSchemaText);
+    CHECK(WriteText(gRoot / "base" / "schemas" / "eeeeeeeeeeeeeeee.txt", oldRunSchema));
+    MiniJson::Value missing;
+    CHECK(LoadJson(gBaseFixture, missing));
+    for (auto& entry : missing.obj)
+        if (entry.first == "schema") entry.second = VString("eeeeeeeeeeeeeeee");
+    for (auto& entry : missing.obj)
+        if (entry.first == "ticks")
+            for (auto& tick : entry.second.arr)
+                for (auto& field : tick.obj)
+                    if (field.first == "run" || field.first == "post")
+                        field.second.obj.erase(std::remove_if(field.second.obj.begin(), field.second.obj.end(),
+                            [](auto const& f) { return f.first == "walkGoalZ"; }), field.second.obj.end());
+    CHECK(WriteVariant("upgrade-missing-run", missing));
+    CHECK(UpgradeFixture(Variant("upgrade-missing-run").string(), err, summary));
+    Fixture withDefaults;
+    CHECK(LoadFixture(Variant("upgrade-missing-run").string(), withDefaults, err));
+    withDefaults.status = "fixed"; // the generated test fixture starts as an open reproducer
+    CHECK(Replay(withDefaults).pass);
+    for (auto const& tick : withDefaults.root.Find("ticks")->arr)
+    {
+        auto const* key = tick.Find("key");
+        CHECK(bool(tick.Find("run")->Find("walkGoalZ")) == bool(key && key->b));
+    }
+
     std::string retyped = ReplaceOnce(kDecisionSchemaText, "  total: std::uint32_t", "  total: std::string");
     CHECK(retyped != kDecisionSchemaText);
     CHECK(WriteText(gRoot / "base" / "schemas" / "dddddddddddddddd.txt", retyped));
