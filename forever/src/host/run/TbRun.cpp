@@ -1630,6 +1630,11 @@ void TeleportStuckRevived(RunRec& rec, Player* lead, Group* group, uint32 nowMs)
         // move, and neither is a bound bot whose master was changed under it.
         if (!rec.bound.count(slot.guid) || BotMgr::Instance().MasterOf(slot.guid) != rec.leader)
             continue;
+        // A member held where it stands for its revive bring makes no progress on purpose (it waits for its drink or
+        // for the lead bot's fight): the revive bring owns its move, so it is left out of this watch (and of `inParty`,
+        // which drops the watch at the end).
+        if (rec.run.reviveBring.count(member->GetName()))
+            continue;
         inParty.insert(slot.guid);
         PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(member);
         ai::revwater::Gate gate;
@@ -2067,7 +2072,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     {
         // A revived member's run-back refused `unreachable`: beside the lead now, not after the policy's stall budget.
         TeleportRevivedRefused(rec, lead, failure.order, failure.text, nowMs);
-        DungeonRun::OrderRefused(run, failure.order, failure.text);
+        DungeonRun::OrderRefused(run, failure.order, failure.text, &facts);
     }
     // A revived member a teleport is still bringing in is no straggler for this tick's gather (and a water rescue's teleport
     // started above counts too): the policy decides on facts that do not count it, and no resume is needed to undo a pause.
@@ -2142,6 +2147,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
             if (deadToRelease)
             {
                 Issue(rec, "revive party", nowMs);
+                // The run's revive raised these members at the entrance: the policy's revive bring owns them from here
+                // (#898), as it does the revives its own tick sends.
+                DungeonRun::RevivePartySent(run, facts);
                 BaselineOrders(rec);
             }
             DungeonRun::Resume(run, DungeonRun::ResumeKind::Automatic); // the retry keeps the step's death rounds
@@ -2224,11 +2232,30 @@ void TickRun(RunRec& rec, uint32 nowMs)
                 else
                     NoteWithUnit(rec, nowMs, "cc", at, -1, order);
             }
+            else if (order.compare(0, 6, "bring ") == 0)
+            {
+                // The event's own step and the distance the teleport took the member from: the run line shows both.
+                std::string const name = order.substr(6);
+                std::string why = order;
+                for (DungeonRun::MemberFact const& m : facts.members)
+                    if (m.name == name)
+                    {
+                        why = name + " at " + std::to_string(int(m.yd + 0.5f)) + " yd from the lead bot";
+                        break;
+                    }
+                // A bring the run's revive decided says so (the teleport from the graveyard is no route-return stall).
+                if (!run.bringWhy.empty())
+                {
+                    why += ", " + run.bringWhy;
+                    run.bringWhy.clear();
+                }
+                Note(rec, nowMs, "bring", at, why);
+            }
         }
         else if (!DungeonRun::StallDirectRefused(run, order, answer.text))
         {
             TeleportRevivedRefused(rec, lead, order, answer.text, nowMs);
-            DungeonRun::OrderRefused(run, order, answer.text);
+            DungeonRun::OrderRefused(run, order, answer.text, &facts);
         }
         // Everything the executor queued above is the run's own: the baseline of the outside-order check moves past it.
         BaselineOrders(rec);

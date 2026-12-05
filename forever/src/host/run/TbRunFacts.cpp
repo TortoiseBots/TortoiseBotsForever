@@ -707,6 +707,8 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         e.alive = bot->IsAlive();
         if (!e.alive)
         {
+            // Released already: the run's `revive party` leaves it alone, so it is no member that revive raised (#898).
+            e.ghost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
             // A dead member still has a role in a raid: RollUpRaid counts its tank and healer totals and its core-down test on the row
             // (RollUpParty reads neither on a dead row). A party run reads nothing here, as before.
             if (raidRun)
@@ -736,6 +738,8 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
 
         MemberFact& m = e.fact;
         m.name = e.name;
+        // A meal or drink holds it seated too: the revive bring waits for it to stand up before the teleport (#898).
+        m.resting = e.eating || bot->GetStandState() != UNIT_STAND_STATE_STAND;
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;
         m.dz = sameMap ? bot->GetPositionZ() - lead->GetPositionZ() : 0.0f;
         m.inCombat = e.inCombat;
