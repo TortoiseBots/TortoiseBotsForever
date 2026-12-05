@@ -94,6 +94,7 @@ namespace ai
             creators["roll"] = [](PlayerbotAI* ai) { return new RollStrategy(ai); };
             creators["delayed roll"] = [](PlayerbotAI* ai) { return new DelayedRollStrategy(ai); };
             creators["emote"] = [](PlayerbotAI* ai) { return new EmoteStrategy(ai); };
+            creators["answer quest share"] = [](PlayerbotAI* ai) { return new AnswerQuestShareStrategy(ai); };
             creators["say"] = [](PlayerbotAI* ai) { return new SayStrategy(ai); };
             creators["passive"] = [](PlayerbotAI* ai) { return new PassiveStrategy(ai); };
             creators["conserve mana"] = [](PlayerbotAI* ai) { return new ConserveManaStrategy(ai); };
