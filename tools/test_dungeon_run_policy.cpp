@@ -26227,13 +26227,41 @@ static UnitFact Leftover(float yd, std::uint32_t pct, std::uint64_t guid = 5)
     return u;
 }
 
-// No fight anchored to the step and the survivor 17.1 yd out at 5 %: the clear is held and the pack is re-pulled.
+// The glue's live-pack read for a survivor (Facts::fleeReadGuid/fleeReach): the way to it is clear, or a live pack
+// stands by it. The finish asks for the read on the tick before it may pull or attack.
+static void ReadClearFor(Facts& f, std::uint64_t guid)
+{
+    f.fleeReadGuid = guid;
+    f.fleeReach.clear();
+}
+
+static void ReadPackStandsBy(Facts& f, std::uint64_t guid, float yd, std::uint64_t packGuid = 0x777)
+{
+    f.fleeReadGuid = guid;
+    StandPackReach pack;
+    pack.guid = packGuid;
+    pack.entry = 10489;
+    pack.x = 191.08f + yd;
+    pack.y = 79.74f;
+    pack.z = 128.52f;
+    pack.reachYd = 20.0f;
+    f.fleeReach = {pack};
+}
+
+// No fight anchored to the step and the survivor 17.1 yd out at 5 %: the way to it is read (never pulled blind), then
+// the pack is re-pulled.
 static void TestLowLeftoverHoldsPackCleared()
 {
     DungeonPlan plan = LeftoverPlan();
     Run r = Start(&plan);
     Facts f = LeftoverFacts();
+    r.fightEngagedGuids.insert(5);
     f.packLeft = {Leftover(17.1f, 5)};
+    CHECK(Tick(r, f).empty()); // the glue's pack read is asked for
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "checking the way"));
+    CHECK(r.fleeScanWanted == 5);
+    ReadClearFor(f, 5);
     CHECK(Tick(r, f) == "pullback 5");
     CHECK(r.step == 0 && r.state == State::Running);
     CHECK(r.packRepulls == 1);
@@ -26245,30 +26273,43 @@ static void TestLowLeftoverHoldsPackCleared()
     CHECK(r.step == 1 && Has(r.note, "pack cleared"));
 }
 
-// The survivor 47.5 yd out at 1 % (the live step-5 read): out of the 30 yd chase leash, so a re-pull, not a chase.
-static void TestFarLeftoverIsRePulled()
+// The survivor 47.5 yd out at 1 % (the live step-5 read) stands by the room pack that later fights the seq-10 row: the
+// read proves a live pack by it, so it is never pulled (that pull wakes the room) and never chased. The step clears and
+// the note names it, as the let-go rule does.
+static void TestFarLeftoverBesideALivePackIsLetGo()
 {
     DungeonPlan plan = LeftoverPlan();
     Run r = Start(&plan);
     Facts f = LeftoverFacts();
+    r.fightEngagedGuids.insert(54);
     f.packLeft = {Leftover(47.5f, 1, 54)};
-    CHECK(Tick(r, f) == "pullback 54");
+    CHECK(Tick(r, f).empty()); // the pack read is asked for: no pull goes out blind
     CHECK(r.step == 0 && r.state == State::Running);
-    CHECK(Has(r.note, "(re-pull 1 of 3)"));
+    CHECK(Has(r.note, "checking the way"));
+    ReadPackStandsBy(f, 54, 47.5f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(r.packRepulls == 0);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "10489 0x0000000000000036"));
+    CHECK(Has(r.note, "left by a live pack"));
 }
 
 // A fight of this step anchors the chase at the pull centre: the survivor is inside the flee chase's own bounds
-// except that it never ran, so the party's attack goes out on it.
+// except that it never ran, so the party's attack goes out on it (the way read clear first).
 static void TestChasedLeftoverHoldsPackCleared()
 {
     DungeonPlan plan = LeftoverPlan();
     Run r = Start(&plan);
     Facts f = LeftoverFacts();
     r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
     r.fightAnchorX = 191.08f;
     r.fightAnchorY = 79.74f;
     r.fightAnchorZ = 128.52f;
+    r.fightEngagedGuids.insert(5);
     f.packLeft = {Leftover(17.1f, 5)};
+    ReadClearFor(f, 5);
     CHECK(Tick(r, f) == "attack 5");
     CHECK(r.step == 0 && r.state == State::Running);
     CHECK(Has(r.note, "finishing 10489 0x0000000000000005 at 5%"));
@@ -26288,10 +26329,13 @@ static void TestLeftoverRePullsAreBounded()
     Run r = Start(&plan);
     Facts f = LeftoverFacts();
     r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
     r.fightAnchorX = 191.08f;
     r.fightAnchorY = 79.74f;
     r.fightAnchorZ = 128.52f;
+    r.fightEngagedGuids.insert(5);
     f.packLeft = {Leftover(17.1f, 5)};
+    ReadClearFor(f, 5);
     CHECK(Tick(r, f) == "attack 5");
     for (int attempt = 1; attempt <= 3; ++attempt)
     {
@@ -26314,6 +26358,7 @@ static void TestLeftoverOutsideFiftyYdIsNamed()
     DungeonPlan plan = LeftoverPlan();
     Run r = Start(&plan);
     Facts f = LeftoverFacts();
+    r.fightEngagedGuids.insert(5);
     f.packLeft = {Leftover(60.0f, 5)};
     CHECK(Tick(r, f).empty());
     CHECK(r.step == 1);
@@ -26321,12 +26366,55 @@ static void TestLeftoverOutsideFiftyYdIsNamed()
     CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
 }
 
-// A survivor above 35 % is no finish: the step clears as before.
+// A fight's anchor on this step: the survivor 35 yd from it is inside the 50 yd pull read but outside the flee
+// chase's leash (30 yd), so it is never pulled from there; the step clears and the note names it out of reach.
+static void TestLeftoverPastTheLeashIsNamed()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
+    r.fightAnchorX = 191.08f;
+    r.fightAnchorY = 79.74f;
+    r.fightAnchorZ = 128.52f;
+    r.fightEngagedGuids.insert(5);
+    f.packLeft = {Leftover(35.0f, 5)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(r.packRepulls == 0);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "10489 0x0000000000000005"));
+    CHECK(Has(r.note, "out of reach"));
+}
+
+// A unit of the same entry that stands in a later pull row's radius (the live plan's rows 2/4/6 are one entry): it is
+// that row's, even when this fight engaged it, so this step neither pulls it nor names it.
+static void TestLaterRowLeftoverIsNotPulled()
+{
+    DungeonPlan plan = LeftoverPlan();
+    PlanStep later = PullStep(211.08f, {10489});
+    later.y = 79.74f;
+    later.z = 128.52f;
+    later.radius = 5.0f;
+    plan.steps.insert(plan.steps.begin() + 1, later);
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightEngagedGuids.insert(5);
+    f.packLeft = {Leftover(20.0f, 5)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(!Has(r.note, "0x0000000000000005"));
+}
+
+// A survivor above 30 % is no finish: the step clears as before.
 static void TestLeftoverAboveThresholdIsLeft()
 {
     DungeonPlan plan = LeftoverPlan();
     Run r = Start(&plan);
     Facts f = LeftoverFacts();
+    r.fightEngagedGuids.insert(5);
     f.packLeft = {Leftover(17.1f, 60)};
     CHECK(Tick(r, f).empty());
     CHECK(r.step == 1 && r.note == "pack cleared");
@@ -26340,6 +26428,7 @@ static void TestWaitedPatrollerAtLowHealthHoldsPackCleared()
     Run r = Start(&plan);
     Facts f = LeftoverFacts();
     f.patrollers = {Leftover(17.1f, 5)};
+    ReadClearFor(f, 5);
     for (int i = 0; i < 60; ++i)
     {
         CHECK(Tick(r, f).empty());
@@ -26351,7 +26440,8 @@ static void TestWaitedPatrollerAtLowHealthHoldsPackCleared()
     CHECK(Has(r.note, "10489 0x0000000000000005"));
 }
 
-// The three live reads of the survivor (17.1 yd 5 %, 32.7 yd 16 %, 47.5 yd 1 %): every one holds the clear.
+// The three live reads of the survivor (17.1 yd 5 %, 32.7 yd 16 %, 47.5 yd 1 %): every one holds the clear, with the
+// way to it read clear first.
 static void TestLiveLeftoverReadsHoldTheClear()
 {
     struct Case { float yd; std::uint32_t pct; std::uint64_t guid; };
@@ -26360,7 +26450,9 @@ static void TestLiveLeftoverReadsHoldTheClear()
         DungeonPlan plan = LeftoverPlan();
         Run r = Start(&plan);
         Facts f = LeftoverFacts();
+        r.fightEngagedGuids.insert(c.guid);
         f.packLeft = {Leftover(c.yd, c.pct, c.guid)};
+        ReadClearFor(f, c.guid);
         CHECK(Tick(r, f).compare(0, 9, "pullback ") == 0);
         CHECK(r.step == 0 && r.state == State::Running);
         CHECK(Has(r.note, "pack not cleared") && Has(r.note, std::to_string(c.pct) + "%"));
@@ -48503,10 +48595,12 @@ int main()
     TestResidueInAnotherStepsRadiusIsLeft();
     TestPassedResidueIsNamed();
     TestLowLeftoverHoldsPackCleared();
-    TestFarLeftoverIsRePulled();
+    TestFarLeftoverBesideALivePackIsLetGo();
     TestChasedLeftoverHoldsPackCleared();
     TestLeftoverRePullsAreBounded();
     TestLeftoverOutsideFiftyYdIsNamed();
+    TestLeftoverPastTheLeashIsNamed();
+    TestLaterRowLeftoverIsNotPulled();
     TestLeftoverAboveThresholdIsLeft();
     TestWaitedPatrollerAtLowHealthHoldsPackCleared();
     TestLiveLeftoverReadsHoldTheClear();
