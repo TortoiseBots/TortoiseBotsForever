@@ -995,12 +995,14 @@ output** (BG1 shipped without a live run); the live checks are listed in the not
 ### `.tb bg status [#token]`
 
 The config line, the loaded maps, one line per instance holding bots, one line per bot inside and one per bot waiting in a queue.
-`role` and `objective` are `-` until an objective round computes them.
+`role` and `objective` are `-` until an objective round computes them. `why` is the step's own word and `node` the Arathi Basin
+node it answers (`-` for WSG and for a start or garrison step), next to `move_age` so a live run can see whether the node a bot
+walks after keeps changing.
 ```
 bg: enabled=1 maps=wsg,ab,av,random fill=1 autonomous=0 min_per_team=5 av_min_per_team=10 max_instances=2 max_bots=50 max_minutes=45 queued=6 inside=9 events=15
 bg maps: wsg map=489 list=2 enabled=1 stands=2 ab map=529 list=3 enabled=1 nodes=5 av map=30 list=1 enabled=1 nodes=15 random list=32 map=529 enabled=1 maps=489,529,30
 bg instance=3 list=2 map=wsg status=wait-join score=0-0 alliance=1h+5b horde=0h+6b
-bg bot=Mwarrior role=- objective=- map=wsg instance=3 team=alliance alive=1 move_age=2s
+bg bot=Mwarrior role=- objective=- map=wsg instance=3 team=alliance alive=1 move_age=2s why=- node=-
 bg queued bot=Mother map=wsg bracket=10-19 since=3s invited=0
 bg-end verb=status lines=5 #s1
 ```

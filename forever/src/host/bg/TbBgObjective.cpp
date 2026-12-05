@@ -11,6 +11,7 @@
 
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
+#include "ai/playerbot/policy/bg/BgObjectiveMove.h"
 
 #include "GameObject.h"
 #include "GameObjectData.h"
@@ -60,6 +61,7 @@ struct ObjectiveState
     BgPoint failedTarget{};
     std::uint32_t failedAtMs = 0;
     bool routeFailed = false;
+    bool movesInCombat = false;       // this walk belongs to a step that outranks the combat engine's chase
 };
 
 std::map<std::uint32_t, ObjectiveState>& ObjectiveStates()
@@ -182,10 +184,17 @@ bool RouteBackedOff(ObjectiveState const& state, BgPoint const& target, std::uin
         getMSTimeDiff(state.failedAtMs, now) < kAvObjectiveRouteRetryMs;
 }
 
-bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool approachBanner, std::uint32_t now)
+// Crowd control owns the body's movement: the core does not check a raw spline against a stun, a root, a fear or a confusion,
+// so a walk launched now would slide the bot through the control, and a charmed or possessed bot is not the bot's to walk.
+bool CrowdControlled(Player* bot)
+{
+    return bot->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_ROOT) || bot->IsCharmed() || bot->isPossessed();
+}
+
+bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool crowdControlled, std::uint32_t now)
 {
     MotionMaster* mm = bot->GetMotionMaster();
-    if (!mm)
+    if (!mm || crowdControlled)
         return false;
     // A point walk from another layer (the bot's own AI) is the bot's current business; the AV walk is not started over it.
     if (mm->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
@@ -198,8 +207,7 @@ bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool approachB
         return false;
     if (!IsObjectiveWalkActive(bot, *state))
         return true;
-    float const tol = approachBanner ? kMoveSampleYd : kAvObjectiveMoveYd;
-    return Distance2d(state->target, target) > tol;
+    return BgObjectiveMoved(Distance2d(state->target, target));
 }
 
 // There is no walk to this objective for now: remember the failure so the next ticks back off instead of running the same path
@@ -223,7 +231,7 @@ void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& targ
 // Launches the walk only on a route the core's path search completed on the terrain. A point move's own path fallback is a
 // direct line (PointMovementGenerator::Initialize), so an unreachable banner or a missing navmesh tile would send the bot
 // through a tower wall; this walk leaves the bot standing instead.
-WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t now)
+WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCombat, std::uint32_t now)
 {
     ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
     state.lastMs = now;
@@ -243,6 +251,13 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t n
     if (route.size() < 2 || (route.back() - route.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd)
         return WalkStart::Arrived;
 
+    // A combat walk starts over the engine's normal movement: a chase generator left active would re-launch its spline and cancel
+    // this route on its next update. Only the normal priority goes: fear, confusion and the other highest-priority generators
+    // keep their hold on the body, and the walk never starts under them anyway.
+    if (movesInCombat && bot->IsInCombat())
+        if (MotionMaster* mm = bot->GetMotionMaster())
+            mm->Clear(MOTION_PRIORITY_NORMAL);
+
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(route);
     if (!init.Launch())
@@ -254,8 +269,43 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, std::uint32_t n
     }
     state.routeFailed = false;
     state.target = target;
+    state.movesInCombat = movesInCombat;
     state.splineId = bot->movespline ? bot->movespline->GetId() : 0;
     return state.splineId != 0 ? WalkStart::Started : WalkStart::Refused;
+}
+
+} // namespace
+
+namespace
+{
+
+// The nearest ready game object among `entries` around the bot that `accept` takes. A banner mid-use is not used again: its spawn
+// event is between states and the core would refuse the click anyway.
+template <typename Accept>
+GameObject* NearestReadyGameObject(Player* bot, std::uint32_t const* entries, std::size_t count, float searchYd, Accept accept)
+{
+    GameObject* nearest = nullptr;
+    float nearestYd = 0;
+    std::vector<GameObject*> reachable;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        reachable.clear();
+        bot->GetGameObjectListWithEntryInGrid(reachable, entries[i], searchYd);
+        for (GameObject* object : reachable)
+        {
+            if (!object || !accept(object))
+                continue;
+            if (object->GetGoState() != GO_STATE_READY || object->getLootState() != GO_READY)
+                continue;
+            float const yd = bot->GetExactDist(object->GetPositionX(), object->GetPositionY(), object->GetPositionZ());
+            if (!nearest || yd < nearestYd)
+            {
+                nearest = object;
+                nearestYd = yd;
+            }
+        }
+    }
+    return nearest;
 }
 
 } // namespace
@@ -265,31 +315,59 @@ GameObject* NearestNodeBanner(Player* bot, std::int32_t node)
     if (!bot || !bot->IsInWorld() || node < 0 || node >= std::int32_t(kAvNodeCount))
         return nullptr;
 
-    GameObject* nearest = nullptr;
-    float nearestYd = 0;
-    std::vector<GameObject*> reachable;
-    for (std::uint32_t entry : kAvBanners)
-    {
-        reachable.clear();
-        bot->GetGameObjectListWithEntryInGrid(reachable, entry, kAvBannerSearchYd);
-        for (GameObject* banner : reachable)
+    return NearestReadyGameObject(bot, kAvBanners, std::size(kAvBanners), kAvBannerSearchYd,
+        [node](GameObject* banner)
         {
-            if (!banner || !banner->GetGameObjectData() || !banner->GetGameObjectData()->spawnGroupData)
-                continue;
-            if (AvNodeOfSpawnGroup(banner->GetGameObjectData()->spawnGroupData->groupId) != node)
-                continue;
-            // The one banner the node's spawn event has out is usable; a banner mid-use is not used again.
-            if (banner->GetGoState() != GO_STATE_READY || banner->getLootState() != GO_READY)
-                continue;
-            float const yd = bot->GetExactDist(banner->GetPositionX(), banner->GetPositionY(), banner->GetPositionZ());
-            if (!nearest || yd < nearestYd)
-            {
-                nearest = banner;
-                nearestYd = yd;
-            }
-        }
-    }
-    return nearest;
+            if (!banner->GetGameObjectData() || !banner->GetGameObjectData()->spawnGroupData)
+                return false;
+            return AvNodeOfSpawnGroup(banner->GetGameObjectData()->spawnGroupData->groupId) == node;
+        });
+}
+
+GameObject* NearestAbNodeBanner(Player* bot, std::int32_t node)
+{
+    if (!bot || !bot->IsInWorld() || node < 0 || node >= std::int32_t(kAbNodeBannerCount))
+        return nullptr;
+    BgMapInfo const* map = BgMapByMapId(kAbMapId);
+    if (!map || map->kind != BgMapKind::Ab)
+        return nullptr;
+
+    BgPoint const& centre = map->nodes[std::size_t(node)];
+    std::uint32_t entries[kAbNodeBannerCount + 4];
+    for (std::size_t i = 0; i < std::size(kAbNodeBanners); ++i)
+        entries[i] = kAbNodeBanners[i];
+    for (std::size_t i = 0; i < std::size(kAbOtherBanners); ++i)
+        entries[std::size(kAbNodeBanners) + i] = kAbOtherBanners[i];
+
+    // The neutral banner names its own node by entry; the faction and contested banners are shared entries and are the node's
+    // by standing where the core's GetNodeForBanner looks (within kAbBannerMatchYd of the neutral point).
+    return NearestReadyGameObject(bot, entries, std::size(entries), kBgClickSearchYd,
+        [node, &centre](GameObject* banner)
+        {
+            if (banner->GetEntry() == kAbNodeBanners[std::size_t(node)])
+                return true;
+            BgPoint at;
+            at.x = banner->GetPositionX();
+            at.y = banner->GetPositionY();
+            at.z = banner->GetPositionZ();
+            return Distance2d(at, centre) <= kAbBannerMatchYd;
+        });
+}
+
+GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searchYd)
+{
+    if (!bot || !bot->IsInWorld() || entry == 0 || searchYd <= 0)
+        return nullptr;
+    std::uint32_t const one = entry;
+    return NearestReadyGameObject(bot, &one, 1, searchYd, [](GameObject*) { return true; });
+}
+
+bool BgObjectiveWalkHolds(Player* bot)
+{
+    if (!bot)
+        return false;
+    ObjectiveState* state = FindObjectiveState(bot);
+    return state && state->movesInCombat && IsObjectiveWalkActive(bot, *state);
 }
 
 void ClearBgObjective(Player* bot)
@@ -312,12 +390,28 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     BgPoint moveTarget = step.point;
     bool approachBanner = false;
 
-    if (step.clickNode >= 0)
+    // A bot under crowd control can only fight where it stands: no walk starts under it, and one this layer already had is
+    // dropped so it never holds the engine's chase off the bot.
+    bool const crowdControlled = CrowdControlled(bot);
+    if (crowdControlled)
+        if (ObjectiveState* held = FindObjectiveState(bot))
+            StopObjectiveWalk(bot, *held);
+
+    if (step.click.kind != BgClickKind::None)
     {
-        bool const nearPoint = Distance2d(bot, step.point) <= kAvClickYd;
-        if (GameObject* banner = NearestNodeBanner(bot, step.clickNode))
+        GameObject* target = nullptr;
+        switch (step.click.kind)
         {
-            if (tbhost::UseGameObject(bot, banner))
+            case BgClickKind::AvNode: target = NearestNodeBanner(bot, step.click.node); break;
+            case BgClickKind::AbNode: target = NearestAbNodeBanner(bot, step.click.node); break;
+            case BgClickKind::Entry: target = NearestGameObjectEntry(bot, step.click.entry, step.click.searchYd); break;
+            default: break;
+        }
+
+        bool const nearPoint = Distance2d(bot, step.point) <= kAvClickYd;
+        if (target)
+        {
+            if (tbhost::UseGameObject(bot, target))
             {
                 ClearObjectiveMove(bot);
                 WriteObjective(bot, step.point);
@@ -330,12 +424,12 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
                 return true;
             }
             // The core checks interaction against the live object, which can sit slightly offset from the static node point.
-            moveTarget = { banner->GetPositionX(), banner->GetPositionY(), banner->GetPositionZ() };
+            moveTarget = { target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() };
             approachBanner = true;
             if (step.result)
             {
                 step.result->atNode = nearPoint ||
-                    bot->GetExactDist(banner->GetPositionX(), banner->GetPositionY(), banner->GetPositionZ()) <= kAvClickYd;
+                    bot->GetExactDist(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()) <= kAvClickYd;
             }
         }
         else if (step.result)
@@ -347,8 +441,8 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     // Nothing to walk when the bot already stands at the point: a route of zero length would only make the core stop whatever
     // movement the bot has.
     bool const atTarget = Distance3d(bot, moveTarget) <= kMoveSampleYd;
-    bool const wantsMove = !atTarget && !bot->IsInCombat() &&
-        (approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd);
+    bool const wantsMove = BgStepWantsMove(atTarget, bot->IsInCombat(), step.movesInCombat, approachBanner,
+        Distance3d(bot, moveTarget));
     ObjectiveState const* state = FindObjectiveState(bot);
     bool const refused = wantsMove && state && RouteBackedOff(*state, moveTarget, now);
 
@@ -373,21 +467,18 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     bool routeRefused = refused;
     // One walk at a time: a bot already walking to the same objective keeps its path, unrelated movement stays, and a rejected
     // banner interaction approaches the live banner until the core accepts it.
-    if (wantsMove && !refused && ShouldStartObjectiveMove(bot, moveTarget, approachBanner, now))
+    if (wantsMove && !refused && ShouldStartObjectiveMove(bot, moveTarget, crowdControlled, now))
     {
-        WalkStart const started = StartObjectiveMove(bot, moveTarget, now);
+        WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, now);
         acted = started == WalkStart::Started;
         routeRefused = started == WalkStart::Refused;
     }
 
     // No new walk was launched, but the bot may still be on one this layer started for the objective it had before: a step that
     // needs no walk (a hold point the bot already stands by) ends that walk instead of letting it carry on.
-    if (!acted && !routeRefused)
-    {
-        if (ObjectiveState* walk = FindObjectiveState(bot))
-            if (IsObjectiveWalkActive(bot, *walk) && Distance2d(walk->target, moveTarget) > kAvObjectiveMoveYd)
-                StopObjectiveWalk(bot, *walk);
-    }
+    if (ObjectiveState* walk = FindObjectiveState(bot))
+        if (BgStepEndsOtherWalk(acted, routeRefused, IsObjectiveWalkActive(bot, *walk), Distance2d(walk->target, moveTarget)))
+            StopObjectiveWalk(bot, *walk);
 
     if (step.result)
     {

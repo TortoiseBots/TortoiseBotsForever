@@ -1185,13 +1185,13 @@ TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
 #                     side an enemy has assaulted, otherwise its nearest standing tower), the rest attack in their side's order
 #                     (towers and graveyards, the banners used when the bot reaches them), an even-guid attacker takes Snowfall
 #                     first, a bot that assaulted a node waits beside it until it flips or the capture window passes, and once
-#                     the enemy towers are gone the attackers go for the enemy general. Off by default; at 0 the match is the
-#                     fill's (bots fight and leave) and this layer only clears an objective a switch turned off mid-match left
-#                     behind. Needs `av` in Bg.Maps.
-#        Default:     0
+#                     the enemy towers are gone the attackers go for the enemy general. On by default whenever `av` is in
+#                     Bg.Maps; set it to 0 for plain fights (the fill, the death and the leave only), and this layer clears any
+#                     objective a switch turned off mid-match left behind. Needs `av` in Bg.Maps.
+#        Default:     1
 #
 
-TortoiseBots.Bg.Av.Tactics = 0
+TortoiseBots.Bg.Av.Tactics = 1
 
 #
 #    TortoiseBots.Bg.MaxInstancesWithBots

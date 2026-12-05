@@ -36,7 +36,7 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots into a real player's WSG/AB queue. |
 | [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill's target per side for WSG and AB (it queues one more). |
 | [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) | `tortoisebots.conf` | `10` | The same for Alterac Valley. |
-| [`TortoiseBots.Bg.Av.Tactics`](#tortoisebotsbgavtactics) | `tortoisebots.conf` | `0` | Alterac Valley battle tactics (towers, graveyards, the general). |
+| [`TortoiseBots.Bg.Av.Tactics`](#tortoisebotsbgavtactics) | `tortoisebots.conf` | `1` | Alterac Valley battle tactics (towers, graveyards, the general). |
 | [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots) | `tortoisebots.conf` | `2` | Instances that may hold bots at once. |
 | [`TortoiseBots.Bg.MaxBots`](#tortoisebotsbgmaxbots) | `tortoisebots.conf` | `50` | Bots held for battlegrounds server-wide. |
 | [`TortoiseBots.Bg.MaxMinutes`](#tortoisebotsbgmaxminutes) | `tortoisebots.conf` | `45` | Longest stay of one bot in one instance. |
@@ -130,13 +130,15 @@ can still be filled by a bot; it just has no chat entry point. Only read while
 Turns the battleground round on.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-With it off no bot queues for a battleground, no invitation is answered and nothing is cleaned out of a queue. Your own party bots still queue and enter with you through the battlemaster's Join as Group, because the core queues them for you.
+With it off no bot queues for a battleground, no invitation is answered, nothing is cleaned out of a queue and no bot inside plays an objective. Your own party bots still queue and enter with you through the battlemaster's Join as Group, because the core queues them for you.
 
 ### `TortoiseBots.Bg.Maps`
 Which battlegrounds the round plays.
 **Default:** `"wsg,ab"` · **Values:** a comma-separated list of `wsg`, `ab`, `av`, `random` · **Restart:** needed
 
 Warsong Gulch, Arathi Basin and Alterac Valley are the supported maps; any other word is refused with a warning. Alterac Valley stays off until you add `av`: it needs ten players a side, so it is the most expensive map for the pool. `random` adds the core's random battleground queue (list 32); it is played only while every map the core's random list can pick is also listed here, because the core picks the map of the match, not this round: `Bg.Maps = "wsg,ab,random"` with AV in the core's list keeps random off and `.tb bg status` says `random off: av not in Bg.Maps`. A map whose start data is missing at boot is turned off with one error line, and random names the map that turns it off when one of its maps is not managed or is off. A map is filled only while both sides can reach its own minimum from the pool the server has; a pool too small for it keeps its bots free for the other maps. A random queue's target is the largest minimum of its maps, capped at the smallest full side. Removing a map and reloading the config empties that map's bot queues, also for a bot queued for several maps at once (its other queues stay), and a match already running finishes.
+
+With the round on, a bot inside Warsong Gulch plays the flag round and one inside Arathi Basin plays the node round; neither has a key of its own. Alterac Valley's tactics have the key below.
 
 If the server also runs Karrz's Playerbot module, leave this fill off there (`TortoiseBots.Bg.Enable = 0`) and let that module run its own Alterac Valley fill. Two fills queue the same pool bots against each other, and the core's AV minimum key belongs to that other module.
 
@@ -160,9 +162,9 @@ Used only when `av` is in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). Alterac
 
 ### `TortoiseBots.Bg.Av.Tactics`
 Alterac Valley battle tactics for the bots inside the match.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
 
-Needs `av` in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). At `0` the bots only fight, and the fill, the death and the leave are what BG1 already does. At `1` one bot in five defends (the node of its own side an enemy has assaulted, otherwise the nearest tower of its side still standing), the rest attack in their side's order: the Horde takes Stonehearth Bunker, Stonehearth Graveyard, Icewing Bunker, Stormpike Graveyard, both Dun Baldar bunkers and the Stormpike Aid Station; the Alliance takes Iceblood Tower, Iceblood Graveyard, Tower Point, Frostwolf Graveyard, both Frostwolf towers and then Frostwolf Relief Hut. An attacker that assaulted a node waits beside it until it flips or five minutes pass, an attacker with an even guid counter takes Snowfall first while it is neutral or the enemy's, and once every enemy tower the side must take is its own the attackers go for the enemy general. The bots read the match's own world states, so a tower or graveyard an enemy is taking sends one of its defenders to use the banner. Each step is announced in [`.tb bg events`](../admin-commands.md) (`bg node`, `bg objective`, `bg general`).
+Needs `av` in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). On by default, so adding `av` gives an AV match with tactics; set it to `0` for plain fights, where the fill, the death and the leave are all the round does. At `1` one bot in five defends (the node of its own side an enemy has assaulted, otherwise the nearest tower of its side still standing), the rest attack in their side's order: the Horde takes Stonehearth Bunker, Stonehearth Graveyard, Icewing Bunker, Stormpike Graveyard, both Dun Baldar bunkers and the Stormpike Aid Station; the Alliance takes Iceblood Tower, Iceblood Graveyard, Tower Point, Frostwolf Graveyard, both Frostwolf towers and then Frostwolf Relief Hut. An attacker that assaulted a node waits beside it until it flips or five minutes pass, an attacker with an even guid counter takes Snowfall first while it is neutral or the enemy's, and once every enemy tower the side must take is its own the attackers go for the enemy general. The bots read the match's own world states, so a tower or graveyard an enemy is taking sends one of its defenders to use the banner. Each step is announced in [`.tb bg events`](../admin-commands.md) (`bg node`, `bg objective`, `bg general`). Turning the key off during a match clears the objective walk the bots had.
 
 ### `TortoiseBots.Bg.MaxInstancesWithBots`
 How many battleground instances may hold bots at once.

@@ -47,6 +47,7 @@ OBJECTIVE_H = "forever/src/host/bg/TbBgObjective.h"
 IDS = "ai/playerbot/policy/bg/BgIds.h"
 LIMITS = "ai/playerbot/policy/bg/BgLimits.h"
 PAV = "ai/playerbot/policy/bg/AvObjectivePolicy.h"
+PMOVE = "ai/playerbot/policy/bg/BgObjectiveMove.h"
 
 
 def read(path, override=None):
@@ -68,12 +69,12 @@ def check_off_touches_nothing(src, conf):
     text = src[QUEUE]
     guard = re.search(
         r"if \(!track\.leaving && player->IsAlive\(\) && \(status == STATUS_WAIT_JOIN \|\| status == STATUS_IN_PROGRESS\)\)\s*"
-        r"TickAvTactics\(player, now\);", text)
+        r"\{\s*TickAvTactics\(player, now\);", text)
     assert guard, "the AV tick runs only for a live bot before or inside its match, and not after a leave was sent"
     for needle in ("STATUS_WAIT_JOIN", "STATUS_IN_PROGRESS"):
         assert needle in guard.group(0), f"the tick's branch must name {needle}"
-    assert 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0)' in text, "the code fallback is the template's 0"
-    assert re.search(r"^TortoiseBots\.Bg\.Av\.Tactics = 0$", conf, re.M), "the template ships Tactics = 0"
+    assert 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1)' in text, "the code fallback is the template's 1"
+    assert re.search(r"^TortoiseBots\.Bg\.Av\.Tactics = 1$", conf, re.M), "the template ships Tactics = 1"
     av = src[AV]
     assert "if (!AvTactics()" in av, "the AV layer asks the switch itself"
     assert "ClearBgObjective(player);" in av, "a switch turned off mid-match clears the leash point"
@@ -244,7 +245,9 @@ def check_banner_approach_and_retries(src):
     obj = src[OBJECTIVE]
     assert "NearestNodeBanner(" in obj and "approachBanner = true;" in obj, \
         "ApplyBgObjective must approach the live banner when UseGameObject rejects"
-    assert "(approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd)" in obj, \
+    assert "BgStepWantsMove(atTarget, bot->IsInCombat(), step.movesInCombat, approachBanner," in obj, \
+        "the step's move gate takes the banner approach and the step's combat flag"
+    assert "(approachBanner || distanceYd > kAvObjectiveMoveYd)" in src[PMOVE], \
         "banner approach must continue past the static node cutoff until UseGameObject accepts"
     assert "banner->GetPositionX()" in obj and "banner->GetPositionY()" in obj and "banner->GetPositionZ()" in obj, \
         "banner approach must target the live banner coordinates, not the static node point"
@@ -280,7 +283,7 @@ def check_step_owns_its_walk(src):
         "a point the bot already stands at starts no route: a zero-length one would stop whatever movement it has"
     assert "WalkStart::Arrived" in obj and "(route.back() - route.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd" in obj, \
         "a route that ends where it starts is not launched, so the core never ends another layer's spline for it"
-    assert "if (!acted && !routeRefused)" in obj and "Distance2d(walk->target, moveTarget) > kAvObjectiveMoveYd" in obj, \
+    assert "BgStepEndsOtherWalk(acted, routeRefused," in obj and "walkToStepYd > kAvObjectiveMoveYd" in src[PMOVE], \
         "a step that needs no walk retires the walk this layer started for the objective it had before"
     assert "step.result->routeRefused = routeRefused;" in obj, \
         "the step reports that the objective has no walkable route, so the selector can take another one"
@@ -402,6 +405,24 @@ class BgAvWiring(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("0 failed", run.stdout)
 
+    def test_crowd_controlled_carrier_does_not_walk(self):
+        if shutil.which("g++") is None:
+            self.skipTest("no g++")
+        source = ROOT / "forever/tools/test_bg_objective_walk.cpp"
+        fakes = ROOT / "forever/tools/bg_objective_fakes"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "test_bg_objective_walk"
+            build = subprocess.run(
+                ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(fakes), "-I", str(ROOT),
+                 "-I", str(ROOT / "forever" / "src"), str(source),
+                 str(ROOT / "forever" / "src" / "host" / "bg" / "TbBgObjective.cpp"),
+                 str(fakes / "bg_objective_fakes.cpp"), "-o", str(exe)],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("0 failed", run.stdout)
+
     def test_exported_functions_have_external_linkage(self):
         check_public_linkage(sources())
 
@@ -453,13 +474,13 @@ class BgAvMutations(unittest.TestCase):
 
     def test_default_mutation(self):
         mutated = sources()
-        mutated[QUEUE] = mutated[QUEUE].replace('GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0)',
-                                                'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1)')
+        mutated[QUEUE] = mutated[QUEUE].replace('GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1)',
+                                                'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0)')
         self.assertFails(check_off_touches_nothing, mutated, CONF.read_text())
 
     def test_click_packet_mutation(self):
         mutated = sources()
-        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace("tbhost::UseGameObject(bot, banner)",
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace("tbhost::UseGameObject(bot, target)",
                                                         "bot->GetSession()->HandleGameObjectUseOpcode(packet)")
         self.assertFails(check_one_shared_layer, mutated)
 
@@ -581,7 +602,7 @@ class BgAvMutations(unittest.TestCase):
     def test_stale_walk_mutation(self):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
-            "    if (!acted && !routeRefused)", "    if (false)")
+            "BgStepEndsOtherWalk(acted, routeRefused,", "BgStepEndsOtherWalkDisabled(acted, routeRefused,")
         self.assertFails(check_step_owns_its_walk, mutated)
 
     def test_route_block_record_mutation(self):
