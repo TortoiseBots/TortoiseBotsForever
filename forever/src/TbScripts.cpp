@@ -21,6 +21,7 @@
 #include "host/cmd/TbCmdCombat.h"
 #include "host/raids/TbObservedRaids.h"
 #include "host/cmd/TbCmdTrace.h"
+#include "host/cmd/TbArena.h"
 #include "host/run/TbPlanCommands.h"
 #include "host/run/TbRunCommands.h"
 #include "host/hire/TbHireWorldBuffs.h"
@@ -623,6 +624,7 @@ public:
         TortoiseBots::cmd::UpdateView(diff);    // the `.bot commander view on|off` TBM:VIEW feed (AiPlayerbot.RemoteCommanderViewMs)
         TortoiseBots::cmd::combat::Update(diff);   // P5: the fight monitor's 1 Hz sample, 250 ms cast poll and COMBAT_FIGHT/EVENTS
         TortoiseBots::raids::Update(diff);         // the Raids tab's observed-raid fight books (AiPlayerbot.ObservabilityRaids)
+        TortoiseBots::arena::Update(diff);         // the arena fights' own clock (host/cmd/TbArena.cpp)
         TortoiseBots::RunTraceService::Instance().Update(diff);   // run trace: the frame, the end poll, listener detach
         TortoiseBots::WhyTraceService::Instance().Update(diff);   // why trace: the timeout, a bot gone, strategy lines
         TortoiseBots::DecisionCaptureService::Instance().Update();   // decision capture: reap finished segment writers
@@ -765,6 +767,7 @@ public:
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
     {
         TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
+        TortoiseBots::arena::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
         // A shot that executed, for the run leader's participation clock (runtime/RangedShotLedger.h): the hook is past
         // the spell's target checks, so a shot CheckCast refused is not counted. Auto Shot and a wand's Shoot are both
         // auto-repeat spells; the repeating Spell object that fires each shot passes here.
@@ -1119,6 +1122,7 @@ public:
             { "bg",     HandleBg,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // BG1: `.tb bg status|events` (host/bg/TbBgQueue.h)
             { "gear",   TortoiseBots::h3::HandleGear,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "gearup", TortoiseBots::h3::HandleGearup, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // a level-appropriate test set
+            { "arena",  TortoiseBots::arena::HandleArena, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // the test arena: one bot against temporary creatures on GM Island
             { "cmd",      TortoiseBots::cmd::HandleCmd,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "quest",     TortoiseBots::h3::HandleQuest,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ignore", TortoiseBots::i13::HandleIgnore, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },

@@ -122,7 +122,7 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 | Commander bonds | `.tb commander status [<commander>]`, `.tb cmd ...`, `.tb master ...`, `.tb party ...` |
 | Orders, gear and talents | `.tb order`, `.tb craftorder`, `.tb guildorder`, `.tb gear`, `.tb equip`, `.tb spec`, `.tb talents` |
 | Diagnostics | `.tb perf`, `.tb state`, `.tb snapshot`, `.tb threat`, `.tb trace`, `.tb why`, `.tb los <a> <b>`, `.tb unported`, `.tb onyxia` |
-| Test helpers | `.tb level`, `.tb train`, `.tb mount`, `.tb cast`, `.tb additem`, `.tb gearup`, `.tb removeitem <bot> <item id> [count]`, `.tb removeitem <bot> guid <guid>`, `.tb unequip`, `.tb setskill`, `.tb knock`, `.tb speed` |
+| Test helpers | `.tb level`, `.tb train`, `.tb mount`, `.tb cast`, `.tb additem`, `.tb gearup`, `.tb arena`, `.tb removeitem <bot> <item id> [count]`, `.tb removeitem <bot> guid <guid>`, `.tb unequip`, `.tb setskill`, `.tb knock`, `.tb speed` |
 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 

@@ -152,6 +152,7 @@ first, and a `set` is validated for every target before the first value changes.
 | `.tb where <character>` | position, health, money, brain, strategies, target, cast-result counters |
 | `.tb go <bot> <dx> <dy>` / `.tb hop <bot> <dx> <dy>` | a bot without a master walks / is teleported that many yards east and north |
 | `.tb attack <bot>` | the spike's attack of the nearest hostile within 40 yd |
+| `.tb arena <bot> <creature entry> [count 1-5] [level=<n>]` | test arena: moves a host bot to a free slot on GM Island, dismounts it, refills health and power, resets cooldowns and summons one to five temporary creatures in front of it (optionally at `level=`). The bot is resurrected, returned to where it stood and the slot freed when the fight ends; `[ARENA]` start and result lines go to the server log (`diag/arena/common.md`). Refuses `unknown-bot`, `no-creature`, `dead`, `in-combat`, `instance`, `busy` and `no-slot` |
 | `.tb lootnear <bot>` | test helper: the bot takes every item it may take from dead creatures within 10 yd through the core's `Player::StoreLootItem` (the item-loot path and its hooks, without the engine) |
 | `.tb enter <character> <map id>` | what `Map::PlayerCannotEnter` says; a free bot is also refused (`map-cap`) once its map holds its kind's `TortoiseBots.Free.MaxPerMap` cap (dungeon 5, raids 10/20/40) |
 | `.tb cast <bot> <spell id>` | the core's own cast on the sender's target |
