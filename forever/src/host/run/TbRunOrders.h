@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+class Group;
+
 namespace TortoiseBots
 {
 namespace run
@@ -93,5 +95,16 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message);
 // Issue #139: the same question for a player-led run's tank bot. It need not lead its group (the player does); it is a host bot with an engine, the tank role and
 // a tank kit that carries `pull`, in a party, and every bot of that party has a running engine (the real players are not ordered). Codes: not-bot no-engine no-tank not-grouped.
 bool PlayerLedStartCheck(ObjectGuid tank, std::string& code, std::string& message);
+
+// A bot-led run of a player's own binding may carry real players in its party (bind inparty, 1-4 players): the run never orders them and waits
+// for them (PlayerHoldNote, RegroupPlayerWait). True when `leader`'s commander is a real player in the world; a server-owned crew (no commander,
+// or a bot) stays bots only and pauses when a player joins.
+bool RealPlayersMayJoin(ObjectGuid leader);
+
+// Who may lead the party of a bot-led run: the lead bot, or the real player whose binding holds the lead bot (RealPlayersMayJoin), so a
+// player who binds his own party need not hand the party's lead to the tank. Every bot-led run check of the party's leader asks this.
+bool LeadsRunParty(Group* group, ObjectGuid leader);
+// The real player who may lead `leader`'s party in its place (LeadsRunParty), else empty.
+ObjectGuid RunPartyPlayerLeader(ObjectGuid leader);
 }
 }
