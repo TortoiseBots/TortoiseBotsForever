@@ -256,6 +256,10 @@ constexpr std::uint32_t kFightKillGraceMs = 10000;
 // The bound of the fight's engaged kill watch (Run::fightEngagedGuids): every engaged unit is resolved by the glue
 // once a tick, and a raid's pull names far more units than the kill count's pointer case needs.
 constexpr std::size_t kFightEngagedKillGuids = 128;
+// The bound of the step's engaged units (Run::stepEngagedGuids): the pack-clear finish reads them after the fight-end,
+// when the fight's own set is already cleared, and they add up over a step's fights. A pull row's fights are its pack
+// and its residue, so the bound only keeps a long step's set small.
+constexpr std::size_t kStepEngagedGuids = 512;
 // How far above or below a pull row's point a unit may stand and still be on the row's floor (the same platform, not
 // the one overhead or under it): the step's pack area matches nothing outside it.
 constexpr float kPackFloorDz = 6.0f;
@@ -2793,6 +2797,11 @@ struct Run
     // (kFleeFinishHealthPct or less) holds its round for the death the fight-end tick cannot see; a whole-health one
     // that left the read will not die in the window. Cleared with the fight.
     std::unordered_map<std::uint64_t, std::int32_t> fightEngagedHpPct;
+    // Every unit the step's fights engaged (noteEngaged fills it wherever fightEngagedGuids is filled): kept past the
+    // fight-end, where fightEngagedGuids is cleared, because the pack-clear finish reads it after the last fight to
+    // finish a low survivor of this step's own fight before the step walks on. Bounded by kStepEngagedGuids; cleared
+    // only with the step (ResetStep: a new step, a resume) or the run's start.
+    std::set<std::uint64_t> stepEngagedGuids;
     // The fight-end kill grace: the step's round whose fight ended with its engaged units still alive or unproven
     // (a unit at 0-5 %, a runner), so the round waits kFightKillGraceMs for their deaths instead of counting at once.
     // A corpse among fightGraceGuids is that round's kill (kills, the #813 count reset); past the wait a runner that
@@ -4818,6 +4827,7 @@ inline void ResetStep(Run& r)
     r.fightPackGuids.clear();
     r.fightEngagedGuids.clear();
     r.fightEngagedHpPct.clear();
+    r.stepEngagedGuids.clear();
     for (std::uint64_t guid : r.fightGraceGuids)
         r.ownFightGuids.erase(guid);
     r.fightGraceGuids.clear();
@@ -18185,13 +18195,17 @@ inline bool PackFinishLowHealth(const UnitFact& u, float pct)
         static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(pct);
 }
 
-// Whether a unit the read listed nowhere (Facts::packLeft) belongs to this step's own fight: one the fight engaged or
-// the pack its pull took (Run::fightEngagedGuids, fightPackGuids, joinerPack), and no later row's (a survivor that
-// joined a later row's fight stands by that row's pack). The row's own lists (units, residue, patrollers) are its own
-// by construction.
-inline bool PackFinishOwnUnit(const Run& r, const Facts& f, const UnitFact& u)
+// Whether a unit the read listed nowhere (Facts::packLeft) belongs to this step's own fight: the pack its pull took
+// (Run::fightPackGuids, joinerPack), or one the step's fights engaged (Run::stepEngagedGuids) on the row's own floor
+// (the fight's read names a caster on the floor above too; the row's own read leaves such a unit out), and no later
+// row's (a survivor that joined a later row's fight stands by that row's pack). The row's own lists (units, residue,
+// patrollers) are its own by construction.
+inline bool PackFinishOwnUnit(const Run& r, const Facts& f, const PlanStep& s, const UnitFact& u)
 {
-    if (!r.fightEngagedGuids.count(u.guid) && !r.fightPackGuids.count(u.guid) && !r.joinerPack.count(u.guid))
+    bool own = r.fightPackGuids.count(u.guid) != 0 || r.joinerPack.count(u.guid) != 0;
+    if (!own && r.stepEngagedGuids.count(u.guid) != 0)
+        own = std::fabs(u.z - s.z) <= kPackFloorDz;
+    if (!own)
         return false;
     return !(r.plan && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team));
 }
@@ -18226,7 +18240,7 @@ inline const UnitFact* PackClearFinishTarget(const Run& r, const Facts& f, const
     {
         if (!PackFinishTargetable(r, u) || !PackFinishLowHealth(u, kPackFinishHealthPct))
             return;
-        if (fromPackLeft && !PackFinishOwnUnit(r, f, u))
+        if (fromPackLeft && !PackFinishOwnUnit(r, f, s, u))
             return;
         if (PackFinishOutOfReach(r, u) || r.packFinishLetGo.count(u.guid))
             return;
@@ -18269,7 +18283,8 @@ inline std::string PackFinishWhat(const UnitFact& u, const PlanStep& s)
 // The low survivors a clear leaves standing, named in the clear note so the ring says what the step walked away from
 // (at most three, then "..."): one of this step's own fight farther than kPackFinishYd from the pull centre, one out of
 // the fight's leash, and one the finish let go because a live unpulled pack stands by it (or no pack read came), each
-// with its reason. A packLeft unit of another row's fight is no part of this step's clear.
+// with its reason. A packLeft unit of another row's fight, or one the step fought from another floor, is no part of
+// this step's clear.
 inline std::string PackClearLeftNote(const Run& r, const Facts& f, const PlanStep& s)
 {
     std::string list;
@@ -18280,7 +18295,7 @@ inline std::string PackClearLeftNote(const Run& r, const Facts& f, const PlanSte
     {
         if (!PackFinishTargetable(r, u) || !PackFinishLowHealth(u, kPackFinishHealthPct) || !named.insert(u.guid).second)
             return;
-        if (fromPackLeft && !PackFinishOwnUnit(r, f, u))
+        if (fromPackLeft && !PackFinishOwnUnit(r, f, s, u))
             return;
         if (r.pulls == 0 && f.packNearestLeft.guid == u.guid)
             return; // NearestLeftNote already names it
@@ -18344,7 +18359,8 @@ inline bool PackClearFinishTick(Run& r, const Facts& f, const PlanStep& s, std::
     std::string const what = PackFinishWhat(*u, s);
     // The way to it is read before any order: a pull or attack from beside a live unpulled pack wakes that pack. Ask for
     // the read every tick it is on the unit (the chase's own slot is shared); unread: wait, never send blind; unanswered
-    // past kFleeReadWaitMs, the survivor is let go.
+    // past kFleeReadWaitMs, the survivor is let go, and a chase already out is withdrawn (`follow`: the party comes
+    // back) the way the flee chase's own read withdraws it.
     RequestFleeScan(r, u);
     if (!FleeChaseRead(f, *u))
     {
@@ -18355,10 +18371,17 @@ inline bool PackClearFinishTick(Run& r, const Facts& f, const PlanStep& s, std::
             return true;
         }
         r.packFinishLetGo[u->guid] = "the pack read did not answer";
+        bool const withdrew = r.packFinishChaseOut;
         r.packFinishGuid = 0;
         r.packFinishChaseOut = false;
         r.packFinishMs = 0;
         r.packFinishReadMs = 0;
+        if (withdrew)
+        {
+            r.note = "the chase stops: the pack read did not answer, the party comes back";
+            order = "follow";
+            return true;
+        }
         return PackClearFinishTick(r, f, s, dt, order); // the next survivor, if any (the step clears when none is left)
     }
     r.packFinishReadMs = 0;
@@ -29244,6 +29267,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         {
             if (!u.guid || !u.hostile || r.passed.count(u.guid) || r.unreachable.count(u.guid))
                 return;
+            if (r.stepEngagedGuids.size() < kStepEngagedGuids)
+                r.stepEngagedGuids.insert(u.guid);
             if (r.fightEngagedGuids.size() >= kFightEngagedKillGuids)
                 return;
             r.fightEngagedGuids.insert(u.guid);
