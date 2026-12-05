@@ -760,6 +760,12 @@ constexpr float kSpawnPatrolSeeYd = 60.0f;        // ... and a spawn-owned patro
 // nearest bat 44.1 yd from a 4 yd radius, and the formation walked into the next stand).
 constexpr float kStandPullSeeYd = kSpawnPatrolSeeYd;
 constexpr float kPackClearMarginMaxYd = kPatrolSeeYd; // the margin's ceiling (the key clamps to it)
+// A unit of the row's own entries still alive at low health when the pack reads cleared (a survivor of its fight or a
+// patroller the read listed nowhere) is finished before the step walks on: a live leg-0 room left 10489 standing at
+// 5 / 1 / 16 % at 17.1 / 32.7 / 47.5 yd from the radius-5 rows, and it rejoined a later row's fight.
+constexpr float kPackFinishHealthPct = 35.0f;   // at or under this health it is a finish target
+constexpr float kPackFinishYd = 50.0f;          // within this of the pull centre the step finishes it; farther is named in the note
+constexpr std::uint32_t kPackFinishChaseMs = 20000; // a chase order is given this long before the unit is re-pulled
 // A big pack's firing stand walk (BigPackWalkGate; Uldaman r10-19z29 step 79):
 // the lead walked to the stand of a 9-joiner scorpid pack with the healer and
 // the mage 27-30 yd behind on the ramp, and the pack woke on a dps first.
@@ -2122,6 +2128,10 @@ struct Facts
     float stragglerPathBlockReachYd = 0.0f;
     UnitFact packNearestLeft;           // nearest (3D) living unit of the entries the read listed nowhere (guid 0: none)
     PullReadIn packNearestLeftRead;     // ... its read (2D, 3D, dz, airborne): the note says why it is no residue
+    // Every living unit of a pull step's entries the read listed nowhere (PullRead::Left: outside the radius, the residue
+    // band and the patrol range, or a patroller a later step owns): the row's fight may leave one of them alive at low
+    // health, and the pack-clear gate finishes it rather than walking on (a survivor the nearest-left note alone named).
+    std::vector<UnitFact> packLeft;
     std::vector<UnitFact> hopUnits;     // move: living hostile units within kHopPullYd of the point, not owned by a later step
     // boss: a dead unit (corpse) of the boss's entry within the step's radius
     // plus kSeeYd of its point (a pullback drags him toward the party), or
@@ -2899,6 +2909,12 @@ struct Run
     std::size_t standPullOwnStep = static_cast<std::size_t>(-1);
     std::uint32_t patrolWaitMs = 0; // a pull step: time spent waiting for a patroller outside the radius (WaitForPatroller)
     std::uint32_t packRepulls = 0;  // ... and residue pulls this step (PackResidueTick)
+    // A unit of the row's own entries still alive at low health when the pack reads cleared (PackClearFinishTick): the
+    // one being finished, whether its chase order went out, and how long that order has stood. Its re-pulls are the
+    // pack's own count above (DungeonRunPackClearRepulls), so the row never walks on over it and never re-pulls forever.
+    std::uint64_t packFinishGuid = 0;
+    bool packFinishChaseOut = false;
+    std::uint32_t packFinishMs = 0;
     std::uint64_t residuePullGuid = 0; // ... the residue unit the pull out now is for (0: a step unit's, or none)
     std::uint32_t residuePullEntry = 0; // ... and its entry (the refusal's note)
     // ... residue units left for this step, out of the party's reach, and why (PullbackRefusedUnreachable: its
@@ -4801,6 +4817,9 @@ inline void ResetStep(Run& r)
     r.patrolWaitMs = 0;
     ResetStragglerPull(r);
     r.packRepulls = 0;
+    r.packFinishGuid = 0;
+    r.packFinishChaseOut = false;
+    r.packFinishMs = 0;
     r.residuePullGuid = 0;
     r.residueOutOfReach.clear();
     r.patrolSeen.clear();
@@ -17984,6 +18003,162 @@ inline std::string NearestLeftNote(const Run& r, const Facts& f, const PlanStep&
         " yd in 3D, " + Num(std::fabs(in.dz)) + (in.dz < 0.0f ? " yd below (" : " yd above (") + why + ")";
 }
 
+// Whether a read unit is one the pack-clear finish may take (PackClearFinishTarget): a living, hittable unit the run
+// did not already give up, with its health read.
+inline bool PackFinishTargetable(const Run& r, const UnitFact& u)
+{
+    if (!u.guid || !u.hostile || u.evading || !u.attackable || u.polymorphed)
+        return false;
+    if (r.passed.count(u.guid) || r.unreachable.count(u.guid) || r.residueOutOfReach.count(u.guid))
+        return false;
+    return u.health != 0 && u.maxHealth != 0;
+}
+
+inline bool PackFinishLowHealth(const UnitFact& u, float pct)
+{
+    return static_cast<std::uint64_t>(u.health) * 100u <=
+        static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(pct);
+}
+
+// The unit of a pull row still to finish before "pack cleared": one of the row's own read lists (its units, the residue
+// band, its patrollers) or a unit the read listed nowhere (Facts::packLeft) that stands alive at kPackFinishHealthPct or
+// less within kPackFinishYd of the pull centre. Lowest health first, then the nearest to the lead bot. Null: none.
+inline const UnitFact* PackClearFinishTarget(const Run& r, const Facts& f, const PlanStep& s)
+{
+    if (f.packClearMarginYd <= 0.0f || s.kind != PlanStepKind::Pull)
+        return nullptr;
+    const UnitFact* best = nullptr;
+    auto consider = [&](const UnitFact& u)
+    {
+        if (!PackFinishTargetable(r, u) || !PackFinishLowHealth(u, kPackFinishHealthPct))
+            return;
+        if (ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) > kPackFinishYd)
+            return;
+        if (!best)
+        {
+            best = &u;
+            return;
+        }
+        std::uint64_t const hp = static_cast<std::uint64_t>(u.health) * best->maxHealth;
+        std::uint64_t const bestHp = static_cast<std::uint64_t>(best->health) * u.maxHealth;
+        if (hp < bestHp || (hp == bestHp && u.distLead < best->distLead))
+            best = &u;
+    };
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers, &f.packLeft})
+        for (const UnitFact& u : *list)
+            consider(u);
+    return best;
+}
+
+// Whether the unit is inside the flee chase's own bounds (FleeFinishable's rules without the `fleeing` flag: this unit
+// never ran, it stopped): a known fight anchor of this step, kFleeFinishHealthPct or less, kFleeFinishLeashYd of it.
+inline bool PackFinishChaseFits(const Run& r, const UnitFact& u)
+{
+    if (!r.fightAnchorKnown)
+        return false;
+    return PackFinishLowHealth(u, kFleeFinishHealthPct) &&
+        ai::PlanDistance(u.x, u.y, u.z, r.fightAnchorX, r.fightAnchorY, r.fightAnchorZ) <= kFleeFinishLeashYd;
+}
+
+inline std::string PackFinishWhat(const UnitFact& u, const PlanStep& s)
+{
+    return std::to_string(u.entry) + " " + GuidArg(u.guid) + " at " +
+        std::to_string(u.health * 100u / u.maxHealth) + "%, " +
+        Num(ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z)) + " yd from the pull centre";
+}
+
+// The low survivors a clear leaves standing because they are farther than kPackFinishYd: named in the clear note, so the
+// ring says what the step walked away from (at most three, then "...").
+inline std::string PackClearLeftNote(const Run& r, const Facts& f, const PlanStep& s)
+{
+    std::string list;
+    std::size_t n = 0;
+    std::unordered_set<std::uint64_t> named;
+    for (const std::vector<UnitFact>* units : {&f.units, &f.packResidue, &f.patrollers, &f.packLeft})
+        for (const UnitFact& u : *units)
+        {
+            if (!PackFinishTargetable(r, u) || !PackFinishLowHealth(u, kPackFinishHealthPct) || !named.insert(u.guid).second)
+                continue;
+            if (r.pulls == 0 && f.packNearestLeft.guid == u.guid)
+                continue; // NearestLeftNote already names it
+            float const from = ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z);
+            if (from <= kPackFinishYd)
+                continue;
+            if (n == 3)
+            {
+                list += ", ...";
+                return "; left standing: " + list;
+            }
+            if (!list.empty())
+                list += ", ";
+            list += std::to_string(u.entry) + " " + GuidArg(u.guid) + " " + Num(from) + " yd";
+            ++n;
+        }
+    return list.empty() ? std::string() : "; left standing: " + list;
+}
+
+// Before a pull step ends as "pack cleared", a unit of its own lists still alive at low health near the pull centre is
+// finished first: a live leg-0 room left 10489 standing at 5 / 1 / 16 % at 17.1 / 32.7 / 47.5 yd and walked on, and it
+// rejoined a later row's fight. Inside the flee chase's own bounds the party's `attack` goes out on it once; otherwise,
+// or when that order did not kill it within kPackFinishChaseMs, the pack is re-pulled (PullUnit), the pack's own re-pull
+// count bounding both (Run::packRepulls). Spent, the row pauses naming the unit: it never walks on over it. True: the
+// step is held (an order, a wait or the pause is set).
+inline bool PackClearFinishTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
+{
+    const UnitFact* const u = PackClearFinishTarget(r, f, s);
+    if (!u)
+    {
+        r.packFinishGuid = 0;
+        r.packFinishChaseOut = false;
+        r.packFinishMs = 0;
+        return false;
+    }
+    if (r.packFinishGuid != u->guid)
+    {
+        r.packFinishGuid = u->guid;
+        r.packFinishChaseOut = false;
+        r.packFinishMs = 0;
+    }
+    std::string const what = PackFinishWhat(*u, s);
+    if (!r.packFinishChaseOut && PackFinishChaseFits(r, *u))
+    {
+        r.packFinishChaseOut = true;
+        r.packFinishMs = 0;
+        r.note = "finishing " + what;
+        order = "attack " + std::to_string(u->guid);
+        return true;
+    }
+    if (r.packFinishChaseOut && r.packFinishMs < kPackFinishChaseMs)
+    {
+        r.packFinishMs += dt;
+        r.note = "waiting for the finish of " + what;
+        return true;
+    }
+    if (r.packRepulls >= f.packClearRepulls)
+    {
+        Pause(r, "pack not cleared: " + what + " after " + std::to_string(f.packClearRepulls) +
+            " re-pulls: kill it, then .bot run resume, or .bot run skip");
+        return true;
+    }
+    auto const before = r.pulls;
+    PullUnit(r, f, *u, order, nullptr, false, dt);
+    if (r.state == State::Paused)
+        return true;
+    if (r.pulls == before)
+    {
+        // The re-pull did not go out (a gather, the way back read, a dead member): the step waits on PullUnit's own
+        // reason, and the count is not spent.
+        if (r.note.empty())
+            r.note = "waiting for the finish of " + what;
+        return true;
+    }
+    ++r.packRepulls;
+    r.packFinishMs = 0;
+    r.note = "pack not cleared: " + what + " (re-pull " + std::to_string(r.packRepulls) + " of " +
+        std::to_string(f.packClearRepulls) + "); " + r.note;
+    return true;
+}
+
 // The residue band around a pull step (ClassifyPullRead's Residue): the units are pulled nearest first, like the
 // step's own, with the same way back and PullUnit. True: the step waits or pulls; false: nothing is open.
 inline bool PackResidueTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
@@ -18563,6 +18738,7 @@ inline void ScopeStandPullFacts(Run& r, Facts& f)
     drop(f.units);
     drop(f.packResidue);
     drop(f.patrollers);
+    drop(f.packLeft);
 }
 
 // A stand-pull pull row whose pack has a formation alive on the map (Facts::standPullOwnAlive) that nothing in the read
@@ -19382,13 +19558,17 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         std::string timedOut;
         if (WaitForPatroller(r, f, s, dt, order, timedOut))
             return;
+        // A unit of this row still alive at low health near the pull centre is finished (or re-pulled, or the row pauses
+        // on it) before the step walks on: "pack cleared" only when none is left.
+        if (PackClearFinishTick(r, f, s, dt, order))
+            return;
         bool const fought = r.pulls > 0;
         if (fought || r.deathRoundCleanFight)
             ClearDeathRoundArea(r);
         // Read before NextStep: its ResetStep clears the step's passes and zeroes its pulls.
         std::string const passedNote = PassedResidueNote(r, f, s);
         std::string const nearestNote = NearestLeftNote(r, f, s);
-        NextStep(r, "pack cleared" + timedOut + passedNote + nearestNote);
+        NextStep(r, "pack cleared" + timedOut + passedNote + nearestNote + PackClearLeftNote(r, f, s));
         r.fightForwardDue = fought; // FightForwardTick
     }
     else if (end == FightEnd::BossDown)

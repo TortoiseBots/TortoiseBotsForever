@@ -384,7 +384,7 @@ The run protects itself with these rules:
 - A refused pull whose stand search found none while the lead bot stands on a navmesh island hops it off first instead of pausing.
 - Risky fear families (`AiPlayerbot.DungeonRunAutoCcRisky`) are used only with the automatic crowd control on and room to run; see [Crowd control](#crowd-control).
 - `AiPlayerbot.DungeonRunNearWipeStopParty` gives parties the near-wipe stop too (raid default).
-- `AiPlayerbot.DungeonRunPackClearMarginYd` (default 10) is the pack-clear band, and `AiPlayerbot.DungeonRunPackClearRepulls` (default 3) the repulls before pausing.
+- `AiPlayerbot.DungeonRunPackClearMarginYd` (default 10) is the pack-clear band, and `AiPlayerbot.DungeonRunPackClearRepulls` (default 3) the repulls before pausing. A pull row also does not end while a unit of its pack stands alive at 35 % health or less within 50 yd of the pull centre: the party is sent to finish it (or the pack is repulled, the same count bounding it), and the row pauses naming it when those repulls are spent; a low unit left farther than 50 yd is named in the step's note.
 - The raid healer-guard (`AiPlayerbot.DungeonRunRaidHealerGuard`) is **Not on ForeverCore yet** (a raid run reads no guard: pathing and trash only).
 
 Retreat at 2 dead is opt-in with `AiPlayerbot.DungeonRunRetreatAt2Dead = 1` (default `0`), see the [dungeon and raid settings](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunretreatat2dead).

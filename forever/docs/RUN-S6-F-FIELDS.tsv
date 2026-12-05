@@ -128,6 +128,16 @@ stragglerPathBlockYd	1822	no	skipped	1	not read by an RFC run (other): the Facts
 stragglerPathBlockReachYd	1823	no	skipped	1	not read by an RFC run (other): the Facts() default stands
 packNearestLeft	1824	yes	filled	3	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
 packNearestLeftRead	1825	yes	filled	1	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
+packLeft	2134	yes	filled	2	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
+swim	1906	A	filled	1	the swim key (AiPlayerbot.DungeonRunSwim, copied per read) and the walk it judges (TbRunFacts.cpp:2074)
+walkSwim	1907	A	filled	1	the walk over deep water: the glue sets the swim goal for the run's walk (TbRunFacts.cpp:2080)
+walkSwimX	1908	A	filled	1	the walk over deep water: the swim goal x of the run's walk (TbRunFacts.cpp:2081)
+walkSwimY	1908	A	filled	1	the walk over deep water: the swim goal y of the run's walk (TbRunFacts.cpp:2082)
+walkSwimZ	1908	A	filled	1	the walk over deep water: the swim goal z of the run's walk (TbRunFacts.cpp:2082)
+walkSwimPointZ	1909	A	filled	1	the walk over deep water: the plan z of the walk point the swim goal was read for (TbRunFacts.cpp:2083)
+fleeReadGuid	2019	yes	filled	1	the flee chase's pack read: the handle it answered for (ReadFleeFacts, TbRunFacts.cpp:336)
+fleeReach	2020	yes	filled	2	the flee chase's pack read: the live creatures around the runner with their aggro reach (ReadFleeFacts, TbRunFacts.cpp:334)
+unreadMemberSlots	2415	A	filled	1	group slots whose member could not be found, counted by the party roll-up (TbRunFacts.cpp:669)
 hopUnits	1826	A	filled	3	Trinity::AnyUnfriendlyUnitInObjectRangeCheck Grids/Notifiers/GridNotifiers.h:1190 + Cell::VisitAllObjects, IsWithinLOSInMap Object.h:364, at most 4 path queries
 bossDeadNearSpot	1830	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossDeadNearLead	1831	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive

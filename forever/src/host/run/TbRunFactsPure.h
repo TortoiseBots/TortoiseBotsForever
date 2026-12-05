@@ -719,6 +719,32 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                         f.packNearestLeft.z = c.z;
                         f.packNearestLeftRead = read;
                     }
+                    // The same units, with the health and flags the pack-clear gate reads: a low-health survivor
+                    // outside the band is finished before the step walks on, not only named.
+                    if (f.packLeft.size() < kMaxListed)
+                    {
+                        UnitFact u;
+                        u.guid = c.handle;
+                        u.entry = c.entry;
+                        u.distLead = c.distLead;
+                        u.distSpot = read.fromPoint2d;
+                        u.x = c.x;
+                        u.y = c.y;
+                        u.z = c.z;
+                        u.hostile = c.hostile;
+                        u.attackable = c.attackable;
+                        u.evading = c.evading;
+                        u.fleeing = c.fleeing;
+                        u.polymorphed = c.polymorphed;
+                        if (c.healthPct >= 0.0f)
+                        {
+                            u.health = StepReadHp(c.healthPct);
+                            u.maxHealth = 100;
+                        }
+                        u.spawnOwned = marginYd > 0.0f && SpawnOwned(read, step.radius);
+                        u.spawnYd = read.spawnYd;
+                        f.packLeft.push_back(u);
+                    }
                     continue;
                 case PullRead::Unit:
                     break;

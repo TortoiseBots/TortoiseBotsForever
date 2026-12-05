@@ -191,16 +191,19 @@ public:
         }
         if (scn == "pack" && step->kind == ai::PlanStepKind::Pull)
         {
-            // a patroller 25 yd out, a unit of the pack 12 yd out (residue band), one 40 yd out of the same entries (left), a flier above
+            // a patroller 25 yd out, a unit of the pack 12 yd out (residue band), one 55 yd out of the same entries (left,
+            // beyond the pack-clear finish's 50 yd), a flier above
             for (int k = 0; k < 3; ++k)
             {
                 Mob m;
                 m.handle = nextHandle++;
                 m.entry = entries.front();
-                m.x = step->x + (k == 0 ? 25.0f : k == 1 ? step->radius + 5.0f : step->radius + 45.0f); m.y = step->y; m.z = step->z;
+                m.x = step->x + (k == 0 ? 25.0f : k == 1 ? step->radius + 5.0f : step->radius + 55.0f); m.y = step->y; m.z = step->z;
                 m.ownWaypoint = k == 0;
                 if (k == 0)
                     m.healthPct = 37.0f; // the chase's finish rule reads a patroller's health too
+                else if (k == 2)
+                    m.healthPct = 21.0f; // a low survivor the pull read lists nowhere: the pack-clear finish reads its health
                 mobs.push_back(m);
             }
         }
@@ -425,6 +428,7 @@ struct Result
     std::uint64_t fillUs = 0, maxUs = 0;
     std::uint32_t paths = 0;
     bool patrollerHealthChecked = false;
+    bool packLeftHealthChecked = false;
     std::vector<std::string> failures;
 };
 
@@ -460,6 +464,17 @@ Result RunScenario(ai::DungeonPlan const* plan, std::string const& scn, int maxT
                 read = read || (p.health == 37 && p.maxHealth == 100);
             if (!read)
                 res.failures.push_back("a patroller's health did not reach its fact (the flee chase cannot finish it)");
+        }
+        // A unit the pull read listed nowhere is named by the pack-clear finish only when its health is read: the fact
+        // must carry the percentage and the hittable flag (a survivor at 21 % is finished, not walked past).
+        if (scn == "pack" && !f.packLeft.empty() && !res.packLeftHealthChecked)
+        {
+            res.packLeftHealthChecked = true;
+            bool read = false;
+            for (UnitFact const& p : f.packLeft)
+                read = read || (p.health == 21 && p.maxHealth == 100 && p.hostile && p.attackable);
+            if (!read)
+                res.failures.push_back("a left unit's health did not reach its fact (the pack-clear finish cannot see it)");
         }
 
         std::string order = Tick(r, f, kTickMs);

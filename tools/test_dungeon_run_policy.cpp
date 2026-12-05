@@ -25018,6 +25018,186 @@ static void TestPassedResidueIsNamed()
     CHECK(r.note == "pack cleared; 1 left within 30.5 yd that pulls drew no fight (11368 0x000000000000c001)");
 }
 
+// A unit of the row's own entries that the pull read listed nowhere (PullRead::Left: outside the radius, the residue
+// band and the patrol range) stands alive at low health near the pull centre. The step finished none of them and
+// walked on ("pack cleared; nearest of its units left: ..."); the survivor then rejoined a later row's fight
+// (a live leg-0 room: 10489 at 17.1 / 47.5 / 32.7 yd from the radius-5 rows, at 5 / 1 / 16 %).
+static DungeonPlan LeftoverPlan()
+{
+    DungeonPlan plan;
+    plan.name = "leftover";
+    PlanStep pull = PullStep(191.08f, {10489});
+    pull.y = 79.74f;
+    pull.z = 128.52f;
+    pull.radius = 5.0f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 300, 300, 300)};
+    return plan;
+}
+
+static Facts LeftoverFacts()
+{
+    Facts f = Party(191.08f);
+    f.leadY = 79.74f;
+    f.leadZ = 128.52f;
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    return f;
+}
+
+static UnitFact Leftover(float yd, std::uint32_t pct, std::uint64_t guid = 5)
+{
+    UnitFact u = Unit(guid, 10489, 20.0f);
+    u.x = 191.08f + yd;
+    u.y = 79.74f;
+    u.z = 128.52f;
+    u.distSpot = yd;
+    u.hostile = true;
+    u.attackable = true;
+    u.health = pct;
+    u.maxHealth = 100;
+    return u;
+}
+
+// No fight anchored to the step and the survivor 17.1 yd out at 5 %: the clear is held and the pack is re-pulled.
+static void TestLowLeftoverHoldsPackCleared()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    f.packLeft = {Leftover(17.1f, 5)};
+    CHECK(Tick(r, f) == "pullback 5");
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(r.packRepulls == 1);
+    CHECK(Has(r.note, "pack not cleared") && Has(r.note, "10489 0x0000000000000005") && Has(r.note, "5%"));
+    // Killed (the glue lists no living unit of the entries): the step clears.
+    f.packLeft.clear();
+    r.phase = Phase::Begin;
+    Tick(r, f);
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+}
+
+// The survivor 47.5 yd out at 1 % (the live step-5 read): out of the 30 yd chase leash, so a re-pull, not a chase.
+static void TestFarLeftoverIsRePulled()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    f.packLeft = {Leftover(47.5f, 1, 54)};
+    CHECK(Tick(r, f) == "pullback 54");
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "(re-pull 1 of 3)"));
+}
+
+// A fight of this step anchors the chase at the pull centre: the survivor is inside the flee chase's own bounds
+// except that it never ran, so the party's attack goes out on it.
+static void TestChasedLeftoverHoldsPackCleared()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightAnchorKnown = true;
+    r.fightAnchorX = 191.08f;
+    r.fightAnchorY = 79.74f;
+    r.fightAnchorZ = 128.52f;
+    f.packLeft = {Leftover(17.1f, 5)};
+    CHECK(Tick(r, f) == "attack 5");
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "finishing 10489 0x0000000000000005 at 5%"));
+    CHECK(Tick(r, f).empty()); // the order is out: the step waits on it, never clears over it
+    CHECK(r.step == 0);
+    CHECK(Has(r.note, "waiting for the finish"));
+    f.packLeft.clear(); // killed
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+}
+
+// The re-pulls are the pack's own count (DungeonRunPackClearRepulls): spent without a kill, the row pauses naming the
+// unit instead of walking on.
+static void TestLeftoverRePullsAreBounded()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightAnchorKnown = true;
+    r.fightAnchorX = 191.08f;
+    r.fightAnchorY = 79.74f;
+    r.fightAnchorZ = 128.52f;
+    f.packLeft = {Leftover(17.1f, 5)};
+    CHECK(Tick(r, f) == "attack 5");
+    for (int attempt = 1; attempt <= 3; ++attempt)
+    {
+        for (int i = 0; i < 20; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f) == "pullback 5");
+        CHECK(r.packRepulls == static_cast<std::uint32_t>(attempt));
+        r.phase = Phase::Begin; // the pull drew no fight
+    }
+    for (int i = 0; i < 20; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(Has(r.note, "pack not cleared") && Has(r.note, "10489 0x0000000000000005") && Has(r.note, "3 re-pulls"));
+}
+
+// A low survivor farther than 50 yd is not finished there: the step clears and the note names it.
+static void TestLeftoverOutsideFiftyYdIsNamed()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    f.packLeft = {Leftover(60.0f, 5)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
+}
+
+// A survivor above 35 % is no finish: the step clears as before.
+static void TestLeftoverAboveThresholdIsLeft()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    f.packLeft = {Leftover(17.1f, 60)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.note == "pack cleared");
+}
+
+// The same survivor listed as a patroller (the read classed it so on some ticks): the 60 s wait runs out and the step
+// used to walk on with it standing 17.1 yd from the pull centre at 5 %.
+static void TestWaitedPatrollerAtLowHealthHoldsPackCleared()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    f.patrollers = {Leftover(17.1f, 5)};
+    for (int i = 0; i < 60; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.state == State::Running);
+    }
+    std::string const order = Tick(r, f);
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(order.compare(0, 9, "pullback ") == 0 || order.compare(0, 7, "attack ") == 0);
+    CHECK(Has(r.note, "10489 0x0000000000000005"));
+}
+
+// The three live reads of the survivor (17.1 yd 5 %, 32.7 yd 16 %, 47.5 yd 1 %): every one holds the clear.
+static void TestLiveLeftoverReadsHoldTheClear()
+{
+    struct Case { float yd; std::uint32_t pct; std::uint64_t guid; };
+    for (Case const& c : { Case{ 17.1f, 5, 5 }, Case{ 32.7f, 16, 3 }, Case{ 47.5f, 1, 54 } })
+    {
+        DungeonPlan plan = LeftoverPlan();
+        Run r = Start(&plan);
+        Facts f = LeftoverFacts();
+        f.packLeft = {Leftover(c.yd, c.pct, c.guid)};
+        CHECK(Tick(r, f).compare(0, 9, "pullback ") == 0);
+        CHECK(r.step == 0 && r.state == State::Running);
+        CHECK(Has(r.note, "pack not cleared") && Has(r.note, std::to_string(c.pct) + "%"));
+    }
+}
+
 static void TestSpawnOwnedPatrollerCapPauses()
 {
     DungeonPlan plan = ZgPlateauPlan();
@@ -47139,6 +47319,14 @@ int main()
     TestPackClearGateOff();
     TestResidueInAnotherStepsRadiusIsLeft();
     TestPassedResidueIsNamed();
+    TestLowLeftoverHoldsPackCleared();
+    TestFarLeftoverIsRePulled();
+    TestChasedLeftoverHoldsPackCleared();
+    TestLeftoverRePullsAreBounded();
+    TestLeftoverOutsideFiftyYdIsNamed();
+    TestLeftoverAboveThresholdIsLeft();
+    TestWaitedPatrollerAtLowHealthHoldsPackCleared();
+    TestLiveLeftoverReadsHoldTheClear();
     TestSpawnOwnedPatrollerCapPauses();
     TestStragglerPullWalksToAPackUnitAndPullsIt();
     TestStragglerPullLeavesTheInShotWaitAlone();
