@@ -1,4 +1,4 @@
-"""Guards the five-man boss rows of forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql.
+"""Guards the original five-man boss rows and the additive Stratholme event stands.
 
 Three things a typo would silently break, because the loaders only count a refused row in the log:
   * an interrupt/avoid_cast/behind row naming a spell ForeverCore does not carry, or a boss that does not cast it
@@ -12,11 +12,15 @@ import io
 import math
 import pathlib
 import re
+import sqlite3
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SQL_DIR = ROOT / "forever/sql/world"
 NEW_SQL = SQL_DIR / "2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql"
+EVENT_STANDS = SQL_DIR / "2026_12_05_91_tortoisebots_stratholme_event_stands.sql"
 SPELLS = ROOT / "forever/data/waterys/tactic-spells.csv"
 
 MAPS = {36, 70, 209, 289, 329}
@@ -29,6 +33,9 @@ TEMPLATE_LIST_ONLY = {("Zul'Farrak", "Chief Ukorz Sandscalp", 15496)}
 # Boss steps of the newer run plans that deliberately ship without a boss-tactics row: a route loads and walks before
 # its per-boss rows exist, and the row work is tracked on its own. Every other plan boss must be covered.
 ROUTE_ONLY = {(209, 7271), (209, 7274)}
+KNOWN_GAPS = {
+    (289, 1853): "room teleport not handled: a ported member fights its way out alone",
+}
 
 
 def _tuples(body):
@@ -135,7 +142,7 @@ def plan_bosses():
 class FiveManRows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.sql = NEW_SQL.read_text()
+        cls.sql = NEW_SQL.read_text() + "\n" + EVENT_STANDS.read_text()
         cls.tactics = insert_rows(cls.sql, "ai_boss_tactic")
         cls.stands = insert_rows(cls.sql, "ai_boss_stand")
         cls.spells = {}
@@ -153,9 +160,72 @@ class FiveManRows(unittest.TestCase):
         bosses = [(m, p, e) for m, p, e in plan_bosses() if m in MAPS]
         self.assertTrue(bosses, "no shipped plan on the five maps found")
         for map_id, plan, entry in bosses:
-            if (map_id, entry) in ROUTE_ONLY:
+            if (map_id, entry) in ROUTE_ONLY or (map_id, entry) in KNOWN_GAPS:
                 continue
             self.assertIn((map_id, entry), covered, "plan %s boss %u has no row" % (plan, entry))
+
+    def test_summoned_boss_stands_have_all_roles_and_source_coordinates(self):
+        rows = insert_rows(EVENT_STANDS.read_text(), "ai_boss_stand")
+        self.assertEqual(len(rows), 8)
+        arrivals = {10808: (3614.7, -3187.64, 131.406),
+                    10439: (4033.009, -3404.3293, 115.3554)}
+        spawn_ids = {10808: 20053242, 10439: 20054050}
+        spawns = {}
+        for line in (ROOT / "forever/data/plans/spawns-map329.tsv").read_text().splitlines():
+            if line.startswith("#") or not line.strip():
+                continue
+            parts = line.split()
+            if parts[6] == "creature":
+                spawns[int(parts[0])] = tuple(float(v) for v in parts[2:5])
+        for boss, arrival in arrivals.items():
+            selected = [r for r in rows if int(r[1]) == boss]
+            self.assertEqual({r[6] for r in selected}, ROLES)
+            for row in selected:
+                self.assertEqual(int(row[0]), 329)
+                self.assertEqual(tuple(float(v) for v in row[3:5]), arrival[:2])
+                self.assertEqual(float(row[5]), 3)
+                self.assertEqual(int(row[12]), 1)
+                point = tuple(float(v) for v in row[9:12])
+                if row[6] in ("tank", "melee"):
+                    self.assertEqual(point, arrival)
+                else:
+                    self.assertEqual(point, spawns[spawn_ids[boss]])
+                    self.assertLess(math.dist(point, arrival) + float(row[5]), 30)
+        self.assertFalse(insert_rows(EVENT_STANDS.read_text(), "ai_boss_tactic"))
+
+    def test_event_stands_replace_only_the_two_bosses_idempotently(self):
+        columns = "map boss_entry anchor anchor_x anchor_y anchor_r role side seq x y z slots comment".split()
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE ai_boss_stand (" + ",".join(columns) + ")")
+            untouched = [(329, 10440, 1), (289, 1853, 1), (1, 10808, 1)]
+            db.executemany("INSERT INTO ai_boss_stand (map,boss_entry,anchor) VALUES (?,?,?)",
+                           untouched + [(329, 10808, 99), (329, 10439, 99)])
+            db.commit()
+            sql = EVENT_STANDS.read_text().replace("START TRANSACTION;", "BEGIN;")
+            for _ in range(2):
+                db.executescript(sql)
+                self.assertEqual(db.execute("SELECT count(*) FROM ai_boss_stand").fetchone()[0], 11)
+                self.assertEqual(db.execute("SELECT count(*) FROM ai_boss_stand WHERE anchor=99").fetchone()[0], 0)
+                for item in untouched:
+                    self.assertEqual(db.execute("SELECT count(*) FROM ai_boss_stand WHERE map=? AND boss_entry=? AND anchor=?",
+                                                item).fetchone()[0], 1)
+
+    def test_event_rows_load_and_release_in_production_stand_policy(self):
+        rows = insert_rows(EVENT_STANDS.read_text(), "ai_boss_stand")
+        with tempfile.TemporaryDirectory() as temp:
+            binary = str(pathlib.Path(temp) / "event_stands")
+            subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            str(ROOT / "forever/tools/event_boss_stand_probe.cpp"), "-o", binary], check=True)
+            result = subprocess.run([binary], input="\n".join(" ".join(r[:13]) for r in rows) + "\n",
+                                    text=True, capture_output=True, check=True)
+            self.assertIn("8 event stand rows: PASS", result.stdout)
+
+    def test_gandling_gap_is_explicit_without_waiving_stratholme(self):
+        self.assertEqual(KNOWN_GAPS, {
+            (289, 1853): "room teleport not handled: a ported member fights its way out alone"})
+        self.assertNotIn((329, 10808), ROUTE_ONLY | KNOWN_GAPS.keys())
+        self.assertNotIn((329, 10439), ROUTE_ONLY | KNOWN_GAPS.keys())
+        self.assertIn((289, "scholomance", 1853), plan_bosses())
 
     def test_row_spells_are_forever_casts(self):
         for row in self.tactics:

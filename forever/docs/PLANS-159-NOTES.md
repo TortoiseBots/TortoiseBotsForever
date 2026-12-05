@@ -64,6 +64,41 @@ again"), so the new rows are safe when Sneed's or Gilnid's death opened the door
 
 ## 4. The plans
 
+### Current event replacements (December 5)
+
+These counts supersede the November export counts below for these nine plans. The
+historical match/navmesh results do **not** certify the changed routes.
+
+| plan | replacement | legs | steps | units |
+|---|---|---|---|---|
+| scholomance | `2026_12_03_90` | 11 | 639 | 353 |
+| stratholme_live | `2026_12_03_91` | 3 | 185 | 208 |
+| dire_maul_east | `2026_12_03_92` | 4 | 308 | 278 |
+| dire_maul_west | `2026_12_03_93` | 6 | 439 | 249 |
+| stratholme_undead | `2026_12_03_94` | 6 | 209 | 299 |
+| sunken_temple | `2026_12_03_95` | 8 | 4328 | 342 |
+| blackrock_depths | `2026_12_03_96` | 10 | 928 | 937 |
+| lower_blackrock_spire | `2026_12_03_97` | 8 | 438 | 358 |
+| maraudon_orange | `2026_12_03_98` | 7 | 843 | 349 |
+
+All nine regenerate byte-for-byte on dev after #840's repull-preservation change.
+Migrations 90–98 were already applied in the [PR test run](https://github.com/TortoiseBots/TortoiseBotsForever/pull/864#issuecomment-7434046889),
+so their bytes, including headers, remain unchanged. The additive migration
+`2026_12_05_90_tortoisebots_high_plan_needs.sql` clears inherited item requirements
+for the five high-dungeon replacements, which define none; 95–98 already clear
+`ai_dungeon_leg_need` and name `low_plan_events.py` correctly in their headers.
+
+Sunken Temple's 2,348 → 4,328 steps are intentional: **1,979 retrace moves and
+one barrier check**, with no duplicated combat or companion rows. See the
+[route accounting and limits](low-plan-events.md#sunken-temple-route-accounting).
+The test run loaded all nine plans but did not reach their new event sequences;
+end-to-end completion, reverse-path walkability and recovery remain unproven.
+
+### Historical November export evidence
+
+The following table and not-exported list describe the original November snapshot,
+not the current availability or counts of the replacement plans above.
+
 Offline `.tb plan check` = the module's match run on the committed spawn list (my copy reproduces the live numbers of
 Ragefire Chasm, 95 matched 1 near 7 optional, and Wailing Caverns, 193 matched). Navmesh = forever-agent
 `plan-check --forever` on the test server's mmaps (the plan file's own points, before the drops; "detour" findings are
@@ -95,7 +130,7 @@ points is in the files any more (checked by grep). What stays: Blackfathom Deeps
 the entrance water and the mesh has no dry way to it (partial path, 10.7 yd short), so that plan needs a mapping walk
 before a live run; every other root failure is a "detour" (a pull spot 28-44 yd away whose walked way is 90-450 yd: the
 tank finds no firing spot within range), which the run leader's approach-stand search handles but which only a live
-walk proves. **No plan except Deadmines has had a live run** (section 5).
+walk proves. **At the November snapshot, no plan except Deadmines had had a live run** (section 5).
 
 Blackfathom Deeps was regenerated after a live run with an entry walk: leg 0 now opens at the instance entrance and the world mesh's own 401.5 yd route (26 move rows, every hop a complete path-check on map 48) ends at the pool edge, where the plan's original pool point follows as a 4 yd swim. The walk's one route in runs past the packs leg 2 pulls, so seven of leg 2's pull groups (0, 5, 6, 40, 41, 43 and 44: the packs of 4815, 4818 and 4821, whose unit rows stand 1.3-12.4 yd off a walk point) are pulled on the way in: each pack's own pull row keeps its stand, radius and entries and moves to just before the walk point nearest it, with its unit rows (leg 2's rows stay and find their units gone). That file is 355 steps, 205 unit rows; the 322 in the table above is the 2026-11-23 export.
 
