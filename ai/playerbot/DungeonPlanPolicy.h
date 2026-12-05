@@ -150,8 +150,9 @@ namespace ai
     // otherwise deferred when nothing later in the plan needs it gone (runtime/DungeonRunPolicy.h PullMayBeDeferred,
     // DeferUnreachablePack); with this flag it pauses the run as before. Any other kind with this flag is refused (BadParam).
     constexpr std::uint32_t kPlanFlagNoDefer = 1024;
-    // open_proof only: the proof entry is a creature (alive). The next free bit: 1048576 (8192 is kPlanFlagStandPull, a boss or a
-    // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc).
+    // open_proof only: the proof entry is a creature (alive). The next free bit: 2097152 (8192 is kPlanFlagStandPull, a boss or a
+    // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc;
+    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull).
     constexpr std::uint32_t kPlanFlagProofCreature = 2048;
     // boss only: the boss may stand out of the party's reach by design (Stormwrought Ruins' Eldermaw 62661 swims a
     // pool whose bed is the only navmesh, cut off from the shore; specs/sw-eldermaw.md). Where the step would pause on
@@ -200,6 +201,12 @@ namespace ai
     // only, the swim counterpart of kPlanFlagWadeOk: the engine infers the water from the liquid read, and the bit gates nothing.
     // Any other kind with this flag is refused (BadParam).
     constexpr std::uint32_t kPlanFlagSwimOk = 524288;
+    // rest only: the rest gate holds until every member is at 95 % health and 95 % mana (the healer's mana and the
+    // other mana users' too), or kRestCapMs runs out. Without it a `rest` row starts the ordinary gate, which can end
+    // at once when the party is already over its ordinary end lines (health 90 %, healer 80 %, other mana 60 %);
+    // Gnomeregan's wall needs the party actually full after the healer reached it at 2-15 % mana in live runs.
+    // Any other kind with this flag is refused (BadParam); a rest row with any other flag is refused too.
+    constexpr std::uint32_t kPlanFlagRestFull = 1048576;
     constexpr std::uint32_t kPlanEncounterNotStarted = 0;
     constexpr std::uint32_t kPlanEncounterFail = 2;
     constexpr std::uint32_t kPlanEncounterMax = 4;
@@ -643,6 +650,10 @@ namespace ai
         if (step.openProof && step.kind != PlanStepKind::Open)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagProofCreature) && !step.openProof)
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagRestFull) && step.kind != PlanStepKind::Rest)
+            return PlanStepRefusal::BadParam;
+        if (step.kind == PlanStepKind::Rest && (step.flags & ~kPlanFlagRestFull) != 0)
             return PlanStepRefusal::BadParam;
         switch (step.kind)
         {

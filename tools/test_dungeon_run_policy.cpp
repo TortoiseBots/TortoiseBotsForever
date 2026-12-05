@@ -122,6 +122,37 @@ static UnitFact Unit(std::uint64_t guid, std::uint32_t entry, float dist)
     return u;
 }
 
+// A unit of the step's own fight record as the glue's lookup read it: its state, entry, place, health and flags.
+static OwnUnitFact Held(std::uint64_t guid, std::uint32_t entry, std::uint32_t health = 50,
+    OwnUnitState state = OwnUnitState::Alive)
+{
+    OwnUnitFact u;
+    u.guid = guid;
+    u.state = state;
+    u.entry = entry;
+    u.x = 50.0f;
+    u.y = 0.0f;
+    u.z = 0.0f;
+    u.health = health;
+    u.hostile = true;
+    u.attackable = true;
+    return u;
+}
+
+// One spawn of the row's own unit rows, exactly matched on the map.
+static PackSpawnFact Spawn(std::uint64_t guid, std::uint32_t entry, bool alive = true, const char* role = "pack")
+{
+    PackSpawnFact s;
+    s.spawnId = std::uint32_t(guid);
+    s.guid = guid;
+    s.entry = entry;
+    s.role = role;
+    s.alive = alive;
+    s.hostile = true;
+    s.attackable = true;
+    return s;
+}
+
 static void TestMove()
 {
     DungeonPlan plan;
@@ -1724,6 +1755,216 @@ static void TestRestFightLeavesTheLeadOffStay()
     CHECK(!LeadStayDueWhileResting(back, true, false, false, true, false));
     CHECK(!LeadStayDueWhileResting(back, true, true, false, false, false));
     CHECK(!LeadStayDueWhileResting(back, false, false, false, false, false));
+}
+
+// The plan's rest row with kPlanFlagRestFull (1048576): the gate holds to 95 % health and 95 % mana, never the
+// ordinary 90/80/60 end lines, and kRestCapMs still bounds it. Gnomeregan's leg 3 wall (2026-12-04 live run) rested
+// one second on the row without the flag because the party stood above the ordinary lines.
+static void TestRestFullGate()
+{
+    DungeonPlan plan;
+    PlanStep rest;
+    rest.kind = PlanStepKind::Rest;
+    rest.flags = ai::kPlanFlagRestFull;
+    CHECK(ai::NormalizePlanStep(rest) == ai::PlanStepRefusal::None);
+    plan.steps = {rest};
+
+    // Above the ordinary end lines but under 95 %: the full rest holds.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 92;
+        f.minHealerManaPct = 82;
+        f.minManaPct = 62;
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest);
+        Tick(r, f);
+        CHECK(r.phase == Phase::Rest);
+        // Every member at 95 %: the rest ends and the row is done.
+        f.minHealthPct = 95;
+        f.minHealerManaPct = 95;
+        f.minManaPct = 95;
+        Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+        Tick(r, f);
+        CHECK(r.state == State::Done);
+    }
+    // The same party on a plain rest row ends the rest at the ordinary lines at once (the live run's one second).
+    {
+        DungeonPlan plain;
+        plain.steps = {Step(PlanStepKind::Rest)};
+        Run r = Start(&plain);
+        Facts f = Party(0);
+        f.minHealthPct = 92;
+        f.minHealerManaPct = 82;
+        f.minManaPct = 62;
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest);
+        Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+    }
+    // A party under the full lines is let go at the rest cap, not held forever.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 50;
+        f.minHealerManaPct = 40;
+        f.minManaPct = 30;
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest);
+        Tick(r, f, kRestCapMs);
+        CHECK(r.phase != Phase::Rest);
+    }
+    // The row's 60 s is the row's, the meal hold included: a tank that sits down to eat at the cap does not hold the
+    // row for another 60 s (the wall then opened before group 7 on the next step).
+    {
+        DungeonPlan row;
+        PlanStep rest;
+        rest.kind = PlanStepKind::Rest;
+        rest.flags = ai::kPlanFlagRestFull;
+        row.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+        Run r = Start(&row);
+        Facts f = Party(0);
+        f.minHealthPct = 50;
+        f.minHealerManaPct = 40;
+        f.minManaPct = 30;
+        f.eating = 1;
+        f.leadResting = true;
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest);
+        Tick(r, f, kRestCapMs);
+        CHECK(r.step == 1);
+        CHECK(r.phase != Phase::Rest);
+        // The clock runs across stints: half the cap, then half again ends the row at the full 60 s.
+        Run early = Start(&row);
+        CHECK(Tick(early, f) == "rest");
+        Tick(early, f, kRestCapMs / 2);
+        CHECK(early.phase == Phase::Rest && early.step == 0);
+        Tick(early, f, kRestCapMs / 2);
+        CHECK(early.step == 1);
+    }
+}
+
+// A rest-to-full row that a fight interrupts: the fight's end moves the phase back to Begin, and the gate then
+// decides again. It must use the full lines (95 %), never the light ones: at 84 % health the light end (75 %) is
+// already met and the row would finish on the tick after the fight, with the party never rested (the Gnomeregan wall
+// rest ended in 2-3 s in the 2026-12-04 live runs). The ordinary row keeps its light lines (the control case).
+static void TestRestFullHoldsAfterAFight()
+{
+    auto planWith = [](std::uint32_t flags)
+    {
+        DungeonPlan plan;
+        PlanStep rest;
+        rest.kind = PlanStepKind::Rest;
+        rest.flags = flags;
+        plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+        return plan;
+    };
+    for (std::uint32_t const flags : {ai::kPlanFlagRestFull, 0u})
+    {
+        DungeonPlan plan = planWith(flags);
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 84;
+        f.minHealerManaPct = 82;
+        f.minManaPct = 62;
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest);
+        // A fight in the rest (a patrol walked in): the rest keeps its phase through it.
+        UnitFact u = Unit(0x9001, 6234, 12.0f);
+        u.hostile = true;
+        u.attackable = true;
+        f.anyInCombat = true;
+        f.engagedUnits = {u};
+        Tick(r, f);
+        CHECK(r.phase == Phase::Rest && r.fighting);
+        // The fight is over, the party at 84/82/62: over the light lines, under the full ones.
+        f.anyInCombat = false;
+        f.engagedUnits.clear();
+        Tick(r, f);
+        if (flags & ai::kPlanFlagRestFull)
+        {
+            CHECK(r.step == 0);
+            CHECK(r.phase == Phase::Rest); // the full row rests again, it is not "rested"
+            CHECK(Tick(r, f).empty());
+            CHECK(r.phase == Phase::Rest);
+            // Everybody at 95 %: now the row is done.
+            f.minHealthPct = 95;
+            f.minHealerManaPct = 95;
+            f.minManaPct = 95;
+            for (int i = 0; i < 2 && r.step == 0; ++i)
+                Tick(r, f);
+            CHECK(r.step == 1);
+        }
+        else
+        {
+            // The ordinary row: its light lines, met, finish it (unchanged).
+            CHECK(r.step == 1);
+        }
+    }
+}
+
+// The note a rest row leaves when it ends: it says why, with the party's readings. A live run's rest is diagnosed from
+// that line (the 2026-12-04 wall rest ended in 2-3 s and the log did not say whether the lines were met).
+static void TestRestEndNote()
+{
+    // The ordinary lines met.
+    {
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Rest), Step(PlanStepKind::Move, 20, 0, 0)};
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 92;
+        f.minHealerManaPct = 82;
+        f.minManaPct = 62;
+        CHECK(Tick(r, f) == "rest");
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1);
+        CHECK(r.note == "rested (party at 92 % health, 82 % healer mana, 62 % mana)");
+    }
+    // A plain row a fight interrupted: the gate decides again and takes the light lines (78/65/50 is over them).
+    {
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Rest), Step(PlanStepKind::Move, 20, 0, 0)};
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 55;
+        f.minHealerManaPct = 40;
+        f.minManaPct = 30;
+        CHECK(Tick(r, f) == "rest");
+        UnitFact u = Unit(0x9001, 6234, 12.0f);
+        u.hostile = true;
+        u.attackable = true;
+        f.anyInCombat = true;
+        f.engagedUnits = {u};
+        Tick(r, f);
+        f.anyInCombat = false;
+        f.engagedUnits.clear();
+        CHECK(Tick(r, f) == "rest"); // the light rest
+        f.minHealthPct = 78;
+        f.minHealerManaPct = 65;
+        f.minManaPct = 50;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1);
+        CHECK(r.note == "rested on the light lines (party at 78 % health, 65 % healer mana, 50 % mana)");
+    }
+    // The full row at its cap with the party still short.
+    {
+        DungeonPlan plan;
+        PlanStep rest;
+        rest.kind = PlanStepKind::Rest;
+        rest.flags = ai::kPlanFlagRestFull;
+        plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 50;
+        f.minHealerManaPct = 40;
+        f.minManaPct = 30;
+        CHECK(Tick(r, f) == "rest");
+        Tick(r, f, kRestCapMs);
+        CHECK(r.step == 1);
+        CHECK(r.note == "rest cap, the party still short (party at 50 % health, 40 % healer mana, 30 % mana)");
+    }
 }
 
 // T1 through the tick: a rest fight whose tank leaves stay without a guard
@@ -13264,6 +13505,161 @@ static void TestWaitClearEngagedPausesAtTimeout()
     CHECK(!WaitClearUnfoughtOnly(plan.steps[0], f3));
 }
 
+// Gnomeregan wall (2026-12-04): the group 10 6232 Nullifier survived the bounded wait out of combat; the timeout
+// dropped it as an unfought bystander and the party advanced to the group 11 stand 11 yd from it, the two-pack
+// fight the row exists to prevent. A wait_clear row never advances while a hostile whose own spawn lies in its
+// radius lives, wherever that creature has walked; a bystander with no spawn of its own still finishes the step.
+static void TestWaitClearBoundToTheSpawnSurvivor()
+{
+    auto Plan = []() {
+        DungeonPlan plan;
+        PlanStep clear = Step(PlanStepKind::WaitClear, -762.840f, 625.100f, -299.980f);
+        clear.radius = 12.0f;
+        clear.timeoutS = 2;
+        plan.steps = {clear, Step(PlanStepKind::Move, 9)};
+        return plan;
+    };
+    auto Guarded = [](float x, float y, float z) {
+        HostileSpot h{x, y, z};
+        h.entry = 6232;
+        h.hasSpawn = true;
+        h.spawnX = -762.840f;
+        h.spawnY = 625.100f;
+        h.spawnZ = -299.980f;
+        return h;
+    };
+    auto AtTimeout = [](Run& r, const Facts& f) {
+        CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f).empty()); // 1 s in, still waiting
+        CHECK(Tick(r, f).empty()); // 2 s: the wait runs out here
+    };
+    // (a) the 6232 walked off its spawn: the count sees nothing in the radius, the spawn gate holds the step.
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.seen = true;
+    f.clearUnits = {Guarded(-752.0f, 625.1f, -299.98f)};
+    AtTimeout(r, f);
+    CHECK(r.step == 0 && r.state == State::Paused);
+    CHECK(r.note.find("6232") != std::string::npos);
+    // (b) the 6232 standing on its spawn, out of combat: the same pause (the old boundary advanced).
+    DungeonPlan planB = Plan();
+    Run rb = Start(&planB);
+    Facts fb = Party(0);
+    fb.seen = true;
+    fb.clearUnits = {Guarded(-762.840f, 625.100f, -299.980f)};
+    AtTimeout(rb, fb);
+    CHECK(rb.step == 0 && rb.state == State::Paused);
+    CHECK(rb.note.find("6232") != std::string::npos);
+    // (c) a bystander with no spawn of its own (a patrol that walked in) still finishes the step at the timeout.
+    DungeonPlan planC = Plan();
+    Run rc = Start(&planC);
+    Facts fc = Party(0);
+    fc.seen = true;
+    HostileSpot stray{-760.0f, 625.1f, -299.98f};
+    fc.clearUnits = {stray};
+    AtTimeout(rc, fc);
+    CHECK(rc.state == State::Running && rc.step == 1);
+    CHECK(rc.note.find("none fighting the party") != std::string::npos);
+    // (d) a spawn 2D inside the radius on another floor is no guard of this row: the hostile is the bystander the
+    // timeout rule finishes with, as before the spawn binding.
+    DungeonPlan planD = Plan();
+    Run rd = Start(&planD);
+    Facts fd = Party(0);
+    fd.seen = true;
+    HostileSpot above{-762.840f, 625.100f, -285.0f};
+    above.entry = 6232;
+    above.hasSpawn = true;
+    above.spawnX = -762.840f;
+    above.spawnY = 625.100f;
+    above.spawnZ = -285.0f;
+    fd.clearUnits = {above};
+    CHECK(!WaitClearSpotIsSpawnBound(planD.steps[0], above));
+    CHECK(WaitClearUnfoughtOnly(planD.steps[0], fd));
+    AtTimeout(rd, fd);
+    CHECK(rd.state == State::Running && rd.step == 1);
+    CHECK(rd.note.find("none fighting the party") != std::string::npos);
+    // (e) Shadowfang Keep's wait (35 yd at z 128.6): the 3859 patrol's spawn 27.1 yd out and 9.7 yd up in the next
+    // room is no guard, and the unfought-bystander rule finishes the row as it did before the spawn binding.
+    DungeonPlan planE;
+    PlanStep clearE = Step(PlanStepKind::WaitClear, -147.100f, 2171.600f, 128.600f);
+    clearE.radius = 35.0f;
+    clearE.timeoutS = 2;
+    planE.steps = {clearE, Step(PlanStepKind::Move, 9)};
+    Run re = Start(&planE);
+    Facts fe = Party(0);
+    fe.seen = true;
+    HostileSpot patrol{-164.460f, 2192.410f, 138.290f};
+    patrol.entry = 3859;
+    patrol.hasSpawn = true;
+    patrol.spawnX = -164.460f;
+    patrol.spawnY = 2192.410f;
+    patrol.spawnZ = 138.290f;
+    fe.clearUnits = {patrol};
+    CHECK(!WaitClearSpotIsSpawnBound(planE.steps[0], patrol));
+    AtTimeout(re, fe);
+    CHECK(re.state == State::Running && re.step == 1);
+    CHECK(re.note.find("none fighting the party") != std::string::npos);
+}
+
+// A waypoint patroller never guards the wait: its DB spawn lies in the row's radius, but its walk stands outside the
+// radius at the timeout, so the row clears as it does when the patroller's spawn is not read. A standing guard whose
+// spawn lies in the radius and which a leash or a chase took 30 yd out still holds the row, and so does a creature
+// that only wanders at random (the Gnomeregan wall's group 10 6232): every movement type but waypoint keeps holding.
+static void TestWaitClearRoamingPatrollerDoesNotHold()
+{
+    auto Plan = []() {
+        DungeonPlan plan;
+        PlanStep clear = Step(PlanStepKind::WaitClear, 0.0f, 0.0f, 0.0f);
+        clear.radius = 12.0f;
+        clear.timeoutS = 2;
+        plan.steps = {clear, Step(PlanStepKind::Move, 9)};
+        return plan;
+    };
+    auto PatrolAt = [](float x) {
+        HostileSpot h{x, 0.0f, 0.0f};
+        h.entry = 641;
+        h.hasSpawn = true; // spawnX/Y/Z 0: the row's own point
+        h.roams = true;
+        return h;
+    };
+    auto GuardAt = [](float x) {
+        HostileSpot h{x, 0.0f, 0.0f};
+        h.entry = 6232;
+        h.hasSpawn = true; // spawnX/Y/Z 0: the row's own point, and it only wanders at random
+        return h;
+    };
+    // (a) a random-movement guard spawned in the radius that a chase took 30 yd out still holds: the round-3
+    // behaviour, and the Gnomeregan wall's 6232.
+    DungeonPlan planB = Plan();
+    Run rb = Start(&planB);
+    Facts fb = Party(0);
+    fb.clearUnits = {GuardAt(30.0f)};
+    CHECK(WaitClearSpotIsSpawnBound(planB.steps[0], fb.clearUnits[0]));
+    CHECK(WaitClearSpawnLeft(rb, planB.steps[0], fb) == 1);
+    CHECK(Tick(rb, fb).empty());
+    CHECK(Tick(rb, fb).empty()); // 1 s in, still waiting
+    CHECK(Tick(rb, fb).empty()); // 2 s: the wait runs out and the spawn still holds
+    CHECK(rb.step == 0 && rb.state == State::Paused);
+    CHECK(rb.note.find("6232") != std::string::npos);
+    // (b) a waypoint patroller walks through the row and stands 40 yd out at the timeout: the row clears, as on dev
+    // (the wider scan lists it past the radius, but its spawn guards nothing).
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.clearUnits = {PatrolAt(8.0f)};
+    CHECK(Tick(r, f).empty()); // in the radius: the wait goes on
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Tick(r, f).empty()); // 1 s in, still waiting
+    CHECK(r.step == 0 && r.state == State::Running);
+    f.clearUnits = {PatrolAt(40.0f)}; // 2 s: the wait runs out with the patroller away
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note.find("no hostile left near the spot") != std::string::npos);
+    CHECK(!WaitClearSpotIsSpawnBound(plan.steps[0], PatrolAt(40.0f)));
+    CHECK(WaitClearSpawnLeft(r, plan.steps[0], f) == 0);
+}
+
 static void TestTeamFlags()
 {
     DungeonPlan plan;
@@ -24386,6 +24782,802 @@ static void TestPatrollerOutsideTheRadiusIsWaitedForThenPulled()
     CHECK(r.step == 1 && r.note == "pack cleared");
 }
 
+// A hostile unit that joins a pull step's fight is the step's fight even when the step's own reads never listed it
+// (a neighbour pack's unit, a row's spawn whose plan row resolved elsewhere): the record is what the pull read asks
+// back ("did this step fight it"), so a survivor of the fight is the row's own wherever it stands. A unit that cannot
+// be attacked is no fight and is never recorded: the row summoner's mine must not hold the step.
+static void TestAFightJoinerAndATrapInTheStepFightRecord()
+{
+    DungeonPlan plan = StewardPlan();
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    UnitFact joiner = Unit(0x7a01, 4860, 8.0f);
+    joiner.x = -20.0f;
+    joiner.y = 260.0f;
+    UnitFact trap = Unit(0x7a02, 8035, 6.0f);
+    trap.attackable = false;
+    f.engagedUnits = {joiner, trap};
+    Tick(r, f);
+    CHECK(r.stepFoughtGuids.count(0x7a01));
+    CHECK(!r.stepFoughtGuids.count(0x7a02));
+    CHECK(!r.ownFightGuids.count(0x7a01)); // not the row's own by its reads: only the step's fight record
+    // The read's own answer for it once it stands past every band: the row's, as residue.
+    PullReadIn read;
+    read.fromPoint = 44.6f;
+    read.fromPoint2d = 44.0f;
+    read.foughtThisStep = r.stepFoughtStep == r.step && r.stepFoughtGuids.count(0x7a01) != 0;
+    CHECK(ClassifyPullRead(read, 10.0f, 10.0f) == PullRead::Residue);
+}
+
+// Gnomeregan's wall, step 148 (live 2026-12-05): the step's own pack (6212, 6234) dropped combat at 8-9 %, leashed
+// home and fell out of the pull read, while a mine (8035) stood in the fight shape at 100 %. The empty read used to
+// clear the row. The step's own record holds it until the glue proves each of its units dead or gone; the mine never
+// joins the record. The hold acts: the survivor out of every read is pulled again from its own place, bounded by the
+// pack-clear repulls, and only the record's and the row's own spawns' deaths clear the row.
+static void TestFoughtSurvivorOutsideTheReadHoldsTheRow()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(50.0f, {6212, 6234});
+    pull.radius = 13.7f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    UnitFact agent = Unit(0x101, 6212, 12.0f);
+    agent.health = 9;
+    agent.maxHealth = 100;
+    UnitFact guardian = Unit(0x102, 6234, 10.0f);
+    guardian.health = 8;
+    guardian.maxHealth = 100;
+    f.units = {agent, guardian};
+    CHECK(Tick(r, f).compare(0, 9, "pullback ") == 0);
+    UnitFact mine = Unit(0x103, 8035, 5.0f);
+    mine.attackable = false;
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {agent, guardian, mine};
+    Tick(r, f);
+    CHECK(r.stepOwnFought.count(0x101));
+    CHECK(r.stepOwnFought.count(0x102));
+    CHECK(!r.stepOwnFought.count(0x103)); // a mine cannot be attacked and is no fight
+    // Out of combat: the two leashed home, out of the pull read. The glue still resolves them alive, and the hold
+    // pulls the nearest again instead of only noting it.
+    f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepFightRead = true;
+    f.stepFightUnits = {Held(0x101, 6212, 8), Held(0x102, 6234, 9)};
+    f.stepPackSpawns = {Spawn(0x101, 6212), Spawn(0x102, 6234)};
+    CHECK(Tick(r, f).compare(0, 9, "pullback ") == 0);
+    CHECK(r.step == 0 && r.state == State::Running && r.packRepulls == 1);
+    CHECK(Has(r.note, "still alive") && Has(r.note, "8%") && Has(r.note, "0x0000000000000101"));
+    // One dies: the row goes on holding on the other while the re-pull waits out its no-fight window.
+    f.stepFightUnits = {Held(0x101, 6212, 8), Held(0x102, 6234, 9, OwnUnitState::Dead)};
+    f.stepPackSpawns[1].alive = false;
+    for (int i = 0; i < 40 && r.packRepulls < 2; ++i)
+        Tick(r, f);
+    CHECK(r.step == 0 && r.state == State::Running && r.packRepulls == 2);
+    // Both proven dead and the row's own spawns dead: the row clears as it did before the hold.
+    f.stepFightUnits = {Held(0x101, 6212, 8, OwnUnitState::Dead), Held(0x102, 6234, 9, OwnUnitState::Dead)};
+    f.stepPackSpawns[0].alive = false;
+    for (int i = 0; i < 40 && r.step == 0; ++i)
+        Tick(r, f);
+    CHECK(r.step == 1 && r.note == "pack cleared");
+}
+
+// Gnomeregan's wall, try 2: the pull drew no fight at all and the pull read listed nothing (the pack stood behind
+// geometry), yet the row went on as cleared while its pack was alive. Its own spawns alive are positive evidence: the
+// row waits (there is no unit to pull), and only their death clears it.
+static void TestUnengagedPullPackIsNotCleared()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212, 6234}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepPackSpawns = {Spawn(0x201, 6212), Spawn(0x202, 6234)};
+    for (int i = 0; i < 5; ++i)
+        Tick(r, f);
+    CHECK(r.step == 0 && r.state == State::Running && r.packRepulls == 0);
+    CHECK(Has(r.note, "own spawns stand alive"));
+    // The pack dies (here or by an earlier fight): positive dead evidence clears the row.
+    f.stepPackSpawns[0].alive = false;
+    f.stepPackSpawns[1].alive = false;
+    Tick(r, f);
+    CHECK(r.step == 1 && r.note == "pack cleared");
+}
+
+// The row's own spawns and fight record hold it only while they are still the row's to kill: a patroller the wait gave
+// up on, a unit pulls passed, one out of reach, a neutral body and an unattackable one clear the row as before the hold.
+static void TestGivenUpOrUnpullableOwnUnitsDoNotHold()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    auto clears = [&](Run& r, Facts& f)
+    {
+        Tick(r, f);
+        CHECK(r.step == 1 && r.note == "pack cleared" && r.state == State::Running);
+    };
+    {
+        // A spawn-owned patroller the wait gave up on: the row no longer waits for it.
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        r.spawnPatrolGaveUp.insert(0x201);
+        f.stepPackSpawns = {Spawn(0x201, 6212, true, "patrol")};
+        clears(r, f);
+    }
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        r.patrolGaveUp.insert(0x201);
+        f.stepPackSpawns = {Spawn(0x201, 6212, true, "patrol")};
+        clears(r, f);
+    }
+    {
+        // A unit its pulls passed, and one given up as unreachable: neither holds the row.
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        r.passed.insert(0x101);
+        r.unreachable.insert(0x102);
+        r.passed.insert(0x201);
+        r.unreachable.insert(0x202);
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x101, 6212), Held(0x102, 6212)};
+        f.stepPackSpawns = {Spawn(0x201, 6212), Spawn(0x202, 6212)};
+        clears(r, f);
+    }
+    {
+        // A neutral body (no longer hostile) and one the party cannot attack: neither is a fight.
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        OwnUnitFact neutral = Held(0x101, 6212);
+        neutral.hostile = false;
+        OwnUnitFact unattackable = Held(0x102, 6212);
+        unattackable.attackable = false;
+        f.stepFightRead = true;
+        f.stepFightUnits = {neutral, unattackable};
+        PackSpawnFact neutralSpawn = Spawn(0x201, 6212);
+        neutralSpawn.hostile = false;
+        PackSpawnFact unattackableSpawn = Spawn(0x202, 6212);
+        unattackableSpawn.attackable = false;
+        f.stepPackSpawns = {neutralSpawn, unattackableSpawn};
+        clears(r, f);
+    }
+}
+
+// A unit whose own lookup failed (or that is past the lookup cap) reads Unknown: it is gone for the hold, not a
+// reason to wait to the step's ceiling.
+static void TestUnresolvedOwnUnitIsGoneForTheHold()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    r.stepOwnFought.insert(0x101);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepFightRead = true;
+    f.stepFightUnits = {Held(0x101, 6212, 20, OwnUnitState::Unknown)};
+    Tick(r, f);
+    CHECK(r.step == 1 && r.note == "pack cleared" && r.state == State::Running);
+    // A record with no read at all (the lead off the map) holds nothing either: the note never reads "its own
+    // spawns stand alive" at 0.
+    Run r2 = Start(&plan);
+    r2.stepOwnFought.insert(0x101);
+    Facts g = Party(0);
+    g.packClearRepulls = 3;
+    Tick(r2, g);
+    CHECK(r2.step == 1 && r2.note == "pack cleared" && r2.state == State::Running);
+}
+
+// The hold acts on a survivor out of every read (a leashed-home unit): it is pulled from its own place, and once the
+// pack-clear repulls are spent the pause names its entry, handle and health so a human sees what is left.
+static void TestHoldPullsTheSurvivorThenPauses()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212, 6234}), Step(PlanStepKind::Move, 60.0f)};
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x101, 6212, 8)};
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 9, "pullback ") == 0);
+        CHECK(Has(order, "257")); // the handle of 0x101, the command's own form
+        CHECK(r.step == 0 && r.packRepulls == 1);
+        CHECK(Has(r.note, "8%") && Has(r.note, "0x0000000000000101") && Has(r.note, "still alive"));
+    }
+    {
+        Run r = Start(&plan);
+        r.stepOwnFought.insert(0x101);
+        r.packRepulls = 2;
+        Facts f = Party(0);
+        f.packClearRepulls = 2;
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x101, 6212, 8)};
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+        CHECK(Has(r.note, "pack left alive"));
+        CHECK(Has(r.note, "6212") && Has(r.note, "0x0000000000000101") && Has(r.note, "8%"));
+    }
+}
+
+// The mine alone: an unattackable unit and no own spawn is no pack, so it never holds a row.
+static void TestATrapAloneDoesNotHoldThePullRow()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {8035}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    UnitFact mine = Unit(0x103, 8035, 5.0f);
+    mine.attackable = false;
+    f.units = {mine};
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {mine};
+    Tick(r, f);
+    CHECK(r.stepOwnFought.empty());
+    f.anyInCombat = false;
+    f.engagedUnits.clear();
+    Tick(r, f);
+    CHECK(r.step == 1 && r.note == "pack cleared");
+}
+
+// Zul'Gurub walk 5 step 37: a Bloodseeker Bat hovering over the centre's floor re-pulled to the cap and never brought
+// down is left for the step (PackResidueTick's mark). The step's own fight record also has it (it fought at the stand):
+// dev clears such a row, so the hold must not wait on a unit the run gave up on.
+static void TestResidueOutOfReachUnitNeverHolds()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(50.0f, {6212});
+    pull.radius = 13.7f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    r.packRepulls = 3;
+    r.pullTries[0x103] = 1;
+    Facts f = Party(0);
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    UnitFact bat = Unit(0x103, 6212, 12.0f);
+    bat.distSpot = 12.0f;
+    bat.spawnOwned = true;
+    bat.aloft = true;
+    bat.health = 40;
+    bat.maxHealth = 100;
+    f.packResidue = {bat};
+    f.stepFightRead = true;
+    f.stepFightUnits = {Held(0x103, 6212, 40)};
+    // The cap marks the flier out of reach in this tick's residue pass; the row then clears as dev does (ResetStep
+    // clears the mark with the step, so the clear note is what carries it).
+    Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(Has(r.note, "pack cleared") && Has(r.note, "out of the party's reach (6212 0x0000000000000103"));
+    CHECK(Has(r.note, "flying, 3 re-pulls did not bring it down"));
+}
+
+// The hold's own pull refused unreachable (PullbackRefusedUnreachable): the survivor is marked for the step and the row
+// clears with it named, instead of the refusal going to the body-pull / approach pause for a unit dev leaves.
+static void TestHoldPullRefusedUnreachableLeavesItForTheStep()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepFightRead = true;
+    f.stepFightUnits = {Held(0x101, 6212, 8)};
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 9, "pullback ") == 0);
+    CHECK(r.residuePullGuid == 0x101 && r.residuePullEntry == 6212 && r.packRepulls == 1);
+    OrderRefused(r, order, "unreachable: The tank could not start moving to a firing position for the pull");
+    CHECK(r.residueOutOfReach.count(0x101) == 1 && r.packRepulls == 0);
+    CHECK(r.state == State::Running && r.step == 0);
+    Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running && Has(r.note, "pack cleared"));
+}
+
+// A spawn-only hold has its own bound (kSpawnHoldMs): an exact-matched spawn of the row's own unit rows that the fight
+// never engaged holds the row for 60 s, then the row clears and names its entry and spawn id.
+static void TestUnengagedSpawnHoldIsBounded()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepPackSpawns = {Spawn(0x201, 6212)};
+    for (int i = 0; i < 59; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == 0 && r.state == State::Running);
+    }
+    CHECK(Has(r.note, "of its own spawn stand alive") && Has(r.note, "6212 spawn 513"));
+    Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running && Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "6212 spawn 513") && Has(r.note, "never engaged"));
+}
+
+// An unfought spawn must not keep the party in a fight against unrelated enemies: the own-fight exit reads the row's
+// end without the spawn hold, so the fight ends and the bounded spawn hold then runs in the pull path.
+static void TestUnfoughtSpawnDoesNotBlockTheFightExit()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    r.restDue = false;
+    r.fighting = true;
+    r.ownFightSeen = true;
+    r.ownFightStep = r.step;
+    r.fightMs = kFightCapMs + 1;
+    Facts f = Party(0);
+    UnitFact unrelated = Unit(0x900, 11373, 15.0f);
+    unrelated.x = 20.0f;
+    unrelated.y = 0.0f;
+    unrelated.z = 0.0f;
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {unrelated};
+    f.ownFightRead = true;
+    f.stepPackSpawns = {Spawn(0x201, 6212)};
+    Tick(r, f);
+    CHECK(r.ownFightCleared && r.fightReentry);
+    CHECK(r.step == 0 && r.spawnHoldMs == kTickMs); // the row holds on its spawn in the pull path now
+}
+
+// The fruitless-fight count must not pause a row whose only remaining evidence is an unfought spawn: the count reads
+// the row's end without the spawn hold, and the bounded spawn hold then runs in the pull path.
+static void TestUnfoughtSpawnDoesNotPreemptTheFruitlessPause()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    r.fightRoundStep = r.step;
+    r.fruitlessFights = kFruitlessFightPause;
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepPackSpawns = {Spawn(0x201, 6212)};
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 0);
+    CHECK(Has(r.note, "of its own spawn stand alive") && Has(r.note, "6212 spawn 513"));
+}
+
+// A patrol-role matched spawn the patroller read never lists (its loop runs beyond kPatrolSeeYd) and a spawn the pull
+// read classifies as Left (and is not pack-role) never hold the row: dev clears both at once.
+static void TestPatrolAndLeftSpawnsNeverHold()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        f.stepPackSpawns = {Spawn(0x201, 6212, true, "patrol")};
+        Tick(r, f);
+        CHECK(r.step == 1 && r.note == "pack cleared" && r.state == State::Running);
+    }
+    {
+        // A spawn of another role than pack that the read lists as Left is not the row's to wait on (a pack-role one is:
+        // TestPackSpawnBeyondTheBandHoldsTheRow).
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        PackSpawnFact left = Spawn(0x202, 6212, true, "first");
+        left.readLeft = true;
+        f.stepPackSpawns = {left};
+        Tick(r, f);
+        CHECK(r.step == 1 && r.note == "pack cleared" && r.state == State::Running);
+    }
+}
+
+
+// ---- #881 round 6: the round-5 fixes did not act on the facts the host really produces (Gnomeregan wall, 12-05) ----
+
+// (a) The step's fight record is written on ANY fight read, complete or not. Host path: ReadFightFacts with the visit
+// budget spent (complete=false) lists the units it met in Facts::engagedUnits and leaves engagedRead false; a survivor
+// first met on such a read stood outside the row's lists (the party's stand is not the row's point), so only the record
+// remembers it. When it flees at 9 % and the party drops combat, the glue's own-unit lookup (CoreStepWorld /
+// TbRunFacts.cpp: Run::stepOwnFought resolved into Facts::stepFightUnits) is the only thing that still sees it alive:
+// the next tick re-pulls it (or pauses naming it after the bound), never advances. On 77a6583f9 the cut read recorded
+// nothing, so the lookup had no guid and the row cleared.
+static void TestCutReadSurvivorIsRecordedAndPulledAgain()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(50.0f, {6212, 6234});
+    pull.radius = 13.7f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    UnitFact agent = Unit(0x101, 6212, 12.0f);
+    f.units = {agent};
+    CHECK(Tick(r, f).compare(0, 9, "pullback ") == 0);
+    // The fight: the cut read lists 6234 at 100 %, 30 yd from the row's point (outside its radius and lists).
+    UnitFact guardian = Unit(0x102, 6234, 10.0f);
+    guardian.health = 100;
+    guardian.maxHealth = 100;
+    guardian.x = 80.0f;
+    guardian.y = 0.0f;
+    guardian.z = 0.0f;
+    Facts fight = Party(0);
+    fight.anyInCombat = true;
+    fight.engagedRead = false; // cut: the glue's visit budget ran out
+    fight.engagedUnits = {guardian};
+    Tick(r, fight);
+    CHECK(r.stepFoughtGuids.count(0x102));
+    CHECK(r.stepOwnFought.count(0x102));
+    // Out of combat: it fled at 9 % and stands past every scan; only the lookup sees it, alive.
+    Facts after = Party(0);
+    after.packClearRepulls = 3;
+    after.stepFightRead = true;
+    after.stepFightUnits = {Held(0x102, 6234, 9)};
+    std::string const order = Tick(r, after);
+    CHECK(order.compare(0, 9, "pullback ") == 0);
+    CHECK(r.step == 0 && r.state == State::Running && r.packRepulls == 1);
+    CHECK(Has(r.note, "6234") && Has(r.note, "9%") && Has(r.note, "0x0000000000000102"));
+    // The bound: with the re-pulls spent the row pauses naming it.
+    Run spent = Start(&plan);
+    spent.stepOwnFought.insert(0x102);
+    spent.packRepulls = 3;
+    Tick(spent, after);
+    CHECK(spent.state == State::Paused && Has(spent.note, "pack left alive") && Has(spent.note, "0x0000000000000102"));
+}
+
+// ... and the same record on a complete read keeps its old exceptions: a unit a LATER row owns by its place is not this
+// row's survivor, and one that cannot be attacked is no fight.
+static void TestStepFightRecordKeepsLaterRowsAndTrapsOut()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(50.0f, {6212});
+    pull.radius = 13.7f;
+    PlanStep later = PullStep(200.0f, {6234});
+    later.radius = 13.7f;
+    plan.steps = {pull, later};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    UnitFact stray = Unit(0x201, 6234, 10.0f);
+    stray.x = 200.0f; // on the later row's own point
+    UnitFact mine = Unit(0x202, 8035, 5.0f);
+    mine.attackable = false;
+    mine.x = 80.0f;
+    UnitFact mine2 = Unit(0x203, 6212, 5.0f);
+    mine2.x = 80.0f;
+    f.anyInCombat = true;
+    f.engagedRead = false;
+    f.engagedUnits = {stray, mine, mine2};
+    Tick(r, f);
+    CHECK(r.stepOwnFought.count(0x203));
+    CHECK(!r.stepOwnFought.count(0x201)); // the later row's own unit
+    CHECK(!r.stepOwnFought.count(0x202)); // a mine cannot be attacked
+}
+
+// (a) A fleeing unit of the step's own entry whose spawn lies in the radius, standing within the 40 yd row ring, is the
+// row's pack running, not one that left it. Host path: ReadStepCreatures fills PullReadIn::ownEntry from the row's entry
+// list (every creature of a pull row is read by those entries) and fleeing from ObserveCreature. On 77a6583f9 the
+// fleeing flag made it Left whatever its entry.
+static void TestFleeingOwnEntryUnitIsNotLeft()
+{
+    PullReadIn read;
+    read.fromPoint = 30.0f;
+    read.fromPoint2d = 30.0f;
+    read.hasSpawn = true;
+    read.spawnYd = 3.0f;
+    read.fleeing = true;
+    read.ownEntry = true;
+    CHECK(ClassifyPullRead(read, 13.7f, 0.0f) == PullRead::Residue);
+    read.ownEntry = false; // a creature of another entry that runs has left the pack
+    CHECK(ClassifyPullRead(read, 13.7f, 0.0f) == PullRead::Left);
+    read.ownEntry = true;
+    read.fromPoint = 44.0f; // past the row ring
+    read.fromPoint2d = 44.0f;
+    CHECK(ClassifyPullRead(read, 13.7f, 0.0f) == PullRead::Left);
+}
+
+// (b) An exact-matched pack-role spawn holds the row even when the pull read marks it Left. Host path: the creature scan
+// (GetCreatureListWithEntryInGrid) has no sight filter, so a pack behind geometry reads as Unit (pulled) or, beyond the
+// band, as Left, and ReadStepCreatures flags the spawn readLeft (CoreStepWorld::PackSpawns fills the spawn by id). The
+// row used to clear at once (155/157/161 passed in 1 s); now it holds for the bounded spawn hold and names the spawn.
+static void TestPackSpawnBeyondTheBandHoldsTheRow()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    PackSpawnFact left = Spawn(0x201, 6212);
+    left.readLeft = true; // beyond the band: classified Left by the read
+    f.stepPackSpawns = {left};
+    for (int i = 0; i < 59; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == 0 && r.state == State::Running);
+    }
+    CHECK(Has(r.note, "6212 spawn 513"));
+    Tick(r, f);
+    CHECK(r.step == 1 && Has(r.note, "pack cleared") && Has(r.note, "6212 spawn 513") && Has(r.note, "never engaged"));
+}
+
+// (b) The same row on a stale-combat tick (the party's combat flag up with nothing hostile engaged, the read complete:
+// ReadFightFacts sets staleCombat when it is full and listed none): the flag does not clear the row either. The host's
+// facts for it: the row's creatures beyond the band (no units), the spawn alive and flagged Left, the lookup empty.
+static void TestStaleCombatTickDoesNotClearAHeldPackRow()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    PackSpawnFact left = Spawn(0x201, 6212);
+    left.readLeft = true;
+    f.stepPackSpawns = {left};
+    f.anyInCombat = true;
+    f.staleCombat = true;
+    f.engagedRead = true;
+    for (int i = 0; i < 45; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == 0 && r.state != State::Done);
+    }
+    f.anyInCombat = false;
+    f.staleCombat = false;
+    Tick(r, f);
+    CHECK(r.step == 0 && r.state == State::Running);
+}
+
+// (e) A wait_clear row holds on its guard spawns by spawn id (Facts::waitClearSpawns, CoreStepWorld::WaitClearSpawns:
+// the preceding pull row's exact-matched spawns and the indexed spawns inside the radius, GetCreatureBySpawnId), not on
+// what the scan near the lead saw: the host reads the Gnomeregan wall's 6232 as a follower of a waypoint leader, 20 yd
+// off its spawn, which the scan's spawn binding drops. The row pauses at its timeout naming entry and spawn id; a spawn
+// read dead clears it; a spawn that is not hostile or attackable never holds.
+static void TestWaitClearHoldsOnItsGuardSpawnsById()
+{
+    auto Plan = []() {
+        DungeonPlan plan;
+        PlanStep clear = Step(PlanStepKind::WaitClear, 0.0f, 0.0f, 0.0f);
+        clear.radius = 12.0f;
+        clear.timeoutS = 2;
+        plan.steps = {clear, Step(PlanStepKind::Move, 90.0f)};
+        return plan;
+    };
+    PackSpawnFact guard = Spawn(0x4C8, 6232, true, "");
+    guard.spawnId = 20030255;
+    {
+        DungeonPlan plan = Plan();
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.waitClearSpawns = {guard};
+        // the scan saw nothing near the point (the host's roams drop): the old count and the old spawn count are 0
+        CHECK(WaitClearCount(plan.steps[0], f) == 0);
+        std::uint32_t scanOnly = 0;
+        for (HostileSpot const& h : f.clearUnits)
+            if (WaitClearSpotIsSpawnBound(plan.steps[0], h))
+                ++scanOnly;
+        CHECK(scanOnly == 0);
+        CHECK(WaitClearSpawnLeft(r, plan.steps[0], f) == 1);
+        CHECK(Tick(r, f).empty() && r.step == 0);
+        CHECK(Has(r.note, "6232 spawn 20030255"));
+        CHECK(StepHoldText(r, f) == "wait-clear-spawns 6232 spawn 20030255");
+        CHECK(Tick(r, f).empty() && r.step == 0);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.state == State::Paused);
+        CHECK(Has(r.note, "6232 spawn 20030255") && Has(r.note, "still alive at the spawn this wait guards"));
+    }
+    {
+        DungeonPlan plan = Plan();
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        PackSpawnFact dead = guard;
+        dead.alive = false;
+        PackSpawnFact patrol = Spawn(0x4C9, 641, true, "patrol");
+        PackSpawnFact neutral = Spawn(0x4CA, 6232, true, "");
+        neutral.hostile = false;
+        PackSpawnFact trap = Spawn(0x4CB, 8035, true, "");
+        trap.attackable = false;
+        f.waitClearSpawns = {dead, patrol, neutral, trap};
+        Tick(r, f);
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+}
+
+// Item 0, the observability: StepHoldText names which rule holds the step and which units or spawn ids, stable across
+// ticks (no health), and is empty when nothing holds. The run's `hold` event starts and ends on its changes (TbRun.cpp
+// Observe, wiring: tools/test_run_881_hold_wiring.py).
+static void TestStepHoldTextNamesTheRuleAndTheIds()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212, 6234}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    CHECK(StepHoldText(r, f).empty());
+    f.stepFightRead = true;
+    f.stepFightUnits = {Held(0x102, 6234, 9)};
+    f.stepPackSpawns = {Spawn(0x201, 6212)};
+    CHECK(StepHoldText(r, f) == "fight-units 6234 0x0000000000000102; pack-spawns 6212 spawn 513");
+    f.stepFightUnits = {Held(0x102, 6234, 7)}; // the health moves, the text does not
+    CHECK(StepHoldText(r, f) == "fight-units 6234 0x0000000000000102; pack-spawns 6212 spawn 513");
+    f.anyInCombat = true; // in a fight nothing holds the row: the fight does
+    CHECK(StepHoldText(r, f).empty());
+    // the tick sets it for the step it ran on
+    Facts g = Party(0);
+    g.packClearRepulls = 3;
+    g.stepPackSpawns = {Spawn(0x201, 6212)};
+    Tick(r, g);
+    CHECK(r.holdStep == 0 && r.holdText == "pack-spawns 6212 spawn 513");
+    g.stepPackSpawns[0].alive = false;
+    Tick(r, g);
+    CHECK(r.step == 1 && r.holdStep == 0);
+}
+
+// Round 7, M1: a later row's pack member that chain-aggros and runs to the party's stand is judged ONCE, the first tick
+// it is seen engaged (at its own spot, a later row's by the place it stands), and stays foreign for the step: it is never
+// in the step's own record, so the hold never pulls it from its home. A unit not in the row's lists is also judged by
+// where it stands when first seen: farther than kPullRowAliveYd from the step's point (and its fight anchor) is a stray of
+// another pack. One within it, first seen at the party's stand, is the row's survivor as before. Host path: the engaged
+// lists of ReadFightFacts, whatever the read (complete or cut). On d2ac2a255 the second tick (at the stand) recorded it.
+static void TestLaterRowUnitThatRunsToTheStandIsNeverTheRowsSurvivor()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(50.0f, {6212});
+    pull.radius = 13.7f;
+    PlanStep later = PullStep(200.0f, {6234});
+    later.radius = 13.7f;
+    plan.steps = {pull, later};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.units = {Unit(0x101, 6212, 12.0f)};
+    Tick(r, f);
+    UnitFact member = Unit(0x201, 6234, 30.0f);
+    member.x = 200.0f; // the later row's own spot, first seen engaged there
+    Facts fight = Party(0);
+    fight.anyInCombat = true;
+    fight.engagedRead = false;
+    fight.engagedUnits = {member};
+    Tick(r, fight);
+    CHECK(r.stepFoughtGuids.count(0x201) && !r.stepOwnFought.count(0x201));
+    member.x = 60.0f; // it ran to the party's stand, 10 yd from the step's point
+    fight.engagedUnits = {member};
+    Tick(r, fight);
+    CHECK(!r.stepOwnFought.count(0x201)); // the verdict was given at first sight
+    // out of combat it stands alive at home: the glue's lookup resolves only the record, which does not hold it
+    Facts after = Party(0);
+    after.packClearRepulls = 3;
+    after.stepFightRead = true;
+    Tick(r, after);
+    CHECK(r.step == 1 && r.packRepulls == 0);
+    // A stray of no row first seen 100 yd out is no survivor of this row either, but one first seen at the stand is.
+    Run r2 = Start(&plan);
+    Tick(r2, f);
+    UnitFact far = Unit(0x301, 11373, 30.0f);
+    far.x = 150.0f;
+    far.y = 0.0f;
+    far.z = 0.0f;
+    UnitFact close = Unit(0x302, 11373, 8.0f);
+    close.x = 60.0f;
+    close.y = 5.0f;
+    close.z = 1.0f;
+    Facts f2 = Party(0);
+    f2.anyInCombat = true;
+    f2.engagedRead = false;
+    f2.engagedUnits = {far, close};
+    Tick(r2, f2);
+    CHECK(!r2.stepOwnFought.count(0x301) && r2.stepOwnFought.count(0x302));
+}
+
+// Round 7, M2: a guard spawn the run gave up on (a pullback refused it unreachable, or the re-pulls left it for the step)
+// never holds the wait_clear row, as it did not hold the pull row before it.
+static void TestWaitClearIgnoresASpawnTheRunGaveUpOn()
+{
+    DungeonPlan plan;
+    PlanStep clear = Step(PlanStepKind::WaitClear, 0.0f, 0.0f, 0.0f);
+    clear.radius = 12.0f;
+    clear.timeoutS = 2;
+    plan.steps = {clear, Step(PlanStepKind::Move, 90.0f)};
+    PackSpawnFact guard = Spawn(0x4C8, 6232, true, "");
+    guard.spawnId = 20030255;
+    for (int kind = 0; kind < 2; ++kind)
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.waitClearSpawns = {guard};
+        if (kind == 0)
+            r.unreachable.insert(0x4C8);
+        else
+            r.residueOutOfReach[0x4C8] = "6232";
+        CHECK(WaitClearSpawnLeft(r, plan.steps[0], f) == 0);
+        CHECK(StepHoldText(r, f).empty());
+        Tick(r, f);
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+}
+
+// Round 7, hold events: at the row's start its pack stands in the read (an open unit) and the pull is the row's work: no
+// `pack-spawns` hold. Only once the read lists nothing open do the row's own spawns hold it. The ending note is kept
+// apart from Run::note (Run::stepEndNote, the `step` event's why=).
+static void TestHoldTextOnlyWhenTheReadListsNothingOpen()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.units = {Unit(0x101, 6212, 12.0f)};
+    f.stepPackSpawns = {Spawn(0x201, 6212)};
+    CHECK(StepHoldText(r, f).empty()); // the row's start: the pack stands in the read, the pull is the row's work
+    f.units.clear();
+    CHECK(StepHoldText(r, f) == "pack-spawns 6212 spawn 513"); // nothing open in the read, a spawn alive: the hold
+    Facts g = Party(0);
+    g.packClearRepulls = 3;
+    g.stepPackSpawns = {Spawn(0x201, 6212)};
+    Tick(r, g);
+    CHECK(r.holdStep == 0 && r.holdText == "pack-spawns 6212 spawn 513");
+    g.stepPackSpawns[0].alive = false;
+    Tick(r, g);
+    CHECK(r.step == 1);
+    std::string const ended = r.stepEndNote;
+    CHECK(!ended.empty() && ended == r.note); // NextStep's reason, kept for the `step` event's why=
+    r.note = "the next step's own note";
+    CHECK(r.stepEndNote == ended);
+}
+
+// A fought survivor keeps round 2's bounded pull-and-pause path while an unfought spawn of the row stands: the spawn
+// bound never cuts a row its own fight still holds, and the note names both the unit and the spawn.
+static void TestFoughtSurvivorKeepsThePauseWithItsSpawnNamed()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212, 6234}), Step(PlanStepKind::Move, 60.0f)};
+    {
+        Run r = Start(&plan);
+        r.stepOwnFought.insert(0x101);
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x101, 6212, 8)};
+        f.stepPackSpawns = {Spawn(0x201, 6234)};
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 9, "pullback ") == 0);
+        CHECK(r.step == 0 && r.packRepulls == 1);
+        CHECK(Has(r.note, "6212") && Has(r.note, "8%"));
+        CHECK(Has(r.note, "6234 spawn 513"));
+    }
+    {
+        Run r = Start(&plan);
+        r.stepOwnFought.insert(0x101);
+        r.packRepulls = 3;
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0x101, 6212, 8)};
+        f.stepPackSpawns = {Spawn(0x201, 6234)};
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(Has(r.note, "pack left alive") && Has(r.note, "8%") && Has(r.note, "0x0000000000000101"));
+    }
+}
+
+// The out-of-combat ceiling of a step with a hold still active names what the hold waits for: the entry, handle and
+// health of the unit, and the entry and spawn id of its own spawn (a pause that says only "300 s" hides both).
+static void TestIdleCeilingPauseNamesTheHold()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(50.0f, {6212}), Step(PlanStepKind::Move, 60.0f)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.stepFightRead = true;
+    f.stepFightUnits = {Held(0x101, 6212, 8)};
+    f.stepPackSpawns = {Spawn(0x201, 6234)};
+    r.stepIdleMs = kStepIdleCapMs; // this tick's dt takes it past the ceiling
+    Tick(r, f);
+    CHECK(r.state == State::Paused && r.step == 0);
+    CHECK(Has(r.note, "took more than 300 s out of combat"));
+    CHECK(Has(r.note, "6212") && Has(r.note, "8%") && Has(r.note, "0x0000000000000101"));
+    CHECK(Has(r.note, "6234 spawn 513"));
+}
+
 // The wait cap: kPatrolWaitMs (60 s), or the row's timeout_s when that is shorter.
 static void WaitOut(std::uint32_t timeoutS, std::uint32_t expectS)
 {
@@ -24628,10 +25820,11 @@ static void TestClassifyPullRead()
     in.spawnYd = 25.0f;
     in.ownWaypoint = true;
     CHECK(ClassifyPullRead(in, 20.5f, 10.0f) == PullRead::Left); // not spawn-owned, beyond radius + kPatrolSeeYd
-    // Formation followers of a waypoint leader count as patrollers while the gate is on, not with it off.
+    // Formation followers of a waypoint leader count as patrollers while the gate is on, not with it off. (Past
+    // kPullRowAliveYd: inside it a unit of the entry the step fought is residue, gate or no gate.)
     in = PullReadIn();
-    in.fromPoint = 40.0f;
-    in.fromPoint2d = 40.0f;
+    in.fromPoint = 45.0f;
+    in.fromPoint2d = 45.0f;
     in.followsWaypointLeader = true;
     CHECK(ClassifyPullRead(in, 20.5f, 10.0f) == PullRead::Patroller);
     CHECK(ClassifyPullRead(in, 20.5f, 0.0f) == PullRead::Left);
@@ -24640,6 +25833,105 @@ static void TestClassifyPullRead()
     in.fromPoint2d = 40.0f;
     in.ownWaypoint = true;
     CHECK(ClassifyPullRead(in, 20.5f, 0.0f) == PullRead::Patroller);
+    // A unit the step fought (a handle recorded in combat on this step) is the row's own pack wherever it now
+    // stands: residue, so the step waits for it and pulls it again. The rule is no key's (the band off leaves it
+    // standing), and the pull read's bands do not take it back out: a row is pulled from where the party stands,
+    // not from its own point, so its pack fights at the party's stand and the survivor of that fight may stand past
+    // the radius, past kPullRowAliveYd (40), a floor down the ramp, or running at low health. A unit the step never
+    // fought keeps the old rings (spawn-owned within them).
+    in = PullReadIn();
+    in.fromPoint = 35.0f;
+    in.fromPoint2d = 33.0f;
+    in.dz = 2.0f;
+    in.foughtThisStep = true; // the step recorded it in combat
+    CHECK(ClassifyPullRead(in, 20.5f, 10.0f) == PullRead::Residue);
+    CHECK(ClassifyPullRead(in, 20.5f, 0.0f) == PullRead::Residue);
+    // ... a damaged unit the step never fought (an earlier row's survivor) is no residue: a fight is recorded by its
+    // handle, not by its health, so a skipped pack's damaged body is not re-pulled.
+    in = PullReadIn();
+    in.fromPoint = 30.0f;
+    in.fromPoint2d = 30.0f;
+    in.dz = 2.0f;
+    CHECK(ClassifyPullRead(in, 10.0f, 0.0f) == PullRead::Left);
+    // ... a full-health unit the step never fought, 30 yd out (past the band, inside the 40 yd row band), is a pack
+    // it skipped, not residue.
+    in = PullReadIn();
+    in.fromPoint = 30.0f;
+    in.fromPoint2d = 30.0f;
+    in.dz = 2.0f;
+    CHECK(ClassifyPullRead(in, 10.0f, 5.0f) == PullRead::Left);
+    CHECK(ClassifyPullRead(in, 10.0f, 0.0f) == PullRead::Left);
+    // ... fought on this step at full health, or spawn-owned by the step (its spawn in the radius), still counts.
+    in.foughtThisStep = true;
+    CHECK(ClassifyPullRead(in, 10.0f, 5.0f) == PullRead::Residue);
+    CHECK(ClassifyPullRead(in, 10.0f, 0.0f) == PullRead::Residue);
+    in = PullReadIn();
+    in.fromPoint = 30.0f;
+    in.fromPoint2d = 30.0f;
+    in.dz = 2.0f;
+    in.hasSpawn = true;
+    in.spawnYd = 10.5f;
+    CHECK(ClassifyPullRead(in, 10.0f, 5.0f) == PullRead::Patroller); // the step's own spawn: waited for, not skipped
+    CHECK(ClassifyPullRead(in, 10.0f, 0.0f) == PullRead::Residue);
+    in = PullReadIn();
+    in.fromPoint = 41.0f;
+    in.fromPoint2d = 41.0f;
+    in.dz = 2.0f;
+    CHECK(ClassifyPullRead(in, 20.5f, 10.0f) == PullRead::Left);
+    PullReadIn fled = PullReadIn();
+    fled.fromPoint = 35.0f;
+    fled.fromPoint2d = 35.0f;
+    fled.dz = 2.0f;
+    fled.fleeing = true;
+    CHECK(ClassifyPullRead(fled, 20.5f, 10.0f) == PullRead::Left);
+    // ... the same runner the step fought is residue at 35 yd, or past the 40 yd ring: it fought here, and a
+    // fight-end must not pass while it stands alive and attackable.
+    PullReadIn foughtFled = fled;
+    foughtFled.foughtThisStep = true;
+    CHECK(ClassifyPullRead(foughtFled, 20.5f, 10.0f) == PullRead::Residue);
+    foughtFled.fromPoint = 44.6f;
+    foughtFled.fromPoint2d = 44.0f;
+    CHECK(ClassifyPullRead(foughtFled, 13.7f, 10.0f) == PullRead::Residue);
+    CHECK(ClassifyPullRead(foughtFled, 13.7f, 0.0f) == PullRead::Residue);
+    // ... on the ramp's next floor (the wall's fight drags a unit down), and past the spawn its unit rows name.
+    PullReadIn foughtBelow = foughtFled;
+    foughtBelow.dz = 12.0f;
+    CHECK(ClassifyPullRead(foughtBelow, 13.7f, 10.0f) == PullRead::Residue);
+    foughtBelow.stepAuthoredSpawn = true;   // the step's rows name a 6234 spawn
+    foughtBelow.authoredSpawn = false;      // this one's spawn is another's: no unit of this step's, but it fought
+    CHECK(ClassifyPullRead(foughtBelow, 13.7f, 10.0f) == PullRead::Residue);
+    // ... and untouched: the same unit the step never fought, at the same spot, is a skipped pack's and stays left.
+    foughtBelow.foughtThisStep = false;
+    CHECK(ClassifyPullRead(foughtBelow, 13.7f, 10.0f) == PullRead::Left);
+    PullReadIn unfoughtFar = PullReadIn();
+    unfoughtFar.fromPoint = 44.6f;
+    unfoughtFar.fromPoint2d = 44.0f;
+    CHECK(ClassifyPullRead(unfoughtFar, 13.7f, 10.0f) == PullRead::Left);
+    PullReadIn above = PullReadIn();
+    above.fromPoint = 35.0f;
+    above.fromPoint2d = 35.0f;
+    above.dz = 15.0f;
+    CHECK(ClassifyPullRead(above, 20.5f, 10.0f) == PullRead::Left);
+    // The row bound to its authored spawn (the plan's unit rows): a live 7849 patrol of ANOTHER spawn whose loop
+    // passes 71 yd from a 70 yd stand is not this step's unit, band or waypoint rule notwithstanding; the step's
+    // own spawn (20030144, its unit row) stays a patroller. No unit rows read: today's entry rule stands.
+    PullReadIn stranger = PullReadIn();
+    stranger.fromPoint = 71.0f;
+    stranger.fromPoint2d = 71.0f;
+    stranger.hasSpawn = true;
+    stranger.spawnYd = 71.0f;
+    stranger.ownWaypoint = true;
+    stranger.stepAuthoredSpawn = true;
+    CHECK(ClassifyPullRead(stranger, 70.0f, 10.0f) == PullRead::Left);
+    CHECK(ClassifyPullRead(stranger, 70.0f, 0.0f) == PullRead::Left);
+    stranger.authoredSpawn = true;
+    CHECK(ClassifyPullRead(stranger, 70.0f, 10.0f) == PullRead::Residue);
+    CHECK(ClassifyPullRead(stranger, 70.0f, 0.0f) == PullRead::Patroller);
+    PullReadIn unbound = PullReadIn();
+    unbound.fromPoint = 71.0f;
+    unbound.fromPoint2d = 71.0f;
+    unbound.ownWaypoint = true;
+    CHECK(ClassifyPullRead(unbound, 70.0f, 0.0f) == PullRead::Patroller);
 }
 
 // --- Zul'Gurub walk 3 (2026-10-30, run.log 252-253, 400-401): two Bloodseeker Bats (11368) flew 12-20 yd above a
@@ -24673,7 +25965,7 @@ static void TestFlyingUnitOverTheCentresFloorIsResidue()
     f.packResidue = {Residue(0xc001, 11368, 21.0f, 6.7f, -12160.4f, -1484.6f, 150.9f)};
     CHECK(Tick(r, f) == "pullback 49153");
     CHECK(r.step == 0);
-    CHECK(r.note == "pack not cleared: 1 left within 30.5 yd of the pull centre (re-pull 1 of 3); pulling 11368");
+    CHECK(r.note == "pack not cleared: 1 left within 40.0 yd of the pull centre (re-pull 1 of 3); pulling 11368");
 }
 
 static void TestFlyingUnitOverAnotherFloorIsNotResidue()
@@ -24698,6 +25990,45 @@ static void TestFlyingUnitOverAnotherFloorIsNotResidue()
     CHECK(r.step == 1);
     CHECK(r.note == "pack cleared; nearest of its units left: 11368 0x000000000000c001 6.7 yd from the centre, "
                     "21.1 yd in 3D, 20.0 yd above (flying over another floor)");
+}
+
+// --- Gnomeregan's wall (12-05, live): a row is pulled from where the party stands, not from its own point, so its
+// pack walked ~45 yd and fought at the party's stand. The fight ended with one hostile at 8 % beside the party; it
+// stood past the 40 yd row ring and past the radius, was no unit and no residue, and the step cleared ("fight-end
+// engaged 6212 0 %, 6234 8 %, 8035 100 %; kills 1") while the walk after it re-pulled the same pack. A unit the
+// step fought is residue wherever it stands: the step is not over and the pull goes out again.
+
+static void TestFoughtSurvivorPastTheRowRingHoldsTheStep()
+{
+    DungeonPlan plan = ZgPlateauPlan();
+    Run r = Start(&plan);
+    Facts f = ZgParty();
+    f.packResidue = {Residue(0xc002, 11368, 12.0f, 44.6f, -12160.4f, -1484.6f, 130.9f)};
+    CHECK(Tick(r, f) == "pullback 49154");
+    CHECK(r.step == 0);
+    CHECK(r.note == "pack not cleared: 1 left within 44.6 yd of the pull centre (re-pull 1 of 3); pulling 11368");
+    // The step waits for a survivor it cannot pull (a runner at low health, one settling home): its own repull cap
+    // and the step's idle ceiling bound the wait.
+    DungeonPlan plan2 = ZgPlateauPlan();
+    Run r2 = Start(&plan2);
+    Facts f2 = ZgParty();
+    UnitFact settling = Residue(0xc003, 11368, 12.0f, 44.6f, -12160.4f, -1484.6f, 130.9f);
+    settling.evading = true;
+    f2.packResidue = {settling};
+    CHECK(Tick(r2, f2).empty());
+    CHECK(r2.step == 0);
+    CHECK(r2.note == "waiting for the pack to settle (1 left within 44.6 yd of the pull centre: 11368 0x000000000000c003)");
+    // One the row's summoner left that cannot be attacked is no fight of the step's: the step clears, so a trap (a
+    // mine) never holds it to the idle ceiling. Health plays no part.
+    DungeonPlan plan3 = ZgPlateauPlan();
+    Run r3 = Start(&plan3);
+    Facts f3 = ZgParty();
+    UnitFact trap = Residue(0xc004, 8035, 5.0f, 10.0f, -12160.0f, -1484.0f, 130.9f);
+    trap.attackable = false;
+    f3.packResidue = {trap};
+    CHECK(Tick(r3, f3).empty());
+    CHECK(r3.step == 1);
+    CHECK(r3.note.compare(0, 12, "pack cleared") == 0);
 }
 
 static void TestGroundUnitAboveTheBandIsUnchanged()
@@ -24770,7 +26101,7 @@ static void TestPackResidueIsPulledBeforePackCleared()
     f.packResidue = {Residue(0xc001, 11368, 29.3f, 23.2f, -12155.5f, -1455.09f, 130.6f)};
     CHECK(Tick(r, f) == "pullback 49153");
     CHECK(r.step == 0);
-    CHECK(r.note == "pack not cleared: 1 left within 30.5 yd of the pull centre (re-pull 1 of 3); pulling 11368");
+    CHECK(r.note == "pack not cleared: 1 left within 40.0 yd of the pull centre (re-pull 1 of 3); pulling 11368");
     f.packResidue.clear();
     r.phase = Phase::Begin;
     CHECK(Tick(r, f).empty());
@@ -24813,8 +26144,9 @@ static void TestPackResidueCapPauses()
     CHECK(pulls == 3 && r.state == State::Running);
     CHECK(Tick(r, f).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note == "pack not cleared after 3 re-pulls: 2 left within 30.5 yd of the pull centre "
-        "(11368 0x000000000000c001 23.2 yd, 11368 0x000000000000bfff 24.0 yd): clear it, then .bot run resume, or .bot run skip");
+    CHECK(r.note == "pack left alive: 11368 hp not read 0x000000000000c001 23.2 yd, 11368 hp not read "
+        "0x000000000000bfff 24.0 yd (2 left within 40.0 yd of the pull centre; 3 re-pulls did not clear it): "
+        "clear it, then .bot run resume, or .bot run skip");
 }
 
 // --- Zul'Gurub walk 5 (2026-10-30, run.log 352-367 and 592-614): Bloodseeker Bats (11368) hovering over the centre's
@@ -24930,8 +26262,8 @@ static void TestAloftResidueAtTheCapIsLeftNotPaused()
         }
         CHECK(Tick(m, mf).empty());
         CHECK(m.state == State::Paused);
-        CHECK(m.note == "pack not cleared after 3 re-pulls: 1 left within 30.5 yd of the pull centre "
-            "(11368 0x000000000000bfff 24.0 yd): clear it, then .bot run resume, or .bot run skip");
+        CHECK(m.note == "pack left alive: 11368 hp not read 0x000000000000bfff 24.0 yd (1 left within 40.0 yd of the "
+            "pull centre; 3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
     }
     // Two fliers: the nearest takes all three re-pulls; the other, never pulled, is not waived: the cap pauses for
     // it (Codex review of the walk 5 fix).
@@ -24946,8 +26278,8 @@ static void TestAloftResidueAtTheCapIsLeftNotPaused()
         }
         CHECK(Tick(m, mf).empty());
         CHECK(m.state == State::Paused);
-        CHECK(m.note == "pack not cleared after 3 re-pulls: 1 left within 30.5 yd of the pull centre "
-            "(11368 0x000000000000c004 22.0 yd): clear it, then .bot run resume, or .bot run skip");
+        CHECK(m.note == "pack left alive: 11368 hp not read 0x000000000000c004 22.0 yd (1 left within 40.0 yd of the "
+            "pull centre; 3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
         CHECK(m.residueOutOfReach.count(0xc001) && !m.residueOutOfReach.count(0xc004));
     }
 }
@@ -24961,7 +26293,7 @@ static void TestReachableFlierStillRepulls()
     Facts f = ZgParty();
     f.packResidue = {Walk5Bat(0xc001, 21.0f, 6.7f)};
     CHECK(Tick(r, f) == "pullback 49153");
-    CHECK(r.note == "pack not cleared: 1 left within 30.5 yd of the pull centre (re-pull 1 of 3); pulling 11368");
+    CHECK(r.note == "pack not cleared: 1 left within 40.0 yd of the pull centre (re-pull 1 of 3); pulling 11368");
     r.phase = Phase::Begin; // no refusal: the pull drew no fight this time
     CHECK(Tick(r, f) == "pullback 49153");
     CHECK(r.packRepulls == 2 && r.state == State::Running);
@@ -24971,15 +26303,20 @@ static void TestReachableFlierStillRepulls()
     CHECK(r.step == 1 && r.note == "pack cleared");
 }
 
-static void TestPackClearGateOff()
+// The pack-clear band off (AiPlayerbot.DungeonRunPackClearMarginYd = 0) no longer ends a pull step with one of its own
+// units left alive: the row's own 40 yd rule (kPullRowAliveYd) holds whatever the key says (the 40 yd reach is the
+// facts' classification, ClassifyPullRead's cases above).
+static void TestPackClearGateOffStillHoldsTheRowsOwnUnit()
 {
-    DungeonPlan plan = ZgPlateauPlan();
-    Run r = Start(&plan);
-    Facts f = ZgParty();
-    f.packClearMarginYd = 0.0f;
-    f.packResidue = {Residue(0xc001, 11368, 29.3f, 23.2f, -12155.5f, -1455.09f, 130.6f)};
-    CHECK(Tick(r, f).empty());
-    CHECK(r.step == 1 && r.note == "pack cleared");
+    {
+        DungeonPlan plan = ZgPlateauPlan();
+        Run r = Start(&plan);
+        Facts f = ZgParty();
+        f.packClearMarginYd = 0.0f;
+        f.packResidue = {Residue(0xc001, 11368, 29.3f, 23.2f, -12155.5f, -1455.09f, 130.6f)};
+        CHECK(Tick(r, f) == "pullback 49153");
+        CHECK(r.step == 0 && r.packRepulls == 1);
+    }
 }
 
 static void TestResidueInAnotherStepsRadiusIsLeft()
@@ -25329,6 +26666,109 @@ static void TestFightStepEndWaitsOnResidue()
     CHECK(FightStepEnd(r, f, plan.steps[0]) == FightEnd::NotYet);
     f.packResidue.clear();
     CHECK(FightStepEnd(r, f, plan.steps[0]) == FightEnd::Cleared);
+}
+
+// 2026-12-04 Gnomeregan wall, pull group 6: the fight ended with its Dark Iron Agent at 13 % and a Mechanized Guardian
+// at 5 % left alive 25-38 yd from the pull point; the step ended "cleared" and the run walked on (the agent then killed
+// the party during the next step). The row's own unit inside kPullRowAliveYd now keeps the step open, the residue pull
+// goes out for it, and a unit the re-pulls could not clear is named with its hp before the next step.
+static void TestPullRowLeftAliveBlocksTheStep()
+{
+    DungeonPlan plan = ZgPlateauPlan();
+    Run r = Start(&plan);
+    Facts f = ZgParty();
+    UnitFact agent = Residue(0xabc1, 11368, 38.0f, 35.0f, -12130.0f, -1460.0f, 130.9f);
+    agent.health = 13;
+    agent.maxHealth = 100;
+    f.packResidue = {agent};
+    CHECK(FightStepEnd(r, f, plan.steps[0]) == FightEnd::NotYet);
+    CHECK(Tick(r, f) == "pullback 43969");
+    CHECK(r.step == 0);
+    r.phase = Phase::Begin;
+    for (int i = 1; i < 3; ++i)
+    {
+        CHECK(Tick(r, f) == "pullback 43969");
+        r.phase = Phase::Begin;
+    }
+    CHECK(r.state == State::Running && r.packRepulls == 3);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(r.note == "pack left alive: 11368 13% 0x000000000000abc1 35.0 yd (1 left within 40.0 yd of the pull centre; "
+        "3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+}
+
+// An earlier row's survivor, damaged and dragged out of its own row's radius: the plan's ownership is its spawn's,
+// not where the fight left it, so the current pull row neither re-pulls it nor pauses over it. A unit with no spawn
+// of its own keeps the old (current position) answer.
+static void TestDisplacedSurvivorOwnedBySpawn()
+{
+    DungeonPlan plan;
+    PlanStep p0 = PullStep(0.0f, {11368});
+    p0.y = 0.0f;
+    p0.z = 0.0f;
+    p0.radius = 5.0f;
+    PlanStep m1 = Step(PlanStepKind::Move, 50.0f, 0.0f, 0.0f);
+    PlanStep p2 = PullStep(100.0f, {11368});
+    p2.y = 0.0f;
+    p2.z = 0.0f;
+    p2.radius = 5.0f;
+    plan.steps = {p0, m1, p2};
+    Run r = Start(&plan, 2);
+    Facts f = Party(0);
+    UnitFact u = Residue(0xd001, 11368, 20.0f, 20.0f, 60.0f, 0.0f, 0.0f); // displaced to x 60
+    u.health = 13;
+    u.maxHealth = 100;
+    u.hasSpawn = true;
+    u.spawnX = 0.0f; // spawned in step 0's own radius
+    u.spawnY = 0.0f;
+    u.spawnZ = 0.0f;
+    f.packResidue = {u};
+    CHECK(!PackResidueOpenUnit(r, f, u));
+    // The same body with no spawn of its own: nothing authored owns it, so it is open as before.
+    u.hasSpawn = false;
+    CHECK(PackResidueOpenUnit(r, f, u));
+}
+
+// The handles recorded in combat are kept for the whole step (the glue's pull read needs them as the "this step
+// fought it" evidence), not dropped with the fight; a step change starts the record over.
+static void TestStepFoughtHandlesAreKeptForTheStep()
+{
+    DungeonPlan plan = ZgPlateauPlan();
+    Run r = Start(&plan);
+    Facts f = ZgParty();
+    f.seen = true;
+    UnitFact u = Unit(0xe001, 11368, 12.0f);
+    u.x = -12150.0f;
+    u.y = -1470.0f;
+    u.z = 130.9f;
+    f.units = {u};
+    f.engagedUnits = {u};
+    f.engagedRead = true;
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    Tick(r, f);
+    CHECK(r.stepFoughtGuids.count(0xe001) == 1);
+    // The combat drops: the fight's own set clears, the step's record stays.
+    Facts calm = ZgParty();
+    calm.seen = true;
+    Tick(r, calm);
+    CHECK(r.stepFoughtGuids.count(0xe001) == 1);
+}
+
+// A residue unit no pull can pick (stealthed) is named in the settle note: a bare count left a live run waiting out
+// the step's 300 s idle cap without knowing which unit held it.
+static void TestSettleNoteNamesTheUnpullableResidue()
+{
+    DungeonPlan plan = ZgPlateauPlan();
+    Run r = Start(&plan);
+    Facts f = ZgParty();
+    UnitFact u = Residue(0xc001, 11368, 21.0f, 6.7f, -12160.4f, -1484.6f, 130.9f);
+    u.stealthed = true;
+    f.packResidue = {u};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(r.note == "waiting for the pack to settle (1 left within 40.0 yd of the pull centre: "
+                    "11368 0x000000000000c001)");
 }
 
 static void TestZeroPullClearNamesNearestLeft()
@@ -41685,6 +43125,8 @@ static void TestClearedPullEndsWhileUnrelatedUnitsFight()
     f.engagedUnits = {Unit(0x900, 14826, 10)};
     f.ownFightRead = true;
     f.ownFightUnits = {{0x101, OwnUnitState::Dead}};
+    f.stepFightRead = true;
+    f.stepFightUnits = {{0x101, OwnUnitState::Dead}};
     r.fightMs = kFightCapMs + 5000;
     Tick(r, f);
     CHECK(r.state == State::Running && r.step == 1 && r.note == "pack cleared");
@@ -41826,6 +43268,8 @@ static void TestNewPullIsNotBypassedByTheEarlierFight()
     f.engagedUnits = {Unit(0x900, 14826, 10)};
     f.ownFightRead = true;
     f.ownFightUnits = {{0x101, OwnUnitState::Dead}};
+    f.stepFightRead = true;
+    f.stepFightUnits = {{0x101, OwnUnitState::Dead}};
     r.fightMs = kFightCapMs + 5000;
     Tick(r, f);
     CHECK(r.step == 1 && r.state == State::Running);
@@ -41942,6 +43386,8 @@ static void TestOwnFightHoldsAndTheRestRunsAfterIt(bool stale)
     f.units.clear();
     f.ownFightRead = true;
     f.ownFightUnits = {{0x101, OwnUnitState::Dead}};
+    f.stepFightRead = true;
+    f.stepFightUnits = {{0x101, OwnUnitState::Dead}};
     f.minHealerManaPct = 10;
     f.minHealthPct = 30;
     if (stale)
@@ -41986,6 +43432,8 @@ static void TestClearedPullPastTheCeilingStillRests()
     f.engagedUnits = {Unit(0x900, 14826, 10)};
     f.ownFightRead = true;
     f.ownFightUnits = {{0x101, OwnUnitState::Dead}};
+    f.stepFightRead = true;
+    f.stepFightUnits = {{0x101, OwnUnitState::Dead}};
     f.minHealerManaPct = 10;
     f.minHealthPct = 30;
     r.fightMs = kFightCapMs + 5000;
@@ -42116,6 +43564,8 @@ static void TestMidFightReEntryKeepsTheFightStart()
     f.engagedUnits = {Unit(0x900, 14826, 10)};
     f.ownFightRead = true;
     f.ownFightUnits = {{0x101, OwnUnitState::Dead}};
+    f.stepFightRead = true;
+    f.stepFightUnits = {{0x101, OwnUnitState::Dead}};
     r.fightMs = kFightCapMs + 5000;
     Tick(r, f);
     CHECK(r.step == 1 && r.state == State::Running);
@@ -42191,6 +43641,8 @@ static void TestBossDownEndsTheRowThoughTrollsKeepFighting()
     f.engagedUnits = {Unit(0x900, 14826, 10)};
     f.ownFightRead = true;
     f.ownFightUnits = {{0x101, OwnUnitState::Dead}};
+    f.stepFightRead = true;
+    f.stepFightUnits = {{0x101, OwnUnitState::Dead}};
     r.fightMs = kFightCapMs + 5000;
     Tick(r, f);
     CHECK(r.step == 1 && r.state == State::Running);
@@ -42971,6 +44423,8 @@ static void TestFruitlessFightsEndTheRow()
     CHECK(c.step == 0 && c.phase == Phase::Rest);
     k.units.clear(); // the last unit died as the fight broke off
     k.engagedUnits.clear();
+    k.stepFightRead = true;
+    k.stepFightUnits = {{42, OwnUnitState::Dead}};
     k.minHealthPct = 100;
     for (int i = 0; i < 10 && c.step == 0; ++i)
         Tick(c, k);
@@ -46387,6 +47841,32 @@ int main()
     TestClassifyPullRead();
     TestFlyingUnitOverTheCentresFloorIsResidue();
     TestFlyingUnitOverAnotherFloorIsNotResidue();
+    TestFoughtSurvivorPastTheRowRingHoldsTheStep();
+    TestAFightJoinerAndATrapInTheStepFightRecord();
+    TestFoughtSurvivorOutsideTheReadHoldsTheRow();
+    TestUnengagedPullPackIsNotCleared();
+    TestGivenUpOrUnpullableOwnUnitsDoNotHold();
+    TestUnresolvedOwnUnitIsGoneForTheHold();
+    TestHoldPullsTheSurvivorThenPauses();
+    TestATrapAloneDoesNotHoldThePullRow();
+    TestResidueOutOfReachUnitNeverHolds();
+    TestHoldPullRefusedUnreachableLeavesItForTheStep();
+    TestUnengagedSpawnHoldIsBounded();
+    TestCutReadSurvivorIsRecordedAndPulledAgain();
+    TestStepFightRecordKeepsLaterRowsAndTrapsOut();
+    TestFleeingOwnEntryUnitIsNotLeft();
+    TestPackSpawnBeyondTheBandHoldsTheRow();
+    TestStaleCombatTickDoesNotClearAHeldPackRow();
+    TestWaitClearHoldsOnItsGuardSpawnsById();
+    TestStepHoldTextNamesTheRuleAndTheIds();
+    TestLaterRowUnitThatRunsToTheStandIsNeverTheRowsSurvivor();
+    TestWaitClearIgnoresASpawnTheRunGaveUpOn();
+    TestHoldTextOnlyWhenTheReadListsNothingOpen();
+    TestUnfoughtSpawnDoesNotBlockTheFightExit();
+    TestUnfoughtSpawnDoesNotPreemptTheFruitlessPause();
+    TestPatrolAndLeftSpawnsNeverHold();
+    TestFoughtSurvivorKeepsThePauseWithItsSpawnNamed();
+    TestIdleCeilingPauseNamesTheHold();
     TestGroundUnitAboveTheBandIsUnchanged();
     TestAirborneFloorAskedOnlyAboveTheBand();
     TestPullStepWaitsForItsOwnPatrolAtTheFarEnd();
@@ -46397,7 +47877,7 @@ int main()
     TestStepUnitRefusalAfterResiduePullKeepsTheApproach();
     TestAloftResidueAtTheCapIsLeftNotPaused();
     TestReachableFlierStillRepulls();
-    TestPackClearGateOff();
+    TestPackClearGateOffStillHoldsTheRowsOwnUnit();
     TestResidueInAnotherStepsRadiusIsLeft();
     TestPassedResidueIsNamed();
     TestSpawnOwnedPatrollerCapPauses();
@@ -46414,6 +47894,10 @@ int main()
     TestStragglerPullWaitsAtTheLoopPointForThePatrolToComeNear();
     TestSpawnOwnedPatrollerGateOffUsesTheOldRule();
     TestFightStepEndWaitsOnResidue();
+    TestPullRowLeftAliveBlocksTheStep();
+    TestDisplacedSurvivorOwnedBySpawn();
+    TestStepFoughtHandlesAreKeptForTheStep();
+    TestSettleNoteNamesTheUnpullableResidue();
     TestZeroPullClearNamesNearestLeft();
     TestNoPatrollerWaitWithoutALivingHostilePatroller();
     TestBigPackStandWalkWaitsForTheParty();
@@ -46488,6 +47972,9 @@ int main()
     TestUnreachableMoveDetours();
     TestPullGatherAndFight();
     TestLeadHoldsStayWhileResting();
+    TestRestFullGate();
+    TestRestFullHoldsAfterAFight();
+    TestRestEndNote();
     TestRestFightLeavesTheLeadOffStay();
     TestRestFightFocusLeavesTheLeadOffStay();
     TestRestStaleCombatStillHoldsTheLead();
@@ -46640,6 +48127,8 @@ int main()
     TestWaitClearCountsEveryHostileInRadius();
     TestWaitClearTimeoutDropsUnfoughtHostiles();
     TestWaitClearEngagedPausesAtTimeout();
+    TestWaitClearBoundToTheSpawnSurvivor();
+    TestWaitClearRoamingPatrollerDoesNotHold();
     TestTeamFlags();
     TestOtherTeamBossIsLookedAtAndFoughtUnlessFriendly();
     TestRefusedGatherIsRetriedOnceThenLeftOut();

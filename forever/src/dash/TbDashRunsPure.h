@@ -43,7 +43,7 @@ struct EventView
     int64_t atUnix = 0;
     int step = -1;          // 0-based plan step, -1 = none
     int leg = -1;           // leg id, -1 = none
-    std::string kind;       // start | step | pull | fight-end | rest | death | wipe | revive | pause | resume | done | stop | event-hp
+    std::string kind;       // start | step | pull | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | event-hp
     std::string why;
 };
 

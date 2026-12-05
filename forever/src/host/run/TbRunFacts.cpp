@@ -1485,9 +1485,112 @@ std::vector<DungeonRun::DoorFact> const& InstanceDoors(uint32 mapId)
 class CoreStepWorld : public fx::StepWorld
 {
 public:
-    CoreStepWorld(Ctx& c, Facts const& f) : _c(c), _f(f) {}
+    CoreStepWorld(Ctx& c, Facts const& f) : _c(c), _f(f)
+    {
+        // The current step's authored spawn identity (PullReadIn::stepAuthoredSpawn/authoredSpawn): the step's unit
+        // rows, matched to this map's spawns. A patroller of another spawn of the entry is none of the step's.
+        ai::DungeonPlan const* plan = c.rec->run.plan;
+        ai::PlanStep const* const step = DungeonRun::FactStep(c.rec->run);
+        if (!plan || !c.map || c.map->GetId() != plan->map || !step)
+            return;
+        std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(plan->name, c.map, false);
+        if (!held)
+            return;
+        for (UnitCheck const& u : held->units)
+        {
+            if (u.leg != step->leg || u.seq != step->seq || u.result == UnitResult::Missing || !u.spawnId)
+                continue;
+            _authored[u.entry].insert(u.spawnId);
+        }
+        // The pack-clear hold's spawns: exact matches only. A Near match is another pack's or a skipped pack's spawn
+        // within 15 yd, never the row's own.
+        _packSpawnRows = MatchedSpawnsOfStep(*held, step->leg, step->seq);
+        // A wait_clear row guards the pack the pull row before it took (its exactly matched spawns, wherever they stand)
+        // and every indexed spawn inside its own radius. The spawn bound is by spawn id, not by what a scan near the lead
+        // saw (the Gnomeregan wall's 6232: a follower of a waypoint leader, 20 yd off its spawn, read as roaming).
+        if (step->kind == ai::PlanStepKind::WaitClear)
+        {
+            std::size_t const index = static_cast<std::size_t>(step - plan->steps.data());
+            if (index < plan->steps.size())
+            {
+                for (std::size_t i = index; i-- > 0;)
+                {
+                    ai::PlanStep const& before = plan->steps[i];
+                    if (before.kind == ai::PlanStepKind::Pull && before.leg == step->leg)
+                    {
+                        _waitRows = MatchedSpawnsOfStep(*held, before.leg, before.seq);
+                        break;
+                    }
+                    if (before.kind != ai::PlanStepKind::WaitClear)
+                        break;
+                }
+            }
+            for (SpawnAround const& around : SpawnsAroundOnMap(c.map, step->x, step->y, step->z,
+                     step->radius + DungeonRun::kSpawnOwnTolYd, DungeonRun::kWaitGuardZYd))
+            {
+                bool known = false;
+                for (StepPackSpawn const& have : _waitRows)
+                    known = known || have.spawnId == around.spawnId;
+                if (!known)
+                    _waitRows.push_back(StepPackSpawn{ around.spawnId, around.entry, std::string() });
+            }
+        }
+    }
 
     fx::PathObs PathFromLead(float x, float y, float z) override { return QueryPath(_c, _c.lead, x, y, z); }
+
+    // One spawn of a row, resolved by spawn id with its creature. False: the map does not know it (unloaded, never
+    // spawned): unread, never dead.
+    bool ReadSpawnFact(StepPackSpawn const& row, DungeonRun::PackSpawnFact& fact)
+    {
+        fact.spawnId = row.spawnId;
+        fact.entry = row.entry;
+        fact.role = row.role;
+        if (Creature* creature = _c.map->GetCreatureBySpawnId(row.spawnId))
+        {
+            fact.guid = _c.H(creature->GetGUID());
+            fact.alive = creature->IsAlive();
+            fact.hostile = !sServerFacade.IsFriendlyTo(creature, _c.lead);
+            fact.attackable = !_c.judge || _c.judge->IsValidAttackTarget(creature);
+            return true;
+        }
+        if (_c.map->GetCreatureRespawnTime(row.spawnId) > GameTime::GetGameTime())
+        {
+            fact.alive = false; // dead, its body gone: the respawn is pending
+            return true;
+        }
+        return false;
+    }
+
+    bool PackSpawns(std::vector<DungeonRun::PackSpawnFact>& out) override
+    {
+        for (StepPackSpawn const& row : _packSpawnRows)
+        {
+            DungeonRun::PackSpawnFact fact;
+            if (ReadSpawnFact(row, fact))
+                out.push_back(fact);
+        }
+        return !out.empty();
+    }
+
+    // wait_clear: its guard spawns by spawn id (the constructor listed them). A spawn that walks its own waypoint path
+    // (the spawn's own creature_addon PathId != 0) leaves the row as it walks and guards
+    // nothing; every other movement type, a follower of a waypoint leader included, stays bound to its spawn.
+    bool WaitClearSpawns(ai::PlanStep const& /*step*/, std::vector<DungeonRun::PackSpawnFact>& out) override
+    {
+        for (StepPackSpawn const& row : _waitRows)
+        {
+            // The spawn's own creature_addon path, as the core reads it for the spawn (the template's addon is no
+            // spawn's own path).
+            CreatureAddon const* const addon = sObjectMgr->GetCreatureAddon(row.spawnId);
+            if (addon && addon->PathId)
+                continue;
+            DungeonRun::PackSpawnFact fact;
+            if (ReadSpawnFact(row, fact))
+                out.push_back(fact);
+        }
+        return !out.empty();
+    }
 
     bool LeadSees(float x, float y, float z) override
     {
@@ -1509,7 +1612,14 @@ public:
                 break;
             }
             ++_c.R().creaturesSeen;
-            out.push_back(ObserveCreature(_c, creature));
+            fx::CreatureObs o = ObserveCreature(_c, creature);
+            auto const authored = _authored.find(o.entry);
+            if (authored != _authored.end())
+            {
+                o.stepAuthoredSpawn = true;
+                o.authoredSpawn = authored->second.count(creature->GetSpawnId()) != 0;
+            }
+            out.push_back(o);
         }
         return out;
     }
@@ -1857,6 +1967,24 @@ public:
             o.x = unit->GetPositionX();
             o.y = unit->GetPositionY();
             o.z = unit->GetPositionZ();
+            o.entry = unit->GetEntry();
+            Creature* const creature = static_cast<Creature*>(unit);
+            if (CreatureData const* data = creature->GetCreatureData())   // the DB row's spawn point
+            {
+                o.hasSpawn = true;
+                o.spawnX = data->spawnPoint.GetPositionX();
+                o.spawnY = data->spawnPoint.GetPositionY();
+                o.spawnZ = data->spawnPoint.GetPositionZ();
+            }
+            // A waypoint patroller leaves the step's radius as it walks, so its spawn never guards the wait: the row
+            // clears while it is away. A standing guard's spawn holds the row wherever a leash or a chase took it, and
+            // so does a creature that only wanders at random (its walk stays around its spawn). Same read as
+            // ObserveCreature's patrol role.
+            o.ownWaypoint = creature->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE;
+            if (CreatureGroup* group = creature->GetFormation())
+                if (Creature* leader = group->GetLeader())
+                    if (leader != creature && leader->IsAlive() && leader->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE)
+                        o.followsWaypointLeader = true;
             if (unit->IsInCombat())
             {
                 if (Unit* victim = unit->GetVictim())
@@ -1948,6 +2076,11 @@ public:
 private:
     Ctx& _c;
     Facts const& _f;
+    // The current step's authored unit rows by entry: entry -> its spawn ids (see the constructor).
+    std::map<std::uint32_t, std::unordered_set<std::uint32_t>> _authored;
+    // ... and the exact matches alone, with entry and role, for the pack-clear hold.
+    std::vector<StepPackSpawn> _packSpawnRows;
+    std::vector<StepPackSpawn> _waitRows;
 };
 
 void ReadStep(Ctx& c, Facts& f)
@@ -1962,6 +2095,42 @@ void ReadStep(Ctx& c, Facts& f)
     lead.alive = c.lead->IsAlive();
     lead.mapId = c.lead->GetMapId();
     lead.name = c.lead->GetName();
+    // The step's OWN fight record (Run::stepOwnFought), one object lookup per recorded guid on the run's map: ReadStep
+    // runs every tick, in and out of combat, so a pull row sees a survivor that left the pull scan. A handle past the
+    // lookup cap stays Unknown, which never reads as gone.
+    if (c.map && run.plan && c.map->GetId() == run.plan->map && !run.stepOwnFought.empty())
+    {
+        f.stepFightRead = true;
+        std::size_t lookups = 0;
+        for (std::uint64_t handle : run.stepOwnFought)
+        {
+            DungeonRun::OwnUnitFact fact;
+            fact.guid = handle;
+            if (lookups++ < fx::kStepFightLookups)
+            {
+                ObjectGuid guid;
+                if (c.state->handles.Resolve(handle, guid))
+                {
+                    Unit* unit = ObjectAccessor::GetUnit(*c.lead, guid);
+                    fact.state = !unit ? DungeonRun::OwnUnitState::Gone
+                        : !unit->IsAlive() ? DungeonRun::OwnUnitState::Dead : DungeonRun::OwnUnitState::Alive;
+                    // What the hold needs to pull and name a survivor out of every read; a unit the lookup did not
+                    // find keeps none of it.
+                    if (unit)
+                    {
+                        fact.entry = unit->GetEntry();
+                        fact.x = unit->GetPositionX();
+                        fact.y = unit->GetPositionY();
+                        fact.z = unit->GetPositionZ();
+                        fact.health = std::uint32_t(unit->GetHealthPct());
+                        fact.hostile = !sServerFacade.IsFriendlyTo(unit, c.lead);
+                        fact.attackable = !c.judge || c.judge->IsValidAttackTarget(unit);
+                    }
+                }
+            }
+            f.stepFightUnits.push_back(fact);
+        }
+    }
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
 }

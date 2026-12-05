@@ -31,7 +31,7 @@ namespace run
 {
 constexpr size_t kEventRing = 1024;   // a 63-minute run overflowed 200 events; `events since=` names the oldest seq kept
 
-// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | bag-clear | event-hp, and since
+// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | bag-clear | event-hp, and since
 // slice 9 (package C9) open | object | loot | item | clear (a task or a wait step of the plan ended: `unit` = the object's or boss's entry, `why` = what it saw).
 // `step`, `leg` and `unit` are -1 when the event has none (the record then omits the key: an unknown number is never written as a number).
 struct RunEvent
@@ -118,6 +118,8 @@ struct RunRec
     DungeonRun::State seenState = DungeonRun::State::Running;
     DungeonRun::Phase seenPhase = DungeonRun::Phase::Begin;
     size_t seenStep = 0;
+    std::string seenHold;                        // the step hold the last `hold` event named (DungeonRun::StepHoldText); empty: none
+    size_t seenHoldStep = 0;                     // ... and the step it held
     bool seenCombat = false;
     // A fight-end event the kill grace still holds: its line goes out when the grace ends, so a kill that lands a
     // second after the fight is in it (Run::fightGraceOn).

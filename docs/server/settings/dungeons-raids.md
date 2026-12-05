@@ -356,13 +356,13 @@ Whether a party run gets the near-wipe stop.
 A run cannot be a raid on the ForeverCore build, so `0` means the near-wipe stop never happens.
 
 ### `AiPlayerbot.DungeonRunPackClearMarginYd`
-The band around a pull step's radius in which one of its living units still counts as left behind.
-**Default:** `10` · **Values:** `0` off, any number of yards up to `30` · **Restart:** needed
+The extra band around a pull step's radius in which one of its living units still counts as left behind.
+**Default:** `10` · **Values:** `0` no extra band, any number of yards up to `30` · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-A pull step is done only when none of its creatures stands within the step's radius plus this band (a unit hovering above the centre counts at any height). A leftover is pulled again up to [`AiPlayerbot.DungeonRunPackClearRepulls`](#aiplayerbotdungeonrunpackclearrepulls), otherwise it is named in the run's note so a human sees what was skipped.
+A pull step is done only when none of its creatures stands within the step's radius plus this band (a unit hovering above the centre counts at any height), and none of its own plan spawns stands alive, hostile and attackable for more than 60 s without having fought the step: a spawn the step's fight engaged is held and pulled again like a unit, and a patrol-role spawn or one the read classifies as Left never holds. A patroller the wait gave up on, a unit pulls passed and one given up as out of reach (a pullback refused unreachable included) never hold the row. A spawn the fight never engaged holds the row for at most 60 s, then the row clears naming the entry and spawn id it left behind. A unit of the step's own entry left alive within 40 yd of the pull point and not fled counts whatever this key says: it is the row's own pack, not another row's. A leftover is pulled again up to [`AiPlayerbot.DungeonRunPackClearRepulls`](#aiplayerbotdungeonrunpackclearrepulls), otherwise the run pauses and names it with its health percentage (`pack left alive: 6212 13% ...`) so a human sees what was skipped.
 
 </details>
 
@@ -370,7 +370,7 @@ A pull step is done only when none of its creatures stands within the step's rad
 How many residue pulls a pull step may send before it pauses for a human.
 **Default:** `3` · **Values:** `1`-`10` pulls · **Restart:** needed
 
-Only read while [`AiPlayerbot.DungeonRunPackClearMarginYd`](#aiplayerbotdungeonrunpackclearmarginyd) is above `0`.
+Read on every pull step: the row's own 40 yd rule holds with [`AiPlayerbot.DungeonRunPackClearMarginYd`](#aiplayerbotdungeonrunpackclearmarginyd) at `0` too. The same budget covers a survivor of the step's own fight that the pull read no longer lists (one that leashed home): each re-pull goes to it where it stands, and at the cap the run pauses naming its entry, handle and health. A re-pull of it refused as unreachable is a residue pull refused: the unit is left for the step (named in the clear note), the pull is given back, and the row clears as it would without the hold.
 
 ### `AiPlayerbot.DungeonRunPlaceUnstick`
 Puts a bot whose path is cut off beside its master instead of leaving it stuck.

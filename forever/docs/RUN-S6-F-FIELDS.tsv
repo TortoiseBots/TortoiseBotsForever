@@ -2,6 +2,7 @@ field	decl	class	status	static_reads	source_or_reason
 players	1564	A	filled	33	slots of the lead's group that are not host bots (Group.h:341, ObjectAccessor::FindPlayer)
 itemPlayer	1566	no	skipped	10	not read by an RFC run (players in the group (player-led / mixed runs)): the Facts() default stands
 lootTurnPlayer	1567	no	skipped	2	not read by an RFC run (players in the group (player-led / mixed runs)): the Facts() default stands
+unreadMemberSlots	2309	check	filled	7	a party slot whose member cannot be read this tick (RollUpParty)
 legNeedRead	1571	no	skipped	2	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 legNeedHolders	1576	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedRead	1581	no	skipped	4	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
@@ -62,10 +63,6 @@ approachIncomplete	1692	A	filled	1	one PathGenerator query toward the step point
 walkBackRescue	1695	A	forced	3	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
 stallGuards	1786	check	config	5	PlayerbotAIConfig DungeonRunStallGuards (default 0), copied once per read (TbRunFacts.cpp:280, TbRunFactsPure.h:139): the WalkTo no-motion guard drops a goal that gets no motion (DungeonRunPolicy.h:8720); the partial-route guards re-send a partial route with budget left and pause one whose budget is spent (8736, 9358-9373)
 healerPullGate	1717	A	forced	1	forced ON: the pull's healer gate (WC run 9, TbRunFactsPure.h ApplyConfig); the host reads each healer's sight line to the lead bot (MemberFact::healerSight, TbRunFacts.cpp)
-pullHealerMana	1897	A	config	1	PlayerbotAIConfig (AiPlayerbot.DungeonRunPullHealerManaPct), copied once per read
-pullHealerManaAfterDeath	1898	A	config	1	PlayerbotAIConfig (AiPlayerbot.DungeonRunPullHealerManaAfterDeathPct), copied once per read
-pullHealerWaitMs	1901	A	config	3	PlayerbotAIConfig (AiPlayerbot.DungeonRunPullHealerWs), copied once per read
-pullHealerFloor	1902	A	config	1	PlayerbotAIConfig (AiPlayerbot.DungeonRunPullHealerFloorPct), copied once per read
 walkBackPullCap	1721	A	forced	1	forced to kWalkBackPullCap (WC run 9, TbRunFactsPure.h ApplyConfig): ForeverCore respawns the dungeon's packs, so a walk back pulls the respawned packs on its way
 dryWalk	1698	no	forced	1	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
 teleportReturnYd	1702	A	forced	2	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
@@ -80,6 +77,10 @@ fetchReach	1715	no	skipped	2	not read by an RFC run (rescue, fetch, return, rejo
 fetchSpots	1716	no	skipped	8	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 fightForward	1718	A	config	1	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 lightRest	1721	A	config	2	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
+pullHealerMana	1900	A	config	2	PlayerbotAIConfig DungeonRunPullHealerMana (default 40), copied once per read
+pullHealerManaAfterDeath	1901	A	config	2	PlayerbotAIConfig DungeonRunPullHealerManaAfterDeath (default 70), copied once per read
+pullHealerWaitMs	1904	A	config	2	PlayerbotAIConfig DungeonRunPullHealerWaitSec (default 90), copied once per read
+pullHealerFloor	1905	A	config	2	PlayerbotAIConfig DungeonRunPullHealerFloor (default 20), copied once per read
 forwardRead	1728	yes	filled	1	PathGenerator query and a hostile scan on the tick after the policy asked (Run::fightForwardWanted, shortcutWanted)
 forwardFor	1729	yes	filled	1	PathGenerator query and a hostile scan on the tick after the policy asked (Run::fightForwardWanted, shortcutWanted)
 forwardPathOk	1730	yes	filled	1	PathGenerator query and a hostile scan on the tick after the policy asked (Run::fightForwardWanted, shortcutWanted)
@@ -184,7 +185,8 @@ eventNpcHealthPct	2134	no	skipped	0	not read by an RFC run (hold, ritual, event)
 eventNpcName	2199	no	skipped	0	not read by an RFC run (hold, ritual, event): the Facts() default stands (the escort NPC's own name, read from his gossip entry when he is not alive)
 escortAttackers	2137	no	skipped	2	not read by an RFC run (hold, ritual, event): the Facts() default stands
 escortAttackersRead	2138	no	skipped	0	not read by an RFC run (hold, ritual, event): the Facts() default stands
-clearUnits	1903	check	skipped	2	not read by an RFC run (hold, ritual, event): the Facts() default stands
+clearUnits	1903	check	filled	2	a wait_clear row's hostiles: the world scan around the lead and each creature's own DB spawn (the row guards a spawn in its radius, wherever a standing or random-moving creature has walked; a waypoint patroller's spawn is not guarded; Creature::GetDefaultMovementType, GetFormation)
+waitClearSpawns	2314	A	filled	1	a wait_clear row's guard spawns read by spawn id: the preceding pull row's exact-matched spawns plus the spawn index's spawns inside the row's radius, each with Map::GetCreatureBySpawnId or GetCreatureRespawnTime (alive/hostile/attackable/role); a spawn on its own waypoint path (creature_addon PathId) is left out
 carrier	1906	A	filled	77	the lead Player (Player::IsAlive, position, GetName, GetTeam)
 itemsSplit	1909	no	skipped	4	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 taskActStarted	1913	no	skipped	2	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
@@ -274,3 +276,14 @@ routeReturnStallMs	1765	no	skipped	0	not read by an RFC run (rescue, fetch, retu
 routeReturnFightCeilingMs	1797	no	skipped	3	conf DungeonRunRouteReturnFightCeilingSec (default 120, TbRunFacts.cpp:262, TbRunFactsPure.h:121): RouteReturnTick (DungeonRunPolicy.h:21199-21222) stops and pauses a route-returning member once its own fight has lasted this long with the enemy losing no health; not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 routeReturnFarYd	1770	no	skipped	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 moveReachYd	1807	A	config	2	AiPlayerbot.ReactDistance: one `walk`'s far limit, copied once per read
+fleeReadGuid	1933	A	filled	1	the runner the live pack read answers for (the glue asks for it on the tick after the policy wants it)
+fleeReach	1934	A	filled	2	the live packs around that runner within kLiveHostileMarginYd of its walk (one grid read, the tick after the policy asks)
+swim	1912	A	config	1	PlayerbotAIConfig AiPlayerbot.DungeonRunSwim (default 0): the run's moves may swim, copied once per read
+walkSwim	1913	A	filled	2	the live walk point over deep water: a liquid probe in ReadWalk, judged by ai::BotSwimPolicy::SwimGoalZ
+walkSwimX	1914	A	filled	2	the walk point the swim read was made for (Run::walkX)
+walkSwimY	1914	A	filled	2	the walk point the swim read was made for (Run::walkY)
+walkSwimZ	1914	A	filled	2	the surface z of that point (BotSwimPolicy::SwimGoalZ)
+walkSwimPointZ	1915	A	filled	2	the walk point's own z, the walk identity the read is matched by (Run::walkZ)
+stepFightUnits	1931	check	filled	1	one ObjectAccessor::GetUnit per guid of the step's own fight record (Run::stepOwnFought; Alive/Dead/Gone and its entry, place, health and flags; a handle past the cap stays Unknown)
+stepFightRead	1932	A	filled	1	one ObjectAccessor::GetUnit per guid of the step's own fight record (Run::stepOwnFought; Alive/Dead/Gone and its entry, place, health and flags; a handle past the cap stays Unknown)
+stepPackSpawns	1937	A	filled	1	the current pull row's exact-matched spawns: Map::GetCreatureBySpawnId and GetCreatureRespawnTime, each read with the creature's alive/hostile/attackable/role, and flagged readLeft when the pull read classified it as Left

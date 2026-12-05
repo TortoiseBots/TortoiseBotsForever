@@ -311,6 +311,33 @@ inline PlanCheck MatchPlanUnits(std::vector<StepUnit> const& rows, SpawnLookup c
     return check;
 }
 
+// One spawn a step's unit rows bound exactly, with the row's entry and role.
+struct StepPackSpawn
+{
+    std::uint32_t spawnId = 0;
+    std::uint32_t entry = 0;
+    std::string role;
+};
+
+// The spawns a step's rows bound exactly (UnitResult::Matched, one fact per spawn: the exporter's pack and patrol rows
+// of one creature share it). A Near match is within 15 yd but past the 5 yd match: it can be another pack's or a
+// skipped pack's spawn, so it is no spawn of the row's own. A non-patrol role wins over a shared patrol row's.
+inline std::vector<StepPackSpawn> MatchedSpawnsOfStep(PlanCheck const& check, std::uint8_t leg, std::uint16_t seq)
+{
+    std::vector<StepPackSpawn> out;
+    for (UnitCheck const& u : check.units)
+    {
+        if (u.leg != leg || u.seq != seq || u.result != UnitResult::Matched || !u.spawnId)
+            continue;
+        auto found = std::find_if(out.begin(), out.end(), [&](StepPackSpawn const& s) { return s.spawnId == u.spawnId; });
+        if (found == out.end())
+            out.push_back(StepPackSpawn{ u.spawnId, u.entry, u.role });
+        else if (found->role == "patrol" && u.role != "patrol")
+            found->role = u.role;
+    }
+    return out;
+}
+
 // ---- the cache ----
 struct PlanCheckKey
 {

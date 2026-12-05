@@ -32,6 +32,7 @@ namespace facts
 {
 using DungeonRun::Facts;
 using DungeonRun::MemberFact;
+using DungeonRun::PackSpawnFact;
 using DungeonRun::UnitFact;
 
 // ---- the bounded work of one read (the per-bot budget of the spec, section 5.3) ----
@@ -43,6 +44,9 @@ constexpr std::size_t kMaxHopPaths = 4;         // path queries for them (the re
 constexpr std::uint32_t kWalkBackPullCap = 40;  // pulls a walk back may make on its way before it pauses (the policy's own cap is 8: ForeverCore respawns the dungeon's packs, 7200 s in WC)
 constexpr float kWalkBackSeeYd = 30.0f;          // a walk back pulls the hostile that stands this close to the lead bot (see ReadHopUnits)
 constexpr std::size_t kHandleCap = 4096;        // guid handles kept per run
+// The step's OWN fight record (Run::stepOwnFought) resolved per tick, one object lookup each; a guid past it stays Unknown (alive until
+// proven gone), so a long fight's record can never grow the read without bound.
+constexpr std::size_t kStepFightLookups = 64;
 
 // #351: the fight read's own budget. `engagedUnits` keeps kMaxListed units, and the glue visits at most this many candidates (an attacker set entry,
 // a victim, a PvE combat reference) to find them: four a kept unit, enough to meet a pack's units more than once. Without it a raid in a dense pull
@@ -433,6 +437,10 @@ struct CreatureObs
     float spawnX = 0.0f, spawnY = 0.0f, spawnZ = 0.0f;
     bool ownWaypoint = false;       // its default movement type is WAYPOINT
     bool followsWaypointLeader = false;
+    // The step's authored spawn identity: the step has a resolved unit row of this creature's entry, and this
+    // creature's own spawn row is one of the step's rows (PullReadIn::stepAuthoredSpawn/authoredSpawn).
+    bool stepAuthoredSpawn = false;
+    bool authoredSpawn = false;
     bool airborne = false;
     bool hostile = true;
     bool stealthed = false;
@@ -612,6 +620,9 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
     }
     float packNearestYd = -1.0f;
     float const marginYd = f.packClearMarginYd;
+    // The creatures this read classified as Left: a matched spawn of the row's among them is not the row's to pull,
+    // and the pack hold must not wait on it (a row dev clears at once would wait out the spawn bound).
+    std::unordered_set<std::uint64_t> leftHandles;
     auto addPatroller = [&](CreatureObs const& c, float fromPoint, PullReadIn const& read)
     {
         bool const spawnOwned = marginYd > 0.0f && SpawnOwned(read, step.radius);
@@ -635,6 +646,10 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.fleeing = c.fleeing;
         u.spawnOwned = spawnOwned;
         u.spawnYd = read.spawnYd;
+        u.hasSpawn = c.hasSpawn;
+        u.spawnX = c.spawnX;
+        u.spawnY = c.spawnY;
+        u.spawnZ = c.spawnZ;
         f.patrollers.push_back(u);
     };
     for (CreatureObs const& c : creatures)
@@ -675,7 +690,17 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
             }
             read.ownWaypoint = c.ownWaypoint;
             read.followsWaypointLeader = c.followsWaypointLeader;
+            read.stepAuthoredSpawn = c.stepAuthoredSpawn;
+            read.authoredSpawn = c.authoredSpawn;
             read.airborne = c.airborne;
+            read.fleeing = c.fleeing;
+            // ReadStepFacts reads a pull row's creatures by the row's own entries (CreaturesOfEntry per entry), so a
+            // creature in this list is of the step's own entry; the check keeps a list built any other way honest.
+            read.ownEntry = c.entry == step.entry ||
+                std::find(step.entries.begin(), step.entries.end(), c.entry) != step.entries.end();
+            // Did this step fight it: its handle was recorded in combat on the step (Run::stepFoughtGuids), whatever
+            // its health is now and whether it disengaged.
+            read.foughtThisStep = run.stepFoughtStep == run.step && run.stepFoughtGuids.count(c.handle) != 0;
             if (AirborneFloorAsked(read, step.radius, marginYd) && ground)
             {
                 float groundZ = 0.0f;
@@ -688,6 +713,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                     addPatroller(c, fromPoint, read);
                     continue;
                 case PullRead::Left:
+                    leftHandles.insert(c.handle);
                     if (packNearestYd < 0.0f || fromPoint < packNearestYd)
                     {
                         packNearestYd = fromPoint;
@@ -726,6 +752,10 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.x = c.x;              // the side the event comes from (HoldStands), and where the tank is sent
         u.y = c.y;
         u.z = c.z;
+        u.hasSpawn = c.hasSpawn;
+        u.spawnX = c.spawnX;
+        u.spawnY = c.spawnY;
+        u.spawnZ = c.spawnZ;
         u.hostile = c.hostile;
         u.stealthed = c.stealthed;
         u.evading = c.evading;
@@ -760,6 +790,11 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         if (f.units.size() < kMaxListed)
             f.units.push_back(u);
     }
+    // A matched spawn whose creature this read classified as Left is not the row's to pull. Facts are rebuilt every
+    // tick, so the flag is set here and never sticks from an earlier read.
+    for (PackSpawnFact& s : f.stepPackSpawns)
+        if (s.guid && leftHandles.count(s.guid))
+            s.readLeft = true;
     (void)toPoint;
 }
 
@@ -1227,29 +1262,44 @@ inline void ReadWaitObject(Facts& f, ObjectObs const& o)
         f.objectState = PlanObjectState(o.coreState);
 }
 
-// A hostile creature near the lead, for wait_clear: where it stands and whether it is engaged with the party.
+// A hostile creature near the lead, for wait_clear: where it stands, whether it is engaged with the party, its entry
+// and its own DB spawn (the spawn identity the row guards: a creature that walked off its spawn is still read). The
+// movement facts are ObserveCreature's own WAYPOINT read: only a waypoint walk takes a creature away for good, so only
+// that one gives up the spawn (a creature that wanders at random stays around its spawn, and so does an idle guard).
 struct ClearObs
 {
     float x = 0.0f, y = 0.0f, z = 0.0f;
     bool engaged = false;
+    std::uint32_t entry = 0;
+    bool hasSpawn = false;
+    float spawnX = 0.0f, spawnY = 0.0f, spawnZ = 0.0f;
+    bool ownWaypoint = false;           // its default movement type is WAYPOINT
+    bool followsWaypointLeader = false; // formation member (not the leader), its living leader on WAYPOINT
 };
 
 // Commander.cpp:12651-12672: the living hostiles within the step's 2D radius of its point; the wait counts every one (WaitClearCount); the engaged flag and
-// the z are for the timeout boundary only.
+// the z are for the timeout boundary only. A hostile whose own spawn lies in the radius is kept too, wherever the creature has walked: the row guards that
+// spawn (the Gnomeregan wall's group 10 6232). A waypoint patroller is not kept by its spawn: its walk takes it out of the row.
 inline void ReadWaitClear(Facts& f, ai::PlanStep const& step, std::vector<ClearObs> const& hostiles)
 {
     for (ClearObs const& h : hostiles)
     {
-        float const dx = h.x - step.x, dy = h.y - step.y;
-        if (std::sqrt(dx * dx + dy * dy) > step.radius)
-            continue;
-        if (f.clearUnits.size() >= kMaxListed)
-            break;
         DungeonRun::HostileSpot spot;
         spot.x = h.x;
         spot.y = h.y;
         spot.z = h.z;
         spot.engaged = h.engaged;
+        spot.entry = h.entry;
+        spot.hasSpawn = h.hasSpawn;
+        spot.spawnX = h.spawnX;
+        spot.spawnY = h.spawnY;
+        spot.spawnZ = h.spawnZ;
+        spot.roams = h.ownWaypoint || h.followsWaypointLeader;
+        float const dx = h.x - step.x, dy = h.y - step.y;
+        if (std::sqrt(dx * dx + dy * dy) > step.radius && !DungeonRun::WaitClearSpotIsSpawnBound(step, spot))
+            continue;
+        if (f.clearUnits.size() >= kMaxListed)
+            break;
         f.clearUnits.push_back(spot);
     }
 }
@@ -1489,6 +1539,10 @@ public:
     virtual bool BossSpawns(ai::PlanStep const& step, std::vector<BossSpawnObs>& out) = 0;
     // The boss step's own spawn patrol: one full round of its waypoint path, in ms; false = no path could be read.
     virtual bool BossPatrol(ai::PlanStep const& /*step*/, std::uint32_t& /*cycleMs*/) { NotKnown("bossPatrol"); return false; }
+    // The current pull row's own spawns, exactly matched to its unit rows by the plan check, each resolved with its
+    // creature (alive, hostile, attackable, role). False = not read. A spawn the map does not know (unloaded, no
+    // respawn pending) is left out (unread, never dead); one whose body is gone with a respawn pending is listed dead.
+    virtual bool PackSpawns(std::vector<DungeonRun::PackSpawnFact>& /*out*/) { return false; }
     // Hostile creatures within `range` of the lead that may be hop-pulled around (cx,cy,cz): the world applies the budget (line of sight, at most
     // kMaxHopPaths path queries) and leaves `pathRead` false on the rest.
     virtual void HopCandidates(float range, float cx, float cy, float cz, std::vector<HopObs>& out) = 0;
@@ -1512,6 +1566,11 @@ public:
         return ObjectObs();
     }
     virtual void ClearHostiles(float /*range*/, std::vector<ClearObs>& /*out*/) { NotKnown("clearUnits"); }
+    // The spawns a wait_clear row guards, read by spawn id (the way PackSpawns reads a pull row's): the preceding pull
+    // row's exactly matched spawns plus the indexed spawns inside the row's radius, each resolved with its creature
+    // (alive, hostile, attackable, role). A spawn on its own waypoint path is left out, a spawn the map does not know
+    // is left out (unread, never dead), and one whose body is gone with a respawn pending is listed dead. False = not read.
+    virtual bool WaitClearSpawns(ai::PlanStep const& /*step*/, std::vector<DungeonRun::PackSpawnFact>& /*out*/) { return false; }
     // The living creatures attacking one creature (by its handle): an escort NPC's own attackers, whatever their entry (the
     // wave rows list the wave's units, and any unit on him is his death). The default answers nothing: a world that does not
     // model it leaves only the rows' entries.
@@ -1665,6 +1724,14 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         case ai::PlanStepKind::Boss:
         {
             bool const boss = step->kind == ai::PlanStepKind::Boss;
+            // The pull row's own spawns, read every tick of the row (a few map lookups): its pack is alive until the
+            // map says the spawn is dead, so a row whose pack stands behind geometry is no empty row.
+            if (!boss)
+            {
+                std::vector<DungeonRun::PackSpawnFact> spawns;
+                if (w.PackSpawns(spawns))
+                    f.stepPackSpawns = std::move(spawns);
+            }
             if (boss && ownStep && !run.bossPatrolRead && !run.bossSearchWanted)
             {
                 std::uint32_t cycleMs = 0;
@@ -1692,7 +1759,10 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             if (step->entry)
                 entries.push_back(step->entry);
             float const range = std::min(toPoint + step->radius, 2.0f * kSeeYd);
-            float const packRange = std::min(toPoint + step->radius + (f.packClearMarginYd > 0.0f ? kSpawnPatrolSeeYd : kPatrolSeeYd), 2.0f * kSeeYd);
+            float const packSee = f.packClearMarginYd > 0.0f ? kSpawnPatrolSeeYd : kPatrolSeeYd;
+            // kPullRowAliveYd (40) is no key's: a unit of the row's entry that close to the step point is read even with the
+            // pack-clear band off.
+            float const packRange = std::min(toPoint + std::max(step->radius + packSee, kPullRowAliveYd), 2.0f * kSeeYd);
             std::vector<CreatureObs> creatures;
             for (std::uint32_t entry : entries)
             {
@@ -1789,8 +1859,17 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                 break;
             }
             std::vector<ClearObs> hostiles;
-            w.ClearHostiles(std::min(toPoint + step->radius, 2.0f * kSeeYd), hostiles);
+            // A row that guards a spawn keeps holding while that creature lives wherever it walked (ReadWaitClear's
+            // spawn binding), so the scan reaches past the radius: a guard that walked out of a radius-sized scan was
+            // lost and the row advanced on a living pack (the Gnomeregan wall's 6232).
+            w.ClearHostiles(std::min(toPoint + step->radius + kSpawnPatrolSeeYd, 2.0f * kSeeYd), hostiles);
             ReadWaitClear(f, *step, hostiles);
+            // The guard by spawn id: the scan above sees only what stands near the lead and reads a follower of a waypoint
+            // leader as roaming (the Gnomeregan wall's 6232 was dropped as one), so the row also asks the map for each of
+            // its own spawns.
+            std::vector<DungeonRun::PackSpawnFact> guards;
+            if (w.WaitClearSpawns(*step, guards))
+                f.waitClearSpawns = std::move(guards);
             break;
         }
         case ai::PlanStepKind::WaitObject:
