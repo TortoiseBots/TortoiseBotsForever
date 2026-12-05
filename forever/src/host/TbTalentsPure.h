@@ -576,6 +576,29 @@ inline constexpr ClassWeights kCensusSpecWeights[] = {
     { 11, 160, 630, 220 }, // Druid: Balance, Feral, Restoration
 };
 
+// The tab a spend is forced into. A forced spec tab (the owner's spec) always; else a role hire's starting tree
+// (`.bot hire paladin tank`) for as long as none of the bot's points sit in it; else none (PickSpecTabForBot reads the points, then
+// the guid). Every build in kBuildSteps puts its first point in its own tree and keeps that tree ahead at every point to 51, so
+// from the first point on the points alone keep the hire in its role's tree, whichever sync spends first.
+inline int SpendForcedTab(int forcedSpecTab, int roleTreeTab, int tab0Spent, int tab1Spent, int tab2Spent)
+{
+    if (forcedSpecTab >= 0 && forcedSpecTab <= 2)
+        return forcedSpecTab;
+    if (roleTreeTab < 0 || roleTreeTab > 2)
+        return -1;
+    int const counts[3] = { tab0Spent, tab1Spent, tab2Spent };
+    return counts[roleTreeTab] > 0 ? -1 : roleTreeTab;
+}
+
+// The role tree has done its job once a point sits in it, and is moot once a spec is forced: the sync forgets it then.
+inline bool RoleTreeDone(int forcedSpecTab, int roleTreeTab, int tab0Spent, int tab1Spent, int tab2Spent)
+{
+    if (roleTreeTab < 0 || roleTreeTab > 2 || (forcedSpecTab >= 0 && forcedSpecTab <= 2))
+        return true;
+    int const counts[3] = { tab0Spent, tab1Spent, tab2Spent };
+    return counts[roleTreeTab] > 0;
+}
+
 inline int PickSpecTabForBot(uint8_t classId, uint32_t guidLow, int forcedSpecTab, int tab0Spent, int tab1Spent, int tab2Spent,
     bool censusWeights = false)
 {

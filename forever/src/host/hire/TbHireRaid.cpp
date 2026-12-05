@@ -229,9 +229,10 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
         selection.gearTier = job.tier;
         selection.level = job.level;
         selection.raidSlot = true;
-        // The same druid defaults `.bot hire` uses: bear tank, restoration healer, cat DPS.
-        if (slot.classId == kHireClassDruid)
-            selection.specIndex = slot.role == kHireRoleTank ? 0 : slot.role == kHireRoleHealer ? 1 : 3;
+        // The same role-only rule `.bot hire <class> <role>` uses: a druid tank is the bear row, a druid DPS the cat row
+        // (DefaultHireSpecIndex); any other slot spends its first talents on one of its role's trees, picked by its guid.
+        selection.roleGiven = true;
+        selection.specIndex = DefaultHireSpecIndex(slot.classId, slot.role);
         if (!selection.race)
         {
             std::vector<uint8_t> pool;

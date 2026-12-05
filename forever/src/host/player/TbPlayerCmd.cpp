@@ -393,6 +393,7 @@ bool HandleHire(Player* player, std::string_view tail)
     selection.race = parse.race;
     selection.gender = parse.gender;
     selection.role = parse.role;
+    selection.roleGiven = parse.roleWordGiven;
     selection.specIndex = parse.specIndex;
     selection.gearTier = parse.gearTier;
     selection.level = parse.requestedLevel > 255 ? 255 : static_cast<uint8>(parse.requestedLevel);

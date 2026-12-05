@@ -235,6 +235,94 @@ int main()
         check(coreAccepts(withGrant), "the granted entry alone passes");
     }
 
+    // A role hire's starting tree (`.bot hire paladin tank`): the sync spends into it whatever spends first and however late, the
+    // kit never sees it as a forced tab, and a spec the owner forces wins. The model spends each point into the picked tab (every
+    // build keeps its own tree ahead from its first point: forever/data/waterys/talent-builds.csv against talent-trees-70959.csv).
+    {
+        struct Bot
+        {
+            uint8_t cls;
+            uint32_t guid;
+            int level = 1;
+            int forced = -1;
+            int roleTree = -1;
+            int counts[3] = { 0, 0, 0 };
+        };
+        auto sync = [](Bot& b, bool enabled) {
+            if (!enabled || b.level < 10)
+                return;
+            int const tab = PickSpecTabForBot(b.cls, b.guid,
+                SpendForcedTab(b.forced, b.roleTree, b.counts[0], b.counts[1], b.counts[2]), b.counts[0], b.counts[1], b.counts[2]);
+            int const spent = b.counts[0] + b.counts[1] + b.counts[2];
+            if (b.level - 9 <= spent)
+                return;
+            b.counts[tab] += (b.level - 9) - spent;
+            if (RoleTreeDone(b.forced, b.roleTree, b.counts[0], b.counts[1], b.counts[2]))
+                b.roleTree = -1;
+        };
+        auto levelTo = [&](Bot& b, int level, bool enabled) {
+            while (b.level < level)
+            {
+                ++b.level;
+                sync(b, enabled);
+            }
+        };
+        auto leader = [](Bot const& b) {
+            int best = 0;
+            for (int i = 1; i < 3; ++i)
+                if (b.counts[i] > b.counts[best])
+                    best = i;
+            return best;
+        };
+        bool lowOk = true, laterOk = true, cmdOk = true, highOk = true, ownerOk = true;
+        for (uint32_t guid = 1; guid <= 1000; ++guid)
+        {
+            // Hired at 5, levelled to 20: the level-10 sync is the first spend.
+            Bot low{ 2, guid };
+            low.roleTree = 1;
+            levelTo(low, 5, true);
+            sync(low, true);
+            levelTo(low, 20, true);
+            lowOk = lowOk && low.counts[1] == 11 && low.roleTree == -1;
+            // Priest healer (Holy) hired at 9, levelled to 30.
+            Bot later{ 5, guid };
+            later.roleTree = 1;
+            levelTo(later, 9, true);
+            levelTo(later, 30, true);
+            laterOk = laterOk && leader(later) == 1;
+            // Automatic talents off: the owner's `.bot talents` at 40 is the first spend.
+            Bot cmd{ 2, guid };
+            cmd.roleTree = 1;
+            levelTo(cmd, 40, false);
+            sync(cmd, true);
+            cmdOk = cmdOk && cmd.counts[1] == 31;
+            // Hired at 40, levelled to 60: the tree holds once the role tree is forgotten.
+            Bot high{ 2, guid };
+            high.roleTree = 1;
+            levelTo(high, 40, true);
+            levelTo(high, 60, true);
+            highOk = highOk && high.counts[1] == 51;
+            // The owner forces Retribution before the first spend: the forced tab wins and the role tree is dropped.
+            Bot owner{ 2, guid };
+            owner.roleTree = 1;
+            owner.forced = 2;
+            levelTo(owner, 12, true);
+            ownerOk = ownerOk && owner.counts[2] == 3 && owner.roleTree == -1;
+        }
+        check(lowOk, "a role hire made below 10 spends its first points in the role tree at 10");
+        check(laterOk, "a priest healer hired at 9 is still Holy at 30");
+        check(cmdOk, "with automatic talents off, `.bot talents` spends into the role tree");
+        check(highOk, "a role hire made at 40 stays in its tree to 60");
+        check(ownerOk, "a forced spec beats the role tree");
+        check(SpendForcedTab(-1, 1, 0, 0, 0) == 1, "no points: the role tree");
+        check(SpendForcedTab(-1, 1, 3, 0, 0) == 1, "points elsewhere only: still the role tree");
+        check(SpendForcedTab(-1, 1, 0, 1, 0) == -1, "a point in the role tree: the points decide");
+        check(SpendForcedTab(2, 1, 0, 0, 0) == 2, "a forced tab beats the role tree");
+        check(SpendForcedTab(-1, -1, 0, 0, 0) == -1, "no role tree: the guid pick");
+        check(!RoleTreeDone(-1, 1, 5, 0, 0) && RoleTreeDone(-1, 1, 0, 1, 0) && RoleTreeDone(0, 1, 0, 0, 0) && RoleTreeDone(-1, -1, 0, 0, 0),
+              "the role tree is dropped once it holds a point or a tab is forced");
+    }
+
     if (fails == 0)
         std::printf("PASS: test_talents (all checks passed)\n");
     else

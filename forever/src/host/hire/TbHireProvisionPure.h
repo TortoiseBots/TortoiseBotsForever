@@ -215,6 +215,7 @@ struct HireCommandParse
     uint8_t gender = 0;
     bool genderGiven = false;   // gender 0 is "male", so absence needs its own bit
     uint8_t role = 0;
+    bool roleWordGiven = false; // `tank`/`healer`/`dps` was typed; role alone may be the class default
     uint8_t gearTier = 0;
     uint32_t requestedLevel = 0;
     int specIndex = -1;      // a row of HireSpecOptions (the recruiter menu's order)
@@ -383,6 +384,58 @@ inline int HireSpecIndexForTab(uint8_t classId, int tab, uint8_t role)
     }
 }
 
+// The menu row a role with no spec keeps as the hire's chosen spec, a forced tab that outlives later role writes like a spec the
+// player picked. Only the rows that are more than a tree: the druid's bear tank and cat DPS (both on the feral tab, so the row is
+// what picks the kit and the gear set) and the shaman tank (the experimental tank exists only as that row). Every other class and
+// role answers -1: its tree comes from RoleHireSpecIndex at creation and is never stored as a forced tab. One rule for `.bot hire`
+// and the `.bot hire raid` slots.
+inline int DefaultHireSpecIndex(uint8_t classId, uint8_t role)
+{
+    if (classId == kHireClassDruid)
+    {
+        if (role == kHireRoleTank)
+            return 0;   // Feral Bear
+        if (role == kHireRoleDps)
+            return 3;   // Feral Cat
+    }
+    if (classId == kHireClassShaman && role == kHireRoleTank)
+        return 3;       // Enhancement (Tank)
+    return -1;
+}
+
+// The menu row whose tree a hire named with a role and no spec spends its first talent points on (`.bot hire paladin tank`, a
+// `.bot hire raid` slot): one of the class's rows that fill that role, picked by the character's guid with the same hash the talent
+// sync's own tree pick uses, so a role with two trees (warrior Arms/Fury, priest Holy/Discipline, shaman Elemental/Enhancement) keeps
+// its variety. A role with a kept row (DefaultHireSpecIndex) answers that row. -1: no row fills the role, or the class has one role
+// only (its tree stays the talent sync's own pick).
+inline int RoleHireSpecIndex(uint8_t classId, uint8_t role, uint32_t guidLow)
+{
+    int const kept = DefaultHireSpecIndex(classId, role);
+    if (kept >= 0)
+        return kept;
+    uint32_t count = 0;
+    HireSpecOption const* options = HireSpecOptions(classId, count);
+    if (!options || !count)
+        return -1;
+    bool mixed = false;
+    for (uint32_t i = 1; i < count; ++i)
+        mixed = mixed || options[i].role != options[0].role;
+    if (!mixed)
+        return -1;
+    int rows[4] = { -1, -1, -1, -1 };
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < count && n < 4; ++i)
+        if (options[i].role == role)
+            rows[n++] = static_cast<int>(i);
+    if (!n)
+        return -1;
+    uint32_t h = guidLow * 0x9E3779B1u;
+    h ^= h >> 16;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    return rows[h % n];
+}
+
 // The inverse: the tab a recruiter menu row asks the talent sync for.
 inline int SpecTabForIndex(uint8_t classId, int specIndex)
 {
@@ -423,6 +476,24 @@ inline uint8_t RoleForSpecTab(uint8_t classId, int tab, std::string const& word)
         default:
             return kHireRoleDps;
     }
+}
+
+// Whether a spec word fits a role word given with it. The druid's feral tab is both roles: `bear` is the tank, `cat` the damage
+// dealer, and a plain `feral` either. The shaman's Enhancement tab is a damage tree and the experimental tank's. Every other tab
+// fills the one role RoleForSpecTab names.
+inline bool SpecWordFitsRole(uint8_t classId, int tab, std::string const& word, uint8_t role)
+{
+    if (classId == kHireClassDruid && tab == 1)
+    {
+        if (word.find("cat") != std::string::npos)
+            return role == kHireRoleDps;
+        if (word.find("bear") != std::string::npos)
+            return role == kHireRoleTank;
+        return role == kHireRoleTank || role == kHireRoleDps;
+    }
+    if (classId == kHireClassShaman && tab == 1)
+        return role == kHireRoleDps || role == kHireRoleTank;
+    return RoleForSpecTab(classId, tab, word) == role;
 }
 
 // The spec word the gear builder's CanonicalSpecName accepts for a tab (its weight scales are named
@@ -557,6 +628,7 @@ inline HireCommandParse ParseHireCommand(std::string_view args, uint32_t hirerLe
             {
                 out.role = parsed;
                 roleWordGiven = true;
+                out.roleWordGiven = true;
                 continue;
             }
         }
@@ -578,6 +650,18 @@ inline HireCommandParse ParseHireCommand(std::string_view args, uint32_t hirerLe
         out.specTab = tab;
         if (!out.role)
             out.role = RoleForSpecTab(out.classId, tab, word);
+        else
+        {
+            // A role word and a spec word that disagree (`paladin tank ret`, `druid tank cat`): refused, so the hire never plays
+            // one role's kit on another role's tree.
+            if (!SpecWordFitsRole(out.classId, tab, word, out.role))
+            {
+                out.errorCode = "bad-choice";
+                out.message = "\"" + word + "\" is not a " + (out.role == kHireRoleTank ? "tank" : out.role == kHireRoleHealer ? "healer" : "dps") +
+                    " spec: give the role or the spec, or both that match.";
+                return out;
+            }
+        }
         break;
     }
     if (!out.role)
@@ -602,23 +686,17 @@ inline HireCommandParse ParseHireCommand(std::string_view args, uint32_t hirerLe
             out.message = "Enhancement (Tank) needs level 10 (Earthshaker Slam taunt). Level up and hire again.";
             return out;
         }
-        out.specTab = 1;
-        out.specIndex = 3;
     }
     if (out.specIndex < 0 && out.specTab >= 0)
         out.specIndex = HireSpecIndexForTab(out.classId, out.specTab, out.role);
-    // TortoiseBots' role-only shapes: a druid DPS is the cat (feral) row, a druid tank the bear row.
-    if (out.classId == kHireClassDruid && out.specIndex < 0)
+    // The rows a role keeps as its spec (DefaultHireSpecIndex): the druid's bear and cat, the shaman tank.
+    if (out.specIndex < 0)
     {
-        if (out.role == kHireRoleDps)
+        int const row = DefaultHireSpecIndex(out.classId, out.role);
+        if (row >= 0)
         {
-            out.specIndex = 3;
-            out.specTab = 1;
-        }
-        else if (out.role == kHireRoleTank)
-        {
-            out.specIndex = 0;
-            out.specTab = 1;
+            out.specIndex = row;
+            out.specTab = SpecTabForIndex(out.classId, row);
         }
     }
     out.ok = true;
