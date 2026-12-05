@@ -784,6 +784,7 @@ bool HandleRoleVerb(Player* player, Caller const& caller, OwnerScope const& scop
     h3::RoleSpecWrite write;
     write.roleSet = true;
     write.role = static_cast<uint8>(parsed.role);
+    write.lasting = true;
     // The last `.bot role` word owns the spec: a bare role (or clear) drops the tab an earlier spec word set, so the
     // role's own tree applies again instead of being shadowed by it.
     write.specTab = parsed.isSpec ? parsed.specTab : std::int8_t(-1);

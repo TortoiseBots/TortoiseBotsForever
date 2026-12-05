@@ -101,7 +101,8 @@ bool QueueRekit(Player* bot, std::string& code, uint32* seq = nullptr);
 // The two role calls the dungeon finder's fill needs, the same ones `.tb role` makes. `BotNaturalRoles` is the bot's own spec mask
 // (ai::BotRoles from AiFactory::GetPlayerRoles; 0 for no bot). `SetBotRole` commits a role now: the stored role, the role map, the
 // strategy snapshots and the kit rebuild, then `follow` of its master; a tank order on a class this slice gives no tank kit is
-// refused (empty string = done, else the refusal code and detail, as `.tb role`). World thread only.
+// refused (empty string = done, else the refusal code and detail, as `.tb role`). Its role is one held for a while: the bot's
+// lasting role (the talent build's) is left as it is. World thread only.
 uint8 BotNaturalRoles(Player* bot);
 bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail);
 
@@ -111,12 +112,15 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
 // A bot with a running engine takes the change now: the strategy snapshots are invalidated, the kit is rebuilt from the new role and
 // tab (the movement mode kept), and a changed forced tab refits the gear mode the bot was last geared in. A bot without an engine
 // keeps the stored values for its first engine tick. A real player's character only stores the values (there is no bot kit to rebuild).
-// Empty code = done, else the refusal code and detail. World thread only.
+// `lasting` marks the bot's own role (a `.bot role` or `.tb role` order) and writes it to the lasting role as well
+// (PlayerbotAIStorage::SetPlayerLastingRole), the one the talent build reads; a role a run, the dungeon finder or a group fill sets
+// for a while (SetBotRole, RestoreBotRole) leaves it false. Empty code = done, else the refusal code and detail. World thread only.
 struct RoleSpecWrite
 {
     bool roleSet = false;
     uint8 role = 0;
     int8 specTab = -2;
+    bool lasting = false;
 };
 bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std::string& code, std::string& detail);
 

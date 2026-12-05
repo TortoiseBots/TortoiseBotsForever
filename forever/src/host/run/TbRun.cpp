@@ -167,20 +167,23 @@ std::vector<RunRec::RoleChange> CommitStartRoles(Player* tank, std::vector<Playe
 }
 
 // The run's end puts back what its start set, in reverse order, and only where the stored role is still the one the run set: a `.tb role`
-// during the run is somebody's newer decision, not the run's to undo. A bot that is offline (or has no engine yet) gets the role stored,
-// and its kit follows at its next engine tick.
+// during the run is somebody's newer decision, not the run's to undo. Otherwise the bot goes back to its own lasting role (roles::RunEndRole),
+// not to the role the start replaced, which may be another temporary holder's; so the role it plays after the run is the one its talents
+// follow. A bot that is offline (or has no engine yet) gets the role stored, and its kit follows at its next engine tick.
 void RestoreRoleChange(RunRec::RoleChange const& change, char const* when)
 {
     uint8 const storedNow = PlayerbotAIStorage::Instance().GetPlayerForcedRole(change.guid);
+    uint8 const lastingNow = PlayerbotAIStorage::Instance().GetPlayerLastingRole(change.guid);
     roles::Change const plan{ 0, change.previous, change.set };
-    if (!roles::ShouldRestore(plan, storedNow))
+    uint8 target = 0;
+    if (!roles::RunEndRole(plan, storedNow, lastingNow, target))
     {
         sLog.outString("TortoiseBots run: role of %s left as %u (changed during the run)", change.name.c_str(), unsigned(storedNow));
         return;
     }
     std::string how;
-    h3::RestoreBotRole(change.guid, change.previous, how);
-    sLog.outString("TortoiseBots run: role of %s back to %u at %s (%s)", change.name.c_str(), unsigned(change.previous), when, how.c_str());
+    h3::RestoreBotRole(change.guid, target, how);
+    sLog.outString("TortoiseBots run: role of %s back to %u at %s (%s)", change.name.c_str(), unsigned(target), when, how.c_str());
 }
 
 void RestoreStartRoles(std::vector<RunRec::RoleChange>& changes, char const* when)

@@ -405,7 +405,8 @@ inline int SpecTabForIndex(uint8_t classId, int specIndex)
     }
 }
 
-// The role a talent tab fights in; `word` decides the druid's feral split (bear/feral tank, cat dps).
+// The role a talent tab fights in; `word` decides the druid's feral split: `bear` is the tank, `feral` and `cat` the damage kit (the
+// same words as `.bot role`, TbPlayerRolePure.h; `feral tank` reaches the tank through its role word).
 inline uint8_t RoleForSpecTab(uint8_t classId, int tab, std::string const& word)
 {
     switch (classId)
@@ -419,7 +420,7 @@ inline uint8_t RoleForSpecTab(uint8_t classId, int tab, std::string const& word)
                 return kHireRoleHealer;
             if (tab == 0)
                 return kHireRoleDps;
-            return word.find("cat") != std::string::npos ? kHireRoleDps : kHireRoleTank;
+            return word.find("bear") != std::string::npos ? kHireRoleTank : kHireRoleDps;
         default:
             return kHireRoleDps;
     }

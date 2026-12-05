@@ -334,8 +334,10 @@ bool StepCreate(Pending& pending)
     pending.claimed = true;
     HireLifecycle::Instance().SetGearTier(guid, pending.gearTier);
 
-    // The brain the login builds reads the forced role and spec tab from the store.
+    // The brain the login builds reads the forced role and spec tab from the store; the hire's role is the bot's own (the
+    // lasting role the talent build reads).
     PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, pending.role);
+    PlayerbotAIStorage::Instance().SetPlayerLastingRole(guid, pending.role);
     if (pending.specTab >= 0)
         PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(guid, static_cast<int8>(pending.specTab));
 

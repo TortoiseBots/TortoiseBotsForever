@@ -485,6 +485,25 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,druid,feral,18,824,5,Naturalist,aotc 60: 83.6%
 70959 trait tree,druid,feral,19,764,2,Nature's Reach,aotc 60: 79.3%
 70959 trait tree,druid,feral,20,104927,2,Nature's Majesty,aotc 60: 78.8%
+70959 trait tree,druid,bear,1,796,5,Ferocity,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,2,807,2,Feral Swiftness,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,3,794,3,Thick Hide,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,4,104944,1,Feral Charge,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,5,805,2,Savage Fury,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,6,798,2,Sharpened Claws,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,7,104949,1,Lacerate,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,8,803,3,Predatory Strikes,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,9,799,3,Feral Instinct,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,10,809,1,Leader of the Pack,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,11,104950,2,Natural Instinct,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,12,801,1,Blood Frenzy,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,13,104953,5,Rend and Tear,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,14,104956,1,Primal Bite,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,15,808,5,Heart of the Wild,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,16,824,5,Naturalist,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,17,104924,5,Genesis,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,18,764,2,Nature's Reach,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
+70959 trait tree,druid,bear,19,104927,2,Nature's Majesty,wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)
 70959 trait tree,druid,restoration,1,808,5,Heart of the Wild,aotc 60: 91.8%
 70959 trait tree,druid,restoration,2,829,3,Reflection,aotc 60: 99.4%
 70959 trait tree,druid,restoration,3,824,5,Naturalist,aotc 60: 99.8%

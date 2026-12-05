@@ -136,3 +136,19 @@ void PlayerbotAIStorage::ClearPlayerForcedSpecTab(ObjectGuid guid)
     std::lock_guard<std::mutex> lock(mutex_);
     playerForcedSpecTabs_.erase(guid);
 }
+
+void PlayerbotAIStorage::SetPlayerLastingRole(ObjectGuid guid, uint8 role)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (role == 0)
+        playerLastingRoles_.erase(guid);
+    else
+        playerLastingRoles_[guid] = role;
+}
+
+uint8 PlayerbotAIStorage::GetPlayerLastingRole(ObjectGuid guid) const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = playerLastingRoles_.find(guid);
+    return it != playerLastingRoles_.end() ? it->second : 0;
+}

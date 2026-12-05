@@ -37,6 +37,11 @@ public:
     void SetPlayerForcedSpecTab(ObjectGuid guid, int8 tab);
     int8 GetPlayerForcedSpecTab(ObjectGuid guid) const;
     void ClearPlayerForcedSpecTab(ObjectGuid guid);
+    // The bot's own role, the one it was hired with or ordered to (`.bot role`, `.tb role`): the forced role above also
+    // holds the roles a dungeon run, the dungeon finder or a group fill set for a while, this one never does. The talent
+    // build reads it (TbTalents.cpp), so a temporary role never decides how points are spent. Same values as the forced role.
+    void SetPlayerLastingRole(ObjectGuid guid, uint8 role);
+    uint8 GetPlayerLastingRole(ObjectGuid guid) const;
 
 private:
     mutable std::mutex mutex_;
@@ -47,6 +52,7 @@ private:
     // Human role overrides stay separate from the PlayerbotAI registries.
     std::unordered_map<ObjectGuid, uint8> playerForcedRoles_;
     std::unordered_map<ObjectGuid, int8> playerForcedSpecTabs_;
+    std::unordered_map<ObjectGuid, uint8> playerLastingRoles_;
 };
 
 #ifndef GET_PLAYERBOT_AI
