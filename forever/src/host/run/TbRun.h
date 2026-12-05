@@ -113,6 +113,8 @@ struct RunRec
     uint32 instanceId = 0;                       // R6 (review item 4): the leader's instance of the plan's map at the start; the lead in another instance ends the run
     std::string pauseCode;                       // the machine word of the next pause event's `why=` (outside-order, player-in-group, lead-off-map, command, bags-full, loot-method); empty: the run's own note
     bool pausedForPlayer = false;                // the system run's join flag (SystemRun::JoinFlagAfterScan)
+    ObjectGuid bindingPlayer;                    // a bot-led run started on a player's binding: that player (the lead bot's commander at the start)
+    bool bindingPlayerInParty = false;           // he was a member of the party when it was last read (TbRunPartyPlayersPure.h BindingEnded)
     // What the last tick saw, to name the events (start .. stop) of the next one.
     bool seenInit = false;
     DungeonRun::State seenState = DungeonRun::State::Running;
@@ -251,7 +253,7 @@ void DropPendingCc(std::string const& botName);
 
 struct StartOutcome
 {
-    std::string code;           // empty = started; else not-bot not-leader group-raid group-bg group-too-large raid-map mixed-faction player-in-group not-tank no-engine wrong-map too-far already-running not-commanded bind-failed no-plan bags loot-method requirement
+    std::string code;           // empty = started; else not-bot not-leader group-raid group-bg group-too-large raid-map mixed-faction player-in-group player-away not-tank no-engine wrong-map too-far already-running not-commanded bind-failed no-plan bags loot-method requirement
     std::string detail;
     std::string warn;           // item-leg skip: what the run needs and the party does not carry (empty: nothing)
     RunRec* rec = nullptr;

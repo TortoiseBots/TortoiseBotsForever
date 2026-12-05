@@ -92,7 +92,7 @@ class RosterBoundsEveryGrant(unittest.TestCase):
 
     def test_reclaim_uses_the_roster(self):
         give = text("run/TbRunGiveItems.cpp")
-        body = function_body(give, r"void TickGiven\(RunRec& rec, Player\* lead, bool realPlayer\)\s*\{")
+        body = function_body(give, r"bool TickGiven\(RunRec& rec, Player\* lead, bool realPlayer\)\s*\{")
         self.assertIn("in.groupBots.push_back(rec.leader.GetCounter())", body)
         self.assertIn("rec.bound", body)
         self.assertNotIn("group->GetMemberSlots()", body)

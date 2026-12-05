@@ -51,7 +51,9 @@ void TakeGiven(RunRec& rec, ObjectGuid bot = ObjectGuid::Empty);
 
 // The per-tick give ledger (RunItemNeed::DecideGiveTick): a bot that left the party, a real player joining, the run ending, then a
 // give again from the current step when nothing is held any more.
-void TickGiven(RunRec& rec, Player* lead, bool realPlayer);
+// True when it took the run's items back this tick for a real player who joined a running run (DecideGiveTick rule 4, its pauseForPlayer):
+// the caller pauses for it unless its own join pause does (TickRun).
+bool TickGiven(RunRec& rec, Player* lead, bool realPlayer);
 
 // The crash ledger's login cleanup: destroys the run-given instances `player` still holds and deletes their rows (this module's
 // PlayerScript::OnLogin calls it; a live run that still owns them keeps them).

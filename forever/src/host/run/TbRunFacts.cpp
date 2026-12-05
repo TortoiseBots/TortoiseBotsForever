@@ -648,6 +648,21 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     for (size_t i = 0; i < order.size(); ++i)
     {
         Player* bot = i == 0 ? lead : ObjectAccessor::FindPlayer(order[i]);
+        // The player whose binding the run started on, out of the world (a loading screen or a logout): a player off the plan's map, never an absent
+        // bot. The policy holds a pull or a boss for him (PlayerHoldNote: "not in the instance", "offline") and counts nothing as dead.
+        if (!bot && i != 0 && order[i] == c.rec->bindingPlayer)
+        {
+            ++c.R().members;
+            playerInGroup = true;
+            DungeonRun::PlayerFact p;
+            p.name = names[i];
+            p.alive = true;
+            p.onMap = false;
+            p.online = ObjectAccessor::FindConnectedPlayer(order[i]) != nullptr;
+            p.yd = 1000.0f;
+            f.players.push_back(p);
+            continue;
+        }
         // A member slot with no in-world player object (a human loading or offline) is neither a bot nor a player here: counted, so
         // the approach skip is not taken while it keeps its place in the party (DungeonRunPolicy: MoveSkipTeleWanted).
         if (!bot && i != 0)
