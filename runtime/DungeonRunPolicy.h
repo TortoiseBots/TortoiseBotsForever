@@ -509,6 +509,36 @@ constexpr std::uint32_t kPullHealerHoldMs = 25000;
 constexpr std::uint32_t kHealerSightWalkMs = 4000;
 constexpr std::uint32_t kHealerSightWalkRepeatMs = 8000;
 constexpr std::uint32_t kHealerSightWalkMax = 3;
+// The healer leash in a fight (issue #904, cause B: Shadowfang Keep, the priest went from 58 % to 0-9 % mana in 15 s,
+// then walked to its heal targets and stood 63 yd from the lead bot, which waited out of combat). A living healer below
+// the pull's mana line (the run's own drink threshold, PullHealerManaLine) and farther than kHealerLeashYd from the lead
+// bot is walked back to it by its own path, the walk re-aimed at the lead bot's spot of the moment whenever the one under
+// way stops making way: a fight that keeps moving never leaves the healer chasing where the lead bot stood 10 s ago
+// (live #911: one order reached the healer, which then stood at its snapshot point while the lead bot fought away). The
+// step does not go on to the next one while the leash holds; an out-of-combat hold longer than kHealerLeashCapMs pauses
+// the run naming the healer. Bot-led runs only.
+constexpr float kHealerLeashYd = 40.0f;
+constexpr std::uint32_t kHealerLeashCapMs = 120000;
+// A run walk already under way is not replaced while it is making way: every fresh `come` resets the bot's engine
+// (DoWalk -> PlanCome), so a refresh each tick would wipe a bot's combat state every second. The healer leash's walk
+// and the dead lead's corpse walk share the rule: the walk is re-sent once it has made no way for this long, and a
+// walk the host refused rests before its next try.
+constexpr std::uint32_t kRunWalkStallMs = 5000;
+constexpr std::uint32_t kHealerLeashRefusedMs = 10000;
+// The dead lead's recovery (issue #904, cause C: Wailing Caverns, step 104, the lead bot died and lay 75 s while the
+// party fought on; the healer, its resurrector, chased heal targets 63-69 yd away and came back out of mana). With the
+// lead bot dead kLeadCorpseMs into a fight, no plan boss engaged and its body reachable from the living, the living
+// members that are not in a fight and farther than the resurrection spell's range are walked to the body (the run's
+// own come-to-the-lead order: a `move` is refused with a dead lead), one member a tick among those due (the one
+// not walked for the longest): a walk still carrying its member is left alone and one that makes no way is re-sent
+// (kRunWalkStallMs). A member in a fight finishes it; out of combat the regroup's rez hold takes the body
+// from there. A recovery longer than kLeadCorpseCapMs pauses the run. Bot-led runs only.
+constexpr float kLeadCorpseRezYd = 30.0f;          // the resurrection spell's range (30 yd): a member this close is at the body
+constexpr std::uint32_t kLeadCorpseMs = 30000;
+constexpr std::uint32_t kLeadCorpseCapMs = 120000;
+// A corpse walk the host refused (a body on a floor no path reaches from that member) rests that member before its
+// next try: a single refused member must not take every tick from the rest of the regroup.
+constexpr std::uint32_t kLeadCorpseRefusedMs = 10000;
 // A lead bot on a navmesh island (IslandEscape). Zul'Farrak r3-19z20: the tank
 // chased a Shadowhunter onto a ~3 x 3 yd patch of mesh at 1589 1046 that no
 // path leaves; every walk-back point was refused or a zero-length hop, and the
@@ -973,8 +1003,10 @@ constexpr float kKillFirstMaxYd = 15.0f;
 // line is no finish yet: it is a runner the bots' own AI may take.
 constexpr float kFleeFinishHealthPct = 30.0f;
 constexpr float kFleeFinishLeashYd = 30.0f;
-// How far around the fleeing unit the glue reads the live packs (Run::fleeScanWanted): enough for any unit whose
-// aggro reach plus kLiveHostileMarginYd could hold the runner, and bounded like the rescue's own read.
+// How far around the fleeing unit (Run::fleeScanWanted) the glue reads the live packs: enough for any unit whose
+// aggro reach plus kLiveHostileMarginYd could hold the runner, and bounded like the rescue's own read. The corpse
+// regroup (Run::corpseScanWanted) reads wider (kCorpseScanYd): its walk may be checked along a route near this
+// envelope's edge, where a pack just outside a read of this size could still hold the walker.
 constexpr float kFleeScanYd = 60.0f;
 // A fight that ended with such a unit is no round of the row's yet: its round is settled (a kill clears the count, a
 // fruitless one counts) once the chase is over, and at most this long after the fight ended. One order per unit, never
@@ -2040,6 +2072,11 @@ struct Facts
     // never starts on an unread one, and stops when the read puts a live unpulled pack by its way.
     std::uint64_t fleeReadGuid = 0;
     std::vector<StandPackReach> fleeReach;
+    // The corpse regroup's own pack read (Run::corpseScanWanted): the live, not friendly creatures within
+    // kCorpseScanYd of the dead lead bot's body, with their aggro reach, and whether it answered. A walk waits for
+    // that read (the 120 s cap bounds the wait); a read that puts a pack by the body or the way to it stops it.
+    bool corpseRead = false;
+    std::vector<StandPackReach> corpseReach;
     std::vector<ai::ApproachPoint> fetchSpots;
     // AiPlayerbot.DungeonRunFightForward (default 1): FightForwardTick may leave the moves to a close pack out.
     bool fightForward = true;
@@ -2552,6 +2589,14 @@ struct Run
     LinkedState linkedState = LinkedState::None;
     std::string linkedStateNote;
     std::vector<LinkedEvent> linkedEvents;
+    // The run's own named events of this tick (TakeRunEvents), for the glue's event ring: a dead lead's recovery
+    // names each of its steps so a live run is never silent about it (#904).
+    struct EventNote
+    {
+        std::string name; // lead-corpse | lead-revive
+        std::string why;  // the line the glue writes
+    };
+    std::vector<EventNote> runEvents;
 
     std::uint32_t phaseMs = 0;
     // How long the lead bot has hung off the floor (the tick's own clock, cleared when it lands): past
@@ -3000,6 +3045,39 @@ struct Run
     // kHealerSightWalkMs after the hold starts, again every kHealerSightWalkRepeatMs, at most kHealerSightWalkMax times.
     std::uint32_t healerSightWalkMs = 0;
     std::uint32_t healerSightWalks = 0;
+    // The healer leash (#904): the latch a fight sets when its healer was out of mana and out of reach, and the hold's
+    // clock. The walk under way (its text and point, the healer's distance to that point) is kept so a refresh is only
+    // sent when it makes no way, and a walk the host refused rests before the next try.
+    bool healerLeashHold = false;
+    std::uint32_t healerLeashMs = 0;
+    std::string healerLeashOrder;
+    float healerLeashX = 0.0f, healerLeashY = 0.0f, healerLeashZ = 0.0f;
+    float healerLeashToPointYd = 0.0f;
+    std::uint32_t healerLeashStallMs = 0;
+    std::uint64_t healerLeashBlockedMs = 0;
+    // The dead lead's recovery (#904): its clock since the death, the corpse walk under way for each living member
+    // (the leash's progress rule: a walk carrying its member is left alone), the once-per-death event, and the pause
+    // latch. corpseWalksRest: a member whose corpse walk the host refused rests until then. corpseWayPacks: the
+    // read's live, unpulled packs, for the host's route check of the walk it sends.
+    struct CorpseWalk
+    {
+        std::uint64_t sentMs = 0;   // the run's clock of the member's last corpse walk (the round-robin)
+        float bestYd = 0.0f;        // the closest it came to the body since that walk
+        std::uint32_t stallMs = 0;  // since it last made way toward the body
+        std::string order;          // the walk text sent (OrderRefused tells a late failure of it apart)
+    };
+    std::uint32_t leadCorpseMs = 0;
+    std::map<std::string, CorpseWalk> leadCorpseWalk;
+    std::map<std::string, std::uint64_t> leadCorpseRest;
+    std::string leadCorpseOrder;
+    std::vector<StandPackReach> corpseWayPacks;
+    bool leadCorpseEvent = false;
+    bool leadCorpsePaused = false;
+    // The corpse regroup's own pack read around the body (Facts::corpseReach): asked while it may walk, answered by
+    // the glue with a living member as the searcher (the lead bot is dead).
+    bool corpseScanWanted = false;
+    float corpseScanX = 0.0f, corpseScanY = 0.0f, corpseScanZ = 0.0f;
+    bool leadReviveEvent = false;
     // The pull's healer mana gate (HealerManaShort): its own clock (the rest phase's is another reason's), the latch a
     // dead party member sets until the next pull or a step reset, the pause below the floor, and a player's resume
     // after that pause letting this pull go out below the line.
@@ -4604,6 +4682,7 @@ inline void Pause(Run& r, const std::string& why)
     r.farBringDue.clear();       // ... and the far bring starts over with it
     r.exactProved = static_cast<std::size_t>(-1); // ... so an exact point is proved again after a resume
     r.state = State::Paused;
+    r.corpseScanWanted = false; // a paused run holds no read
     r.note = why;
     r.restWalkDue = false; // a resume regroups and walks afresh
     r.pausedByPlayer = false; // PausePlayer sets it after
@@ -4749,6 +4828,20 @@ inline void ResetStep(Run& r)
     r.pullManaPaused = false;
     r.healerSightWalkMs = 0;
     r.healerSightWalks = 0;
+    r.healerLeashHold = false;
+    r.healerLeashMs = 0;
+    r.healerLeashOrder.clear();
+    r.healerLeashToPointYd = 0.0f;
+    r.healerLeashStallMs = 0;
+    r.healerLeashBlockedMs = 0;
+    r.leadCorpseMs = 0;
+    r.leadCorpseWalk.clear();
+    r.leadCorpseRest.clear();
+    r.leadCorpseOrder.clear();
+    r.corpseWayPacks.clear();
+    r.leadCorpseEvent = false;
+    r.leadCorpsePaused = false;
+    r.corpseScanWanted = false;
     r.stepRested = false;
     r.orderSent = false;
     r.taskResends = 0;
@@ -6030,6 +6123,18 @@ inline bool MemberQualifiesForRouteReturn(const Run& r, const Facts& f, const Me
     return ai::PlanDistance(m.x, m.y, m.z, first.x, first.y, first.z) <= kRouteReturnEntranceYd;
 }
 
+// A member another rule already moves this tick: the cleared route return (also the one a pause remembered and the
+// resume is about to restart), the summon fallbacks that turn into one, a route return that failed and is being
+// recovered, and every summon or teleport path (revive and strand summons, the summon-turned walks, a summon being
+// matched, the teleport return: HasActiveSummonWalk). One movement owner per bot per tick: no other walk pick takes
+// such a member.
+inline bool MemberMovedByAnotherRule(const Run& r, const std::string& name)
+{
+    return r.routeReturn.count(name) || r.summonRouteDue.count(name) ||
+        r.routeReturnResumeFromSummon.count(name) || r.routeReturnFailed.count(name) ||
+        r.routeReturnResume.count(name) > 0 || HasActiveSummonWalk(r, name);
+}
+
 inline void StartSummonWalk(Run& r, const std::string& name, float yd)
 {
     if (name.empty())
@@ -6325,6 +6430,10 @@ constexpr float kFetchClearMarginYd = 3.0f;      // a return point stands this f
 // teleports that must not happen; ZG walk 32: the pack spread 50 yd wider than its plan radius and engaged the lead
 // bot 0.6 yd after a "safe" teleport).
 constexpr float kLiveHostileMarginYd = 8.0f;
+// The corpse regroup's own pack read around the body (Facts::corpseReach) reaches this far: the walk stays within
+// kFleeScanYd of the body, and the core caps a creature's aggro radius at 45 yd (Creature::GetAttackDistance), so a
+// pack within its reach plus kLiveHostileMarginYd of any point on that walk is read.
+constexpr float kCorpseScanYd = kFleeScanYd + 45.0f + kLiveHostileMarginYd;
 // The glue's scan around a rescue point for those hostiles: a pack's units stand a few tens of yards off it, and the
 // widest aggro reach stays inside this.
 constexpr float kRescueScanYd = 80.0f;
@@ -7447,6 +7556,7 @@ inline void EndRunEarly(Run& r, const std::string& note)
     r.hpWatch.clear(); // the held-unit watch dies with the run
     r.hpWatchLeg = 0xFF;
     r.state = State::Done;
+    r.corpseScanWanted = false; // the run is over: no read is asked for
     r.escortTracked = false; // the run is over: the escort event is not its any more (its wait's end included)
     std::string const left = DeferredReport(r);
     std::string const skipped = SkippedLegsReport(r);
@@ -9827,6 +9937,49 @@ inline bool SkipIsMemberOrder(const std::string& order)
 // one keeps the old answer (a pause).
 inline void OrderRefused(Run& r, const std::string& order, const std::string& answer, const Facts* facts = nullptr)
 {
+    // The healer leash's walk (HealerLeashTick) the host refused: it rests before the next try, so a path it cannot
+    // make is not retried on the next tick (and the healer's engine is not reset again for it).
+    if (!r.healerLeashOrder.empty() && order == r.healerLeashOrder)
+    {
+        r.healerLeashBlockedMs = r.runMs ? r.runMs : 1;
+        r.healerLeashOrder.clear();
+        r.healerLeashStallMs = 0;
+        r.note = "fighting: the healer's walk back to the lead bot was refused (" + answer + "): tried again shortly";
+        return;
+    }
+    // The dead lead's corpse walk (LeadCorpseTick) the host refused: that member rests before its next try, so one
+    // walk the navmesh cannot make does not take every tick from the rest of the regroup. The executor reports an
+    // accepted walk's failure on a later tick, after the next member's walk may have replaced leadCorpseOrder, so the
+    // text each member was sent is kept with its progress record and matched there too.
+    {
+        std::string name;
+        bool current = false;
+        if (!r.leadCorpseOrder.empty() && order == r.leadCorpseOrder)
+        {
+            std::string const after = order.substr(5);
+            name = after.substr(0, after.find(' '));
+            current = true;
+        }
+        else
+        {
+            for (auto const& [member, walk] : r.leadCorpseWalk)
+                if (walk.order == order)
+                {
+                    name = member;
+                    break;
+                }
+        }
+        if (!name.empty())
+        {
+            r.leadCorpseRest[name] = r.runMs + kLeadCorpseRefusedMs;
+            r.leadCorpseWalk.erase(name); // the refused walk is not one under way: the next goes out fresh
+            if (current)
+                r.leadCorpseOrder.clear();
+            r.note = "the lead bot is dead: " + name + "'s walk to its body was refused (" + answer +
+                "): tried again shortly";
+            return;
+        }
+    }
     // A member's catch-up walk the host refused (no path to the escort): its stored point is dropped and it is tried
     // again after the order spacing, whatever the NPC does (a standstill would otherwise hold the retry off for good).
     if (!r.escortMemberOrder.empty() && order == r.escortMemberOrder)
@@ -24585,6 +24738,16 @@ inline void NoteLeadDeath(Run& r, const Facts& f)
         r.leadLastX = f.leadX;
         r.leadLastY = f.leadY;
         r.leadLastZ = f.leadZ;
+        // The next death names its own recovery steps (#904): the corpse regroup and the revival hold start over.
+        r.leadCorpseMs = 0;
+        r.leadCorpseWalk.clear();
+        r.leadCorpseRest.clear();
+        r.leadCorpseOrder.clear();
+        r.corpseWayPacks.clear();
+        r.leadCorpseEvent = false;
+        r.leadCorpsePaused = false;
+        r.corpseScanWanted = false;
+        r.leadReviveEvent = false;
         return;
     }
     if (r.leadDied || r.regroup || !r.leadSeen)
@@ -27078,25 +27241,49 @@ inline bool FleeReadWaitedOut(Run& r, const Facts& f, const UnitFact* u)
     return r.runMs >= r.fleeReadUntilMs;
 }
 
+// Whether a unit is this fight's own (the pack the row pulled, or a unit already engaged): not another pack's.
+inline bool FightPackPulled(const Run& r, const Facts& f, std::uint64_t guid)
+{
+    if (r.joinerPack.count(guid))
+        return true;
+    for (const UnitFact& e : f.engagedUnits)
+        if (e.guid == guid)
+            return true;
+    for (const UnitFact& e : f.partyAttackers)
+        if (e.guid == guid)
+            return true;
+    return false;
+}
+
 // Whether a live, unpulled pack stands within its aggro reach plus kLiveHostileMarginYd of the runner: chasing it
 // would walk the party into that pack (the skip guard's read, Facts::fleeReach). The runner itself, the pack this
 // fight pulled (Run::joinerPack) and the units already engaged are this fight's, not another pack's. The rule itself
 // is ai::RunnerBesidePack's, the one the bots' own chase reads (DpsTargetValue.cpp).
 inline bool FleeChaseIntoPack(const Run& r, const Facts& f, const UnitFact& u)
 {
-    auto const pulled = [&r, &f](std::uint64_t guid)
-    {
-        if (r.joinerPack.count(guid))
-            return true;
-        for (const UnitFact& e : f.engagedUnits)
-            if (e.guid == guid)
-                return true;
-        for (const UnitFact& e : f.partyAttackers)
-            if (e.guid == guid)
-                return true;
-        return false;
-    };
+    auto const pulled = [&r, &f](std::uint64_t guid) { return FightPackPulled(r, f, guid); };
     return ai::RunnerBesidePack(u.guid, u.x, u.y, u.z, f.fleeReach, pulled, kLiveHostileMarginYd);
+}
+
+// Whether a live, unpulled pack of `reach` stands within its aggro reach of the point (toX, toY, toZ) or of the
+// straight line from (fromX, fromY, fromZ) to it: ai::RunnerBesidePack (the flee chase's rule) over the caller's own
+// read, sampled every kLiveHostileMarginYd along the line. The units this fight pulled are its own, not another
+// pack's.
+inline bool PackOnTheWay(const Run& r, const Facts& f, const std::vector<StandPackReach>& reach, float fromX,
+    float fromY, float fromZ, float toX, float toY, float toZ)
+{
+    auto const pulled = [&r, &f](std::uint64_t guid) { return FightPackPulled(r, f, guid); };
+    float const dx = toX - fromX, dy = toY - fromY, dz = toZ - fromZ;
+    float const yd = std::sqrt(dx * dx + dy * dy + dz * dz);
+    std::uint32_t const steps = yd > 0.0f ? static_cast<std::uint32_t>(yd / kLiveHostileMarginYd) : 0;
+    for (std::uint32_t i = 0; i <= steps; ++i)
+    {
+        float const t = steps == 0 ? 1.0f : static_cast<float>(i) / static_cast<float>(steps);
+        if (ai::RunnerBesidePack(0, fromX + dx * t, fromY + dy * t, fromZ + dz * t, reach, pulled,
+                kLiveHostileMarginYd))
+            return true;
+    }
+    return false;
 }
 
 // Whether the glue's own read proves the chased unit dead (Run::fleeRoundGuid): the chase's round is a killed one
@@ -27593,6 +27780,299 @@ inline std::string EscortWaitTick(Run& r, const Facts& f, std::uint32_t dt)
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds);
 inline void EndRetreat(Run& r);
 inline std::string JoinerReport(const Run& r);
+
+// The healer the fight's leash reads (#904): the living healer farthest from the lead bot among those below the
+// pull's mana line (the run's own drink threshold) and beyond kHealerLeashYd. A healer in a fight is still this
+// target (the hold keeps waiting for it) but takes no walk until it is out of it (HealerLeashWalk). nullptr: no such
+// healer, the lead bot dead, a raid (its own healer rules), or a run with a real player (today's behaviour).
+inline const MemberFact* HealerLeashTarget(const Run& r, const Facts& f)
+{
+    if (!f.players.empty() || !f.leadAlive || f.raid.on)
+        return nullptr;
+    std::uint32_t const line = PullHealerManaLine(r, f);
+    if (line == 0)
+        return nullptr;
+    const MemberFact* pick = nullptr;
+    for (const MemberFact& m : f.members)
+    {
+        if (!m.healer || m.name.empty() || m.frozen || m.offPlanMap || m.otherCopy ||
+            MemberMovedByAnotherRule(r, m.name))
+            continue;
+        if (m.manaPct >= line || m.yd <= kHealerLeashYd)
+            continue;
+        if (!pick || m.yd > pick->yd)
+            pick = &m;
+    }
+    return pick;
+}
+
+// One walk of the healer the leash names, in a fight or out of one (the step's hold): a fresh walk whenever the walk
+// under way is no longer carrying it (it made no way for kRunWalkStallMs): a walk that arrives leaves the healer
+// standing at the point it was aimed at, so the fresh one is aimed at the lead bot's spot of the moment. A walk still
+// making way is left alone: every fresh `come` resets the healer's engine, which a healer in a fight would feel every
+// second. A healer in a fight takes no walk at all: a run walk is a hold the fight lifts (TbOrders LiftRunHoldInFight),
+// so an order here moves it nowhere and only resets its engine every stall period. A walk the host refused rests
+// kHealerLeashRefusedMs first. True when the walk went out.
+inline bool HealerLeashWalk(Run& r, const Facts& f, std::uint32_t dt, const MemberFact& healer, std::string& order)
+{
+    if (healer.inCombat)
+    {
+        // The fight's own hold owns it now: the walk under way is over with it, and the next one goes out fresh
+        // once the healer is out of the fight.
+        r.healerLeashOrder.clear();
+        r.healerLeashToPointYd = 0.0f;
+        r.healerLeashStallMs = 0;
+        return false;
+    }
+    if (!r.healerLeashOrder.empty())
+    {
+        // The point the walk under way goes to: while the healer gets closer to it the walk is carrying it and a fresh
+        // order would only reset its engine (DoWalk -> PlanCome).
+        float const toPoint = ai::PlanDistance(healer.x, healer.y, healer.z, r.healerLeashX, r.healerLeashY,
+            r.healerLeashZ);
+        if (toPoint <= r.healerLeashToPointYd - 0.5f)
+        {
+            r.healerLeashToPointYd = toPoint;
+            r.healerLeashStallMs = 0;
+            return false;
+        }
+        r.healerLeashStallMs += dt;
+        if (r.healerLeashStallMs < kRunWalkStallMs)
+            return false;
+    }
+    if (r.healerLeashBlockedMs != 0 && r.runMs - r.healerLeashBlockedMs < kHealerLeashRefusedMs)
+        return false;
+    r.healerLeashBlockedMs = 0;
+    r.healerLeashStallMs = 0;
+    r.healerLeashX = f.leadX;
+    r.healerLeashY = f.leadY;
+    r.healerLeashZ = f.leadZ;
+    r.healerLeashToPointYd = ai::PlanDistance(healer.x, healer.y, healer.z, f.leadX, f.leadY, f.leadZ);
+    r.healerLeashOrder = WalkOrder(healer.name, f.leadX, f.leadY, f.leadZ);
+    order = r.healerLeashOrder;
+    r.note = (f.anyInCombat ? std::string("fighting: the healer ") : std::string("the step waits for the healer ")) +
+        healer.name + " is at " + std::to_string(healer.manaPct) + "% mana " + Num(healer.yd) +
+        " yd from the lead bot: " + healer.name + " walks back to it";
+    return true;
+}
+
+// One fight tick of the healer leash: the healer HealerLeashTarget names is walked back to the lead bot (HealerLeashWalk).
+// True when the walk went out (the caller sends it and skips the tick's other fight orders: the caller only asks when
+// they had none, so a fight's own guard and focus are not starved).
+inline bool HealerLeashTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    if (!f.anyInCombat)
+        return false;
+    const MemberFact* const healer = HealerLeashTarget(r, f);
+    if (!healer)
+    {
+        // The healer is back or over the line: the walk and its rest are over with the leash.
+        r.healerLeashHold = false;
+        r.healerLeashOrder.clear();
+        r.healerLeashToPointYd = 0.0f;
+        r.healerLeashStallMs = 0;
+        r.healerLeashBlockedMs = 0;
+        return false;
+    }
+    r.healerLeashHold = true;
+    r.healerLeashMs = 0; // the cap clock is out-of-combat time: HealerLeashHold counts it
+    return HealerLeashWalk(r, f, dt, *healer, order);
+}
+
+// The step's hold of the healer leash (#904): a step whose fight set the leash does not go on to the next one while
+// the healer is still below the mana line and beyond kHealerLeashYd. Out of the fight the hold walks the healer itself
+// (HealerLeashWalk, same progress and refusal rest): a fight that ended during a refusal would otherwise wait out the
+// cap with nothing walking it. Bounded: kHealerLeashCapMs of out-of-combat hold pauses the run naming the healer (a
+// fight's own time never counts). True: the step waits this tick (the caller returns before the step rules).
+inline bool HealerLeashHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    if (!r.healerLeashHold)
+        return false;
+    const MemberFact* const healer = HealerLeashTarget(r, f);
+    if (!healer)
+    {
+        r.healerLeashHold = false;
+        r.healerLeashMs = 0;
+        return false;
+    }
+    if (f.anyInCombat)
+        r.healerLeashMs = 0;
+    else
+        r.healerLeashMs += dt;
+    if (r.healerLeashMs >= kHealerLeashCapMs)
+    {
+        r.healerLeashHold = false;
+        r.healerLeashMs = 0;
+        Pause(r, "the healer " + healer->name + " stayed at " + std::to_string(healer->manaPct) + "% mana and " +
+            Num(healer->yd) + " yd from the lead bot for " + std::to_string(kHealerLeashCapMs / 1000) +
+            " s: the step waits for it (bring the healer back, then .bot run resume)");
+        return true;
+    }
+    if (!f.anyInCombat && HealerLeashWalk(r, f, dt, *healer, order))
+        return true;
+    r.note = "the step waits for the healer " + healer->name + " (" + std::to_string(healer->manaPct) + "% mana, " +
+        Num(healer->yd) + " yd from the lead bot)";
+    return true;
+}
+
+// The lead bot's body is a gather point for the living: a member stands within kSeeYd of it. The floor band is not
+// part of the test: a body a flight of stairs above or below the party is still reached by walking there (live #911:
+// the lead bot died on a ledge 18 yd above the party), and a walk the navmesh cannot make is refused by the order
+// itself, under this regroup's own cap.
+inline bool LeadBodyReachable(const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+        if (!m.name.empty() && !m.frozen && !m.offPlanMap && !m.otherCopy && m.yd <= kSeeYd)
+            return true;
+    return false;
+}
+
+// The dead lead's recovery, one fight tick: kLeadCorpseMs into a fight the lead bot lies dead, no plan boss is
+// engaged and its body is reachable, the living members the scanned reach covers are walked to the body: only the
+// members not in a fight (the others finish it), only those farther than the resurrection spell's range
+// (kLeadCorpseRezYd), one order a tick among those due, and the member not walked for the longest goes first so none
+// starves. A walk still carrying its member is left alone and one that made no way for kRunWalkStallMs is re-sent (the
+// leash's progress rule). A member another walk or a crowd-control hold owns is left out, and so is any walk with a
+// live unpulled pack by the body or by its way. Its pack read is its own (Run::corpseScanWanted, Facts::corpseReach),
+// asked around the body and answered by a living member: no walk goes out while it is unread. A `move` is refused with
+// a dead lead (TbRunOrders DoMove), so this is the run's own come-to-the-lead order. Out of combat the regroup's rez
+// hold takes the body from there: a resurrector with the spell's mana holds the party for the resurrection, before any
+// drink. Bounded: kLeadCorpseCapMs bounds the wait, then pauses the run.
+inline bool LeadCorpseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    if (f.leadAlive)
+    {
+        r.corpseScanWanted = false; // NoteLeadDeath starts the next death's recovery over
+        r.corpseWayPacks.clear();
+        r.leadCorpseOrder.clear();
+        return false;
+    }
+    if (!f.players.empty() || f.raid.on || r.leadCorpsePaused || InEvent(r))
+    {
+        r.corpseScanWanted = false;
+        r.corpseWayPacks.clear();
+        return false;
+    }
+    if (EngagedPlanBoss(r, f) || !LeadBodyReachable(f))
+    {
+        r.corpseScanWanted = false;
+        r.corpseWayPacks.clear();
+        return false;
+    }
+    // The regroup's own pack read around the body: the scan covers kFleeScanYd around it, and only a member inside
+    // that reach minus the pack margin is walked, so the way to the body is read end to end (the pick loop below).
+    // Asked from here, so the answer is in before the first walk is due; no walk goes out on an unread one.
+    r.corpseScanWanted = true;
+    r.corpseScanX = f.leadX;
+    r.corpseScanY = f.leadY;
+    r.corpseScanZ = f.leadZ;
+    r.leadCorpseMs += dt;
+    if (r.leadCorpseMs < kLeadCorpseMs)
+        return false;
+    if (r.leadCorpseMs >= kLeadCorpseCapMs)
+    {
+        r.leadCorpsePaused = true;
+        Pause(r, "the lead bot has been dead " + std::to_string(r.leadCorpseMs / 1000) +
+            " s in a fight with the party on its body: revive it by hand, then .bot run resume");
+        return true;
+    }
+    if (!f.corpseRead)
+    {
+        r.corpseWayPacks.clear();
+        return false; // the read is still pending: no walk starts blind (the cap above bounds the wait)
+    }
+    // The read's live, unpulled packs (this fight's own units are not another pack's): the host checks the walk's
+    // real route against them (DoWalk), since a stair or corridor detour can pass one the straight-line test below
+    // does not touch.
+    r.corpseWayPacks.clear();
+    for (const StandPackReach& pack : f.corpseReach)
+        if (!FightPackPulled(r, f, pack.guid))
+            r.corpseWayPacks.push_back(pack);
+    const MemberFact* pick = nullptr;
+    std::uint64_t pickMs = 0;
+    std::unordered_set<std::string> const ccHolders = RunCcHolders(r, f);
+    for (const MemberFact& m : f.members)
+    {
+        // A member within the resurrector's spell range is at the body: nothing to walk.
+        if (m.name.empty() || m.name == f.carrier || m.frozen || m.offPlanMap || m.otherCopy ||
+            m.yd <= kLeadCorpseRezYd)
+            continue;
+        // A member in a fight finishes it: a run walk is a hold the fight lifts (TbOrders LiftRunHoldInFight), so an
+        // order here would move nobody; the out-of-combat gather and the run's regroup take it afterwards.
+        if (m.inCombat)
+            continue;
+        // Only a member the read covers end to end is walked: it stands within the scan's reach minus the pack
+        // margin of the body, so its whole way to the body was scanned.
+        if (m.yd > kFleeScanYd - kLiveHostileMarginYd)
+            continue;
+        // Another walk, or a crowd-control hold, already owns the member's movement.
+        if (MemberMovedByAnotherRule(r, m.name) || ccHolders.count(m.name))
+            continue;
+        // A walk the host refused rests this member (kLeadCorpseRefusedMs): a body no path reaches from it must
+        // not take every tick from the rest of the regroup.
+        auto const rest = r.leadCorpseRest.find(m.name);
+        if (rest != r.leadCorpseRest.end() && r.runMs < rest->second)
+            continue;
+        // A live, unpulled pack by the body or by this member's way to it: the walk would wake it.
+        if (PackOnTheWay(r, f, f.corpseReach, m.x, m.y, m.z, f.leadX, f.leadY, f.leadZ))
+            continue;
+        auto it = r.leadCorpseWalk.find(m.name);
+        Run::CorpseWalk* walk = it == r.leadCorpseWalk.end() ? nullptr : &it->second;
+        if (walk)
+        {
+            // The walk under way still carries it to the body: a fresh `come` would only reset its engine. It is
+            // re-sent once it makes no way for kRunWalkStallMs, aimed at the body as the lead bot's spot now.
+            float const toBody = ai::PlanDistance(m.x, m.y, m.z, f.leadX, f.leadY, f.leadZ);
+            if (toBody <= walk->bestYd - 0.5f)
+            {
+                walk->bestYd = toBody;
+                walk->stallMs = 0;
+                continue;
+            }
+            walk->stallMs += dt;
+            if (walk->stallMs < kRunWalkStallMs)
+                continue;
+        }
+        std::uint64_t const lastMs = walk ? walk->sentMs : 0;
+        // Among the members due, the one walked longest ago (never: first), the farther one first on a tie, rather
+        // than one far member taking every order.
+        if (!pick || lastMs < pickMs || (lastMs == pickMs && m.yd > pick->yd))
+        {
+            pick = &m;
+            pickMs = lastMs;
+        }
+    }
+    if (!pick)
+        return false;
+    Run::CorpseWalk& walk = r.leadCorpseWalk[pick->name];
+    walk.sentMs = r.runMs;
+    walk.bestYd = ai::PlanDistance(pick->x, pick->y, pick->z, f.leadX, f.leadY, f.leadZ);
+    walk.stallMs = 0;
+    order = WalkOrder(pick->name, f.leadX, f.leadY, f.leadZ);
+    walk.order = order;
+    r.leadCorpseOrder = order;
+    r.note = "the lead bot is dead: the party regroups on its body (" + pick->name + " walks to it, " +
+        Num(pick->yd) + " yd)";
+    if (!r.leadCorpseEvent)
+    {
+        r.leadCorpseEvent = true;
+        Run::EventNote event;
+        event.name = "lead-corpse";
+        event.why = "the lead bot has been dead " + std::to_string(r.leadCorpseMs / 1000) +
+            " s in a fight and no plan boss is engaged: the living party not in a fight is sent to its body (" +
+            pick->name + " walks to it, " + Num(pick->yd) + " yd)";
+        r.runEvents.push_back(event);
+    }
+    return true;
+}
+
+// The run's named events of this tick, taken once by the glue for its event ring.
+inline std::vector<Run::EventNote> TakeRunEvents(Run& r)
+{
+    std::vector<Run::EventNote> out;
+    out.swap(r.runEvents);
+    return out;
+}
 
 inline std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = RestLines())
 {
@@ -28158,12 +28638,17 @@ inline void JoinersTick(Run& r, const Facts& f, std::uint32_t dt)
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
 {
     std::string order;
+    // The corpse regroup is a fight rule (LeadCorpseTick): out of combat its read is not asked for any more, and no
+    // request may outlive the fight that armed it.
+    if (!f.anyInCombat)
+        r.corpseScanWanted = false;
     if (r.state != State::Running)
         return order;
     const PlanStep* s = Current(r);
     if (!s)
     {
         r.state = State::Done;
+        r.corpseScanWanted = false; // the plan is over: no read is asked for
         r.escortTracked = false; // the plan is over without a wait: the escort event is not the run's any more
         r.note = DoneNote(r);
         return order;
@@ -28479,6 +28964,18 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                                       (rezzerSees ? "yes" : "no")
                                 : std::string()) + ")";
                     SummonRevived(r, f, order);
+                    // The dead lead (#904), bot-led runs only: a resurrector with the spell's mana raises it before
+                    // anything else, and the run names that step of the recovery. The short-of-mana case keeps the
+                    // "drinks first" note.
+                    if (!f.leadAlive && f.players.empty() && verdict.verdict == Verdict::Hold && !r.leadReviveEvent)
+                    {
+                        r.leadReviveEvent = true;
+                        Run::EventNote event;
+                        event.name = "lead-revive";
+                        event.why = "the lead bot lies dead and a resurrector can cast: the party holds for the "
+                            "resurrection" + (who.empty() ? std::string() : " (" + who + ")") + ", before any drink";
+                        r.runEvents.push_back(event);
+                    }
                     // A hold that went kRezNudgeMs with a rezzer able and no cast: the lead bot walks onto the body
                     // (once), and the party follows it into the rezzer's reach and sight.
                     if (verdict.verdict == Verdict::WaitMana || f.rezInProgress)
@@ -29328,8 +29825,22 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         }
         else if (r.focusGuid != 0 && FocusGone(r, f))
             DropFocus(r);
+        // The dead lead's recovery, after the fight's flee, CC, guard and focus orders had their tick: it never takes
+        // one from the fight's open, its ceiling, the wipe hand-off, the crowd control or a focus the surviving
+        // fighters still need. A wipe is no regroup on the body, and a live pack by the body or the way to it backs
+        // the walk off (LeadCorpseTick).
+        if (order.empty() && !wipe && !wipeNow && LeadCorpseTick(r, f, dt, order))
+            return order;
+        // The healer leash (#904), bot-led runs only: the walk to the lead bot's spot at its re-aim, sent from here so
+        // the fight's own flee, crowd control, guard, corpse regroup and focus had their pick first.
+        if (order.empty() && HealerLeashTick(r, f, dt, order))
+            return order;
         return order;
     }
+    // The same leash while the run's own row is over (a joiner or a stale fight keeps the combat on): the walk is
+    // re-aimed here as in the fight.
+    if (f.anyInCombat && HealerLeashTick(r, f, dt, order))
+        return order;
     if (runBackWait)
         return order;
     if (r.fighting)
@@ -29898,6 +30409,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // A raid bot far behind the lead bot with no fight on is summoned before the step's own wait (the leash, the
     // gather, the ladder), so whichever wait is current cannot take turns with it and leave it there.
     if (RunawaySummon(r, f, dt, order))
+        return order;
+
+    // The healer the fight's leash sent back is not back yet: the step does not go on to the next one, nor pull the
+    // next pack, while the healer is still below the mana line and out of reach (#904, bounded).
+    if (HealerLeashHold(r, f, dt, order))
         return order;
 
     // After a won fight: the next pack pulled from where the tank stands (FightForwardTick), else the step's rules.
