@@ -864,29 +864,29 @@ void Note(RunRec& rec, uint32 nowMs, char const* kind, int32 step, std::string w
     NoteWithUnit(rec, nowMs, kind, step, unit, std::move(why));
 }
 
-// The entry of the unit a `cc <mark> <handle> <bot> [family]` order names: the handle resolved on the leader. 0 when
-// the order is no cc one or the handle is gone, and the caller keeps the step's unit. A cc order names its target only
-// by handle, so the event's unit is the mark's unit, never the pull row's first entry.
-int32 CcOrderEntry(Player* lead, std::string const& order)
+// The unit a `cc <mark> <handle> <bot> [family]` order names: the handle resolved on the leader. nullptr when the order is
+// no cc one or the handle is gone. A cc order names its target only by handle, so the event's unit is the mark's unit,
+// never the pull row's first entry.
+Unit* CcOrderUnit(Player* lead, std::string const& order)
 {
     if (!lead || order.compare(0, 3, "cc ") != 0)
-        return 0;
+        return nullptr;
     std::size_t const begin = order.find(' ', 3);
     if (begin == std::string::npos)
-        return 0;
+        return nullptr;
     std::size_t const end = order.find(' ', begin + 1);
     std::uint64_t handle = 0;
     for (std::size_t i = begin + 1; i < (end == std::string::npos ? order.size() : end); ++i)
     {
         if (order[i] < '0' || order[i] > '9')
-            return 0;
+            return nullptr;
         handle = handle * 10 + std::uint64_t(order[i] - '0');
     }
     ObjectGuid guid;
     if (!handle || !ResolveHandle(lead->GetGUID(), handle, guid) || guid.IsEmpty())
-        return 0;
+        return nullptr;
     Unit* const unit = ObjectAccessor::GetUnit(*lead, guid);
-    return unit && unit->ToCreature() ? int32(unit->GetEntry()) : 0;
+    return unit && unit->ToCreature() ? unit : nullptr;
 }
 
 // #809: a member death. The cause is the one the slice feed recorded when the core reported the death (TbRunObservePure.h): the
@@ -2096,12 +2096,18 @@ void TickRun(RunRec& rec, uint32 nowMs)
             else if (order.compare(0, 3, "cc ") == 0)
             {
                 // The event's unit is the unit the mark went on: a pull row's `unit` is its first entry, which reads
-                // as a mark on the wrong mob when the row lists several.
-                int32 const target = CcOrderEntry(lead, order);
-                if (target > 0)
-                    NoteWithUnit(rec, nowMs, "cc", at, target, order);
+                // as a mark on the wrong mob when the row lists several. The text names the entry, the creature and its
+                // low guid so the ring tells two pack members of one entry apart. A handle that no longer resolves
+                // stamps no unit at all rather than the step's first entry.
+                Unit* const target = CcOrderUnit(lead, order);
+                if (target)
+                {
+                    int32 const entry = int32(target->GetEntry());
+                    NoteWithUnit(rec, nowMs, "cc", at, entry,
+                        run::DescribeCcTarget(order, entry, target->GetName(), target->GetGUID().GetCounter()));
+                }
                 else
-                    Note(rec, nowMs, "cc", at, order);
+                    NoteWithUnit(rec, nowMs, "cc", at, -1, order);
             }
         }
         else if (!DungeonRun::StallDirectRefused(run, order, answer.text))

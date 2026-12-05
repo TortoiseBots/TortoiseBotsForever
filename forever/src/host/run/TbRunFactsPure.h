@@ -467,6 +467,16 @@ inline float Dist3(float ax, float ay, float az, float bx, float by, float bz)
     return ai::PlanDistance(ax, ay, az, bx, by, bz);
 }
 
+// The hit points a step read's percentage gives, out of 100 (CreatureObs::healthPct, not hit points): the policy's own
+// percentage math stays exact, and a live unit below 1 % is 1, never 0, which the finish rules take for a corpse.
+inline std::uint32_t StepReadHp(float pct)
+{
+    if (pct <= 0.0f)
+        return 0;
+    std::uint32_t const hp = static_cast<std::uint32_t>(pct);
+    return hp > 0 ? hp : 1;
+}
+
 // ---- the fear families' room (UnitFact::fleeRoomYd) ----
 // A living creature the glue's nearby scan found around the step point (before the pull) or the lead bot (in a fight):
 // any entry, where it stood and, when it has a database spawn, where that spawn is. The room's only source.
@@ -639,7 +649,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         // runner's health, and a patroller that runs at 1-2 % is that runner.
         if (c.healthPct >= 0.0f)
         {
-            u.health = static_cast<std::uint32_t>(c.healthPct);
+            u.health = StepReadHp(c.healthPct);
             u.maxHealth = 100;
         }
         u.spawnOwned = spawnOwned;
@@ -668,7 +678,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
             continue;
         }
         if (bossEntry && f.bossHpPct < 0 && c.healthPct >= 0.0f)
-            f.bossHpPct = static_cast<int>(c.healthPct);
+            f.bossHpPct = int(StepReadHp(c.healthPct));
         PullReadIn read;
         bool residue = false;
         if (pullStep)
@@ -743,7 +753,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         // percentage math exact, and -1 (not read) stays no health at all.
         if (c.healthPct >= 0.0f)
         {
-            u.health = static_cast<std::uint32_t>(c.healthPct);
+            u.health = StepReadHp(c.healthPct);
             u.maxHealth = 100;
         }
         u.creatureType = c.creatureType;
@@ -1444,7 +1454,7 @@ inline void ReadHoldUnits(Facts& f, ai::PlanStep const& step, std::vector<Creatu
         // percentage math exact, and -1 (not read) stays no health at all.
         if (c.healthPct >= 0.0f)
         {
-            u.health = static_cast<std::uint32_t>(c.healthPct);
+            u.health = StepReadHp(c.healthPct);
             u.maxHealth = 100;
         }
         u.creatureType = c.creatureType;

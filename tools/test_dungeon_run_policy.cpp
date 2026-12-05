@@ -44210,6 +44210,7 @@ static void TestFleeingPatrollerIsChased()
 static void TestAChasedRunnerDespawnedAliveCountsTheRound()
 {
     DungeonPlan plan;
+    plan.steps = {PullStep(10, {4442}), Step(PlanStepKind::Move, 30)};
     Run r = Start(&plan);
     Facts f = Party(0);
     f.ownFightRead = true;

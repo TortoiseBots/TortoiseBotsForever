@@ -583,6 +583,36 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         if (!(f.forwardRead && f.forwardFor == firstPull && f.shortcutRead && f.shortcutFor == firstMove && f.anchorPathRead && f.anchorReachable))
             failures.push_back("forward / shortcut / anchor reads were not filled");
     }
+    // A live unit below 1 % is 1 hit point out of 100, never 0: the finish rules take a 0 for a corpse and would not chase or
+    // finish the runner. Both the pull row's units and its patrollers (where the flee chase reads a runner's health).
+    {
+        ScriptWorld w;
+        Run r = Start(plan);
+        r.step = firstPull;
+        w.Prepare(r);
+        w.x = plan->steps[firstPull].x; w.y = plan->steps[firstPull].y; w.z = plan->steps[firstPull].z;
+        for (Mob& m : w.mobs)
+            m.healthPct = 0.4f;
+        Mob patroller;
+        patroller.handle = w.nextHandle++;
+        patroller.entry = plan->steps[firstPull].entries.empty() ? plan->steps[firstPull].entry : plan->steps[firstPull].entries.front();
+        patroller.x = w.x + 25.0f; patroller.y = w.y; patroller.z = w.z;
+        patroller.ownWaypoint = true;
+        patroller.healthPct = 0.4f;
+        w.mobs.push_back(patroller);
+        Facts f;
+        fx::LeadView lead; lead.x = w.x; lead.y = w.y; lead.z = w.z; lead.alive = true; lead.mapId = plan->map;
+        DungeonRun::MoveProbeCache probe;
+        fx::ReadStepFacts(f, r, lead, probe, w);
+        NoteChanged(f);
+        bool read = !f.units.empty() && !f.patrollers.empty();
+        for (UnitFact const& u : f.units)
+            read = read && u.health == 1 && u.maxHealth == 100;
+        for (UnitFact const& p : f.patrollers)
+            read = read && p.health == 1 && p.maxHealth == 100;
+        if (!read)
+            failures.push_back("a live unit or patroller below 1 % must read 1 hp of 100, not 0");
+    }
     // an unreadable path: leadPathGood false, no hop (never a direct walk), anchor not reachable
     {
         struct Blind : ScriptWorld { fx::PathObs PathFromLead(float, float, float) override { return fx::PathObs(); } };
