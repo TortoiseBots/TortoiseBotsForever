@@ -54,6 +54,8 @@ members	1669	A	filled	78	the lead's group slots: a slot with no player in the wo
 directJoinRead	1673	check	skipped	3	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 directJoinSupported	1676	no	skipped	1	not read by an RFC run (config copy (aiplayerbot.conf key read once per tick)): the Facts() default stands
 deadNames	1677	A	filled	11	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
+ghosts	1774	A	filled	0	the lead's group slots: a dead member that released and runs back to its corpse (PLAYER_FLAGS_GHOST)
+ghostNames	1775	A	filled	0	the lead's group slots: the names of `ghosts`, in the group's order
 anchorPathRead	1681	A	filled	2	one PathGenerator query (PathGenerator.h:86), only on the tick after a gather asked
 anchorReachable	1682	yes	filled	1	one PathGenerator query (PathGenerator.h:86), only on the tick after a gather asked
 anchorPathYd	1773	yes	filled	1	the same query's own length (PathGenerator.h:100), read with anchorPathRead; a way back over 3x the straight line, or over 60 yd with a storey between, is a detour
@@ -268,6 +270,7 @@ dpsAlive	2060	check	filled	1	living bots that are neither tank nor healer
 ccHeld	2064	check	skipped	6	not read by an RFC run (fight reads (engaged units, attackers, lead hit)): the Facts() default stands
 ccHeldRead	2065	check	skipped	2	not read by an RFC run (fight reads (engaged units, attackers, lead hit)): the Facts() default stands
 pointLiquid	2070	A	filled	0	terrain liquid status at the point (TbCompat LiquidStatusCompat over TerrainInfo::GetLiquidStatus); an unreadable terrain refuses the point
+unreadMemberSlots	2220	A	filled	0	the lead's group slots with no in-world player object: a skip is never taken while one keeps its place (it would be left behind)
 absentNames	1740	no	skipped	0	not read by an RFC run (a member out of the world): the Facts() default stands
 reviveRouteReturn	1762	no	config	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 routeReturnStallMs	1765	no	skipped	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands

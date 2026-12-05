@@ -692,6 +692,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         e.alive = bot->IsAlive();
         if (!e.alive)
         {
+            e.ghost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
             // A dead member still has a role in a raid: RollUpRaid counts its tank and healer totals and its core-down test on the row
             // (RollUpParty reads neither on a dead row). A party run reads nothing here, as before.
             if (raidRun)
@@ -1985,6 +1986,57 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
         out.push_back(fact);
     }
     return true;
+}
+
+bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read)
+{
+    out = PointHostileFact();
+    if (read)
+        *read = false;
+    Map* const map = lead ? lead->FindMap() : nullptr;
+    if (!map || !GridsLoadedAround(map, x, y, DungeonRun::kRescueScanYd))
+        return false;
+    uint32 lowest = lead->GetLevel();
+    if (Group* const group = lead->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                if (member->IsInWorld() && member->IsAlive() && member->FindMap() == map &&
+                    member->GetLevel() < lowest)
+                    lowest = member->GetLevel();
+    float const rate = sWorld->getRate(RATE_CREATURE_AGGRO);
+    std::list<Creature*> found;
+    RescueHostileNear check{lead, x, y, z, DungeonRun::kRescueScanYd};
+    Trinity::CreatureListSearcher<RescueHostileNear> searcher(lead, found, check);
+    Cell::VisitAllObjects(x, y, map, searcher, DungeonRun::kRescueScanYd);
+    if (read)
+        *read = true;
+    bool any = false;
+    float best = 0.0f;
+    for (Creature* creature : found)
+    {
+        ai::AggroMob mob;
+        mob.level = creature->GetLevel();
+        mob.detectionYd = ai::kAggroDetectionYd;
+        float const ownReach = ai::AggroRadius(mob, lowest, rate);
+        // The hold's own storey rule (LiveHostileHoldsPoint): a floor between the unit and the point is no aggro,
+        // however close it stands in 2D, so the note never names a unit that cannot wake on the point.
+        if (std::fabs(creature->GetPositionZ() - z) > ai::kAggroFloorDz)
+            continue;
+        float const d = DistanceTo(creature, x, y, z);
+        if (any && d >= best)
+            continue;
+        any = true;
+        best = d;
+        out.entry = creature->GetEntry();
+        out.guidLow = creature->GetGUID().GetCounter();
+        out.hpPct = uint32(creature->GetHealthPct());
+        out.x = creature->GetPositionX();
+        out.y = creature->GetPositionY();
+        out.z = creature->GetPositionZ();
+        out.distanceYd = d;
+        out.reachYd = ownReach;
+    }
+    return any;
 }
 
 // One definition for every run read of a member's tank-ness (TbRunFacts.h): `PlayerbotAI::IsTank` reads the forced role bit before the kit, so a

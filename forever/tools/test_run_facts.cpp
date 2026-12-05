@@ -943,6 +943,19 @@ int main(int argc, char** argv)
         else
             std::printf("absent member counts dead and 1000 yd away: ok\n");
     }
+    // ---- a released member (a ghost) is counted apart from the dead (the full wipe's return waits for its run back)
+    {
+        Facts f;
+        std::vector<fx::PartyEntry> party(3);
+        party[0].name = "A"; party[0].present = true; party[0].alive = true; party[0].isLead = true; party[0].fact.name = "A";
+        party[1].name = "B"; party[1].present = true; party[1].alive = false; party[1].ghost = true;
+        party[2].name = "C"; party[2].present = true; party[2].alive = false;
+        fx::RollUpParty(f, party);
+        if (!(f.total == 3 && f.alive == 1 && f.dead == 2 && f.ghosts == 1 && f.ghostNames == std::vector<std::string>{"B"}))
+            fail("ghost roll-up");
+        else
+            std::printf("a released member counts as a ghost of the dead: ok\n");
+    }
     std::printf("%s\n", failures ? "RESULT: FAIL" : "RESULT: PASS");
     return failures ? 1 : 0;
 }
