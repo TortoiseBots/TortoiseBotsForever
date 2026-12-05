@@ -406,6 +406,7 @@ public:
     void SetPullReleaseReason(const char* reason) { pullReleaseReason_ = reason ? reason : ""; }
     std::string const& PullReleaseReason() const { return pullReleaseReason_; }
     void RestampPullWindow(bool landedNow) { pullWindow_.Restamp(time(0), landedNow); }
+    bool LandPullWindowLate(ai::PullEndLandingFacts const& facts); // see ai::PullEndLandsWindow
     bool HasPullWindow() const { return pullWindow_.Running(); }
     // The run leader (.bot run) keeps a healer to heals while a run is going:
     // its off-spec damage rows (healer should attack / healer should wand) and
