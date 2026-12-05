@@ -59,6 +59,23 @@ int main()
         std::cout << "  [PASS] skull yields to the tank's target\n";
     }
 
+    // -------------------------------------------------------------
+    // (4) #847 review: a manual pull on a mob the player marked with the skull.
+    // The pull writes no mark (pinned in forever/tools/test_846_run_hold_wiring.py);
+    // the player's skull only steps aside in the damage pick while the tank
+    // fights another mob, and decides the pick again once the tank is on it.
+    // -------------------------------------------------------------
+    {
+        // The pull is on its way, the tank has the skulled mob (or no target yet): damage goes to the skull.
+        CHECK(!ai::SkullYieldsToTank(true, true, true));
+        CHECK(!ai::SkullYieldsToTank(true, false, false));
+        // An add lands on the healer and the tank turns to it: damage assists the tank, the skull stays set.
+        CHECK(ai::SkullYieldsToTank(true, true, false));
+        // The add is dead, the tank is back on the skulled mob: the skull decides again.
+        CHECK(!ai::SkullYieldsToTank(true, true, true));
+        std::cout << "  [PASS] a player's skull steps aside only while the tank fights another mob\n";
+    }
+
     std::cout << "All dps-target bucket checks PASSED!\n";
     return 0;
 }

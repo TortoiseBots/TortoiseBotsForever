@@ -176,5 +176,29 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
         self.assertIn("if (!skullAllowed)", snap)
 
 
+
+class ThePullNeverClearsAMark(unittest.TestCase):
+    # #847 review: a manual pull must not clear a player's own skull or attack order. The pull code writes no raid
+    # icon and no bot's explicit attack order; the skull only steps aside in the DPS pick while the tank fights another
+    # mob (SkullYieldsToTank, tools/test_dps_target_policy.cpp).
+    def test_the_pull_code_writes_no_mark_and_no_order(self):
+        strategy = ROOT / "ai" / "playerbot" / "strategy"
+        for rel in ("triggers/PullTriggers.cpp", "actions/PullActions.cpp", "values/DpsTargetValue.cpp"):
+            source = (strategy / rel).read_text()
+            self.assertNotIn("SetTargetIcon(", source, rel)
+            self.assertNotIn('"explicit attack target")->Set(', source, rel)
+
+
+class TheAnchorLetsGoWhenTheTankTurnsToAnAdd(unittest.TestCase):
+    # #847 review: an add after the tank reached the anchor. The anchor holds only while the tank's current target is
+    # still on its way; once the tank peels to the add (tools/test_tank_add_pickup_policy.cpp), that target is standing
+    # on the party member, and the anchor lets go. The rule is inline in the trigger, so this pins it.
+    def test_the_anchor_reads_the_tanks_current_target(self):
+        triggers = (ROOT / "ai" / "playerbot" / "strategy" / "triggers" / "PullTriggers.cpp").read_text()
+        anchor = block(triggers, "bool PullAnchorDoneTrigger::IsActive()", "\n}\n")
+        self.assertIn('Unit* currentTarget = AI_VALUE(Unit*, "current target");', anchor)
+        self.assertIn("return !sServerFacade.isMoving(currentTarget) || bot->IsWithinMeleeRange(currentTarget);", anchor)
+
+
 if __name__ == "__main__":
     unittest.main()

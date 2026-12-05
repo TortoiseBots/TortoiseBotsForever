@@ -772,6 +772,38 @@ int main()
     }
     std::cout << "  [PASS] chain_run_leader_onto_fight_start_takes_the_latest_kind\n";
 
+    // party_add_release_survives_a_later_restamp (#847 review, high): a pullback's pull lands, an add lands on a
+    // party member, and then the pull end narrows and restamps the windows still open (RestampPullParty). A held bot
+    // that already released on the add has no window left: the restamp, which only reaches bots with a window, gives
+    // it no delay back. A held bot whose own trigger has not run yet still reads the add on its next tick whatever its
+    // fresh clock says: the add is checked before the landing and the clock.
+    {
+        Bot released;
+        released.Hold(100, 13, true, 5);
+        released.Land(102);
+        ai::PullLeadFacts f;
+        f.landed = released.window.landed; f.tankAlive = true; f.minSeconds = 5;
+        f.partyMemberHit = true; f.packUnits = 2; f.packOnTank = 1;
+        f.elapsedSeconds = 1;
+        CHECK(std::string(ai::PullLeadReleaseReason(f)) == "party-add");
+        released.End(); // ReleasePullHoldAction -> PlayerbotAI::EndPullWindow("party-add")
+        CHECK(!released.window.Running());
+        released.Land(104); // the pull end's restamp: HasPullWindow() is false, so nothing restarts
+        CHECK(!released.window.Running() && released.window.start == 0 && !released.window.landed);
+
+        Bot pending;
+        pending.Hold(100, 13, true, 5);
+        pending.Land(102);
+        pending.Land(104); // the pull end's restamp reaches it before its own trigger ran: a fresh clock
+        CHECK(pending.window.Running() && pending.window.start == 104);
+        f.landed = pending.window.landed;
+        f.elapsedSeconds = 0;
+        CHECK(std::string(ai::PullLeadReleaseReason(f)) == "party-add");
+        f.landed = false; // a pullback window the tank has not come back to yet: the add still releases it
+        CHECK(std::string(ai::PullLeadReleaseReason(f)) == "party-add");
+    }
+    std::cout << "  [PASS] party_add_release_survives_a_later_restamp\n";
+
     std::cout << "All TortoiseBots pull join window policy tests passed.\n";
     return 0;
 }
