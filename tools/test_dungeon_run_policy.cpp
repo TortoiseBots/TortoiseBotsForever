@@ -40886,6 +40886,70 @@ static void TestAutoCcNeverTheTankTargetOrKillFirstOrFocus()
     CHECK(r.ccSent.size() == 1 && r.ccSent.count(106) == 1);
 }
 
+// The Scholomance first-room shape: the plan lists the caster in cc_priority and the healer in kill_first, both in the
+// same pull. The mark goes on the listed caster (in cc_priority order), never on the kill_first healer; a listed unit
+// the party's family cannot take (an immunity the read filled) is skipped for the next listed one.
+static void TestCcPriorityNeverMarksAKillFirstUnit()
+{
+    for (bool autoCc : {true, false})
+    {
+        DungeonPlan plan = CcPlan({10470, 10499});
+        plan.killFirst = {10471};
+        Run r = Start(&plan);
+        Facts f = autoCc ? AutoParty(6) : Party(0);
+        f.members = {AutoCcMem("Magey", CcFamily::Polymorph), AutoCcMem("Priesty", CcFamily::Shackle)};
+        UnitFact healer = AutoHumanoid(11, 12, true); // the kill_first healer, nearest
+        healer.entry = 10471;
+        UnitFact caster = AutoHumanoid(10, 20, true); // cc_priority[0]
+        caster.entry = 10470;
+        UnitFact researcher = Typed(12, 10499, 14, kCreatureUndead); // cc_priority[1]
+        f.units = {healer, caster, researcher};
+        CHECK(Tick(r, f) == std::string("cc moon 10 Magey") + (autoCc ? " polymorph" : ""));
+        CHECK(r.ccSent.count(11) == 0 && r.ccSent.count(10) == 1);
+        // The next free bot marks the next listed unit; then the pull goes out, its target the kill_first healer.
+        CHECK(Tick(r, f) == std::string("cc square 12 Priesty") + (autoCc ? " shackleundead" : ""));
+        CHECK(r.ccSent.count(11) == 0 && r.ccSent.count(12) == 1);
+        CHECK(Tick(r, f) == "pullback 11");
+        CHECK(r.ccSent.count(11) == 0);
+
+        // The listed caster is immune to the only family its rank-0 holder has: the next listed unit the party can
+        // take gets the mark (the priest's Shackle on the undead researcher), never the kill_first healer.
+        DungeonPlan immune = CcPlan({10470, 10499});
+        immune.killFirst = {10471};
+        Run q = Start(&immune);
+        Facts g = autoCc ? AutoParty(6) : Party(0);
+        g.members = {AutoCcMem("Magey", CcFamily::Polymorph), AutoCcMem("Priesty", CcFamily::Shackle)};
+        UnitFact immuneCaster = AutoHumanoid(20, 20, true);
+        immuneCaster.entry = 10470;
+        immuneCaster.ccImmune = CcBit(CcFamily::Polymorph);
+        UnitFact immortalHealer = AutoHumanoid(21, 12, true);
+        immortalHealer.entry = 10471;
+        UnitFact undead = Typed(22, 10499, 16, kCreatureUndead);
+        g.units = {immortalHealer, immuneCaster, undead};
+        CHECK(Tick(q, g) == std::string("cc moon 22 Priesty") + (autoCc ? " shackleundead" : ""));
+        CHECK(q.ccSent.count(21) == 0 && q.ccSent.count(20) == 0);
+        CHECK(Tick(q, g) == "pullback 21");
+        CHECK(q.ccSent.count(21) == 0);
+
+        // A kill_first unit that would win on its own (a caster, and first in the read) is never held: with no plan
+        // list, the exclusion is the only reason it is passed over.
+        DungeonPlan plain = CcPlan({10471, 10472});
+        plain.killFirst = {10471};
+        Run s = Start(&plain);
+        Facts h = autoCc ? AutoParty(0) : Party(0); // over the threshold: the automatic cc would mark an unlisted unit
+        h.members = {AutoCcMem("Magey", CcFamily::Polymorph)};
+        UnitFact killFirst = AutoHumanoid(31, 20, true);
+        killFirst.entry = 10471;
+        UnitFact ordinary = AutoHumanoid(32, 10);
+        ordinary.entry = 10472;
+        h.units = {killFirst, ordinary};
+        CHECK(Tick(s, h) == std::string("cc moon 32 Magey") + (autoCc ? " polymorph" : ""));
+        CHECK(s.ccSent.count(31) == 0 && s.ccSent.count(32) == 1);
+        CHECK(Tick(s, h) == "pullback 31");
+        CHECK(s.ccSent.count(31) == 0);
+    }
+}
+
 static void TestAutoCcSevenMarks()
 {
     DungeonPlan plan = CcPlan({});
@@ -44070,12 +44134,82 @@ static void TestFleeReadThatNeverAnswersFallsThrough()
     CHECK(!q.fleeRoundPending && q.fruitlessFights == 1); // the ceiling settles it
 }
 
+// A fleeing patroller of the pull row is a chase target like a step unit: a row whose entry runs out of its radius is
+// read as a patroller (ClassifyPullRead), and the chase used to look everywhere except there, so a mob that turned at
+// 1-2 % was left to heal whole while the step went on (Scholomance leg 0's Risen Guards).
+static void TestFleeingPatrollerIsChased()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {10489}), Step(PlanStepKind::Move, 30)};
+    Run r = Start(&plan);
+    r.restDue = false;
+    Facts f = Party(0);
+    UnitFact patroller = Unit(77, 10489, 10);
+    patroller.hostile = true;
+    patroller.attackable = true;
+    patroller.maxHealth = 100;
+    patroller.health = 100;
+    f.units = {patroller};
+    f.engagedRead = true;
+    CHECK(Tick(r, f) == "pullback 77");
+    // The fight starts; the guard takes a hit and keeps standing.
+    patroller.health = 40;
+    f.anyInCombat = true;
+    f.engagedUnits = {patroller};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.fightAnchorKnown);
+    // It turns at 2 % and runs out of the row's radius: the read lists it as a patroller now, not a step unit.
+    patroller.fleeing = true;
+    patroller.health = 2;
+    patroller.x = 20.0f;
+    f.units.clear();
+    f.patrollers = {patroller};
+    f.anyInCombat = false;
+    f.engagedUnits.clear();
+    f.fleeReadGuid = 77;
+    f.fleeReach.clear();
+    CHECK(Tick(r, f) == "attack 77");
+    CHECK(r.note.find("finish 10489 first, it is running at 2%") != std::string::npos ||
+        r.note.find("chasing 10489: it is running at 2%") != std::string::npos);
+    CHECK(!r.restDue); // the party does not sit down while its runner lives
+    // One order per runner: the next ticks send nothing, and the patrol wait does not take it over.
+    CHECK(Tick(r, f) != "attack 77");
+    // Past the finish leash (30 yd from where the fight started) it is left alone, as for any other runner.
+    patroller.x = 40.0f;
+    patroller.distLead = 40.0f;
+    f.patrollers = {patroller};
+    CHECK(Tick(r, f) != "attack 77");
+    // The read's own flags decide, as they do for a step unit: an unattackable patroller and one the party holds are
+    // no chase target.
+    for (int variant = 0; variant < 3; ++variant)
+    {
+        Run q = Start(&plan);
+        q.fightAnchorKnown = true;
+        q.fightAnchorStep = q.step;
+        Facts g = Party(0);
+        UnitFact flagged = Unit(88, 10489, 10);
+        flagged.hostile = true;
+        flagged.attackable = variant != 1;
+        flagged.polymorphed = variant == 2;
+        flagged.fleeing = true;
+        flagged.x = 10.0f;
+        flagged.health = 2;
+        flagged.maxHealth = 100;
+        g.patrollers = {flagged};
+        g.fleeReadGuid = 88;
+        g.fleeReach.clear();
+        if (variant == 0)
+            CHECK(Tick(q, g) == "attack 88");
+        else
+            CHECK(Tick(q, g) != "attack 88");
+    }
+}
+
 // A chased runner that despawned alive on a reset is no kill: the chase's round counts as a fruitless one, and only
 // a corpse clears the streak.
 static void TestAChasedRunnerDespawnedAliveCountsTheRound()
 {
     DungeonPlan plan;
-    plan.steps = {PullStep(10, {4442}), Step(PlanStepKind::Move, 30)};
     Run r = Start(&plan);
     Facts f = Party(0);
     f.ownFightRead = true;
@@ -46334,6 +46468,7 @@ int main()
     TestAutoCcListedNormalRankIsACandidate();
     TestAutoCcRespectsPlanCcNever();
     TestAutoCcNeverTheTankTargetOrKillFirstOrFocus();
+    TestCcPriorityNeverMarksAKillFirstUnit();
     TestAutoCcSevenMarks();
     TestAutoCcHealersKept();
     TestAutoCcFearOnlyWithRoomAndKey();
@@ -47456,6 +47591,7 @@ int main()
     TestFleeLeashStaysAtTheStepPoint();
     TestFleeTowardAnUnpulledPackIsNoChase();
     TestFleeReadThatNeverAnswersFallsThrough();
+    TestFleeingPatrollerIsChased();
     TestAChasedRunnerDespawnedAliveCountsTheRound();
     TestGuardGoesBeforeAFleeingTarget();
     TestFruitlessFightsReadAnyEngagedList();

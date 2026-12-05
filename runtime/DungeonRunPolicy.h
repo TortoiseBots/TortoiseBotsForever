@@ -26156,6 +26156,11 @@ inline const UnitFact* FleeFinishTarget(const Run& r, const Facts& f)
         consider(u);
     for (const UnitFact& u : f.units)
         consider(u);
+    // A runner that left the row's radius is read as a patroller (ClassifyPullRead), and StepOwnEngagedUnit accepts
+    // patrollers as the row's: the chase must see it there too, or a patroller that turns at 1-2 % is never finished
+    // and heals whole while the step goes on.
+    for (const UnitFact& u : f.patrollers)
+        consider(u);
     for (const UnitFact& u : f.packResidue)
         consider(u);
     for (const MemberFact& m : f.members)

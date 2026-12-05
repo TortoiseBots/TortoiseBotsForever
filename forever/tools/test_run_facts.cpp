@@ -139,6 +139,7 @@ struct Mob
     bool ownWaypoint = false;
     bool boss = false;
     bool critter = false;
+    float healthPct = 100.0f;
 };
 
 class ScriptWorld : public fx::StepWorld
@@ -198,6 +199,8 @@ public:
                 m.entry = entries.front();
                 m.x = step->x + (k == 0 ? 25.0f : k == 1 ? step->radius + 5.0f : step->radius + 45.0f); m.y = step->y; m.z = step->z;
                 m.ownWaypoint = k == 0;
+                if (k == 0)
+                    m.healthPct = 37.0f; // the chase's finish rule reads a patroller's health too
                 mobs.push_back(m);
             }
         }
@@ -239,7 +242,7 @@ public:
             c.distLead = std::sqrt((x - m.x) * (x - m.x) + (y - m.y) * (y - m.y));
             c.hasSpawn = !m.ownWaypoint; c.spawnX = m.x; c.spawnY = m.y; c.spawnZ = m.z;
             c.ownWaypoint = m.ownWaypoint;
-            c.hostile = true; c.attackable = true; c.normalRank = !m.boss; c.level = 17; c.healthPct = 100.0f;
+            c.hostile = true; c.attackable = true; c.normalRank = !m.boss; c.level = 17; c.healthPct = m.healthPct;
             out.push_back(c);
         }
         return out;
@@ -421,6 +424,8 @@ struct Result
     std::map<std::string, int> orders;
     std::uint64_t fillUs = 0, maxUs = 0;
     std::uint32_t paths = 0;
+    bool patrollerHealthChecked = false;
+    std::vector<std::string> failures;
 };
 
 Result RunScenario(ai::DungeonPlan const* plan, std::string const& scn, int maxTicks)
@@ -445,6 +450,17 @@ Result RunScenario(ai::DungeonPlan const* plan, std::string const& scn, int maxT
         res.maxUs = std::max<std::uint64_t>(res.maxUs, std::uint64_t(us));
         ++samples;
         NoteChanged(f);
+        // A patroller's health is read for the flee chase's finish rule: the step read gives a percentage, and the fact
+        // must carry it (a runner at 1-2 % is chased by it).
+        if (scn == "pack" && !f.patrollers.empty() && !res.patrollerHealthChecked)
+        {
+            res.patrollerHealthChecked = true;
+            bool read = false;
+            for (UnitFact const& p : f.patrollers)
+                read = read || (p.health == 37 && p.maxHealth == 100);
+            if (!read)
+                res.failures.push_back("a patroller's health did not reach its fact (the flee chase cannot finish it)");
+        }
 
         std::string order = Tick(r, f, kTickMs);
         if (r.approachStandWanted)
@@ -829,6 +845,8 @@ int main(int argc, char** argv)
         bool const walked = res.state == State::Done && res.step >= plan->steps.size();
         if (!walked)
             fail(std::string("scenario ") + scn + " did not walk the plan to its end");
+        for (std::string const& why : res.failures)
+            fail(std::string("scenario ") + scn + ": " + why);
     }
 
     {

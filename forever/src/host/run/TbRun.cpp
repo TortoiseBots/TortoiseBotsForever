@@ -864,6 +864,31 @@ void Note(RunRec& rec, uint32 nowMs, char const* kind, int32 step, std::string w
     NoteWithUnit(rec, nowMs, kind, step, unit, std::move(why));
 }
 
+// The entry of the unit a `cc <mark> <handle> <bot> [family]` order names: the handle resolved on the leader. 0 when
+// the order is no cc one or the handle is gone, and the caller keeps the step's unit. A cc order names its target only
+// by handle, so the event's unit is the mark's unit, never the pull row's first entry.
+int32 CcOrderEntry(Player* lead, std::string const& order)
+{
+    if (!lead || order.compare(0, 3, "cc ") != 0)
+        return 0;
+    std::size_t const begin = order.find(' ', 3);
+    if (begin == std::string::npos)
+        return 0;
+    std::size_t const end = order.find(' ', begin + 1);
+    std::uint64_t handle = 0;
+    for (std::size_t i = begin + 1; i < (end == std::string::npos ? order.size() : end); ++i)
+    {
+        if (order[i] < '0' || order[i] > '9')
+            return 0;
+        handle = handle * 10 + std::uint64_t(order[i] - '0');
+    }
+    ObjectGuid guid;
+    if (!handle || !ResolveHandle(lead->GetGUID(), handle, guid) || guid.IsEmpty())
+        return 0;
+    Unit* const unit = ObjectAccessor::GetUnit(*lead, guid);
+    return unit && unit->ToCreature() ? int32(unit->GetEntry()) : 0;
+}
+
 // #809: a member death. The cause is the one the slice feed recorded when the core reported the death (TbRunObservePure.h): the
 // killer's entry is the event's unit (-1 for a player, the environment or an unknown killer), and the text names the killer, its
 // guid (unknown when only the bot's last-attacker record is left) and where the member fell.
@@ -2069,7 +2094,15 @@ void TickRun(RunRec& rec, uint32 nowMs)
             else if (order.compare(0, 6, "revive") == 0)
                 Note(rec, nowMs, "revive", at, order);
             else if (order.compare(0, 3, "cc ") == 0)
-                Note(rec, nowMs, "cc", at, order);
+            {
+                // The event's unit is the unit the mark went on: a pull row's `unit` is its first entry, which reads
+                // as a mark on the wrong mob when the row lists several.
+                int32 const target = CcOrderEntry(lead, order);
+                if (target > 0)
+                    NoteWithUnit(rec, nowMs, "cc", at, target, order);
+                else
+                    Note(rec, nowMs, "cc", at, order);
+            }
         }
         else if (!DungeonRun::StallDirectRefused(run, order, answer.text))
         {

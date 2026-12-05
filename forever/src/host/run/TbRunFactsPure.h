@@ -631,8 +631,17 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.y = c.y;
         u.z = c.z;
         u.hostile = c.hostile;
+        u.attackable = c.attackable;
         u.evading = c.evading;
         u.fleeing = c.fleeing;
+        u.polymorphed = c.polymorphed;
+        // The percentage a patroller's read gives (CreatureObs::healthPct): the flee chase's finish rules read a
+        // runner's health, and a patroller that runs at 1-2 % is that runner.
+        if (c.healthPct >= 0.0f)
+        {
+            u.health = static_cast<std::uint32_t>(c.healthPct);
+            u.maxHealth = 100;
+        }
         u.spawnOwned = spawnOwned;
         u.spawnYd = read.spawnYd;
         f.patrollers.push_back(u);
