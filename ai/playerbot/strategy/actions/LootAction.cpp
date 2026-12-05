@@ -89,6 +89,8 @@ enum ProfessionSpells
 
 bool OpenLootAction::Execute(Event& event)
 {
+    // First, before any early return: LastRefusal() names this call's refusal or none, never an earlier call's.
+    refusal = nullptr;
     // mod-playerbots parity (OpenLootAction::Execute): never re-issue the
     // gather cast while one is running. The failure count below must not see
     // this tick either, or the three-strike abandon wedged the node before
@@ -154,12 +156,15 @@ bool OpenLootAction::Execute(Event& event)
     if (!lootGuid.IsEmpty() && lootStack && !stoppedForCast)
         lootStack->NoteApproachFailure(lootGuid);
 
-    if (result)
+    // An object the bot cannot loot (IsLootPossible named why) is dropped like a finished open, but the action reports the
+    // refusal: it used to answer true with no cast and no window, and an ordered chest read that as an open under way (#874).
+    ai::OpenLootEnd const end = ai::DecideOpenLootEnd(result, refusal != nullptr);
+    if (end.dropTarget)
     {
         if (lootStack)
             lootStack->Remove(lootGuid);
         context->GetValue<LootObject>("loot target")->Set(LootObject());
-        return true;
+        return end.answer;
     }
 
     if (!lootGuid.IsEmpty() && lootStack && lootStack->IsAbandoned(lootGuid))
@@ -226,11 +231,11 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         if (bot->IsMounted())
             ai->Unmount();
 
-        if (!lootObject.IsLootPossible(bot)) //Clear loot if bot can't loot it.
+        if (!lootObject.IsLootPossible(bot, &refusal)) //Clear loot if bot can't loot it (Execute drops the target).
         {
-            sLog.outDebug("[BOT LOOT] %s: IsLootPossible=false on lootable corpse, clearing (corpse stays lootable -> may re-add)",
-                (bot->GetName()).c_str());
-            return true;
+            sLog.outDebug("[BOT LOOT] %s: IsLootPossible=false (%s) on lootable corpse, clearing (corpse stays lootable -> may re-add)",
+                (bot->GetName()).c_str(), refusal);
+            return false;
         }
 
         sLog.outDebug("[BOT LOOT] %s: loot ctx guid=%llu alive=%d tapped=%d dist2d=%.1f maxLoot=%.1f",
@@ -344,10 +349,10 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         return false;
     }
 
-    if (!lootObject.IsLootPossible(bot)) //Clear loot if bot can't loot it.
+    if (!lootObject.IsLootPossible(bot, &refusal)) //Clear loot if bot can't loot it (Execute drops the target).
     {
-        sLog.outDebug("[BOT LOOT] %s: GO IsLootPossible=false, clearing", (bot->GetName()).c_str());
-        return true;
+        sLog.outDebug("[BOT LOOT] %s: GO IsLootPossible=false (%s), clearing", (bot->GetName()).c_str(), refusal);
+        return false;
     }
 
     sLog.outDebug("[BOT LOOT] %s: GO opening with spell=%u guid=%llu", (bot->GetName()).c_str(), spellId, (unsigned long long)tbhost::GuidKey(lootObject.guid));

@@ -13,6 +13,7 @@
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunLiquid.h"
+#include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
@@ -1900,9 +1901,11 @@ public:
         Group* group = lead->GetGroup();
         if (!group)
             return false;
-        out.inputs.push_back(step.kind == ai::PlanStepKind::Open || step.kind == ai::PlanStepKind::UseOn ? step.item : step.entry);
-        if (step.param)
-            out.inputs.push_back(step.param);
+        if (step.kind != ai::PlanStepKind::Ritual)
+        {
+            out.inputs.push_back(step.kind == ai::PlanStepKind::Open || step.kind == ai::PlanStepKind::UseOn ? step.item : step.entry);
+            if (step.param) out.inputs.push_back(step.param);
+        }
         std::vector<ObjectGuid> members{ lead->GetGUID() };
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (slot.guid != lead->GetGUID() && members.size() < fx::kMaxMembers)
@@ -2003,6 +2006,66 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
         fact.reachYd = p.reachYd;
         out.push_back(fact);
     }
+    return true;
+}
+
+bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read)
+{
+    out = PointHostileFact();
+    if (read)
+        *read = false;
+    Map* const map = lead ? lead->FindMap() : nullptr;
+    if (!map || !GridsLoadedAround(map, x, y, DungeonRun::kRescueScanYd))
+        return false;
+    uint32 lowest = lead->GetLevel();
+    // The same party the rescue read's reach is computed from (ReadRescueFacts: the living bots on the lead's map), not
+    // every group slot: a real player's lower level would give the unit a wider radius here than the search used.
+    if (Group* const group = lead->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                if (member->IsInWorld() && member->IsAlive() && member->FindMap() == map &&
+                    BotMgr::Instance().IsBot(member->GetGUID()) && member->GetLevel() < lowest)
+                    lowest = member->GetLevel();
+    float const rate = sWorld->getRate(RATE_CREATURE_AGGRO);
+    std::list<Creature*> found;
+    RescueHostileNear check{lead, x, y, z, DungeonRun::kRescueScanYd};
+    Trinity::CreatureListSearcher<RescueHostileNear> searcher(lead, found, check);
+    Cell::VisitAllObjects(x, y, map, searcher, DungeonRun::kRescueScanYd);
+    if (read)
+        *read = true;
+    std::vector<wipenote::LiveUnit> units;
+    std::vector<PointHostileFact> rows;
+    for (Creature* creature : found)
+    {
+        ai::AggroMob mob;
+        mob.level = creature->GetLevel();
+        mob.detectionYd = ai::kAggroDetectionYd;
+        float const ownReach = ai::AggroRadius(mob, lowest, rate);
+        // The hold's own storey rule (LiveHostileHoldsPoint): a floor between the unit and the point is no aggro,
+        // however close it stands in 2D, so the note never names a unit that cannot wake on the point.
+        if (std::fabs(creature->GetPositionZ() - z) > ai::kAggroFloorDz)
+            continue;
+        float const d = DistanceTo(creature, x, y, z);
+        PointHostileFact fact;
+        fact.entry = creature->GetEntry();
+        fact.guidLow = creature->GetGUID().GetCounter();
+        fact.hpPct = uint32(creature->GetHealthPct());
+        fact.x = creature->GetPositionX();
+        fact.y = creature->GetPositionY();
+        fact.z = creature->GetPositionZ();
+        fact.distanceYd = d;
+        fact.reachYd = ownReach;
+        rows.push_back(fact);
+        wipenote::LiveUnit unit;
+        unit.distanceYd = d;
+        unit.clearYd = ownReach + DungeonRun::kLiveHostileMarginYd;
+        units.push_back(unit);
+    }
+    // The unit the search held the point by, never a nearer short-reach one that hides it from the note.
+    std::size_t const pick = wipenote::NearestHoldingUnit(units);
+    if (pick == wipenote::kNoUnit)
+        return false;
+    out = rows[pick];
     return true;
 }
 

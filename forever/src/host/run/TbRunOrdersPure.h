@@ -47,6 +47,7 @@ enum class Verb : uint8_t
     Gossip,         // WC: gossip <npc entry> <bot> <option>: the plan's own gossip step (TbRunTasks, GossipOrder)
     Rescue,         // rescue from <x> <y> <z> to <x> <y> <z>: the stranded lead bot's own teleport (the run's, never a `cmd`)
     Bring,          // bring <bot>: the run's own teleport of one member to the lead bot (the route return, never a `cmd`)
+    Ritual,         // ritual <object> <bot1> <bot2> ... (run-owned aggregate task)
     Unsupported,    // a verb of the grammar the module does not carry out on ForeverCore
 };
 
@@ -65,6 +66,7 @@ struct Parsed
     std::string pullOption;     // pull, pullback: the canonical option text the h3 order parses (`5 ranged`, `body`, empty)
     std::string mark;           // cc, cc clear: the raid mark word, lower case ("" for a `cc clear <bot>`)
     std::string family;         // cc: the family token the policy named after the bot ("" for the plan's own orders)
+    RemoteCommander::RitualOrder ritual;
     tasks::TaskOrder task;      // S9 (O9): open, loot, lootmethod, use
 };
 
@@ -349,7 +351,14 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
         out.bot = out.task.bot;
         return true;
     }
-    for (char const* known : { "escape", "fetch", "return", "rejoin", "ritual", "state", "enter" })
+    if (verb == "ritual")
+    {
+        if (!RemoteCommander::ParseRitualOrder(args, out.ritual))
+            return invalid("ritual <object> <bot1> <bot2> [<bot3> ...]");
+        out.verb = Verb::Ritual;
+        return true;
+    }
+    for (char const* known : { "escape", "fetch", "return", "rejoin", "state", "enter" })
         if (verb == known)
         {
             out.verb = Verb::Unsupported;

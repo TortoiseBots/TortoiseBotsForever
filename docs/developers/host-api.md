@@ -183,6 +183,13 @@ Features that do not work yet are listed in `forever/docs/UNPORTED.md`, counted 
 
 ## 9. Ownership model
 
+The run task adapter's `BeginRitual` accepts only the current plan's altar and
+owned named roster. It shares `Update`, `Cancel`, `StateOf` and `Busy` with the
+object tasks. Its aggregate reply confirms the following hold's `InstanceScript::GetData`
+event start, not packet delivery. Ritual facts read this reply and the same event
+id. Core interaction remains the typed `GameObjUse` session handler; the module
+never writes encounter state. `TbRunRitualPure.h` holds bounded transition rules.
+
 | Responsibility | Owner |
 | :--- | :--- |
 | Network session lifetime | Core `World` |

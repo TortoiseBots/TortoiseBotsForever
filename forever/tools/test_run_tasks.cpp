@@ -4,6 +4,7 @@
 #include "forever/src/host/run/TbRunOrdersPure.h"
 #include "forever/src/host/run/TbRunTasksPure.h"
 #include "runtime/DungeonRunPolicy.h"
+#include "forever/src/host/run/TbRunRitualPure.h"
 
 #include <cstdio>
 
@@ -508,6 +509,52 @@ static void TestChestCastBudget()
     CHECK(door.state.actBudgetMs == before);
 }
 
+static void TestLootTimeoutEvidence()
+{
+    for (bool view : {false, true})
+    {
+        tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+        r.state.stage = RC::TaskStage::Act;
+        r.actStarted = true;
+        tk::Obs o;
+        o.inRange = true;
+        o.watchFound = true;
+        o.lootViewPresent = view;
+        tk::Step s = Run(r, o, 80);
+        CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeTimeout);
+        CHECK(s.message.find(view ? "loot-view=yes" : "loot-view=no") != std::string::npos);
+        CHECK(s.message.find("items-taken=0") != std::string::npos);
+        CHECK(s.message.find("open-spell=0, cast-seen=no") != std::string::npos);
+    }
+    // #874: a cast seen at any look is kept for the timeout's evidence, with the spell the act started.
+    tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+    r.state.stage = RC::TaskStage::Act;
+    r.actStarted = true;
+    r.openSpell = 6477;
+    tk::Obs o;
+    o.inRange = true;
+    o.watchFound = true;
+    o.openingCastActive = true;
+    tk::Advance(r, o, RC::kTaskTickMs);
+    o.openingCastActive = false;
+    tk::Step s = Run(r, o, 80);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeTimeout);
+    CHECK(s.message.find("cast-active=no") != std::string::npos);
+    CHECK(s.message.find("open-spell=6477, cast-seen=yes") != std::string::npos);
+}
+
+// #874: a chest the loot code refuses answers with the condition by name, not a list of guesses.
+static void TestLootRefusalText()
+{
+    std::string const bags = tk::LootRefusalText("bags-full");
+    CHECK(bags.find("bags are full") != std::string::npos && bags.find("(refused: bags-full)") != std::string::npos);
+    CHECK(tk::LootRefusalText("not-for-quest").find("quest-only") != std::string::npos);
+    CHECK(tk::LootRefusalText("in-use").find("(refused: in-use)") != std::string::npos);
+    CHECK(tk::LootRefusalText("bone-chew-toy").find("(refused: bone-chew-toy)") != std::string::npos);
+    CHECK(tk::LootRefusalText("").find("(refused: unknown)") != std::string::npos);
+    CHECK(tk::LootRefusalText("bags-full").find(" or ") == std::string::npos);
+}
+
 static void TestTargets()
 {
     uint64_t key = 0;
@@ -665,8 +712,152 @@ static void TestGossipAndCommanderP6()
     CHECK(std::string(tk::VerbName(tk::Verb::Use)) == "use");
 }
 
+static void TestRunRitual()
+{
+    namespace R = tk::ritual;
+    R::State s;
+    R::Observation o;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Gather);
+    CHECK(s.used == 0);
+    o.allReady = true;
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        o.uniqueUsers = i;
+        CHECK(R::Advance(s, o, 3, 250).action == R::Action::Use);
+        R::Used(s, 3);
+    }
+    // A persistent altar clears its users before the next observation.
+    o.uniqueUsers = 0;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Wait);
+    o.eventStarted = true;
+    o.eventReset = false;
+    o.inCombat = true;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Done);
+    o.valid = false;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Fail);
+    for (unsigned bad = 0; bad < 6; ++bad)
+    {
+        R::State fresh;
+        R::Observation obs;
+        obs.allReady = true;
+        if (bad == 0) obs.valid = false;
+        if (bad == 1) obs.inCombat = true;
+        if (bad == 2) obs.eventReset = false;
+        if (bad == 3) obs.eventStarted = true; // not our final use
+        if (bad == 4) obs.uniqueUsers = 1;    // foreign or stale participant
+        CHECK(R::Advance(fresh, obs, 3, bad == 5 ? R::kGatherMs : 250).action == R::Action::Fail);
+    }
+    R::State interrupted;
+    R::Observation joined;
+    joined.allReady = true;
+    CHECK(R::Advance(interrupted, joined, 3, 250).action == R::Action::Use);
+    R::Used(interrupted, 3);
+    // The core refused the use: count did not advance.
+    CHECK(R::Advance(interrupted, joined, 3, 250).action == R::Action::Fail);
+    joined.uniqueUsers = 1;
+    joined.allReady = false;
+    CHECK(R::Advance(interrupted, joined, 3, 250).action == R::Action::Fail);
+    R::State noEvent;
+    for (int i = 0; i < 3; ++i) R::Used(noEvent, 3);
+    R::Observation silent;
+    CHECK(R::Advance(noEvent, silent, 3, R::kConfirmMs).action == R::Action::Fail);
+
+    RC::RitualHoldSet holds;
+    CHECK(holds.Reserve(11, 1));
+    CHECK(holds.Claimed(11) && !holds.Holds(11)); // gathering can still move
+    CHECK(!holds.Reserve(11, 2));
+    holds.Hold(11); // a legacy holder cannot take a reservation
+    CHECK(!holds.Holds(11));
+    CHECK(holds.HoldReserved(11, 1));
+    holds.ReleaseReserved(11, 2);
+    CHECK(holds.Holds(11));
+    holds.Release(11); // explicit replacement cancels the reservation
+    CHECK(!holds.ReservedBy(11, 1));
+    holds.Hold(11);
+    holds.ReleaseReserved(11, 1); // old task cleanup cannot clear a new holder
+    CHECK(holds.Holds(11));
+    holds.Clear();
+    CHECK(holds.Empty() && !holds.Claimed(11));
+}
+
+// PR #893 live check (Dec 5 2026): the Stone Keepers' event failed, the script put every keeper back
+// frozen and left instance data 1 at FAIL (2) for good, and BeginRitualTask refused each retry `busy`
+// because it accepted only NOT_STARTED: the run looped between the altar (step 121) and the hold (122).
+static void TestRitualRetryFromFail()
+{
+    namespace R = tk::ritual;
+    CHECK(R::EventAtRest(R::kEventNotStarted));
+    CHECK(R::EventAtRest(R::kEventFail));
+    CHECK(R::StartRefusal(R::kEventFail) == nullptr);
+    CHECK(R::StartRefusal(R::kEventNotStarted) == nullptr);
+    // An event under way or done is never started again.
+    CHECK(R::StartRefusal(R::kEventInProgress) != nullptr);
+    CHECK(R::StartRefusal(3) != nullptr);
+
+    // The retry itself: gathered at FAIL, three uses, then the altar sets IN_PROGRESS.
+    R::State s;
+    R::Observation o;
+    R::ObserveEvent(o, R::kEventFail, 3);
+    CHECK(o.eventReset && !o.eventStarted);
+    o.allReady = true;
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        o.uniqueUsers = i;
+        CHECK(R::Advance(s, o, 3, 250).action == R::Action::Use);
+        R::Used(s, 3);
+    }
+    o.uniqueUsers = 0;
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Wait); // still FAIL: waiting, not "not reset"
+    R::ObserveEvent(o, R::kEventInProgress, 3);
+    CHECK(o.eventStarted && !o.eventReset);
+    CHECK(R::Advance(s, o, 3, 250).action == R::Action::Done);
+
+    // A boss back home mid-gather (FAIL, then NOT_STARTED) is still at rest.
+    R::State home;
+    R::Observation h;
+    h.allReady = true;
+    R::ObserveEvent(h, R::kEventFail, 3);
+    CHECK(R::Advance(home, h, 3, 250).action == R::Action::Use);
+    R::Used(home, 3);
+    h.uniqueUsers = 1;
+    R::ObserveEvent(h, R::kEventNotStarted, 3);
+    CHECK(R::Advance(home, h, 3, 250).action == R::Action::Use);
+    // Someone else started it meanwhile: not ours.
+    R::State other;
+    R::Observation x;
+    x.allReady = true;
+    R::ObserveEvent(x, R::kEventInProgress, 3);
+    CHECK(R::Advance(other, x, 3, 250).action == R::Action::Fail);
+}
+
+// PR #893 review: the gather walk's combat 'stay' is released on every ritual end while the walk is still the bot's last
+// order, owned or not; only the spell interrupt needs ownership and the same command.
+static void TestRitualEndReleasesTheWalk()
+{
+    namespace R = tk::ritual;
+    // A bad end: the participant died, was stunned or moved away (not owned), its last order is still the walk.
+    R::EndCleanup bad = R::EndRelease(false, true, 7, 7);
+    CHECK(bad.releaseWalk && !bad.interruptCast);
+    // The same with a newer command since (only the cast interrupt cares about that).
+    bad = R::EndRelease(false, false, 7, 7);
+    CHECK(bad.releaseWalk && !bad.interruptCast);
+    // A good end, owned, same command, walk still last.
+    R::EndCleanup good = R::EndRelease(true, true, 7, 7);
+    CHECK(good.releaseWalk && good.interruptCast);
+    // A newer order owns the bot: its stay is not the ritual's to clear.
+    CHECK(!R::EndRelease(true, true, 7, 8).releaseWalk);
+    CHECK(!R::EndRelease(false, true, 7, 8).releaseWalk);
+    // No walk was ordered (the bot stood in range): nothing to release.
+    CHECK(!R::EndRelease(true, true, 0, 0).releaseWalk);
+    // Owned but on another command: no interrupt of a replacement order's spell.
+    CHECK(!R::EndRelease(true, false, 7, 7).interruptCast);
+}
+
 int main()
 {
+    TestRunRitual();
+    TestRitualEndReleasesTheWalk();
+    TestRitualRetryFromFail();
     TestGrammar();
     TestGossip();
     TestMethod();
@@ -677,7 +868,9 @@ int main()
     TestGoober();
     TestUseItem();
     TestLoot();
+    TestLootRefusalText();
     TestChestCastBudget();
+    TestLootTimeoutEvidence();
     TestTargets();
     TestExecutorTexts();
     TestGossip();

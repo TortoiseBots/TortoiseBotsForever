@@ -10,6 +10,7 @@
 #include "host/TbBackpackSlots.h"
 #include "host/TbCc.h"
 #include "host/TbCcPure.h"
+#include "host/TbH4.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunCombatPure.h"
@@ -30,6 +31,7 @@
 #include "host/TbH4.h"
 #include "host/run/TbRunStands.h"
 #include "host/run/TbRunTasks.h"
+#include "host/run/TbRunWipeNotePure.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/SystemRunPolicy.h"
 #include "slice/SliceHybridPolicy.h"
@@ -541,6 +543,49 @@ bool PartyFighting(RunRec const& rec)
     bool const playerLed = IsPlayerLed(rec);
     return combat::PartyFighting(members, playerLed, playerLed ? FightReadOf(InWorld(rec.commander)) : combat::FightRead(),
         rec.run.fighting);
+}
+
+// Run::ghostRescues (the policy's WipeGhostReturn): the released members of a full wipe's return that did not run
+// back on their own within the bound. Each is raised where its ghost stands and put beside the lead bot by the one
+// teleport path (`h4::TeleportBotNextTo`, the same rules as `.tb tele <bot> to <lead>`), bots only: a run never
+// raises a real player. The lead bot itself is only raised, it is the teleport's own destination. The run's event
+// ring says what was done with each.
+void Note(RunRec& rec, uint32 nowMs, char const* kind, int32 step, std::string why); // defined below (the ring and the log)
+void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
+{
+    if (rec.run.ghostRescues.empty())
+        return;
+    Player* const lead = InWorld(rec.leader);
+    std::size_t const at = rec.run.step;
+    for (std::string const& name : rec.run.ghostRescues)
+    {
+        Player* bot = ObjectAccessor::FindPlayerByName(name.c_str());
+        if (!bot || !bot->IsInWorld() || !BotMgr::Instance().IsBot(bot->GetGUID()) || bot->IsAlive() || bot->IsBeingTeleported())
+            continue;
+        bot->ResurrectPlayer(1.0f, false);
+        bot->SpawnCorpseBones();
+        if (!bot->IsAlive())
+        {
+            Note(rec, nowMs, "revive", int32(at), name + ": the raise of the full wipe's return left it dead");
+            continue;
+        }
+        if (bot == lead || !lead || !lead->IsAlive())
+        {
+            Note(rec, nowMs, "revive", int32(at), name + ": raised where its ghost stood (the full wipe's return)");
+            continue;
+        }
+        h3::Rec line("teleport");
+        h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, lead, false, line, nullptr, false, false, true);
+        if (!moved)
+        {
+            // The raise stands where the ghost stood; the event must not say it reached the lead when the host refused
+            // the teleport (in combat, another instance, a failed core teleport). The party's own return carries it on.
+            Note(rec, nowMs, "revive", int32(at), name + ": raised where its ghost stood (the teleport to the lead bot was refused: " +
+                (moved.code.empty() ? std::string("no answer") : moved.code) + ")");
+            continue;
+        }
+        Note(rec, nowMs, "revive", int32(at), name + ": raised and teleported to the lead bot (the full wipe's return)");
+    }
 }
 
 // Issue #139: the live run of a party. A bot-led run is keyed by the party leader (the tank bot); a player-led run by its tank bot too, but the party
@@ -1516,6 +1561,64 @@ bool BagsFullForStep(RunRec const& rec, DungeonRun::Facts const& f, std::string&
     return true;
 }
 
+// The wipe-return refusal note's candidate detail: the points the target search tried, newest first, each with the
+// plan's own hold and the nearest live unit read at it. The note used to say "no point is clear" without saying what
+// was checked, so a live run could not tell a point held by the pack that wiped the party from one the plan's
+// bookkeeping called held with no unit near it.
+std::string WipeRefusalNote(Player* lead, RunRec& rec, std::uint32_t team, std::string const& why)
+{
+    DungeonRun::Run& run = rec.run;
+    if (why != "wipe return refused: no point before the wipe's step is clear of every live pack" || !run.plan ||
+        run.wipeReturnTried.empty())
+        return why;
+    std::vector<wipenote::Candidate> rows;
+    for (std::size_t idx : run.wipeReturnTried)
+    {
+        if (idx >= run.plan->steps.size())
+            continue;
+        ai::PlanStep const& p = run.plan->steps[idx];
+        wipenote::Candidate c;
+        c.step = idx;
+        c.x = p.x;
+        c.y = p.y;
+        c.z = p.z;
+        DungeonRun::PackHold hold;
+        if (DungeonRun::PointNearLivePack(run, team, p.x, p.y, p.z, nullptr, &hold, DungeonRun::WipeOwnPack(run)) &&
+            !hold.unit)
+        {
+            c.planHeld = true;
+            c.planStep = hold.step;
+            c.planClearYd = hold.clearYd;
+        }
+        if (lead)
+        {
+            PointHostileFact unit;
+            bool read = false;
+            bool const found = NearestPointHostile(lead, p.x, p.y, p.z, unit, &read);
+            c.liveRead = read;
+            c.readRangeYd = DungeonRun::kRescueScanYd;
+            if (found)
+            {
+                c.hasUnit = true;
+                c.entry = unit.entry;
+                c.guidLow = unit.guidLow;
+                c.hpPct = unit.hpPct;
+                c.liveDistanceYd = unit.distanceYd;
+                c.liveClearYd = unit.reachYd + DungeonRun::kLiveHostileMarginYd;
+                // The pack the unit stands in, by its own position: a unit of an entry that also stands in a far-away
+                // step (a respawn, a patrol of a cleared pack) belongs to no step by its entry.
+                if (ai::PlanStep const* const pack = DungeonRun::PackFootprintAt(run, team, unit.x, unit.y, unit.z))
+                {
+                    c.unitPacked = true;
+                    c.unitStep = static_cast<std::size_t>(pack - run.plan->steps.data());
+                }
+            }
+        }
+        rows.push_back(c);
+    }
+    return why + wipenote::Detail(rows);
+}
+
 // The run's own combat drops (Run::combatDrops, CombatDropTick): a bot held in combat by units the group cannot
 // attack, a unit held at low hp that cannot die now, far units, another floor, or a flag nothing fights. Every name
 // is re-checked against this tick's read (DropCombatNames) for the kind it was named for, and only a bot of the
@@ -2109,6 +2212,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // when the held fight's bound is due. Both drivers carry them out at once, bots only (a player-led run's real
     // player is never touched); DropCombatNames re-checks each name for the kind it was named for.
     ApplyCombatDrops(rec, facts, nowMs);
+    // A ghost of the full wipe's return that its own run back did not bring back (the policy's kWipeGhostRunBackMs
+    // bound): raised and teleported before the same tick's orders, as a live party would not be. The drops above have
+    // landed, so a bot freed from a left-over flag (the wipe's return) does not refuse the rescue teleport.
+    if (!playerLed)
+        ApplyGhostRescues(rec, nowMs);
     // G8 (item 5): the regroup's gather ceiling ended in a pause. A revived member that is still walking back (or drinking first) is waited for a bounded time more
     // by the policy's own resume (a fresh regroup, its gather ceiling sized by the farthest bot), instead of a pause nobody asked for; the host has no `summon`
     // (decision D3), this is the choice that does less.
@@ -2186,6 +2294,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // skip did not go even when the step defers instead of pausing.
     for (std::string const& refused : DungeonRun::TakeSkipRefusals(run))
         Note(rec, nowMs, "skip-refused", run.step < plan->steps.size() ? int32(run.step) : -1, refused);
+    // A full wipe's return that did not go, and why: its every refusal (`wipe return refused: <reason>`), so a live
+    // run says what stood in the way of the teleport instead of only its regain from the entrance.
+    for (std::string const& refused : DungeonRun::TakeWipeReturnRefusals(run))
+        Note(rec, nowMs, "wipe-return-refused", run.step < plan->steps.size() ? int32(run.step) : -1,
+            WipeRefusalNote(lead, rec, facts.team, refused));
     if (std::string const say = DungeonRun::TakeSay(run); !say.empty())
         sLog.outString("TortoiseBots run: %s says: %s", rec.leaderName.c_str(), say.c_str());
     if (!run.deferLog.empty())

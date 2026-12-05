@@ -902,6 +902,10 @@ WIDTHS = {
 def write(path, header, plan, P, steps, units):
     from high_plan_events import apply
     apply(plan, P, steps, units, read_spawns, read_objects)
+    from uldaman_plan_events import apply as apply_uldaman_events
+    if plan['plan'] == 'uldaman':
+        apply_uldaman_events(plan, P, steps, units)
+        renumber(steps, units)
     name = plan['plan']
     L = []
     L += header

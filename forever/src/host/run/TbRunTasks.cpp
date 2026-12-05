@@ -32,6 +32,8 @@
 #include "Group.h"
 #include "Item.h"
 #include "ItemTemplate.h"
+#include "InstanceScript.h"
+#include "host/run/TbRunRitualPure.h"
 #include "Loot.h"
 #include "Map.h"
 #include "NPCPackets.h"
@@ -39,6 +41,7 @@
 #include "PartyPackets.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellInfo.h"
 #include "WorldSession.h"
 
 #include "TbBotMgr.h"
@@ -52,6 +55,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
+#include "playerbot/strategy/actions/LootAction.h"
 #include "PlayerbotAIStorage.h"
 
 namespace TortoiseBots
@@ -85,6 +89,26 @@ struct Task
     uint32 startedMs = 0;
 };
 
+struct RitualMember
+{
+    ObjectGuid guid;
+    std::string name;
+    uint32 commandSeq = 0;
+    uint32 walkSeq = 0;
+};
+
+struct RitualTask
+{
+    bool active = false;
+    uint64 token = 0;
+    uint32 runId = 0, map = 0, instance = 0;
+    size_t step = 0;
+    ObjectGuid target;
+    uint32 entry = 0, eventId = 0, doneValue = 0, animSpell = 0, ritualSpell = 0;
+    ritual::State state;
+    std::vector<RitualMember> members;
+};
+
 struct RunTasks
 {
     std::map<ObjectGuid, Task> byBot;
@@ -92,6 +116,7 @@ struct RunTasks
     uint32 accumulatedMs = 0;
     uint32 queuedOrders = 0;        // `come` orders queued by tasks since TakeQueuedOrders
     TaskState state;
+    RitualTask ritual;
 };
 
 std::map<ObjectGuid, RunTasks>& Table()
@@ -425,8 +450,9 @@ ActResult BeginLootAct(Task& task, Player* bot, PlayerbotAI* ai, Player* lead, T
         LockJudgement const lock = JudgeLock(GoLockFacts(bot, target.go));
         if (!lock.ok)
             return ActFailed(lock.code.c_str(), lock.text);
-        if (!lootObject.IsLootPossible(bot))
-            return ActFailed(RC::kCodeFailed, "Nothing in it for this bot (quest-only contents, bags full, or the object is in use).");
+        char const* why = nullptr;
+        if (!lootObject.IsLootPossible(bot, &why))
+            return ActFailed(RC::kCodeFailed, LootRefusalText(why ? why : ""));
     }
     if (bot->IsMounted())
         ai->Unmount();
@@ -454,10 +480,18 @@ ActResult BeginLootAct(Task& task, Player* bot, PlayerbotAI* ai, Player* lead, T
     {
         // The Opening cast of a locked chest runs inside the act stage: give the stage the cast time it just started, on top of the window wait.
         if (Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        {
             NoteActCast(task.rec, uint32(cast->GetTimer()));
+            task.rec.openSpell = cast->GetSpellInfo()->Id;
+            task.rec.castSeen = true;
+        }
         return Started();
     }
     RC::LootOrders().Forget(GuidKeyCompat(bot->GetGUID()));
+    // The loot code refused the chest itself (IsLootPossible, rechecked at the open): no cast was tried, so this is the bot's answer, not a retry (#874).
+    if (auto const* open = dynamic_cast<ai::OpenLootAction const*>(openLoot))
+        if (char const* why = open->LastRefusal())
+            return ActFailed(RC::kCodeFailed, LootRefusalText(why));
     uint32 const castFail = uint32(ai->GetLastCastCheckFail());
     char const* reason = nullptr;
     if (castFail == uint32(SPELL_CAST_OK) && (target.go->getLootState() != GO_READY || target.go->HasFlag(GO_FLAG_IN_USE)))
@@ -595,6 +629,264 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     return true;
 }
 
+// ---- aggregate ritual task: normal target lookup, movement and result ledger ----
+bool RitualOwns(RunRec const& rec, Player* bot, Player* lead)
+{
+    if (!bot || !lead || !BotMgr::Instance().IsBot(bot->GetGUID()) || !AiOf(bot) ||
+        !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || bot->IsInFlight() ||
+        bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || bot->FindMap() != lead->FindMap() || !lead->GetGroup() || !lead->GetGroup()->IsMember(bot->GetGUID()))
+        return false;
+    if (!rec.commander.IsEmpty() && bot != lead && !rec.bound.count(bot->GetGUID()))
+        return false;
+    ObjectGuid const commander = rec.commander.IsEmpty() ? rec.leader : rec.commander;
+    return (bot == lead && rec.commander.IsEmpty()) || h3::CommanderGuid(bot->GetGUID()) == commander;
+}
+
+InstanceScript* RitualScript(Player* lead)
+{
+    Map* map = lead ? lead->FindMap() : nullptr;
+    InstanceMap* instance = map ? map->ToInstanceMap() : nullptr;
+    return instance ? instance->GetInstanceScript() : nullptr;
+}
+
+void EndRitual(ObjectGuid owner, RunTasks& rt, bool ok, std::string const& reason, uint32 nowMs)
+{
+    RitualTask& task = rt.ritual;
+    RunRec* rec = Find(owner);
+    Player* lead = ObjectAccessor::FindPlayer(owner);
+    for (RitualMember const& m : task.members)
+    {
+        uint64 const key = GuidKeyCompat(m.guid);
+        if (RC::RitualHolds().ReservedBy(key, task.token))
+        {
+            Player* bot = ObjectAccessor::FindPlayer(m.guid);
+            ritual::EndCleanup const cleanup = ritual::EndRelease(rec && RitualOwns(*rec, bot, lead),
+                h3::LastCommandSeq(m.guid) == m.commandSeq, m.walkSeq, h3::LastOrder(m.guid).seq);
+            // Never interrupt a replacement order or an unrelated spell.
+            if (bot && cleanup.interruptCast)
+                for (CurrentSpellTypes type : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
+                    if (Spell* spell = bot->GetCurrentSpell(type))
+                        if (spell->GetSpellInfo() &&
+                            ((task.animSpell && spell->GetSpellInfo()->Id == task.animSpell) ||
+                             (task.ritualSpell && spell->GetSpellInfo()->Id == task.ritualSpell)))
+                            bot->InterruptNonMeleeSpells(false, spell->GetSpellInfo()->Id);
+            // The gather walk's own stay and passive go with the task on every end, the bad ones too (a fight first, a
+            // participant stunned, dead or moved away): the release helpers match the walk's order sequence themselves.
+            if (bot && cleanup.releaseWalk)
+            {
+                h3::ReleasePlacePassive(bot, m.walkSeq);
+                h3::ReleasePlaceStay(bot, m.walkSeq);
+                h3::CancelRunOrders(m.guid);
+                if (PlayerbotAI* ai = AiOf(bot))
+                {
+                    ai->DropQueuedMovementOrders();
+                    if (!ai->IsJumping()) ai->StopMoving();
+                }
+            }
+            RC::RitualHolds().ReleaseReserved(key, task.token);
+        }
+        BotTaskState& state = rt.lastByBot[m.guid];
+        state.busy = false;
+        state.reply = ok ? 1 : 2;
+        state.text = reason;
+    }
+    task.active = false;
+    SetReply(rt, ok, ok ? reason : "ritual: " + reason);
+    if (ok) ++TotalsRw().done;
+    else if (reason != "cancelled") ++TotalsRw().failed;
+    if (rec) NoteTaskEvent(*rec, nowMs, "ritual", int32(task.entry), (ok ? "done: " : "failed: ") + reason);
+}
+
+static_assert(ritual::kEventNotStarted == NOT_STARTED && ritual::kEventInProgress == IN_PROGRESS &&
+    ritual::kEventFail == FAIL, "TbRunRitualPure.h mirrors the core's EncounterState");
+
+OrderAnswer BeginRitualTask(RunRec& rec, Player* lead, std::vector<Player*> const& bots,
+    RC::RitualOrder const& order, uint32 nowMs)
+{
+    ai::PlanStep const* step = DungeonRun::Current(rec.run);
+    ai::PlanStep const* hold = DungeonRun::EventHoldAhead(rec.run);
+    if (!step || step->kind != ai::PlanStepKind::Ritual || !hold ||
+        !(hold->flags & ai::kPlanFlagDoneData) || !(hold->flags & ai::kPlanFlagEncounter) || hold->param != DONE ||
+        !order.spec.ByEntry() || !order.spec.hasPoint || order.spec.entry != step->entry ||
+        ai::PlanDistance(order.spec.point.x, order.spec.point.y, order.spec.point.z, step->x, step->y, step->z) > 0.1f)
+        return Refuse("invalid", "ritual requires the current plan altar and an encounter-data hold.");
+    if (!lead || lead->GetGUID() != rec.leader || rec.run.state != DungeonRun::State::Running ||
+        !lead->IsInWorld() || !RitualScript(lead))
+        return Refuse("unavailable", "No instance script is available for the ritual.");
+    RunTasks& rt = Table()[rec.leader];
+    if (rt.ritual.active || !rt.byBot.empty())
+        return Refuse("busy", "The run already has an active task.");
+    if (char const* notReset = ritual::StartRefusal(RitualScript(lead)->GetData(hold->entry)))
+        return Refuse("busy", notReset);
+    uint32 const required = step->param ? step->param : ai::kPlanDefaultRitualBots;
+    if (order.bots.size() != required || required < 2 || required > RC::kRitualMaxBotNames)
+        return Refuse("invalid", "The ritual participant count does not match the plan.");
+    if (!RC::EntryPointInReach(lead->GetDistance(step->x, step->y, step->z), sPlayerbotAIConfig.reactDistance))
+        return Refuse("too-far", "Move the group closer to the ritual altar.");
+    ObjectGuid guid;
+    if (!FindByEntry(lead, order.spec, false, guid))
+        return Refuse("invalid-target", "The plan's ritual altar was not found.");
+    GameObject* go = TargetOf(lead, guid, false).go;
+    if (!go || go->GetGoType() != GAMEOBJECT_TYPE_RITUAL || !go->GetOwnerGUID().IsEmpty() ||
+        go->GetGOInfo()->ritual.casters != required || go->GetUniqueUseCount() != 0)
+        return Refuse("invalid-target", "The altar is not an unused, unsummoned ritual of the required size.");
+    RitualTask task;
+    task.runId = rec.runId;
+    task.step = rec.run.step;
+    task.target = guid;
+    task.entry = go->GetEntry();
+    task.map = lead->GetMapId();
+    task.instance = lead->GetInstanceId();
+    task.eventId = hold->entry;
+    task.doneValue = hold->param;
+    task.animSpell = go->GetGOInfo()->ritual.animSpell;
+    task.ritualSpell = go->GetGOInfo()->ritual.spell;
+    for (std::string const& name : order.bots)
+    {
+        Player* bot = nullptr;
+        for (Player* candidate : bots)
+            if (candidate && StringEqualI(candidate->GetName(), name)) bot = candidate;
+        if (!RitualOwns(rec, bot, lead) || bot->IsInCombat())
+            return Refuse("not-bound", name + " is not an available owned ritual participant.");
+        for (auto const& m : task.members)
+            if (m.guid == bot->GetGUID()) return Refuse("invalid", "A ritual participant was named twice.");
+        for (auto const& run : Table())
+            if (Busy(run.first, bot->GetGUID())) return Refuse("busy", name + " has another task.");
+        if (RC::RitualHolds().Claimed(GuidKeyCompat(bot->GetGUID())))
+            return Refuse("busy", name + " already belongs to another ritual.");
+        task.members.push_back({bot->GetGUID(), NameOf(bot), h3::LastCommandSeq(bot->GetGUID()), 0});
+    }
+    static uint64 nextToken = 0;
+    task.token = ++nextToken;
+    if (!task.token) task.token = ++nextToken;
+    for (auto const& m : task.members)
+        if (!RC::RitualHolds().Reserve(GuidKeyCompat(m.guid), task.token))
+        {
+            for (auto const& reserved : task.members)
+                RC::RitualHolds().ReleaseReserved(GuidKeyCompat(reserved.guid), task.token);
+            return Refuse("busy", "A ritual participant could not be reserved.");
+        }
+    task.active = true;
+    rt.ritual = std::move(task);
+    rt.state = TaskState();
+    rt.state.carrier = rt.ritual.members.front().guid;
+    for (auto const& m : rt.ritual.members)
+    {
+        BotTaskState& state = rt.lastByBot[m.guid];
+        state.bot = m.guid;
+        state.botName = m.name;
+        state.verb = "ritual";
+        state.entry = go->GetEntry();
+        state.busy = true;
+        state.reply = 0;
+        state.text.clear();
+    }
+    ++TotalsRw().began;
+    NoteTaskEvent(rec, nowMs, "ritual", int32(go->GetEntry()), "accepted owned group; waiting for gathering and instance event");
+    return Accepted("party", required);
+}
+
+void LookRitual(ObjectGuid owner, RunTasks& rt, uint32 dt, uint32 nowMs)
+{
+    RitualTask& task = rt.ritual;
+    RunRec* rec = Find(owner);
+    Player* lead = ObjectAccessor::FindPlayer(owner);
+    if (!rec || rec->runId != task.runId || rec->run.step != task.step ||
+        rec->run.state != DungeonRun::State::Running || !lead || !lead->IsInWorld() || !lead->IsAlive() ||
+        lead->IsBeingTeleported() || lead->IsInFlight() || lead->GetMapId() != task.map || lead->GetInstanceId() != task.instance)
+    {
+        EndRitual(owner, rt, false, "run, step or instance changed", nowMs);
+        return;
+    }
+    GameObject* go = TargetOf(lead, task.target, false).go;
+    InstanceScript* script = RitualScript(lead);
+    if (!script)
+    {
+        EndRitual(owner, rt, false, "instance script disappeared", nowMs);
+        return;
+    }
+    ritual::Observation o;
+    o.allReady = true;
+    uint32 const event = script->GetData(task.eventId);
+    ritual::ObserveEvent(o, event, task.doneValue);
+    if (!go && !o.eventStarted)
+    {
+        EndRitual(owner, rt, false, "ritual altar disappeared before event confirmation", nowMs);
+        return;
+    }
+    o.uniqueUsers = go ? go->GetUniqueUseCount() : 0;
+    for (auto& m : task.members)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(m.guid);
+        if (!RitualOwns(*rec, bot, lead) || !RC::RitualHolds().ReservedBy(GuidKeyCompat(m.guid), task.token) ||
+            h3::LastCommandSeq(m.guid) != m.commandSeq)
+        {
+            o.valid = false;
+            break;
+        }
+        // The final use may despawn the altar or start combat in this same tick.
+        if (o.eventStarted) continue;
+        o.inCombat = o.inCombat || bot->IsInCombat();
+        // The core's own use rule and nothing more: CMSG_GAME_OBJ_USE (WorldSession::HandleGameObjectUseOpcode) asks
+        // only GetGameObjectIfCanInteractWith (the display's box grown by the interaction distance), and
+        // GameObject::Use(GAMEOBJECT_TYPE_RITUAL) checks no line of sight. A LOS test here can never pass: for a
+        // gameobject IsWithinLOSInMap aims at its hit-sphere point, which is its own origin (combat reach 0), inside
+        // the altar's collision model (display 2490: a 2.3 x 2.6 x 1.5 yd box), so the ray hits the altar itself
+        // (Uldaman keepers and Archaedas altars, Dec 4 2026: gathering timed out with the party 1.3-3.5 yd away).
+        bool const inRange = bot->GetGameObjectIfCanInteractWith(task.target) == go;
+        bool const held = RC::RitualHolds().Holds(GuidKeyCompat(m.guid));
+        if (!inRange)
+        {
+            o.allReady = false;
+            if (task.state.phase == ritual::Phase::Gather && !held && !m.walkSeq && !o.inCombat && !o.eventStarted)
+            {
+                Task walk;
+                std::string code, detail;
+                if (!OrderWalk(rt, walk, bot, go, code, detail))
+                {
+                    EndRitual(owner, rt, false, "gather refused for " + m.name + ": " + code + " " + detail, nowMs);
+                    return;
+                }
+                m.walkSeq = walk.walkSeq;
+                m.commandSeq = h3::LastCommandSeq(m.guid);
+            }
+            if (held) o.valid = false;
+        }
+        else if (!held && task.state.phase == ritual::Phase::Gather)
+        {
+            if (bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || AiOf(bot)->IsJumping())
+                o.allReady = false;
+            else if (HoldForAct(AiOf(bot), bot))
+                o.allReady = false;
+            else
+                RC::RitualHolds().HoldReserved(GuidKeyCompat(m.guid), task.token);
+        }
+        else if (sServerFacade.isMoving(bot) || !bot->movespline->Finalized())
+            o.allReady = false;
+        if (m.walkSeq)
+        {
+            h3::OrderStatus const status = h3::LastOrder(m.guid);
+            if (status.seq == m.walkSeq && status.result.compare(0, 5, "fail:") == 0) o.valid = false;
+        }
+    }
+    ritual::Decision const decision = ritual::Advance(task.state, o, task.members.size(), dt);
+    if (decision.action == ritual::Action::Done || decision.action == ritual::Action::Fail)
+    {
+        EndRitual(owner, rt, decision.action == ritual::Action::Done, decision.reason, nowMs);
+        return;
+    }
+    if (decision.action != ritual::Action::Use) return;
+    RitualMember const& member = task.members.at(task.state.used);
+    Player* bot = ObjectAccessor::FindPlayer(member.guid);
+    if (!bot || bot->GetGameObjectIfCanInteractWith(task.target) != go || !SendGameObjectUse(bot, go))
+    {
+        EndRitual(owner, rt, false, "ritual object use refused for " + member.name, nowMs);
+        return;
+    }
+    ritual::Used(task.state, task.members.size());
+    NoteTaskEvent(*rec, nowMs, "ritual", int32(task.entry), "use sent: " + member.name + "; waiting for instance event");
+}
+
 // ---- one look at one task ----
 // Returns true when the task is over.
 bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowMs)
@@ -690,6 +982,8 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
         o.objectState = PackedState(target.go);
         if (task.rec.lootLike)
         {
+            o.lootViewPresent = bot->GetLootByWorldObjectGUID(task.target) != nullptr;
+            o.openingCastActive = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr;
             RC::LootWatch const* watch = RC::LootOrders().Find(GuidKeyCompat(task.bot));
             o.watchFound = watch != nullptr;
             if (watch)
@@ -800,7 +1094,7 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     if (!ai || !bot->IsAlive() || bot->IsInFlight() || bot->IsBeingTeleported())
         return Refuse("unavailable", NameOf(bot) + " is dead, on a taxi, teleporting or has no AI.");
     RunTasks& rt = Table()[owner];
-    if (rt.byBot.count(bot->GetGUID()))
+    if (rt.ritual.active || RC::RitualHolds().Claimed(GuidKeyCompat(bot->GetGUID())) || rt.byBot.count(bot->GetGUID()))
         return Refuse(RC::kCodeBusy, NameOf(bot) + " is carrying out an earlier order.");
     // A run that let its whole fight go (a unit the party cannot attack holds it) is no fight: the task goes ahead,
     // as the policy's own step does (DungeonRun::CombatLetGo).
@@ -904,6 +1198,12 @@ OrderAnswer Begin(RunRec& rec, Player* lead, std::vector<Player*> const& bots, T
     return BeginTask(OwnerKind::Run, rec.leader, lead, bots, order, ObjectGuid::Empty, nowMs);
 }
 
+OrderAnswer BeginRitual(RunRec& rec, Player* lead, std::vector<Player*> const& bots,
+    RC::RitualOrder const& order, uint32 nowMs)
+{
+    return BeginRitualTask(rec, lead, bots, order, nowMs);
+}
+
 OrderAnswer BeginCommander(ObjectGuid commander, Player* lead, std::vector<Player*> const& bots, TaskOrder const& order, ObjectGuid resolvedTarget, uint32 nowMs)
 {
     return BeginTask(OwnerKind::Commander, commander, lead, bots, order, resolvedTarget, nowMs);
@@ -977,7 +1277,7 @@ void Update(uint32 diffMs)
     for (auto it = table.begin(); it != table.end();)
     {
         RunTasks& rt = it->second;
-        if (rt.byBot.empty())
+        if (rt.byBot.empty() && !rt.ritual.active)
         {
             ++it;
             continue;
@@ -990,6 +1290,8 @@ void Update(uint32 diffMs)
         }
         uint32 const dt = rt.accumulatedMs;
         rt.accumulatedMs = 0;
+        if (rt.ritual.active)
+            LookRitual(it->first, rt, dt, nowMs);
         std::vector<ObjectGuid> bots;
         for (auto const& entry : rt.byBot)
             bots.push_back(entry.first);
@@ -1019,6 +1321,11 @@ void Cancel(ObjectGuid leader)
     auto found = Table().find(leader);
     if (found == Table().end())
         return;
+    if (found->second.ritual.active)
+    {
+        EndRitual(leader, found->second, false, "cancelled", GameTime::GetGameTimeMS());
+        ++TotalsRw().cancelled;
+    }
     for (auto const& entry : found->second.byBot)
     {
         RC::LootOrders().Forget(GuidKeyCompat(entry.first));
@@ -1040,7 +1347,7 @@ TaskState StateOf(ObjectGuid leader)
     if (found == Table().end())
         return TaskState();
     TaskState state = found->second.state;
-    state.busy = !state.carrier.IsEmpty() && found->second.byBot.count(state.carrier) != 0;
+    state.busy = found->second.ritual.active || (!state.carrier.IsEmpty() && found->second.byBot.count(state.carrier) != 0);
     return state;
 }
 
@@ -1060,7 +1367,7 @@ std::vector<BotTaskState> BotStatesOf(ObjectGuid owner, std::vector<Player*> con
             auto it = found->second.lastByBot.find(s.bot);
             if (it != found->second.lastByBot.end())
                 s = it->second;
-            s.busy = found->second.byBot.count(s.bot) != 0;
+            s.busy = Busy(owner, s.bot);
         }
         out.push_back(std::move(s));
     }
@@ -1070,7 +1377,11 @@ std::vector<BotTaskState> BotStatesOf(ObjectGuid owner, std::vector<Player*> con
 bool Busy(ObjectGuid leader, ObjectGuid bot)
 {
     auto found = Table().find(leader);
-    return found != Table().end() && found->second.byBot.count(bot) != 0;
+    if (found == Table().end()) return false;
+    if (found->second.ritual.active)
+        for (auto const& member : found->second.ritual.members)
+            if (member.guid == bot) return true;
+    return found->second.byBot.count(bot) != 0;
 }
 
 Totals const& TotalsSinceBoot()

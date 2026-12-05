@@ -124,10 +124,10 @@ class Run313WiringTest(unittest.TestCase):
         tick_at = POLICY.index("inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)\n{")
         body_of_tick = POLICY[tick_at:]
         self.assertIn("if (RouteReturnTick(r, f, dt, order))", body_of_tick)
-        self.assertLess(body_of_tick.index("if (RouteReturnTick(r, f, dt, order))"), body_of_tick.index("if (r.regroup && !runBackWait && !f.anyInCombat)"))
+        self.assertLess(body_of_tick.index("if (RouteReturnTick(r, f, dt, order))"), body_of_tick.index("if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))"))
         # ... and the regroup holds instead of gathering the walker in (a member the revive raised at the graveyard is the
         # revive bring's and holds it the same way, #898).
-        regroup = body(POLICY, "    if (r.regroup && !runBackWait && !f.anyInCombat)\n    {\n        r.regroupMs += dt;", "r.fightMs = 0;")
+        regroup = body(POLICY, "    if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))\n    {\n        r.regroupMs += dt;", "r.fightMs = 0;")
         self.assertIn("if (!r.routeReturn.empty() || !r.reviveBring.empty())", regroup)
         # #898: the run's own revive raises a member at the graveyard; it drinks there and is brought to the lead bot by
         # the same `bring`, before the route return could start a walk. The facts carry whether it is still seated, and

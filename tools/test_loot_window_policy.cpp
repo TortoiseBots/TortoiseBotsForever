@@ -64,6 +64,21 @@ int main()
     CHECK(DecideOpenLootDuration(false, 0, 100) == 100);
     std::cout << "  [PASS] an open-loot cast sleeps through its cast time\n";
 
+    // 7. #874: an object LootObject::IsLootPossible refused is dropped, and OpenLootAction answers
+    // false for it, whatever DoLoot answered; only a real open answers true. (Uldaman, Baelog's Chest:
+    // a refusal answered true and the ordered chest waited out an "open under way" with no cast.)
+    {
+        ai::OpenLootEnd const refused = ai::DecideOpenLootEnd(false, true);
+        CHECK(refused.dropTarget && !refused.answer);
+        ai::OpenLootEnd const refusedOpened = ai::DecideOpenLootEnd(true, true);
+        CHECK(refusedOpened.dropTarget && !refusedOpened.answer);
+        ai::OpenLootEnd const opened = ai::DecideOpenLootEnd(true, false);
+        CHECK(opened.dropTarget && opened.answer);
+        ai::OpenLootEnd const notNow = ai::DecideOpenLootEnd(false, false);
+        CHECK(!notNow.dropTarget && !notNow.answer); // a "not now" keeps its target for the give-up count
+    }
+    std::cout << "  [PASS] a refused open answers false and drops the target\n";
+
     std::cout << "All loot-window policy tests passed.\n";
     return 0;
 }

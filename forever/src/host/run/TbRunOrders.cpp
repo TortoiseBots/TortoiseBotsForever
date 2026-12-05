@@ -820,12 +820,15 @@ OrderAnswer DoRescueMember(Party const& ctx, ResolvedParty const& party, od::Par
         return Refuse("invalid", p.bot + " is not in the party.");
     if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsInFlight() || bot->IsBeingTeleported())
         return Refuse("wait", NameOf(bot) + " is dead, on a taxi or teleporting.");
-    if (bot->IsInCombat())
+    // A full wipe's return takes the bots out of the fight the revived party walked into at the entrance
+    // (DungeonRun::WipeGraveyardFight): every other rescue waits for a fight to end, this one may leave it behind.
+    bool const wipeReturn = ctx.runRec && DungeonRun::WipeSkip(ctx.runRec->run);
+    if (!wipeReturn && bot->IsInCombat())
         return Refuse("wait", NameOf(bot) + " is in combat.");
-    if (lead->IsInCombat())
+    if (!wipeReturn && lead->IsInCombat())
         return Refuse("wait", "The lead bot is in combat.");
     for (Player* other : party.bots)
-        if (other && other != lead && other->IsInWorld() && other->IsAlive() && other->IsInCombat())
+        if (!wipeReturn && other && other != lead && other->IsInWorld() && other->IsAlive() && other->IsInCombat())
             return Refuse("wait", NameOf(other) + " is in combat.");
     Map* const map = lead->FindMap();
     PlayerbotAI* const botAi = AiOf(bot);
@@ -878,10 +881,12 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     if (ai::PlanDistance(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.fromX, p.fromY, p.fromZ) >
         DungeonRun::kEscapeMovedYd)
         return Refuse("wait", "The lead bot moved since it was read stranded.");
-    if (lead->IsInCombat())
+    // The full wipe's return leaves the entrance fight behind (see DoRescueMember): the bots only, the lead bot last.
+    bool const wipeReturn = ctx.runRec && DungeonRun::WipeSkip(ctx.runRec->run);
+    if (!wipeReturn && lead->IsInCombat())
         return Refuse("wait", "The lead bot is in combat.");
     for (Player* bot : party.bots)
-        if (bot && bot != lead && bot->IsInWorld() && bot->IsAlive() && bot->IsInCombat())
+        if (!wipeReturn && bot && bot != lead && bot->IsInWorld() && bot->IsAlive() && bot->IsInCombat())
             return Refuse("wait", NameOf(bot) + " is in combat.");
     // The stay is judged first: a refused one never teleports the lead bot.
     Batch batch(ctx.fromRun);
@@ -1309,6 +1314,9 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         case od::Verb::Gossip:
             return ctx.runRec ? tasks::BeginGossip(*ctx.runRec, party.lead, party.bots, p.task, nowMs)
                               : Refuse("unsupported", "The order `gossip` is not carried out by `.tb cmd` (the run's own gossip steps are).");
+        case od::Verb::Ritual:
+            return ctx.runRec ? tasks::BeginRitual(*ctx.runRec, party.lead, party.bots, p.ritual, nowMs)
+                              : Refuse("unsupported", "ritual is a run-owned group task.");
         default:
             break;
     }

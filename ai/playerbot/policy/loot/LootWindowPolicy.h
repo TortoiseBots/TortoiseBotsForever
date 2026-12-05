@@ -58,4 +58,21 @@ namespace ai
             return castMs;
         return otherMs;
     }
+
+    // The end of one OpenLootAction::Execute (#874). DoLoot answered `opened`; `refused` is whether
+    // LootObject::IsLootPossible refused the object this call (Execute's LastRefusal()). A refused
+    // object is dropped like a finished open, but the action answers false: an ordered chest
+    // (BeginLootAct) read a true answer as an open under way, with no cast and no window. A refusal
+    // wins over any `opened`.
+    struct OpenLootEnd
+    {
+        bool dropTarget;
+        bool answer;
+    };
+    inline OpenLootEnd DecideOpenLootEnd(bool opened, bool refused)
+    {
+        if (refused)
+            return {true, false};
+        return {opened, opened};
+    }
 }

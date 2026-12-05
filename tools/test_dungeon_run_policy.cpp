@@ -7127,6 +7127,12 @@ static void TestCathedralWipeLoop()
         f.minHealthPct = 70;
         f.minHealerManaPct = 55;
         f.minManaPct = 45;
+        // The in-place landing needs the glue's own read of the point (the entrance, where the party was revived).
+        f.rescueRead = true;
+        f.rescueReadX = 876.7f;
+        f.rescueReadY = 1322.5f;
+        f.rescueReadZ = 18.1f;
+        f.rescueReach.clear();
         std::string out = Tick(r, f); // finishes regroup; enters Rest at once or starts WalkBack first
         CHECK(!r.regroup);
         if (out != "rest")
@@ -7172,12 +7178,13 @@ static void TestCathedralWipeLoop()
     CHECK(r.stepWipeRounds == 2 && r.stepDeathRounds == 2 && r.wipes == 2);
     reviveAndRest(r, f);
 
-    // Finish WalkBack through index 1 and arrive at index 2 -> advances to pull step (index 3, same area).
+    // The wipe's return landed the party at the entrance point (#828) with the area's counts and the full rest kept;
+    // it walks forward through index 1 and arrives at index 2 -> advances to the pull step (index 3, same area). The
+    // landing needs no walk-back's closing tick.
     setPos(f, 1067.1f, 1394.4f, 30.8f);
     Tick(r, f);
     setPos(f, 1074.5f, 1395.8f, 30.3f);
     Tick(r, f);
-    Tick(r, f); // the walk-back ends here; the next tick advances to the pull step
     CHECK(r.step == 3 && r.stepWipeRounds == 2);
 
     // Wipe 3 in the same area: pauses with 'wipe loop at <area>'.
@@ -7192,20 +7199,35 @@ static void TestCathedralWipeLoop()
     CHECK(r.note.find("regroups by itself at this step did not hold") == std::string::npos);
 
     // Killing the pack after 2 wipes resets the area count.
+    // The wipe's return landed the run before the area (#828): it walks forward through the plan's points to the pull.
+    auto walkToPull = [&](Run& run, Facts& pf)
+    {
+        setPos(pf, 1067.1f, 1394.4f, 30.8f);
+        Tick(run, pf);
+        setPos(pf, 1074.5f, 1395.8f, 30.3f);
+        Tick(run, pf);
+        setPos(pf, 1087.1f, 1382.6f, 30.5f);
+        pf.anchorPathRead = true; // the way back to the last point (1074.5, 1395.8) is read: 13 yd, reachable
+        pf.anchorReachable = true;
+        pf.anchorPathYd = 13.0f;
+    };
     Run kill = Start(&plan, 3);
     kill.startStep = 3;
+    kill.routeKnown = true; // the plan's route is known, as in the run above: the landing walks forward
     Facts kf = Party(1087.1f);
     setPos(kf, 1087.1f, 1382.6f, 30.5f);
     kf.units = {Unit(9, 4295, 20)};
     fullWipe(kill, kf);
     CHECK(kill.stepWipeRounds == 1);
     reviveAndRest(kill, kf);
-    setPos(kf, 1087.1f, 1382.6f, 30.5f);
+    walkToPull(kill, kf);
+    CHECK(kill.step == 3 && kill.stepWipeRounds == 1);
     fullWipe(kill, kf);
     CHECK(kill.stepWipeRounds == 2);
     reviveAndRest(kill, kf);
-    setPos(kf, 1087.1f, 1382.6f, 30.5f);
-    CHECK(kill.phase == Phase::AwaitPull); // the rest tick already sent the pull order; the pack is being pulled
+    walkToPull(kill, kf);
+    Tick(kill, kf); // the run is at the pull step: the pull order goes out
+    CHECK(kill.phase == Phase::AwaitPull); // the pack is being pulled
     kill.runDeathMs.assign(kRunDeaths - 1, kill.runMs); // member deaths on the pack, under the back-off's count
     kf.anyInCombat = true;
     Tick(kill, kf);
@@ -7214,6 +7236,26 @@ static void TestCathedralWipeLoop()
     Tick(kill, kf);
     CHECK(kill.step == 4 && kill.stepWipeRounds == 0 && kill.stepDeathRounds == 0 && !kill.deathRoundAreaOn);
     CHECK(kill.runDeathMs.size() == kRunDeaths - 1); // the pack's rounds go; the run's death rate does not
+
+    // The wipe's return (#828) holds the area's rounds while the run walks back to it; a wipe on the way belongs to the
+    // step it happened at and is not the held area's third wipe.
+    Run hd = Start(&plan, 3);
+    hd.startStep = 3;
+    hd.routeKnown = true;
+    Facts hf = Party(1087.1f);
+    setPos(hf, 1087.1f, 1382.6f, 30.5f);
+    hf.units = {Unit(9, 4295, 20)};
+    fullWipe(hd, hf);
+    reviveAndRest(hd, hf);
+    walkToPull(hd, hf);
+    fullWipe(hd, hf);
+    CHECK(hd.stepWipeRounds == 2);
+    reviveAndRest(hd, hf);
+    CHECK(hd.step < 3 && hd.deathRoundHold && hd.stepWipeRounds == 2); // landed before the area, rounds held
+    setPos(hf, 1067.1f, 1394.4f, 30.8f);
+    fullWipe(hd, hf);
+    CHECK(hd.state != State::Paused);
+    CHECK(hd.stepWipeRounds == 1 && hd.deathRoundMinStep < 3 && !hd.deathRoundHold);
 
     // Skipping to a nearby step keeps the count; moving >40 yd away or to a new leg resets it.
     Run sk = Start(&plan, 1);
@@ -9675,9 +9717,1866 @@ static void TestRefusedGatherIsRetriedOnceThenLeftOut()
     CHECK(o.state == State::Paused);
 }
 
-// Issue #999: a wipe regroups by itself once the fight is over (revive,
-// gather), then walks the plan's own move points back from the entrance to
-// the step; it counts the wipe; the third at one step pauses as before.
+// Issue #828: a full party's wipe (every member dead) regroups at the entrance, rests to the full lines, and then goes
+// back to the last point it reached by the whole-party rescue (#817's per-bot teleports): one `rescue <name> ... skip` order
+// a tick, the members first, the lead bot last. It does not walk 90 yd back from the entrance, never sends a summon (the host
+// refuses every summon), and is not counted against the approach skips. A real player in the party keeps the walk back.
+static void TestFullPartyWipeReturnsByTheRescue()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 50), Step(PlanStepKind::Move, 90),
+        PullStep(130, {1})};
+    // The whole party dies at the pull: it regroups by itself, the revive, the corpse run, the gather at the entrance.
+    auto regroupAtEntrance = [&](Run& r)
+    {
+        Facts dead = Party(130);
+        dead.dead = 5;
+        dead.alive = 0;
+        dead.leadAlive = false;
+        CHECK(Tick(r, dead).empty());
+        CHECK(r.state == State::Running && r.regroup && r.autoRegroups == 1);
+        CHECK(Tick(r, dead) == "revive party");
+        for (int i = 0; i < 30; ++i)
+            Tick(r, dead); // the corpse run
+        Facts gather = Party(0);
+        gather.maxMemberYd = 40;
+        CHECK(Tick(r, gather) == "move 0.0 0.0 0.0");
+        gather.maxMemberYd = 5;
+        // The four bots stand at the entrance beside the lead bot; the floor under every landing is dry.
+        for (const char* name : {"Ann", "Bo", "Cy", "Di"})
+        {
+            MemberFact m;
+            m.name = name;
+            m.yd = 5.0f;
+            gather.members.push_back(m);
+        }
+        gather.pointLiquid = [](float, float, float) { return false; };
+        gather.pointFloorZ = [](float, float, float z) { return z; };
+        return gather;
+    };
+
+    // Rested: the regroup ends with the whole-party rescue armed, not the walk back. The point is step 3 (index 2, 90 yd out:
+    // beyond kSeeYd), the glue's read of that point first.
+    Run r = Start(&plan, 3);
+    Facts back = regroupAtEntrance(r);
+    CHECK(Tick(r, back).empty());
+    CHECK(!r.regroup && r.walkBack && r.strandDue && !r.walkBackDirect && r.walkBackIdx == 2);
+    CHECK(r.strandApproach && r.strandWipe && !r.wipeReturnDue && !r.walkBackDue);
+    r.approachSkips = kMaxApproachSkips; // the run's skips are spent: a wipe return is no approach skip
+    RescueReadClear(back, r);
+    std::vector<std::string> sent;
+    for (int i = 0; i < 8 && sent.size() < 5; ++i)
+    {
+        std::string const o = Tick(r, back);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    // Every bot has its own order, the members in the party's order, the lead bot last; never a summon.
+    CHECK(sent.size() == 5);
+    CHECK(sent[0].find("rescue Ann from ") == 0 && sent[1].find("rescue Bo from ") == 0 &&
+        sent[2].find("rescue Cy from ") == 0 && sent[3].find("rescue Di from ") == 0);
+    CHECK(sent[4] == "rescue from 0.0 0.0 0.0 to 90.0 0.0 0.0 skip");
+    for (const std::string& o : sent)
+        CHECK(o.compare(0, 7, "summon ") != 0 && o.compare(o.size() - 5, 5, " skip") == 0);
+    // Each member lands 2 yd around the point (90, 0), on the point's own height.
+    for (int i = 0; i < 4; ++i)
+    {
+        std::size_t const at = sent[i].find(" to ");
+        float const x = std::stof(sent[i].substr(at + 4));
+        std::size_t const sp = sent[i].find(' ', at + 4);
+        float const y = std::stof(sent[i].substr(sp + 1));
+        CHECK(std::fabs(std::hypot(x - 90.0f, y) - kSkipSpreadYd) < 0.1f);
+    }
+    CHECK(r.strandOn && !r.strandDue && r.approachSkips == kMaxApproachSkips);
+    // It settles, then the lead bot stands on the point: the bots are beside it and nobody is summoned, even one the facts
+    // read far (the host would refuse the summon): the walk back goes on from the point.
+    Facts atPoint = back;
+    atPoint.leadX = 90.0f;
+    atPoint.members[2].yd = 30.0f;
+    for (std::uint32_t ms = kTickMs; ms < kStrandSettleMs; ms += kTickMs)
+        CHECK(Tick(r, atPoint).empty());
+    CHECK(Tick(r, atPoint).empty() && !r.strandOn && r.strandStep == r.step && !r.strandSummon && !r.strandApproach &&
+        !r.strandWipe);
+    // The party stands on the point the return chose: the run takes that step up, never the walk back's replay.
+    CHECK(r.step == 2 && !r.walkBack && !r.wipeReturnDue && !r.wipeReturnOwed);
+    for (int i = 0; i < 6; ++i)
+        CHECK(Tick(r, atPoint).compare(0, 7, "summon ") != 0);
+    CHECK(r.state != State::Paused && r.approachSkips == kMaxApproachSkips); // on with the plan, never paused
+
+    // Hurt: no rest at the entrance (the return has 60 s; a rest to the full lines there spends them): the teleports go
+    // out at once, and the party rests at the point it lands on.
+    Run hurt = Start(&plan, 3);
+    Facts hurtBack = regroupAtEntrance(hurt);
+    hurtBack.minHealthPct = 70;
+    hurtBack.minHealerManaPct = 70;
+    hurtBack.minManaPct = 70;
+    CHECK(Tick(hurt, hurtBack).empty() && hurt.strandDue);
+    RescueReadClear(hurtBack, hurt);
+    CHECK(Tick(hurt, hurtBack).find("rescue Ann from ") == 0);
+    CHECK(hurt.phase != Phase::Rest && hurt.note.find("resting") == std::string::npos);
+
+    // A real player in the party: no teleport, the walk back from the entrance as before.
+    Run withPlayer = Start(&plan, 3);
+    Facts playerBack = regroupAtEntrance(withPlayer);
+    PlayerFact visitor;
+    visitor.name = "Visitor";
+    playerBack.players.push_back(visitor);
+    CHECK(Tick(withPlayer, playerBack).empty());
+    CHECK(withPlayer.walkBack && withPlayer.walkBackDirect && withPlayer.walkBackIdx == 2);
+    CHECK(!withPlayer.strandDue);
+
+    // A player who joins after the return is armed, before anybody moved: the rescue is given up, the party walks back.
+    Run joined = Start(&plan, 3);
+    Facts joinBack = regroupAtEntrance(joined);
+    CHECK(Tick(joined, joinBack).empty() && joined.strandDue && joined.strandWipe);
+    joinBack.players.push_back(visitor);
+    RescueReadClear(joinBack, joined);
+    Tick(joined, joinBack);
+    CHECK(joined.state == State::Running && !joined.strandDue && !joined.strandApproach && !joined.strandWipe &&
+        joined.walkBack && joined.skipMembersSent == 0);
+
+    // A landing that is not dry (or no floor read at all) before anybody moved: the return steps back through the
+    // reached points, and only when none is left does it pause naming it; a bot-only party never takes the old walk
+    // back after a full wipe (live Shadowfang Keep, #828).
+    Run wet = Start(&plan, 3);
+    Facts wetBack = regroupAtEntrance(wet);
+    wetBack.pointFloorZ = nullptr;
+    CHECK(Tick(wet, wetBack).empty() && wet.strandDue);
+    RescueReadClear(wetBack, wet);
+    for (int i = 0; i < 12 && wet.state == State::Running; ++i)
+        CHECK(Tick(wet, wetBack).compare(0, 7, "rescue ") != 0); // never a teleport onto a wet landing
+    CHECK(wet.state == State::Paused && !wet.strandDue && !wet.strandApproach && wet.skipMembersSent == 0 && !wet.walkBack);
+    CHECK(wet.note.find("wipe return refused: the teleport to the point of step 3 is not taken") == 0);
+    CHECK(wet.note.find("the point is held, in liquid or off its floor, or a player is in the party") !=
+        std::string::npos);
+}
+
+// Issue #828: a member's landing the host refuses stops the wipe return with its reason, and nothing is given back from the
+// run's approach skips (the return was never counted): a refusal of the first member moved nobody; one after a member moved
+// says how many moved.
+static void TestWipeReturnMemberRefusedPauses()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 50), Step(PlanStepKind::Move, 90),
+        PullStep(130, {1})};
+    auto toFirstOrder = [&](Run& r, std::vector<std::string>& sent, int count)
+    {
+        Facts dead = Party(130);
+        dead.dead = 5;
+        dead.alive = 0;
+        dead.leadAlive = false;
+        Tick(r, dead);
+        Tick(r, dead);
+        for (int i = 0; i < 30; ++i)
+            Tick(r, dead);
+        Facts back = Party(0);
+        back.maxMemberYd = 40;
+        Tick(r, back);
+        back.maxMemberYd = 5;
+        for (const char* name : {"Ann", "Bo"})
+        {
+            MemberFact m;
+            m.name = name;
+            m.yd = 5.0f;
+            back.members.push_back(m);
+        }
+        back.pointLiquid = [](float, float, float) { return false; };
+        back.pointFloorZ = [](float, float, float z) { return z; };
+        Tick(r, back);
+        RescueReadClear(back, r);
+        for (int i = 0; i < 8 && static_cast<int>(sent.size()) < count; ++i)
+        {
+            std::string const o = Tick(r, back);
+            if (!o.empty())
+                sent.push_back(o);
+        }
+    };
+    // The first member refused: nobody moved, the step pauses with the reason, the run's skip count is untouched.
+    Run first = Start(&plan, 3);
+    std::vector<std::string> sentFirst;
+    toFirstOrder(first, sentFirst, 1);
+    CHECK(sentFirst.size() == 1 && sentFirst[0].find("rescue Ann from ") == 0);
+    first.approachSkips = 2;
+    OrderRefused(first, sentFirst[0], "landing: Ann's landing is off its floor band or in liquid.");
+    CHECK(first.state == State::Paused && first.approachSkips == 2 && !first.strandDue && !first.walkBack);
+    CHECK(first.note.find("the teleport of Ann was refused (landing: Ann's landing is off its floor band or in liquid.)") == 0);
+    CHECK(first.note.find("no wipe return, nobody was moved") != std::string::npos);
+    // The second member refused: Ann stays where she was moved, the lead bot is never sent, the pause names the count.
+    Run second = Start(&plan, 3);
+    std::vector<std::string> sentSecond;
+    toFirstOrder(second, sentSecond, 2);
+    CHECK(sentSecond.size() == 2 && sentSecond[1].find("rescue Bo from ") == 0);
+    OrderRefused(second, sentSecond[1], "landing: Bo's landing is off its floor band or in liquid.");
+    CHECK(second.state == State::Paused && second.note.find("the wipe return stopped with 1 member(s) moved") != std::string::npos);
+}
+
+// The shape of the two live wipes (Shadowfang Keep step 66 and step 274, 2026-12-03): the party is deep in at a pull
+// and every member dies there; the bots release and come up at the instance entrance. `plan` is a 66-point route out to
+// the pull at step 67 (670 yd from the entrance, like the keep's depth), `r` starts at that pull, and the returned facts
+// are the ones the glue reads at the entrance after the revive (with `members` as the caller places them).
+static Facts WipedDeepIn(DungeonPlan& plan, Run& r, std::vector<MemberFact> members)
+{
+    for (int i = 0; i < 66; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(PullStep(670, {1}));
+    r = Start(&plan, 66);
+    Facts dead = Party(660);
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(r.state == State::Running && r.regroup && r.wipeReturnDue && r.walkBackDue && r.autoRegroups == 1);
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead); // the release and the revive at the entrance
+    Facts back = Party(0);
+    // AiPlayerbot.DungeonRunReviveRouteReturn (the conf's default, on): a revived member's walk of the plan's cleared
+    // route. The wipe return must not wait for it.
+    back.reviveRouteReturn = true;
+    back.members = std::move(members);
+    back.pointLiquid = [](float, float, float) { return false; };
+    back.pointFloorZ = [](float, float, float z) { return z; };
+    return back;
+}
+
+// Issue #828 live replay (Shadowfang Keep step 66): after the full wipe the return took ~10 min because the revived
+// party walked the plan's cleared route back for 4-5 min (RouteReturnTick), rested at the entrance, then walked the
+// rest. The full wipe's return is one rescue teleport, armed as soon as the bots are up and together: the route never
+// starts, no rest runs at the entrance, and the first teleport goes out well inside 60 s. A party still not up and
+// together 60 s after the wipe pauses naming who blocks it (bounded), not after the old 4-minute revive clock.
+static void TestWipeReturnStartsWithinSixtySeconds()
+{
+    DungeonPlan plan;
+    Run r;
+    // Ann stands at the entrance 30 yd from the lead bot: inside the route return's entrance radius (kRouteReturnEntranceYd
+    // of the plan's first point), outside both gather range and her own follow. Without the fix the regroup waits on her
+    // route walk of all 65 cleared points.
+    Facts back = WipedDeepIn(plan, r, {Mem("Ann", 30), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)});
+    back.maxMemberYd = 30;
+    std::string const gather = Tick(r, back);
+    CHECK(gather == "move 0.0 0.0 0.0");
+    CHECK(r.routeReturn.empty());
+    CHECK(r.state == State::Running && r.note.find("walking the plan's way back") == std::string::npos);
+    // She comes in: the regroup ends with the whole-party rescue armed, and no rest at the entrance holds it.
+    back.members[0].yd = 5.0f;
+    back.maxMemberYd = 5;
+    CHECK(Tick(r, back).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && r.phase == Phase::Begin);
+    CHECK(r.note.find("resting") == std::string::npos);
+    RescueReadClear(back, r);
+    std::vector<std::string> sent;
+    int ticks = 0;
+    for (; ticks < static_cast<int>(kWipeReturnStartMs / kTickMs) && sent.size() < 5; ++ticks)
+    {
+        std::string const o = Tick(r, back);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(sent.size() == 5); // the four members, then the lead bot: inside the 60 s
+    CHECK(r.strandIdx < plan.steps.size());
+    float const tx = plan.steps[r.strandIdx].x, ty = plan.steps[r.strandIdx].y, tz = plan.steps[r.strandIdx].z;
+    CHECK(sent[0] == "rescue Ann from 30.0 0.0 0.0 to " + Num(tx + kSkipSpreadYd) + " " + Num(ty) + " " + Num(tz) + " skip");
+    CHECK(sent[4] == "rescue from 0.0 0.0 0.0 to " + Num(tx) + " " + Num(ty) + " " + Num(tz) + " skip");
+    CHECK(r.state == State::Running);
+
+    // Bounded, counted from the last member being up (issue #828 live: a ghost's own run back is no blocker, a
+    // party that is up but not together is). Ann is up 30 yd away: 60 s of that pauses the return with the reason
+    // and her name, instead of the old walk-back wait (the live run lost 10 min to it).
+    DungeonPlan stuckPlan;
+    Run stuck;
+    Facts stuckBack = WipedDeepIn(stuckPlan, stuck, {Mem("Ann", 30)});
+    stuckBack.maxMemberYd = 30;
+    CHECK(stuckBack.dead == 0 && stuckBack.leadAlive);
+    for (std::uint32_t ms = kTickMs; ms <= kWipeReturnStartMs + 2000 && stuck.state == State::Running; ms += kTickMs)
+        Tick(stuck, stuckBack, kTickMs);
+    CHECK(stuck.state == State::Paused);
+    CHECK(stuck.note.find("the full wipe's return did not start within 60 s of the party being up") == 0);
+    CHECK(stuck.note.find("Ann (running back)") != std::string::npos);
+}
+
+// Issue #828 live replay (Shadowfang Keep step 66, last death 22:20:47): after the full wipe the bots released and
+// ran back to their corpse as ghosts; the party was pulling again about 10 min later, by itself, with no pause. The
+// old 60 s pause counted those ghosts as blockers (f.dead > 0) and would have paused the return for help. Now the
+// 60 s starts with the last member up: a ghost gets kWipeGhostRunBackMs of its own run back, then the run raises it
+// where it stands and teleports it to the lead bot (Run::ghostRescues, the glue's revive+tele), kStrandTries tries,
+// and only a ghost still down after both pauses the return, named.
+static void TestWipeReturnWaitsForGhosts()
+{
+    DungeonPlan plan;
+    Run r;
+    Facts ghosts = WipedDeepIn(plan, r, {});
+    ghosts.dead = 5;
+    ghosts.alive = 0;
+    ghosts.leadAlive = false;
+    ghosts.deadNames = { "Tanky", "Ann", "Bo", "Cy", "Di" };
+    ghosts.ghosts = 5;
+    ghosts.ghostNames = { "Tanky", "Ann", "Bo", "Cy", "Di" };
+    // The whole run back: no pause, no revive order, and the note says what it waits for.
+    for (int i = 0; i < 5; ++i)
+        CHECK(Tick(r, ghosts, kTickMs).empty());
+    CHECK(r.state == State::Running);
+    CHECK(r.note == "the full wipe's return: waiting for Tanky, Ann, Bo, Cy, Di (running back as ghosts)");
+    std::string last;
+    for (std::uint32_t ms = 0; ms < kWipeGhostRunBackMs && r.ghostRescues.empty() && r.state == State::Running; ms += kTickMs)
+        last = Tick(r, ghosts, kTickMs);
+    CHECK(r.state == State::Running);
+    CHECK(last.empty()); // no order while they run back
+    // Past the bound: the run stops waiting and has every ghost raised and teleported, one try a bot.
+    CHECK(r.ghostRescues == std::vector<std::string>({ "Tanky", "Ann", "Bo", "Cy", "Di" }));
+    CHECK(r.note.find("still a ghost after 300 s: revived where it stands and teleported to the lead bot") != std::string::npos);
+    // A raise that is landing (the bots out of the world for the teleport) is not tried again at once: the run waits
+    // for it, and it is never handed to the regroup's revive pause.
+    Facts landing = ghosts;
+    landing.ghosts = 0;
+    landing.ghostNames.clear();
+    landing.absentNames = { "Tanky", "Ann", "Bo", "Cy", "Di" };
+    CHECK(Tick(r, landing, kTickMs).empty());
+    CHECK(r.state == State::Running);
+    CHECK(r.ghostRescues.empty());
+    CHECK(r.note.find("(revived, teleporting to the lead bot)") != std::string::npos);
+    // A raise that never brings one back is a failed try: kStrandTries, spaced kReviveSummonWaitMs, then the pause
+    // names it (the party is never left under a "regroup" note without a reason).
+    for (std::uint32_t ms = 0; ms <= 3 * kReviveSummonWaitMs + 2000 && r.state == State::Running; ms += kTickMs)
+        Tick(r, ghosts, kTickMs);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("the full wipe's return: Tanky was still down 300 s after the wipe and 3 revive+teleports did not bring it back") == 0);
+
+    // A raise that works: the ghosts are members again, the party is up, and the 60 s return then runs from there.
+    DungeonPlan plan2;
+    Run r2;
+    Facts back = WipedDeepIn(plan2, r2, {});
+    back.dead = 5;
+    back.alive = 0;
+    back.leadAlive = false;
+    back.deadNames = { "Tanky", "Ann", "Bo", "Cy", "Di" };
+    back.ghosts = 5;
+    back.ghostNames = { "Tanky", "Ann", "Bo", "Cy", "Di" };
+    for (std::uint32_t ms = 0; ms < kWipeGhostRunBackMs && r2.ghostRescues.empty() && r2.state == State::Running; ms += kTickMs)
+        Tick(r2, back, kTickMs);
+    CHECK(r2.state == State::Running);
+    CHECK(r2.ghostRescues.size() == 5);
+    Facts up = Party(0);
+    up.members = { Mem("Tanky", 0), Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5) };
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(Tick(r2, up).empty()); // back: the regroup goes on, no second raise
+    CHECK(!r2.regroup && r2.strandDue && r2.strandWipe);
+    CHECK(r2.ghostRescues.empty());
+}
+
+// Issue #828 live replay (Shadowfang Keep step 274): the stranded lead bot's teleport waited ten times on "Wkpri is in
+// combat." and paused. The flag is the pack that killed the party's left-over one (the bot's and its pet's attacker
+// sets and victim are empty: the glue read them), not a fight: the run names the bot for the glue's drop (#856's
+// CombatStop) so the host's own in-combat refusal does not stop the teleports, and the return goes out with everyone.
+// A real engagement (units on the member) still holds it.
+static void TestWipeReturnDoesNotWaitOnLeftOverCombat()
+{
+    DungeonPlan plan;
+    Run r;
+    Facts back = WipedDeepIn(plan, r, {Mem("Wkpri", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)});
+    back.maxMemberYd = 5;
+    back.members[0].inCombat = true;
+    back.members[0].engagedRead = true; // read, and nothing on it
+    back.anyInCombat = true;
+    CHECK(Tick(r, back).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe);
+    CHECK(r.combatDrops == std::vector<std::string>{"Wkpri"});
+    CHECK(r.note.find("Wkpri dropped combat: nothing is engaged") != std::string::npos);
+    RescueReadClear(back, r);
+    std::vector<std::string> sent;
+    for (int i = 0; i < 8 && sent.size() < 5; ++i)
+    {
+        std::string const o = Tick(r, back);
+        CHECK(r.state == State::Running);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(sent.size() == 5);
+    CHECK(sent[0].compare(0, 18, "rescue Wkpri from ") == 0);
+    CHECK(sent[4] == "rescue from 0.0 0.0 0.0 to " + Num(plan.steps[r.strandIdx].x) + " " +
+        Num(plan.steps[r.strandIdx].y) + " " + Num(plan.steps[r.strandIdx].z) + " skip");
+
+    // The lead bot's own left-over flag is named too ("The lead bot is in combat." on the host).
+    DungeonPlan leadPlan;
+    Run lead;
+    Facts leadBack = WipedDeepIn(leadPlan, lead, {Mem("Bo", 5)});
+    leadBack.maxMemberYd = 5;
+    leadBack.leadInCombat = true;
+    leadBack.engagedRead = true;
+    CHECK(Tick(lead, leadBack).empty());
+    CHECK(lead.strandDue && lead.combatDrops == std::vector<std::string>{"Tanky"});
+
+    // A real fight: the member's engaged read has a living unit on it, so it is no left-over flag; the rescue was
+    // armed out of combat and now waits for the fight to end (no drop, no teleport).
+    DungeonPlan fightPlan;
+    Run fight;
+    Facts fightBack = WipedDeepIn(fightPlan, fight, {Mem("Wkpri", 5), Mem("Bo", 5)});
+    fightBack.maxMemberYd = 5;
+    CHECK(Tick(fight, fightBack).empty());
+    CHECK(!fight.regroup && fight.strandDue && fight.strandWipe);
+    fightBack.members[0].inCombat = true;
+    fightBack.members[0].engagedRead = true;
+    fightBack.members[0].engaged = {Unit(9, 420, 10)};
+    fightBack.anyInCombat = true;
+    RescueReadClear(fightBack, fight);
+    CHECK(Tick(fight, fightBack).empty());
+    CHECK(fight.state == State::Running && fight.strandDue && fight.combatDrops.empty());
+}
+
+// Issue #828 live replay (Shadowfang Keep step 274): the glue's CombatStopWithPets did not clear Wkpri and Wkmag (the
+// pack that killed the party still on their threat lists), and the return then sat out its ten teleport waits on
+// "Wkpri is in combat." before pausing for help. The drop is re-read on the next tick now: a bot still in combat is
+// one failed try, and kStrandTries of them pause the run naming it instead of letting the return wait.
+static void TestCombatDropThatDoesNotClearPauses()
+{
+    DungeonPlan plan;
+    Run r;
+    // The party is up and the return is still gathering (Ann 30 yd out), so it stays armed and the drop goes out again
+    // every kCombatDropRepeatMs; Wkpri reads in combat after each one.
+    Facts back = WipedDeepIn(plan, r, {Mem("Wkpri", 5), Mem("Ann", 30), Mem("Cy", 5), Mem("Di", 5)});
+    back.maxMemberYd = 30;
+    back.members[0].inCombat = true;
+    back.members[0].engagedRead = true; // read, and nothing on it: a left-over flag
+    back.anyInCombat = true;
+    Tick(r, back); // the gather of the return's regroup; the drop is named with it
+    CHECK(r.combatDrops == std::vector<std::string>{"Wkpri"});
+    CHECK(r.state == State::Running);
+    // The flag comes back after every drop: three tries, then the pause names the bot (inside the 60 s return bound).
+    for (std::uint32_t ms = 0; ms <= 3 * kCombatDropRepeatMs + 2000 && r.state == State::Running; ms += kTickMs)
+        Tick(r, back, kTickMs);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("combat would not clear on Wkpri: 3 drops this step left it in combat") == 0);
+    CHECK(r.combatDrops.empty());
+
+    // The host clears Run::combatDrops before every policy tick (a tick's outputs are its own): the tries still count,
+    // read from the set the reset leaves alone.
+    DungeonPlan hostPlan;
+    Run host;
+    Facts hostBack = WipedDeepIn(hostPlan, host, {Mem("Wkpri", 5), Mem("Ann", 30), Mem("Cy", 5), Mem("Di", 5)});
+    hostBack.maxMemberYd = 30;
+    hostBack.members[0].inCombat = true;
+    hostBack.members[0].engagedRead = true;
+    hostBack.anyInCombat = true;
+    for (std::uint32_t ms = 0; ms <= 3 * kCombatDropRepeatMs + 2000 && host.state == State::Running; ms += kTickMs)
+    {
+        host.combatDrops.clear(); // the host's per-tick reset of the tick's outputs
+        host.combatDropWedged.clear();
+        Tick(host, hostBack, kTickMs);
+    }
+    CHECK(host.state == State::Paused);
+    CHECK(host.note.find("combat would not clear on Wkpri: 3 drops this step left it in combat") == 0);
+}
+
+// Issue #828 live replay round 3 (Shadowfang Keep, PR #837): the run was started at step 270, wiped at step 276 by the
+// Lupine Horror pack, and the party revived at the entrance graveyard. The return must not be refused by the fight the
+// revived party walks into there (the graveyard's worgs engaged at +17 s): no unit of that fight is one of step 276's
+// own, so the wipe may leave it behind, host included (a wipe return's rescue allows an in-combat bot). No walk back,
+// and the last reached point is teleported to inside 60 s with the fight on.
+static void TestWipeReturnReplaysTheLiveGraveyardFight()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 270; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    for (int i = 0; i < 6; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, 2700.0f + static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(PullStep(2800, {1}));
+    Run r = Start(&plan, 270);
+    r.startStep = 270;
+    r.step = 276;
+    r.checkpoint = 275;
+    r.routeKnown = true;
+    Facts dead = Party(2750);
+    dead.seen = false;
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(r.regroup && r.wipeReturnDue && r.walkBackDue && r.autoRegroups == 1);
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead);
+    Facts up = Party(0);
+    up.seen = false;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(Tick(r, up).empty());
+    CHECK(r.strandDue && r.strandWipe && !r.walkBackDue);
+    CHECK(r.note.find("every bot is teleported") != std::string::npos);
+    // +17 s: the graveyard's pack engages the revived party; none of its units is one of step 276's own read.
+    UnitFact worg = Unit(4242, 3863, 12);
+    Facts fight = up;
+    fight.engagedRead = true;
+    fight.engagedUnits = {worg};
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    for (MemberFact& m : fight.members)
+    {
+        m.inCombat = true;
+        m.engagedRead = true;
+        m.engaged = {worg};
+    }
+    CHECK(!r.wipeFightAfterUp);
+    Tick(r, fight);
+    CHECK(r.wipeFightAfterUp && r.strandDue && r.strandWipe);
+    std::vector<std::string> sent;
+    for (int i = 0; i < static_cast<int>(kWipeReturnStartMs / kTickMs) && sent.size() < 5; ++i)
+    {
+        RescueReadClear(fight, r);
+        std::string const o = Tick(r, fight);
+        CHECK(r.state == State::Running);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(sent.size() == 5); // the whole party, with the fight on, inside the 60 s bound
+    CHECK(sent[0].compare(0, 15, "rescue Ann from") == 0);
+    CHECK(sent[4].find(" skip") != std::string::npos);
+    for (std::string const& o : sent)
+        CHECK(o.compare(0, 6, "summon") != 0);
+
+    // The fight is on at the first tick the whole party is up and gathered: the regroup's work is done and the
+    // return arms from inside the fight (the clock and the arming are not held by a combat tick).
+    Run early = Start(&plan, 270);
+    early.startStep = 270;
+    early.step = 276;
+    early.checkpoint = 275;
+    early.routeKnown = true;
+    Facts earlyDead = Party(2750);
+    earlyDead.seen = false;
+    earlyDead.dead = 5;
+    earlyDead.alive = 0;
+    earlyDead.leadAlive = false;
+    earlyDead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    earlyDead.members.clear();
+    Tick(early, earlyDead);
+    CHECK(early.regroup && early.wipeReturnDue);
+    CHECK(Tick(early, earlyDead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(early, earlyDead);
+    Facts earlyFight = up;
+    earlyFight.engagedRead = true;
+    earlyFight.engagedUnits = {worg};
+    earlyFight.anyInCombat = true;
+    earlyFight.leadInCombat = true;
+    for (MemberFact& m : earlyFight.members)
+    {
+        m.inCombat = true;
+        m.engagedRead = true;
+        m.engaged = {worg};
+    }
+    CHECK(Tick(early, earlyFight).empty());
+    CHECK(!early.regroup && early.strandDue && early.strandWipe);
+    std::vector<std::string> earlySent;
+    for (int i = 0; i < static_cast<int>(kWipeReturnStartMs / kTickMs) && earlySent.size() < 5; ++i)
+    {
+        RescueReadClear(earlyFight, early);
+        std::string const o = Tick(early, earlyFight);
+        if (!o.empty())
+            earlySent.push_back(o);
+    }
+    CHECK(earlySent.size() == 5);
+}
+
+// Issue #828 (round 3): a run started at step N counts step N's point (and every point after it the party reached) as
+// reached, so the wipe's return finds a target. A checkpoint from before the placed start names a point this run never
+// walked and is no target.
+static void TestWipeReturnFromAStepCountsItsOwnPoint()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 270; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    for (int i = 0; i < 6; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, 2700.0f + static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(PullStep(2800, {1}));
+    Facts f = Party(0);
+    f.seen = false;
+    // No checkpoint at all: the last move point before the wipe's step is the target.
+    Run r = Start(&plan, 270);
+    r.startStep = 270;
+    r.step = 276;
+    CHECK(WipeReturnReached(r) == 275);
+    CHECK(WipeReturnRescue(r, f));
+    CHECK(r.strandIdx == 275);
+    // A checkpoint before the placed start: the start step's own point counts instead.
+    Run r2 = Start(&plan, 270);
+    r2.startStep = 270;
+    r2.step = 276;
+    r2.checkpoint = 269;
+    r2.routeKnown = true;
+    CHECK(WipeReturnReached(r2) == 270);
+    CHECK(WipeReturnRescue(r2, f));
+    CHECK(r2.strandIdx == 270);
+}
+
+// Issue #828 (round 3): every refusal of the wipe's return names its reason in the run's events, once per change; a
+// fight with the step's own units is one (a retry may clear it), the entrance's graveyard fight is none.
+static void TestWipeReturnSaysWhyItRefused()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 270; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(Step(PlanStepKind::Move, 2710));
+    plan.steps.push_back(PullStep(2800, {1}));
+    Run r = Start(&plan, 270);
+    r.startStep = 270;
+    r.step = 271;
+    r.checkpoint = 270;
+    r.routeKnown = true;
+    r.wipeReturnDue = true;
+    Facts f = Party(0);
+    f.seen = false;
+    PlayerFact visitor;
+    visitor.name = "Visitor";
+    f.players.push_back(visitor);
+    CHECK(!WipeReturnRescue(r, f));
+    std::vector<std::string> refusals = TakeWipeReturnRefusals(r);
+    CHECK(refusals.size() == 1 && refusals[0] == "wipe return refused: a real player is in the party");
+    CHECK(!WipeReturnRescue(r, f));
+    CHECK(TakeWipeReturnRefusals(r).empty()); // the same reason is not queued again
+    // The step's own unit in the fight: refused with its reason, and a retry may clear it.
+    f.players.clear();
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.units = {Unit(7, 2529, 5)};
+    f.engagedUnits = {Unit(7, 2529, 5)};
+    r.wipeFightAfterUp = true;
+    bool waits = false;
+    CHECK(!WipeReturnRescue(r, f, &waits));
+    CHECK(waits);
+    refusals = TakeWipeReturnRefusals(r);
+    CHECK(refusals.size() == 1 &&
+        refusals[0] == "wipe return refused: the party is in a fight with the step's own units");
+    // A graveyard unit (none of the step's) is no refusal: the return arms with the fight on.
+    f.units.clear();
+    f.engagedUnits = {Unit(9, 3863, 5)};
+    CHECK(WipeReturnRescue(r, f, &waits));
+    CHECK(r.strandDue && r.strandWipe);
+}
+
+// Issue #828 (round 3): the return is tried before the walk back and a refusal a wait clears keeps the regroup on
+// (its 60 s window from the party being up) instead of sending the party the old walk back; once the way is clear it
+// arms. The sweep's order (the rescue first) is the regroup end's own.
+static void TestWipeReturnWaitsInsteadOfWalkingBack()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 20),
+        PullStep(30, {1}), Step(PlanStepKind::Move, 40)};
+    plan.steps[3].radius = 30.0f; // its own reach holds every point the party reached (10 + 20 yd), the leg start too
+    Run r = Start(&plan, 3);
+    Facts dead = Party(20);
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(r.regroup && r.wipeReturnDue);
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead);
+    Facts up = Party(0);
+    up.leadX = 0.0f;
+    up.leadY = 500.0f; // the entrance, off the plan's line
+    up.seen = false;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    // A live pack stands by every reached point: no clear point yet, a wait, not the walk back.
+    CHECK(Tick(r, up).empty());
+    CHECK(r.regroup && r.walkBackDue && r.wipeReturnDue && !r.walkBack);
+    CHECK(r.wipeReturnRefused == "no point before the wipe's step is clear of every live pack");
+    CHECK(r.note.find("the full wipe's return waits: no point before the wipe's step is clear") == 0);
+    // The pack is gone (the run's step moved past it): the point is clear and the return arms.
+    r.step = 4;
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && !r.walkBackDue);
+}
+
+// Issue #828 (live, round 4): the wipe return landed on the last reached point, where the pack that wiped the party
+// still stood, and the landing guard refused it: no teleport, no `wipe return refused` line, only a skip's refusal.
+// The return walks back through the points the party reached, newest first, and lands on the first one no live
+// hostile holds.
+static void TestWipeReturnStepsBackToAnEarlierClearPoint()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 20, 0, 0),
+        Step(PlanStepKind::Move, 40, 0, 0), Step(PlanStepKind::Move, 60, 0, 0),
+        Step(PlanStepKind::Move, 80, 0, 0), PullStep(100, {1})};
+    plan.steps[5].radius = 5.0f; // the pack's reach does not cover the last reached point
+    Run r = Start(&plan, 5);
+    Facts dead = Party(80);
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(r.regroup && r.wipeReturnDue);
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead);
+    Facts up = Party(0);
+    up.leadX = 0.0f;
+    up.leadY = 500.0f; // the entrance, off the plan's line
+    up.seen = false;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && r.strandIdx == 4);
+    // A live hostile stands on the last reached point.
+    auto readHeld = [&](float x)
+    {
+        up.rescueRead = true;
+        up.rescueReadX = x;
+        up.rescueReadY = 0.0f;
+        up.rescueReadZ = 0.0f;
+        StandPackReach pack;
+        pack.x = x;
+        pack.y = 0.0f;
+        pack.z = 0.0f;
+        pack.reachYd = 20.0f;
+        up.rescueReach = {pack};
+    };
+    auto readClear = [&](float x)
+    {
+        up.rescueRead = true;
+        up.rescueReadX = x;
+        up.rescueReadY = 0.0f;
+        up.rescueReadZ = 0.0f;
+        up.rescueReach.clear();
+    };
+    readHeld(80.0f);
+    CHECK(Tick(r, up).empty());
+    CHECK(r.note == "wipe return: reading the earlier point of step 4 for live hostiles (the point of step 5 is held)");
+    CHECK(r.rescueScanWanted && r.rescueScanX == 60.0f);
+    readHeld(60.0f);
+    CHECK(Tick(r, up).empty());
+    CHECK(r.note == "wipe return: reading the earlier point of step 3 for live hostiles (the point of step 4 is held)");
+    CHECK(r.rescueScanX == 40.0f);
+    readHeld(40.0f);
+    CHECK(Tick(r, up).empty());
+    CHECK(r.rescueScanX == 20.0f);
+    // Three points back is clear: the party lands there, the members first and the lead bot last.
+    readClear(20.0f);
+    std::string const first = Tick(r, up);
+    CHECK(first.compare(0, 7, "rescue ") == 0 && first.find(" skip") != std::string::npos);
+    CHECK(r.strandIdx == 1 && r.walkBackIdx == 1 && r.strandApproach && r.skipApproved);
+    CHECK(r.note.find("teleported beside the lead bot's landing") != std::string::npos);
+    std::string lead;
+    for (int i = 0; i < 8 && !r.strandOn; ++i)
+    {
+        readClear(20.0f); // the earlier point's own read before every teleport
+        lead = Tick(r, up);
+    }
+    CHECK(r.strandOn);
+    CHECK(lead.find(" to 20.0 0.0 0.0 skip") != std::string::npos);
+    CHECK(r.state == State::Running);
+}
+
+// A candidate's landing can fail only after its coordinates are rounded and its floor resolved (wet, or another
+// floor). That is a rejected point, not the end of the return: the bounded search reads the next earlier point
+// before any member moves. A member on another map stays terminal.
+static void TestWipeReturnSkipsABadLandingForAnEarlierPoint()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 20, 0, 0),
+        Step(PlanStepKind::Move, 40, 0, 0), Step(PlanStepKind::Move, 60, 0, 0),
+        Step(PlanStepKind::Move, 80, 0, 0), PullStep(100, {1})};
+    plan.steps[5].radius = 5.0f;
+    Run r = Start(&plan, 5);
+    Facts dead = Party(80);
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead);
+    Facts up = Party(0);
+    up.leadX = 0.0f;
+    up.leadY = 500.0f; // the entrance, off the plan's line
+    up.seen = false;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    // The point at step 5 passes the search at its authored coordinates and fails only at its resolved floor (another
+    // floor above the landing band); every earlier point is on its floor.
+    up.pointFloorZ = [](float x, float, float z) { return std::fabs(x - 80.0f) < 1.0f ? z + 10.0f : z; };
+    up.pointLiquid = [](float, float, float) { return false; };
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && r.strandIdx == 4);
+    // The landing at step 5 is off its floor: the return reads the point before it instead of giving up.
+    CHECK(Tick(r, up).empty());
+    CHECK(r.strandIdx == 4 && r.rescueBackIdx == 3 && r.rescueScanX == 60.0f);
+    CHECK(r.note == "wipe return: reading the earlier point of step 4 for live hostiles (the point of step 5 is wet or "
+        "off its floor)");
+    CHECK(r.state == State::Running && r.strandDue);
+    // The earlier point is dry and its read clear: the party goes there, no member having moved before.
+    up.rescueRead = true;
+    up.rescueReadX = 60.0f;
+    up.rescueReadY = 0.0f;
+    up.rescueReadZ = 0.0f;
+    up.rescueReach.clear();
+    std::string const first = Tick(r, up);
+    CHECK(first.compare(0, 7, "rescue ") == 0);
+    CHECK(r.strandIdx == 3 && r.walkBackIdx == 3 && r.strandApproach && r.skipApproved);
+    CHECK(r.note.find("teleported beside the lead bot's landing") != std::string::npos);
+    CHECK(TakeWipeReturnRefusals(r).empty());
+}
+
+// Issue #828 (live, round 4): every recent point is held by the pack that wiped the party: the return says so, with
+// its own event kind and text, instead of the skip's, and pauses.
+static void TestWipeReturnPausesWhenEveryRecentPointIsHeld()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 20, 0, 0),
+        Step(PlanStepKind::Move, 40, 0, 0), Step(PlanStepKind::Move, 60, 0, 0),
+        Step(PlanStepKind::Move, 80, 0, 0), PullStep(100, {1})};
+    plan.steps[5].radius = 5.0f;
+    Run r = Start(&plan, 5);
+    Facts dead = Party(80);
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead);
+    Facts up = Party(0);
+    up.leadX = 0.0f;
+    up.leadY = 500.0f;
+    up.seen = false;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && r.strandIdx == 4);
+    for (int i = 0; i < 8 && r.state == State::Running; ++i)
+    {
+        float const at = r.rescueScanX;
+        up.rescueRead = true;
+        up.rescueReadX = at;
+        up.rescueReadY = 0.0f;
+        up.rescueReadZ = 0.0f;
+        StandPackReach pack;
+        pack.x = at;
+        pack.y = 0.0f;
+        pack.z = 0.0f;
+        pack.reachYd = 20.0f;
+        up.rescueReach = {pack};
+        Tick(r, up);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(r.note == "wipe return refused: every recent point is held by hostiles (a live unit at 0.0 yd)");
+    std::vector<std::string> const refused = TakeWipeReturnRefusals(r);
+    CHECK(refused.size() == 1 && refused[0] == r.note);
+    CHECK(TakeSkipRefusals(r).empty()); // never the skip's text
+}
+
+// Issue #828 (live, round 5): the wipe's return is the wipe's decision, never the revive's order. The run regroups
+// after three dead, its `revive party` goes out, and the last two die before the revive lands: the wipe event (every
+// member dead) comes after the revive, and the regrouping run still ends with the return.
+static void TestWipeReturnDecidesOnTheWipeNotTheRevive()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 50), Step(PlanStepKind::Move, 90),
+        PullStep(130, {1})};
+    Run r = Start(&plan, 3);
+    Facts hurt = Party(130);
+    hurt.dead = 3;
+    hurt.alive = 2;
+    CHECK(Tick(r, hurt).empty());
+    CHECK(r.regroup && r.autoRegroups == 1 && !r.wipeReturnDue && !r.wipeReturnOwed);
+    CHECK(Tick(r, hurt) == "revive party"); // the revive goes out first
+    // The last two die before it lands, with the bots still in the pack's fight (no regroup cancellation): the wipe.
+    Facts wiped = hurt;
+    wiped.dead = 5;
+    wiped.alive = 0;
+    wiped.leadAlive = false;
+    wiped.anyInCombat = true;
+    CHECK(Tick(r, wiped).empty());
+    CHECK(r.wipes == 1 && r.wipeReturnOwed && r.regroup);
+    // The revive lands and the party gathers at the entrance: the regroup ends with the return, not the walk back.
+    Facts up = Party(0);
+    up.leadY = 500.0f; // the entrance, off the plan's line
+    up.seen = false;
+    up.dead = 0;
+    up.alive = 5;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && !r.wipeReturnOwed && !r.walkBackDue);
+    CHECK(r.strandIdx == 2); // the last reached point (90)
+}
+
+// Issue #828 (live, 2026-12-06): `tb kill party` killed four bots in the upper courtyard and missed the hunter, which
+// was up at the instance entrance a floor below ("running back" in the regroup note). No tick read every member dead,
+// so the one-tick latch never set the return; the regroup (the party at the wipe level) revived them at the entrance,
+// rested to full there and walked the lower courtyard back with no wipe-return decision at all: no landing, no refusal,
+// no pause. The party at the wipe level with its lead bot down and no living member within kSeeYd of it is the full
+// party's wipe too: its recovery owes the return and lands at the newest clear point on the wipe's floor.
+static void TestWipeReturnAfterAKillThatMissesAMember()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f, 0.0f, -20.0f),             // 0: the entrance, one floor below
+        PullStep(0.0f, {3851}),                                             // 1: the lower courtyard's pack
+        Step(PlanStepKind::Move, 40.0f), Step(PlanStepKind::Move, 60.0f),   // 2-3: up in the courtyard
+        Step(PlanStepKind::Move, 80.0f), Step(PlanStepKind::Move, 100.0f),  // 4-5
+        Step(PlanStepKind::Move, 120.0f),                                   // 6: the newest point the party reached
+        PullStep(140.0f, {3875})};                                          // 7: the pull the party died at
+    plan.steps[1].y = 5.0f;
+    plan.steps[1].z = -20.0f;
+    plan.steps[7].radius = 5.0f;
+    Run r = Start(&plan, 2);
+    r.step = 7;
+    r.checkpoint = 6;
+    // The kill: four bots dead (the lead bot among them), the hunter alive 240 yd away at the entrance, running back.
+    Facts dead = Party(120.0f);
+    dead.dead = 4;
+    dead.alive = 1;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy"};
+    dead.members = {Mem("Di", 240.0f)};
+    dead.maxMemberYd = 240.0f;
+    CHECK(Tick(r, dead).empty());
+    // The wipe is owed although no tick read every member dead (the regression: both flags stayed false).
+    CHECK(r.regroup && r.autoRegroups == 1 && r.wipeReturnDue && r.wipeReturnOwed);
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 5; ++i)
+        Tick(r, dead);
+    // The revive puts the party at the entrance, one floor below the wipe's own points; the hunter came in. The party
+    // is hurt: a rest to full at the entrance must not run before the return.
+    Facts up = Party(0.0f);
+    up.leadY = 0.0f;
+    up.leadZ = -20.0f;
+    up.seen = false;
+    up.dead = 0;
+    up.alive = 5;
+    up.minHealthPct = 60;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    // The gather ends the regroup with the return armed to the newest reached point on the wipe's floor, not a walk back.
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && !r.walkBackDue && !r.wipeReturnOwed);
+    CHECK(r.strandIdx == 6);
+    CHECK(r.note == "the party is back at the entrance after the full wipe: every bot is teleported to the last reached "
+                     "point (step 7)");
+    // The point is clear (the lower courtyard's pack is a floor below it): every bot gets its landing, the lead bot last.
+    RescueReadClear(up, r);
+    std::vector<std::string> sent;
+    for (int i = 0; i < 8 && sent.size() < 5; ++i)
+    {
+        std::string const o = Tick(r, up);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(sent.size() == 5);
+    CHECK(sent[0].find("rescue Ann from ") == 0 && sent[1].find("rescue Bo from ") == 0 &&
+        sent[2].find("rescue Cy from ") == 0 && sent[3].find("rescue Di from ") == 0);
+    CHECK(sent[4] == "rescue from 0.0 0.0 -20.0 to 120.0 0.0 0.0 skip");
+    CHECK(TakeWipeReturnRefusals(r).empty()); // the landing went: no refusal to report
+}
+
+// Issue #828 (review round 3): a kill that leaves a member standing far away is the full party's wipe only once that
+// member's own fight is over: a survivor still fighting (or still held by its attackers) may win it and owes no
+// return, the latch sets on the first quiet tick and the regroup waits for that fight anyway. A raid and a party
+// with a living real player decide by their own rules, and the return refuses both, so neither owes this wipe.
+static void TestWipeReturnAwaitsAQuietParty()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40.0f), Step(PlanStepKind::Move, 80.0f), Step(PlanStepKind::Move, 120.0f),
+        PullStep(160.0f, {3851})}; // the pull the party died at
+    plan.steps[3].radius = 5.0f;
+    auto collapsed = []()
+    {
+        Facts f = Party(120.0f);
+        f.seen = false;
+        f.dead = 4;
+        f.alive = 1;
+        f.leadAlive = false;
+        f.deadNames = {"Tanky", "Ann", "Bo", "Cy"};
+        f.members = {Mem("Di", 240.0f)};
+        f.maxMemberYd = 240.0f;
+        return f;
+    };
+    auto wipeRun = [&]()
+    {
+        Run r = Start(&plan, 0);
+        r.step = 3;
+        r.checkpoint = 2;
+        r.routeKnown = true;
+        return r;
+    };
+    // The far survivor still in its fight: not owed yet.
+    {
+        Run r = wipeRun();
+        Facts f = collapsed();
+        f.anyInCombat = true;
+        f.members[0].inCombat = true;
+        Tick(r, f);
+        CHECK(!r.wipeReturnOwed && !r.wipeReturnDue && !r.regroup);
+        // The fight over: the quiet tick latches the wipe, and the regroup starts owing the return.
+        f.anyInCombat = false;
+        f.members[0].inCombat = false;
+        Tick(r, f);
+        CHECK(r.regroup && r.autoRegroups == 1 && r.wipeReturnDue && r.wipeReturnOwed);
+    }
+    // Its attacker set alone keeps it in the fight, even with the combat flag dropped.
+    {
+        Facts f = collapsed();
+        f.members[0].attackers = 1;
+        CHECK(!WipePartyCollapsed(f));
+    }
+    // A raid decides by its scaled wipe level: the return refuses a raid, so the collapsed-party rule never claims it.
+    {
+        Run r = wipeRun();
+        Facts f = collapsed();
+        f.raid.on = true;
+        CHECK(WipeLevel(f, PartyDead(f))); // this many deaths are a wipe level even for the raid
+        Tick(r, f);
+        CHECK(!r.wipeReturnOwed && !r.wipeReturnDue);
+    }
+    // A living real player is no bot survivor: the player decides, and the return refuses his party.
+    {
+        Run r = wipeRun();
+        Facts f = collapsed();
+        PlayerFact visitor;
+        visitor.name = "Visitor";
+        visitor.yd = 5.0f;
+        f.players.push_back(visitor);
+        Tick(r, f);
+        CHECK(!r.wipeReturnOwed && !r.wipeReturnDue);
+    }
+}
+
+// Issue #828 (review round 3): the "regroup ended without a walk back" line names a return the regroup really gave
+// up, read before the walk back goes. A walk back that finds nothing to walk (the lead bot already on its point)
+// needed no walk back and dropped no return: no line.
+static void TestWipeReturnNoteOnlyNamesADroppedReturn()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f), Step(PlanStepKind::Move, 40.0f), PullStep(80.0f, {1})};
+    plan.steps[2].radius = 5.0f;
+    auto regrouped = [&]()
+    {
+        Run r = Start(&plan, 0);
+        r.step = 2;
+        r.checkpoint = 1;
+        r.routeKnown = true;
+        BeginRegroup(r);
+        r.walkBackDue = true;
+        r.wipeReturnOwed = true;
+        return r;
+    };
+    auto gathered = [](float x)
+    {
+        Facts f = Party(x);
+        f.seen = false;
+        f.members = {Mem("Ann", 0), Mem("Bo", 0), Mem("Cy", 0), Mem("Di", 0)};
+        f.maxMemberYd = 0;
+        return f;
+    };
+    // A party with a living player is no return's: the owed flags drop on the tick, no refusal is named for a return
+    // that was never theirs, and the walk back carries the regroup from where it stands (it finds nothing to walk, so
+    // nothing was dropped).
+    {
+        Run r = regrouped();
+        Facts f = gathered(40.0f);
+        PlayerFact visitor;
+        visitor.name = "Visitor";
+        visitor.yd = 0.0f;
+        f.players.push_back(visitor);
+        Tick(r, f);
+        CHECK(TakeWipeReturnRefusals(r).empty());
+        CHECK(!r.regroup && !r.walkBackDue && !r.walkBack && !r.wipeReturnOwed && !r.wipeReturnDue);
+    }
+    // An approach resumed in place gives the walk back up before it goes: the return has nothing to carry it, and the
+    // run's events say so.
+    {
+        Run r = regrouped();
+        r.approachStandResumed = true;
+        r.approachStandStep = 2;
+        r.approachPauseKnown = true;
+        r.approachPauseX = 40.0f;
+        Tick(r, gathered(40.0f));
+        std::vector<std::string> const refusals = TakeWipeReturnRefusals(r);
+        CHECK(refusals.size() == 1 &&
+            refusals[0] == "wipe return refused: the regroup ended without a walk back to return over");
+        CHECK(!r.regroup && !r.walkBackDue && !r.walkBack);
+    }
+}
+
+// Issue #828 (live Shadowfang Keep 2026-12-06, TRY 1): the kill leaves four bots dead and the priest alive far away
+// (running back, out of sight of the bodies), at a pull step whose own pack is still alive. The regroup held for the
+// priest's resurrection, the party never came up together and the run paused in a wipe loop with the return still
+// owed and no event about it. A full party's wipe is the return's own: the run revives the party itself, and the
+// return lands on the earlier point the wipe step's own pack does not really hold (its authored outline reaches back
+// over it, its aggro reach does not).
+static void TestWipeReturnAfterACollapsedKillHeldByAResurrection()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 38.0f), Step(PlanStepKind::Move, 36.0f), Step(PlanStepKind::Move, 34.0f),
+        Step(PlanStepKind::Move, 32.0f), PullStep(0.0f, {3851})}; // the pull the party died on, its pack alive
+    plan.steps[4].radius = 30.0f; // its authored outline covers the approach points (32-38 yd out)
+    Run r = Start(&plan, 0);
+    r.step = 4;
+    r.checkpoint = 3;
+    r.routeKnown = true;
+    // The kill: four bots dead (the lead among them), the priest alive 200 yd away, running back.
+    Facts dead = Party(0);
+    dead.seen = false;
+    dead.dead = 4;
+    dead.alive = 1;
+    dead.leadAlive = false;
+    dead.deadNames = {"Sfwar", "Sfmag", "Sfrog", "Sfhun"};
+    dead.members = {Mem("Sfpri", 200.0f)};
+    dead.maxMemberYd = 200.0f;
+    // The glue's resurrection roster: the four bodies and the living priest, a resurrection away with no sight.
+    dead.rezHold = true;
+    dead.rezMembers.clear();
+    for (char const* name : {"Sfwar", "Sfmag", "Sfrog", "Sfhun"})
+    {
+        TortoiseBots::RezHold::Member m;
+        m.dead = true;
+        m.name = name;
+        m.corpseYd = 5.0f;
+        m.placed = true;
+        m.bodyX = 0.0f;
+        m.bodyY = 0.0f;
+        m.bodyZ = 0.0f;
+        m.tank = std::string(name) == "Sfwar"; // the lead bot
+        dead.rezMembers.push_back(m);
+    }
+    TortoiseBots::RezHold::Member priest;
+    priest.name = "Sfpri";
+    priest.rez = TortoiseBots::RezHold::RezClass::Priest;
+    priest.healer = true;
+    priest.mana = 10000;
+    priest.rezCost = 100;
+    priest.placed = true;
+    priest.x = 200.0f;
+    priest.seesBody = false;
+    dead.rezMembers.push_back(priest);
+    // The collapsed kill latches the return, and the regroup revives the party itself: not a hold for the priest.
+    CHECK(Tick(r, dead).empty());
+    CHECK(r.wipeReturnOwed && r.regroup && r.wipeReturnDue);
+    CHECK(Tick(r, dead) == "revive party");
+    // The party up at the entrance (the core's revive), together: the return lands one point back, on the earlier
+    // point the wipe step's own pack only covered by its authored outline.
+    Facts up = Party(100.0f);
+    up.seen = false;
+    up.dead = 0;
+    up.alive = 5;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Sfpri", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(WipeReturnTarget(r, up) == 3); // 32 yd out: past the pack's own 30 yd reach, clear
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && r.strandIdx == 3);
+    CHECK(TakeWipeReturnRefusals(r).empty()); // a return, not a refusal
+    // A pause with the return still owed names it in the run's events, and a settled return adds nothing.
+    {
+        Run p = Start(&plan);
+        p.wipeReturnOwed = true;
+        Pause(p, "wipe loop at leg fenrus_the_devourer, step 253: 3 wipes");
+        std::vector<std::string> const refusals = TakeWipeReturnRefusals(p);
+        CHECK(refusals.size() == 1 &&
+            refusals[0] == "wipe return refused: the run paused with the party's wipe return still owed");
+        p.wipeReturnOwed = false;
+        Pause(p, "again");
+        CHECK(TakeWipeReturnRefusals(p).empty());
+    }
+}
+
+// Issue #828 review (round 5): a `skip` out of a wipe loop leaves the wipe's step, and a return that step's wipe
+// still owed must not follow the run into the next step. Kept, it claimed the next regroup as a full wipe's: a later
+// partial wipe (three dead, the lead bot up, the priest beside the bodies) lost its resurrection hold and got the
+// return's own `revive party`. Both flags are cleared by the jump.
+static void TestSkipDropsAWipeReturnOwed()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), Step(PlanStepKind::Move, 90.0f),
+        PullStep(120.0f, {3851}), Step(PlanStepKind::Move, 150.0f)};
+    plan.steps[3].radius = 5.0f;
+    Run r = Start(&plan, 2);
+    r.autoRegroups = kAutoRegroupsPerStep; // the wipes' budget at this step is spent: the next 3-dead tick pauses
+    r.wipeReturnOwed = true;               // the wipe loop's pause left the return owed
+    Facts dead = Party(90.0f);
+    dead.dead = 3;
+    dead.alive = 2;
+    CHECK(Tick(r, dead).empty());
+    CHECK(r.state == State::Paused && r.note.find("3 dead") == 0);
+    CHECK(r.wipeReturnOwed);
+    CHECK(Skip(r));
+    CHECK(r.step == 3 && r.state == State::Running);
+    CHECK(!r.wipeReturnOwed && !r.wipeReturnDue);
+    // A later partial wipe at the new step: three dead with the lead bot up, the priest alive beside the bodies.
+    Facts hurt = Party(120.0f);
+    hurt.dead = 3;
+    hurt.alive = 2;
+    hurt.members = {Mem("Sfpri", 5.0f)};
+    hurt.maxMemberYd = 5.0f;
+    hurt.rezHold = true;
+    hurt.rezMembers.clear();
+    for (char const* name : {"Sfwar", "Sfmag", "Sfrog"})
+    {
+        TortoiseBots::RezHold::Member m;
+        m.dead = true;
+        m.name = name;
+        m.corpseYd = 5.0f;
+        m.placed = true;
+        m.bodyX = 0.0f;
+        m.bodyY = 0.0f;
+        m.bodyZ = 0.0f;
+        m.tank = std::string(name) == "Sfwar";
+        hurt.rezMembers.push_back(m);
+    }
+    TortoiseBots::RezHold::Member priest;
+    priest.name = "Sfpri";
+    priest.rez = TortoiseBots::RezHold::RezClass::Priest;
+    priest.healer = true;
+    priest.mana = 10000;
+    priest.rezCost = 100;
+    priest.placed = true;
+    priest.x = 2.0f;
+    priest.seesBody = true;
+    hurt.rezMembers.push_back(priest);
+    CHECK(Tick(r, hurt).empty()); // the regroup starts at the new step
+    CHECK(r.regroup && !r.wipeReturnOwed && !r.wipeReturnDue);
+    CHECK(Tick(r, hurt).empty()); // the hold sends nothing
+    CHECK(r.note.find("a resurrection in the party first") != std::string::npos);
+    CHECK(Tick(r, hurt) != "revive party");
+    // The same still-dead party one tick after the skip re-arms nothing: three dead with the lead bot up is neither a
+    // full wipe nor a collapsed one, so the new step's regroup is the ordinary one and never the skipped step's return.
+    {
+        Run q = Start(&plan, 2);
+        q.autoRegroups = kAutoRegroupsPerStep;
+        q.wipeReturnOwed = true;
+        CHECK(Tick(q, dead).empty());
+        CHECK(q.state == State::Paused && q.wipeReturnOwed);
+        CHECK(Skip(q));
+        Tick(q, dead); // the ordinary regroup's revive, not a return
+        CHECK(q.regroup && !q.wipeReturnOwed && !q.wipeReturnDue);
+    }
+}
+
+// Issue #828 review (round 5): a real player's party, a raid, and a party with the walk-back rescue off never owe
+// the return (the rescue refuses it for them), so their wipe latches none and a pause of theirs names no return it
+// never owed. The same bot-only wipe still names it.
+static void TestWipeLatchNeedsTheReturnToApply()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40.0f), PullStep(80.0f, {3851})};
+    auto wiped = [&]()
+    {
+        Run r = Start(&plan, 1);
+        r.autoRegroups = kAutoRegroupsPerStep; // the wipes' budget is spent: the tick pauses
+        return r;
+    };
+    Facts base = Party(80.0f);
+    base.dead = 5;
+    base.alive = 0;
+    base.leadAlive = false;
+    // A bot-only party: the wipe is the return's, and the pause names it.
+    {
+        Run r = wiped();
+        CHECK(Tick(r, base).empty());
+        CHECK(r.state == State::Paused);
+        std::vector<std::string> const refusals = TakeWipeReturnRefusals(r);
+        CHECK(refusals.size() == 1 &&
+            refusals[0] == "wipe return refused: the run paused with the party's wipe return still owed");
+    }
+    // A dead real player in the party: PartyAllDead still holds, but the return is not the run's.
+    {
+        Run r = wiped();
+        Facts f = base;
+        PlayerFact visitor;
+        visitor.name = "Visitor";
+        visitor.alive = false;
+        f.players.push_back(visitor);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(!r.wipeReturnOwed && !r.wipeReturnDue);
+        CHECK(TakeWipeReturnRefusals(r).empty());
+    }
+    // A raid.
+    {
+        Run r = wiped();
+        Facts f = base;
+        f.raid.on = true;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(!r.wipeReturnOwed && !r.wipeReturnDue);
+        CHECK(TakeWipeReturnRefusals(r).empty());
+    }
+    // The walk-back rescue off.
+    {
+        Run r = wiped();
+        Facts f = base;
+        f.walkBackRescue = false;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(!r.wipeReturnOwed && !r.wipeReturnDue);
+        CHECK(TakeWipeReturnRefusals(r).empty());
+    }
+}
+
+// Issue #828 (live, round 6): a run placed inside a leg reaches two points, both by the pack that wiped the party. The
+// return's candidates are the newest reached points clear of live packs, then the current leg's start point, read live
+// by the landing guard when it goes out; the plan's own entrance (step 0) is no candidate any more (live Shadowfang
+// Keep put step 0 3.5 yd from the graveyard).
+static void TestWipeReturnFallsBackToTheLegStart()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 8; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10))); // leg 0
+    for (int i = 0; i < 4; ++i)
+    {
+        PlanStep s = Step(PlanStepKind::Move, 90.0f + static_cast<float>(i * 10));
+        s.leg = 1;
+        plan.steps.push_back(s); // leg 1: steps 8-11 (90..120)
+    }
+    PlanStep pack = PullStep(150, {1});
+    pack.leg = 1;
+    pack.radius = 45.0f; // its reach (55 yd) holds the two reached points, not the leg's start (90)
+    plan.steps.push_back(pack); // step 12
+    Facts f = Party(0);
+    f.seen = false;
+    Run r = Start(&plan, 12);
+    r.startStep = 10; // placed at step 11: the reached points are the two inside the pack's reach
+    CHECK(WipeReturnReached(r) == 11);
+    CHECK(WipeReturnTarget(r, f) == 8); // the leg's start point
+    // The landing guard's chain ends at the leg's start: the plan's entrance is no fallback.
+    CHECK(WipeReturnBackPoint(r, f, 8) == std::size_t(-1));
+    // The return arms to the leg's start point (the landing guard reads that point live before any teleport).
+    r.wipeReturnDue = true;
+    CHECK(WipeReturnRescue(r, f));
+    CHECK(r.strandDue && r.strandWipe && r.strandIdx == 8);
+    r.strandDue = false;
+    r.strandWipe = false;
+    r.strandApproach = false;
+    r.walkBack = false;
+    r.rescueScanWanted = false;
+    // The run's start step gets the same pack check as every other point: held, the leg's start is the candidate.
+    Run placed = Start(&plan, 11);
+    placed.startStep = 10;
+    placed.step = 11;
+    Facts held = Party(0);
+    held.seen = false;
+    held.rescueRead = true;
+    held.rescueReadX = held.rescueReadY = held.rescueReadZ = 0.0f;
+    held.rescueReadX = 100.0f; // a live hostile right on the start step's own point (step 11)
+    StandPackReach hostile;
+    hostile.x = 100.0f;
+    hostile.y = 0.0f;
+    hostile.z = 0.0f;
+    hostile.reachYd = 5.0f;
+    held.rescueReach = {hostile};
+    CHECK(WipeReturnReached(placed) == 10);
+    CHECK(WipeReturnTarget(placed, held) == 8); // never the held start step's point
+    // A pack reaching over the whole route leaves no candidate: the refusal names it and a retry may clear it.
+    plan.steps[12].radius = 200.0f;
+    CHECK(WipeReturnTarget(r, f) == std::size_t(-1));
+    bool waits = false;
+    CHECK(!WipeReturnRescue(r, f, &waits));
+    CHECK(waits && r.wipeReturnRefused == "no point before the wipe's step is clear of every live pack");
+    CHECK(TakeWipeReturnRefusals(r).size() == 1);
+    // The refused return names the points it tried, newest first: the two reached points, then the leg's start.
+    CHECK(r.wipeReturnTried.size() == 3 && r.wipeReturnTried[0] == 11 && r.wipeReturnTried[1] == 10 &&
+        r.wipeReturnTried[2] == 8);
+}
+
+// Issue #828 (live round 9): the refusal was "no point is clear" with no word on what was checked, so the live check
+// could not tell whether every candidate really was held by a live pack. The target search keeps the candidates it
+// tried (newest first), capped at kWipeReturnTrace, for the glue's note.
+static void TestWipeReturnRefusalNamesItsCandidates()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 8; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    PlanStep pack = PullStep(150, {1});
+    pack.radius = 300.0f; // holds every point the run reached and every point before them
+    plan.steps.push_back(pack); // step 8
+    Run r = Start(&plan, 8);
+    Facts f = Party(0);
+    f.seen = false;
+    CHECK(WipeReturnReached(r) == 7);
+    CHECK(WipeReturnTarget(r, f) == std::size_t(-1));
+    bool waits = false;
+    CHECK(!WipeReturnRescue(r, f, &waits));
+    CHECK(waits);
+    CHECK(r.wipeReturnTried.size() == kWipeReturnTrace);
+    CHECK(r.wipeReturnTried[0] == 7); // the newest reached point first
+    bool descending = true;
+    for (std::size_t i = 1; i < r.wipeReturnTried.size(); ++i)
+        descending = descending && r.wipeReturnTried[i] < r.wipeReturnTried[i - 1];
+    CHECK(descending);
+}
+
+// Issue #828 (live, round 7): the return read the upper courtyard's points as held by the lower courtyard. Shadowfang
+// Keep's two courtyards share a footprint 13 yd apart: the plan pack of a lower-courtyard step covered a point above
+// it (its authored radius is 3D, 14.6 yd) and a live lower-courtyard unit 13 yd under the point was inside its 2D
+// reach, so every landing was refused and the pause named a pack two storeys down. A floor between the point and a
+// unit or a pack is no aggro: the return lands at the newest reached point.
+static void TestWipeReturnIgnoresAHoldOnAnotherStorey()
+{
+    DungeonPlan plan;
+    PlanStep below = PullStep(74, {3851}); // the lower courtyard's pack
+    below.y = 3.0f;
+    below.z = -13.0f;
+    below.radius = 14.0f;
+    plan.steps = {below, Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 60),
+        Step(PlanStepKind::Move, 80), PullStep(120, {1})};
+    plan.steps[4].radius = 5.0f;
+    Run r = Start(&plan, 4);
+    r.startStep = 1; // a placed run: the lower pack counts as never fought
+    // Its radius covers the point above in 3D but it stands a floor down, and so does the live unit in it.
+    CHECK(!PointNearLivePack(r, 0, 80.0f, 0.0f, 0.0f));
+    StandPackReach unit;
+    unit.entry = 3851;
+    unit.guid = 5;
+    unit.x = 78.0f;
+    unit.y = 3.0f;
+    unit.z = -13.1f;
+    unit.reachYd = 14.0f;
+    CHECK(!LiveHostileHoldsPoint(unit, 80.0f, 0.0f, 0.0f));
+    CHECK(!LiveHostileHoldsPoint(unit, 60.0f, 0.0f, 0.0f));
+    Facts dead = Party(80);
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(r.regroup && r.wipeReturnDue);
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead);
+    Facts up = Party(0);
+    up.leadX = 0.0f;
+    up.leadY = 500.0f; // the entrance, off the plan's line
+    up.seen = false;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && r.strandIdx == 3); // the newest reached point
+    // The read of that point carries only the lower courtyard's unit: it holds nothing, so the party lands.
+    up.rescueRead = true;
+    up.rescueReadX = 80.0f;
+    up.rescueReadY = 0.0f;
+    up.rescueReadZ = 0.0f;
+    up.rescueReach = {unit};
+    std::string const first = Tick(r, up);
+    CHECK(first.compare(0, 7, "rescue ") == 0);
+    CHECK(r.strandIdx == 3 && r.strandApproach);
+    CHECK(TakeWipeReturnRefusals(r).empty());
+}
+
+// Issue #828 (live, round 7): a point is refused only for a unit really within its clear radius, and the pause names
+// that unit — entry, guid and distance — instead of a pack it is not standing in.
+static void TestWipeReturnRefusalNamesTheHoldingUnit()
+{
+    DungeonPlan plan;
+    PlanStep pack = PullStep(72, {1});
+    pack.radius = 5.0f; // clear 15 yd: the pack holds the landing points it stands between
+    plan.steps = {pack, Step(PlanStepKind::Move, 20), Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 60),
+        Step(PlanStepKind::Move, 80), PullStep(120, {1})};
+    plan.steps[5].radius = 5.0f;
+    Run r = Start(&plan, 5);
+    r.startStep = 1; // a placed run: the pack of step 1 counts as never fought
+    Facts dead = Party(80);
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead);
+    Facts up = Party(0);
+    up.leadX = 0.0f;
+    up.leadY = 500.0f;
+    up.seen = false;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(Tick(r, up).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe);
+    // A live unit 8 yd from every point the return reads, on the point's own floor: each candidate is held, and the
+    // pause says by which unit, not by a pack.
+    for (int i = 0; i < 12 && r.state == State::Running; ++i)
+    {
+        float const at = r.rescueScanX;
+        up.rescueRead = true;
+        up.rescueReadX = at;
+        up.rescueReadY = 0.0f;
+        up.rescueReadZ = 0.0f;
+        StandPackReach unit;
+        unit.entry = 3851;
+        unit.guid = 7;
+        unit.x = at - 8.0f;
+        unit.y = 0.0f;
+        unit.z = 0.0f;
+        unit.reachYd = 14.0f;
+        up.rescueReach = {unit};
+        Tick(r, up);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(r.note == "wipe return refused: every recent point is held by hostiles (entry 3851 guid 7 at 8.0 yd)");
+    std::vector<std::string> const refused = TakeWipeReturnRefusals(r);
+    CHECK(refused.size() == 1 && refused[0] == r.note);
+}
+
+// Issue #828 (live, round 7): the refusal names the pack a unit stands in by the unit's own position — never by its
+// entry, which stands in packs all over a dungeon — and a unit on another floor changes nothing.
+static void TestWipeReturnHeldByNamesTheUnitAndItsPack()
+{
+    DungeonPlan plan;
+    PlanStep pack = PullStep(72, {1});
+    pack.radius = 5.0f; // clear 15 yd: its footprint holds the unit's spot, not the landing point
+    plan.steps = {pack, Step(PlanStepKind::Move, 20), Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 60),
+        Step(PlanStepKind::Move, 80), PullStep(120, {1})};
+    Run r = Start(&plan, 5);
+    r.startStep = 1; // a placed run: the pack of step 1 counts as never fought
+    Facts f = Party(0);
+    f.seen = false;
+    f.rescueRead = true;
+    f.rescueReadX = 80.0f;
+    f.rescueReadY = 0.0f;
+    f.rescueReadZ = 0.0f;
+    StandPackReach unit;
+    unit.entry = 3851;
+    unit.guid = 7;
+    unit.x = 72.0f; // 8 yd from the point, in the pack of step 1
+    unit.y = 0.0f;
+    unit.z = 0.0f;
+    unit.reachYd = 14.0f;
+    f.rescueReach = {unit};
+    PackHold hold;
+    CHECK(PointNearLivePack(r, 0, 80.0f, 0.0f, 0.0f, &f, &hold));
+    CHECK(hold.unit && hold.clearYd == 14.0f + kLiveHostileMarginYd);
+    CHECK(WipeReturnHeldBy(r, f, 0) == "entry 3851 guid 7 at 8.0 yd in the pack of step 1");
+    // The same unit on another floor holds nothing, and the pause names the pack instead of it.
+    StandPackReach below = unit;
+    below.z = ai::kAggroFloorDz + 1.0f;
+    f.rescueReach = {below};
+    CHECK(!LiveHostileHoldsPoint(below, 80.0f, 0.0f, 0.0f));
+    CHECK(WipeReturnHeldBy(r, f, 0) == "the pack of step 1"); // the read's own point: only the pack holds it
+}
+
+// Issue #828 (live, round 5): the return's 60 s window runs out with the pack that wiped the party still holding every
+// reached point: the run pauses with the reason instead of falling back to the old walk back into the pack (live
+// Shadowfang Keep: the walk back at +84 s died at the same pack within 15 s).
+static void TestWipeReturnPausesInsteadOfWalkingBack()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 20),
+        PullStep(30, {1}), Step(PlanStepKind::Move, 40)};
+    plan.steps[3].radius = 30.0f; // its own reach holds every point the party reached, the leg start too
+    Run r = Start(&plan, 3);
+    Facts dead = Party(20);
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+    dead.members.clear();
+    CHECK(Tick(r, dead).empty());
+    CHECK(r.regroup && r.wipeReturnDue);
+    CHECK(Tick(r, dead) == "revive party");
+    for (int i = 0; i < 10; ++i)
+        Tick(r, dead);
+    Facts up = Party(0);
+    up.leadX = 0.0f;
+    up.leadY = 500.0f; // the entrance, off the plan's line
+    up.seen = false;
+    up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    up.maxMemberYd = 5;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(Tick(r, up).empty());
+    CHECK(r.regroup && r.walkBackDue && r.wipeReturnDue && !r.walkBack);
+    // The pack is still there when the window ends: the run pauses with the reason, never the walk back.
+    for (int i = 0; i < static_cast<int>(kWipeReturnStartMs / kTickMs) + 2 && r.state == State::Running; ++i)
+        Tick(r, up);
+    CHECK(r.state == State::Paused);
+    CHECK(!r.walkBack && !r.wipeReturnDue && !r.wipeReturnOwed);
+    CHECK(r.note == "wipe return refused: no point before the wipe's step is clear of every live pack (the party does "
+                     "not walk back into it)");
+}
+
+// Issue #828 (live, round 6): a party revived 3 yd from the return's only clear point has nothing to teleport. The
+// return is landed where it stands (no refusal, no walk back) and the run goes on from that step.
+static void TestWipeReturnLandsWhereThePartyStands()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 50), Step(PlanStepKind::Move, 90),
+        PullStep(130, {1})};
+    Run r = Start(&plan, 3);
+    Facts f = Party(93); // 3 yd from the only clear reached point (90)
+    f.seen = false;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    // The in-place landing needs the glue's own fresh read of the point, and it is clear.
+    f.rescueRead = true;
+    f.rescueReadX = 90.0f;
+    f.rescueReadY = 0.0f;
+    f.rescueReadZ = 0.0f;
+    r.wipeReturnDue = true;
+    r.walkBackDue = true;
+    bool waits = true;
+    CHECK(WipeReturnRescue(r, f, &waits));
+    CHECK(!waits);
+    CHECK(r.step == 2 && !r.walkBack && !r.walkBackDue && !r.strandDue && !r.wipeReturnDue && !r.wipeReturnOwed);
+    CHECK(r.note.find("already stands at the point of step 3") != std::string::npos);
+    CHECK(TakeWipeReturnRefusals(r).empty()); // landed is no refusal
+}
+
+// The in-place landing shortcut is no landing on its own word. A patrol the plan's pack data does not know stands on
+// the point: the point must be read by the glue first (no read, no landing, the read is asked for), and a held point
+// continues the search to the earlier reached points instead of ending the return there.
+static void TestWipeReturnDoesNotLandInPlaceOnAHostile()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 50), Step(PlanStepKind::Move, 90),
+        PullStep(130, {1})};
+    // No fresh read: the shortcut is not taken, and the read is asked for.
+    {
+        Run r = Start(&plan, 3);
+        Facts f = Party(93); // 3 yd from the reached point (90)
+        f.seen = false;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        r.wipeReturnDue = true;
+        r.walkBackDue = true;
+        bool waits = false;
+        CHECK(!WipeReturnRescue(r, f, &waits));
+        CHECK(waits && r.step == 3 && !r.strandDue);
+        CHECK(r.rescueScanWanted && r.rescueScanX == 90.0f);
+        CHECK(TakeWipeReturnRefusals(r).size() == 1); // the wait is named like the other waits
+    }
+    // The read answers with a patrol on the point: no in-place landing, the search steps back and the rescue goes to
+    // the earlier clear point.
+    {
+        Run r = Start(&plan, 3);
+        Facts f = Party(93);
+        f.seen = false;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        f.rescueRead = true;
+        f.rescueReadX = 90.0f;
+        f.rescueReadY = 0.0f;
+        f.rescueReadZ = 0.0f;
+        StandPackReach patrol;
+        patrol.x = 90.0f;
+        patrol.reachYd = 20.0f;
+        f.rescueReach = {patrol};
+        r.wipeReturnDue = true;
+        r.walkBackDue = true;
+        bool waits = true;
+        CHECK(WipeReturnRescue(r, f, &waits));
+        CHECK(!waits && r.step == 3);
+        CHECK(r.note.find("already stands") == std::string::npos);
+        CHECK(r.strandDue && r.strandIdx == 1 && r.strandWipe && r.strandApproach); // the earlier point (50)
+        CHECK(TakeWipeReturnRefusals(r).empty());
+    }
+}
+
+// Issue #828 (live, round 6): the return lands behind the wipe's step. The run is placed on the landed step
+// and the pull or boss steps between run as steps, after the usual rest; the walk back's move-only replay is never its
+// way (the pulls and bosses between were skipped by it).
+static void TestWipeReturnContinuesFromTheLandedStep()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 20), Step(PlanStepKind::Move, 30),
+        Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 50), Step(PlanStepKind::Move, 60),
+        Step(PlanStepKind::Move, 70), Step(PlanStepKind::Move, 80), PullStep(80, {1}), PullStep(100, {1})};
+    plan.steps[9].radius = 20.0f; // the wipe's own pack (100) holds 80 (20 yd), not 70: the point one step back
+    Run r = Start(&plan, 9);
+    Facts f = Party(0);
+    f.seen = false;
+    CHECK(WipeReturnReached(r) == 7);
+    CHECK(WipeReturnTarget(r, f) == 6); // one step back: step 6's point (70), clear of its own pack
+    r.wipeReturnDue = true;
+    CHECK(WipeReturnRescue(r, f));
+    CHECK(r.strandIdx == 6 && r.strandApproach && r.strandWipe && r.walkBack);
+    // The lead bot lands on the point: the run takes the landed step up, not the walk back.
+    f.leadX = 70.0f;
+    f.seen = true;
+    r.strandOn = true;
+    r.strandMs = kStrandSettleMs - kTickMs;
+    Tick(r, f);
+    CHECK(!r.strandOn && !r.strandApproach && !r.strandWipe && !r.walkBack && !r.wipeReturnOwed);
+    CHECK(r.step == 6 && r.note.find("the run goes on from there") != std::string::npos);
+    CHECK(r.phase == Phase::Begin && r.restDue); // the usual rest of a step
+    // The steps between run as steps; the pull at step 9 (index 8) is reached as a step, never replayed as a move.
+    for (std::size_t i = 6; i < 8 && r.state == State::Running; ++i)
+    {
+        f.leadX = plan.steps[i].x;
+        Tick(r, f);
+        CHECK(r.step == i + 1);
+    }
+    CHECK(r.state == State::Running && r.step == 8 && !r.walkBack);
+}
+
+// Issue #828 (live Shadowfang Keep, round 6, run placed at step 270): the facts and calls of the host's sequence, only
+// through the public entries (Tick, Resume, TakeWipeReturnRefusals): the deaths, the wipe, the host's `revive party` a
+// second later, the party up at the graveyard. A wipe that finds the run paused for its regroups that did not hold
+// (the host's self-recover revives and resumes it) used to owe nothing once the party stood again: no decision, no
+// event, the old walk back. A run wiped at its own start step had `no point was reached` and fell to the walk back.
+static float plan_x(DungeonPlan const& plan, std::size_t i) { return plan.steps[i].x; }
+
+struct HostWipe
+{
+    DungeonPlan plan;
+    Facts hurt, dead, up;
+    explicit HostWipe(float packRadius = 20.0f)
+    {
+        for (int i = 0; i < 270; ++i)
+        {
+            PlanStep s = Step(PlanStepKind::Move, static_cast<float>(i) * 10.0f);
+            s.leg = 6;
+            plan.steps.push_back(s);
+        }
+        for (int i = 0; i < 11; ++i)
+        {
+            PlanStep s = Step(PlanStepKind::Move, 2700.0f + static_cast<float>(i) * 10.0f);
+            s.leg = 7;
+            plan.steps.push_back(s); // steps 270-280: the leg
+        }
+        PlanStep pack = PullStep(2850, {1});
+        pack.leg = 7;
+        pack.radius = packRadius;
+        plan.steps.push_back(pack); // step 281: the pack that wipes the party
+        hurt = Party(2800);
+        hurt.dead = 3;
+        hurt.alive = 2;
+        hurt.anyInCombat = true;
+        dead = Party(2800);
+        dead.dead = 5;
+        dead.alive = 0;
+        dead.leadAlive = false;
+        dead.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+        up = Party(-500); // the entrance graveyard, far from the leg
+        up.leadY = 100.0f;
+        up.seen = false;
+        up.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+        up.maxMemberYd = 5;
+        up.pointLiquid = [](float, float, float) { return false; };
+        up.pointFloorZ = [](float, float, float z) { return z; };
+    }
+};
+
+static void TestWipeReturnHostSequence()
+{
+    // 1. The wipe finds the run paused (kAutoRegroupsPerStep spent at step 281): the host revives and resumes it. The
+    // return is still owed: the teleports go out to the leg's points, never the walk back.
+    {
+        HostWipe w;
+        Run r = Start(&w.plan, 281);
+        r.startStep = 270;
+        r.autoRegroups = kAutoRegroupsPerStep;
+        Tick(r, w.hurt);
+        CHECK(r.state == State::Paused && r.note.find("regroups by itself at this step did not hold") != std::string::npos);
+        Tick(r, w.dead); // the whole party dies while the run is paused: no wipe is read by a paused tick's body
+        CHECK(r.state == State::Paused);
+        CHECK(Resume(r)); // the host's self-recover (`revive party`, then the policy's own resume)
+        Facts up = w.up;
+        CHECK(Tick(r, up).empty());
+        CHECK(!r.regroup && r.strandApproach && r.strandWipe && r.strandDue && r.state == State::Running);
+        CHECK(TakeWipeReturnRefusals(r).empty());
+        RescueReadClear(up, r);
+        std::vector<std::string> sent;
+        for (int i = 0; i < 12 && sent.size() < 5; ++i)
+        {
+            std::string const o = Tick(r, up);
+            if (!o.empty())
+                sent.push_back(o);
+        }
+        CHECK(sent.size() == 5 && sent[0].find("rescue Ann from ") == 0 && sent[4].find("rescue from ") == 0);
+        for (std::string const& o : sent)
+            CHECK(o.compare(0, 7, "summon ") != 0 && o.find(" to 2") != std::string::npos); // the leg's points (x 2700-2900)
+    }
+    // 2. The same wipe with the run running: revive at +1 s, the party up, the return armed from the start step's leg.
+    {
+        HostWipe w;
+        Run r = Start(&w.plan, 281);
+        r.startStep = 270;
+        Tick(r, w.hurt);
+        CHECK(Tick(r, w.dead).empty() && r.regroup && r.wipeReturnOwed);
+        CHECK(Tick(r, w.dead) == "revive party");
+        Facts up = w.up;
+        CHECK(Tick(r, up).empty() && r.strandWipe && r.strandDue && !r.walkBackDue);
+    }
+    // 3. A run wiped at its own start step (placed at 270, wiped at 270): its point is a reached point. The pack holds
+    // it (the landing guard's live read) and nothing earlier is left: the run pauses naming the refusal, and the party
+    // never walks back into the pack.
+    {
+        HostWipe w;
+        Run r = Start(&w.plan, 270);
+        r.startStep = 270;
+        CHECK(WipeReturnReached(r) == 270);
+        Tick(r, w.hurt);
+        CHECK(Tick(r, w.dead).empty() && r.regroup && r.wipeReturnOwed);
+        CHECK(Tick(r, w.dead) == "revive party");
+        Facts up = w.up;
+        CHECK(Tick(r, up).empty() && r.strandWipe && r.strandDue && r.strandIdx == 270); // armed, not refused
+        up.rescueRead = true;
+        up.rescueReadX = plan_x(w.plan, 270);
+        up.rescueReadY = up.rescueReadZ = 0.0f;
+        StandPackReach hostile;
+        hostile.x = up.rescueReadX;
+        hostile.reachYd = 5.0f;
+        up.rescueReach = {hostile};
+        for (int i = 0; i < 6 && r.state == State::Running; ++i)
+            Tick(r, up);
+        CHECK(r.state == State::Paused && !r.walkBack && !r.strandDue);
+        CHECK(r.note.find("wipe return refused: every recent point is held by hostiles") == 0);
+        std::vector<std::string> const refused = TakeWipeReturnRefusals(r);
+        CHECK(!refused.empty() && refused.back().find("wipe return refused:") == 0);
+    }
+    // 4. A refusal no wait clears pauses with its reason too, never the walk back: a start step the party reached but a
+    // direct step in front of it that nobody crossed.
+    {
+        HostWipe w;
+        w.plan.steps[272].kind = PlanStepKind::MoveDirect; // a navmesh hole the run never crossed
+        Run r = Start(&w.plan, 281);
+        r.startStep = 270;
+        Tick(r, w.hurt);
+        Tick(r, w.dead);
+        CHECK(Tick(r, w.dead) == "revive party");
+        Facts up = w.up;
+        Tick(r, up);
+        CHECK(r.state == State::Paused && !r.walkBack && !r.strandDue);
+        CHECK(r.note == "wipe return refused: a direct step has not been crossed (the party does not walk back into it)");
+        CHECK(TakeWipeReturnRefusals(r).size() == 1);
+    }
+}
+
+// The walk back here has the rescue teleport off (AiPlayerbot.DungeonRunWalkBackRescue): a full party's wipe returns by
+// the rescue when it is on (TestFullPartyWipeReturnsByTheRescue, #828).
 static void TestWipeRegroupsAndWalksBack()
 {
     DungeonPlan plan;
@@ -9697,6 +11596,7 @@ static void TestWipeRegroupsAndWalksBack()
     CHECK(r.wipes == 1 && r.state == State::Running);
     // Alive at the entrance, spread: gather, then the walk back.
     f = Party(0);
+    f.walkBackRescue = false; // the rescue off (see above): the walk back from the entrance
     f.maxMemberYd = 40;
     CHECK(Tick(r, f) == "move 0.0 0.0 0.0");
     f.maxMemberYd = 5;
@@ -9745,6 +11645,7 @@ static void TestWipeRegroupsAndWalksBack()
     Tick(r, f);
     CHECK(r.state == State::Running && r.wipes == 2 && r.autoRegroups == 2);
     f = Party(130); // revived where it stands, near the step: no walk back
+    f.walkBackRescue = false; // the rescue off (see above)
     f.units = {Unit(7, 1, 40)};
     CHECK(Tick(r, f) == "pullback 7");
     CHECK(!r.regroup && !r.walkBack);
@@ -16384,6 +18285,34 @@ static void TestTheRescueNeverTeleportsAloneOntoLiveHostiles()
     CHECK(LiveHostileNearPoint(live, -422.4f, 82.4f, -172.9f));
     CHECK(LiveHostileNearPoint(live, -422.4f, 82.4f + 28.0f, -172.9f));
     CHECK(!LiveHostileNearPoint(live, -422.4f, 82.4f + 29.0f, -172.9f));
+    // Height alone is no drop: a unit 9 yd up a ramp and 5 yd away in 2D (10.3 yd in 3D) still wakes on the point
+    // (the aggro model reads aggro across dz 11), and one straight overhead inside its reach holds too.
+    {
+        std::vector<StandPackReach> ramp = {mob};
+        ramp[0].z = -172.9f + 9.0f;
+        ramp[0].y = 82.4f + 5.0f;
+        CHECK(LiveHostileNearPoint(ramp, -422.4f, 82.4f, -172.9f));
+        std::vector<StandPackReach> above = {mob};
+        above[0].z = -172.9f + 10.0f;
+        CHECK(LiveHostileNearPoint(above, -422.4f, 82.4f, -172.9f));
+        std::vector<StandPackReach> below = {mob};
+        below[0].z = -172.9f - 10.0f;
+        CHECK(LiveHostileNearPoint(below, -422.4f, 82.4f, -172.9f));
+    }
+    // A floor between the two is no aggro, however close the unit stands in 2D or 3D (live Shadowfang Keep: a unit
+    // 13 yd under the landing point, 3.5 yd away in 2D, held every point of the wipe's return).
+    {
+        std::vector<StandPackReach> close = {mob};
+        close[0].z = -172.9f - 15.0f;
+        close[0].y = 82.4f + 3.0f;
+        CHECK(!LiveHostileNearPoint(close, -422.4f, 82.4f, -172.9f));
+        std::vector<StandPackReach> overhead = {mob};
+        overhead[0].z = -172.9f + ai::kAggroFloorDz + 0.1f;
+        CHECK(!LiveHostileNearPoint(overhead, -422.4f, 82.4f, -172.9f));
+        std::vector<StandPackReach> rim = {mob};
+        rim[0].z = -172.9f + ai::kAggroFloorDz;
+        CHECK(LiveHostileNearPoint(rim, -422.4f, 82.4f, -172.9f)); // at the floor limit the reach still decides
+    }
 
     // The plan alone calls the point clear; the live read does not.
     Facts read = StrandFacts(-960.0f, 620.0f, -172.9f);
@@ -48969,6 +50898,36 @@ int main()
     TestOtherTeamBossIsLookedAtAndFoughtUnlessFriendly();
     TestRefusedGatherIsRetriedOnceThenLeftOut();
     TestWipeRegroupsAndWalksBack();
+    TestFullPartyWipeReturnsByTheRescue();
+    TestWipeReturnMemberRefusedPauses();
+    TestWipeReturnStartsWithinSixtySeconds();
+    TestWipeReturnWaitsForGhosts();
+    TestWipeReturnDoesNotWaitOnLeftOverCombat();
+    TestCombatDropThatDoesNotClearPauses();
+    TestWipeReturnReplaysTheLiveGraveyardFight();
+    TestWipeReturnFromAStepCountsItsOwnPoint();
+    TestWipeReturnSaysWhyItRefused();
+    TestWipeReturnWaitsInsteadOfWalkingBack();
+    TestWipeReturnStepsBackToAnEarlierClearPoint();
+    TestWipeReturnSkipsABadLandingForAnEarlierPoint();
+    TestWipeReturnPausesWhenEveryRecentPointIsHeld();
+    TestWipeReturnIgnoresAHoldOnAnotherStorey();
+    TestWipeReturnRefusalNamesTheHoldingUnit();
+    TestWipeReturnHeldByNamesTheUnitAndItsPack();
+    TestWipeReturnDecidesOnTheWipeNotTheRevive();
+    TestWipeReturnAfterAKillThatMissesAMember();
+    TestWipeReturnAwaitsAQuietParty();
+    TestWipeReturnNoteOnlyNamesADroppedReturn();
+    TestWipeReturnAfterACollapsedKillHeldByAResurrection();
+    TestSkipDropsAWipeReturnOwed();
+    TestWipeLatchNeedsTheReturnToApply();
+    TestWipeReturnFallsBackToTheLegStart();
+    TestWipeReturnRefusalNamesItsCandidates();
+    TestWipeReturnLandsWhereThePartyStands();
+    TestWipeReturnDoesNotLandInPlaceOnAHostile();
+    TestWipeReturnContinuesFromTheLandedStep();
+    TestWipeReturnHostSequence();
+    TestWipeReturnPausesInsteadOfWalkingBack();
     TestThreeDeadRegroupAfterTheFight();
     TestGatherSummonsAStalledStraggler();
     TestStillBotInsideSummonRangeIsSummoned();
