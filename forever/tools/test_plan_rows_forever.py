@@ -625,6 +625,111 @@ def test_zulfarrak_trigger_is_armed_by_the_shipped_migrations():
     return ''
 
 
+def test_scholomance_leg0_pulls():
+    """Scholomance leg 0 steps 10-16 carry no two pull rows less than 15 yd apart: groups 4-7 are one pull.
+
+    The four packs stand 2.35-8.44 yd apart in one room, and four single pulls from the same stand
+    woke the other three, so the run re-pulled what it was already fighting and wiped at step 12.
+    They are one pull row at the spawns' centroid with all four unit rows; the plan's cc_priority
+    (10470) and kill_first (10471) handle the extras. This replays every later migration that
+    touches the room and checks the final rows.
+    """
+    files = sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*_tortoisebots_plan_*.sql')))
+    inserting, steps, units = None, {}, []
+    for path in files:
+        text = open(path, encoding='utf-8').read()
+        if re.search(r"INSERT INTO `ai_dungeon_step`.*?\('scholomance',", text, re.S):
+            inserting = path
+            table = P.parse_sql(text)
+            steps = {(int(s['leg']), int(s['seq'])): dict(s) for s in table['ai_dungeon_step'][1]
+                     if s['plan'] == 'scholomance'}
+            units = [dict(u) for u in table.get('ai_dungeon_step_unit', (None, []))[1]
+                     if u['plan'] == 'scholomance']
+    if inserting is None:
+        return 'no migration inserts the scholomance steps'
+    base_pulls = {seq: dict(steps[(0, seq)]) for seq in range(10, 17)
+                  if (0, seq) in steps and steps[(0, seq)]['kind'] == 'pull'}
+    base_units = [u for u in units if int(u['leg']) == 0 and 10 <= int(u['seq']) <= 16]
+    if {int(s['seq']) for s in base_pulls.values()} != {10, 12, 14, 16}:
+        return f'scholomance leg 0 steps 10-16 are not the four group pulls: {sorted(base_pulls)}'
+
+    # Replay the later row patches in file and statement order.
+    for path in files:
+        if path <= inserting:
+            continue
+        text = open(path, encoding='utf-8').read()
+        for stmt in re.findall(r"(?:^|\n)((?:DELETE|UPDATE|INSERT)[^;]*;)", text, re.S):
+            if "'scholomance'" not in stmt:
+                continue
+            m = re.match(r"DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'scholomance' AND `leg` = 0 AND `seq` "
+                         r"(?:BETWEEN (\d+) AND (\d+)|IN \(([^)]*)\))", stmt, re.S)
+            if m:
+                gone = set(range(int(m.group(1)), int(m.group(2)) + 1)) if m.group(2) else \
+                    {int(x) for x in re.findall(r'\d+', m.group(3))}
+                units = [u for u in units if not (int(u['leg']) == 0 and int(u['seq']) in gone)]
+                continue
+            m = re.match(r"DELETE FROM `ai_dungeon_step` WHERE `plan` = 'scholomance' AND `leg` = 0 AND `seq` "
+                         r"(?:BETWEEN (\d+) AND (\d+)|IN \(([^)]*)\))", stmt, re.S)
+            if m:
+                gone = set(range(int(m.group(1)), int(m.group(2)) + 1)) if m.group(2) else \
+                    {int(x) for x in re.findall(r'\d+', m.group(3))}
+                steps = {k: v for k, v in steps.items() if not (k[0] == 0 and k[1] in gone)}
+                continue
+            m = re.match(r"UPDATE `ai_dungeon_step` SET (.*?)\s+WHERE\s+(.*?);", stmt, re.S)
+            if m:
+                where = m.group(2)
+                leg = re.search(r"`leg` = (\d+)", where)
+                seq = re.search(r"`seq` = (\d+)", where)
+                kind = re.search(r"`kind` = '(\w+)'", where)
+                if not (leg and seq) or int(leg.group(1)) != 0 or int(seq.group(1)) not in range(10, 17):
+                    continue
+                key = (0, int(seq.group(1)))
+                if key not in steps or (kind and steps[key]['kind'] != kind.group(1)):
+                    continue
+                for column, value in re.findall(r"`(\w+)` = ('(?:[^']|'')*'|[-\d.]+)", m.group(1)):
+                    steps[key][column] = value[1:-1].replace("''", "'") if value.startswith("'") else value
+                continue
+            table = P.parse_sql(stmt + '\n')
+            for row in table.get('ai_dungeon_step_unit', (None, []))[1]:
+                if row['plan'] == 'scholomance' and int(row['leg']) == 0 and 10 <= int(row['seq']) <= 16:
+                    units = [u for u in units if (u['leg'], u['seq'], u['idx']) !=
+                             (row['leg'], row['seq'], row['idx'])]
+                    units.append(dict(row))
+
+    pulls = [steps[(0, seq)] for seq in range(10, 17)
+             if (0, seq) in steps and steps[(0, seq)]['kind'] == 'pull']
+    problems = []
+    if len(pulls) != 1 or int(pulls[0]['seq']) != 10:
+        problems.append(f'leg 0 steps 10-16 are not one merged pull: {[p["seq"] for p in pulls]}')
+    for i, a in enumerate(pulls):
+        for b in pulls[i + 1:]:
+            d = math.dist((float(a['x']), float(a['y']), float(a['z'])),
+                          (float(b['x']), float(b['y']), float(b['z'])))
+            if d < 15.0 and a['comment'] != b['comment']:
+                problems.append(f'different pulls {a["seq"]} and {b["seq"]} stand {d:.1f} yd apart (under 15)')
+    if pulls:
+        row = pulls[0]
+        entries = {e for e in str(row['entries']).split(',') if e}
+        if entries != {'10471', '10470', '10499'}:
+            problems.append(f'the merged pull entries are {sorted(entries)}')
+        cx, cy, cz = float(row['x']), float(row['y']), float(row['z'])
+        reach = max(math.dist((cx, cy, cz), (float(u['x']), float(u['y']), float(u['z']))) for u in base_units)
+        if float(row['radius']) < reach:
+            problems.append(f'the merged pull radius {row["radius"]} does not reach its farthest spawn ({reach:.2f} yd)')
+    merged = sorted((int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3))
+                    for u in units if int(u['leg']) == 0 and int(u['seq']) == 10)
+    want = sorted((int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3)) for u in base_units)
+    if merged != want:
+        problems.append(f'the merged step unit rows are {merged}, not the four group spawns {want}')
+    if any(int(u['leg']) == 0 and 11 <= int(u['seq']) <= 16 for u in units):
+        problems.append('unit rows stay on the deleted group pulls 5-7')
+    if (0, 9) not in steps or steps[(0, 9)]['kind'] != 'move':
+        problems.append('the approach move at seq 9 is gone')
+    if any(seq in steps for seq in range(11, 17)):
+        problems.append(f'steps stay at seq {sorted(s for s in steps if s[0] == 0 and 11 <= s[1] <= 16)}')
+    return '; '.join(problems)
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -673,6 +778,11 @@ def main():
             bad += 1
     problem = test_zulfarrak_trigger_is_armed_by_the_shipped_migrations()
     print('zulfarrak trigger:', 'PASS' if not problem else 'FAIL')
+    if problem:
+        print('   ', problem)
+        bad += 1
+    problem = test_scholomance_leg0_pulls()
+    print('scholomance leg 0 pulls:', 'PASS' if not problem else 'FAIL')
     if problem:
         print('   ', problem)
         bad += 1
