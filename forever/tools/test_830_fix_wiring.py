@@ -37,18 +37,20 @@ def function_body(source, signature_regex):
 class CombatDropsAreApplied(unittest.TestCase):
     def test_the_tick_applies_the_policy_drops_for_bots_only(self):
         run = text("run/TbRun.cpp")
-        body = function_body(run, r"void ApplyCombatDrops\(DungeonRun::Run const& run\)\s*\{")
-        self.assertIn("run.combatDrops", body)
+        body = function_body(run, r"void ApplyCombatDrops\(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs\)\s*\{")
+        self.assertIn("DungeonRun::DropCombatNames(run, facts)", body)
         self.assertIn("BotMgr::Instance().IsBot(bot->GetGUID())", body)
-        # re-read right before the stop: a bot that engaged since the policy's read keeps its fight
-        self.assertIn("bot->GetVictim()", body)
-        self.assertIn("bot->getAttackers().empty()", body)
+        # the phantom kind's own re-read: a bot that engaged since the policy's read keeps its fight, and only the
+        # flag is cleared there (an in-flight cast stands)
+        self.assertIn("DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged", body)
+        self.assertIn("combat::InFight(FightReadOf(bot))", body)
         self.assertIn("bot->CombatStopWithPets(false)", body)
         tick = function_body(run, r"void TickRun\(RunRec& rec, uint32 nowMs\)\s*\{")
-        # the policy runs first (bot-led only), the drops it named are carried out in the same tick
-        self.assertGreaterEqual(tick.count("ApplyCombatDrops(run)"), 1)
-        self.assertLess(tick.index("DungeonRun::Tick(run, facts, dt)"), tick.index("ApplyCombatDrops(run)"))
-        self.assertLess(tick.index("AfterTick(captureKey, run, order)"), tick.index("ApplyCombatDrops(run)"))
+        # the policy runs first, the drops it named are carried out in the same tick for both drivers (bot-led and
+        # player-led: a player-led run's real player is never touched)
+        self.assertGreaterEqual(tick.count("ApplyCombatDrops(rec, facts, nowMs)"), 1)
+        self.assertLess(tick.index("DungeonRun::Tick(run, facts, dt)"), tick.index("ApplyCombatDrops(rec, facts, nowMs)"))
+        self.assertLess(tick.index("AfterTick(captureKey, run, order)"), tick.index("ApplyCombatDrops(rec, facts, nowMs)"))
 
     def test_the_skip_reads_the_runs_fight_not_only_the_links(self):
         run = text("run/TbRun.cpp")

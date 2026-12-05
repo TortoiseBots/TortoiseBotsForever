@@ -30980,7 +30980,8 @@ static void TestUnitThatCannotDieNowPauses()
     for (std::uint32_t i = 0; i <= heldTicks && b.state == State::Running; ++i)
         Tick(b, f);
     CHECK(b.state == State::Paused && b.note.find("entry 3977 stays at 1 hp") == 0);
-    // Out of combat between two stretches: the watch starts over.
+    // Out of combat between two stretches (the drop of such a fight, or a gap in the reads): the watch stands for the
+    // leg, so the second stretch is held at once instead of serving the 60 s over again.
     Run c = Start(&plan);
     c.fighting = true;
     for (std::uint32_t i = 0; i < heldTicks - 5; ++i)
@@ -30988,11 +30989,13 @@ static void TestUnitThatCannotDieNowPauses()
     CHECK(!c.hpWatch.empty());
     Facts quiet = Party(0);
     quiet.units = f.units;
-    Tick(c, quiet);
-    CHECK(c.hpWatch.empty());
-    for (std::uint32_t i = 0; i < heldTicks - 5; ++i)
-        Tick(c, f);
+    for (std::uint32_t i = 0; i < 20; ++i)
+        Tick(c, quiet);
     CHECK(c.state == State::Running);
+    CHECK(c.hpWatch.count(f.engagedUnits[0].guid) == 1);
+    for (std::uint32_t i = 0; i < 6 && c.state == State::Running; ++i)
+        Tick(c, f);
+    CHECK(c.state == State::Paused && c.note.find("entry 3977 stays at 1 hp") == 0);
     // A wipe (kWipeDead or more dead) with a lone survivor still on the 1-hp boss: no 1-hp pause; the regroup
     // follows once the fight is over (Opus cold review of bfd5aa1e).
     Run w = Start(&plan);
@@ -31023,6 +31026,606 @@ static void TestUnitThatCannotDieNowPauses()
     CHECK(EngagedUnitsNote(charmed) == "nothing hostile engaged but a charmed party member fighting the party (Hele, Garet)");
     charmed.engagedUnits = f.engagedUnits; // with a real unit engaged the units are named as before
     CHECK(EngagedUnitsNote(charmed).find("entry 3977") == 0);
+}
+
+// Shadowfang Keep leg 7: Deathstalker Vincent (4444) goes down at 5 hp and is not meant to die there. He is no plan
+// boss and stands on a pull step, so once the watch proves the hold he is no kill target: the skull comes off him,
+// no ceiling pause, and the pull clears with him still standing (his combat is dropped after the unattackable
+// grace). The glue's own re-read before a drop (DropUnattackableCombat) accepts the low-hp unit the run named.
+static void TestHeldUnitOnAPullStepIsIgnored()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 500)};
+    auto vincent = []()
+    {
+        UnitFact u = Engaged(Unit(0xF13000115C0022ull, 4444, 20));
+        u.hostile = true;
+        u.attackable = true;
+        u.health = 5;
+        u.maxHealth = 500;
+        u.partyHits = true;
+        return u;
+    };
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {vincent()};
+    MemberFact tank = Mem("Tanky", 0);
+    MemberFact mage = Mem("Varcus", 5);
+    for (MemberFact* m : {&tank, &mage})
+    {
+        m->inCombat = true;
+        m->engagedRead = true;
+        m->engaged = {vincent()};
+    }
+    f.members = {tank, mage};
+    f.maxMemberYd = 5;
+    std::uint32_t const heldTicks = kHpHeldMs / kTickMs;
+    std::uint32_t const graceTicks = kUnattackableGraceMs / kTickMs;
+    Run r = Start(&plan);
+    r.fighting = true;
+    r.fightMs = 10000;
+    // Until the watch proves the hold it is a real fight: no quiet, no ignored note.
+    for (std::uint32_t i = 0; i < heldTicks; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(r.note.find("cannot die now") == std::string::npos);
+    }
+    CHECK(!CannotDieNow(r, vincent().guid));
+    // Held: no pause, the run line says it is no kill target, and the run's skull comes off it.
+    Tick(r, f);
+    CHECK(CannotDieNow(r, vincent().guid));
+    CHECK(r.state == State::Running && r.step == 0);
+    CHECK(r.note.find("entry 4444 stays at 5 hp (1 % or less): it cannot die now (an event or script holds it); "
+        "not a kill target, the run goes on") != std::string::npos);
+    CHECK(r.note.find("skip goes on without this step") == std::string::npos);
+    CHECK(r.focusGuid == 0);
+    // The unattackable grace runs on the same units: eight ticks of a fight, then the fight is let go.
+    for (std::uint32_t i = 1; i < graceTicks - 1; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+    }
+    Tick(r, f);
+    CHECK(r.state == State::Running && !r.fighting);
+    CHECK(r.note.find("in combat with units that cannot die now only (entry 4444 at 5 hp (1 % or less), "
+        "unit 0x00F13000115C0022): not counted as a fight") != std::string::npos);
+    CHECK((r.combatDrops == std::vector<std::string>{"Tanky", "Varcus"}));
+    CHECK(r.note.find("Tanky dropped combat with entry 4444 (cannot die now); Varcus dropped combat with entry 4444 "
+        "(cannot die now)") != std::string::npos);
+    // The pull clears with Vincent still standing there.
+    for (int i = 0; i < 20 && r.step == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1 && r.note.find("pack cleared") != std::string::npos);
+    // The watch survives the step change: Vincent still fights the party, so the next step does not start the 60 s
+    // watch or the 10 s drop grace over (ResetStep keeps the held guids of its leg).
+    CHECK(CannotDieNow(r, vincent().guid));
+    CHECK(r.hpWatch.count(vincent().guid) == 1);
+    for (int i = 0; i < 5; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(CannotDieNow(r, vincent().guid));
+        CHECK(r.note.find("kill 4444 first") == std::string::npos);
+        CHECK(r.note.find("stays at") == std::string::npos);
+    }
+    // No member is engaged with it any more (the party still fights something else): the watch drops the unit.
+    Facts released = f;
+    UnitFact other = Engaged(Unit(77, 4300, 5));
+    released.engagedUnits = {other};
+    for (MemberFact& m : released.members)
+        m.engaged = {other};
+    Tick(r, released);
+    CHECK(r.hpWatch.empty());
+    // The watch survives a step change of the same leg and dies with a new leg or the run.
+    DungeonPlan legs;
+    legs.steps = {Step(PlanStepKind::Pull, 0), Step(PlanStepKind::Move, 500)};
+    Run same = Start(&legs);
+    same.hpWatch[vincent().guid] = Run::HpWatch{4444, 5, kHpHeldMs};
+    same.hpWatchLeg = 0;
+    NextStep(same, "test");
+    CHECK(same.step == 1 && same.hpWatch.size() == 1 && CannotDieNow(same, vincent().guid));
+    DungeonPlan changed = legs;
+    changed.steps[1].leg = 1;
+    Run moved = Start(&changed);
+    moved.hpWatch[vincent().guid] = Run::HpWatch{4444, 5, kHpHeldMs};
+    moved.hpWatchLeg = 0;
+    NextStep(moved, "test");
+    CHECK(moved.step == 1 && moved.hpWatch.empty());
+    Run ended = Start(&legs);
+    ended.hpWatch[vincent().guid] = Run::HpWatch{4444, 5, kHpHeldMs};
+    EndRunEarly(ended, "test");
+    CHECK(ended.hpWatch.empty());
+    // The glue's re-read (HeldByUnattackable) accepts the low-hp unit the run named, and a real fight at 50 % not.
+    MemberFact low = Mem("Varcus", 5);
+    low.engagedRead = true;
+    low.engaged = {vincent()};
+    CHECK(HeldByUnattackable(low));
+    low.engaged[0].health = 250;
+    CHECK(!HeldByUnattackable(low));
+}
+
+// Shadowfang Keep leg 7: the drop takes the party out of combat with Vincent, and he re-aggros a bot a moment later.
+// The watch stands for the leg, so he is held again at once: no fresh 60 s watch, no "stays at" note and no pause on
+// his fight, and the run does not count it as one it has to win.
+static void TestHeldUnitIsRecognisedAfterTheCombatDrop()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 500)};
+    UnitFact vincent = Engaged(Unit(0xF13000115C0022ull, 4444, 20));
+    vincent.hostile = true;
+    vincent.attackable = true;
+    vincent.health = 5;
+    vincent.maxHealth = 500;
+    vincent.partyHits = true;
+    MemberFact tank = Mem("Tanky", 0);
+    MemberFact mage = Mem("Varcus", 5);
+    for (MemberFact* m : {&tank, &mage})
+    {
+        m->inCombat = true;
+        m->engagedRead = true;
+        m->engaged = {vincent};
+    }
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {vincent};
+    f.members = {tank, mage};
+    f.maxMemberYd = 5;
+    Run r = Start(&plan);
+    r.fighting = true;
+    r.hpWatch[vincent.guid] = Run::HpWatch{4444, 5, kHpHeldMs};
+    r.hpWatchLeg = Current(r) ? Current(r)->leg : 0;
+    // The party is out of combat after the drop: nothing reads the units, and the watch is not cleared.
+    Facts out = Party(0);
+    out.maxMemberYd = 5;
+    tank.inCombat = false;
+    tank.engagedRead = true;
+    tank.engaged.clear();
+    mage.inCombat = false;
+    mage.engagedRead = true;
+    mage.engaged.clear();
+    out.members = {tank, mage};
+    for (int i = 0; i < 5; ++i)
+        Tick(r, out);
+    CHECK(r.state == State::Running);
+    CHECK(r.hpWatch.count(vincent.guid) == 1);
+    CHECK(CannotDieNow(r, vincent.guid));
+    // He re-aggros a bot: held at once, with no new watch and no pause.
+    Tick(r, f);
+    CHECK(r.state == State::Running);
+    CHECK(CannotDieNow(r, vincent.guid));
+    CHECK(r.hpWatch.at(vincent.guid).ms >= kHpHeldMs);
+    CHECK(r.note.find("stays at") == std::string::npos);
+    CHECK(r.focusGuid == 0);
+    // The watch is the leg's: a new leg still clears it.
+    DungeonPlan nextLeg = plan;
+    nextLeg.steps[1].leg = 1;
+    Run moved = Start(&nextLeg);
+    moved.hpWatch = r.hpWatch;
+    moved.hpWatchLeg = r.hpWatchLeg;
+    NextStep(moved, "test");
+    CHECK(moved.step == 1 && moved.hpWatch.empty());
+}
+
+// The unfought phantom's name (Run::CombatDropKind::Unengaged) is kept by the merged re-check only while the member
+// is still in combat with nothing engaged; the other kinds are not the phantom's shape.
+static void TestCombatDropNamesKeepTheUnfoughtPhantom()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 500)};
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    Run r = Start(&plan);
+    r.combatDrops = {"Tanky"};
+    r.combatDrop["Tanky"].kind = Run::CombatDropKind::Unengaged;
+    MemberFact m = Mem("Tanky", 0);
+    m.inCombat = true;
+    m.engagedRead = true;
+    f.members = {m};
+    CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Tanky"}));
+    // A unit engaged with the bot since the read is a real fight: the name is stale.
+    f.members[0].engaged = {Engaged(Unit(77, 11321, 5))};
+    CHECK(DropCombatNames(r, f).empty());
+    f.members[0].engaged.clear();
+    // Out of the flag, or an unanswered read: nothing is dropped on a guess.
+    f.members[0].inCombat = false;
+    CHECK(DropCombatNames(r, f).empty());
+    f.members[0].inCombat = true;
+    f.members[0].engagedRead = false;
+    CHECK(DropCombatNames(r, f).empty());
+    // The same member under the held kind is not the phantom's shape: its unit is one the bot can finish.
+    f.members[0].engagedRead = true;
+    f.members[0].engaged = {Engaged(Unit(77, 4444, 5))};
+    r.combatDrop["Tanky"].kind = Run::CombatDropKind::Unattackable;
+    CHECK(DropCombatNames(r, f).empty());
+}
+
+// The held-at-low-hp name (Run::CombatDropKind::Unattackable) is kept only while every engaged unit is one the group
+// cannot attack or one in HpHeldLow's band: a bot that can finish its target is no drop.
+static void TestCombatDropNamesKeepTheHeldUnit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 500)};
+    auto vincent = [](std::uint32_t hp, bool attackable = true)
+    {
+        UnitFact u = Engaged(Unit(0xF13000115C0022ull, 4444, 20));
+        u.hostile = true;
+        u.attackable = attackable;
+        u.health = hp;
+        u.maxHealth = 500;
+        u.partyHits = true;
+        return u;
+    };
+    MemberFact m = Mem("Varcus", 5);
+    m.inCombat = true;
+    m.engagedRead = true;
+    m.engaged = {vincent(5)};
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.members = {m};
+    Run r = Start(&plan);
+    r.combatDrops = {"Varcus"};
+    r.combatDrop["Varcus"].kind = Run::CombatDropKind::Unattackable;
+    CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Varcus"}));
+    // 50 % with nothing holding it: a fight the bot can finish.
+    f.members[0].engaged[0].health = 250;
+    CHECK(DropCombatNames(r, f).empty());
+    // Untouchable: kept as before.
+    f.members[0].engaged[0].attackable = false;
+    CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Varcus"}));
+    f.members[0].engagedRead = false;
+    CHECK(DropCombatNames(r, f).empty());
+}
+
+// Shadowfang Keep (live 2026-12-05): the PR's acceptance is a step cleared within 30 s of every hostile being dead or
+// held. Vincent 4444 at 1 hp is proven held after kHpHeldMs (30 s), and that same tick is the one the run may let the
+// fight go and drop the party's combat: no second grace waits on top of the hold. 31 ticks (one more than 30 s) must
+// have the hold proven and the pull step gone; the old 60 s watch left it fighting at this point.
+static void TestHeldUnitClearsTheStepWithinThirtySeconds()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 500)};
+    auto vincent = []()
+    {
+        UnitFact u = Engaged(Unit(0xF13000115C0022ull, 4444, 5));
+        u.hostile = true;
+        u.attackable = true;
+        u.health = 5;
+        u.maxHealth = 500;
+        u.partyHits = true;
+        return u;
+    };
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {vincent()};
+    MemberFact tank = Mem("Tanky", 0);
+    MemberFact mage = Mem("Varcus", 5);
+    for (MemberFact* m : {&tank, &mage})
+    {
+        m->inCombat = true;
+        m->engagedRead = true;
+        m->engaged = {vincent()};
+    }
+    f.members = {tank, mage};
+    f.maxMemberYd = 5;
+    Run r = Start(&plan);
+    r.fighting = true;
+    r.fightMs = 10000;
+    std::uint32_t const thirty = 30000 / kTickMs;
+    // The watch's first tick opens it; the 30 s stand is complete on the tick after the thirty.
+    for (std::uint32_t i = 0; i <= thirty; ++i)
+        Tick(r, f);
+    CHECK(CannotDieNow(r, vincent().guid));
+    // The pull step clears with Vincent still standing there, within the same 30 s bound (a few ticks of read).
+    for (int i = 0; i < 15 && r.step == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1 && r.note.find("pack cleared") != std::string::npos);
+    // The event ends: the unit is a normal fight again, not one to leave alone. The watch lets go of it and the run
+    // puts its skull back on it: the party fights it (a fight order on 4444) instead of walking on.
+    Facts open = f;
+    open.engagedUnits[0].health = 500;
+    for (MemberFact& m : open.members)
+        m.engaged[0].health = 500;
+    CHECK(Tick(r, open) == "focus " + std::to_string(vincent().guid));
+    CHECK(r.focusGuid == vincent().guid);
+    CHECK(r.note.find("kill 4444 first") != std::string::npos);
+    CHECK(!CannotDieNow(r, vincent().guid));
+    // The unit turns unattackable for a phase and comes back attackable at the same low hp: the hold is gone when the
+    // attackable flag goes (CannotDieTick skips it), and the return is a fresh fight, not the old hold.
+    Facts untouchable = f;
+    untouchable.engagedUnits[0].attackable = false;
+    for (MemberFact& m : untouchable.members)
+        m.engaged[0].attackable = false;
+    Tick(r, untouchable);
+    CHECK(!CannotDieNow(r, vincent().guid));
+    Tick(r, f);
+    CHECK(!CannotDieNow(r, vincent().guid));
+}
+
+// The "rest waits for the flags" path must be bounded (live 2026-12-05: the leader's flag was held on a threat list
+// with no engaged read, no per-bot drop could name it, and the rest waited 260+ s into the step pause). An
+// only-unattackable fight that stands 30 s drops the party's combat then; the rest runs, the run goes on, no pause.
+static void TestUnattackableRestIsBoundedAtThirtySeconds()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9)};
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Bomb()};
+    f.minHealthPct = 40; // under the light start lines: a rest is due
+    // The leader carries the flag on its threat list only: in combat with a complete, empty engaged list, which is
+    // exactly the member no per-bot drop can name and the whole-party drop is for.
+    MemberFact lead = Mem("Tanky", 0);
+    lead.inCombat = true;
+    lead.engagedRead = true;
+    f.members = {lead};
+    Run r = Start(&plan);
+    std::uint32_t const thirty = 30000 / kTickMs;
+    std::string order;
+    // Inside the bound the rest still waits for the flags (the grace drops the fight first).
+    for (std::uint32_t i = 0; i + 1 < thirty; ++i)
+    {
+        order = Tick(r, f);
+        CHECK(r.phase != Phase::Rest && order != "rest");
+    }
+    // 30 s of the same only-unattackable fight: the bound is due and the rest is no longer held.
+    order = Tick(r, f);
+    CHECK(order == "rest" && r.phase == Phase::Rest);
+    CHECK(r.state == State::Running && r.note.find("rest skipped") == std::string::npos);
+    // A drop that stopped nothing (the flags still stand on the next read): the rest is not taken in a fight the bots
+    // cannot sit in. The read counts, not the queued drop, and the next drop is due 30 s later.
+    order = Tick(r, f);
+    CHECK(order != "rest" && r.phase != Phase::Rest);
+    CHECK(r.note.find("rest skipped: the party is in combat with units it cannot attack only") != std::string::npos);
+    CHECK(!r.heldCombatDue);
+    // The drop did end the flags (CombatStopWithPets): the next read has no combat, and the rest is taken again.
+    Facts cleared = f;
+    cleared.anyInCombat = false;
+    cleared.leadInCombat = false;
+    cleared.engagedUnits.clear();
+    for (MemberFact& m : cleared.members)
+    {
+        m.inCombat = false;
+        m.engaged.clear();
+    }
+    order = Tick(r, cleared);
+    CHECK(order == "rest" && r.phase == Phase::Rest);
+}
+
+// PR #851 review (MEDIUM): the whole-party drop fired on every tick once it was due, resetting every party bot's AI
+// and clearing its motion, out-of-combat bots included (a healer drinking, the tank walking the next step), which
+// cancelled the step's own walk orders. It now names only the bots in the fight and re-arms its clock: the same hold
+// is due again only kHeldCombatDropMs later.
+static void TestHeldCombatDropIsSpacedAndTakesOnlyBotsInCombat()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 500)};
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Bomb()};
+    MemberFact tank = Mem("Tanky", 0);
+    MemberFact mage = Mem("Varcus", 5);
+    for (MemberFact* m : {&tank, &mage})
+    {
+        m->inCombat = true;
+        m->engagedRead = true;
+        m->engaged = {Bomb()};
+    }
+    MemberFact healer = Mem("Healy", 6); // out of the fight (drinking): never stopped by the drop
+    healer.engagedRead = true;
+    MemberFact cut = Mem("Blinky", 7);  // in the fight, its list was not read whole: left for a later tick
+    cut.inCombat = true;
+    cut.engaged = {Engaged(Unit(77, 4300, 5))}; // an attackable target the party-level read did not list
+    MemberFact flag = Mem("Quiet", 8);  // in the fight, a complete empty list: the threat-list-only flag
+    flag.inCombat = true;
+    flag.engagedRead = true;
+    f.members = {tank, mage, healer, cut, flag};
+    f.maxMemberYd = 8;
+    Run r = Start(&plan);
+    std::uint32_t const ticks = kHeldCombatDropMs / kTickMs;
+    // One call per tick, with the run's clock stepped as Tick steps it after the drop.
+    auto due = [&]()
+    {
+        bool const fired = HeldCombatDropTick(r, f, kTickMs);
+        r.runMs += kTickMs;
+        return fired;
+    };
+    for (std::uint32_t i = 0; i + 1 < ticks; ++i)
+    {
+        CHECK(!due());
+        CHECK(HeldCombatSweepNames(r, f).empty());
+    }
+    // 30 s of the same hold: due, and only the bots in the fight whose list was read whole are named (the unread
+    // one waits for a later tick, the complete empty list is the flag the sweep is for).
+    CHECK(due());
+    CHECK((HeldCombatSweepNames(r, f) == std::vector<std::string>{"Tanky", "Varcus", "Quiet"}));
+    // Re-armed: not on the next tick, nor while the same hold stands short of 30 s more.
+    for (std::uint32_t i = 1; i < ticks; ++i)
+        CHECK(!due());
+    CHECK(due());
+}
+
+// A member's own read still counts (PR #851 review): the party-level read can show one unattackable unit while a
+// member is engaged with an attackable one it can finish. The whole-party drop then stays off (a bot is never stopped
+// in a fight it can win), and the sweep names no bot.
+static void TestHeldCombatDropRefusesAMemberFightingAnAttackableUnit()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 500)};
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Bomb()}; // the party-level read: only the unattackable bomb
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = true;
+    tank.engagedRead = true;
+    tank.engaged = {Bomb()};
+    MemberFact mage = Mem("Varcus", 5);
+    mage.inCombat = true;
+    mage.engagedRead = true;
+    mage.engaged = {Engaged(Unit(77, 4300, 5))}; // attackable, no hold: a fight the bot can finish
+    f.members = {tank, mage};
+    f.maxMemberYd = 5;
+    Run r = Start(&plan);
+    for (std::uint32_t i = 0; i < kHeldCombatDropMs / kTickMs + 5; ++i)
+    {
+        CHECK(!HeldCombatDropTick(r, f, kTickMs));
+        CHECK(HeldCombatSweepNames(r, f).empty());
+        r.runMs += kTickMs;
+    }
+}
+
+// A bot put back in the fight by a re-aggro after the drop is stopped again only after the 30 s re-arm, never on the
+// tick it comes back (Shadowfang Keep's Vincent re-aggros the party at once; the watch stands).
+static void TestHeldCombatDropWaitsTheRearmAfterAReAggro()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 500)};
+    auto vincent = []()
+    {
+        UnitFact u = Engaged(Unit(0xF13000115C0022ull, 4444, 20));
+        u.hostile = true;
+        u.attackable = true;
+        u.health = 5;
+        u.maxHealth = 500;
+        u.partyHits = true;
+        return u;
+    };
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {vincent()};
+    MemberFact tank = Mem("Tanky", 0);
+    MemberFact mage = Mem("Varcus", 5);
+    for (MemberFact* m : {&tank, &mage})
+    {
+        m->inCombat = true;
+        m->engagedRead = true;
+        m->engaged = {vincent()};
+    }
+    f.members = {tank, mage};
+    f.maxMemberYd = 5;
+    Run r = Start(&plan);
+    r.fighting = true;
+    r.hpWatch[vincent().guid] = Run::HpWatch{4444, 5, kHpHeldMs};
+    r.hpWatchLeg = Current(r) ? Current(r)->leg : 0;
+    // The watch is proven: due at once.
+    Tick(r, f);
+    CHECK(r.heldCombatDue);
+    // He re-aggros a bot at once: the same hold, due again only after kHeldCombatDropMs.
+    for (std::uint32_t i = 1; i < kHeldCombatDropMs / kTickMs; ++i)
+    {
+        Tick(r, f);
+        CHECK(!r.heldCombatDue);
+    }
+    Tick(r, f);
+    CHECK(r.heldCombatDue);
+}
+
+// A due drop the glue could carry out on no bot is no drop: while every in-combat member's list was cut by the read
+// budget the sweep names nobody, so the policy stays due-less and the rest keeps waiting for the flags. The list read
+// whole on a later tick makes it due at once.
+static void TestHeldCombatDropWaitsForAReadableParty()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 500)};
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Bomb()};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = true;
+    tank.engaged = {Engaged(Unit(77, 4300, 5))}; // the cut list hides a real target
+    f.members = {tank};
+    Run r = Start(&plan);
+    for (std::uint32_t i = 0; i <= kHeldCombatDropMs / kTickMs; ++i)
+    {
+        CHECK(!HeldCombatDropTick(r, f, kTickMs));
+        CHECK(HeldCombatSweepNames(r, f).empty());
+        r.runMs += kTickMs;
+    }
+    // Read whole and empty (the threat-list flag): due at once, and the member is named.
+    f.members[0].engagedRead = true;
+    f.members[0].engaged.clear();
+    CHECK(HeldCombatDropTick(r, f, kTickMs));
+    CHECK((HeldCombatSweepNames(r, f) == std::vector<std::string>{"Tanky"}));
+}
+
+// The glue's re-check of the run's combat drops (DropCombatNames): a named bot is kept only while the member's own
+// read still shows the shape the run named it for; the host then stops that bot's combat (bots only).
+static void TestCombatDropNamesRecheckTheRead()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 500)};
+    auto vincent = [](std::uint32_t hp, bool attackable = true)
+    {
+        UnitFact u = Engaged(Unit(0xF13000115C0022ull, 4444, 20));
+        u.hostile = true;
+        u.attackable = attackable;
+        u.health = hp;
+        u.maxHealth = 500;
+        u.partyHits = true;
+        return u;
+    };
+    auto member = [](const std::string& name, const UnitFact& u)
+    {
+        MemberFact m = Mem(name, 5);
+        m.inCombat = true;
+        m.engagedRead = true;
+        m.engaged = {u};
+        return m;
+    };
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    Run r = Start(&plan);
+    r.combatDrops = {"Tanky"};
+    f.members = {member("Tanky", vincent(5))};
+    f.engagedUnits = {vincent(5)};
+    CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Tanky"}));
+    // A target at 50 % with nothing holding it: the name is stale and no order goes out.
+    f.members = {member("Tanky", vincent(250))};
+    CHECK(DropCombatNames(r, f).empty());
+    // Unattackable: held as before.
+    f.members = {member("Tanky", vincent(250, false))};
+    CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Tanky"}));
+    // Far units only: the bot is near the lead and every unit is farther than kFarHoldYd.
+    UnitFact far = vincent(500);
+    far.distLead = kFarHoldYd + 1.0f;
+    f.members = {member("Tanky", far)};
+    r.combatDrop["Tanky"].kind = Run::CombatDropKind::FarHeld;
+    CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Tanky"}));
+    f.members[0].yd = kGatherYd + 1.0f; // too far from the lead itself: not the far-held shape
+    CHECK(DropCombatNames(r, f).empty());
+    // Wedged on another floor: the wedged shape, not the units it is held by.
+    r.combatDropWedged = {"Tanky"};
+    r.combatDrop["Tanky"].kind = Run::CombatDropKind::Wedged;
+    MemberFact wedged = Mem("Tanky", kGatherYd + 1.0f, kStragglerDzYd + 1.0f);
+    wedged.inCombat = true;
+    wedged.engagedRead = true;
+    wedged.engaged = {vincent(500)};
+    wedged.actedMs = kParticipateMs;
+    f.members = {wedged};
+    CHECK((DropCombatNames(r, f) == std::vector<std::string>{"Tanky"}));
+    f.members[0].losLead = true; // in sight: only idle, never wedged
+    CHECK(DropCombatNames(r, f).empty());
+    // A name with no member in the read is stale.
+    f.members.clear();
+    CHECK(DropCombatNames(r, f).empty());
 }
 
 // Dragonmaw Retreat r25 slot 7 (2026-10-23): step 260 paused four times on "a fight lasted more than 180 s (kept on
@@ -47169,6 +47772,17 @@ int main()
     TestDoneNoteUnchangedWithNoSkippedBoss();
     TestSpawnEventsOffReadsEveryAssociation();
     TestUnitThatCannotDieNowPauses();
+    TestHeldUnitOnAPullStepIsIgnored();
+    TestHeldUnitIsRecognisedAfterTheCombatDrop();
+    TestHeldUnitClearsTheStepWithinThirtySeconds();
+    TestUnattackableRestIsBoundedAtThirtySeconds();
+    TestHeldCombatDropIsSpacedAndTakesOnlyBotsInCombat();
+    TestHeldCombatDropRefusesAMemberFightingAnAttackableUnit();
+    TestHeldCombatDropWaitsTheRearmAfterAReAggro();
+    TestHeldCombatDropWaitsForAReadableParty();
+    TestCombatDropNamesKeepTheUnfoughtPhantom();
+    TestCombatDropNamesKeepTheHeldUnit();
+    TestCombatDropNamesRecheckTheRead();
     TestSlowSteadyBossFightNeverPausesBeforeTheHardCap();
     TestFightWithNoHpLossPastTheCeilingPauses();
     TestPlanBossOnAMoveStepGetsTheBossCeiling();

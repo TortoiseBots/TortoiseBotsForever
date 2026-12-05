@@ -66,9 +66,11 @@ class TheFightIsLetGoForTheHostGates(unittest.TestCase):
     def test_the_policy_reads_its_own_tick_and_the_rest_stands_down(self):
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
         self.assertIn("inline bool CombatLetGo(const Run& r)", policy)
-        rest = block(policy, "bool const combatLetGo = CombatLetGo(r);", "// A pull that brings many joiners")
+        rest = block(policy, "bool const combatLetGo = CombatLetGo(r) && !r.heldCombatDue;", "// A pull that brings many joiners")
         self.assertIn("if (combatLetGo)", rest)
         self.assertIn("rest skipped: the party is in combat with units it cannot attack only", rest)
+        # The wait is bounded: once the held fight's drop is due, the rest runs instead of waiting for the flags.
+        self.assertIn("!r.heldCombatDue", rest)
 
 
 if __name__ == "__main__":

@@ -153,6 +153,9 @@ struct RunRec
     // The run clock (Run::runMs) of the last `event-hp` event: an escort event's NPC health is logged every
     // kEscortHpEventMs, so a live run shows its damage curve. 0 = none logged yet.
     uint32 escortHpNoteMs = 0;
+    // The game time of the last `combat-drop` event (a held unit's combat dropped): one line per kCombatDropRepeatMs
+    // while the same fight is dropped, so a live run says which unit the drop was for.
+    uint32 combatDropNoteMs = 0;
 
     // ---- S9 (package C9): what the run keys and the step-end events read. Plain data from the last tick's facts: the facts the policy decided on. ----
     std::string carrier;                         // the bot a loot / open / use_item step goes to (empty on any other step)
