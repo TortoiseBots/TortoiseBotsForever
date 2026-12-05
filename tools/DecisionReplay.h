@@ -1862,6 +1862,16 @@ inline bool UpgradeFixture(const std::string& path, std::string& err, std::strin
             else
                 continue;
             DropRemoved(entry.second, type, oldModel, newModel);
+            // A keyframe carries the full pre-Run. Decode already defaults newly added
+            // fields, but replay compares the raw recorded post-map, so materialize only
+            // new Run fields here too. Never inject defaults into deltas (that would reset
+            // carried state), overwrite recorded values, or replace expected outputs with
+            // replay results. The reproduce check below must still pass unchanged.
+            const MiniJson::Value* key = tick.Find("key");
+            if (entry.first == "run" && key && key->kind == MiniJson::Value::Bool && key->b)
+                for (auto const& field : DecisionCapture::EncodeFields(DungeonRun::Run{}))
+                    if (!FieldType(oldModel, "Run", field.first) && !entry.second.Find(field.first))
+                        Set(entry.second, field.first, ParseText(field.second));
         }
     }
 

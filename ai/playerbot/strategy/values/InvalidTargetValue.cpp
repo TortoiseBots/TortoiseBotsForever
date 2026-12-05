@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/FankrissGauntletPolicy.h"
 #include "InvalidTargetValue.h"
+#include "playerbot/BossTacticsStand.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "PossibleAttackTargetsValue.h"
 #include "AttackersValue.h"
@@ -66,6 +67,10 @@ bool InvalidTargetValue::Calculate()
     // test until damaged. The encounter handoff may precede this bot's combat flag, so
     // keep a glob the opt-in encounter selected instead of losing it to the attackers cache.
     if (target->GetEntry() == 15667 && GetViscidusCombatTarget(ai) == target) return false;
+    // The same glob picked by the boss tactics kill_first row (#538): GetViscidusCombatTarget is a stand-in in the
+    // slice build (SliceLinkStubs.cpp), so without this the glob was dropped before a ranged bot's first cast landed
+    // (Codex final review). Only that add, only while the encounter runs (PassiveKillFirstTarget).
+    if (target->GetEntry() == 15667 && PassiveKillFirstTarget(ai, bot, target)) return false;
 
     // A player command deliberately selects a hostile target before either side
     // has threat.  The ordinary validity path requires active combat, which made

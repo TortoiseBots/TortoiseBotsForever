@@ -38,6 +38,7 @@ MODE_WORDS = {
     "avoid_cast": {"all"},
     "threat_successor": {"strict"},
     "tank_post": {"hold_spot"},
+    "spread": {"with_healers"},
 }
 # A row as the replay hands it around: (file,) + the table columns in this order.
 FIELDS = ("file", "map", "boss_entry", "kind", "target_entry", "spell_id", "priority", "param", "burn_order",
