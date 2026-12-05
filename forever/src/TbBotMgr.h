@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+class Map;
 class Player;
 
 namespace TortoiseBots
@@ -217,6 +218,19 @@ public:
     // calls Map::PlayerCannotEnter is still CanEnterMap).
     struct EntryCheck { std::string code; std::string text; };
     static EntryCheck CheckEntry(Player* who, uint32 mapId);
+    // #842 (`.bot summon` into an instance, host/TbSummonPartyPure.h): the core's entry rules for `who` entering the copy `copy`, each
+    // read on its own for that copy and changing nothing, so the summon decides on the state its party join would make before it makes
+    // it. Empty codes = no objection. A GM, or a map that is no instance copy, reads as no objection.
+    struct CopyEntryFacts
+    {
+        std::string accessCode, accessText;   // Player::Satisfy at the copy's difficulty (EntryRefusalCode's words: level, other, difficulty)
+        bool needsRaidGroup = false;          // a current-expansion raid without Instance.IgnoreRaid
+        bool full = false;                    // the copy holds its maximum of players
+        std::string lockCode, lockText;       // the instance lock refuses this copy (locked)
+        bool freeCapReached = false;          // TortoiseBots.Free.MaxPerMap.* reached on the map (applies only to a bot that stays free)
+        std::string freeCapText;
+    };
+    static CopyEntryFacts ReadCopyEntry(Player* who, Map* copy);
 
     // F-population: the per-map free-bot cap. How many free bots stand in the world on that map now (the entering bot is never
     // on it yet), and the configured caps by kind (TortoiseBots.Free.MaxPerMap.*). CheckEntry refuses a free bot past the cap.

@@ -139,13 +139,13 @@ class Wiring(unittest.TestCase):
 
     def test_summon_uses_the_owner_rule_and_the_battleground_refusal(self):
         body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
-        self.assertIn("DecideOwnerOrHirer(caller, facts)", body)
+        self.assertIn("DecideSummon(caller, facts, inCallersParty)", body)   # DecideOwnerOrHirer, plus the caller's own party
         self.assertIn('"in-battleground"', body)
         self.assertIn('raise it first with `.bot revive', body)
         # The owner change: ownership (or the recorded hire) is the whole permission; no master binding is asked.
         self.assertNotIn('"not-master"', body)
         self.assertNotIn("facts.master", body)
-        self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec)", body)
+        self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec, nullptr, false, false, false, /*joinDestParty*/ true)", body)
         here = function_body(self.cpp, r"bool HereDestinationRefused\(Player\* player, Player\* bot, Caller const& caller, ReviveFacts const& live, std::uint64_t nowMs,\s*std::string& code, std::string& text\)\s*\{")
         self.assertNotIn("not-master", here)
         self.assertNotIn("facts.master", here)

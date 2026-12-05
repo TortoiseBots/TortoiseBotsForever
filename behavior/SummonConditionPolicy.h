@@ -75,4 +75,19 @@ inline SummonConditionPlan PlanSummon(SummonConditionFacts const& facts, SummonC
     return plan;
 }
 
+// `.bot summon` (#842): the owner dials follow the caller's own rights. A caller who may not `.bot revive` the bot (a party member
+// summoning a world pool bot nobody owns) gets none of them: no raise of a dead bot, no summon in a fight, no repair. The caller's own
+// side (allowMasterDead) and the wait are the command's, unchanged.
+inline SummonConditions SummonDialsFor(SummonConditions dials, bool ownRights)
+{
+    if (!ownRights)
+    {
+        dials.allowInCombat = false;
+        dials.allowBotDead = false;
+        dials.revive = false;
+        dials.repair = false;
+    }
+    return dials;
+}
+
 } // namespace TortoiseBots

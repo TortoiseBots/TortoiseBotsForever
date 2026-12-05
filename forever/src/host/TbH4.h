@@ -7,6 +7,7 @@
 // Threading: every handler runs on the world thread (TbH3.h).
 #pragma once
 
+#include "host/TbSummonPartyPure.h"
 #include "ChatCommand.h"
 
 #include <string>
@@ -37,8 +38,17 @@ struct TeleportResult
 // summon opens the two gates its condition dials govern: `allowCombat` (a combat summon the operator asked for) and `allowDeadDestination` (a
 // dead master). `movePet` hands a live bot pet to the core's temporary unsummon cache before the teleport, so the landing resummons it there,
 // and gives it back when Player::TeleportTo refuses (ai/playerbot/SummonPetFollowPolicy.h).
+// `joinDestParty` (`.bot summon`, #842): into an instance the party and entry rule is h4::PlanSummonParty (TbSummonPartyPure.h), on the
+// state the join would make, instead of the plain not-in-group refusal and the entry check: a bot in no party joins `dest`'s party (bound
+// to `dest`, as `.bot invite` does) after every check, just before Player::TeleportTo, and the join is never taken back; only
+// Player::TeleportTo can still refuse after it. The claim of an unowned copy follows only a teleport that started. A bot in another
+// party, a copy another party owns, a full party and every entry refusal are refused before anything changes.
 TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, h3::Rec& rec,
-    WorldLocation const* landing = nullptr, bool allowCombat = false, bool allowDeadDestination = false, bool movePet = false);
+    WorldLocation const* landing = nullptr, bool allowCombat = false, bool allowDeadDestination = false, bool movePet = false,
+    bool joinDestParty = false);
+// #842: the live facts of PlanSummonParty for `bot` summoned next to `caller` (reads only). HandleSummon asks the rule with them before
+// the summon service; TeleportBotNextTo asks it again at the commit point.
+SummonPartyFacts SummonPartyFactsOf(Player* bot, Player* caller);
 // `.tb grammar selftest`: one fixed example of every record kind and key this package adds (called by h3::HandleGrammar; defined in the slice build only).
 void SelfTestRecords(h3::Reply& reply);
 

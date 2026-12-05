@@ -46,6 +46,7 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceScript.h"
+#include "InstanceLockMgr.h"
 #include "GridNotifiersImpl.h"
 #include "ObjectMgr.h"
 #include "CharacterCache.h"
@@ -249,6 +250,56 @@ uint32 BotMgr::FreeBotsOnMap(uint32 mapId) const
             ++count;
     }
     return count;
+}
+
+// #842: Map::PlayerCannotEnter's rules for `who` entering the copy `copy`, read piece by piece for that copy and with no party change, so
+// `.bot summon` can decide (h4::PlanSummonParty) on the state its join would make before it makes it. The difficulty is the copy's own;
+// the owning-party test, the encounter-in-progress test (a bot is let in) and the hourly instance count (bots are not counted) are not
+// read here: the rule owns the first, the core waives the other two for a bot. Player::Satisfy reads the bot's own party for the entry
+// conditions' difficulty and the achievement leader; the core's own check in Player::TeleportTo, on the real party, stays the backstop.
+BotMgr::CopyEntryFacts BotMgr::ReadCopyEntry(Player* who, Map* copy)
+{
+    CopyEntryFacts facts;
+    InstanceMap* const instance = copy ? copy->ToInstanceMap() : nullptr;
+    if (!who || !instance || who->IsGameMaster())
+        return facts;
+    uint32 const mapId = instance->GetId();
+    MapEntry const* entry = instance->GetEntry();
+    MapDifficultyEntry const* mapDiff = sDB2Manager.GetDownscaledMapDifficultyData(mapId, instance->GetDifficultyID());
+    if (!entry || !mapDiff)
+    {
+        facts.accessCode = "difficulty";
+        facts.accessText = "the instance has no difficulty row the bot could enter by";
+        return facts;
+    }
+    TransferAbortParams params(TRANSFER_ABORT_NONE);
+    if (!who->Satisfy(sObjectMgr->GetAccessRequirement(mapId, Difficulty(mapDiff->DifficultyID)), mapId, &params, true))
+    {
+        if (!params)
+            params.Reason = TRANSFER_ABORT_ERROR;
+        facts.accessText = EntryRefusalText(params, mapId, who);
+        facts.accessCode = EntryRefusalCode(params, facts.accessText);
+    }
+    facts.needsRaidGroup = entry->IsRaid() && entry->Expansion() >= sWorld->getIntConfig(CONFIG_EXPANSION) &&
+        !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID);
+    facts.full = instance->GetPlayersCountExceptGMs() >= instance->GetMaxPlayers();
+    if (InstanceLock const* lock = instance->GetInstanceLock())
+        if (TransferAbortReason const reason = sInstanceLockMgr.CanJoinInstanceLock(who->GetGUID(), { entry, mapDiff }, lock); reason != TRANSFER_ABORT_NONE)
+        {
+            TransferAbortParams denied(reason);
+            facts.lockText = EntryRefusalText(denied, mapId, who);
+            facts.lockCode = EntryRefusalCode(denied, facts.lockText);
+        }
+    if (uint32 const cap = world::FreeMapCapFor(entry->IsDungeon(), entry->IsRaid(), entry->MaxPlayers, Instance().GetFreeMapCaps()))
+    {
+        uint32 const present = Instance().FreeBotsOnMap(mapId);
+        if (present >= cap)
+        {
+            facts.freeCapReached = true;
+            facts.freeCapText = Trinity::StringFormat("map {} already holds {} free bot(s): the cap is {}", mapId, present, cap);
+        }
+    }
+    return facts;
 }
 
 // Returns "" when the core has no objection (or the map is not a dungeon), else the reason in words.

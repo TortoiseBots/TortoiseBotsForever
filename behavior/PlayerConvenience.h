@@ -45,9 +45,10 @@ public:
     // stay the master's.
     SummonOutcome RequestSummon(Player* requester, Player* bot, Player* anchor = nullptr, bool requireMaster = true);
     // The conditional entry (the donor summon-on-group-accept): the six dials gate the summon and may raise and repair
-    // the bot before and after it.
+    // the bot before and after it. `joinDestParty` (`.bot summon` only, #842): into an instance the bot joins the requester's party at
+    // the teleport, after every check (h4::TeleportBotNextTo, host/TbSummonPartyPure.h).
     SummonOutcome RequestGroupSummon(Player* requester, Player* bot, SummonConditions const& conditions,
-        bool requireMaster = true);
+        bool requireMaster = true, bool joinDestParty = false);
     bool IsBusy(ObjectGuid botGuid) const;
     // How many of this bot's summons failed before or during the teleport (a refusal, or a change of state while the
     // teleport was in the air) since the server started. A dungeon run reads a rise of this count as a failed summon
@@ -86,7 +87,7 @@ private:
 
     void UpdateSummons(uint32 diff);
     SummonOutcome Request(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowCombat,
-        bool allowDeadDestination);
+        bool allowDeadDestination, bool joinDestParty = false);
     static SummonOutcome Refuse(SummonOutcome& outcome, char const* code, char const* text);
 
     std::unordered_map<uint64, SummonState> m_summons;
