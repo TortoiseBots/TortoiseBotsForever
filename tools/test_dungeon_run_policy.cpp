@@ -16206,6 +16206,84 @@ static void TestR16RefusalAfterTheCapsPauses()
     CHECK(x.islandRefusals == 0);
 }
 
+// tbf-914 (#914): the same unreachable own move paused at one step with a path that ends at the lead bot
+// (LeadNoProgressRefusal) pauses every time; the live-check helper resumed each pause and the run sent the same order
+// again (88 pauses in 30 minutes). Two of the run's own resumes retry it; the third pause names it and refuses them,
+// while a player's resume is always accepted and starts the count over.
+static void TestUnreachableMoveStopsTheResumeLoop()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 60), Step(PlanStepKind::Move, 80),
+        Step(PlanStepKind::Rest)};
+    Facts f = Party(0);
+    Run r = Start(&plan, 0);
+    std::string const move = Tick(r, f);
+    CHECK(move == "move 40.0 0.0 0.0");
+    for (int pause = 1; pause <= 2; ++pause)
+    {
+        OrderRefused(r, move, kNoWalkablePath);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find(std::string("cmd ") + move + " refused: ") == 0);
+        CHECK(r.unreachableMovePauses == static_cast<std::uint32_t>(pause) && !r.unreachableMovePaused);
+        CHECK(Resume(r, ResumeKind::Automatic));
+        CHECK(r.state == State::Running);
+    }
+    OrderRefused(r, move, kNoWalkablePath);
+    CHECK(r.state == State::Paused && r.unreachableMovePaused && r.unreachableMovePauses == 3);
+    CHECK(r.note == "step 0: move unreachable 3 times: 40.0 0.0 0.0");
+    LeadSpot spot;
+    spot.read = true;
+    spot.alive = true;
+    spot.onPlanMap = true;
+    std::string refusal;
+    // The run's own resume is refused; a player's resume is accepted and starts the count over.
+    CHECK(!Resume(r, ResumeKind::Automatic));
+    CHECK(r.note == "step 0: move unreachable 3 times: 40.0 0.0 0.0");
+    CHECK(ResumeChecked(r, spot, refusal));
+    CHECK(refusal.empty() && r.state == State::Running && !r.unreachableMovePaused);
+    CHECK(r.unreachableMovePauses == 0);
+    // A later identical pause counts from 1 again.
+    OrderRefused(r, move, kNoWalkablePath);
+    CHECK(r.state == State::Paused && !r.unreachableMovePaused && r.unreachableMovePauses == 1);
+    // A player's own order pauses the run first and ends this latch: resuming that pause is not refused.
+    Pause(r, "player order (follow): .bot run resume to go on");
+    CHECK(!r.unreachableMovePaused);
+    CHECK(Resume(r));
+    CHECK(r.state == State::Running);
+}
+
+// tbf-914 (#914): the unreachable-pause count is per visit, not per step: a step done (NextStep) or a go-back that
+// forgets the step's move refusals (ForgetMoveRefusals, as EventFailed and RearmEventOnWipe do) starts it over, so a
+// wipe go-back or walk-back to the same step does not pause on a stale count.
+static void TestUnreachableMoveCountStartsOver()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 60), Step(PlanStepKind::Move, 80),
+        Step(PlanStepKind::Rest)};
+    Facts f = Party(0);
+    Run r = Start(&plan, 0);
+    std::string const move = Tick(r, f);
+    for (int pause = 1; pause <= 2; ++pause)
+    {
+        OrderRefused(r, move, kNoWalkablePath);
+        CHECK(r.unreachableMovePauses == static_cast<std::uint32_t>(pause));
+        CHECK(Resume(r, ResumeKind::Automatic));
+    }
+    // The step done: its count goes, and a return to the step counts from 1 again.
+    NextStep(r, "arrived");
+    CHECK(r.unreachableMovePauses == 0);
+    r.step = 0;
+    ResetStep(r);
+    OrderRefused(r, move, kNoWalkablePath);
+    CHECK(r.unreachableMovePauses == 1 && !r.unreachableMovePaused);
+    CHECK(Resume(r, ResumeKind::Automatic));
+    // The go-back to the step: its move refusals forgotten, its count with them.
+    ForgetMoveRefusals(r);
+    CHECK(r.unreachableMovePauses == 0 && !r.unreachableMovePaused);
+    OrderRefused(r, move, kNoWalkablePath);
+    CHECK(r.unreachableMovePauses == 1 && !r.unreachableMovePaused);
+}
+
 // Any other refusal is unchanged: not a path refusal of the lead bot's (lead-unavailable, off-mesh: the point is off
 // the walkable ground), a direct step, a walk back, another step kind, or a path just read good.
 static void TestNonPathRefusalUnchanged()
@@ -49663,6 +49741,8 @@ int main()
     TestR16StandRefusalHopsOffIsland();
     TestR16StepMoveRefusalHopsOffIsland();
     TestR16RefusalAfterTheCapsPauses();
+    TestUnreachableMoveStopsTheResumeLoop();
+    TestUnreachableMoveCountStartsOver();
     TestNonPathRefusalUnchanged();
     TestBareUnreachableIsNoIslandSign();
     TestGuardReturnThroughTheGlue();
