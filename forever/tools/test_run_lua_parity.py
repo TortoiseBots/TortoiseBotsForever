@@ -112,7 +112,7 @@ class RunParity(unittest.TestCase):
                 "not-leader": "StartRun", "group-raid": "StartRun", "group-bg": "StartRun", "group-too-large": "StartRun",
                 "raid-map": "StartRun", "mixed-faction": "StartRun",
                 "already-running": "StartRun",
-                "wrong-map": "StartRun", "player-in-group": "StartRun", "no-tank": "StartCheck",
+                "wrong-map": "StartRun", "player-in-group": "StartRun", "player-away": "StartRun", "no-tank": "StartCheck",
                 "no-engine": "StartCheck", "bags": "StartRun", "loot-method": "StartRun",
             },
             "stop": {"no-run": "PreflightRunControl", "not-running": "StopRun",

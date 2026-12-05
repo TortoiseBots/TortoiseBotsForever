@@ -40,6 +40,12 @@ struct TalentsReport
     bool respecced = false;
 };
 
+// A role hire's starting tree (`.bot hire paladin tank`, a `.bot hire raid` slot): the talent sync spends into this tab until a point
+// sits there, then forgets it (SpendForcedTab). Unlike a forced spec tab the kit never reads it, so a later role write still moves
+// the kit. In memory, like the forced spec tabs. A tab outside 0-2 forgets it.
+void SetRoleTree(uint64_t guidLow, int tab);
+int RoleTree(uint64_t guidLow);
+
 // Spends any free talent points on the bot's active combat TraitConfig following the picked spec build.
 // Never resets existing spent points. Returns the number of points newly spent.
 uint32_t Sync(Player* bot, char const* why);

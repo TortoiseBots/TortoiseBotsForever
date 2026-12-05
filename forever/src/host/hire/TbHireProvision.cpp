@@ -97,6 +97,7 @@ struct Pending
     uint8_t role = 0;
     int specIndex = -1;
     int specTab = -1;
+    bool roleGiven = false;   // a role word or a raid slot: the role's tree is picked at creation (RoleHireSpecIndex)
     uint8_t gearTier = 0;
     uint8_t level = 1;
     bool raidSlot = false;
@@ -241,7 +242,7 @@ void Provision(Player* bot, Pending const& pending)
         }
     }
     bot->SetXP(0);
-    // The forced tab was stored before the login, so the level's own talent sync already spent the
+    // The forced tab (or the role tree) was stored before the login, so the level's own talent sync already spent the
     // points on it; this pass is the idempotent catch-up.
     talents::Sync(bot, "hire");
     std::string const specArg = GearSpecWord(bot->GetClass(), pending.specTab, pending.role);
@@ -338,6 +339,21 @@ bool StepCreate(Pending& pending)
     PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, pending.role);
     if (pending.specTab >= 0)
         PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(guid, static_cast<int8>(pending.specTab));
+    // A role with no spec: the role's tree, picked by the guid among the class's rows for that role. It is the talent sync's
+    // starting tree, not a forced spec tab: the sync spends into it until a point sits there (whichever sync spends first, the
+    // level-up, the hire's own pass or `.bot talents`), and the kit never reads it, so a later role write (`.tb role`, a run's
+    // named tank, the LFG fill) still moves the kit. The row also names the gear below.
+    else if (pending.roleGiven)
+    {
+        int const row = RoleHireSpecIndex(pending.classId, pending.role, static_cast<uint32_t>(guid.GetCounter()));
+        int const tab = SpecTabForIndex(pending.classId, row);
+        if (tab >= 0)
+        {
+            pending.specIndex = row;
+            pending.specTab = tab;
+            talents::SetRoleTree(guid.GetCounter(), tab);
+        }
+    }
 
     // Charged only now, with the character confirmed and the ledger written.
     if (pending.cost)
@@ -686,6 +702,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     pending.role = role;
     pending.specIndex = selection.specIndex;
     pending.specTab = specTab;
+    pending.roleGiven = selection.roleGiven;
     pending.gearTier = tier;
     pending.level = static_cast<uint8_t>(level);
     pending.raidSlot = selection.raidSlot;

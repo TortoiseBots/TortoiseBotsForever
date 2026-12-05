@@ -5161,6 +5161,19 @@ void PlayerbotAI::StartEngageWindow(uint64_t requesterGuid, uint32 delaySeconds,
     ParkPetForPullHold();
 }
 
+bool PlayerbotAI::LandPullWindowLate(ai::PullEndLandingFacts const& facts)
+{
+    if (!aiObjectContext)
+        return false;
+    auto* waitTime = aiObjectContext->GetValue<uint8>("wait for attack time");
+    unsigned seconds = waitTime->Get();
+    if (!ai::PullEndLandsWindow(pullWindow_, seconds, facts))
+        return false;
+    waitTime->Set(static_cast<uint8>(seconds));
+    aiObjectContext->GetValue<time_t>("combat start time")->Set(pullWindow_.start);
+    return true;
+}
+
 void PlayerbotAI::SetPlayerWaitForAttackTime(uint8 seconds)
 {
     if (pullWindow_.DeferPlayerWaitSeconds(seconds) || !aiObjectContext)

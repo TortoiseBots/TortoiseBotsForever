@@ -143,7 +143,7 @@ class RunStartTankRole(unittest.TestCase):
         body = region(self.run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
         prepare = body.index("CommitStartRoles(leader")
         for refusal in ('refuse("not-leader"', 'refuse("group-raid"', 'refuse("group-bg"', 'refuse("group-too-large"', 'refuse("raid-map"',
-                        'refuse("mixed-faction"', 'refuse("already-running"', 'refuse("wrong-map"', 'refuse("player-in-group"', 'refuse("bags"',
+                        'refuse("mixed-faction"', 'refuse("already-running"', 'refuse("wrong-map"', 'refuse("player-in-group"', 'refuse("player-away"', 'refuse("bags"',
                         'refuse("not-commanded"', 'refuse("loot-method"', 'refuse("no-step"'):
             self.assertLess(body.index(refusal), prepare, refusal + " reads only the world: it goes before the role commit")
         # the one check that reads the committed role still refuses safely: it puts the old role back

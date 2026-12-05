@@ -22,7 +22,8 @@ permissions:
 
 env:
   CORE_REPO: Karrz1/ForeverCore
-  CORE_REF: ${{ inputs.core_ref || 'forever' }}
+  # 12-06: pinned to the last core commit before 0.1.41 (0b3aaea353), whose cs_go.cpp misses #include "Map.h" and stops a build without PCH. Back to 'forever' once the core has the include.
+  CORE_REF: ${{ inputs.core_ref || '4724f6c1172302eb6b09dcd060954efff61b1d73' }}
 
 jobs:
   dashboard:

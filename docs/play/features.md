@@ -208,7 +208,9 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Battleground fill for human WSG, AB and (opt-in) AV queues | Yes | `TortoiseBots.Bg.Enable = 1`; turn it off with `0` | [Battlegrounds](../world/queues.md) |
 | Bot-only battleground matches | No | `TortoiseBots.Bg.Autonomous = 0` | [Battlegrounds](../world/queues.md) |
 | Alterac Valley fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `av`) | [Battlegrounds](../world/queues.md) |
-| Alterac Valley tactics: bots take and hold towers and graveyards, then the general | No | `TortoiseBots.Bg.Av.Tactics = 0` | [Queue settings](../server/settings/queues.md#tortoisebotsbgavtactics) |
+| Warsong Gulch objectives: carriers run the flag home, defenders return a dropped flag, midfield escorts its carrier | Yes | `TortoiseBots.Bg.Enable = 1` (on with the round) | [Battlegrounds](../world/queues.md) |
+| Arathi Basin objectives: bots assault their side's nodes in order, defend assaulted ones and use the banners | Yes | `TortoiseBots.Bg.Enable = 1` (on with the round) | [Battlegrounds](../world/queues.md) |
+| Alterac Valley tactics: bots take and hold towers and graveyards, then the general | Yes (with `av`) | `TortoiseBots.Bg.Av.Tactics = 1` | [Queue settings](../server/settings/queues.md#tortoisebotsbgavtactics) |
 | Random battleground queue fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `random`, and every map of the core's list) | [Battlegrounds](../world/queues.md) |
 | Arenas | No | `TortoiseBots.Bg.Maps` | [Battlegrounds](../world/queues.md) |
 
@@ -231,7 +233,7 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Turtle custom raids and dungeons.**
 - **Camp spots.**
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
-- **`Enemy player` battleground roles.** WSG, AB and (opt-in) AV can be filled; only AV has objective tactics ([`TortoiseBots.Bg.Av.Tactics`](../server/settings/queues.md#tortoisebotsbgavtactics)), WSG and AB have no objective roles yet.
+- **Battleground leader following.** WSG, AB and (opt-in) AV bots now play their flags, nodes, towers and graveyards, but a bot does not follow a player-designated battleground leader.
 - **Channel posts and model-driven chat.** Bots do not post suggestions in trade, general or city channels and do not hold language-model conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Local `/say` versions of the suggestion and role-play rows are opt-in (`TortoiseBots.Chat.Suggest`, `TortoiseBots.Chat.Rpg`), as are their short battle calls (`TortoiseBots.Chat.Say`).
 
 For the full technical reason and the exact list of `not ported yet` features, see [Known limitations](known-limitations.md).

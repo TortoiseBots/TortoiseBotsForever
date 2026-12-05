@@ -374,7 +374,7 @@ class Wiring(unittest.TestCase):
 
     def test_cooldown_stamped_only_on_start(self):
         # D-8: the cooldown is checked before the teleport and stamped only after the teleport STARTED (a refused summon
-        # stamps nothing, so the next try is not locked out); the stamp is per bot guid, in memory.
+        # stamps nothing, so the next try is not locked out); the stamp is per caller and bot guid (#842), in memory.
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         summon = function_body(cmd, self.SUMMON)
         self.assertIn("SummonCooldownLeft(", summon)
@@ -382,22 +382,29 @@ class Wiring(unittest.TestCase):
         tele = summon.index("h4::TeleportBotNextTo(")
         self.assertLess(summon.index("SummonCooldownLeft("), tele)           # the check precedes the action
         refused = summon.index("if (!started)")
-        stamp = summon.index("SummonStamps()[")
+        stamp = summon.index("StampSummon(caller, ")
         self.assertLess(refused, stamp)                                     # the refusal branch comes first ...
         self.assertIn("Refuse(", summon[refused:stamp])
-        self.assertNotIn("SummonStamps()[", summon[refused:stamp])           # ... and stamps nothing
+        self.assertNotIn("StampSummon(", summon[refused:stamp])              # ... and stamps nothing
         self.assertIn("GetCounter()", summon)                                # keyed on the bot's guid, the file's own accessor
 
     def test_summon_owner_tier_and_flight_refusal(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         summon = function_body(cmd, self.SUMMON)
-        self.assertIn("DecideOwnerOrHirer(caller, facts)", summon)           # the run refusal is Decide's, for GMs too
+        self.assertIn("DecideSummon(caller, facts, inCallersParty)", summon)  # the run refusal is Decide's, for GMs too
+        self.assertIn("bot->GetGroup() == callerGroup", summon)              # the party widening is the caller's own group only ...
+        self.assertIn("InCallersOwnParty(", summon)                          # ... and in a raid the caller's own subgroup
+        auth = read(PLAYER / "TbPlayerAuthPure.h")
+        decide = auth[auth.index("inline SummonRight DecideSummon("):]
+        decide = decide[:decide.index("\n}\n")]
+        self.assertIn("DecideOwnerOrHirer(caller, bot)", decide)            # owner, hirer, GM and the run refusal first ...
+        self.assertIn("right.verdict == Verdict::NotYours && inCallersParty && bot.poolUnowned && bot.hirer == 0 &&", decide)   # ... and only not-yours is widened, for a bot nobody owns
         self.assertNotIn('"not-master"', summon)                            # ownership is the whole permission: no master binding
         self.assertIn('"on-cooldown"', summon)
         self.assertIn("IsInFlight()", summon)                               # D-8: never from a taxi
         self.assertIn('"in-flight"', summon)
-        self.assertLess(summon.index("DecideOwnerOrHirer(caller, facts)"), summon.index("SummonCooldownLeft("))
-        self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec)", summon)   # no revive for players
+        self.assertLess(summon.index("DecideSummon(caller, facts, inCallersParty)"), summon.index("SummonCooldownLeft("))
+        self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec, nullptr, false, false, false, /*joinDestParty*/ true)", summon)   # no revive for players
 
     def test_summon_clock_is_64_bit_monotonic(self):
         # Review R3: getMSTime() is a 32-bit millisecond count that wraps after 49.7 days of uptime. A stamp taken just before the
@@ -416,7 +423,7 @@ class Wiring(unittest.TestCase):
         # state after the teleport and the cooldown would be spent. The shared rule refuses either side in flight, before the
         # teleport, so `.tb tele` and `.bot summon` both get it (D-8: one copy).
         h4 = read(SRC / "host" / "TbH4.cpp")
-        body = function_body(h4, r"TeleportResult TeleportBotNextTo\(Player\* source, Player\* dest, bool revive, Rec& rec,\s*WorldLocation const\* landing, bool allowCombat, bool allowDeadDestination, bool movePet\)\s*\{")
+        body = function_body(h4, r"TeleportResult TeleportBotNextTo\(Player\* source, Player\* dest, bool revive, Rec& rec,\s*WorldLocation const\* landing, bool allowCombat, bool allowDeadDestination, bool movePet,\s*bool joinDestParty\)\s*\{")
         self.assertIn("source->IsInFlight()", body)
         self.assertIn("dest->IsInFlight()", body)
         self.assertIn('"in-flight"', body)

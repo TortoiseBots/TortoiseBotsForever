@@ -14,6 +14,7 @@
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbPlayerReviveRulePure.h"
 #include "host/player/TbPlayerRolePure.h"
+#include "host/TbSummonPartyPure.h"
 #include "host/player/TbUpkeep.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -69,6 +70,7 @@
 #include "runtime/BotActivityLease.h"
 #include "runtime/HireLifecycle.h"
 
+#include <map>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -393,6 +395,7 @@ bool HandleHire(Player* player, std::string_view tail)
     selection.race = parse.race;
     selection.gender = parse.gender;
     selection.role = parse.role;
+    selection.roleGiven = parse.roleWordGiven;
     selection.specIndex = parse.specIndex;
     selection.gearTier = parse.gearTier;
     selection.level = parse.requestedLevel > 255 ? 255 : static_cast<uint8>(parse.requestedLevel);
@@ -868,19 +871,25 @@ bool HandleTalentsVerb(Player* player, Caller const& caller, OwnerScope const& s
 
 namespace
 {
-// D-8: when each bot was last summoned, per bot guid, in this process only (world thread only: a chat opcode is PROCESS_THREADUNSAFE).
-// Nothing about an account or a session is kept here, and a restart forgets the waits, which is right for a courtesy cooldown.
-std::unordered_map<std::uint64_t, std::uint64_t>& SummonStamps()
+// D-8: when each caller last summoned each bot (#842: keyed by the caller too, SummonStampCaller, so one player's summon never spends
+// another's wait), in this process only (world thread only: a chat opcode is PROCESS_THREADUNSAFE). A restart forgets the waits, which
+// is right for a courtesy cooldown.
+std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t>& SummonStamps()
 {
-    static std::unordered_map<std::uint64_t, std::uint64_t> stamps;
+    static std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> stamps;
     return stamps;
 }
 
-// The stamp of one bot, 0 = never summoned (no entry is created by a read).
-std::uint64_t SummonStampOf(std::uint64_t guid)
+// The stamp of one caller and bot, 0 = never summoned (no entry is created by a read).
+std::uint64_t SummonStampOf(Caller const& caller, std::uint64_t guid)
 {
-    auto const it = SummonStamps().find(guid);
+    auto const it = SummonStamps().find({ SummonStampCaller(caller), guid });
     return it == SummonStamps().end() ? 0 : it->second;
+}
+
+void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
+{
+    SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
 }
 
 // D-8: the shared teleport's own refusal, read back out of its reply record (status=refused, code=, msg=; grammar v2 encodes every
@@ -959,13 +968,17 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     BotFacts const facts = FactsOf(player, bot, scope);
-    // D-4: owner or GM, a hired companion's recorded hirer, and a running dungeon run refuses everyone. Ownership is the whole
-    // permission: the bot needs no place in the caller's party or raid, and no current master binding (BotMgr::Ungroup clears the
-    // binding of a bot its owner still owns).
-    Verdict const verdict = DecideOwnerOrHirer(caller, facts);
-    if (verdict != Verdict::Allowed)
+    // D-4: owner or GM, a hired companion's recorded hirer, a guild bot's controller, or (#842) a world pool bot nobody owns in the
+    // caller's own party (in a raid: the caller's own subgroup); a running dungeon run refuses everyone. Another player's alt or hire is
+    // never reached through the party. An owned bot or a hire needs no place in the caller's party or raid, and no current master
+    // binding (BotMgr::Ungroup clears the binding of a bot its owner still owns).
+    Group* const callerGroup = player->GetGroup();
+    bool const inCallersParty = InCallersOwnParty(callerGroup && bot->GetGroup() == callerGroup,
+        callerGroup && callerGroup->isRaidGroup(), callerGroup && callerGroup->SameSubGroup(player, bot));
+    SummonRight const right = DecideSummon(caller, facts, inCallersParty);
+    if (right.verdict != Verdict::Allowed)
     {
-        Refuse(player, "summon", CodeOf(verdict), "you may not summon that bot");
+        Refuse(player, "summon", CodeOf(right.verdict), "you may not summon that bot");
         return true;
     }
     if (player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena()) || bot->InBattleground() ||
@@ -997,23 +1010,38 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     // would read as "just stamped" until a restart. steady_clock never wraps and never goes back; a restart forgets the stamps anyway.
     std::uint64_t const nowMs = static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-    if (SummonCooldownLeft(nowMs, SummonStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
+    if (SummonCooldownLeft(nowMs, SummonStampOf(caller, bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
     {
-        Refuse(player, "summon", "on-cooldown", "that bot was summoned moments ago; try again in " + std::to_string(left) + " s");
+        Refuse(player, "summon", "on-cooldown", "you summoned that bot moments ago; try again in " + std::to_string(left) + " s");
+        return true;
+    }
+    // Into an instance the bot must be in the caller's party and that party must own the copy (Player::CheckInstanceValidity,
+    // TeleportBotNextTo's not-in-group). The party change is the shared teleport's (`joinDestParty`): a bot in no party joins the
+    // caller's party, bound to the caller, after every check and just before the teleport, and a copy no party owns is claimed for it
+    // once the teleport started (h4::PlanSummonParty, TbSummonPartyPure.h). The rule, with the bot's entry into the copy, is asked here
+    // first, so every refusal it knows (another party, a foreign copy, a full party, the instance's entry rules) comes before the summon
+    // service touches the bot, a raise included.
+    if (h4::SummonPartyPlan const plan = h4::PlanSummonParty(h4::SummonPartyFactsOf(bot, player)); plan.Refused())
+    {
+        Refuse(player, "summon", plan.code.c_str(), plan.text);
         return true;
     }
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // The one summon service (host/TbHostSummon.cpp): the donor condition dials decide combat, death, revive and repair; the
     // ownership, battleground, caller and wait rules above stay this command's. The wait is stamped here, once, so the service's
     // own per-bot stamp stays for the group-accept route.
-    TortoiseBots::SummonConditions conditions;
-    conditions.allowInCombat = sPlayerbotAIConfig.ownedBotSummonAllowInCombat;
-    conditions.allowMasterDead = sPlayerbotAIConfig.ownedBotSummonAllowMasterDead;
-    conditions.allowBotDead = sPlayerbotAIConfig.ownedBotSummonAllowBotDead;
-    conditions.revive = sPlayerbotAIConfig.ownedBotSummonRevive;
-    conditions.repair = sPlayerbotAIConfig.ownedBotSummonRepair;
+    TortoiseBots::SummonConditions dials;
+    dials.allowInCombat = sPlayerbotAIConfig.ownedBotSummonAllowInCombat;
+    dials.allowMasterDead = sPlayerbotAIConfig.ownedBotSummonAllowMasterDead;
+    dials.allowBotDead = sPlayerbotAIConfig.ownedBotSummonAllowBotDead;
+    dials.revive = sPlayerbotAIConfig.ownedBotSummonRevive;
+    dials.repair = sPlayerbotAIConfig.ownedBotSummonRepair;
+    // #842: the owner dials follow the caller's own rights (a party member summoning a world bot nobody owns raises nothing, pulls
+    // nothing out of a fight and repairs nothing).
+    TortoiseBots::SummonConditions const conditions = TortoiseBots::SummonDialsFor(dials, right.ownRights);
     TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
-        TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions, /*requireMaster*/ false);
+        TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions, /*requireMaster*/ false,
+            /*joinDestParty*/ true);
     if (!outcome.started)
     {
         Refuse(player, "summon", outcome.code.c_str(),
@@ -1022,7 +1050,8 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     }
 #else
     h3::Rec rec("summon");
-    bool const started = h4::TeleportBotNextTo(bot, player, false, rec);   // no revive for players (D-8)
+    // No revive for players (D-8); `joinDestParty`: the instance party change, made only by a teleport that starts (#842).
+    bool const started = h4::TeleportBotNextTo(bot, player, false, rec, nullptr, false, false, false, /*joinDestParty*/ true).started;
     if (!started)
     {
         std::string refusal, text;
@@ -1031,7 +1060,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
 #endif
-    SummonStamps()[bot->GetGUID().GetCounter()] = nowMs;   // D-8: stamped only by a summon that started
+    StampSummon(caller, bot->GetGUID().GetCounter(), nowMs);   // D-8: stamped only by a summon that started
     Say(player, "TortoiseBots: summon " + bot->GetName() + ": ok started; it arrives next to you");
     return true;
 }
@@ -1082,10 +1111,10 @@ bool HereDestinationRefused(Player* player, Player* bot, Caller const& caller, R
         return true;
     }
     std::uint32_t left = 0;
-    if (SummonCooldownLeft(nowMs, SummonStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
+    if (SummonCooldownLeft(nowMs, SummonStampOf(caller, bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
     {
         code = "on-cooldown";
-        text = "that bot was summoned moments ago; try again in " + std::to_string(left) + " s";
+        text = "you summoned that bot moments ago; try again in " + std::to_string(left) + " s";
         return true;
     }
     return false;
@@ -1270,7 +1299,7 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
                     h3::Rec rec("teleport");
                     if (h4::TeleportBotNextTo(bot, player, false, rec, nullptr, false, false, /*movePet*/ true))
                     {
-                        SummonStamps()[bot->GetGUID().GetCounter()] = nowMs;   // a `here` is a summon: no chaining
+                        StampSummon(caller, bot->GetGUID().GetCounter(), nowMs);   // a `here` is a summon: no chaining
                         note = "; it arrives next to you";
                     }
                     else
@@ -2015,6 +2044,9 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
     facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     if (HireLifecycle::Instance().IsHired(guid))
         facts.hirer = HireLifecycle::Instance().GetMaster(guid).GetCounter();
+    // #842: a world pool bot nobody owns: not an alt, not a hire, not a claimed guild bot (`.bot summon`'s party reach, DecideSummon).
+    facts.poolUnowned = BotMgr::Instance().IsPoolBot(guid) && !BotMgr::Instance().IsOwnedBot(guid) &&
+        !HireLifecycle::Instance().IsHired(guid) && !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(guid.GetCounter()));
     return facts;
 }
 

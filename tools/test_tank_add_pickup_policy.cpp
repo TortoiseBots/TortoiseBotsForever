@@ -1,5 +1,7 @@
 #include "../ai/playerbot/MainTankPolicy.h"
 #include "../ai/playerbot/TankAddPickupPolicy.h"
+#include "../ai/playerbot/policy/combat/AttackerOfNonTankPolicy.h"
+#include "../ai/playerbot/policy/combat/DpsTargetPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -67,6 +69,25 @@ int main()
         CHECK(!OffTankPeelsToAdds(true, 2));
         CHECK(!OffTankPeelsToAdds(true, 3));
         std::cout << "  [PASS] explicit MT sticks, off-tanks peel, lone tank unchanged\n";
+    }
+
+    // (4) #847 review: an add lands after the tank reached the pull's anchor. The tank holds the pulled mob (it is
+    // coming for the tank), so it peels to the loose add (TankAssistTrigger), the healer's add before a damage
+    // dealer's; the anchor then lets go (PullAnchorDoneTrigger: the tank's current target is not moving, pinned in
+    // forever/tools/test_846_run_hold_wiring.py), and the damage bots follow the tank's target: the run's skull on the
+    // pulled mob steps aside (SkullYieldsToTank).
+    {
+        bool const holds = TankHoldsCurrentTarget(true, false, false); // the pulled mob's victim is the tank
+        CHECK(holds);
+        CHECK(TankPeelsToLooseAdd(holds, 90.0f, 25.0f));
+        CHECK(!TankPeelsToLooseAdd(holds, 20.0f, 25.0f)); // a pulled mob nearly dead is finished first
+        int const onHealer = ai::TankLooseAddVictimRank(true, true);
+        int const onDamage = ai::TankLooseAddVictimRank(true, false);
+        CHECK(ai::TankLooseAddBetter(onHealer, 20.0f, onDamage, 5.0f));
+        CHECK(!ai::TankLooseAddBetter(onDamage, 5.0f, onHealer, 20.0f));
+        // The tank's target is now the add, not the skulled pulled mob: damage assists the tank.
+        CHECK(ai::SkullYieldsToTank(true, true, false));
+        std::cout << "  [PASS] add after the anchor: the tank peels to it, the damage follows the tank\n";
     }
 
     std::cout << "All tank add-pickup checks PASSED!\n";

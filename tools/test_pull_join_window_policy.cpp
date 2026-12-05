@@ -76,7 +76,7 @@ struct Bot
     }
 
     // PausePartyDpsForPull -> PlayerbotAI::StartPullWindow
-    void Hold(std::time_t now, unsigned seconds, bool leadKeyed = false, unsigned minSeconds = 0)
+    void Hold(std::time_t now, unsigned seconds, bool leadKeyed = false, unsigned minSeconds = 0, std::uint64_t puller = 0)
     {
         anchor = true;
         unsigned const previous = waitSeconds;
@@ -89,7 +89,17 @@ struct Bot
             added |= 1u << i;
         }
         waitSeconds = seconds;
-        window.Start(now, added, previous, leadKeyed, minSeconds);
+        window.Start(now, added, previous, leadKeyed, minSeconds, false, puller);
+    }
+
+    // PullEndAction -> LandPullPartyLate -> PlayerbotAI::LandPullWindowLate
+    bool PullEndLanding(ai::PullEndLandingFacts const& f)
+    {
+        unsigned seconds = waitSeconds;
+        if (!ai::PullEndLandsWindow(window, seconds, f))
+            return false;
+        waitSeconds = seconds;
+        return true;
     }
 
     // RestampPullParty (landing / pullback tank back)
@@ -771,6 +781,174 @@ int main()
         CHECK(!w.fightStart && w.leadKeyed && !w.landed && w.minSeconds == 5);
     }
     std::cout << "  [PASS] chain_run_leader_onto_fight_start_takes_the_latest_kind\n";
+
+    // party_add_release_survives_a_later_restamp (#847 review, high): a pullback's pull lands, an add lands on a
+    // party member, and then the pull end narrows and restamps the windows still open (RestampPullParty). A held bot
+    // that already released on the add has no window left: the restamp, which only reaches bots with a window, gives
+    // it no delay back. A held bot whose own trigger has not run yet still reads the add on its next tick whatever its
+    // fresh clock says: the add is checked before the landing and the clock.
+    {
+        Bot released;
+        released.Hold(100, 13, true, 5);
+        released.Land(102);
+        ai::PullLeadFacts f;
+        f.landed = released.window.landed; f.tankAlive = true; f.minSeconds = 5;
+        f.partyMemberHit = true; f.packUnits = 2; f.packOnTank = 1;
+        f.elapsedSeconds = 1;
+        CHECK(std::string(ai::PullLeadReleaseReason(f)) == "party-add");
+        released.End(); // ReleasePullHoldAction -> PlayerbotAI::EndPullWindow("party-add")
+        CHECK(!released.window.Running());
+        released.Land(104); // the pull end's restamp: HasPullWindow() is false, so nothing restarts
+        CHECK(!released.window.Running() && released.window.start == 0 && !released.window.landed);
+
+        Bot pending;
+        pending.Hold(100, 13, true, 5);
+        pending.Land(102);
+        pending.Land(104); // the pull end's restamp reaches it before its own trigger ran: a fresh clock
+        CHECK(pending.window.Running() && pending.window.start == 104);
+        f.landed = pending.window.landed;
+        f.elapsedSeconds = 0;
+        CHECK(std::string(ai::PullLeadReleaseReason(f)) == "party-add");
+        f.landed = false; // a pullback window the tank has not come back to yet: the add still releases it
+        CHECK(std::string(ai::PullLeadReleaseReason(f)) == "party-add");
+    }
+    std::cout << "  [PASS] party_add_release_survives_a_later_restamp\n";
+    // An ordered pull (`.tb order ... pull`): lead-keyed 15 s window, join
+    // delay 3 s, opened by tank 7 at t=100. The tank walks 6 s and pulls with
+    // an instant Judgement at t=106; its own fight takes the next tick, so
+    // the shot poll never sees the landing and the pull end at t=108 is the
+    // first to know.
+    constexpr std::uint64_t kTank = 7;
+    auto instantFacts = []()
+    {
+        ai::PullEndLandingFacts f;
+        f.mobOnTank = true;
+        f.tankGuid = kTank;
+        f.landedAt = 106;
+        f.now = 108;
+        return f;
+    };
+    auto packOnTank = [](Bot const& b, std::time_t now)
+    {
+        ai::PullLeadFacts f;
+        f.landed = b.window.landed;
+        f.elapsedSeconds = static_cast<unsigned>(now - b.window.start);
+        f.minSeconds = b.window.minSeconds;
+        f.tankAlive = true;
+        f.packUnits = 2; f.packOnTank = 2;
+        return f;
+    };
+
+    // instant_opener_landing_at_pull_end_releases_held_dps
+    {
+        Bot b;
+        b.Hold(100, 15, true, 3, kTank);
+        CHECK(b.PullEndLanding(instantFacts()));
+        CHECK(b.window.landed);
+        CHECK(b.window.start == 106);
+        // Every mob on the tank, the join delay past the landing: released.
+        CHECK(ai::PullLeadReleaseReason(packOnTank(b, 109)) != nullptr);
+        CHECK(std::string(ai::PullLeadReleaseReason(packOnTank(b, 109))) == "tank-first");
+        CHECK(ai::PullLeadReleaseReason(packOnTank(b, 108)) == nullptr);
+    }
+    std::cout << "  [PASS] instant_opener_landing_at_pull_end_releases_held_dps\n";
+
+    // late_landing_never_ends_the_window_later
+    {
+        // Counted from the landing (the cast), and the window still runs out
+        // exactly when it would have without the landing: t=115.
+        Bot b;
+        b.Hold(100, 15, true, 3, kTank);
+        CHECK(b.PullEndLanding(instantFacts()));
+        CHECK(!b.Tick(114) && b.window.Running());
+        CHECK(b.Tick(115));
+
+        // No cast time known: counted from the pull end, same end.
+        Bot n;
+        n.Hold(100, 15, true, 3, kTank);
+        ai::PullEndLandingFacts f = instantFacts();
+        f.landedAt = 0;
+        CHECK(n.PullEndLanding(f));
+        CHECK(n.window.start == 108 && n.waitSeconds == 7);
+        CHECK(!n.Tick(114));
+        CHECK(n.Tick(115));
+
+        // A cast time from before the window (an older pull): the window's start.
+        Bot e;
+        e.Hold(100, 15, true, 3, kTank);
+        f = instantFacts();
+        f.landedAt = 90;
+        CHECK(e.PullEndLanding(f));
+        CHECK(e.window.start == 100 && e.waitSeconds == 15);
+
+        // A landing at or after the window's end changes nothing.
+        Bot l;
+        l.Hold(100, 15, true, 3, kTank);
+        f = instantFacts();
+        f.landedAt = 115; f.now = 116;
+        CHECK(!l.PullEndLanding(f));
+        CHECK(!l.window.landed && l.window.start == 100 && l.waitSeconds == 15);
+
+        // The shot poll already saw the landing at t=106: the pull end keeps
+        // that first clock.
+        Bot s;
+        s.Hold(100, 15, true, 3, kTank);
+        s.Land(106);
+        s.waitSeconds = 15;
+        CHECK(!s.PullEndLanding(instantFacts()));
+        CHECK(s.window.start == 106 && s.waitSeconds == 15);
+    }
+    std::cout << "  [PASS] late_landing_never_ends_the_window_later\n";
+
+    // late_landing_only_for_the_pulling_tanks_window
+    {
+        Bot other;
+        other.Hold(100, 15, true, 3, 9); // a second tank's pull holds this bot
+        CHECK(!other.PullEndLanding(instantFacts()));
+        CHECK(!other.window.landed && other.window.start == 100);
+
+        Bot nobody;
+        nobody.Hold(100, 15, true, 3); // no puller (a hold not opened by a tank's pull)
+        CHECK(!nobody.PullEndLanding(instantFacts()));
+        CHECK(!nobody.window.landed && nobody.window.start == 100);
+
+        Bot fight;
+        fight.window.Start(100, 1, 3, true, ai::kFightStartMinSeconds, true, kTank);
+        CHECK(!ai::PullEndLandsWindow(fight.window, fight.waitSeconds, instantFacts()));
+        CHECK(fight.window.start == 100);
+    }
+    std::cout << "  [PASS] late_landing_only_for_the_pulling_tanks_window\n";
+
+    // late_landing_leaves_engage_windows_alone
+    {
+        Bot b;
+        b.waitSeconds = 64;
+        b.window.StartEngage(100, 1, 3, 42, 4, 60);
+        b.window.pullerGuid = kTank;
+        CHECK(!b.PullEndLanding(instantFacts()));
+        CHECK(b.window.start == 100 && !b.window.landed && b.waitSeconds == 64);
+    }
+    std::cout << "  [PASS] late_landing_leaves_engage_windows_alone\n";
+
+    // late_landing_needs_the_mob_on_the_tank
+    {
+        // The shot timed out (no mob on the tank) or the pull is a pullback
+        // (the pull end narrows that window itself): no landing here.
+        Bot t;
+        t.Hold(100, 15, true, 3, kTank);
+        ai::PullEndLandingFacts f = instantFacts();
+        f.mobOnTank = false;
+        CHECK(!t.PullEndLanding(f));
+        CHECK(!t.window.landed && t.window.start == 100 && t.waitSeconds == 15);
+
+        Bot p;
+        p.Hold(100, 15, true, 3, kTank);
+        f = instantFacts();
+        f.pullback = true;
+        CHECK(!p.PullEndLanding(f));
+        CHECK(!p.window.landed && p.window.start == 100);
+    }
+    std::cout << "  [PASS] late_landing_needs_the_mob_on_the_tank\n";
 
     std::cout << "All TortoiseBots pull join window policy tests passed.\n";
     return 0;

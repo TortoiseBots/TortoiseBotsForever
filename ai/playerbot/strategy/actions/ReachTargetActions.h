@@ -18,6 +18,7 @@
 #include "playerbot/policy/pull/PullFiringPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/HunterSwitchPolicy.h"
+#include "host/bg/TbBgObjective.h"
 #include "playerbot/policy/combat/EvadeChasePolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
@@ -127,7 +128,8 @@ namespace ai
                 if (range > ATTACK_DISTANCE && !RequiresAttackableTarget())
                 {
                     float const stopDist = bot->GetDistance(target);
-                    if (RangedApproachInPosition(stopDist, range, bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)))
+                    if (RangedApproachInPosition(stopDist, range, bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)) &&
+                        !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
                     {
                         if (!bot->IsStopped())
                             ai->StopMoving();

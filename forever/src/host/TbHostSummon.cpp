@@ -100,7 +100,7 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestSummon(Player* reques
 // bot is ever summoned (the accept hook gates owned/hired). A combat summon is a reposition, never a free rez: the revive only runs
 // for a fight the switch opened, and the repair after arrival follows the same rule.
 PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* requester, Player* bot,
-    SummonConditions const& conditions, bool requireMaster)
+    SummonConditions const& conditions, bool requireMaster, bool joinDestParty)
 {
     SummonOutcome outcome;
     if (!requester || !bot)
@@ -147,7 +147,7 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
             return Refuse(outcome, "bot-dead", "the core left the bot dead");
     }
 
-    outcome = Request(requester, bot, nullptr, requireMaster, conditions.allowInCombat, conditions.allowMasterDead);
+    outcome = Request(requester, bot, nullptr, requireMaster, conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
     if (!outcome.started)
         return outcome;
 
@@ -159,7 +159,7 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
 }
 
 PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, Player* bot, Player* anchor, bool requireMaster,
-    bool allowCombat, bool allowDeadDestination)
+    bool allowCombat, bool allowDeadDestination, bool joinDestParty)
 {
     SummonOutcome outcome;
     if (!requester || !bot)
@@ -196,7 +196,8 @@ PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, P
     WorldLocation const landing(origin->GetMapId(), x, y, z, origin->GetOrientation());
     h3::Rec rec("summon");
     rec.S("bot", bot->GetName()).S("to", origin->GetName());
-    h4::TeleportResult const tele = h4::TeleportBotNextTo(bot, origin, false, rec, &landing, allowCombat, allowDeadDestination, true);
+    h4::TeleportResult const tele = h4::TeleportBotNextTo(bot, origin, false, rec, &landing, allowCombat, allowDeadDestination, true,
+        joinDestParty);
     if (!tele)
     {
         outcome.code = tele.code;

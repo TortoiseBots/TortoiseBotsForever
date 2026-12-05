@@ -28,6 +28,80 @@ HireGateFacts AllowedFacts()
 
 int main()
 {
+    // The row a role with no spec keeps as its spec: the druid's bear and cat and the shaman tank, the parser's and the raid's one
+    // rule. Every other class and role keeps nothing, so a later role write still moves the kit.
+    CHECK(DefaultHireSpecIndex(kHireClassDruid, kHireRoleTank) == 0);
+    CHECK(DefaultHireSpecIndex(kHireClassDruid, kHireRoleDps) == 3);
+    CHECK(DefaultHireSpecIndex(kHireClassDruid, kHireRoleDps) == ParseHireCommand("druid dps", 30, false).specIndex);
+    CHECK(DefaultHireSpecIndex(kHireClassDruid, kHireRoleTank) == ParseHireCommand("druid tank", 30, false).specIndex);
+    CHECK(DefaultHireSpecIndex(kHireClassDruid, kHireRoleHealer) == -1);
+    CHECK(DefaultHireSpecIndex(kHireClassShaman, kHireRoleTank) == 3);
+    CHECK(DefaultHireSpecIndex(kHireClassShaman, kHireRoleTank) == ParseHireCommand("shaman tank", 30, true).specIndex);
+    CHECK(DefaultHireSpecIndex(kHireClassShaman, kHireRoleDps) == -1);
+    CHECK(DefaultHireSpecIndex(kHireClassPaladin, kHireRoleTank) == -1);
+    CHECK(DefaultHireSpecIndex(kHireClassWarrior, kHireRoleDps) == -1);
+    CHECK(DefaultHireSpecIndex(kHireClassPriest, kHireRoleHealer) == -1);
+    CHECK(DefaultHireSpecIndex(kHireClassMage, kHireRoleDps) == -1);
+
+    // The role's tree at creation: one of the rows that fill the role, picked by the guid; both trees of a two-tree role are drawn.
+    {
+        struct RoleCase { uint8_t cls, role; int a, b; };
+        RoleCase const cases[] = {
+            { kHireClassPaladin, kHireRoleTank, 0, 0 },     // Protection only
+            { kHireClassPaladin, kHireRoleHealer, 1, 1 },   // Holy only
+            { kHireClassWarrior, kHireRoleTank, 0, 0 },
+            { kHireClassWarrior, kHireRoleDps, 1, 2 },      // Arms or Fury
+            { kHireClassPriest, kHireRoleHealer, 0, 1 },    // Holy or Discipline
+            { kHireClassShaman, kHireRoleDps, 1, 2 },       // Elemental or Enhancement
+            { kHireClassShaman, kHireRoleHealer, 0, 0 },
+            { kHireClassDruid, kHireRoleHealer, 1, 1 },     // Restoration
+            { kHireClassDruid, kHireRoleDps, 3, 3 },        // the stored cat row
+        };
+        for (RoleCase const& c : cases)
+        {
+            bool sawA = false, sawB = false, other = false;
+            for (uint32_t guid = 1; guid <= 64; ++guid)
+            {
+                int const row = RoleHireSpecIndex(c.cls, c.role, guid);
+                sawA = sawA || row == c.a;
+                sawB = sawB || row == c.b;
+                other = other || (row != c.a && row != c.b);
+            }
+            CHECK(sawA && sawB && !other);
+        }
+        CHECK(RoleHireSpecIndex(kHireClassShaman, kHireRoleTank, 7) == 3);   // a raid shaman tank slot: the tank row, as `.bot hire shaman tank`
+        CHECK(RoleHireSpecIndex(kHireClassMage, kHireRoleDps, 7) == -1);     // one-role class: the talent sync's own pick
+        CHECK(SpecTabForIndex(kHireClassPaladin, RoleHireSpecIndex(kHireClassPaladin, kHireRoleTank, 7)) == 1);
+    }
+
+    // The parser tells a typed role word from the class default, and refuses a role word a spec word contradicts.
+    {
+        HireCommandParse bare = ParseHireCommand("paladin", 30, false);
+        CHECK(bare.ok && !bare.roleWordGiven && bare.specIndex == -1);
+        HireCommandParse tank = ParseHireCommand("paladin tank", 30, false);
+        CHECK(tank.ok && tank.roleWordGiven && tank.role == kHireRoleTank && tank.specIndex == -1);
+        HireCommandParse clash = ParseHireCommand("paladin tank ret", 30, false);
+        CHECK(!clash.ok && clash.errorCode == "bad-choice");
+        CHECK(!ParseHireCommand("warrior dps prot", 30, false).ok);
+        CHECK(!ParseHireCommand("druid healer feral", 30, false).ok);
+        HireCommandParse match = ParseHireCommand("paladin tank prot", 30, false);
+        CHECK(match.ok && match.specIndex == 0);
+        HireCommandParse cat = ParseHireCommand("druid dps feral", 30, false);
+        CHECK(cat.ok && cat.specIndex == 3);
+        HireCommandParse bear = ParseHireCommand("druid tank feral", 30, false);
+        CHECK(bear.ok && bear.specIndex == 0);
+        CHECK(ParseHireCommand("shaman tank", 30, true).specIndex == 3);
+        CHECK(ParseHireCommand("shaman tank enhancement", 30, true).specIndex == 3);
+        CHECK(!ParseHireCommand("shaman tank resto", 30, true).ok);
+        // The feral tab is both roles: the word's own row decides.
+        CHECK(!ParseHireCommand("druid tank cat", 30, false).ok);
+        CHECK(!ParseHireCommand("druid dps bear", 30, false).ok);
+        CHECK(ParseHireCommand("druid tank bear", 30, false).specIndex == 0);
+        CHECK(ParseHireCommand("druid dps cat", 30, false).specIndex == 3);
+        CHECK(ParseHireCommand("druid cat", 30, false).specIndex == 3);
+        CHECK(ParseHireCommand("druid bear", 30, false).specIndex == 0);
+    }
+
     // 1. Gate order: each refusal comes with its own verdict, the cheapest first.
     {
         HireGateFacts facts = AllowedFacts();

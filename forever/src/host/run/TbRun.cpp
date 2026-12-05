@@ -40,6 +40,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
@@ -540,25 +541,6 @@ bool PartyFighting(RunRec const& rec)
     bool const playerLed = IsPlayerLed(rec);
     return combat::PartyFighting(members, playerLed, playerLed ? FightReadOf(InWorld(rec.commander)) : combat::FightRead(),
         rec.run.fighting);
-}
-
-// Run::combatDrops (CombatDropTick): the bots the policy named, held in combat by units that fight nobody. Bots only:
-// a run never clears a real player's flag. Re-read right before the stop, so a bot that engaged since the policy's
-// read keeps its fight.
-void ApplyCombatDrops(DungeonRun::Run const& run)
-{
-    for (std::string const& name : run.combatDrops)
-    {
-        Player* bot = ObjectAccessor::FindPlayerByName(name);
-        if (!bot || !bot->IsInWorld() || !BotMgr::Instance().IsBot(bot->GetGUID()) || !bot->IsAlive())
-            continue;
-        Pet* pet = bot->GetPet();
-        bool const petLive = pet && pet->IsAlive() && pet->IsInWorld();
-        if (bot->GetVictim() || !bot->getAttackers().empty() || (petLive && (pet->GetVictim() || !pet->getAttackers().empty())))
-            continue;
-        if (bot->IsInCombat() || (petLive && pet->IsInCombat()))
-            bot->CombatStopWithPets(false); // the flag only: an in-flight cast (a bandage) is not cut
-    }
 }
 
 // Issue #139: the live run of a party. A bot-led run is keyed by the party leader (the tank bot); a player-led run by its tank bot too, but the party
@@ -1534,6 +1516,98 @@ bool BagsFullForStep(RunRec const& rec, DungeonRun::Facts const& f, std::string&
     return true;
 }
 
+// The run's own combat drops (Run::combatDrops, CombatDropTick): a bot held in combat by units the group cannot
+// attack, a unit held at low hp that cannot die now, far units, another floor, or a flag nothing fights. Every name
+// is re-checked against this tick's read (DropCombatNames) for the kind it was named for, and only a bot of the
+// party is stopped: a real player is never touched. A held shape takes the `stop` order's path on that bot: out of
+// combat with its pet, its queued run work dropped, its motion and target cleared, so it stops attacking a unit the
+// party cannot finish. A flag nothing fights is only cleared: the bot has no victim there, an in-flight cast (a
+// bandage) stands, and a bot that engaged since the policy's read keeps its fight.
+// Run::heldCombatDue (HeldCombatDropTick) drops every party bot in combat, the leader included, and no bot out of it:
+// a member whose flag a unit only holds on its threat list has no engaged read to be named by, and the rest gate must
+// not wait on it. The drop is a run event (combat-drop) naming the held unit, not only a debug line.
+void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
+{
+    DungeonRun::Run const& run = rec.run;
+    auto const dropBot = [](Player* bot, bool stopped)
+    {
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive() || !BotMgr::Instance().IsBot(bot->GetGUID()))
+            return false;
+        if (stopped)
+        {
+            bot->CombatStopWithPets(true);
+            if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot); ai && ai->GetAiObjectContext())
+                ai->Reset(false);
+            bot->GetMotionMaster()->Clear();
+        }
+        else
+        {
+            if (combat::InFight(FightReadOf(bot)))
+                return false;
+            bot->CombatStopWithPets(false);       // the flag only: an in-flight cast (a bandage) stands
+        }
+        return true;
+    };
+    bool dropped = false;
+    std::vector<std::string> stopped;
+    for (std::string const& name : DungeonRun::DropCombatNames(run, facts))
+    {
+        if (!dropBot(ObjectAccessor::FindPlayerByName(name.c_str()),
+            DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged))
+            continue;
+        dropped = true;
+        stopped.push_back(name);
+    }
+    // The whole-party drop stops only the bots in the fight (HeldCombatSweepNames), and never one this tick's per-bot
+    // drop already stopped.
+    for (std::string const& name : DungeonRun::HeldCombatSweepNames(run, facts))
+    {
+        if (std::find(stopped.begin(), stopped.end(), name) != stopped.end())
+            continue;
+        dropped = dropBot(ObjectAccessor::FindPlayerByName(name.c_str()), true) || dropped;
+    }
+    if (!dropped)
+        return;
+    // The units the drop really was for: the engaged units the group cannot attack, or ones the no-kill watch proved
+    // held (CannotDieNow). A unit merely at 1 % hp is a fight until the watch proves it, and is never named held.
+    std::string why;
+    bool held = false;
+    auto const nameUnit = [&](DungeonRun::UnitFact const& u)
+    {
+        if (u.attackable && !DungeonRun::CannotDieNow(run, u.guid))
+            return;
+        std::string const one = "entry " + std::to_string(u.entry) +
+            (u.attackable ? " (held at low health)" : " (cannot be attacked)");
+        if (why.find(one) == std::string::npos)
+            why += (why.empty() ? "" : ", ") + one;
+        held = true;
+    };
+    for (DungeonRun::MemberFact const& m : facts.members)
+        for (DungeonRun::UnitFact const& u : m.engaged)
+            nameUnit(u);
+    // The party-level read names the unit even when no member's own list does (a flag held on a threat list).
+    for (DungeonRun::UnitFact const& u : facts.engagedUnits)
+        nameUnit(u);
+    if (!held)
+    {
+        // A named bot whose unit this tick's read no longer lists (the glue re-checked it) still names its drop, but a
+        // fight nothing fights (Unengaged) is no held unit: the event is for a held or unattackable unit only.
+        for (std::string const& name : run.combatDrops)
+            if (DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged)
+                held = true;
+        if (!held)
+            return;
+        why = "the units the group cannot finish";
+    }
+    if (rec.combatDropNoteMs == 0 || nowMs - rec.combatDropNoteMs >= DungeonRun::kCombatDropRepeatMs)
+    {
+        rec.combatDropNoteMs = nowMs ? nowMs : 1;
+        Note(rec, nowMs, "combat-drop",
+            run.step < (run.plan ? run.plan->steps.size() : 0) ? int32(run.step) : -1,
+            "the party's combat with " + why + " is dropped (the run goes on)");
+    }
+}
+
 // A revived member walks back the way the run walks: its follow uses the same swim route lowering (WorldPosition::getPathStepFrom). A follow
 // through water can still find no route (a follow never hands its move to the core's swim), and the party then waits for a bot that cannot come
 // back: the regroup's gather ceiling pauses the run. The teleport is a last resort (ReviveWaterPolicy.h): a bot that was revived
@@ -1768,6 +1842,23 @@ void TickRun(RunRec& rec, uint32 nowMs)
         EndEarly(rec, nowMs, DungeonRun::RunStopNote("the lead bot is in another instance of the map"));
         return;
     }
+    // A run started on a player's binding is his: when the binding ends while he is in the party (his logout past the grace, a release, the lead bot
+    // logged out with its owner) the run ends with it, it never goes on as a server-owned run with him a stranger in his own party.
+    if (!playerLed && !rec.bindingPlayer.IsEmpty())
+    {
+        if (group)
+            rec.bindingPlayerInParty = group->IsMember(rec.bindingPlayer);
+        if (partyplayers::BindingEnded(true, rec.bindingPlayerInParty, BindingPlayerOf(rec.leader) == rec.bindingPlayer))
+        {
+            std::string player = rec.bindingPlayer.ToString();
+            if (group)
+                for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                    if (slot.guid == rec.bindingPlayer)
+                        player = slot.name;
+            EndEarly(rec, nowMs, DungeonRun::RunStopNote(partyplayers::BindingEndedNote(player)));
+            return;
+        }
+    }
     if (group && !playerLed)            // a player-led run binds nothing: the bots keep the player as their commander
         SyncBinding(rec, group, lead);
     if (group && playerLed)
@@ -1781,19 +1872,27 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
 
     // A real player in the group pauses a system run until the group is bots only again (T: L6; the binding stands meanwhile). A player-led run has one by design.
+    // A bot-led run started on a player's binding carries that player; out of the world he is a player off the map for the policy, never a pause
+    // (TbRunPartyPlayersPure.h).
     bool realPlayer = false;
     if (group && !playerLed)
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (!BotMgr::Instance().IsBot(slot.guid))
                 realPlayer = true;
-    rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, realPlayer, rec.pausedForPlayer);
-    TickGiven(rec, lead, realPlayer);       // item-leg skip: a bot that left, a joined player, a give again
-    switch (SystemRun::DecideJoinStep(run.state == State::Running, run.state == State::Paused, rec.pausedForPlayer, realPlayer))
+    partyplayers::PartyVerdict const party = realPlayer ? JudgeRunParty(rec.leader, group) : partyplayers::PartyVerdict();
+    bool const pauseForPlayer = partyplayers::Waits(party);
+    rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, pauseForPlayer, rec.pausedForPlayer);
+    bool const itemsTaken = TickGiven(rec, lead, realPlayer);   // item-leg skip: a bot that left, a joined player, a give again
+    // A server-owned run keeps its old note; a player-bound one names the member it waits for, kept current while the pause lasts.
+    partyplayers::LeadCommander const commander = pauseForPlayer ? ReadLeadCommander(rec.leader) : partyplayers::LeadCommander();
+    std::string const waitNote = !pauseForPlayer ? std::string()
+        : partyplayers::PlayerBound(commander) ? partyplayers::WaitNote(commander, party) : std::string(SystemRun::kPlayerJoinedNote);
+    switch (SystemRun::DecideJoinStep(run.state == State::Running, run.state == State::Paused, rec.pausedForPlayer, pauseForPlayer))
     {
         case SystemRun::JoinStep::Pause:
-            DungeonRun::PausePlayer(run, SystemRun::kPlayerJoinedNote);
+            DungeonRun::PausePlayer(run, waitNote);
             rec.pausedForPlayer = true;
-            PauseWith(rec, "player-in-group");
+            PauseWith(rec, partyplayers::kJoinPauseCode);
             break;
         case SystemRun::JoinStep::Resume:
             rec.pausedForPlayer = false;
@@ -1801,7 +1900,15 @@ void TickRun(RunRec& rec, uint32 nowMs)
             BaselineOrders(rec);
             break;
         case SystemRun::JoinStep::None:
+            if (run.state == State::Paused && rec.pausedForPlayer && pauseForPlayer)
+                run.note = waitNote;        // the member it waits for can change under the pause; the code is the same word for all of them
             break;
+    }
+    // The binding player carried and the run's items taken back for him: no join pause covers it, so the run says so and waits for a resume.
+    if (partyplayers::PausesForTakenItems(itemsTaken, pauseForPlayer, run.state == State::Running))
+    {
+        std::string const warn = plan ? CheckStartNeeds(lead, *plan, run.step).warn : std::string();
+        DungeonRun::Pause(run, partyplayers::TakenItemsNote(party.bindingPlayer, warn));
     }
 
     // ---- paused: only the pauses that end by themselves are watched ----
@@ -1979,16 +2086,24 @@ void TickRun(RunRec& rec, uint32 nowMs)
         Observe(rec, nowMs, &facts);
         return;
     }
+    // The drops are this tick's outputs: the drivers set them (CombatDropTick, HeldCombatDropTick). A player-led
+    // driver that returns before the policy (no step picked, the player away) must not replay an older tick's drop on
+    // bots that have engaged since; the watch's own map (Run::combatDrop) stays for its grace and spacing.
+    run.combatDrops.clear();
+    run.combatDropWedged.clear();
+    run.heldCombatDue = false;
     // Decision capture wraps the bot-led policy tick only: a player-led run is a different driver (TB's hook sites).
     uint64_t const captureKey = CaptureKey(rec.leader);
     if (!playerLed)
         DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
     std::string const order = playerLed ? PlayerLed::Tick(run, rec.pl, facts, anchor, dt) : DungeonRun::Tick(run, facts, dt);
     if (!playerLed)
-    {
         DecisionCaptureService::Instance().AfterTick(captureKey, run, order);
-        ApplyCombatDrops(run);
-    }
+    // The policy's combat drops (Run::combatDrops, Run::heldCombatDue): bots the run named for a combat the party
+    // cannot finish (an unfought flag, a unit the watch proved held, far units, another floor), and every party bot
+    // when the held fight's bound is due. Both drivers carry them out at once, bots only (a player-led run's real
+    // player is never touched); DropCombatNames re-checks each name for the kind it was named for.
+    ApplyCombatDrops(rec, facts, nowMs);
     // G8 (item 5): the regroup's gather ceiling ended in a pause. A revived member that is still walking back (or drinking first) is waited for a bounded time more
     // by the policy's own resume (a fresh regroup, its gather ceiling sized by the farthest bot), instead of a pause nobody asked for; the host has no `summon`
     // (decision D3), this is the choice that does less.
@@ -2318,7 +2433,8 @@ void RestoreRelogOnLogin(Player* bot)
 // of that leader's run: bots only, into the same party, when it has a free seat and the bot is still free. Anything else drops the entry.
 void RejoinRelogOnStart(Player* leader, Group* group, uint32 nowMs)
 {
-    // A run that still runs (the login kept the entry for exactly that) owns the party until it ends; a mixed party is refused by the start anyway.
+    // A run that still runs (the login kept the entry for exactly that) owns the party until it ends. A party with a real player in it (a binding
+    // player's own) is never touched here: its bots come back through his binding.
     RunRec* active = Find(leader->GetGUID());
     if ((active && !Ended(*active)) || PartyHasPlayer(group))
         return;
@@ -2791,14 +2907,27 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     std::vector<std::vector<ai::RunBagPick>> bagPicks;    // the exact stacks each member's cleanup may throw out, selected before the roles move
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
     {
+        bool const realPlayer = !BotMgr::Instance().IsBot(slot.guid);
+        if (realPlayer)
+        {
+            partyplayers::Member const real = ReadMember(BindingPlayerOf(leader->GetGUID()), slot.guid, slot.name);
+            partyplayers::StartVerdict const judged = partyplayers::StartRefusal(ReadLeadCommander(leader->GetGUID()), real);
+            std::string const code = judged.code;
+            if (code == "not-bot")
+                return refuse("not-bot", judged.detail);
+            if (code == "player-away")
+                return refuse("player-away", judged.detail);
+            if (code == "player-in-group")
+                return refuse("player-in-group", judged.detail);
+        }
         Player* member = InWorld(slot.guid);
         if (!member)
             return refuse("not-bot", slot.name + " is not in the world (an offline member left by an old group keeps the run from starting: `.tb ungroup " + slot.name +
                 "` it once it is online, then form the party again)");
-        if (!BotMgr::Instance().IsBot(slot.guid))
-            return refuse("player-in-group", slot.name + " is not a host bot: a run is for bots only");
         if (member->GetMapId() != plan->map || member->GetInstanceId() != leader->GetInstanceId())
             return refuse("wrong-map", slot.name + " is not in the leader's instance of map " + std::to_string(plan->map));
+        if (realPlayer)
+            continue;           // a player of a player-bound run brings his own bags and is never ordered, bound or cleared
         // S9 (C9, spec 5d): every member starts with room for the loot of a dungeon. The floor is judged after the party's own junk cleanup below.
         bagParty.push_back(member);
         bagPicks.emplace_back();
@@ -2933,6 +3062,8 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     }
     rec->run.liveTactics = &ai::GetBossTactics();
     rec->instanceId = leader->GetInstanceId();     // R6 (review item 4)
+    rec->bindingPlayer = BindingPlayerOf(leader->GetGUID());
+    rec->bindingPlayerInParty = !rec->bindingPlayer.IsEmpty() && group->IsMember(rec->bindingPlayer);
     h3::HoldRunLead(leader->GetGUID(), true);      // R6 (review item 5)
     rec->lastTickMs = nowMs;
     BaselineOrders(*rec);
@@ -3185,9 +3316,12 @@ StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)
     Group* group = lead ? lead->GetGroup() : nullptr;
     if (group)
     {
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (!IsPlayerLed(rec) && !BotMgr::Instance().IsBot(slot.guid))
-                return refuse("player-in-group", slot.name + " is in the group: the run waits until the group is bots only again");
+        if (!IsPlayerLed(rec))
+        {
+            partyplayers::PartyVerdict const party = JudgeRunParty(rec.leader, group);
+            if (partyplayers::Waits(party))
+                return refuse("player-in-group", partyplayers::WaitNote(ReadLeadCommander(rec.leader), party));
+        }
         // The pause reason of a method changed under the run ends only on group loot or need-before-greed: a resume with the method still wrong would pause again at once.
         std::string methodWhy;
         if (!tasks::RunLootMethodOk(tasks::PolicyLootMethod(uint32(group->GetLootMethod())), methodWhy))

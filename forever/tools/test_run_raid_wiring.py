@@ -292,7 +292,13 @@ def check_boundaries():
                "ai/playerbot/strategy/values/AttackerOfNonTankTargetValue.cpp", "runtime/CommandedGroupQuery.h",
                # The bot-only battleground seeder is the battleground feature's own code: the queue policy and the
                # join/leave policy change with it.
-               "ai/playerbot/policy/bg/BgJoinLeavePolicy.h", "ai/playerbot/policy/bg/BgQueuePolicy.h"}
+               "ai/playerbot/policy/bg/BgJoinLeavePolicy.h", "ai/playerbot/policy/bg/BgQueuePolicy.h",
+               # The battleground objective play is that feature's own code: its Warsong Gulch and Arathi Basin policies,
+               # the id and distance tables the three battleground rounds share, the shared move gate, and the reach stop
+               # that lets a flag carrier's walk survive the fight.
+               "ai/playerbot/policy/bg/AbObjectivePolicy.h", "ai/playerbot/policy/bg/WsgObjectivePolicy.h",
+               "ai/playerbot/policy/bg/BgIds.h", "ai/playerbot/policy/bg/BgLimits.h",
+               "ai/playerbot/policy/bg/BgObjectiveMove.h", "ai/playerbot/strategy/actions/ReachTargetActions.h"}
 
     def perf_guard_only(name, base_sha):
         """True when the shared file's change is only perf-guard instrumentation and its config read."""

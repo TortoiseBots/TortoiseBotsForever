@@ -307,18 +307,18 @@ void TakeGiven(RunRec& rec, ObjectGuid bot)
     }
 }
 
-void TickGiven(RunRec& rec, Player* lead, bool realPlayer)
+bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
 {
     if (!lead)
-        return;
+        return false;
     // Nothing held and nothing the current step needs: no party read this tick (most runs have no need rows at all).
     if (rec.given.empty() && (!rec.giveRun || !rec.run.plan || RunItemNeed::PlanNeedItems(*rec.run.plan, rec.run.step).empty()))
-        return;
+        return false;
     RunItemNeed::GiveTickIn in;
     in.giveRun = rec.giveRun;
     in.realPlayer = realPlayer;
     in.botKeys = sPlayerbotAIConfig.dungeonRunBotKeysForPlayers;
-    in.system = false;      // the host has no system binding under a run; the join pause is the run's own (TbRun.cpp)
+    in.system = false;      // the host has no system binding under a run; its plan's pauseForPlayer goes back to TickRun
     in.running = rec.run.state == DungeonRun::State::Running && !rec.stopped;
     in.done = Ended(rec) || rec.run.state == DungeonRun::State::Done;
     for (auto const& entry : rec.given)
@@ -351,6 +351,7 @@ void TickGiven(RunRec& rec, Player* lead, bool realPlayer)
             sPlayerbotAIConfig.dungeonRunGiveItems, sPlayerbotAIConfig.dungeonRunBotKeysForPlayers);
         GiveNeeded(rec, lead, again.give);
     }
+    return plan.takeAll && plan.pauseForPlayer;
 }
 
 void CleanupGivenOnLogin(Player* player)

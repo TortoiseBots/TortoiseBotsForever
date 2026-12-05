@@ -36,6 +36,24 @@ class TalentBuildsTest(unittest.TestCase):
     def test_header_matches_csv(self):
         self.assertEqual(tb.header_steps(open(tb.HEADER).read()), tb.table_steps(tb.read_csv(tb.BUILDS)))
 
+    def test_every_build_leads_in_its_own_tree(self):
+        """From its first point to its last, each build's own tree holds the most points (PickSpecTabForBot's tie goes to the lower
+        tab), so once a role hire's first point is spent the points alone keep it in its tree (SpendForcedTab)."""
+        names = {v: k for k, v in tb.CLASS_IDS.items()}
+        plans = {}
+        for cls_id, tab, step_id, rank in tb.header_steps(open(tb.HEADER).read()):
+            plans.setdefault((cls_id, tab), []).extend([step_id] * rank)
+        self.assertEqual(len(plans), 27)
+        for (cls_id, tab), points in plans.items():
+            tree = self.trees[names[cls_id]]
+            counts = [0, 0, 0]
+            for i, step_id in enumerate(points, 1):
+                node = tb.resolve(tree, step_id)
+                self.assertIsNotNone(node, (names[cls_id], tab, step_id))
+                counts[node['tab']] += 1
+                leader = max(range(3), key=lambda t: (counts[t], -t))
+                self.assertEqual(leader, tab, '%s tab %d point %d: %s' % (names[cls_id], tab, i, counts))
+
     def test_rank_over_max_is_caught(self):
         steps = list(self.builds[('warrior', 'arms')])
         itm = self.step_id(self.node('warrior', 'Improved Tactical Mastery'))  # max 3 on Forever, 5 in Talent.db2

@@ -221,6 +221,43 @@ namespace ai
     }
     inline bool PullLeadReleases(PullLeadFacts const& f) { return PullLeadReleaseReason(f) != nullptr; }
 
+    // The tank's pull end finds the mob it pulled on it. An instant opener (a
+    // paladin's Judgement) lands at the cast, and the tank's own fight takes
+    // the next tick before the pull's shot poll runs again, so the pull end
+    // can be the first to see the landing.
+    struct PullEndLandingFacts
+    {
+        bool mobOnTank = false;      // the pulled mob's victim is the tank, or the tank has threat on it
+        bool pullback = false;       // a pullback: the pull end narrows its window itself (RestampPullParty)
+        std::uint64_t tankGuid = 0;  // the tank whose pull ended
+        std::time_t landedAt = 0;    // the opener's cast, 0 when unknown (then now)
+        std::time_t now = 0;
+    };
+
+    // Count that landing on a held bot's window: only the window this tank's
+    // pull opened, and only if nothing saw the landing yet. It counts from
+    // the landing, not from the pull end, and the window's ceiling stays where
+    // it was: waitSeconds ("wait for attack time") shrinks by the time the
+    // landing came after the window's start. False: nothing changed.
+    inline bool PullEndLandsWindow(PullJoinWindow& w, unsigned& waitSeconds, PullEndLandingFacts const& f)
+    {
+        if (!f.mobOnTank || f.pullback || !f.tankGuid)
+            return false;
+        if (!w.Running() || w.engage || w.fightStart || w.landed || w.pullerGuid != f.tankGuid)
+            return false;
+        std::time_t const end = w.start + static_cast<std::time_t>(waitSeconds);
+        std::time_t landedAt = f.landedAt ? f.landedAt : f.now;
+        if (landedAt > f.now)
+            landedAt = f.now;
+        if (landedAt < w.start)
+            landedAt = w.start;
+        if (landedAt >= end)
+            return false;
+        waitSeconds = static_cast<unsigned>(end - landedAt);
+        w.Restamp(landedAt, true);
+        return true;
+    }
+
     struct FightStartHoldFacts
     {
         bool runningRun = false;       // TortoiseBots::BotCommands::IsInRunningDungeonRun(bot)

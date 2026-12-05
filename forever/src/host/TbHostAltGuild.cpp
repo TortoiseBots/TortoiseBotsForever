@@ -206,9 +206,11 @@ void LoadConfig()
     {
         // Going off means nothing pending: an offer copied before the switch went off must not be acted on if it is
         // turned back on hours later. A reload while it was already off leaves a pool bot's captured offer alone.
+        // The invite slots are not cleared here: they are shared with pool bots and hires, whose party invites must
+        // survive this switch; an owned alt's invite sender is dropped when BotMgr turns its sink off right after
+        // this (BotSession::SetGuildOfferSink(false)).
         detail::OfferSlots& slots = detail::Slots();
         std::lock_guard<std::mutex> lock(slots.lock);
-        slots.invites.clear();
         slots.charters.clear();
     }
 }

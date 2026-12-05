@@ -95,7 +95,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb lfg join <dungeon id> <tank\|healer\|dps>` | Put the sender's own character in the module's dungeon-fill queue as a group leader. |
 | `.tb lfg status [<player>]` | Show who is queued, the dungeon, the role, what is still needed and which bots filled it. |
 | `.tb lfg leave` | Leave the fill queue and release its bots. |
-| `.tb bg status` | Show the battleground bots: queues, brackets, instances and holds. |
+| `.tb bg status` | Show the battleground bots: queues, brackets, instances, holds, and each WSG/AB bot's role, objective, step why and node. |
 | `.tb bg events [since=<seq>]` | Show the battleground event ring. |
 
 The player-side form is `.bot lfg join|status|leave`; it follows the same rules. Battleground fill ships on (`TortoiseBots.Bg.Enable = 1`); set it to `0` to turn the round off. Only WSG and AB are wired by default; add `av` to `TortoiseBots.Bg.Maps` for Alterac Valley, and `random` for the core's random battleground queue (which also needs every map of the core's list to be listed).

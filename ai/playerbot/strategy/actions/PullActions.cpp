@@ -100,6 +100,30 @@ void RestampPullParty(Player* tank, uint32 waitSeconds, bool narrowWindow, bool 
         memberAi->RestampPullWindow(landedNow);
     }
 }
+
+// The pull end found an ordinary pull's mob on the tank that the shot poll
+// never saw land (an instant opener: the tank's fight took the next tick):
+// the held party counts it from the opener's cast.
+void LandPullPartyLate(Player* tank, Unit* target, PullStrategy const* strategy)
+{
+    if (!tank || !target || !strategy)
+        return;
+    ai::PullEndLandingFacts facts;
+    facts.mobOnTank = target->GetVictim() == tank || target->GetThreatManager().GetThreat(tank) > 0.0f;
+    if (!facts.mobOnTank)
+        return;
+    facts.tankGuid = GuidKeyCompat(tank->GetGUID());
+    facts.now = time(0);
+    if (strategy->HasPullActionCast())
+        facts.landedAt = facts.now - static_cast<time_t>(strategy->GetPullActionCastAgeMs() / 1000);
+    for (Player* member : LiveGroupMembers(tank->GetGroup()))
+    {
+        if (!member || member == tank || !TortoiseBots::BotManager::Instance().IsBot(member->GetGUID()))
+            continue;
+        if (PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member))
+            memberAi->LandPullWindowLate(facts);
+    }
+}
 } // namespace
 
 // Chat pullback's party hold: mirrors PausePartyDpsForPull
@@ -714,6 +738,8 @@ bool PullEndAction::Execute(Event& event)
         // return-covering window placed at the command.
         if (landed && wasCommand && wasPullback)
             RestampPullParty(bot, strategy->GetCommandJoinDelay(), true, true);
+        else if (landed && !wasPullback)
+            LandPullPartyLate(bot, pullTarget, strategy);
 
         // Remove the saved pull position
         AiObjectContext* context = ai->GetAiObjectContext();

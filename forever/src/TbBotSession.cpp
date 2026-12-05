@@ -89,6 +89,13 @@ bool BotSession::BeginLogin(ObjectGuid characterGuid)
     return true;
 }
 
+void BotSession::SetGuildOfferSink(bool on)
+{
+    _guildOfferSink.store(on, std::memory_order_relaxed);
+    if (!on)
+        tbhost::altguild::ForgetGuildInvite(_characterGuid);
+}
+
 void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 {
     // The guild offers are copied before the engine test, in both builds: a bot may have no brain yet (the login is

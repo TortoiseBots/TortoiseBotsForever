@@ -118,8 +118,9 @@ public:
     bool CastResultSink() const { return _castResultSink.load(std::memory_order_relaxed); }
 
     // Guild invites and petition offers are copied into the host's slot while this is on (an owned alt with
-    // TortoiseBots.World.AltGuildAccept on). Any thread; no game action is taken on the sending thread.
-    void SetGuildOfferSink(bool on) { _guildOfferSink.store(on, std::memory_order_relaxed); }
+    // TortoiseBots.World.AltGuildAccept on). Any thread; no game action is taken on the sending thread. Turning it
+    // off drops the bot's captured invite sender, so no tick reads a sender captured before the switch went off.
+    void SetGuildOfferSink(bool on);
     bool GuildOfferSink() const { return _guildOfferSink.load(std::memory_order_relaxed); }
     // Petition offers for a bot that is not an owned alt (pool bots, free bots, hired companions): its charter answer
     // runs on the world tick. Any thread; no game action is taken on the sending thread.

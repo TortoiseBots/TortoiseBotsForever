@@ -27,6 +27,8 @@ struct Selection
     uint8 gender = 0;
     uint8 role = 0;        // ai::BOT_ROLE_* bit; 0 = the class default
     int specIndex = -1;    // row of the recruiter spec menu (runtime/HireSpecPolicy.h); -1 = the role default
+    bool roleGiven = false; // the role was asked for (a role word, a raid slot), not the class default: specIndex -1 then
+                            // spends the first talents on one of that role's trees (RoleHireSpecIndex)
     uint8 gearTier = 0;    // 0 = levelled kit, 1.. = contract sets (TbHireTiers.h)
     uint8 level = 0;       // 0 = the hirer's level (runtime/HireLevelPolicy.h clamps)
     bool anyFaction = false;

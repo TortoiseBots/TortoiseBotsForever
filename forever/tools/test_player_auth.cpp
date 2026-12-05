@@ -198,6 +198,39 @@ int main()
         CHECK(std::string_view(p::CodeOf(p::DecideOwnerOrHirer(other, hire))) == "not-yours");
     }
 
+    // `.bot summon` also reaches a world pool bot nobody owns in the caller's own party (#842): only `not-yours` is widened, so a
+    // running run still refuses, a bot outside the caller's party stays refused, and another player's alt or hire is never reached.
+    // The cases of every caller are forever/tools/test_summon_authority.cpp.
+    // case: summon_reaches_unowned_party_bot_not_run_or_strangers_alt
+    {
+        p::Caller player{false, 42, 100};
+        p::BotFacts worldBot;
+        worldBot.isBot = true;
+        worldBot.account = 0;             // a pool bot: not the caller's Battle.net account, no hirer
+        worldBot.master = 0;
+        worldBot.poolUnowned = true;
+        CHECK(p::DecideOwnerOrHirer(player, worldBot) == p::Verdict::NotYours);
+        CHECK(p::DecideSummon(player, worldBot, true).verdict == p::Verdict::Allowed);
+        CHECK(!p::DecideSummon(player, worldBot, true).ownRights);
+        CHECK(p::DecideSummon(player, worldBot, false).verdict == p::Verdict::NotYours);
+        p::BotFacts inRun = worldBot;
+        inRun.inRun = true;
+        CHECK(p::DecideSummon(player, inRun, true).verdict == p::Verdict::InRun);
+        p::BotFacts notBot;
+        CHECK(p::DecideSummon(player, notBot, true).verdict == p::Verdict::NotABot);
+        p::BotFacts othersPoolBot = worldBot;
+        othersPoolBot.master = 999;         // a pool bot another player invited
+        CHECK(p::DecideSummon(player, othersPoolBot, true).verdict == p::Verdict::NotYours);
+        p::BotFacts strangersAlt = worldBot;
+        strangersAlt.poolUnowned = false;   // another player's alt in the caller's party
+        CHECK(p::DecideSummon(player, strangersAlt, true).verdict == p::Verdict::NotYours);
+        p::BotFacts owned;
+        owned.isBot = true;
+        owned.account = 42;
+        CHECK(p::DecideSummon(player, owned, false).verdict == p::Verdict::Allowed);
+        CHECK(p::DecideSummon(player, owned, false).ownRights);
+    }
+
     // case: hire_in_run_refused_even_for_hirer
     {
         p::Caller hirer{false, 42, 100};

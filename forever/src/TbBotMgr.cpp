@@ -46,6 +46,7 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceScript.h"
+#include "InstanceLockMgr.h"
 #include "GridNotifiersImpl.h"
 #include "ObjectMgr.h"
 #include "CharacterCache.h"
@@ -251,6 +252,56 @@ uint32 BotMgr::FreeBotsOnMap(uint32 mapId) const
     return count;
 }
 
+// #842: Map::PlayerCannotEnter's rules for `who` entering the copy `copy`, read piece by piece for that copy and with no party change, so
+// `.bot summon` can decide (h4::PlanSummonParty) on the state its join would make before it makes it. The difficulty is the copy's own;
+// the owning-party test, the encounter-in-progress test (a bot is let in) and the hourly instance count (bots are not counted) are not
+// read here: the rule owns the first, the core waives the other two for a bot. Player::Satisfy reads the bot's own party for the entry
+// conditions' difficulty and the achievement leader; the core's own check in Player::TeleportTo, on the real party, stays the backstop.
+BotMgr::CopyEntryFacts BotMgr::ReadCopyEntry(Player* who, Map* copy)
+{
+    CopyEntryFacts facts;
+    InstanceMap* const instance = copy ? copy->ToInstanceMap() : nullptr;
+    if (!who || !instance || who->IsGameMaster())
+        return facts;
+    uint32 const mapId = instance->GetId();
+    MapEntry const* entry = instance->GetEntry();
+    MapDifficultyEntry const* mapDiff = sDB2Manager.GetDownscaledMapDifficultyData(mapId, instance->GetDifficultyID());
+    if (!entry || !mapDiff)
+    {
+        facts.accessCode = "difficulty";
+        facts.accessText = "the instance has no difficulty row the bot could enter by";
+        return facts;
+    }
+    TransferAbortParams params(TRANSFER_ABORT_NONE);
+    if (!who->Satisfy(sObjectMgr->GetAccessRequirement(mapId, Difficulty(mapDiff->DifficultyID)), mapId, &params, true))
+    {
+        if (!params)
+            params.Reason = TRANSFER_ABORT_ERROR;
+        facts.accessText = EntryRefusalText(params, mapId, who);
+        facts.accessCode = EntryRefusalCode(params, facts.accessText);
+    }
+    facts.needsRaidGroup = entry->IsRaid() && entry->Expansion() >= sWorld->getIntConfig(CONFIG_EXPANSION) &&
+        !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID);
+    facts.full = instance->GetPlayersCountExceptGMs() >= instance->GetMaxPlayers();
+    if (InstanceLock const* lock = instance->GetInstanceLock())
+        if (TransferAbortReason const reason = sInstanceLockMgr.CanJoinInstanceLock(who->GetGUID(), { entry, mapDiff }, lock); reason != TRANSFER_ABORT_NONE)
+        {
+            TransferAbortParams denied(reason);
+            facts.lockText = EntryRefusalText(denied, mapId, who);
+            facts.lockCode = EntryRefusalCode(denied, facts.lockText);
+        }
+    if (uint32 const cap = world::FreeMapCapFor(entry->IsDungeon(), entry->IsRaid(), entry->MaxPlayers, Instance().GetFreeMapCaps()))
+    {
+        uint32 const present = Instance().FreeBotsOnMap(mapId);
+        if (present >= cap)
+        {
+            facts.freeCapReached = true;
+            facts.freeCapText = Trinity::StringFormat("map {} already holds {} free bot(s): the cap is {}", mapId, present, cap);
+        }
+    }
+    return facts;
+}
+
 // Returns "" when the core has no objection (or the map is not a dungeon), else the reason in words.
 std::string BotMgr::CanEnterMap(Player* who, uint32 mapId)
 {
@@ -310,7 +361,7 @@ void BotMgr::LoadConfig()
     for (auto& entry : _bots)
         if (entry.second.session)
         {
-            entry.second.session->SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled());
+            entry.second.session->SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : _guildsEnabled);
             entry.second.session->SetCharterOfferSink(!entry.second.owned && _guildsEnabled);
         }
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
@@ -480,11 +531,15 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     bot.ownerBnet = ownerBnet;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // An owned alt's guild offers are captured behind its switch; every other bot answers a charter offer through
-    // the host's pool/free service while guilds are on.
+    // the host's pool/free service while guilds are on. A pool bot's invites are captured too: the core keeps only
+    // the guild id, and a pool bot or a hire in a player's party answers by who sent it (TickPartyBotGuild).
     if (owned)
         bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());
     else
+    {
         bot.session->SetCharterOfferSink(_guildsEnabled);
+        bot.session->SetGuildOfferSink(_guildsEnabled);
+    }
 #endif
     // TBF-B1 (review finding 5): the API's `owner` is the Battle.net account that owns the bot's CHARACTER: the session already
     // carries it (BotSession hands WorldSession Battlenet::AccountMgr::GetIdByGameAccount(accountId) once, at login), so every path
@@ -2271,6 +2326,12 @@ void BotMgr::Update(uint32 diff)
         if (bot.masterAway)
         {
             perfguard::Work("master-away", "grace", "");
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // #796: a party bot or hire answers a guild invite during its master's grace too, so none stands on it
+            // for minutes (the party leg declines everything but its owner's own, and the owner is away).
+            if (_guildsEnabled && !bot.owned && !bot.free && me && me->IsInWorld() && !me->IsBeingTeleported())
+                tbhost::guildjoin::TickPartyBotGuild(me);
+#endif
             if (!UpdateMasterAway(bot, diff))
                 return;
         }
@@ -2379,6 +2440,8 @@ void BotMgr::Update(uint32 diff)
         // founding key is on) founds its own guild. Cheap while no invite stands and forming is off.
         if (_guildsEnabled && freePool)
             tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);
+        else if (_guildsEnabled && !bot.owned)
+            tbhost::guildjoin::TickPartyBotGuild(me);
         // A bot whose own master left its party leaves with him (the engine's `party command` row has no packet on
         // this host; the rule is FreeSocialPolicy.h, the cleanup is LeaveGroupAction's).
         if (!bot.master.IsEmpty())

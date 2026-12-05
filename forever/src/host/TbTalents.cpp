@@ -181,6 +181,9 @@ ResolvedNode const* FindStepNode(ClassTalentCache const& cache, uint32 stepId)
     return nullptr;
 }
 
+std::mutex g_roleTreeMutex;
+std::unordered_map<uint64_t, int8> g_roleTrees;
+
 int8 ForcedSpecTab(ObjectGuid guid)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -226,6 +229,7 @@ TalentsReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag, 
 
     int32 const expectedTotal = bot->GetLevel() >= 10 ? int32(bot->GetLevel()) - 9 : 0;
     int8 const forced = ForcedSpecTab(bot->GetGUID());
+    int const roleTree = RoleTree(bot->GetGUID().GetCounter());
     bool const censusSpec = g_censusSpec.load(std::memory_order_relaxed) && BotMgr::Instance().IsPoolBot(bot->GetGUID());
 
     // A respec re-spends the spec the bot already plays: the tab is picked from the points as they stand, before the
@@ -234,7 +238,7 @@ TalentsReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag, 
     report.tab = PickSpecTabForBot(
         bot->GetClass(),
         bot->GetGUID().GetCounter(),
-        forced,
+        SpendForcedTab(forced, roleTree, report.tabCounts[0], report.tabCounts[1], report.tabCounts[2]),
         report.tabCounts[0],
         report.tabCounts[1],
         report.tabCounts[2],
@@ -368,6 +372,8 @@ TalentsReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag, 
         countTabs(working);
         report.free = std::max<int32>(0, expectedTotal - report.spent);
         bot->UpdateTraitConfig(std::move(working), 0, false);
+        if (roleTree >= 0 && RoleTreeDone(forced, roleTree, report.tabCounts[0], report.tabCounts[1], report.tabCounts[2]))
+            SetRoleTree(bot->GetGUID().GetCounter(), -1);
         TC_LOG_INFO("tortoisebots", "talents: {} spent {} point(s) in {} ({}/{}/{}, total {}/{}) on {}",
             bot->GetName(), report.applied, SpecName(bot->GetClass(), report.tab),
             report.tabCounts[0], report.tabCounts[1], report.tabCounts[2],
@@ -484,6 +490,22 @@ void LogStartupSelfCheck()
         ss << "cls" << unsigned(cls) << '=' << mapped << '/' << total;
     }
     TC_LOG_INFO("server.loading", "TortoiseBots: talents self-check: {}", ss.str());
+}
+
+void SetRoleTree(uint64_t guidLow, int tab)
+{
+    std::lock_guard<std::mutex> lock(g_roleTreeMutex);
+    if (tab < 0 || tab > 2)
+        g_roleTrees.erase(guidLow);
+    else
+        g_roleTrees[guidLow] = static_cast<int8>(tab);
+}
+
+int RoleTree(uint64_t guidLow)
+{
+    std::lock_guard<std::mutex> lock(g_roleTreeMutex);
+    auto const it = g_roleTrees.find(guidLow);
+    return it != g_roleTrees.end() ? it->second : -1;
 }
 
 bool Enabled()
