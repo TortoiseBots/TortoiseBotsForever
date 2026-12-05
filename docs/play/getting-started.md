@@ -90,7 +90,7 @@ Free bots quest, grind, loot, vendor, repair, train, run capital errands, fish, 
 
 ## Guilds
 
-A free bot may accept `/ginvite` from your guild when it has no guild (`TortoiseBots.World.Guilds = 1`, on by default). It keeps living its own life. A server admin gives it [guild orders](guild-orders.md) with `.tb` (a guild leader who has no GM rights cannot): farm, buy or craft an item for the guild bank, or mail it an item to disenchant.
+A free bot may accept `/ginvite` from your guild when it has no guild (`TortoiseBots.World.Guilds = 1`, on by default). A pool bot in your party, or your hire, accepts `/ginvite` only from you (a hire only into your own guild), when you are in that guild, on its side and the guild is below 1000 members. Anyone else's invite, a party member's included, is declined at once. It keeps living its own life. A server admin gives it [guild orders](guild-orders.md) with `.tb` (a guild leader who has no GM rights cannot): farm, buy or craft an item for the guild bank, or mail it an item to disenchant.
 
 A server that turns on `TortoiseBots.World.GuildAcceptPlayers` (off by default) gets the other direction too: whisper a bot of a bot-run guild (its leader is a pool bot) `ginv`, `invite me`, `can i join` or another of the phrases on the [Whisper Commands](commands/whispers.md#guild-invite-requests) page, and it sends the normal guild invite (with `TortoiseBots.World.Guilds` on).
 

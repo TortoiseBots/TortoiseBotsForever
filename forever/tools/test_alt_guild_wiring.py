@@ -174,9 +174,15 @@ def check(src):
     if len(load) != 2:
         raise AssertionError("the host must load its switch")
     load_body = load[1].split("\n}", 1)[0]
-    for key in ("slots.invites.clear();", "slots.charters.clear();"):
-        if key not in load_body:
-            raise AssertionError("turning the switch off must drop any pending offer (%s)" % key)
+    if "slots.charters.clear();" not in load_body:
+        raise AssertionError("turning the switch off must drop any pending offer (slots.charters.clear();)")
+    # The invite slots are shared with pool bots and hires: the switch must not drop their party invites. An owned
+    # alt's invite goes when BotMgr turns its sink off (SetGuildOfferSink(false) forgets the bot's captured sender).
+    if "slots.invites.clear();" in load_body:
+        raise AssertionError("the alt switch must not clear every bot's invite slot (pool bots and hires share it)")
+    sink = code_session_cpp.split("void BotSession::SetGuildOfferSink(bool on)", 1)
+    if len(sink) != 2 or "tbhost::altguild::ForgetGuildInvite(_characterGuid);" not in sink[1].split("\nvoid ", 1)[0]:
+        raise AssertionError("turning a bot's guild sink off must drop its captured invite sender")
     if "bool Enabled();" not in code_host_h or "void LoadConfig();" not in code_host_h:
         raise AssertionError("the host header must declare LoadConfig() and Enabled()")
 
@@ -207,8 +213,8 @@ def check(src):
     # ---- 4: owned bots only, at login and on a config reload ----
     if "bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());" not in code_botmgr:
         raise AssertionError("a login must turn the sink on for an owned bot when the key is on")
-    if "SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled())" not in code_botmgr:
-        raise AssertionError("a config reload must re-apply the sink from the owned flag")
+    if "SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : _guildsEnabled)" not in code_botmgr:
+        raise AssertionError("a config reload must re-apply the sink from the owned flag (a pool bot's or hire's behind the guild key)")
     if "if (bot.owned)\n            tbhost::altguild::Tick(me);" not in code_botmgr:
         raise AssertionError("the update must tick the alt guild service for owned bots only")
     update = code_botmgr.split("void BotMgr::Update(uint32 diff)", 1)
@@ -428,9 +434,10 @@ class AltGuildWiring(unittest.TestCase):
                                                    "if (bot.free)\n            tbhost::altguild::Tick(me);")),
             ("botmgr", self.src["botmgr"].replace("bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());",
                                                    "bot.session->SetGuildOfferSink(true);")),
-            ("botmgr", self.src["botmgr"].replace("SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled())",
+            ("botmgr", self.src["botmgr"].replace("SetGuildOfferSink(entry.second.owned ? tbhost::altguild::Enabled() : _guildsEnabled)",
                                                    "SetGuildOfferSink(tbhost::altguild::Enabled())")),
-            ("host_cpp", self.src["host_cpp"].replace("slots.invites.clear();", "")),
+            ("host_cpp", self.src["host_cpp"].replace("slots.charters.clear();", "slots.charters.clear();\n        slots.invites.clear();")),
+            ("session_cpp", self.src["session_cpp"].replace("tbhost::altguild::ForgetGuildInvite(_characterGuid);", "")),
             ("host_cpp", self.src["host_cpp"].replace("slots.charters.clear();", "")),
             ("host_cpp", self.src["host_cpp"].replace("guild::DeclineInvite(", "guild::LeaveGuild(")),
             ("host_cpp", self.src["host_cpp"].replace("DecideCharter(", "DecideInvite(")),

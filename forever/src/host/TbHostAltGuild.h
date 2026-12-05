@@ -93,10 +93,18 @@ struct CharterOffers
     std::unordered_map<std::uint64_t, OfferProof> proofs;
 };
 
+// One captured guild invite: who sent it (the core keeps only the guild id) and the guild it invites to, so the
+// sender is only ever paired with the core's standing invite to that same guild.
+struct InviteCapture
+{
+    std::string inviter;
+    std::uint64_t guildId = 0;
+};
+
 struct OfferSlots
 {
     std::mutex lock;
-    std::unordered_map<std::uint32_t, std::string> invites;
+    std::unordered_map<std::uint32_t, InviteCapture> invites;
     std::unordered_map<std::uint32_t, CharterOffers> charters;
 };
 
@@ -139,7 +147,7 @@ inline bool ParseClientOffer(WorldPacket const& packet, ObjectGuid& item, Object
 // GuildInvite::Write (Server/Packets/GuildPackets.cpp): name bits (6), surname bits (9), guild bits (7), old guild
 // bits (7), flush, then the two realm addresses, the guild guid, the old realm and old guild guid, five uint32
 // emblem/border values, the achievement points, then the four strings in that order.
-inline bool ParseGuildInvite(WorldPacket const& packet, std::string& inviterName)
+inline bool ParseGuildInvite(WorldPacket const& packet, std::string& inviterName, std::uint64_t* invitedGuild = nullptr)
 {
     try
     {
@@ -172,7 +180,6 @@ inline bool ParseGuildInvite(WorldPacket const& packet, std::string& inviterName
 
         (void)inviterRealm;
         (void)guildRealm;
-        (void)guildGuid;
         (void)oldGuildRealm;
         (void)oldGuildGuid;
         (void)emblemStyle;
@@ -188,6 +195,8 @@ inline bool ParseGuildInvite(WorldPacket const& packet, std::string& inviterName
         if (inviter.empty())
             return false;
         inviterName.assign(inviter);
+        if (invitedGuild)
+            *invitedGuild = guildGuid.GetCounter();
         return true;
     }
     catch (ByteBufferException const&)
@@ -290,13 +299,28 @@ inline void RecordProof(CharterOffers& pending, ObjectGuid item, ObjectGuid send
 
 inline void NoteGuildInvite(ObjectGuid bot, WorldPacket const& packet)
 {
-    std::string inviterName;
-    if (!detail::ParseGuildInvite(packet, inviterName))
-        return;
+    detail::InviteCapture capture;
+    bool const parsed = detail::ParseGuildInvite(packet, capture.inviter, &capture.guildId);
 
     detail::OfferSlots& slots = detail::Slots();
     std::lock_guard<std::mutex> lock(slots.lock);
-    slots.invites[bot.GetCounter()] = std::move(inviterName);
+    // Every invite the bot receives replaces the slot: one that cannot be read clears it, so the sender of an
+    // earlier invite is never left to be paired with this one.
+    if (!parsed)
+    {
+        slots.invites.erase(bot.GetCounter());
+        return;
+    }
+    slots.invites[bot.GetCounter()] = std::move(capture);
+}
+
+// Any thread: drop the bot's captured invite sender (its capture was switched off, or a leg that does not read the
+// sender answered the invite), so a later invite is never judged by it.
+inline void ForgetGuildInvite(ObjectGuid bot)
+{
+    detail::OfferSlots& slots = detail::Slots();
+    std::lock_guard<std::mutex> lock(slots.lock);
+    slots.invites.erase(bot.GetCounter());
 }
 
 inline void NotePetitionOffer(ObjectGuid bot, WorldPacket const& packet)
@@ -320,14 +344,18 @@ inline void NotePetitionOffer(ObjectGuid bot, WorldPacket const& packet)
 }
 
 // World thread: the newest guild invite this bot received, consumed so one invite is answered once.
-inline bool TakeGuildInvite(ObjectGuid bot, std::string& inviterName)
+// The guild id the invite named comes back too when asked for, so the caller can pair the sender with the core's
+// standing invite to that guild only.
+inline bool TakeGuildInvite(ObjectGuid bot, std::string& inviterName, std::uint64_t* invitedGuild = nullptr)
 {
     detail::OfferSlots& slots = detail::Slots();
     std::lock_guard<std::mutex> lock(slots.lock);
     auto it = slots.invites.find(bot.GetCounter());
     if (it == slots.invites.end())
         return false;
-    inviterName = std::move(it->second);
+    inviterName = std::move(it->second.inviter);
+    if (invitedGuild)
+        *invitedGuild = it->second.guildId;
     slots.invites.erase(it);
     return true;
 }

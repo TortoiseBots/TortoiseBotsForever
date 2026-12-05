@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -92,6 +93,36 @@ std::vector<uint8> PetitionList(ObjectGuid const& item, ObjectGuid const& owner)
     out.insert(out.end(), 8, uint8(0));
     return out;
 }
+
+// GuildInvite::Write: the four string lengths in 6/9/7/7 bits (top bits first, flushed to a byte), the two realm
+// addresses, the guild guid, the old realm and old guild guid, five emblem values, the achievement points, then the
+// four strings. Only the inviter name and the guild guid are kept by the capture.
+std::vector<uint8> GuildInvitePacket(std::string const& inviter, ObjectGuid const& guild)
+{
+    std::string const guildName = "Guild";
+    uint64 bits = 0;
+    bits = (bits << 6) | inviter.size();
+    bits = (bits << 9) | 0;
+    bits = (bits << 7) | guildName.size();
+    bits = (bits << 7) | 0;
+    bits <<= 3; // 29 bits, flushed to four bytes
+    std::vector<uint8> out{ uint8(bits >> 24), uint8(bits >> 16), uint8(bits >> 8), uint8(bits) };
+    auto u32 = [&out](uint32 v) { for (int i = 0; i < 4; ++i) out.push_back(uint8(v >> (8 * i))); };
+    u32(1);
+    u32(1);
+    std::vector<uint8> const guildBytes = Packed(guild);
+    out.insert(out.end(), guildBytes.begin(), guildBytes.end());
+    u32(0);
+    std::vector<uint8> const noGuild = Packed(ObjectGuid());
+    out.insert(out.end(), noGuild.begin(), noGuild.end());
+    for (int i = 0; i < 6; ++i)
+        u32(0);
+    out.insert(out.end(), inviter.begin(), inviter.end());
+    out.insert(out.end(), guildName.begin(), guildName.end());
+    return out;
+}
+
+ObjectGuid GuildGuid(uint64 counter) { return Guid(counter, UI64LIT(0x1001180000000000)); }
 
 void ResetBot(ObjectGuid bot)
 {
@@ -373,7 +404,51 @@ int main()
         ResetBot(bot);
     }
 
+    // The guild invite capture: the sender is kept with the guild its invite named, consumed once, replaced by every
+    // later invite (one that cannot be read clears it), and dropped by ForgetGuildInvite (a sink turned off, the free
+    // leg's answer). A stale sender is therefore never left to be paired with a later invite.
+    {
+        using namespace tbhost::altguild;
+        ObjectGuid const bot = PlayerGuid(0x51);
+        ResetBot(bot);
+
+        WorldPacket pally(GuildInvitePacket("Pally", GuildGuid(77)));
+        NoteGuildInvite(bot, pally);
+        std::string name;
+        std::uint64_t guild = 0;
+        assert(TakeGuildInvite(bot, name, &guild));
+        assert(name == "Pally" && guild == 77);
+        assert(!TakeGuildInvite(bot, name, &guild)); // consumed: one invite is answered once
+
+        // Newest wins, with its own guild.
+        NoteGuildInvite(bot, pally);
+        WorldPacket quinn(GuildInvitePacket("Quinn", GuildGuid(78)));
+        NoteGuildInvite(bot, quinn);
+        assert(TakeGuildInvite(bot, name, &guild));
+        assert(name == "Quinn" && guild == 78);
+
+        // A later invite that cannot be read clears the earlier sender instead of leaving it for the next tick.
+        NoteGuildInvite(bot, pally);
+        std::vector<uint8> broken = GuildInvitePacket("Quinn", GuildGuid(77));
+        broken.resize(10);
+        WorldPacket truncated(std::move(broken));
+        NoteGuildInvite(bot, truncated);
+        assert(!TakeGuildInvite(bot, name, &guild));
+
+        // ForgetGuildInvite drops it (the sink going off, the free leg answering by guild alone).
+        NoteGuildInvite(bot, pally);
+        ForgetGuildInvite(bot);
+        assert(!TakeGuildInvite(bot, name, &guild));
+
+        // The owned-alt leg's reader still gets the name alone.
+        NoteGuildInvite(bot, pally);
+        assert(TakeGuildInvite(bot, name));
+        assert(name == "Pally");
+        ResetBot(bot);
+    }
+
     std::puts("offer packet: PASS (the offer is read at the queued packet's read position)");
+    std::puts("guild invite capture: PASS (sender kept with its guild, consumed once, cleared by a bad packet and by ForgetGuildInvite)");
     std::puts("charter offers: PASS (one record per charter; an unrelated offer never discards the owner's)");
     return 0;
 }

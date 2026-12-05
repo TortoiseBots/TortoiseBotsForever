@@ -274,7 +274,7 @@ The module's guild driver answers these whispers itself, before the AI command l
 | Word | What it does |
 | :--- | :--- |
 | `guild invite <player>` | Invites the named character to the bot's guild. |
-| `guild join` | Accepts an outstanding guild invite. |
+| `guild join` | Accepts an outstanding guild invite into a guild that would take the bot (its side, below 1000 members). A pool bot or hire that plays for you never has one: it answers every invite at once, so invite it yourself. |
 | `guild leave` | Leaves the bot's guild. |
 | `guild promote <player>` / `guild demote <player>` | Moves a member one rank up or down. |
 | `guild remove <player>` | Kicks the member. |

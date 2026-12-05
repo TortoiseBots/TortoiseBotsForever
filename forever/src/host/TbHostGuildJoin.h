@@ -22,6 +22,12 @@ namespace guildjoin
 // limit, and (when `formingEnabled`) run the founding legs.
 void TickFreeBotGuild(Player* bot, bool formingEnabled);
 
+// One pool bot that plays for a master, or a hire (so the free leg above skips it), once per visit: every outstanding
+// invite is answered at once, so none stands on the bot. It is accepted only from the bot's owner (a hire's recorded
+// hirer, into the hirer's guild; a pool bot's master) and only when the guild would take the bot
+// (TbHostGuildJoinPure.h DecidePartyBotInvite); anything else is declined. Runs during the master-away grace too.
+void TickPartyBotGuild(Player* bot);
+
 // The bot left the world: its founding timers go with it.
 void ForgetBot(ObjectGuid const& botGuid);
 

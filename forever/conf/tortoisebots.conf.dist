@@ -670,6 +670,10 @@ TortoiseBots.World.GuildMail.AllowMixedGuild = 0
 #                     the guild already has 1000 members or is on the other side), a bot walks out of a guild that
 #                     reaches 1000 members, and the owner's guild management whispers (guild invite/join/leave/
 #                     promote/demote/remove/leader) are answered. Bots never leave a player's guild otherwise.
+#                     It also covers a pool bot that plays for a player and a hire: they answer every invite at
+#                     once, accepting only their master's (a hire: its hirer's, into the hirer's own guild) and
+#                     declining the rest. With 0, none of this runs and a guild invite to any bot but an owned alt
+#                     stays open until the bot logs out.
 #        Default:     1
 #
 

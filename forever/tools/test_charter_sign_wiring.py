@@ -84,7 +84,7 @@ def check(src):
     if len(login) != 2:
         raise AssertionError("TbBotMgr.cpp lost the login field block")
     login = login[1].split("#endif", 1)[0]
-    if "if (owned)\n        bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());\n    else\n        bot.session->SetCharterOfferSink(_guildsEnabled);" not in login:
+    if "if (owned)\n        bot.session->SetGuildOfferSink(tbhost::altguild::Enabled());\n    else\n    {\n        bot.session->SetCharterOfferSink(_guildsEnabled);" not in login:
         raise AssertionError("an owned login must keep the alt sink; every other bot gets the charter sink")
 
     # ---- 3: the session copies a petition under the charter sink, a guild invite under the alt sink ----
