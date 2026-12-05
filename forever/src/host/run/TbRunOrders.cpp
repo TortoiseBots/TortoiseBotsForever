@@ -116,8 +116,10 @@ bool IsRouteOrWalkOwned(Party const& ctx, Player* bot)
         return false;
     std::string const name = NameOf(bot);
     DungeonRun::Run const& run = ctx.runRec->run;
+    // The run's own second `revive party` must not turn a member held where it stands for its revive bring into a
+    // follower: the follow is the navmesh's shortest path, straight through the packs the party never cleared.
     return run.routeReturn.count(name) > 0 || run.summonRouteDue.count(name) > 0 ||
-        DungeonRun::HasActiveSummonWalk(run, name);
+        run.reviveBring.count(name) > 0 || DungeonRun::HasActiveSummonWalk(run, name);
 }
 
 OrderAnswer Refuse(std::string const& code, std::string const& message)
@@ -995,6 +997,10 @@ OrderAnswer DoAttack(Party const& ctx, ResolvedParty const& party, od::Parsed co
             continue;
         if (!bot->IsAlive())
             continue;
+        // A member held where it stands for its own revive bring, route return or summon walk is no part of a fight
+        // order: those go out in exactly the lead bot's fight, and one would pull it off its `stay`.
+        if (IsRouteOrWalkOwned(ctx, bot))
+            continue;
         if (!named)
         {
             // A party-wide order leaves the healers healing and a tank on the mob it holds (RemoteCommander::PartyAttackLeavesTankOnItsMob).
@@ -1027,7 +1033,7 @@ OrderAnswer DoFocus(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse(judged.ok ? od::Refused("invalid-target", "No unit with that GUID is on the group's map and instance.") : judged);
     Batch batch(ctx.fromRun);
     for (Player* bot : party.bots)
-        if (bot->IsAlive())
+        if (bot->IsAlive() && !IsRouteOrWalkOwned(ctx, bot))
         {
             batch.Add(bot, "focus", true, false);
             batch.Back().unit = guid;
@@ -1159,6 +1165,10 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
         if (!only.empty() && !StringEqualI(bot->GetName(), only))
             continue;
         std::string const verb = verbFor(bot);
+        // A `follow` is movement: a member held where it stands for its own revive bring, route return or summon walk
+        // keeps that hold (the run's own `stay` there still reaches it).
+        if (verb == "follow" && IsRouteOrWalkOwned(ctx, bot))
+            continue;
         if (verb == "follow" && h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
             return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
         batch.Add(bot, verb, true, false);

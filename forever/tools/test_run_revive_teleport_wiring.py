@@ -163,7 +163,7 @@ class ReviveTeleportWiring(unittest.TestCase):
         self.assertLess(self.run.index("TeleportRevivedRefused(rec, lead, failure.order"),
                         self.run.index("DungeonRun::OrderRefused(run, failure.order"))
         self.assertLess(self.run.index("TeleportRevivedRefused(rec, lead, order, answer.text"),
-                        self.run.index("DungeonRun::OrderRefused(run, order, answer.text)"))
+                        self.run.index("DungeonRun::OrderRefused(run, order, answer.text, &facts)"))
 
     def test_the_gather_holds_the_pending_teleport_without_a_resume(self):
         # A revived member a teleport is bringing in does not count against the gather's ceilings: the tick hands the policy

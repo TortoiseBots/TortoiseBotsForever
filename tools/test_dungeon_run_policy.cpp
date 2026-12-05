@@ -16162,6 +16162,7 @@ static void TestStrandedLeadIsTeleportedToTheLastReachedPoint()
     };
     Facts f = StrandFacts(-448.0f, 103.2f, -191.0f);
     Facts atPoint = StrandFacts(-422.4f, 82.4f, -172.9f);
+    atPoint.reviveRouteReturn = true; // the far bring is the revive return's (AiPlayerbot.DungeonRunReviveRouteReturn on)
     // The four others still on the island, 30 yd below and away from the point.
     for (const char* name : {"Yssia", "Beardinator", "Wendrick", "Bowjangles"})
     {
@@ -16247,15 +16248,28 @@ static void TestStrandedLeadIsTeleportedToTheLastReachedPoint()
     std::string attOrder;
     CHECK(StrandedTeleportTick(att, hit, kTickMs, attOrder) && attOrder.empty() && att.strandSummon);
     CHECK(att.note.find("waiting for Bowjangles") != std::string::npos);
-    // Still in its fight after 120 s: the pause names the bot and its spot.
+    // The free members the summons never brought (the facts stand still) are teleported at half the wait by the far
+    // bring, so the run pauses on the first of them once its two tries are spent; Bowjangles, in its fight, is never
+    // teleported.
     atPoint.members[4].x = -446.3f;
     atPoint.members[4].y = 92.4f;
     atPoint.members[4].z = -188.7f;
     for (std::uint32_t ms = 0; ms <= kStrandSummonWaitMs + 8 * kTickMs && fightLeft.state == State::Running; ms += kTickMs)
         Tick(fightLeft, atPoint);
     CHECK(fightLeft.state == State::Paused && fightLeft.summoned.count("Wendrick") && !fightLeft.summoned.count("Bowjangles"));
-    CHECK(fightLeft.note == "the lead bot was teleported to the last reached point (step 2), but Bowjangles stayed in a "
-        "fight 30.0 yd from it at -446.3 92.4 -188.7 for 120 s: bring it to the lead bot, then .bot run resume");
+    CHECK(fightLeft.note == "Yssia is 30.0 yd from the lead bot and 2 teleports did not bring it there: bring it to the "
+        "lead bot, then .bot run resume");
+    // Only a member in its fight left: the strand's own 120 s ceiling still names it.
+    Run onlyFight = fightLeft;
+    onlyFight.state = State::Running;
+    onlyFight.farBringDue.clear();
+    Facts justBow = atPoint;
+    justBow.members = {atPoint.members[0], atPoint.members[4]};
+    std::string fightOrder;
+    for (std::uint32_t ms = 0; ms <= kStrandSummonWaitMs && onlyFight.state == State::Running; ms += kTickMs)
+        StrandedTeleportTick(onlyFight, justBow, kTickMs, fightOrder);
+    CHECK(onlyFight.state == State::Paused);
+    CHECK(onlyFight.note.find("Bowjangles stayed in a fight") != std::string::npos);
     CHECK(kStrandSummonWaitMs == 120000);
 
     // At most once a step: the same strand again on that step passes the point as before.
@@ -23069,6 +23083,7 @@ static void TestRouteReturnTeleportsToTheLeadAfterTheStall()
     f.reviveRouteReturn = true;
     f.routeReturnFarYd = 30.0f;
     f.routeReturnStallMs = 60000;
+    f.moveReachYd = 150.0f; // read, as the host reads AiPlayerbot.ReactDistance
     MemberFact tanky = Mem("Tanky", 0);
     tanky.x = 40.0f;
     MemberFact healer = Mem("Healer", 140.0f);
@@ -23096,12 +23111,20 @@ static void TestRouteReturnTeleportsToTheLeadAfterTheStall()
         order = Tick(r, f, 10000);
     CHECK(order == "bring Healer");
     CHECK(r.routeReturn["Healer"].brings == 2);
-    // The tries are spent: the route is dropped and the regroup's gather walks the member in; the run still runs.
+    // The member drifts past one walk's reach (140 -> 200 yd): the spent route leaves it to the far bring, whose budget
+    // is spent too, so the run pauses naming it.
+    healer.yd = 200.0f;
+    healer.x = -160.0f;
+    f.members[1] = healer;
+    f.maxMemberYd = 200.0f;
+    // The tries are spent and the member is still far: the run pauses naming it (the far bring's own budget is spent,
+    // #898), never the silent gather.
     for (int i = 0; i < 6; ++i)
         (void)Tick(r, f, 10000);
-    CHECK(r.state == State::Running);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("Healer") != std::string::npos);
+    CHECK(r.note.find("teleports did not bring") != std::string::npos);
     CHECK(r.routeReturn.count("Healer") == 0);
-    CHECK(r.routeReturnFailed.count("Healer") == 1);
 }
 
 // #801 review: a lead bot hanging off the floor is no landing for a teleport (the glue's own rule for the summon and the
@@ -23928,6 +23951,1152 @@ static void TestRouteReturnIsNoRepeatedDeath()
     (void)Tick(r, f, 1000);
     CHECK(r.stepDeaths["Healer"] == 2);
     CHECK(r.state == State::Running);
+}
+
+// #898 SFK: a priest left at the entrance after a death, still in waitFor and with its route return failed, is summoned by
+// the strand's own tick (the failed route used to count as pending, so nothing moved it) and, when the summon does not
+// bring it at half the strand wait, the far bring teleports it; the strand's 120 s pause does not fire while that bring
+// has tries left. The bring goes through Tick with the walk back live, so its order is the tick's own: FarBringTick before
+// WalkBack, where the strand's summon and wait run.
+static void TestFailedRouteStrandSummonsThenBrings()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 50, 0, 0),
+        Step(PlanStepKind::Move, 100, 0, 0), PullStep(120, {11322})};
+    Run r = Start(&p);
+    r.step = 3;
+    r.strandIdx = 2;
+    r.strandSummon = true;
+    r.waitFor.insert("Rhpri");
+    r.routeReturnFailed.insert("Rhpri");
+    Facts f = Party(120);
+    f.reviveRouteReturn = true;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 120.0f;
+    MemberFact priest = Mem("Rhpri", 100.8f);
+    priest.x = -248.6f;
+    priest.z = 81.2f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 100.8f;
+    CHECK(!MemberQualifiesForRouteReturn(r, f, priest)); // the failed route owns nobody
+    std::string order;
+    CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order == "summon Rhpri");
+    // The summon does not bring it: at half the strand wait the far bring owns it, and no "did not arrive" pause comes
+    // while that bring has its tries left. (The strand's own waits are stepped directly: a Tick from here would start the
+    // fallen member's regroup, whose gather owns it first.)
+    for (std::uint32_t ms = kTickMs; ms <= kStrandSummonWaitMs && r.state == State::Running; ms += kTickMs)
+        (void)StrandedTeleportTick(r, f, kTickMs, order);
+    CHECK(r.state == State::Running);
+    CHECK(r.note.find("did not arrive") == std::string::npos);
+    CHECK(r.farBringDue.count("Rhpri") == 1);
+    CHECK(FarBringPending(r, f));
+    // The walk back is live (that is where the strand runs): Tick must bring the member before it gets there.
+    r.walkBack = true;
+    r.walkBackIdx = 0;
+    order = Tick(r, f);
+    CHECK(order == "bring Rhpri");
+    CHECK(r.state == State::Running);
+}
+
+// #898 SFK: the route-return reach guard measures the straight 3D line, as the walk judge does: 140 yd across and 60 yd up
+// is beyond one walk's reach, so no walk goes out that the judge would refuse; and a walk refused `too-far` is no pause
+// while the route's teleport tries are left: the route stalls, and the next tick brings the member.
+static void TestRouteReturnReachIsThreeDimensionalAndTooFarIsNoPause()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0),
+        Step(PlanStepKind::Move, 200, 0, 0), PullStep(300, {11322})};
+    // 140 yd across the floor and 60 yd up: 152.3 yd in 3D, past the 150 yd reach the judge measures.
+    {
+        Run r = Start(&p);
+        r.step = 3;
+        r.waitFor.insert("Rhpri");
+        Facts f = Party(200);
+        f.reviveRouteReturn = true;
+        f.moveReachYd = 150.0f;
+        f.routeReturnFarYd = 30.0f;
+        MemberFact tanky = Mem("Tanky", 0);
+        tanky.x = 200.0f;
+        MemberFact priest = Mem("Rhpri", 152.32f, 60.0f);
+        priest.x = 60.0f;
+        priest.z = 60.0f;
+        f.members = {tanky, priest};
+        f.maxMemberYd = 152.32f;
+        std::string order;
+        (void)RouteReturnTick(r, f, kTickMs, order);
+        CHECK(order.empty()); // no walk: the 3D line is past the reach, the judge would refuse it
+        CHECK(r.note.find("beyond one walk's 150.0 yd reach") != std::string::npos);
+        CHECK(r.routeReturn.count("Rhpri") == 1);
+    }
+    // The walk goes out anyway (the reach not read) and is refused: no pause while the teleport tries are left.
+    {
+        Run r = Start(&p);
+        r.step = 3;
+        r.waitFor.insert("Rhpri");
+        Facts f = Party(200);
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 30.0f;
+        f.routeReturnStallMs = 5000;
+        MemberFact tanky = Mem("Tanky", 0);
+        tanky.x = 200.0f;
+        MemberFact priest = Mem("Rhpri", 152.32f, 60.0f);
+        priest.x = 60.0f;
+        priest.z = 60.0f;
+        f.members = {tanky, priest};
+        f.maxMemberYd = 152.32f;
+        std::string order;
+        (void)RouteReturnTick(r, f, kTickMs, order);
+        CHECK(order.rfind("walk Rhpri ", 0) == 0);
+        OrderRefused(r, order, "too-far: The point is more than 150 yd (AiPlayerbot.ReactDistance) from the lead bot. "
+            "Move in shorter legs.", &f);
+        CHECK(r.state == State::Running);
+        CHECK(r.note.find("the teleport brings it") != std::string::npos);
+        r.runMs += f.routeReturnStallMs; // the stalled route's budget is due
+        order.clear();
+        (void)RouteReturnTick(r, f, kTickMs, order);
+        CHECK(order == "bring Rhpri");
+        CHECK(r.state == State::Running);
+    }
+}
+
+// #898 WC: a gather's summon refused beyond ReactDistance with no cleared route behind the member to walk starts no route:
+// the far bring owns the member and teleports it on the next tick; once it lands the gather completes, no pause.
+static void TestSummonRefusedOutOfReachIsBrought()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0),
+        Step(PlanStepKind::Move, 200, 0, 0), PullStep(300, {11322}), Step(PlanStepKind::Move, 400, 0, 0)};
+    Run r = Start(&p);
+    r.step = 3;
+    Facts f = Party(0); // the lead bot at the first cleared point; the priest is nearest to it too
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    MemberFact priest = Mem("Rhpri", 234.4f);
+    priest.x = -246.8f;
+    priest.z = -60.9f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.4f;
+    std::string order;
+    GatherCeiling(r, f, order, "the party did not gather within 30 s (a bot is 234.4 yd from the lead bot)");
+    CHECK(order == "summon Rhpri");
+    OrderRefused(r, order, "too-far: The point is more than 150 yd (AiPlayerbot.ReactDistance) from the lead bot. "
+        "Move in shorter legs.", &f);
+    CHECK(r.summonRouteDue.count("Rhpri") == 1);
+    order = Tick(r, f);
+    CHECK(order == "bring Rhpri");
+    CHECK(r.farBringDue.count("Rhpri") == 1);
+    // It lands beside the lead bot: the gather completes and nothing pauses.
+    priest.yd = 3.0f;
+    priest.x = 3.0f;
+    priest.z = 0.0f;
+    f.members[1] = priest;
+    f.maxMemberYd = 3.0f;
+    (void)Tick(r, f);
+    CHECK(r.state != State::Paused);
+    CHECK(r.note.find("did not gather") == std::string::npos);
+    CHECK(r.farBringDue.count("Rhpri") == 0);
+}
+
+// The SFK graveyard after the run's `revive party`: the lead bot at the Fenrus pull spot (-180 2186.9 123.4) and the
+// priest released at the entrance (-228.2 2111.4 76.9), 101 yd from it and 46 yd below.
+static Facts GraveyardParty()
+{
+    Facts f = Party(-180.0f);
+    f.reviveRouteReturn = true;
+    f.leadX = -180.0f;
+    f.leadY = 2186.9f;
+    f.leadZ = 123.4f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = f.leadX;
+    tanky.y = f.leadY;
+    tanky.z = f.leadZ;
+    MemberFact priest;
+    priest.name = "Rqpri";
+    priest.x = -228.2f;
+    priest.y = 2111.4f;
+    priest.z = 76.9f;
+    priest.yd = 101.0f;
+    priest.dz = 76.9f - 123.4f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 101.0f;
+    return f;
+}
+
+// #898 SFK: a party death at the Fenrus approach revives the party at the entrance graveyard. The revived priest drinks
+// where it stands, then the run brings it to the lead bot by `bring` (the existing teleport): it never walks the plan's
+// way back through the courtyard packs. The lead bot stands out of combat through it.
+static void TestRevivePartyBringsThePriestFromTheGraveyard()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, -203.0f, 2205.0f, 79.0f), Step(PlanStepKind::Move, -180.0f, 2184.5f, 125.2f),
+        PullStep(-182.7f, {4275}), Step(PlanStepKind::Move, -160.0f, 2190.0f, 124.0f),
+        Step(PlanStepKind::Move, -140.0f, 2200.0f, 126.0f)};
+    Run r = Start(&p, 2);
+    Facts dead = Party(-180.0f);
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 4;
+    dead.dead = 1;
+    dead.deadNames = {"Rqpri"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    CHECK(r.reviveCovered.count("Rqpri") == 1);
+    // Up at the entrance and drinking: the run holds it where it stands, no route walk and no gather.
+    Facts alive = GraveyardParty();
+    alive.members[1].resting = true;
+    std::string order = Tick(r, alive);
+    CHECK(order == "stay Rqpri");
+    CHECK(r.reviveBring.count("Rqpri") == 1);
+    CHECK(r.routeReturn.empty());
+    CHECK(r.note.find("revived at the graveyard") != std::string::npos);
+    // It stands up: the bring goes out at once, with its reason for the run event.
+    alive.members[1].resting = false;
+    order = Tick(r, alive);
+    CHECK(order == "bring Rqpri");
+    CHECK(r.bringWhy == std::string(kReviveBringWhy));
+    CHECK(r.routeReturn.empty());
+    CHECK(r.farBringDue.empty());
+    // It lands beside the lead bot: the entry ends and the run goes on.
+    alive.members[1].x = alive.leadX;
+    alive.members[1].y = alive.leadY;
+    alive.members[1].z = alive.leadZ;
+    alive.members[1].yd = 3.0f;
+    alive.members[1].dz = 0.0f;
+    alive.maxMemberYd = 3.0f;
+    (void)Tick(r, alive);
+    CHECK(r.reviveBring.empty());
+    CHECK(r.state == State::Running);
+}
+
+// #898: the member's drink is never cut and never waited out forever: still seated, the bring goes out at the 60 s cap.
+static void TestReviveBringFiresAfterTheDrinkCap()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, -203.0f, 2205.0f, 79.0f), PullStep(-182.7f, {4275}),
+        Step(PlanStepKind::Move, -160.0f, 2190.0f, 124.0f)};
+    Run r = Start(&p, 1);
+    Facts dead = Party(-180.0f);
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 4;
+    dead.dead = 1;
+    dead.deadNames = {"Rqpri"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    Facts alive = GraveyardParty();
+    alive.members[1].resting = true; // it stays seated
+    std::string order;
+    int ticks = 0;
+    for (; ticks < 80; ++ticks)
+    {
+        order = Tick(r, alive);
+        if (order == "bring Rqpri")
+            break;
+    }
+    CHECK(order == "bring Rqpri");
+    CHECK(ticks >= 58 && ticks <= 61); // the cap runs from the revive's first read
+    CHECK(r.state == State::Running);
+}
+
+// #898 r4: a boss the lead bot fights holds the revive bring back, but never for a fixed time: the member waits where
+// it stands through a 200 s fight (far past the member's own 120 s pause) and the bring goes out once it is over.
+// The run's fight has its own ceilings; the revive bring has none of its own for it.
+static void TestReviveBringWaitsOutTheLeadBotsFight()
+{
+    DungeonPlan p;
+    PlanStep boss = Step(PlanStepKind::Boss, -180.0f, 2186.9f, 123.4f);
+    boss.entry = 11322;
+    ai::NormalizePlanStep(boss);
+    p.steps = {boss};
+    Run r = Start(&p);
+    Facts dead = Party(-180.0f);
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 4;
+    dead.dead = 1;
+    dead.deadNames = {"Rqpri"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    // The lead bot fights the boss: the party is in that fight, the revived priest stands at the graveyard.
+    Facts fight = GraveyardParty();
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    fight.engagedRead = true;
+    std::uint32_t const maxHp = 1000000;
+    std::string order;
+    bool waited = false;
+    for (int i = 0; i < 200; ++i)
+    {
+        UnitFact u = Engaged(Unit(0xF1300011220001ull, 11322, 12));
+        u.health = maxHp - static_cast<std::uint32_t>(i / 20) * (maxHp / 100); // the fight keeps losing hp
+        u.maxHealth = maxHp;
+        u.partyHits = true;
+        fight.engagedUnits = {u};
+        order = Tick(r, fight);
+        CHECK(r.state == State::Running);
+        CHECK(order.rfind("bring", 0) != 0);
+        waited = waited || r.note.find("waits where it stands while the lead bot fights") != std::string::npos;
+    }
+    CHECK(waited);
+    CHECK(r.reviveBring.count("Rqpri") == 1);
+    // The fight ends: the bring goes out at once, the member never walked anywhere on its own.
+    Facts over = GraveyardParty();
+    over.engagedRead = true;
+    order = Tick(r, over);
+    CHECK(order == "bring Rqpri");
+    CHECK(r.state == State::Running);
+}
+
+// #898 r5: a boss that puts the whole instance in combat is the lead bot's fight, not the member's. Both are in combat
+// with no attacker read on the member: 200 s of that is still the lead's fight and pauses nothing, and when it ends the
+// bring goes out. The member's own fight keeps its 120 s pause (the next test).
+static void TestReviveBringWaitsOutSharedCombat()
+{
+    DungeonPlan p;
+    PlanStep boss = Step(PlanStepKind::Boss, -180.0f, 2186.9f, 123.4f);
+    boss.entry = 11322;
+    ai::NormalizePlanStep(boss);
+    p.steps = {boss};
+    Run r = Start(&p);
+    Facts dead = Party(-180.0f);
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 4;
+    dead.dead = 1;
+    dead.deadNames = {"Rqpri"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    // The instance-wide fight: the lead bot and the member are both in combat, the member has no attacker on it.
+    Facts fight = GraveyardParty();
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    fight.members[1].inCombat = true;
+    fight.members[1].attackers = 0;
+    fight.engagedRead = true;
+    std::uint32_t const maxHp = 1000000;
+    std::string order;
+    bool waited = false;
+    for (int i = 0; i < 200; ++i)
+    {
+        UnitFact u = Engaged(Unit(0xF1300011220001ull, 11322, 12));
+        u.health = maxHp - static_cast<std::uint32_t>(i / 20) * (maxHp / 100);
+        u.maxHealth = maxHp;
+        u.partyHits = true;
+        fight.engagedUnits = {u};
+        order = Tick(r, fight);
+        CHECK(r.state == State::Running);
+        CHECK(order.rfind("bring", 0) != 0);
+        waited = waited || r.note.find("waits where it stands while the lead bot fights") != std::string::npos;
+    }
+    CHECK(waited);
+    CHECK(r.reviveBring.count("Rqpri") == 1);
+    // The fight ends: the bring goes out, the member never walked anywhere on its own.
+    Facts over = GraveyardParty();
+    over.engagedRead = true;
+    order = Tick(r, over);
+    CHECK(order == "bring Rqpri");
+    CHECK(r.state == State::Running);
+}
+
+// #898 r4: the member's own fight keeps its 120 s pause, naming the member, and a resume starts that clock over: the
+// pause already answered the time the member spent fighting.
+static void TestReviveBringPausesOnTheMemberOwnFight()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, -203.0f, 2205.0f, 79.0f), PullStep(-182.7f, {4275}),
+        Step(PlanStepKind::Move, -160.0f, 2190.0f, 124.0f)};
+    Run r = Start(&p, 1);
+    Facts dead = Party(-180.0f);
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 4;
+    dead.dead = 1;
+    dead.deadNames = {"Rqpri"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    // A patrol at the graveyard attacks it: it waits in place, and 120 s of that pauses the run naming it.
+    Facts f = GraveyardParty();
+    f.anyInCombat = true;
+    f.members[1].inCombat = true;
+    std::string order;
+    bool waited = false;
+    for (int i = 0; i < 120; ++i)
+    {
+        order = Tick(r, f);
+        CHECK(r.state == State::Running);
+        CHECK(order.rfind("bring", 0) != 0);
+        waited = waited || r.note.find("waits where it stands while Rqpri fights") != std::string::npos;
+    }
+    CHECK(waited);
+    (void)Tick(r, f);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("revived at the graveyard") != std::string::npos);
+    CHECK(r.note.find("Rqpri is in combat") != std::string::npos);
+    // A resume gives the fight a fresh wait: 30 s more is no second pause on the same 120 s.
+    CHECK(Resume(r));
+    waited = false;
+    for (int i = 0; i < 30; ++i)
+    {
+        order = Tick(r, f);
+        CHECK(r.state == State::Running);
+        CHECK(order.rfind("bring", 0) != 0);
+        waited = waited || r.note.find("waits where it stands while Rqpri fights") != std::string::npos;
+    }
+    CHECK(waited);
+}
+
+// #898 r4, the review's HIGH: two members died. The run's revive raised the priest at the graveyard, where it drinks,
+// and the second member is still down past the first minute, so the run's regroup sends `revive party` again while the
+// priest is the revive bring's. That second revive must leave the drinking priest alone (the glue's `follow` would walk
+// it through the packs the way out of the entrance crosses): no `bring` goes out before it stands up, and the bring is
+// the only order that moves it.
+static void TestRevivePartyRepeatLeavesTheDrinkingMemberHeld()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, -203.0f, 2205.0f, 79.0f), PullStep(-182.7f, {4275}),
+        Step(PlanStepKind::Move, -160.0f, 2190.0f, 124.0f)};
+    Run r = Start(&p, 1);
+    // Two dead: the priest and a second member the graveyard revive cannot raise (a ghost held for a rez).
+    Facts dead = Party(-180.0f);
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 3;
+    dead.dead = 2;
+    dead.deadNames = {"Rqpri", "Awbo"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    dead.reviveRouteReturn = true;
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    // The revive lands a few seconds into the regroup, so the minute's revive falls inside the priest's drink.
+    for (int i = 0; i < 5; ++i)
+        (void)Tick(r, dead);
+    // The priest is up and drinking; the second member still down. The minute's revive goes out with the priest held.
+    Facts alive = GraveyardParty();
+    alive.alive = 4;
+    alive.dead = 1;
+    alive.deadNames = {"Awbo"};
+    alive.members[1].resting = true;
+    std::string order;
+    bool repeated = false;
+    // The 60 s of the drink: the minute's revive falls inside it, the bring's own cap just after.
+    for (int i = 0; i < 60; ++i)
+    {
+        order = Tick(r, alive);
+        CHECK(r.state == State::Running);
+        CHECK(order.rfind("bring", 0) != 0); // still drinking, and the entry is the bring's own
+        if (order == "revive party")
+        {
+            repeated = true;
+            CHECK(r.reviveBring.count("Rqpri") == 1); // the revive the glue now has to keep off the priest
+        }
+    }
+    CHECK(repeated);
+    // It stands up: the bring takes it to the lead bot, never a walk back.
+    alive.members[1].resting = false;
+    CHECK(Tick(r, alive) == "bring Rqpri");
+    CHECK(r.state == State::Running);
+}
+
+// #898: two brings a revive, then the run pauses naming the member instead of a third; the revive brings never count
+// toward the far bring's step cap (that cap is about a member lagging step after step, not one graveyard return).
+static void TestReviveBringPausesAfterTwoBrings()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, -203.0f, 2205.0f, 79.0f), PullStep(-182.7f, {4275}),
+        Step(PlanStepKind::Move, -160.0f, 2190.0f, 124.0f)};
+    Run r = Start(&p, 1);
+    Facts dead = Party(-180.0f);
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 4;
+    dead.dead = 1;
+    dead.deadNames = {"Rqpri"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    Facts alive = GraveyardParty();
+    CHECK(Tick(r, alive) == "bring Rqpri");
+    // The teleport does not land (the member is still at the graveyard): one more budget, one more bring.
+    std::string order;
+    for (int i = 0; i < 10; ++i)
+        order = Tick(r, alive);
+    CHECK(order == "bring Rqpri");
+    CHECK(r.state == State::Running);
+    // The second did not land either: after its budget the run pauses naming the member, no third bring.
+    for (int i = 0; i < 10; ++i)
+        order = Tick(r, alive);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("Rqpri") != std::string::npos);
+    CHECK(r.note.find("bring it to the lead bot") != std::string::npos);
+    CHECK(order.rfind("bring", 0) != 0);
+    CHECK(r.farBringSteps.empty());  // not the far bring's cap
+    CHECK(r.farBringStreak.empty());
+}
+
+// #898: a real player in the party would see the teleport: the revived member keeps the old walk.
+static void TestReviveBringNeverWithAPlayerInTheParty()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, -203.0f, 2205.0f, 79.0f), PullStep(-182.7f, {4275}),
+        Step(PlanStepKind::Move, -160.0f, 2190.0f, 124.0f)};
+    Run r = Start(&p, 1);
+    Facts dead = Party(-180.0f);
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 4;
+    dead.dead = 1;
+    dead.deadNames = {"Rqpri"};
+    dead.players = {PlayerFact()};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    Facts alive = GraveyardParty();
+    alive.players = {PlayerFact()};
+    alive.reviveRouteReturn = true;
+    alive.routeReturnFarYd = 30.0f;
+    std::string const order = Tick(r, alive);
+    CHECK(order.rfind("bring", 0) != 0);
+    CHECK(r.reviveBring.empty());
+    CHECK(order.rfind("walk Rqpri ", 0) == 0); // the walk back the player kept
+    CHECK(r.state == State::Running);
+}
+
+// #898 review: a `revive party` the host refused raised nobody: no member is the revive bring's from it, even when the
+// member turns up far later through its own recovery (the old walk, as before the revive bring).
+static void TestRevivePartyRefusedClaimsNobody()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, -203.0f, 2205.0f, 79.0f), PullStep(-182.7f, {4275}),
+        Step(PlanStepKind::Move, -160.0f, 2190.0f, 124.0f)};
+    Run r = Start(&p, 1);
+    Facts dead = Party(-180.0f);
+    dead.reviveRouteReturn = true;
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 4;
+    dead.dead = 1;
+    dead.deadNames = {"Rqpri"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    CHECK(r.reviveCovered.count("Rqpri") == 1);
+    OrderRefused(r, "revive party", "not-bound: Rqpri is not bound to the lead bot as its commander", &dead);
+    CHECK(r.reviveCovered.empty());
+    // It comes back far on its own: the old walk, no revive bring and no false event.
+    Facts alive = GraveyardParty();
+    alive.routeReturnFarYd = 30.0f;
+    std::string const order = Tick(r, alive);
+    CHECK(order.rfind("bring", 0) != 0);
+    CHECK(r.reviveBring.empty());
+    CHECK(order.rfind("walk Rqpri ", 0) == 0);
+}
+
+// #898 review: a ghost that already released and a member out of the world are left alone by the run's `revive party`:
+// they are no members that revive raised, so the ghost's own recovery at the graveyard keeps the old walk (no bring, no
+// false event).
+static void TestReviveBringLeavesAReleasedGhost()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, -203.0f, 2205.0f, 79.0f), PullStep(-182.7f, {4275}),
+        Step(PlanStepKind::Move, -160.0f, 2190.0f, 124.0f)};
+    Run r = Start(&p, 1);
+    Facts dead = Party(-180.0f);
+    dead.reviveRouteReturn = true;
+    dead.leadX = -180.0f;
+    dead.leadY = 2186.9f;
+    dead.leadZ = 123.4f;
+    dead.alive = 3;
+    dead.dead = 2;
+    dead.deadNames = {"Rqpri", "Awol"};
+    dead.ghostNames = {"Rqpri"};
+    dead.absentNames = {"Awol"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = dead.leadX;
+    tanky.y = dead.leadY;
+    tanky.z = dead.leadZ;
+    dead.members = {tanky};
+    BeginRegroup(r);
+    CHECK(Tick(r, dead) == "revive party");
+    CHECK(r.reviveCovered.empty());
+    Facts alive = GraveyardParty();
+    alive.routeReturnFarYd = 30.0f;
+    std::string const order = Tick(r, alive);
+    CHECK(order.rfind("bring", 0) != 0);
+    CHECK(r.reviveBring.empty());
+    CHECK(order.rfind("walk Rqpri ", 0) == 0);
+}
+
+// #898 review: the revive return off (`DungeonRunReviveRouteReturn = 0`) is the old follow and summon walk: no far-bring
+// teleport is dispatched, and the pending set is dropped.
+static void TestFarBringRespectsTheReviveReturnKey()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), PullStep(100, {11322})};
+    Run r = Start(&p, 1);
+    Facts f = Party(0);
+    f.reviveRouteReturn = false;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -234.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    r.farBringDue.insert("Rhpri");
+    std::string order;
+    CHECK(!FarBringTick(r, f, kTickMs, order));
+    CHECK(order.empty());
+    CHECK(r.farBringDue.empty());
+    CHECK(!FarBringPending(r, f));
+    CHECK(r.state == State::Running);
+}
+
+// #898 review: an active route return owns its member: the far bring never interrupts a walk that is making progress,
+// even when the member was queued for it from the strand's half wait.
+static void TestFarBringNeverTakesARouteOwner()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Move, 20, 0, 0),
+        Step(PlanStepKind::Move, 30, 0, 0), Step(PlanStepKind::Move, 40, 0, 0), PullStep(50, {11322})};
+    Run r = Start(&p, 3);
+    Facts f = Party(30);
+    f.reviveRouteReturn = true;
+    f.routeReturnFarYd = 30.0f;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 30.0f;
+    MemberFact healer = Mem("Healer", 140.0f);
+    healer.x = -110.0f;
+    f.members = {tanky, healer};
+    f.maxMemberYd = 140.0f;
+    r.waitFor.insert("Healer");
+    std::string order;
+    (void)RouteReturnTick(r, f, kTickMs, order);
+    CHECK(order.rfind("walk Healer ", 0) == 0);
+    CHECK(r.routeReturn.count("Healer") == 1);
+    r.farBringDue.insert("Healer");
+    order.clear();
+    CHECK(!FarBringTick(r, f, kTickMs, order));
+    CHECK(order.empty());
+    CHECK(r.routeReturn.count("Healer") == 1); // its walk goes on
+    CHECK(r.state == State::Running);
+}
+
+// #898 review: the route return's own `bring` counts toward the far bring's step cap: a member brought by the route
+// on step after step keeps falling behind too, and the third step in a row pauses naming it.
+static void TestRouteReturnBringCountsTowardTheStepCap()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Move, 20, 0, 0),
+        Step(PlanStepKind::Move, 30, 0, 0), Step(PlanStepKind::Move, 40, 0, 0), Step(PlanStepKind::Move, 50, 0, 0),
+        Step(PlanStepKind::Move, 60, 0, 0), PullStep(70, {11322})};
+    Run r = Start(&p, 3);
+    Facts f = Party(30);
+    f.reviveRouteReturn = true;
+    f.routeReturnFarYd = 30.0f;
+    f.routeReturnStallMs = 10000;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 30.0f;
+    MemberFact healer = Mem("Healer", 140.0f);
+    healer.x = -110.0f;
+    f.members = {tanky, healer};
+    f.maxMemberYd = 140.0f;
+    std::string order;
+    for (std::size_t step = 3; step < 6; ++step)
+    {
+        r.step = step;
+        r.waitFor.insert("Healer");
+        r.routeReturn.clear();
+        order.clear();
+        (void)RouteReturnTick(r, f, kTickMs, order);
+        CHECK(order.rfind("walk Healer ", 0) == 0); // the route starts on its walk
+        r.runMs += f.routeReturnStallMs;
+        order.clear();
+        (void)RouteReturnTick(r, f, kTickMs, order);
+        if (step < 5)
+        {
+            CHECK(order == "bring Healer");
+            CHECK(r.state == State::Running);
+        }
+        else
+        {
+            CHECK(order.empty());
+            CHECK(r.state == State::Paused);
+            CHECK(r.note.find("Healer") != std::string::npos);
+            CHECK(r.note.find("keeps falling behind") != std::string::npos);
+        }
+    }
+}
+
+// #898 review: a resume on the same step does not count the step a second time (ResetStep keeps the per-run maps): its
+// bring still goes out, and only a new step can pause.
+static void TestFarBringStepCapResumeOnTheSameStep()
+{
+    DungeonPlan p;
+    for (int i = 0; i < 6; ++i)
+        p.steps.push_back(Step(PlanStepKind::Move, float(i) * 10.0f, 0, 0));
+    Run r = Start(&p);
+    Facts f = Party(0);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -234.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    std::string order;
+    auto bring = [&]()
+    {
+        r.farBringDue.insert("Rhpri");
+        order.clear();
+        (void)FarBringTick(r, f, kTickMs, order);
+        return order;
+    };
+    CHECK(bring() == "bring Rhpri"); // step 0
+    NextStep(r, "next");
+    CHECK(bring() == "bring Rhpri"); // step 1
+    NextStep(r, "next");
+    (void)bring(); // step 2: three in a row
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("keeps falling behind") != std::string::npos);
+    // A resume on the same step (its ResetStep clears the step's tries) still gets its bring.
+    CHECK(Resume(r));
+    CHECK(r.step == 2);
+    CHECK(bring() == "bring Rhpri");
+    CHECK(r.state == State::Running);
+    CHECK(r.farBringSteps["Rhpri"].size() == 3); // the step counted once
+}
+
+// #898 review: the step cap counts steps in a row: a step without a bring between them starts the streak over
+// (steps 0, 1, 3, 4 bring; step 2 does not: no pause).
+static void TestFarBringStreakResetsAfterAGap()
+{
+    DungeonPlan p;
+    for (int i = 0; i < 6; ++i)
+        p.steps.push_back(Step(PlanStepKind::Move, float(i) * 10.0f, 0, 0));
+    Run r = Start(&p);
+    Facts f = Party(0);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -234.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    std::size_t const steps[] = {0, 1, 3, 4};
+    std::string order;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        while (r.step < steps[i])
+            NextStep(r, "next");
+        r.farBringDue.insert("Rhpri");
+        order.clear();
+        CHECK(FarBringTick(r, f, kTickMs, order));
+        CHECK(order == "bring Rhpri");
+        CHECK(r.state == State::Running);
+    }
+    CHECK(r.farBringSteps["Rhpri"].size() == 4);
+    CHECK(r.farBringStreak["Rhpri"] == 2); // 0, 1, then the gap at 2, then 3, 4
+}
+
+// #898 review: a member brought on three steps in a row keeps falling behind: the third step pauses naming it instead
+// of teleporting it again (the teleports on every step would hide why it lags).
+static void TestFarBringPausesOnThreeStepsInARow()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Move, 20, 0, 0),
+        Step(PlanStepKind::Move, 30, 0, 0), PullStep(40, {11322})};
+    Run r = Start(&p);
+    Facts f = Party(40);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 40.0f;
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -194.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    std::string order;
+    for (std::size_t step = 0; step < 3; ++step)
+    {
+        // A new step, as NextStep/ResetStep gives it: only that step's teleport budget starts over.
+        r.step = step;
+        r.farBringTries.clear();
+        r.farBringMs.clear();
+        r.farBringDue.insert("Rhpri");
+        order.clear();
+        CHECK(FarBringTick(r, f, kTickMs, order));
+        if (step < 2)
+        {
+            CHECK(order == "bring Rhpri");
+            CHECK(r.state == State::Running);
+        }
+        else
+        {
+            CHECK(order.empty());
+            CHECK(r.state == State::Paused);
+            CHECK(r.note.find("Rhpri") != std::string::npos);
+            CHECK(r.note.find("keeps falling behind") != std::string::npos);
+        }
+    }
+}
+
+// #898 review: five steps of the run that needed a bring pause too, even with a step without one between them.
+static void TestFarBringPausesOnFiveStepsInRun()
+{
+    DungeonPlan p;
+    for (int i = 0; i < 10; ++i)
+        p.steps.push_back(Step(PlanStepKind::Move, float(i) * 10.0f, 0, 0));
+    Run r = Start(&p);
+    Facts f = Party(90);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 90.0f;
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -194.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    std::size_t const steps[] = {0, 2, 4, 6, 8};
+    std::string order;
+    for (int i = 0; i < 5; ++i)
+    {
+        r.step = steps[i];
+        r.farBringTries.clear();
+        r.farBringMs.clear();
+        r.farBringDue.insert("Rhpri");
+        order.clear();
+        CHECK(FarBringTick(r, f, kTickMs, order));
+        if (i < 4)
+        {
+            CHECK(order == "bring Rhpri");
+            CHECK(r.state == State::Running);
+        }
+        else
+        {
+            CHECK(order.empty());
+            CHECK(r.state == State::Paused);
+            CHECK(r.note.find("Rhpri") != std::string::npos);
+            CHECK(r.note.find("keeps falling behind") != std::string::npos);
+        }
+    }
+}
+
+// #898 review: a member on another map or in another copy of the instance is never brought: the teleport would leave it
+// where it must not be (and it is not in this run's world). It is brought once it reads on the plan's map and copy.
+static void TestFarBringNeverTakesAMemberOnAnotherMapOrCopy()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0), PullStep(200, {11322})};
+    Run r = Start(&p);
+    r.step = 2;
+    Facts f = Party(100);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 100.0f;
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -134.0f;
+    priest.offPlanMap = true;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    r.farBringDue.insert("Rhpri");
+    std::string order;
+    CHECK(!FarBringTick(r, f, kTickMs, order) && order.empty());
+    CHECK(!FarBringPending(r, f));
+    CHECK(r.state == State::Running);
+    priest.offPlanMap = false;
+    priest.otherCopy = true;
+    f.members[1] = priest;
+    order.clear();
+    CHECK(!FarBringTick(r, f, kTickMs, order) && order.empty());
+    CHECK(!FarBringPending(r, f));
+    CHECK(r.state == State::Running);
+    priest.otherCopy = false;
+    f.members[1] = priest;
+    order.clear();
+    CHECK(FarBringTick(r, f, kTickMs, order) && order == "bring Rhpri");
+}
+
+// #898 review: a summon fallback's route whose points cannot be walked, for a member within one walk's reach of the lead
+// bot, is no teleport: the gather's own follow gets its try first, as before.
+static void TestFromSummonRouteWithinReachGathersInsteadOfBringing()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 50, 0, 0),
+        Step(PlanStepKind::Move, 100, 0, 0), Step(PlanStepKind::Move, 150, 0, 0), PullStep(200, {11322})};
+    Run r = Start(&p);
+    r.step = 4;
+    r.runMs = 60000;
+    Run::RouteReturn route;
+    route.idx = 2; // the last cleared route point before the stop: no point is left to walk after it
+    route.ms = 0;
+    route.sentMs = 0;
+    route.bestYd = 90.0f; // the member is 90 yd from that point: no progress to record
+    route.fromSummon = true;
+    route.stopIdx = 2;
+    r.routeReturn["Rhpri"] = route;
+    Facts f = Party(150);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    f.routeReturnStallMs = 5000;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 150.0f;
+    MemberFact priest = Mem("Rhpri", 140.0f); // within one walk's 150 yd reach of the lead bot
+    priest.x = 10.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 140.0f;
+    std::string order;
+    for (int i = 0; i < 4 && !r.routeReturn.empty(); ++i)
+        (void)RouteReturnTick(r, f, kTickMs, order);
+    CHECK(order.empty()); // no `bring`: the gather's follow takes the member
+    CHECK(r.routeReturnFailed.count("Rhpri") == 1);
+    CHECK(r.farBringDue.count("Rhpri") == 0);
+}
+
+// #898 review: a route that fails with the host's walk reach unread (0) takes the member as within reach: the gather's
+// old wait stands, no far bring.
+static void TestRouteFailureWithoutAReachKeepsTheOldGather()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 50, 0, 0),
+        Step(PlanStepKind::Move, 100, 0, 0), Step(PlanStepKind::Move, 150, 0, 0), PullStep(200, {11322})};
+    Run r = Start(&p);
+    r.step = 4;
+    r.runMs = 60000;
+    r.waitFor.insert("Rhpri");
+    Run::RouteReturn route;
+    route.idx = 0;
+    route.ms = 0;
+    route.sentMs = 0;
+    route.bestYd = 140.0f;
+    route.brings = kRouteReturnBringTries; // the route's teleports are spent
+    r.routeReturn["Rhpri"] = route;
+    Facts f = Party(150);
+    f.reviveRouteReturn = true;
+    f.routeReturnStallMs = 5000; // moveReachYd stays 0: the host did not read it
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 150.0f;
+    MemberFact priest = Mem("Rhpri", 140.0f);
+    priest.x = 10.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 140.0f;
+    std::string order;
+    (void)RouteReturnTick(r, f, kTickMs, order);
+    CHECK(order.empty());
+    CHECK(r.routeReturnFailed.count("Rhpri") == 1);
+    CHECK(r.farBringDue.count("Rhpri") == 0); // no reach read: the old gather, no far bring
+}
+
+// #898: with a real player in the party the teleport is never used (he would see it): today's pause stays.
+static void TestFarBringNeverWithAPlayerInTheParty()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0),
+        Step(PlanStepKind::Move, 200, 0, 0), PullStep(300, {11322})};
+    Run r = Start(&p);
+    r.step = 3;
+    r.waitFor.insert("Rhpri");
+    Facts f = Party(200);
+    f.reviveRouteReturn = true;
+    f.routeReturnStallMs = 5000;
+    f.players.push_back(PlayerFact());
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 200.0f;
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -34.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    r.farBringDue.insert("Rhpri");
+    std::string order;
+    CHECK(!FarBringTick(r, f, kTickMs, order) && order.empty());
+    CHECK(!FarBringPending(r, f));
+    // The route return's own teleport is refused by the same gate: the pause stays.
+    (void)RouteReturnTick(r, f, kTickMs, order);
+    CHECK(order.rfind("walk Rhpri ", 0) == 0);
+    OrderRefused(r, order, "too-far: The point is more than 150 yd (AiPlayerbot.ReactDistance) from the lead bot. "
+        "Move in shorter legs.", &f);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("bring it closer") != std::string::npos);
+}
+
+// #898: a member in a fight (or with attackers) is waited for, never teleported; the far bring takes it once its fight
+// ends.
+static void TestFarBringWaitsForAMemberInAFight()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0), PullStep(200, {11322})};
+    Run r = Start(&p);
+    r.step = 2;
+    Facts f = Party(100);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 100.0f;
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -134.0f;
+    priest.inCombat = true;
+    priest.attackers = 1;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    r.farBringDue.insert("Rhpri");
+    std::string order;
+    CHECK(!FarBringTick(r, f, kTickMs, order) && order.empty());
+    CHECK(!FarBringPending(r, f));
+    CHECK(r.state == State::Running);
+    priest.inCombat = false;
+    priest.attackers = 0;
+    f.members[1] = priest;
+    CHECK(FarBringTick(r, f, kTickMs, order) && order == "bring Rhpri");
+}
+
+// #898: the dead are the revive path's, never the far bring's; a member revived far behind is brought.
+static void TestFarBringNeverTakesTheDead()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0), PullStep(200, {11322})};
+    Run r = Start(&p);
+    r.step = 2;
+    Facts f = Party(100);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    f.dead = 1;
+    f.deadNames = {"Rhpri"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 100.0f;
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -134.0f;
+    f.members = {tanky}; // the dead are absent from the read
+    f.maxMemberYd = 234.0f;
+    r.farBringDue.insert("Rhpri");
+    std::string order;
+    CHECK(!FarBringTick(r, f, kTickMs, order) && order.empty());
+    CHECK(!FarBringPending(r, f));
+    CHECK(r.state == State::Running);
+    // Revived, alive and still behind: brought.
+    f.dead = 0;
+    f.deadNames.clear();
+    f.members = {tanky, priest};
+    CHECK(FarBringTick(r, f, kTickMs, order) && order == "bring Rhpri");
+}
+
+// #898: a lead bot off the floor is no teleport landing (the glue's own rule for the summon and the teleport return): no
+// bring while it hangs there, and the bring goes out once it stands on its floor again.
+static void TestFarBringNeverOntoALeadOffTheFloor()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0), PullStep(200, {11322})};
+    Run r = Start(&p);
+    r.step = 2;
+    Facts f = Party(100);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 100.0f;
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -134.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    f.leadOffFloor = true;
+    r.farBringDue.insert("Rhpri");
+    std::string order;
+    CHECK(!FarBringTick(r, f, kTickMs, order) && order.empty());
+    CHECK(!FarBringPending(r, f));
+    CHECK(r.state == State::Running);
+    f.leadOffFloor = false;
+    CHECK(FarBringTick(r, f, kTickMs, order) && order == "bring Rhpri");
+}
+
+// #898: two teleports refused (or not landed) end the far bring: the run pauses naming the member, and the gather waits
+// while tries are left.
+static void TestFarBringPausesAfterTwoRefusals()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0), PullStep(200, {11322})};
+    Run r = Start(&p);
+    r.step = 2;
+    Facts f = Party(100);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 100.0f;
+    MemberFact priest = Mem("Rhpri", 234.0f);
+    priest.x = -134.0f;
+    f.members = {tanky, priest};
+    f.maxMemberYd = 234.0f;
+    r.farBringDue.insert("Rhpri");
+    r.summoned.insert("Rhpri"); // the gather's ladder has no summon of its own to send
+    std::string order;
+    CHECK(FarBringTick(r, f, kTickMs, order) && order == "bring Rhpri");
+    OrderRefused(r, order, "in-combat: one of the two is in combat", &f);
+    CHECK(r.state == State::Running);
+    CHECK(FarBringPending(r, f));
+    // The gather waits for the bring instead of pausing at its ceiling.
+    GatherCeiling(r, f, order, "the party did not gather within 30 s (a bot is 234.0 yd from the lead bot)");
+    CHECK(r.state == State::Running);
+    CHECK(r.note.find("being brought") != std::string::npos);
+    r.runMs += kRouteReturnResendMs;
+    order.clear();
+    CHECK(FarBringTick(r, f, kTickMs, order) && order == "bring Rhpri");
+    OrderRefused(r, order, "in-combat: one of the two is in combat", &f);
+    CHECK(r.state == State::Running);
+    r.runMs += kRouteReturnResendMs;
+    order.clear();
+    CHECK(FarBringTick(r, f, kTickMs, order));
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("Rhpri") != std::string::npos);
+    CHECK(r.note.find("teleports did not bring") != std::string::npos);
 }
 
 // #313 route return, follow-up: the regroup waits on a walking member without skipping a member that is still dead (the revive goes out).
@@ -45923,13 +47092,27 @@ static void TestStrandedSummonRefusalsStopAtRetryLimitAndPause()
     }
     CHECK(summons == 1 && r.strandSummonTries["Yssia"] == 1); // one summon, then the route fallback instead of a retry
     CHECK(r.summonRouteDue.count("Yssia") == 1);
-    while (r.state == State::Running && r.strandSummonMs < kStrandSummonWaitMs + kTickMs)
+    // #898: at half the wait the far bring owns it, so the strand's ceiling does not pause while its tries are left.
+    while (r.state == State::Running && r.strandSummonMs < kStrandSummonWaitMs / 2 + kTickMs)
     {
         std::string o;
         StrandedTeleportTick(r, f, kTickMs, o);
         CHECK(o.empty());
     }
+    CHECK(r.state == State::Running);
+    CHECK(r.farBringDue.count("Yssia") == 1);
+    CHECK(FarBringPending(r, f));
+    // A real player in the party is never teleported: today's ceiling pauses, naming the member.
+    Facts withPlayer = f;
+    withPlayer.players.push_back(PlayerFact());
+    while (r.state == State::Running && r.strandSummonMs < kStrandSummonWaitMs + kTickMs)
+    {
+        std::string o;
+        StrandedTeleportTick(r, withPlayer, kTickMs, o);
+        CHECK(o.empty());
+    }
     CHECK(r.state == State::Paused);
+    CHECK(r.note.find("Yssia") != std::string::npos);
 }
 
 // Stacked #810 + #811: the arrival radius follows the route's kind. A dead bot walking back (waitFor) has reached a
@@ -47051,6 +48234,34 @@ int main()
     TestRouteReturnFightCeilingWithoutAnEnemy();
     TestRegroupRevivesWhileAMemberWalks();
     TestRouteReturnIsNoRepeatedDeath();
+    TestFailedRouteStrandSummonsThenBrings();
+    TestRouteReturnReachIsThreeDimensionalAndTooFarIsNoPause();
+    TestSummonRefusedOutOfReachIsBrought();
+    TestRevivePartyBringsThePriestFromTheGraveyard();
+    TestReviveBringFiresAfterTheDrinkCap();
+    TestReviveBringWaitsOutTheLeadBotsFight();
+    TestReviveBringWaitsOutSharedCombat();
+    TestReviveBringPausesOnTheMemberOwnFight();
+    TestRevivePartyRepeatLeavesTheDrinkingMemberHeld();
+    TestReviveBringPausesAfterTwoBrings();
+    TestReviveBringNeverWithAPlayerInTheParty();
+    TestRevivePartyRefusedClaimsNobody();
+    TestReviveBringLeavesAReleasedGhost();
+    TestFarBringRespectsTheReviveReturnKey();
+    TestFarBringNeverTakesARouteOwner();
+    TestRouteReturnBringCountsTowardTheStepCap();
+    TestFarBringStepCapResumeOnTheSameStep();
+    TestFarBringStreakResetsAfterAGap();
+    TestFarBringPausesOnThreeStepsInARow();
+    TestFarBringPausesOnFiveStepsInRun();
+    TestFarBringNeverTakesAMemberOnAnotherMapOrCopy();
+    TestFromSummonRouteWithinReachGathersInsteadOfBringing();
+    TestRouteFailureWithoutAReachKeepsTheOldGather();
+    TestFarBringNeverWithAPlayerInTheParty();
+    TestFarBringWaitsForAMemberInAFight();
+    TestFarBringNeverTakesTheDead();
+    TestFarBringNeverOntoALeadOffTheFloor();
+    TestFarBringPausesAfterTwoRefusals();
     TestPlayerHoldPauseResumesByItself();
     TestUnattackableOnlyFightIsNoFight();
     TestUnengagedOnlyFightIsNoFight();
