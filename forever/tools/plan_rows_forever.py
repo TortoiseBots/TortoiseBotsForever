@@ -350,6 +350,9 @@ UNFIGHTABLE_BOSSES = {
 
 # Bosses with no creature row that this world's scripts bring in: their boss steps stay.
 EVENT_BOSSES = {
+    1853: "Gandling: summoned after the six Scholomance chamber bosses die",
+    10808: "Timmy: summoned by Crimson Guardsman spawn 20054070 on death",
+    10439: "Ramstein: summoned after the slaughterhouse abominations die",
     10813: "Balnazzar: Grand Crusader Dathrohan (10812) turns into him in the fight (Stratholme)",
     # Turtle-route plans (--from-steps): each entry is summoned by the instance script named.
     7273: "Gahz'rilla: the gong (object 141832, Mallet 9240) summons him (classic_instance_zulfarrak)",
@@ -897,6 +900,8 @@ WIDTHS = {
 
 
 def write(path, header, plan, P, steps, units):
+    from high_plan_events import apply
+    apply(plan, P, steps, units, read_spawns, read_objects)
     name = plan['plan']
     L = []
     L += header

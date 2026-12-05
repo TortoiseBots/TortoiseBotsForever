@@ -395,6 +395,15 @@ def test_from_steps_reproduces(shipped_files, work):
             problems.append(f'{plan}: no shipped file')
             continue
         out = os.path.join(work, f'plan_{plan}.sql')
+        # Event replacements derive from immutable Forever exports, rather
+        # than replaying the older Turtle route over their prerequisite order.
+        import low_plan_events
+        if os.path.basename(path[0]) == low_plan_events.OUTPUTS.get(plan):
+            low_plan_events.generate(plan, out)
+            with open(out, 'rb') as generated, open(path[0], 'rb') as shipped_file:
+                if generated.read() != shipped_file.read():
+                    problems.append(f'{plan}: low_plan_events.py output differs')
+            continue
         run = subprocess.run([sys.executable, os.path.join(HERE, 'plan_rows_forever.py'), '--from-steps',
                               '--plan', plan, '--sql', os.path.join(REPO, source), '--source', src_text, '--out', out],
                              capture_output=True, text=True)
