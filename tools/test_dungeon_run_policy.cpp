@@ -30791,6 +30791,575 @@ static void TestPassedResidueIsNamed()
     CHECK(r.note == "pack cleared; 1 left within 30.5 yd that pulls drew no fight (11368 0x000000000000c001)");
 }
 
+// A unit of the row's own entries that the pull read listed nowhere (PullRead::Left: outside the radius, the residue
+// band and the patrol range) stands alive at low health near the pull centre. The step finished none of them and
+// walked on ("pack cleared; nearest of its units left: ..."); the survivor then rejoined a later row's fight
+// (a live leg-0 room: 10489 at 17.1 / 47.5 / 32.7 yd from the radius-5 rows, at 5 / 1 / 16 %).
+static DungeonPlan LeftoverPlan()
+{
+    DungeonPlan plan;
+    plan.name = "leftover";
+    PlanStep pull = PullStep(191.08f, {10489});
+    pull.y = 79.74f;
+    pull.z = 128.52f;
+    pull.radius = 5.0f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 300, 300, 300)};
+    return plan;
+}
+
+static Facts LeftoverFacts()
+{
+    Facts f = Party(191.08f);
+    f.leadY = 79.74f;
+    f.leadZ = 128.52f;
+    f.packClearMarginYd = 10.0f;
+    f.packClearRepulls = 3;
+    return f;
+}
+
+static UnitFact Leftover(float yd, std::uint32_t pct, std::uint64_t guid = 5)
+{
+    UnitFact u = Unit(guid, 10489, 20.0f);
+    u.x = 191.08f + yd;
+    u.y = 79.74f;
+    u.z = 128.52f;
+    u.distSpot = yd;
+    u.hostile = true;
+    u.attackable = true;
+    u.health = pct;
+    u.maxHealth = 100;
+    return u;
+}
+
+// The glue's live-pack read for a survivor (Facts::fleeReadGuid/fleeReach): the way to it is clear, or a live pack
+// stands by it. The finish asks for the read on the tick before it may pull or attack.
+static void ReadClearFor(Facts& f, std::uint64_t guid)
+{
+    f.fleeReadGuid = guid;
+    f.fleeReach.clear();
+}
+
+static void ReadPackStandsBy(Facts& f, std::uint64_t guid, float yd, std::uint64_t packGuid = 0x777)
+{
+    f.fleeReadGuid = guid;
+    StandPackReach pack;
+    pack.guid = packGuid;
+    pack.entry = 10489;
+    pack.x = 191.08f + yd;
+    pack.y = 79.74f;
+    pack.z = 128.52f;
+    pack.reachYd = 20.0f;
+    f.fleeReach = {pack};
+}
+
+// No fight anchored to the step and the survivor 17.1 yd out at 5 %: the way to it is read (never pulled blind), then
+// the pack is re-pulled.
+static void TestLowLeftoverHoldsPackCleared()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.stepEngagedGuids.insert(5);
+    f.packLeft = {Leftover(17.1f, 5)};
+    CHECK(Tick(r, f).empty()); // the glue's pack read is asked for
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "checking the way"));
+    CHECK(r.fleeScanWanted == 5);
+    ReadClearFor(f, 5);
+    CHECK(Tick(r, f) == "pullback 5");
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(r.packRepulls == 1);
+    CHECK(Has(r.note, "pack not cleared") && Has(r.note, "10489 0x0000000000000005") && Has(r.note, "5%"));
+    // Killed (the glue lists no living unit of the entries): the step clears.
+    f.packLeft.clear();
+    r.phase = Phase::Begin;
+    Tick(r, f);
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+}
+
+// The survivor 47.5 yd out at 1 % (the live step-5 read) stands by the room pack that later fights the seq-10 row: the
+// read proves a live pack by it, so it is never pulled (that pull wakes the room) and never chased. The step clears and
+// the note names it, as the let-go rule does.
+static void TestFarLeftoverBesideALivePackIsLetGo()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.stepEngagedGuids.insert(54);
+    f.packLeft = {Leftover(47.5f, 1, 54)};
+    CHECK(Tick(r, f).empty()); // the pack read is asked for: no pull goes out blind
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "checking the way"));
+    ReadPackStandsBy(f, 54, 47.5f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(r.packRepulls == 0);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "10489 0x0000000000000036"));
+    CHECK(Has(r.note, "at 1%"));
+    CHECK(Has(r.note, "left by a live pack"));
+}
+
+// A fight of this step anchors the chase at the pull centre: the survivor is inside the flee chase's own bounds
+// except that it never ran, so the party's attack goes out on it (the way read clear first).
+static void TestChasedLeftoverHoldsPackCleared()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
+    r.fightAnchorX = 191.08f;
+    r.fightAnchorY = 79.74f;
+    r.fightAnchorZ = 128.52f;
+    r.stepEngagedGuids.insert(5);
+    f.packLeft = {Leftover(17.1f, 5)};
+    ReadClearFor(f, 5);
+    CHECK(Tick(r, f) == "attack 5");
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "finishing 10489 0x0000000000000005 at 5%"));
+    CHECK(Tick(r, f).empty()); // the order is out: the step waits on it, never clears over it
+    CHECK(r.step == 0);
+    CHECK(Has(r.note, "waiting for the finish"));
+    f.packLeft.clear(); // killed
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+}
+
+// The re-pulls are the pack's own count (DungeonRunPackClearRepulls): spent without a kill, the row pauses naming the
+// unit instead of walking on.
+static void TestLeftoverRePullsAreBounded()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
+    r.fightAnchorX = 191.08f;
+    r.fightAnchorY = 79.74f;
+    r.fightAnchorZ = 128.52f;
+    r.stepEngagedGuids.insert(5);
+    f.packLeft = {Leftover(17.1f, 5)};
+    ReadClearFor(f, 5);
+    CHECK(Tick(r, f) == "attack 5");
+    for (int attempt = 1; attempt <= 3; ++attempt)
+    {
+        for (int i = 0; i < 20; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f) == "pullback 5");
+        CHECK(r.packRepulls == static_cast<std::uint32_t>(attempt));
+        r.phase = Phase::Begin; // the pull drew no fight
+    }
+    for (int i = 0; i < 20; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused);
+    CHECK(Has(r.note, "pack not cleared") && Has(r.note, "10489 0x0000000000000005") && Has(r.note, "3 re-pulls"));
+}
+
+// A low survivor farther than 50 yd is not finished there: the step clears and the note names it.
+static void TestLeftoverOutsideFiftyYdIsNamed()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.stepEngagedGuids.insert(5);
+    f.packLeft = {Leftover(60.0f, 5)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
+    CHECK(Has(r.note, "at 5%"));
+}
+
+// A fight's anchor on this step: the survivor 35 yd from it is inside the 50 yd pull read but outside the flee
+// chase's leash (30 yd), so it is never pulled from there; the step clears and the note names it out of reach.
+static void TestLeftoverPastTheLeashIsNamed()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
+    r.fightAnchorX = 191.08f;
+    r.fightAnchorY = 79.74f;
+    r.fightAnchorZ = 128.52f;
+    r.stepEngagedGuids.insert(5);
+    f.packLeft = {Leftover(35.0f, 5)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(r.packRepulls == 0);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "10489 0x0000000000000005"));
+    CHECK(Has(r.note, "out of reach"));
+}
+
+// A unit of the same entry that stands in a later pull row's radius (the live plan's rows 2/4/6 are one entry): it is
+// that row's, even when this fight engaged it, so this step neither pulls nor finishes it; the clear names it as left
+// to that row instead of dropping it silently.
+static void TestLaterRowLeftoverIsNotPulled()
+{
+    DungeonPlan plan = LeftoverPlan();
+    PlanStep later = PullStep(211.08f, {10489});
+    later.y = 79.74f;
+    later.z = 128.52f;
+    later.radius = 5.0f;
+    plan.steps.insert(plan.steps.begin() + 1, later);
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.stepEngagedGuids.insert(5);
+    f.packLeft = {Leftover(20.0f, 5)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
+    CHECK(Has(r.note, "at 5%"));
+    CHECK(Has(r.note, "left to a later row"));
+    CHECK(!Has(r.note, "finishing"));
+    CHECK(r.packFinishGuid == 0);
+}
+
+// A survivor above 30 % is no finish: the step clears as before.
+static void TestLeftoverAboveThresholdIsLeft()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.stepEngagedGuids.insert(5);
+    f.packLeft = {Leftover(17.1f, 60)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "fought without a pull"));
+    CHECK(!Has(r.note, "finishing"));
+    CHECK(r.packFinishGuid == 0);
+}
+
+// The same survivor listed as a patroller (the read classed it so on some ticks): the 60 s wait runs out and the step
+// used to walk on with it standing 17.1 yd from the pull centre at 5 %.
+static void TestWaitedPatrollerAtLowHealthHoldsPackCleared()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    f.patrollers = {Leftover(17.1f, 5)};
+    ReadClearFor(f, 5);
+    for (int i = 0; i < 60; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.state == State::Running);
+    }
+    std::string const order = Tick(r, f);
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(order.compare(0, 9, "pullback ") == 0 || order.compare(0, 7, "attack ") == 0);
+    CHECK(Has(r.note, "10489 0x0000000000000005"));
+}
+
+// The three live reads of the survivor (17.1 yd 5 %, 32.7 yd 16 %, 47.5 yd 1 %): every one holds the clear, with the
+// way to it read clear first.
+static void TestLiveLeftoverReadsHoldTheClear()
+{
+    struct Case { float yd; std::uint32_t pct; std::uint64_t guid; };
+    for (Case const& c : { Case{ 17.1f, 5, 5 }, Case{ 32.7f, 16, 3 }, Case{ 47.5f, 1, 54 } })
+    {
+        DungeonPlan plan = LeftoverPlan();
+        Run r = Start(&plan);
+        Facts f = LeftoverFacts();
+        r.stepEngagedGuids.insert(c.guid);
+        f.packLeft = {Leftover(c.yd, c.pct, c.guid)};
+        ReadClearFor(f, c.guid);
+        CHECK(Tick(r, f).compare(0, 9, "pullback ") == 0);
+        CHECK(r.step == 0 && r.state == State::Running);
+        CHECK(Has(r.note, "pack not cleared") && Has(r.note, std::to_string(c.pct) + "%"));
+    }
+}
+
+// The finish rule's live flow, no Run set filled by hand: the fight's read names the survivor as engaged, the
+// fight-end tick clears the fight's own set and hands the same tick's pack read to the clear gate, and the survivor is
+// still finished before the step walks on.
+static void TestFightEndedSurvivorIsFinished()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact survivor = Leftover(17.1f, 5);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Engaged(survivor)};
+    Tick(r, f); // the fight opens: its read names the survivor
+    CHECK(r.fighting);
+    CHECK(r.fightEngagedGuids.count(5) == 1);
+    CHECK(r.stepEngagedGuids.count(5) == 1);
+    f.anyInCombat = false;
+    f.engagedRead = false;
+    f.engagedUnits.clear();
+    f.packLeft = {survivor}; // the fight-end tick's pack read
+    ReadClearFor(f, 5);
+    CHECK(Tick(r, f) == "attack 5"); // the fight's own set is cleared first; the step's keeps the survivor
+    CHECK(!r.fighting);
+    CHECK(!r.fightEngagedGuids.count(5));
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "finishing 10489 0x0000000000000005 at 5%"));
+    f.packLeft.clear(); // killed
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+}
+
+// A survivor of another entry that joined the row's fight (a healer's add on a row listing only its pack) stands in
+// none of the row's lists; Run::stepEngagedGuids names its handle, and the glue's stepEngagedLeft read lets the clear
+// finish it. The live step 12 (a 10471 row with an engaged 10489 at 3 %) used to clear with a plain "pack cleared".
+static void TestJoinerOfAnotherEntryAtLowHealthIsFinished()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact joiner = Leftover(4.0f, 3, 14);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Engaged(joiner)};
+    Tick(r, f); // the fight opens: its read names the joiner
+    CHECK(r.fighting);
+    CHECK(r.stepEngagedGuids.count(14) == 1);
+    f.anyInCombat = false;
+    f.engagedRead = false;
+    f.engagedUnits.clear();
+    f.stepEngagedLeft = {joiner}; // the glue reads the step's engaged guids back
+    ReadClearFor(f, 14);
+    CHECK(Tick(r, f) == "attack 14");
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "finishing 10489 0x000000000000000e at 3%"));
+    f.stepEngagedLeft.clear(); // killed
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+}
+
+// The whole 10470 bystander the later row owns (the seq-20 spawn 17.9 yd from the row) was never engaged: the fought
+// step neither finishes it nor names it, and the clear says the step was fought instead of printing the no-pull note.
+static void TestLaterRowBystanderIsNotNamed()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    PlanStep later = PullStep(242.78f, {10470});
+    later.y = 32.14f;
+    later.z = 115.79f;
+    later.radius = 5.0f;
+    plan.steps.insert(plan.steps.begin() + 1, later);
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact bystander = Unit(0x42, 10470, 17.9f);
+    bystander.x = 242.78f;
+    bystander.y = 32.14f;
+    bystander.z = 115.79f;
+    bystander.attackable = true;
+    bystander.health = 100;
+    bystander.maxHealth = 100;
+    r.stepEngagedGuids.insert(0x99); // the pack woke on its own: the step was fought
+    f.packLeft = {bystander};
+    f.packNearestLeft = bystander;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(Has(r.note, "pack cleared") && Has(r.note, "fought without a pull"));
+    CHECK(!Has(r.note, "nearest of its units left"));
+    CHECK(!Has(r.note, "0x0000000000000042"));
+    CHECK(r.packFinishGuid == 0);
+}
+
+// A unit this step's fight engaged that a later row's radius claims is that row's: never finished here, and the clear
+// names it as left to that row instead of dropping it silently.
+static void TestEngagedLaterRowUnitIsNamed()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    PlanStep later = PullStep(211.08f, {10489});
+    later.y = 79.74f;
+    later.z = 128.52f;
+    later.radius = 5.0f;
+    plan.steps.insert(plan.steps.begin() + 1, later);
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.stepEngagedGuids.insert(5);
+    f.stepEngagedLeft = {Leftover(20.0f, 13)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1);
+    CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
+    CHECK(Has(r.note, "at 13%") && Has(r.note, "left to a later row"));
+    CHECK(!Has(r.note, "finishing"));
+    CHECK(r.packFinishGuid == 0);
+}
+
+// A fought step with no pull at all (the pack woke during the gather): the clear does not print the no-pull
+// diagnostic, says the step was fought, and names a low survivor out of the chase's reach with its health.
+static void TestFoughtStepNamesOutOfReachSurvivor()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
+    r.fightAnchorX = 191.08f;
+    r.fightAnchorY = 79.74f;
+    r.fightAnchorZ = 128.52f;
+    r.stepEngagedGuids.insert(5);
+    f.stepEngagedLeft = {Leftover(35.0f, 16, 5)}; // 35 yd: inside the 50 yd pull read, past the 30 yd leash
+    f.packNearestLeft = Leftover(60.0f, 100, 0x42);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(Has(r.note, "pack cleared") && Has(r.note, "fought without a pull"));
+    CHECK(!Has(r.note, "nearest of its units left"));
+    CHECK(Has(r.note, "10489 0x0000000000000005 35.0 yd at 16% (out of reach)"));
+}
+
+// A fight carried over from the row before re-enters combat without opening an anchor on this step (the re-entry sets
+// none): its low joiner of another entry keeps this step's engaged set but has no leash centre, so it is never a finish
+// target (no attack, no re-pull) and the clear names it with its health. With an anchor on this step the same spot obeys
+// the leash rule (45 yd is past the 30 yd leash): still no pull, still named out of reach.
+static void TestCarriedOverJoinerWithoutAnchorIsNotPulled()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    {
+        Run r = Start(&plan);
+        Facts f = LeftoverFacts();
+        r.stepEngagedGuids.insert(14);
+        f.stepEngagedLeft = {Leftover(45.0f, 10, 14)};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(r.packFinishGuid == 0 && r.packRepulls == 0);
+        CHECK(Has(r.note, "pack cleared"));
+        CHECK(Has(r.note, "left standing: 10489 0x000000000000000e 45.0 yd at 10% (out of reach)"));
+    }
+    {
+        Run r = Start(&plan);
+        Facts f = LeftoverFacts();
+        r.fightAnchorKnown = true;
+        r.fightAnchorStep = 0;
+        r.fightAnchorX = 191.08f;
+        r.fightAnchorY = 79.74f;
+        r.fightAnchorZ = 128.52f;
+        r.stepEngagedGuids.insert(14);
+        f.stepEngagedLeft = {Leftover(45.0f, 10, 14)};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(r.packFinishGuid == 0 && r.packRepulls == 0);
+        CHECK(Has(r.note, "left standing: 10489 0x000000000000000e 45.0 yd at 10% (out of reach)"));
+    }
+}
+
+// The same live flow with a live pack beside the survivor: the way to it is read, the read proves the pack, so the step
+// lets it go (no pull, no chase) and names it in the clear.
+static void TestFightEndedSurvivorBesideALivePackIsLetGo()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact survivor = Leftover(17.1f, 5);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Engaged(survivor)};
+    Tick(r, f);
+    CHECK(r.fighting);
+    f.anyInCombat = false;
+    f.engagedRead = false;
+    f.engagedUnits.clear();
+    f.packLeft = {survivor};
+    CHECK(Tick(r, f).empty()); // the pack read is asked for: no pull goes out blind
+    CHECK(r.step == 0 && r.state == State::Running && Has(r.note, "checking the way"));
+    CHECK(r.stepEngagedGuids.count(5) == 1);
+    ReadPackStandsBy(f, 5, 17.1f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(r.packRepulls == 0);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "10489 0x0000000000000005"));
+    CHECK(Has(r.note, "left by a live pack"));
+}
+
+// The step's own fight record would hold that survivor and pull it again, which wakes the pack it stands by. The
+// finish's let-go reaches the record hold: the row clears, nothing is pulled, and the clear names the survivor.
+static void TestLetGoSurvivorDoesNotHoldTheStepRecord()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact survivor = Leftover(17.1f, 5);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Engaged(survivor)};
+    Tick(r, f);
+    CHECK(r.stepOwnFought.count(5) == 1);
+    f.anyInCombat = false;
+    f.engagedRead = false;
+    f.engagedUnits.clear();
+    f.stepEngagedLeft = {survivor};
+    f.stepFightUnits = {Held(5, 10489, 5)};
+    f.stepFightRead = true;
+    CHECK(Tick(r, f).empty()); // the pack read is asked for: no pull goes out blind
+    CHECK(r.step == 0 && r.state == State::Running && Has(r.note, "checking the way"));
+    ReadPackStandsBy(f, 5, 17.1f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(r.packRepulls == 0); // never pulled: the record hold let it go too
+    CHECK(Has(r.note, "pack cleared") && Has(r.note, "left by a live pack"));
+}
+
+// The pack read stops answering after the attack is out: at kFleeReadWaitMs the order is withdrawn (`follow`, the
+// party comes back), and the next tick lets the survivor go and names it in the clear.
+static void TestFightEndedSurvivorChaseWithdrawsWhenTheReadStops()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact survivor = Leftover(17.1f, 5);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Engaged(survivor)};
+    Tick(r, f);
+    CHECK(r.fighting);
+    f.anyInCombat = false;
+    f.engagedRead = false;
+    f.engagedUnits.clear();
+    f.packLeft = {survivor};
+    ReadClearFor(f, 5);
+    CHECK(Tick(r, f) == "attack 5");
+    f.fleeReadGuid = 0; // the read stops answering
+    std::string order;
+    for (int i = 0; i < 20 && order.empty(); ++i)
+        order = Tick(r, f);
+    CHECK(order == "follow");
+    CHECK(Has(r.note, "the pack read did not answer"));
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "10489 0x0000000000000005") && Has(r.note, "the pack read did not answer"));
+}
+
+// The step's engagement history has no floor: an enemy that fought the party from the floor above was engaged all the
+// same. Once it is a low leftover, the finish must not send the party up for it: the row's own read leaves it out.
+static void TestFightEndedSurvivorOnAnotherFloorIsNotFinished()
+{
+    DungeonPlan plan = LeftoverPlan();
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact survivor = Leftover(10.0f, 5);
+    survivor.z = 128.52f + 9.0f; // the floor above: outside kPackFloorDz, still within the 30 yd leash in 3D
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Engaged(survivor)};
+    Tick(r, f);
+    CHECK(r.fighting);
+    CHECK(r.stepEngagedGuids.count(5) == 1);
+    f.anyInCombat = false;
+    f.engagedRead = false;
+    f.engagedUnits.clear();
+    f.packLeft = {survivor};
+    ReadClearFor(f, 5);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(Has(r.note, "pack cleared"));
+    CHECK(!Has(r.note, "0x0000000000000005"));
+}
+
 static void TestSpawnOwnedPatrollerCapPauses()
 {
     DungeonPlan plan = ZgPlateauPlan();
@@ -47399,6 +47968,70 @@ static void TestAutoCcNeverTheTankTargetOrKillFirstOrFocus()
     CHECK(r.ccSent.size() == 1 && r.ccSent.count(106) == 1);
 }
 
+// The Scholomance first-room shape: the plan lists the caster in cc_priority and the healer in kill_first, both in the
+// same pull. The mark goes on the listed caster (in cc_priority order), never on the kill_first healer; a listed unit
+// the party's family cannot take (an immunity the read filled) is skipped for the next listed one.
+static void TestCcPriorityNeverMarksAKillFirstUnit()
+{
+    for (bool autoCc : {true, false})
+    {
+        DungeonPlan plan = CcPlan({10470, 10499});
+        plan.killFirst = {10471};
+        Run r = Start(&plan);
+        Facts f = autoCc ? AutoParty(6) : Party(0);
+        f.members = {AutoCcMem("Magey", CcFamily::Polymorph), AutoCcMem("Priesty", CcFamily::Shackle)};
+        UnitFact healer = AutoHumanoid(11, 12, true); // the kill_first healer, nearest
+        healer.entry = 10471;
+        UnitFact caster = AutoHumanoid(10, 20, true); // cc_priority[0]
+        caster.entry = 10470;
+        UnitFact researcher = Typed(12, 10499, 14, kCreatureUndead); // cc_priority[1]
+        f.units = {healer, caster, researcher};
+        CHECK(Tick(r, f) == std::string("cc moon 10 Magey") + (autoCc ? " polymorph" : ""));
+        CHECK(r.ccSent.count(11) == 0 && r.ccSent.count(10) == 1);
+        // The next free bot marks the next listed unit; then the pull goes out, its target the kill_first healer.
+        CHECK(Tick(r, f) == std::string("cc square 12 Priesty") + (autoCc ? " shackleundead" : ""));
+        CHECK(r.ccSent.count(11) == 0 && r.ccSent.count(12) == 1);
+        CHECK(Tick(r, f) == "pullback 11");
+        CHECK(r.ccSent.count(11) == 0);
+
+        // The listed caster is immune to the only family its rank-0 holder has: the next listed unit the party can
+        // take gets the mark (the priest's Shackle on the undead researcher), never the kill_first healer.
+        DungeonPlan immune = CcPlan({10470, 10499});
+        immune.killFirst = {10471};
+        Run q = Start(&immune);
+        Facts g = autoCc ? AutoParty(6) : Party(0);
+        g.members = {AutoCcMem("Magey", CcFamily::Polymorph), AutoCcMem("Priesty", CcFamily::Shackle)};
+        UnitFact immuneCaster = AutoHumanoid(20, 20, true);
+        immuneCaster.entry = 10470;
+        immuneCaster.ccImmune = CcBit(CcFamily::Polymorph);
+        UnitFact immortalHealer = AutoHumanoid(21, 12, true);
+        immortalHealer.entry = 10471;
+        UnitFact undead = Typed(22, 10499, 16, kCreatureUndead);
+        g.units = {immortalHealer, immuneCaster, undead};
+        CHECK(Tick(q, g) == std::string("cc moon 22 Priesty") + (autoCc ? " shackleundead" : ""));
+        CHECK(q.ccSent.count(21) == 0 && q.ccSent.count(20) == 0);
+        CHECK(Tick(q, g) == "pullback 21");
+        CHECK(q.ccSent.count(21) == 0);
+
+        // A kill_first unit that would win on its own (a caster, and first in the read) is never held: with no plan
+        // list, the exclusion is the only reason it is passed over.
+        DungeonPlan plain = CcPlan({10471, 10472});
+        plain.killFirst = {10471};
+        Run s = Start(&plain);
+        Facts h = autoCc ? AutoParty(0) : Party(0); // over the threshold: the automatic cc would mark an unlisted unit
+        h.members = {AutoCcMem("Magey", CcFamily::Polymorph)};
+        UnitFact killFirst = AutoHumanoid(31, 20, true);
+        killFirst.entry = 10471;
+        UnitFact ordinary = AutoHumanoid(32, 10);
+        ordinary.entry = 10472;
+        h.units = {killFirst, ordinary};
+        CHECK(Tick(s, h) == std::string("cc moon 32 Magey") + (autoCc ? " polymorph" : ""));
+        CHECK(s.ccSent.count(31) == 0 && s.ccSent.count(32) == 1);
+        CHECK(Tick(s, h) == "pullback 31");
+        CHECK(s.ccSent.count(31) == 0);
+    }
+}
+
 static void TestAutoCcSevenMarks()
 {
     DungeonPlan plan = CcPlan({});
@@ -50597,6 +51230,77 @@ static void TestFleeReadThatNeverAnswersFallsThrough()
     CHECK(!q.fleeRoundPending && q.fruitlessFights == 1); // the ceiling settles it
 }
 
+// A fleeing patroller of the pull row is a chase target like a step unit: a row whose entry runs out of its radius is
+// read as a patroller (ClassifyPullRead), and the chase used to look everywhere except there, so a mob that turned at
+// 1-2 % was left to heal whole while the step went on (Scholomance leg 0's Risen Guards).
+static void TestFleeingPatrollerIsChased()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {10489}), Step(PlanStepKind::Move, 30)};
+    Run r = Start(&plan);
+    r.restDue = false;
+    Facts f = Party(0);
+    UnitFact patroller = Unit(77, 10489, 10);
+    patroller.hostile = true;
+    patroller.attackable = true;
+    patroller.maxHealth = 100;
+    patroller.health = 100;
+    f.units = {patroller};
+    f.engagedRead = true;
+    CHECK(Tick(r, f) == "pullback 77");
+    // The fight starts; the guard takes a hit and keeps standing.
+    patroller.health = 40;
+    f.anyInCombat = true;
+    f.engagedUnits = {patroller};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.fightAnchorKnown);
+    // It turns at 2 % and runs out of the row's radius: the read lists it as a patroller now, not a step unit.
+    patroller.fleeing = true;
+    patroller.health = 2;
+    patroller.x = 20.0f;
+    f.units.clear();
+    f.patrollers = {patroller};
+    f.anyInCombat = false;
+    f.engagedUnits.clear();
+    f.fleeReadGuid = 77;
+    f.fleeReach.clear();
+    CHECK(Tick(r, f) == "attack 77");
+    CHECK(r.note.find("finish 10489 first, it is running at 2%") != std::string::npos ||
+        r.note.find("chasing 10489: it is running at 2%") != std::string::npos);
+    CHECK(!r.restDue); // the party does not sit down while its runner lives
+    // One order per runner: the next ticks send nothing, and the patrol wait does not take it over.
+    CHECK(Tick(r, f) != "attack 77");
+    // Past the finish leash (30 yd from where the fight started) it is left alone, as for any other runner.
+    patroller.x = 40.0f;
+    patroller.distLead = 40.0f;
+    f.patrollers = {patroller};
+    CHECK(Tick(r, f) != "attack 77");
+    // The read's own flags decide, as they do for a step unit: an unattackable patroller and one the party holds are
+    // no chase target.
+    for (int variant = 0; variant < 3; ++variant)
+    {
+        Run q = Start(&plan);
+        q.fightAnchorKnown = true;
+        q.fightAnchorStep = q.step;
+        Facts g = Party(0);
+        UnitFact flagged = Unit(88, 10489, 10);
+        flagged.hostile = true;
+        flagged.attackable = variant != 1;
+        flagged.polymorphed = variant == 2;
+        flagged.fleeing = true;
+        flagged.x = 10.0f;
+        flagged.health = 2;
+        flagged.maxHealth = 100;
+        g.patrollers = {flagged};
+        g.fleeReadGuid = 88;
+        g.fleeReach.clear();
+        if (variant == 0)
+            CHECK(Tick(q, g) == "attack 88");
+        else
+            CHECK(Tick(q, g) != "attack 88");
+    }
+}
+
 // A chased runner that despawned alive on a reset is no kill: the chase's round counts as a fruitless one, and only
 // a corpse clears the streak.
 static void TestAChasedRunnerDespawnedAliveCountsTheRound()
@@ -52875,6 +53579,7 @@ int main()
     TestAutoCcListedNormalRankIsACandidate();
     TestAutoCcRespectsPlanCcNever();
     TestAutoCcNeverTheTankTargetOrKillFirstOrFocus();
+    TestCcPriorityNeverMarksAKillFirstUnit();
     TestAutoCcSevenMarks();
     TestAutoCcHealersKept();
     TestAutoCcFearOnlyWithRoomAndKey();
@@ -52972,6 +53677,26 @@ int main()
     TestPackClearGateOffStillHoldsTheRowsOwnUnit();
     TestResidueInAnotherStepsRadiusIsLeft();
     TestPassedResidueIsNamed();
+    TestLowLeftoverHoldsPackCleared();
+    TestFarLeftoverBesideALivePackIsLetGo();
+    TestChasedLeftoverHoldsPackCleared();
+    TestLeftoverRePullsAreBounded();
+    TestLeftoverOutsideFiftyYdIsNamed();
+    TestLeftoverPastTheLeashIsNamed();
+    TestLaterRowLeftoverIsNotPulled();
+    TestLeftoverAboveThresholdIsLeft();
+    TestWaitedPatrollerAtLowHealthHoldsPackCleared();
+    TestLiveLeftoverReadsHoldTheClear();
+    TestFightEndedSurvivorIsFinished();
+    TestJoinerOfAnotherEntryAtLowHealthIsFinished();
+    TestLaterRowBystanderIsNotNamed();
+    TestEngagedLaterRowUnitIsNamed();
+    TestFoughtStepNamesOutOfReachSurvivor();
+    TestCarriedOverJoinerWithoutAnchorIsNotPulled();
+    TestFightEndedSurvivorBesideALivePackIsLetGo();
+    TestLetGoSurvivorDoesNotHoldTheStepRecord();
+    TestFightEndedSurvivorChaseWithdrawsWhenTheReadStops();
+    TestFightEndedSurvivorOnAnotherFloorIsNotFinished();
     TestSpawnOwnedPatrollerCapPauses();
     TestStragglerPullWalksToAPackUnitAndPullsIt();
     TestStragglerPullLeavesTheInShotWaitAlone();
@@ -54131,6 +54856,7 @@ int main()
     TestFleeLeashStaysAtTheStepPoint();
     TestFleeTowardAnUnpulledPackIsNoChase();
     TestFleeReadThatNeverAnswersFallsThrough();
+    TestFleeingPatrollerIsChased();
     TestAChasedRunnerDespawnedAliveCountsTheRound();
     TestGuardGoesBeforeAFleeingTarget();
     TestFruitlessFightsReadAnyEngagedList();

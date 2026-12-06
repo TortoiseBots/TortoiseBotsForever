@@ -131,6 +131,8 @@ stragglerPathBlockYd	1822	no	skipped	1	not read by an RFC run (other): the Facts
 stragglerPathBlockReachYd	1823	no	skipped	1	not read by an RFC run (other): the Facts() default stands
 packNearestLeft	1824	yes	filled	3	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
 packNearestLeftRead	1825	yes	filled	1	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
+packLeft	2307	yes	filled	2	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
+stepEngagedLeft	2311	yes	filled	2	the step's fought handles (Run::stepEngagedGuids) resolved by handle after the fight-end (TbRunFactsPure.h FillLeftUnit, TbRunFacts.cpp CreatureOfHandle): a joiner of another entry is in none of the step's own lists
 hopUnits	1826	A	filled	3	Trinity::AnyUnfriendlyUnitInObjectRangeCheck Grids/Notifiers/GridNotifiers.h:1190 + Cell::VisitAllObjects, IsWithinLOSInMap Object.h:364, at most 4 path queries
 bossDeadNearSpot	1830	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossDeadNearLead	1831	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
@@ -204,6 +206,8 @@ itemHolder	1926	no	skipped	2	not read by an RFC run (doors, objects, loot, items
 lootTurn	1928	no	skipped	4	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 corpseChecked	1929	no	skipped	2	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 corpseHasItem	1930	no	skipped	2	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+corpseRead	2191	yes	filled	1	the corpse regroup's own pack read around the body: answered by the glue (ReadCorpseFacts)
+corpseReach	2192	yes	filled	2	the corpse regroup's own pack read around the body: the live packs by the body or its way (ReadCorpseFacts)
 taskReply	1931	check	skipped	14	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 taskText	1932	check	skipped	21	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 lootFfaOn	1934	no	forced	1	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
@@ -272,7 +276,6 @@ dpsAlive	2060	check	filled	1	living bots that are neither tank nor healer
 ccHeld	2064	check	skipped	6	not read by an RFC run (fight reads (engaged units, attackers, lead hit)): the Facts() default stands
 ccHeldRead	2065	check	skipped	2	not read by an RFC run (fight reads (engaged units, attackers, lead hit)): the Facts() default stands
 pointLiquid	2070	A	filled	0	terrain liquid status at the point (TbCompat LiquidStatusCompat over TerrainInfo::GetLiquidStatus); an unreadable terrain refuses the point
-unreadMemberSlots	2220	A	filled	0	the lead's group slots with no in-world player object: a skip is never taken while one keeps its place (it would be left behind)
 absentNames	1740	no	skipped	0	not read by an RFC run (a member out of the world): the Facts() default stands
 reviveRouteReturn	1762	no	config	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 routeReturnStallMs	1765	no	skipped	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands

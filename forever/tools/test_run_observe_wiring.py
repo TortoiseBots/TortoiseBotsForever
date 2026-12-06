@@ -78,6 +78,14 @@ class RunObserveWiring(unittest.TestCase):
         pure = read("forever/tools/test_run_observe.cpp")
         self.assertNotIn("mutex", pure)
 
+    def test_cc_event_names_the_marked_unit(self):
+        run = read("forever/src/host/run/TbRun.cpp")
+        # The event's text names the unit the mark went on by entry, name and low guid (test_run_observe.cpp pins the text).
+        self.assertIn("run::DescribeCcTarget(order, entry, target->GetName(), target->GetGUID().GetCounter())", run)
+        # A handle that no longer resolves stamps no unit, never the pull row's first entry.
+        self.assertIn('NoteWithUnit(rec, nowMs, "cc", at, -1, order);', run)
+        self.assertNotIn('Note(rec, nowMs, "cc", at, order);', run)
+
     def test_absent_members_are_left_not_dead(self):
         run = read("forever/src/host/run/TbRun.cpp")
         self.assertIn('Note(rec, nowMs, "left", current, run::LeftWorldText(name));', run)

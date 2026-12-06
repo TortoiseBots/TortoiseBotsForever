@@ -2,9 +2,10 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_run_observe.cpp -o /tmp/test_run_observe && /tmp/test_run_observe
 //
 // What it pins: the death-cause table (recorded once, taken once, capped so a server full of deaths cannot grow it), the text of a
-// death event (killer name, entry and guid, the unknown and environment cases, the position), the wipe rule (every member in the
-// world dead and at least one in the world; a party all out of the world is no wipe), the seen-dead marks across an absence, the
-// members that really left the world, the one-event-per-absence mark, and the text of a member that left.
+// death event (killer name, entry and guid, the unknown and environment cases, the position), the cc event's target (entry, name and
+// low guid), the wipe rule (every member in the world dead and at least one in the world; a party all out of the world is no wipe),
+// the seen-dead marks across an absence, the members that really left the world, the one-event-per-absence mark, and the text of a
+// member that left.
 #include "forever/src/host/run/TbRunObservePure.h"
 
 #include <cstdio>
@@ -132,6 +133,19 @@ int main()
         DeathCause c = Creature("Hogger", 448, "g");
         Check(DescribeDeath("Mtank", c, false, 0, 0, 0) == "Mtank killed by Hogger (entry 448, guid g) at unknown",
             "a member the world cannot find: the position is unknown");
+    }
+
+    // ---- the cc text: the order plus the unit the mark went on, with its entry, name and low guid ----
+    {
+        Check(DescribeCcTarget("cc polymorph 45 Mage1", 10470, "Scholomance Neophyte", 0x6E) ==
+                "cc polymorph 45 Mage1 on 10470 Scholomance Neophyte guid 6E",
+            "a cc event names the marked unit: entry, name and low guid in hex");
+        Check(DescribeCcTarget("cc polymorph 45 Mage1", 10470, "Scholomance Neophyte", 0xD7) ==
+                "cc polymorph 45 Mage1 on 10470 Scholomance Neophyte guid D7",
+            "two members of one entry are told apart by their low guid");
+        Check(DescribeCcTarget("cc sap 6 Rogue2", 10470, "Scholomance Neophyte", 0x6E) ==
+                "cc sap 6 Rogue2 on 10470 Scholomance Neophyte guid 6E",
+            "any cc family keeps the order's text ahead of the unit");
     }
 
     // ---- the wipe rule ----

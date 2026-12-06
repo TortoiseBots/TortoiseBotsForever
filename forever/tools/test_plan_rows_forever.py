@@ -741,6 +741,212 @@ def test_zulfarrak_trigger_is_armed_by_the_shipped_migrations():
     return ''
 
 
+def _scholomance_stand_distances(stand, row, steps, units):
+    """Scholomance leg 0 seq 9 stand (216.9 48.0 124.9, issue #897): 3D distances to the room and to everything else.
+
+    23-25 yd (flat) to each of the room's four units: inside the shot, outside their aggro ring. At least 20 yd from
+    the lane patroller's path (lane 10471, spawn 20300839) and 22 yd from every other leg 0 spawn that the room's
+    pull does not own and no earlier pull row (seq below 10, dead by then) clears."""
+    problems = []
+    here = (float(stand['x']), float(stand['y']), float(stand['z']))
+    room = [u for u in units if int(u['leg']) == 0 and int(u['seq']) == 10]
+    if len(room) != 4:
+        return [f'the room has {len(room)} unit rows, not 4']
+    for u in room:
+        flat = math.dist(here[:2], (float(u['x']), float(u['y'])))
+        full = math.dist(here, (float(u['x']), float(u['y']), float(u['z'])))
+        if not 23.0 <= flat <= 25.0 or full > 27.0:
+            problems.append(f'stand to unit {u["entry"]} at {u["x"]} {u["y"]}: {flat:.1f} yd flat, {full:.1f} yd 3D '
+                            '(want 23-25 flat, 27 at most 3D)')
+    nodes = []
+    for line in open(os.path.join(ROOT, 'data', 'plans', 'paths-map289.tsv'), encoding='utf-8'):
+        if line.startswith('803008390\t'):
+            nodes.append(tuple(float(v) for v in line.split()[2:5]))
+    if len(nodes) < 2:
+        problems.append('the lane 10471 path 803008390 is missing from paths-map289.tsv')
+    nearest = min((math.dist(here, tuple(a[k] + (b[k] - a[k]) * i / 400 for k in range(3)))
+                   for a, b in zip(nodes, nodes[1:]) for i in range(401)), default=0.0)
+    if nearest < 20.0:
+        problems.append(f'the stand is {nearest:.1f} yd from the lane 10471 path (want 20 or more)')
+
+    def owned_by(st, entry, x, y, z):
+        return entry in {int(e) for e in str(st['entries']).split(',') if e} and \
+            math.dist((x, y, z), (float(st['x']), float(st['y']), float(st['z']))) <= float(st['radius'])
+    for line in open(os.path.join(ROOT, 'data', 'plans', 'spawns-map289.tsv'), encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        guid, entry, x, y, z, _move, kind, _path = line.split()
+        entry, x, y, z = int(entry), float(x), float(y), float(z)
+        if kind != 'creature' or guid == '20300839':
+            continue
+        if any(owned_by(st, entry, x, y, z) for (leg, q), st in steps.items()
+               if leg == 0 and st['kind'] == 'pull' and q <= 10):
+            continue
+        d = math.dist(here, (x, y, z))
+        if d < 22.0 - 1e-9:
+            problems.append(f'spawn {guid} (entry {entry}) at {x} {y} {z} is {d:.1f} yd from the stand (want 22 or more)')
+    return problems
+
+
+def test_scholomance_leg0_pulls():
+    """Scholomance leg 0 steps 10-16 carry no two pull rows less than 15 yd apart: groups 4-7 are one pull.
+
+    The four packs stand 2.35-8.44 yd apart in one room, and four single pulls from the same stand
+    woke the other three, so the run re-pulled what it was already fighting and wiped at step 12.
+    They are one pull row at the spawns' centroid with all four unit rows; the plan's cc_priority
+    (10470) and kill_first (10471) handle the extras. This replays every later migration that
+    touches the room and checks the final rows.
+    """
+    files = sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*_tortoisebots_plan_*.sql')))
+    inserting, steps, units = None, {}, []
+    for path in files:
+        text = open(path, encoding='utf-8').read()
+        if re.search(r"INSERT INTO `ai_dungeon_step`.*?\('scholomance',", text, re.S):
+            inserting = path
+            table = P.parse_sql(text)
+            steps = {(int(s['leg']), int(s['seq'])): dict(s) for s in table['ai_dungeon_step'][1]
+                     if s['plan'] == 'scholomance'}
+            units = [dict(u) for u in table.get('ai_dungeon_step_unit', (None, []))[1]
+                     if u['plan'] == 'scholomance']
+    if inserting is None:
+        return 'no migration inserts the scholomance steps'
+    base_pulls = {seq: dict(steps[(0, seq)]) for seq in range(10, 17)
+                  if (0, seq) in steps and steps[(0, seq)]['kind'] == 'pull'}
+    base_units = [u for u in units if int(u['leg']) == 0 and 10 <= int(u['seq']) <= 16]
+    if {int(s['seq']) for s in base_pulls.values()} != {10, 12, 14, 16}:
+        return f'scholomance leg 0 steps 10-16 are not the four group pulls: {sorted(base_pulls)}'
+
+    # Replay the later row patches in file and statement order.
+    for path in files:
+        if path <= inserting:
+            continue
+        text = open(path, encoding='utf-8').read()
+        for stmt in re.findall(r"(?:^|\n)((?:DELETE|UPDATE|INSERT)[^;]*;)", text, re.S):
+            if "'scholomance'" not in stmt:
+                continue
+            m = re.match(r"DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'scholomance' AND `leg` = 0 AND `seq` "
+                         r"(?:BETWEEN (\d+) AND (\d+)|IN \(([^)]*)\))", stmt, re.S)
+            if m:
+                gone = set(range(int(m.group(1)), int(m.group(2)) + 1)) if m.group(2) else \
+                    {int(x) for x in re.findall(r'\d+', m.group(3))}
+                units = [u for u in units if not (int(u['leg']) == 0 and int(u['seq']) in gone)]
+                continue
+            m = re.match(r"DELETE FROM `ai_dungeon_step` WHERE `plan` = 'scholomance' AND `leg` = 0 AND `seq` "
+                         r"(?:BETWEEN (\d+) AND (\d+)|IN \(([^)]*)\))", stmt, re.S)
+            if m:
+                gone = set(range(int(m.group(1)), int(m.group(2)) + 1)) if m.group(2) else \
+                    {int(x) for x in re.findall(r'\d+', m.group(3))}
+                steps = {k: v for k, v in steps.items() if not (k[0] == 0 and k[1] in gone)}
+                continue
+            m = re.match(r"UPDATE `ai_dungeon_step` SET (.*?)\s+WHERE\s+(.*?);", stmt, re.S)
+            if m:
+                where = m.group(2)
+                leg = re.search(r"`leg` = (\d+)", where)
+                seq = re.search(r"`seq` = (\d+)", where)
+                kind = re.search(r"`kind` = '(\w+)'", where)
+                if not (leg and seq) or int(leg.group(1)) != 0 or int(seq.group(1)) not in range(9, 17):
+                    continue
+                key = (0, int(seq.group(1)))
+                if key not in steps or (kind and steps[key]['kind'] != kind.group(1)):
+                    continue
+                for column, value in re.findall(r"`(\w+)` = ('(?:[^']|'')*'|[-\d.]+)", m.group(1)):
+                    steps[key][column] = value[1:-1].replace("''", "'") if value.startswith("'") else value
+                continue
+            table = P.parse_sql(stmt + '\n')
+            for row in table.get('ai_dungeon_step_unit', (None, []))[1]:
+                if row['plan'] == 'scholomance' and int(row['leg']) == 0 and 10 <= int(row['seq']) <= 16:
+                    units = [u for u in units if (u['leg'], u['seq'], u['idx']) !=
+                             (row['leg'], row['seq'], row['idx'])]
+                    units.append(dict(row))
+
+    pulls = [steps[(0, seq)] for seq in range(10, 17)
+             if (0, seq) in steps and steps[(0, seq)]['kind'] == 'pull']
+    problems = []
+    if len(pulls) != 1 or int(pulls[0]['seq']) != 10:
+        problems.append(f'leg 0 steps 10-16 are not one merged pull: {[p["seq"] for p in pulls]}')
+    for i, a in enumerate(pulls):
+        for b in pulls[i + 1:]:
+            d = math.dist((float(a['x']), float(a['y']), float(a['z'])),
+                          (float(b['x']), float(b['y']), float(b['z'])))
+            if d < 15.0 and a['comment'] != b['comment']:
+                problems.append(f'different pulls {a["seq"]} and {b["seq"]} stand {d:.1f} yd apart (under 15)')
+    if pulls:
+        row = pulls[0]
+        entries = {e for e in str(row['entries']).split(',') if e}
+        if entries != {'10471', '10470', '10499'}:
+            problems.append(f'the merged pull entries are {sorted(entries)}')
+        cx, cy, cz = float(row['x']), float(row['y']), float(row['z'])
+        reach = max(math.dist((cx, cy, cz), (float(u['x']), float(u['y']), float(u['z']))) for u in base_units)
+        if float(row['radius']) < reach:
+            problems.append(f'the merged pull radius {row["radius"]} does not reach its farthest spawn ({reach:.2f} yd)')
+    merged = sorted((int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3))
+                    for u in units if int(u['leg']) == 0 and int(u['seq']) == 10)
+    want = sorted((int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3)) for u in base_units)
+    if merged != want:
+        problems.append(f'the merged step unit rows are {merged}, not the four group spawns {want}')
+    if any(int(u['leg']) == 0 and 11 <= int(u['seq']) <= 16 for u in units):
+        problems.append('unit rows stay on the deleted group pulls 5-7')
+    if (0, 9) not in steps or steps[(0, 9)]['kind'] != 'move':
+        problems.append('the approach move at seq 9 is gone')
+    if any(seq in steps for seq in range(11, 17)):
+        problems.append(f'steps stay at seq {sorted(s for s in steps if s[0] == 0 and 11 <= s[1] <= 16)}')
+
+    # Issue #897 (scholo-897e): the merged row is a stand pull. kPlanFlagStandPull (8192) pulls from the move row right
+    # before it (seq 9, 224.2 48.1) once a unit is in the tank's shot, so the tank never walks into the room whatever
+    # AiPlayerbot.DungeonRunAutoCc says (0 walked in and woke 11 units; 1 drew four from the stand). plan-check's rule:
+    # the flag is on a pull or boss row only, and on a pull its param (the patrol clearance) is at most 60 (0 = default).
+    if pulls:
+        row = pulls[0]
+        if int(row['flags']) != 8192:
+            problems.append(f'the merged pull flags are {row["flags"]}, not the stand-pull flag 8192')
+        # param 30: the lane patroller (spawn 20300839) must be west of x ~200, 30 yd from the stand, before the pull.
+        if int(row['param']) != 30:
+            problems.append(f'the merged pull param is {row["param"]}, not 30 (the lane patroller clearance)')
+        stand = steps.get((0, int(row['seq']) - 1))
+        if not stand or stand['kind'] != 'move':
+            problems.append('the stand-pull row has no move row right before it')
+        elif (round(float(stand['x']), 3), round(float(stand['y']), 3), round(float(stand['z']), 3)) != \
+                (216.9, 48.0, 124.9):
+            problems.append(f'the seq 9 stand is {stand["x"]} {stand["y"]} {stand["z"]}, not 216.9 48.0 124.9 '
+                            '(the staircase stand with sight into the room; 224.2 48.1 was blind)')
+        else:
+            problems.extend(_scholomance_stand_distances(stand, row, steps, units))
+    # Every creature spawn of the pull's entries in the room is a unit row of the merged step, and the merged row owns
+    # each of them alone (entry listed and inside the radius: ai::StepOwnsUnit): no other leg 0 pull row owns a room
+    # unit, and the merged row owns no unit row of another step. The units 18-25 yd north (groups 8 and 9, steps 18 and
+    # 20) stay with their own rows: the stand pull never wakes them. (Steps 18 and 20 overlap each other on the
+    # patroller 10471 at 238.317 30.183; that is outside this room and untouched here.)
+    if pulls:
+        row = pulls[0]
+        centre = (float(row['x']), float(row['y']), float(row['z']))
+        entries = {int(e) for e in str(row['entries']).split(',') if e}
+        spawn_path = os.path.join(ROOT, 'data', 'plans', 'spawns-map289.tsv')
+        in_room = []
+        for line in open(spawn_path, encoding='utf-8'):
+            if line.startswith('#') or not line.strip():
+                continue
+            _guid, entry, x, y, z, _move, kind, _path = line.split()
+            if kind == 'creature' and int(entry) in entries and \
+                    math.dist(centre, (float(x), float(y), float(z))) <= float(row['radius']):
+                in_room.append((int(entry), round(float(x), 3), round(float(y), 3)))
+        if sorted(in_room) != merged:
+            problems.append(f'the room holds the spawns {sorted(in_room)}, the merged step lists {merged}')
+
+        def owners(u):
+            return [int(st['seq']) for (leg, _q), st in sorted(steps.items())
+                    if leg == 0 and st['kind'] == 'pull' and
+                    int(u['entry']) in {int(e) for e in str(st['entries']).split(',') if e} and
+                    math.dist((float(u['x']), float(u['y']), float(u['z'])),
+                              (float(st['x']), float(st['y']), float(st['z']))) <= float(st['radius'])]
+        for u in (u for u in units if int(u['leg']) == 0 and 10 <= int(u['seq']) <= 23):
+            got = owners(u)
+            if int(u['seq']) == 10 and got != [10]:
+                problems.append(f'room unit {u["entry"]} at {u["x"]} {u["y"]} is owned by pull rows {got}, not only 10')
+            if int(u['seq']) != 10 and 10 in got:
+                problems.append(f'unit {u["entry"]} at {u["x"]} {u["y"]} (row seq {u["seq"]}) is owned by the merged pull')
+    return '; '.join(problems)
+
+
 def test_dire_maul_east_live_fix():
     """Issue #920's live-run fixes in the rows-only dire_maul_east migration.
 
@@ -949,6 +1155,11 @@ def main():
             bad += 1
     problem = test_zulfarrak_trigger_is_armed_by_the_shipped_migrations()
     print('zulfarrak trigger:', 'PASS' if not problem else 'FAIL')
+    if problem:
+        print('   ', problem)
+        bad += 1
+    problem = test_scholomance_leg0_pulls()
+    print('scholomance leg 0 pulls:', 'PASS' if not problem else 'FAIL')
     if problem:
         print('   ', problem)
         bad += 1

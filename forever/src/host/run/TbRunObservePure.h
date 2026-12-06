@@ -118,6 +118,15 @@ inline std::set<std::string> GoneFromWorld(std::set<std::string> const& absent, 
     return out;
 }
 
+// The text of a cc event: the order handed to the bot and the unit the mark went on, by entry, name and low guid (the low guid
+// tells two pack members of one entry apart). A cc order names its target by handle only, so this is what identifies it.
+inline std::string DescribeCcTarget(std::string const& order, std::int32_t entry, std::string const& name, std::uint64_t guidLow)
+{
+    char low[16];
+    std::snprintf(low, sizeof low, "%X", std::uint32_t(guidLow));
+    return order + " on " + std::to_string(entry) + " " + name + " guid " + low;
+}
+
 // The text of a member death event: the member, what killed it (the killer's name, entry and guid, or unknown), and where it fell.
 // `placed` is false when the member could not be found (the position is then left out as unknown).
 inline std::string DescribeDeath(std::string const& member, DeathCause const& cause, bool placed, float x, float y, float z)

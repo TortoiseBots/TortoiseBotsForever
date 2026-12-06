@@ -206,16 +206,26 @@ public:
         }
         if (scn == "pack" && step->kind == ai::PlanStepKind::Pull)
         {
-            // a patroller 25 yd out, a unit of the pack 12 yd out (residue band), a unit of the same entry 40 yd out
-            // that never joins the fight (a skipped pack's: left alone, spawned elsewhere)
-            for (int k = 0; k < 3; ++k)
+            // a patroller 25 yd out (its health read for the flee chase), a unit of the pack 12 yd out (residue band), a
+            // unit of the same entry 45 yd out that never joins the fight (a skipped pack's: left alone, spawned
+            // elsewhere), and one 55 yd out of the same entries (left, beyond the pack-clear finish's 50 yd, at 21 %)
+            for (int k = 0; k < 4; ++k)
             {
                 Mob m;
                 m.handle = nextHandle++;
                 m.entry = entries.front();
-                m.x = step->x + (k == 0 ? 25.0f : k == 1 ? step->radius + 5.0f : step->radius + 45.0f); m.y = step->y; m.z = step->z;
+                m.x = step->x + (k == 0 ? 25.0f : k == 1 ? step->radius + 5.0f : k == 2 ? step->radius + 45.0f : step->radius + 55.0f);
+                m.y = step->y; m.z = step->z;
                 m.ownWaypoint = k == 0;
-                m.spectator = k == 2;
+                if (k == 0)
+                    m.healthPct = 37.0f; // the chase's finish rule reads a patroller's health too
+                else if (k == 2)
+                    m.spectator = true;
+                else if (k == 3)
+                {
+                    m.spectator = true; // never joins the fight: the pull read lists it nowhere
+                    m.healthPct = 21.0f; // a low survivor: the pack-clear finish reads its health
+                }
                 mobs.push_back(m);
             }
         }
@@ -244,6 +254,22 @@ public:
         return p;
     }
     bool LeadSees(float px, float py, float) override { return Dist2(x, y, px, py) < 60.0f; }
+    fx::CreatureObs Observe(Mob const& m) const
+    {
+        fx::CreatureObs c;
+        c.handle = m.handle; c.entry = m.entry; c.alive = m.alive;
+        c.x = m.x; c.y = m.y; c.z = m.z;
+        c.distLead = std::sqrt((x - m.x) * (x - m.x) + (y - m.y) * (y - m.y));
+        c.hasSpawn = !m.ownWaypoint; c.spawnX = m.x; c.spawnY = m.y; c.spawnZ = m.z;
+        if (m.homeAtStep && step)
+        {
+            c.spawnX = step->x; c.spawnY = step->y; c.spawnZ = step->z;
+        }
+        c.ownWaypoint = m.ownWaypoint;
+        c.fleeing = m.fleeing;
+        c.hostile = true; c.attackable = true; c.normalRank = !m.boss; c.level = 17; c.healthPct = m.healthPct;
+        return c;
+    }
     std::vector<fx::CreatureObs> CreaturesOfEntry(std::uint32_t entry, float range) override
     {
         std::vector<fx::CreatureObs> out;
@@ -251,21 +277,20 @@ public:
         {
             if (m.entry != entry || Dist2(x, y, m.x, m.y) > range)
                 continue;
-            fx::CreatureObs c;
-            c.handle = m.handle; c.entry = m.entry; c.alive = m.alive;
-            c.x = m.x; c.y = m.y; c.z = m.z;
-            c.distLead = std::sqrt((x - m.x) * (x - m.x) + (y - m.y) * (y - m.y));
-            c.hasSpawn = !m.ownWaypoint; c.spawnX = m.x; c.spawnY = m.y; c.spawnZ = m.z;
-            if (m.homeAtStep && step)
-            {
-                c.spawnX = step->x; c.spawnY = step->y; c.spawnZ = step->z;
-            }
-            c.ownWaypoint = m.ownWaypoint;
-            c.fleeing = m.fleeing;
-            c.hostile = true; c.attackable = true; c.normalRank = !m.boss; c.level = 17; c.healthPct = m.healthPct;
-            out.push_back(c);
+            out.push_back(Observe(m));
         }
         return out;
+    }
+    bool CreatureOfHandle(std::uint64_t handle, fx::CreatureObs& out) override
+    {
+        for (Mob const& m : mobs)
+        {
+            if (m.handle != handle || !m.alive)
+                continue;
+            out = Observe(m);
+            return true;
+        }
+        return false;
     }
     bool OwnBoss(ai::PlanStep const& s, fx::OwnBossObs& out) override
     {
@@ -517,6 +542,10 @@ struct Result
     std::map<std::string, int> orders;
     std::uint64_t fillUs = 0, maxUs = 0;
     std::uint32_t paths = 0;
+    bool patrollerHealthChecked = false;
+    bool packLeftHealthChecked = false;
+    bool stepEngagedReadChecked = false;
+    std::vector<std::string> failures;
 };
 
 Result RunScenario(ai::DungeonPlan const* plan, std::string const& scn, int maxTicks)
@@ -541,6 +570,40 @@ Result RunScenario(ai::DungeonPlan const* plan, std::string const& scn, int maxT
         res.maxUs = std::max<std::uint64_t>(res.maxUs, std::uint64_t(us));
         ++samples;
         NoteChanged(f);
+        // A patroller's health is read for the flee chase's finish rule: the step read gives a percentage, and the fact
+        // must carry it (a runner at 1-2 % is chased by it).
+        if (scn == "pack" && !f.patrollers.empty() && !res.patrollerHealthChecked)
+        {
+            res.patrollerHealthChecked = true;
+            bool read = false;
+            for (UnitFact const& p : f.patrollers)
+                read = read || (p.health == 37 && p.maxHealth == 100);
+            if (!read)
+                res.failures.push_back("a patroller's health did not reach its fact (the flee chase cannot finish it)");
+        }
+        // A unit the pull read listed nowhere is named by the pack-clear finish only when its health is read: the fact
+        // must carry the percentage and the hittable flag (a survivor at 21 % is finished, not walked past).
+        if (scn == "pack" && !f.packLeft.empty() && !res.packLeftHealthChecked)
+        {
+            res.packLeftHealthChecked = true;
+            bool read = false;
+            for (UnitFact const& p : f.packLeft)
+                read = read || (p.health == 21 && p.maxHealth == 100 && p.hostile && p.attackable);
+            if (!read)
+                res.failures.push_back("a left unit's health did not reach its fact (the pack-clear finish cannot see it)");
+        }
+        // The step's fought units are resolved by their handles outside every read list (a joiner of another entry): the
+        // pack-clear finish and its note read them from stepEngagedLeft, with the fields packLeft carries.
+        if (scn == "pack" && w.step && w.step->kind == ai::PlanStepKind::Pull && !r.stepEngagedGuids.empty() &&
+            !res.stepEngagedReadChecked)
+        {
+            res.stepEngagedReadChecked = true;
+            bool read = false;
+            for (UnitFact const& e : f.stepEngagedLeft)
+                read = read || (e.guid && e.hostile && e.attackable && e.maxHealth == 100 && r.stepEngagedGuids.count(e.guid));
+            if (!read)
+                res.failures.push_back("a step's engaged unit did not reach stepEngagedLeft (the clear cannot finish a joiner)");
+        }
 
         std::string order = Tick(r, f, kTickMs);
         if (r.approachStandWanted)
@@ -1205,6 +1268,10 @@ int main(int argc, char** argv)
         bool const walked = res.state == State::Done && res.step >= plan->steps.size();
         if (!walked)
             fail(std::string("scenario ") + scn + " did not walk the plan to its end");
+        if (std::string(scn) == "pack" && !res.stepEngagedReadChecked)
+            fail("scenario pack never resolved a step's engaged unit (stepEngagedLeft)");
+        for (std::string const& why : res.failures)
+            fail(std::string("scenario ") + scn + ": " + why);
     }
 
     {
