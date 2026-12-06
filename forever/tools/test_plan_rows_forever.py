@@ -1085,6 +1085,9 @@ def main():
         bad += 1
     problems = test_zulfarrak_leg9_and_chest_fix()
     print('zulfarrak leg 9 and chest fix:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     problems = test_dire_maul_east_live_fix()
     print('dire_maul_east live fix:', 'PASS' if not problems else 'FAIL')
     for problem in problems:

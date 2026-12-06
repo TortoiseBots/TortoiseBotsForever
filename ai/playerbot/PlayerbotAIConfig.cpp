@@ -271,6 +271,13 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
         config.GetIntDefault("AiPlayerbot.DungeonRunPullHealerWaitSec", 90))));
     dungeonRunPullHealerFloor = static_cast<uint32>(std::min(100, std::max(0,
         config.GetIntDefault("AiPlayerbot.DungeonRunPullHealerFloor", 20))));
+    dungeonRunFightWalkerWaitSec = static_cast<uint32>(std::min(3600, std::max(0,
+        config.GetIntDefault("AiPlayerbot.DungeonRunFightWalkerWaitSec", 600))));
+    dungeonRunReturnWalkBackYd = std::max(0.0f, config.GetFloatDefault("AiPlayerbot.DungeonRunReturnWalkBackYd", 60.0f));
+    dungeonRunReturnWalkBackIdleSec = static_cast<uint32>(std::min(600, std::max(5,
+        config.GetIntDefault("AiPlayerbot.DungeonRunReturnWalkBackIdleSec", 30))));
+    dungeonRunReturnWalkBackTries = static_cast<uint32>(std::min(20, std::max(0,
+        config.GetIntDefault("AiPlayerbot.DungeonRunReturnWalkBackTries", 3))));
     dungeonRunReviveRouteReturn = config.GetBoolDefault("AiPlayerbot.DungeonRunReviveRouteReturn", true);
     dungeonRunRouteReturnStallSec = static_cast<uint32>(std::min(600, std::max(5,
         config.GetIntDefault("AiPlayerbot.DungeonRunRouteReturnStallSec", 60))));

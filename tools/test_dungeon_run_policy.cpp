@@ -31552,7 +31552,7 @@ static void TestLeadInOtherPartPausesWithTheTrueReason()
     CHECK(!r.otherPartResumeRescue); // the rescue off: a resume is refused while the lead bot is there
     CHECK(r.state == State::Paused && r.leadOtherPart);
     CHECK(r.note == "the lead bot revived in another part of the instance (2000.0 0.0 0.0), 1780.0 yd from the run: "
-        "it cannot walk back; bring it to the party, then .bot run resume (the party holds where it is)");
+        "it cannot walk back (the walk-back rescue is off); bring it to the party, then .bot run resume (the party holds where it is)");
     CHECK(r.note.find("island") == std::string::npos);
     CHECK(r.hold.size() == 1 && r.hold[0] == "Fyran" && r.holdWhilePaused && HoldStandsNow(r));
     CHECK(Tick(r, f).empty()); // paused: no gather, no summon
@@ -31898,7 +31898,7 @@ static void TestJoinedPlayerCancelsTheOtherPartRescue()
         !r.strandBotOnly && !r.strandFromOtherPart && !r.strandOn && r.strandTries == 0);
     CHECK(r.walkBackIdx == walkBackBefore); // no walk-back advance
     CHECK(r.note == "the lead bot revived in another part of the instance (2000.0 0.0 0.0), 1780.0 yd from the run: "
-        "it cannot walk back; bring it to the party, then .bot run resume");
+        "it cannot walk back (a real player is in the party); bring it to the party, then .bot run resume");
     CHECK(r.hold.empty() && !r.holdWhilePaused && !HoldStandsNow(r)); // at the door: nobody far to hold
     std::string refusal;
     CHECK(!ResumeChecked(r, SpotAt(2000), refusal) && !refusal.empty() && r.state == State::Paused);
@@ -31925,7 +31925,7 @@ static void TestLeadInOtherPartRescueBounds()
         CHECK(r.state == State::Paused && r.otherPartPaused && !r.strandDue);
         // With a real player nothing changes: the note and the resume refusal as before.
         CHECK(r.note == "the lead bot revived in another part of the instance (2000.0 0.0 0.0), 1780.0 yd from the "
-            "run: it cannot walk back; bring it to the party, then .bot run resume");
+            "run: it cannot walk back (a real player is in the party); bring it to the party, then .bot run resume");
         CHECK(!r.otherPartResumeRescue);
         std::string refusal;
         CHECK(!ResumeChecked(r, SpotAt(2000), refusal) && !refusal.empty() && r.state == State::Paused);
@@ -31962,7 +31962,7 @@ static void TestLeadInOtherPartRescueBounds()
         r.strandTries = kStrandTries;
         Tick(r, f);
         CHECK(r.state == State::Paused && r.otherPartPaused && !r.strandDue && !r.otherPartResumeRescue);
-        CHECK(r.note.find("it cannot walk back; bring it to the party") != std::string::npos);
+        CHECK(r.note.find("it cannot walk back (the step's teleport tries are spent); bring it to the party") != std::string::npos);
     }
 }
 
@@ -32147,6 +32147,7 @@ static void TestLeadRevivedAwayWithADeadBotRegroupsThenRescues()
     CHECK(r.walkBackDue); // LeadRevivedAway's Dead branch arms the regroup's walk back (drop it: no walk back after)
     CHECK(r.note == "the lead bot revived in another part of the instance: regrouping by itself, the rescue teleport "
         "after the dead (Healy) are up");
+    CHECK(Tick(r, f) == "summon Fyran"); // #937 r5: not left at the fight spot while the rescue waits
     CHECK(Tick(r, f) == "revive party");
     CHECK(r.note.find("waiting for Healy (dead) before the rescue teleport") != std::string::npos);
     f.dead = 0;
@@ -52825,6 +52826,898 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
     }
 }
 
+
+// #921 (Dire Maul East, first run): a wipe at the plan's first step revived the party at the instance graveyard 334 yd from the
+// run, and the run paused "it cannot walk back; bring it to the party": no point lay before the step, so the rescue had no
+// target. The run's own start point is the last point it reached then.
+static void TestWipeAtTheFirstStepIsRescuedToTheStart()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 200), PullStep(220, {1})};
+    Run r = Start(&plan, 0);
+    Facts f = Party(10);
+    f.doors = TwoDoors();
+    f.anyInCombat = true;
+    Tick(r, f);
+    f.leadAlive = false;
+    f.dead = 5;
+    f.alive = 0;
+    f.deadNames = {"Tanky", "Healy", "Magey", "Fyran", "Stabby"};
+    f.members.clear();
+    Tick(r, f);
+    f.anyInCombat = false;
+    Tick(r, f);
+    CHECK(r.regroup && r.note.find("5 dead") == 0);
+    CHECK(Tick(r, f) == "revive party");
+    f.leadAlive = true;
+    f.dead = 0;
+    f.alive = 5;
+    f.deadNames.clear();
+    f.leadX = 2000;
+    f.members = {Mem("Tanky", 0), Mem("Healy", 1), Mem("Magey", 1), Mem("Fyran", 1), Mem("Stabby", 1)};
+    for (MemberFact& m : f.members)
+        m.x = 2000 + m.yd;
+    f.maxMemberYd = 1;
+    CHECK(r.step == 0 && LastReachedBefore(r, r.step) == static_cast<std::size_t>(-1)); // nothing reached before the step
+    CHECK(RunStartPoint(r) == 0);
+    Tick(r, f);
+    CHECK(r.state == State::Running && !r.otherPartPaused); // no pause: the rescue has its target
+    CHECK(r.strandDue && r.strandBotOnly && r.strandIdx == 0);
+    RescueReadClear(f, r);
+    CHECK(Tick(r, f) == "rescue from 2000.0 0.0 0.0 to 10.0 0.0 0.0");
+    // The old pause stays for a plan that has no move point at all up to the step (nothing to go back to).
+    DungeonPlan pulls;
+    pulls.steps = {PullStep(220, {1})};
+    Run b = Start(&pulls, 0);
+    CHECK(RunStartPoint(b) == static_cast<std::size_t>(-1));
+}
+
+// #921, Dire Maul East step 64: "a fight lasted more than 180 s and no engaged unit lost hp in 60 s" with two of five still
+// walking back from the graveyard. The ceiling's clock waits for a returning member, bounded by fightWalkerWaitMs.
+static Facts WalkerFightFacts(bool walker, std::uint32_t waitMs)
+{
+    std::uint32_t const maxHp = 3000;
+    Facts f = FightFacts({HpUnit(0xF130001836000001ull, 4300, maxHp, maxHp)}); // the pack at full health: nobody hurts it
+    f.members = {Mem("Tanky", 0), Mem("Healy", walker ? 600.0f : 3.0f)};
+    f.maxMemberYd = walker ? 600.0f : 3.0f;
+    f.fightWalkerWaitMs = waitMs;
+    return f;
+}
+
+static void TestFightCeilingWaitsForAMemberWalkingBack()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1})};
+    // With the key on: 300 s of the party standing at a full-health pack while Healy walks back: no pause, the clock stands.
+    Run r = Start(&plan);
+    r.waitFor.insert("Healy");
+    std::uint32_t s = 0;
+    for (; s < 300 && r.state == State::Running; ++s)
+        Tick(r, WalkerFightFacts(true, 600000));
+    CHECK(r.state == State::Running && r.fightMs >= 300000 && r.fightWalkerMs >= 299000); // fightMs runs on; only the ceiling's own clock waits
+    // He arrives: the clock runs from where it stood and the ceiling pauses 180 s later (the progress window shows no loss).
+    r.waitFor.clear();
+    for (s = 0; s < 400 && r.state == State::Running; ++s)
+        Tick(r, WalkerFightFacts(false, 600000));
+    CHECK(r.state == State::Paused && r.ceilingPaused && s >= 180 && s <= 185);
+    CHECK(r.note.find("a fight lasted more than 180 s and no engaged unit lost hp in 60 s") == 0);
+    // A walker that never comes: the wait is bounded (fightWalkerWaitMs), then the fight's own ceiling pauses.
+    Run b = Start(&plan);
+    b.waitFor.insert("Healy");
+    for (s = 0; s < 2000 && b.state == State::Running; ++s)
+        Tick(b, WalkerFightFacts(true, 600000));
+    CHECK(b.state == State::Paused && b.ceilingPaused && s >= 780 && s <= 785); // 600 s waited + 180 s of the ceiling
+    // The key off (0): the ceiling counts the walker's time as before (the old pause at 180 s).
+    Run c = Start(&plan);
+    c.waitFor.insert("Healy");
+    for (s = 0; s < 400 && c.state == State::Running; ++s)
+        Tick(c, WalkerFightFacts(true, 0));
+    CHECK(c.state == State::Paused && c.ceilingPaused && s >= 180 && s <= 185);
+    // A real player in the party keeps the old ceiling.
+    Run e = Start(&plan);
+    e.waitFor.insert("Healy");
+    for (s = 0; s < 400 && e.state == State::Running; ++s)
+    {
+        Facts pf = WalkerFightFacts(true, 600000);
+        PlayerFact pl;
+        pl.name = "Hypeer";
+        pf.players.push_back(pl);
+        Tick(e, pf);
+    }
+    CHECK(e.state == State::Paused && e.ceilingPaused && s >= 180 && s <= 185);
+    // A member that is back (within kGatherYd) never holds the clock, whatever the fall-for list says.
+    Run d = Start(&plan);
+    d.waitFor.insert("Healy");
+    for (s = 0; s < 400 && d.state == State::Running; ++s)
+        Tick(d, WalkerFightFacts(false, 600000));
+    CHECK(d.state == State::Paused && d.ceilingPaused && s >= 180 && s <= 185);
+}
+
+// #921 review r1, M1: the walker allowance is the progress ceiling's alone. fightMs stays the shared clock (the wipe level's
+// stop and regroup, the raid guard's re-arm, the boss and hold caps), so:
+// (a) a party at the wipe level with one revived walker still away regroups at the ceiling on time,
+// (b) a raid's ceiling does not wait for a walker either,
+// (c) the 5-man ceiling is extended by the walker's time, up to the bound (TestFightCeilingWaitsForAMemberWalkingBack).
+static void TestWalkerAwayKeepsTheWipeLevelRegroupOnTime()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1}), Step(PlanStepKind::Move, 60)};
+    Run r = Start(&plan);
+    r.waitFor.insert("Healy");
+    std::uint32_t s = 0;
+    for (; s < 400 && !r.regroup && r.state == State::Running; ++s)
+    {
+        Facts f = WalkerFightFacts(true, 600000);
+        f.dead = kWipeDead; // three of five down: a wipe, one of the living walking back from the graveyard
+        f.alive = 2;
+        Tick(r, f);
+    }
+    CHECK(r.regroup && r.state == State::Running && s >= 180 && s <= 185);
+    CHECK(r.note.find("dead and the fight went past 180 s") != std::string::npos);
+    CHECK(r.fightWalkerMs == 0); // no allowance at the wipe level
+}
+
+static void TestWalkerAwayInARaidKeepsTheCeiling()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1})};
+    Run r = Start(&plan);
+    r.waitFor.insert("Healy");
+    std::uint32_t s = 0;
+    for (; s < 1000 && r.state == State::Running; ++s)
+    {
+        Facts f = WalkerFightFacts(true, 600000);
+        f.raid.on = true;
+        Tick(r, f);
+    }
+    CHECK(r.state == State::Paused && r.ceilingPaused && s >= 180 && s <= 185);
+    CHECK(r.fightWalkerMs == 0);
+}
+
+// #930 (Maraudon, first run): after a graveyard release the party fought trash on its way back and stood 280 yd off the step's
+// point for 10+ minutes. After a death at the step, a party that stands farther than returnWalkBackYd from the last reached point
+// and from the step's own point, with every fight over and nobody moving for the idle time, is walked back, returnWalkBackTries
+// times; then the run pauses "walk-back failed: <yd> yd from step <n>".
+static Facts DriftFacts(float leadX)
+{
+    Facts f = Party(leadX);
+    f.members = {Mem("Tanky", 0), Mem("Healy", 3)};
+    f.members[0].x = leadX;
+    f.members[1].x = leadX + 3;
+    f.returnWalkBackYd = 60.0f;
+    f.returnWalkBackIdleMs = 30000;
+    f.returnWalkBackTries = 3;
+    return f;
+}
+
+static Run DriftRun(DungeonPlan& plan, Facts const& f)
+{
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 200), PullStep(220, {1})};
+    Run r = Start(&plan, 2);
+    DriftUpdate(r, f); // the step's own start: nothing armed yet
+    r.driftArmed = true; // a member died at this step
+    for (const MemberFact& m : f.members)
+        r.still[m.name].ms = 31000;
+    return r;
+}
+
+static void TestDriftWalkBackThenPauseWithTheReason()
+{
+    DungeonPlan plan;
+    Facts f = DriftFacts(-500);
+    Run r = DriftRun(plan, f);
+    // The last reached point is step 2's point (index 1, x = 200): 700 yd from the lead bot, 720 from the pull.
+    CHECK(DriftAnchor(r) == 1);
+    for (std::uint32_t n = 1; n <= 3; ++n)
+    {
+        r.regroup = false; // the walk back of the one before ended and the party still stands there
+        r.walkBackDue = false;
+        CHECK(DriftWalkBackTick(r, f));
+        CHECK(r.state == State::Running && r.regroup && r.walkBackDue && r.driftWalkBacks == n);
+        CHECK(r.note == "the party stands 700.0 yd from the last reached point (step 2) and nothing has moved for 30 s: walking back (" +
+            std::to_string(n) + " of 3 at this step)");
+    }
+    r.regroup = false;
+    r.walkBackDue = false;
+    CHECK(DriftWalkBackTick(r, f));
+    CHECK(r.state == State::Paused && r.note.find("walk-back failed: 700.0 yd from step 2 (3 walk-backs did not bring the party there)") == 0);
+    // A player's resume gives the walk back fresh tries.
+    r.driftWalkBacks = 3;
+    std::string refusal;
+    r.state = State::Paused;
+    Resume(r);
+    CHECK(r.driftWalkBacks == 0);
+}
+
+static void TestDriftWalkBackStaysQuietWhenItShould()
+{
+    DungeonPlan plan;
+    Facts f = DriftFacts(-500);
+    {   // not armed: no death at this step
+        Run r = DriftRun(plan, f);
+        r.driftArmed = false;
+        CHECK(!DriftWalkBackTick(r, f) && !r.regroup);
+    }
+    {   // one member still moving
+        Run r = DriftRun(plan, f);
+        r.still["Healy"].ms = 5000;
+        CHECK(!DriftWalkBackTick(r, f) && !r.regroup);
+    }
+    {   // a member walking back from the graveyard: the run waits for it (WaitForFallen and the returns own it)
+        Run r = DriftRun(plan, f);
+        r.waitFor.insert("Healy");
+        CHECK(!DriftWalkBackTick(r, f));
+        Run q = DriftRun(plan, f);
+        q.reviveBring["Healy"] = Run::ReviveBring();
+        CHECK(!DriftWalkBackTick(q, f));
+    }
+    {   // in a fight, or the lead bot dead
+        Run r = DriftRun(plan, f);
+        Facts g = f;
+        g.anyInCombat = true;
+        CHECK(!DriftWalkBackTick(r, g));
+        Facts h = f;
+        h.dead = 1;
+        CHECK(!DriftWalkBackTick(r, h));
+    }
+    {   // the party stands at the step's own point (a stand beside the pull): no drift, even far from the last reached point
+        Facts g = DriftFacts(215);
+        Run r = DriftRun(plan, g);
+        CHECK(!DriftWalkBackTick(r, g));
+        // and 100 yd off both: drifted
+        Facts h = DriftFacts(-100);
+        Run q = DriftRun(plan, h);
+        CHECK(DriftWalkBackTick(q, h));
+    }
+    {   // a real player in the party leads the way; the key off (tries 0) does nothing
+        Run r = DriftRun(plan, f);
+        Facts g = f;
+        PlayerFact p;
+        p.name = "Hypeer";
+        g.players.push_back(p);
+        CHECK(!DriftWalkBackTick(r, g));
+        Facts h = f;
+        h.returnWalkBackTries = 0;
+        CHECK(!DriftWalkBackTick(r, h));
+    }
+    {   // arrival: the lead bot back within the distance of the last reached point disarms it and starts the tries over
+        Run r = DriftRun(plan, f);
+        r.driftWalkBacks = 2;
+        Facts g = DriftFacts(180);
+        DriftUpdate(r, g);
+        CHECK(!r.driftArmed && r.driftWalkBacks == 0);
+        CHECK(!DriftWalkBackTick(r, g));
+    }
+    {   // a death in the facts arms it (DriftUpdate), and the next step starts it over
+        Run r = DriftRun(plan, f);
+        r.driftArmed = false;
+        Facts g = f;
+        g.dead = 1;
+        g.deadNames = {"Healy"};
+        DriftUpdate(r, g);
+        CHECK(r.driftArmed);
+        r.step = 0;
+        DriftUpdate(r, f);
+        CHECK(!r.driftArmed && r.driftStep == 0);
+    }
+}
+
+// The whole tick: a party that stands off the route after a death, still, is walked back by the run itself.
+static void TestDriftWalkBackInTheTick()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 1000)};
+    Run r = Start(&plan, 2);
+    Facts f = DriftFacts(-500);
+    f.seen = false; // the step's point is far
+    f.approachKnown = f.approachRead = true; // the navmesh's first hop toward it
+    f.approachX = -400;
+    Tick(r, f);
+    r.driftArmed = true; // a member died at this step
+    bool walked = false;
+    for (int i = 0; i < 80 && r.state == State::Running && !walked; ++i)
+    {
+        Tick(r, f);
+        walked = r.driftWalkBacks > 0;
+    }
+    CHECK(walked && r.state == State::Running && r.driftWalkBacks == 1);
+    CHECK(r.note.find("the party stands ") == 0 && r.note.find(" yd from the last reached point (step 2) and nothing has moved for 30 s: walking back (1 of 3") != std::string::npos);
+    // The key off: no walk back is started by the tick, however long the party stands.
+    Run o = Start(&plan, 2);
+    Facts g = f;
+    g.returnWalkBackTries = 0;
+    Tick(o, g);
+    o.driftArmed = true;
+    for (int i = 0; i < 80 && o.state == State::Running; ++i)
+        Tick(o, g);
+    CHECK(o.driftWalkBacks == 0 && !o.driftArmed);
+}
+
+// #921 review r1, M2 and L1/L2: the party's walk back through the real tick. A party that fell mid-way on a long leg and stands
+// resting there is on its way (the segment from the last reached point to the step's point), and a rest, a gather, a pull's
+// stand, a hold, an escort or a wait is never walked away from.
+static Run DriftTickRun(DungeonPlan& plan, Facts& f, float leadX)
+{
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 1000)};
+    Run r = Start(&plan, 2);
+    f = DriftFacts(leadX);
+    f.seen = false;
+    f.approachKnown = f.approachRead = true;
+    f.approachX = leadX + 100;
+    Tick(r, f);
+    r.driftArmed = true; // a member died at this step
+    for (const MemberFact& m : f.members)
+        r.still[m.name].ms = 31000;
+    return r;
+}
+
+static void TestDriftWalkBackNotInAStillPhaseOfTheTick()
+{
+    DungeonPlan plan;
+    Facts f;
+    {   // the control: the same party in the ordinary phase is walked back by the tick
+        Run r = DriftTickRun(plan, f, -500);
+        Tick(r, f);
+        CHECK(r.driftWalkBacks == 1 && r.regroup);
+    }
+    for (Phase ph : {Phase::Rest, Phase::Gather, Phase::AwaitPull, Phase::AwaitTask, Phase::Wait, Phase::Hold})
+    {
+        Run r = DriftTickRun(plan, f, -500);
+        r.phase = ph;
+        Tick(r, f);
+        CHECK(r.driftWalkBacks == 0 && !r.walkBackDue);
+    }
+    {   // a full rest owed after a wipe
+        Run r = DriftTickRun(plan, f, -500);
+        r.wipeFullRestDue = true;
+        Tick(r, f);
+        CHECK(r.driftWalkBacks == 0 && !r.walkBackDue);
+    }
+    {   // an escort's wait
+        Run r = DriftTickRun(plan, f, -500);
+        r.escortWait = true;
+        Tick(r, f);
+        CHECK(r.driftWalkBacks == 0 && !r.walkBackDue);
+    }
+    {   // a patroller's wait at a pull
+        Run r = DriftTickRun(plan, f, -500);
+        r.patrolWaitMs = 5000;
+        Tick(r, f);
+        CHECK(r.driftWalkBacks == 0 && !r.walkBackDue);
+    }
+}
+
+// Mid-leg: the last reached point is 200 and the step's point 1000, so a party that died and rested at 600 stands on the leg
+// and is not walked back (the endpoint distance was 400 from both); one 300 yd off the leg is.
+static void TestDriftWalkBackMeasuresTheSegment()
+{
+    DungeonPlan plan;
+    Facts f;
+    Run r = DriftTickRun(plan, f, 600);
+    CHECK(DriftWalkBackTick(r, f) == false && r.driftWalkBacks == 0);
+    Tick(r, f);
+    CHECK(r.driftWalkBacks == 0 && !r.walkBackDue && !r.regroup);
+    Facts g;
+    Run q = DriftTickRun(plan, g, -500);
+    CHECK(DriftWalkBackTick(q, g) && q.driftWalkBacks == 1);
+}
+
+// L1: only the operator's resume gives the tries back; an automatic one (the ceiling's) does not.
+static void TestDriftWalkBackTriesSurviveAnAutomaticResume()
+{
+    DungeonPlan plan;
+    Facts f;
+    Run r = DriftTickRun(plan, f, -500);
+    r.driftWalkBacks = 2;
+    r.state = State::Paused;
+    CHECK(Resume(r, ResumeKind::Automatic));
+    CHECK(r.driftWalkBacks == 2);
+    r.state = State::Paused;
+    CHECK(Resume(r, ResumeKind::Player));
+    CHECK(r.driftWalkBacks == 0);
+}
+
+// L2: the drift anchor is the point the walk back goes to, so arriving there disarms the watch. A plan whose checkpoint
+// is an earlier point than the last move point must not leave the anchor behind.
+static void TestDriftAnchorIsTheWalkBackPoint()
+{
+    DungeonPlan plan;
+    Facts f;
+    Run r = DriftTickRun(plan, f, -500);
+    r.routeKnown = true;
+    r.checkpoint = 0; // an earlier checkpoint than the last move point
+    CHECK(DriftAnchor(r) == 1);
+    // At the last move point the watch disarms, whatever the checkpoint says.
+    Facts g = DriftFacts(200);
+    DriftUpdate(r, g);
+    CHECK(!r.driftArmed);
+    // Step 0 has nothing to walk back to: no anchor, no walk back.
+    Run z = Start(&plan, 0);
+    CHECK(DriftAnchor(z) == static_cast<std::size_t>(-1));
+}
+
+// #937 decision 1 (dme-5 step 20): after the revive the fight stayed open on a unit at full health with nobody near it, and
+// the ceiling paused. A party with no living member within kFightReachYd of any engaged unit is on its way to the fight:
+// the walker allowance counts that time. Fails on 012f32e03 (the pause at 180 s).
+static void TestFightCeilingWaitsWhileNobodyIsAtTheFight()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1})};
+    auto far = [](float unitX)
+    {
+        Facts f = WalkerFightFacts(false, 600000);
+        for (UnitFact& u : f.engagedUnits)
+            u.x = unitX;
+        return f;
+    };
+    Run r = Start(&plan);
+    std::uint32_t s = 0;
+    for (; s < 300 && r.state == State::Running; ++s)
+        Tick(r, far(300.0f)); // the pack 300 yd from every member
+    CHECK(r.state == State::Running && r.fightWalkerMs >= 299000);
+    // A member within reach of it: the ceiling counts as before.
+    Run b = Start(&plan);
+    for (s = 0; s < 400 && b.state == State::Running; ++s)
+        Tick(b, far(30.0f));
+    CHECK(b.state == State::Paused && b.ceilingPaused && s >= 180 && s <= 185);
+    // An unread engaged list says nothing: no allowance.
+    CHECK(!NobodyAtTheFight(Facts()));
+}
+
+// #937 decision 1: a full wipe's return still owed counts as the party on its way, and the revive after a full wipe starts
+// the fight's clocks over. Fails on 012f32e03.
+static void TestWipeReturnOwedAndReviveResetTheFightClock()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1})};
+    Run r = Start(&plan);
+    r.wipeReturnOwed = true;
+    for (std::uint32_t s = 0; s < 200 && r.state == State::Running; ++s)
+        Tick(r, WalkerFightFacts(false, 600000));
+    CHECK(r.state == State::Running && r.fightWalkerMs >= 199000);
+    // The revive after a full wipe: fightMs and the allowance start over.
+    Run w = Start(&plan);
+    for (std::uint32_t s = 0; s < 100; ++s)
+        Tick(w, WalkerFightFacts(false, 600000));
+    CHECK(w.fightMs >= 100000);
+    Facts dead = WalkerFightFacts(false, 600000);
+    dead.leadAlive = false;
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.deadNames = {"Tanky", "Healy", "Magey", "Fyran", "Stabby"};
+    dead.members.clear();
+    Tick(w, dead);
+    CHECK(w.wipeClockResetDue);
+    Tick(w, WalkerFightFacts(false, 600000)); // every member up, the fight still on
+    CHECK(!w.wipeClockResetDue && w.fightMs <= 2 * kTickMs);
+}
+
+// #937 decision 2 (dme-4 steps 2 and 116): the other-part rescue held back only by the party's fight (or a dead lead bot)
+// holds and asks again each tick, for at most kOtherPartFightWaitMs, then the pause names what it waited for. Fails on
+// 012f32e03 (the pause at once).
+static void TestOtherPartRescueWaitsOutTheFight()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 200), PullStep(220, {1})};
+    auto fighting = []()
+    {
+        Facts f = Party(2000);
+        f.doors = TwoDoors();
+        f.anyInCombat = true;
+        MemberFact m = Mem("Fyran", 1785);
+        m.x = 215;
+        m.inCombat = true; // the others fight on at the pack (their engaged list unread: a fight, no left-over flag)
+        f.members = {m};
+        return f;
+    };
+    {
+        Run r = Start(&plan, 2);
+        Facts f = fighting();
+        CHECK(LeadInOtherPart(r, f) && OtherPartRescueWhy(r, f) == OtherPartBlock::Busy);
+        std::string order;
+        for (std::uint32_t s = 0; s < 120; ++s)
+        {
+            IslandEscape(r, f, 220, 0, 0, "the pack", order);
+            CHECK(order.empty() && r.state == State::Running && !r.otherPartPaused);
+            r.runMs += kTickMs;
+        }
+        CHECK(r.note.find("the rescue teleport waits, the party still fights (119 of 120 s)") != std::string::npos);
+        IslandEscape(r, f, 220, 0, 0, "the pack", order);
+        // #937 r5: the first give-up at the step is the run's own resume (OtherPartAutoResume) ...
+        CHECK(r.state == State::Running && !r.otherPartPaused && r.regroup && r.otherPartAutoResumeStep == r.step);
+        CHECK(r.note.find("resumed by itself once at this step") != std::string::npos);
+        // ... the second pauses, its note naming the wait and the rescue's own refusal.
+        for (std::uint32_t s = 0; s < 120; ++s)
+        {
+            IslandEscape(r, f, 220, 0, 0, "the pack", order);
+            CHECK(r.state == State::Running);
+            r.runMs += kTickMs;
+        }
+        IslandEscape(r, f, 220, 0, 0, "the pack", order);
+        CHECK(r.state == State::Paused && r.otherPartPaused && r.otherPartResumeRescue);
+        CHECK(r.note.find("the rescue teleport cannot go now (the party still fights after 120 s of waiting; the party "
+            "is in combat)") != std::string::npos);
+    }
+    {   // the fight ends within the wait: the rescue goes
+        Run r = Start(&plan, 2);
+        Facts f = fighting();
+        std::string order;
+        IslandEscape(r, f, 220, 0, 0, "the pack", order);
+        CHECK(r.state == State::Running && !r.strandDue);
+        r.runMs += 30000;
+        f.anyInCombat = false;
+        f.members[0].inCombat = false;
+        IslandEscape(r, f, 220, 0, 0, "the pack", order);
+        CHECK(r.state == State::Running && r.strandDue && r.strandBotOnly && r.otherPartRescues == 1);
+    }
+    {   // the lead bot dead holds too, and so does a rescue already due (#937 r5)
+        Run r = Start(&plan, 2);
+        Facts f = Party(2000);
+        f.doors = TwoDoors();
+        f.leadAlive = false;
+        f.dead = 1;
+        f.alive = 4;
+        f.deadNames = {"Tanky"};
+        std::string waited;
+        CHECK(OtherPartWaitTick(r, f, waited) && waited.empty());
+        CHECK(r.note.find("waits, the lead bot is dead (0 of 120 s)") != std::string::npos);
+        Run q = Start(&plan, 2);
+        q.strandDue = true;
+        Facts g = fighting();
+        CHECK(OtherPartWaitTick(q, g, waited) && waited.empty());
+        CHECK(q.note.find("waits, the party still fights and a rescue is already due (0 of 120 s)") != std::string::npos);
+        std::string order;
+        IslandEscape(q, g, 220, 0, 0, "the pack", order);
+        CHECK(q.state == State::Running && !q.otherPartPaused);
+    }
+}
+
+// #937 decision 3 (dme-4: 5 of 5 dead twice, wipes=0): every member dead at the same time, after deaths spread over the
+// fight, counts as a wipe on any tick the run is not done, a paused one too (as the wipe return's latch). Fails on
+// 012f32e03 (wipes stays 0 while paused).
+static void TestStaggeredFullPartyDeathCountsAsAWipe()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1}), Step(PlanStepKind::Move, 60)};
+    {   // the run paused (by a pause that came before), the party fought on and died one by one
+        Run r = Start(&plan);
+        Pause(r, "a pause");
+        Facts f = Party(10);
+        f.walkBackRescue = true;
+        f.members = {Mem("Tanky", 0), Mem("Healy", 3)};
+        for (std::uint32_t dead = 3; dead <= 5; ++dead)
+        {
+            f.dead = dead;
+            f.alive = 5 - dead;
+            f.leadAlive = dead < 5;
+            if (dead == 5)
+            {
+                f.members.clear();
+                f.deadNames = {"Tanky", "Healy", "Magey", "Fyran", "Stabby"};
+            }
+            Tick(r, f);
+        }
+        CHECK(r.wipes == 1 && r.wipeReturnOwed);
+        Tick(r, f); // still all dead: the same wipe
+        CHECK(r.wipes == 1);
+    }
+}
+
+// #937 decision 4 (dme-5 step 2): a left-over drop's re-read that finds the bot in combat is no failed clear while a live
+// unit of the step's pack (a fled runner in the step's fight record, a fled or evading unit, an engaged unit) can explain
+// the flag; the count starts over then. If the pause still comes with a full wipe's return owed, the return stays owed and
+// the step's rescue latch is armed again. Fails on 012f32e03.
+static void TestCombatDropPauseWaitsForTheFledUnitAndKeepsTheReturn()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1}), Step(PlanStepKind::Move, 60)};
+    auto flagged = []()
+    {
+        Facts f = Party(10);
+        MemberFact m = Mem("Fyran", 3);
+        m.inCombat = true;
+        m.engagedRead = true; // nothing engaged with it: a left-over flag
+        f.members = {m};
+        return f;
+    };
+    auto runDrops = [](Run& r, const Facts& f, std::uint32_t n)
+    {
+        for (std::uint32_t i = 0; i < n && r.state == State::Running; ++i)
+        {
+            r.combatDropLeftOver.insert("Fyran"); // the drop of the tick before named it
+            CombatDropTick(r, f, kTickMs);
+        }
+    };
+    {   // a fled runner of the step's own fight record still alive
+        Run r = Start(&plan);
+        Facts f = flagged();
+        r.stepOwnFought.insert(0xF130002CC8000001ull);
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(0xF130002CC8000001ull, 11464, 1)};
+        runDrops(r, f, 6);
+        CHECK(r.state == State::Running && !r.combatDropFails.count("Fyran"));
+        // It died: three failed clears in a row pause as before.
+        f.stepFightUnits = {Held(0xF130002CC8000001ull, 11464, 0, OwnUnitState::Dead)};
+        r.stepOwnFought.clear();
+        runDrops(r, f, 3);
+        CHECK(r.state == State::Paused && r.note.find("combat would not clear on Fyran") == 0);
+    }
+    {   // a fled or evading unit of the pack read, or an engaged unit
+        Run r = Start(&plan);
+        Facts f = flagged();
+        UnitFact u = Unit(0xF130002CC6000002ull, 11462, 40);
+        u.evading = true;
+        f.units = {u};
+        runDrops(r, f, 6);
+        CHECK(r.state == State::Running);
+        Facts g = flagged();
+        g.engagedUnits = {Unit(0xF130002CC6000003ull, 11462, 40)};
+        runDrops(r, g, 6);
+        CHECK(r.state == State::Running);
+    }
+    {   // the pause with a wipe return owed: still owed, the step's rescue latch armed again
+        Run r = Start(&plan);
+        r.wipeReturnOwed = true;
+        r.strandStep = r.step; // an earlier rescue landed at this step
+        runDrops(r, flagged(), 3);
+        CHECK(r.state == State::Paused && r.wipeReturnOwed && r.strandStep == static_cast<std::size_t>(-1));
+        CHECK(r.note.find("the full wipe's return is still owed: the resume sends it") != std::string::npos);
+        std::string const why = RescueRefusal(r, Party(10)) ? RescueRefusal(r, Party(10)) : "";
+        CHECK(why != "the step was already teleported to");
+    }
+}
+
+// #937 r5 decision 1 (dme-6: the other-part pause said only 'the rescue teleport cannot go now', and the logs could not
+// tell a fight from a rescue already due): the Busy pause note names the rescue's own refusal. Fails on d4071c557.
+static void TestOtherPartBusyPauseNamesTheRefusal()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 200), PullStep(220, {1})};
+    Run r = Start(&plan, 2);
+    Facts f = Party(2000);
+    f.doors = TwoDoors();
+    r.strandDue = true;
+    CHECK(LeadInOtherPart(r, f) && OtherPartRescueWhy(r, f) == OtherPartBlock::Busy);
+    PauseOtherPart(r, f, OtherPartBlock::Busy);
+    CHECK(r.state == State::Paused && r.otherPartResumeRescue);
+    CHECK(r.note.find("the rescue teleport cannot go now (a rescue is already due); .bot run resume teleports it") !=
+        std::string::npos);
+    Run q = Start(&plan, 2);
+    Facts g = Party(2000);
+    g.doors = TwoDoors();
+    g.anyInCombat = true;
+    g.members = {Mem("Fyran", 1785)};
+    g.members[0].inCombat = true;
+    PauseOtherPart(q, g, OtherPartBlock::Busy, "the party still fights after 120 s of waiting");
+    CHECK(q.note.find("cannot go now (the party still fights after 120 s of waiting; the party is in combat)") !=
+        std::string::npos);
+}
+
+// #937 r5 decision 2 (dme-6: the regroup's other-part site paused 1 s after the fight ended): a rescue already due or on
+// passes by itself, and so does a fight that leaves no safe point: both wait (120 s a step) instead of pausing at once.
+// Fails on d4071c557 (the pause on the first tick).
+static void TestOtherPartWaitsForADueRescueAndAFightWithNoPoint()
+{
+    {   // the regroup's other-part site, a rescue already due
+        DungeonPlan plan;
+        Facts f;
+        Run r = WipedAtTheOtherDoor(plan, f);
+        r.strandDue = true;
+        Tick(r, f);
+        CHECK(r.state == State::Running && !r.otherPartPaused);
+        CHECK(r.note.find("the rescue teleport waits, a rescue is already due (0 of 120 s)") != std::string::npos);
+    }
+    {   // in a fight with no safe point to go to (no move point the run reached): the wait, not the pause
+        DungeonPlan plan;
+        plan.steps = {PullStep(220, {1}), PullStep(230, {2})};
+        Run r = Start(&plan, 1);
+        Facts f = Party(2000);
+        f.doors = TwoDoors();
+        f.anyInCombat = true;
+        f.members = {Mem("Fyran", 1785)};
+        f.members[0].x = 215;
+        f.members[0].inCombat = true;
+        CHECK(LeadInOtherPart(r, f) && OtherPartRescueWhy(r, f) == OtherPartBlock::Busy);
+        std::string order;
+        IslandEscape(r, f, 220, 0, 0, "the pack", order);
+        CHECK(r.state == State::Running && !r.otherPartPaused);
+        CHECK(r.note.find("waits, the party still fights (no safe point free) (0 of 120 s)") != std::string::npos);
+        // Out of the fight with no point: nothing to wait for, the pause as before.
+        f.anyInCombat = false;
+        f.members[0].inCombat = false;
+        IslandEscape(r, f, 220, 0, 0, "the pack", order);
+        CHECK(r.state == State::Paused && r.otherPartPaused && !r.otherPartResumeRescue);
+        CHECK(r.note.find("(no safe point on the way it came)") != std::string::npos);
+    }
+}
+
+// #937 r5 decision 3 (dme-6: the pause stood 7 min until the operator's `.bot run resume`, which worked at once): at the
+// regroup's other-part site the wait that runs out does once a step what that resume does, and the next tick rescues.
+// A second give-up at the step pauses with the reason. Fails on d4071c557 (the pause on the first tick).
+static void TestOtherPartWaitRunsOutIntoOneResumeByItself()
+{
+    DungeonPlan plan;
+    Facts f;
+    Run r = WipedAtTheOtherDoor(plan, f);
+    r.strandDue = true; // a rescue due that never goes (the dme-6 shape: 'busy' with nothing else in the way)
+    std::uint32_t ticks = 0;
+    for (; ticks < 200 && r.state == State::Running && r.note.find("resumed by itself") == std::string::npos; ++ticks)
+        Tick(r, f);
+    CHECK(r.state == State::Running && ticks >= 120 && ticks <= 125);
+    CHECK(r.note.find("the rescue teleport waited 120 s (a rescue is already due after 120 s of waiting): resumed by "
+        "itself once at this step, as .bot run resume does: resumed: the lead bot is in another part") !=
+        std::string::npos);
+    CHECK(r.regroup && !r.strandDue && !r.otherPartPaused);
+    Tick(r, f); // the regroup's next tick: the rescue teleport, as after the operator's resume
+    CHECK(r.state == State::Running && r.strandDue && r.strandBotOnly && r.otherPartRescues == 1 && !r.regroup);
+    // The same block again at this step: the wait, then the pause (one resume by itself a step).
+    Run q = WipedAtTheOtherDoor(plan, f);
+    q.otherPartAutoResumeStep = q.step;
+    q.strandDue = true;
+    for (ticks = 0; ticks < 200 && q.state == State::Running; ++ticks)
+        Tick(q, f);
+    CHECK(q.state == State::Paused && q.otherPartPaused && q.otherPartResumeRescue && ticks >= 120 && ticks <= 125);
+    CHECK(q.note.find("cannot go now (a rescue is already due after 120 s of waiting); .bot run resume") !=
+        std::string::npos);
+}
+
+// #937 r5 round 5 review: the other-part wait's own resume is the run's recovery (ResumeKind::Automatic), not a player's
+// fresh attempt: a party that keeps dying at the step gets no second wipe-loop budget from it (death/wipe rounds,
+// runDeathMs, drift walk-backs stay), the rescue still goes out on the next tick, the pause inside
+// it does not queue 'wipe return refused ... still owed', and the summon to the lead waits while a rescue is due.
+// Fails on a2d8398c3 (the Player kind cleared all of it; the refusal event was queued).
+static void TestOtherPartAutoResumeKeepsTheWipeLoopBackOff()
+{
+    DungeonPlan plan;
+    Facts f;
+    Run r = WipedAtTheOtherDoor(plan, f);
+    r.strandDue = true;
+    r.wipeReturnOwed = true; // a full wipe's return still owed through the pause
+    r.driftWalkBacks = 2;
+    r.runDeathMs.push_back(r.runMs);
+    CHECK(r.stepWipeRounds >= 1);
+    std::uint32_t const wipeRounds = r.stepWipeRounds, deathRounds = r.stepDeathRounds;
+    std::size_t const deaths = r.runDeathMs.size();
+    r.wipeReturnRefusals.clear();
+    std::uint32_t ticks = 0;
+    for (; ticks < 200 && r.state == State::Running && r.note.find("resumed by itself") == std::string::npos; ++ticks)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.note.find("resumed by itself") != std::string::npos);
+    CHECK(r.stepWipeRounds == wipeRounds && r.stepDeathRounds == deathRounds);
+    CHECK(r.runDeathMs.size() == deaths && r.driftWalkBacks == 2);
+    for (std::string const& e : r.wipeReturnRefusals)
+        CHECK(e.find("still owed") == std::string::npos);
+    CHECK(r.wipeReturnRefused.find("still owed") == std::string::npos);
+    Tick(r, f); // the rescue goes out on the next tick as before
+    CHECK(r.state == State::Running && r.strandDue && r.strandBotOnly && r.otherPartRescues == 1 && !r.regroup);
+    // The summon to the lead waits while a rescue is due, as while one is on.
+    Run q = WipedAtTheOtherDoor(plan, f);
+    q.strandDue = true;
+    std::string order;
+    CHECK(!SummonToOtherPartLead(q, f, order) && order.empty());
+}
+
+// #937 r5 decision 4: the lead bot died alone and came back at another wing's door with the rescue held back by what
+// passes by itself (a rescue already due): LeadRevivedAway waits as the regroup's site does, then resumes by itself once.
+// Fails on d4071c557 (the pause at once).
+static void TestLeadRevivedAwayWaitsThenResumesByItself()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 200), PullStep(220, {1})};
+    Run r = Start(&plan, 2);
+    Facts f = Party(210);
+    f.doors = TwoDoors();
+    f.anyInCombat = true;
+    Tick(r, f);
+    f.leadAlive = false;
+    f.dead = 1;
+    f.alive = 4;
+    f.deadNames = {"Tanky"};
+    Tick(r, f);
+    f.leadAlive = true;
+    f.dead = 0;
+    f.alive = 5;
+    f.deadNames.clear();
+    f.anyInCombat = false;
+    f.leadX = 2000;
+    f.maxMemberYd = 1785;
+    f.members = {Mem("Tanky", 0), Mem("Fyran", 1785)};
+    f.members[1].x = 215;
+    r.strandDue = true;
+    Tick(r, f);
+    CHECK(r.state == State::Running && !r.otherPartPaused && r.leadDied);
+    CHECK(r.note.find("the rescue teleport waits, a rescue is already due") != std::string::npos);
+    std::uint32_t ticks = 1;
+    for (; ticks < 200 && r.state == State::Running && r.note.find("resumed by itself") == std::string::npos; ++ticks)
+        Tick(r, f);
+    CHECK(r.state == State::Running && ticks >= 120 && ticks <= 125 && r.regroup && !r.strandDue);
+}
+
+// #937 r5 decision 5 (dme-6: 3 died, came back, then the other 2 died 95-180 s later; never all dead at once and not
+// within kWipeWindowMs): every member dead within the same fight and regroup is one wipe, a member that died twice
+// counted once. Fails on d4071c557 (wipes 0).
+static void TestDeathsSpreadOverOneFightCountAsOneWipe()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1}), Step(PlanStepKind::Move, 60)};
+    Run r = Start(&plan);
+    Facts f = Party(10);
+    f.anyInCombat = true;
+    f.members = {Mem("Tanky", 0), Mem("Healy", 3), Mem("Magey", 3), Mem("Fyran", 3), Mem("Stabby", 3)};
+    for (MemberFact& m : f.members)
+        m.inCombat = true;
+    Tick(r, f);
+    // Healy, Magey and Fyran die; the fight goes on.
+    Facts three = f;
+    three.dead = 3;
+    three.alive = 2;
+    three.deadNames = {"Healy", "Magey", "Fyran"};
+    three.members = {f.members[0], f.members[4]};
+    for (std::uint32_t s = 0; s < 50; ++s)
+        Tick(r, three);
+    // They are raised in the fight; Magey dies again, then the tank and the rogue fall 100 s after the first deaths.
+    for (std::uint32_t s = 0; s < 50; ++s)
+        Tick(r, f);
+    Facts again = f;
+    again.dead = 1;
+    again.alive = 4;
+    again.deadNames = {"Magey"};
+    again.members = {f.members[0], f.members[1], f.members[3], f.members[4]};
+    Tick(r, again);
+    CHECK(r.wipes == 0);
+    Facts last = f;
+    last.dead = 3;
+    last.alive = 2;
+    last.leadAlive = false;
+    last.deadNames = {"Tanky", "Stabby", "Magey"};
+    last.members = {f.members[1], f.members[3]};
+    Tick(r, last);
+    CHECK(r.wipes == 1);
+    Tick(r, last);
+    Tick(r, again);
+    Tick(r, last);
+    CHECK(r.wipes == 1); // the same incident: once
+}
+
+// #937 r5 decision 6 (dme-6: the rogue and the hunter were held at the fight spot while the lead bot stood at the
+// entrance, and a Phase Lasher killed them there): while the other-part rescue waits (here for a dead bot), the living
+// members away from the lead bot are summoned to it, the farthest first, once each. Fails on d4071c557 ('revive party').
+static void TestOtherPartWaitSummonsTheLivingToTheLead()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 200), PullStep(220, {1})};
+    Run r = Start(&plan, 2);
+    Facts f = Party(210);
+    f.doors = TwoDoors();
+    f.anyInCombat = true;
+    Tick(r, f);
+    f.leadAlive = false;
+    f.dead = 3;
+    f.alive = 2;
+    f.deadNames = {"Tanky", "Healy", "Magey"};
+    f.members = {Mem("Fyran", 5), Mem("Stabby", 6)};
+    Tick(r, f);
+    f.anyInCombat = false;
+    Tick(r, f);
+    CHECK(r.regroup);
+    // The lead bot up at the other wing's door, Healy still dead, Fyran and Stabby at the fight spot.
+    f.leadAlive = true;
+    f.dead = 1;
+    f.alive = 4;
+    f.deadNames = {"Healy"};
+    f.leadX = 2000;
+    f.members = {Mem("Tanky", 0), Mem("Magey", 1), Mem("Fyran", 1785), Mem("Stabby", 1790)};
+    f.members[2].x = 215;
+    f.members[3].x = 210;
+    f.maxMemberYd = 1790;
+    std::vector<std::string> orders;
+    for (std::uint32_t s = 0; s < 4; ++s)
+        orders.push_back(Tick(r, f));
+    CHECK(orders[0] == "summon Stabby" && orders[1] == "summon Fyran");
+    CHECK(r.state == State::Running && !r.otherPartPaused);
+    CHECK(std::count(orders.begin(), orders.end(), "summon Stabby") == 1);
+}
+
 int main()
 {
     TestPullManaGateHoldsThePull();
@@ -53443,6 +54336,29 @@ int main()
     TestBackDoorNearThePlanIsNotAnotherPart();
     TestLeadRevivedAwayInOtherPartPauses();
     TestLeadInOtherPartAfterAWipeIsRescued();
+    TestWipeAtTheFirstStepIsRescuedToTheStart();
+    TestFightCeilingWaitsForAMemberWalkingBack();
+    TestDriftWalkBackThenPauseWithTheReason();
+    TestDriftWalkBackStaysQuietWhenItShould();
+    TestDriftWalkBackInTheTick();
+    TestWalkerAwayKeepsTheWipeLevelRegroupOnTime();
+    TestWalkerAwayInARaidKeepsTheCeiling();
+    TestDriftWalkBackNotInAStillPhaseOfTheTick();
+    TestDriftWalkBackMeasuresTheSegment();
+    TestDriftWalkBackTriesSurviveAnAutomaticResume();
+    TestFightCeilingWaitsWhileNobodyIsAtTheFight();
+    TestWipeReturnOwedAndReviveResetTheFightClock();
+    TestOtherPartRescueWaitsOutTheFight();
+    TestStaggeredFullPartyDeathCountsAsAWipe();
+    TestCombatDropPauseWaitsForTheFledUnitAndKeepsTheReturn();
+    TestOtherPartBusyPauseNamesTheRefusal();
+    TestOtherPartWaitsForADueRescueAndAFightWithNoPoint();
+    TestOtherPartWaitRunsOutIntoOneResumeByItself();
+    TestOtherPartAutoResumeKeepsTheWipeLoopBackOff();
+    TestLeadRevivedAwayWaitsThenResumesByItself();
+    TestDeathsSpreadOverOneFightCountAsOneWipe();
+    TestOtherPartWaitSummonsTheLivingToTheLead();
+    TestDriftAnchorIsTheWalkBackPoint();
     TestJoinedPlayerCancelsTheOtherPartRescue();
     TestLeadInOtherPartRescueBounds();
     TestLeadRevivedAwayInOtherPartIsRescued();

@@ -1287,6 +1287,15 @@ public:
     // run pauses naming the healer when it is below.
     uint32 dungeonRunPullHealerWaitSec;
     uint32 dungeonRunPullHealerFloor;
+    // The fight ceiling does not count the time a returning member is still walking back from the graveyard, at most this long a
+    // fight (DungeonRunPolicy.h FightWalkersAway, #921); 0: it counts it as before.
+    uint32 dungeonRunFightWalkerWaitSec;
+    // After a member died at a step, a party that stands more than ReturnWalkBackYd from the last reached point with every fight
+    // over and nobody moving for ReturnWalkBackIdleSec is walked back to it, ReturnWalkBackTries times a step, then the run pauses
+    // "walk-back failed" (DungeonRunPolicy.h DriftWalkBackTick, #930, #921); Tries 0: off.
+    float dungeonRunReturnWalkBackYd;
+    uint32 dungeonRunReturnWalkBackIdleSec;
+    uint32 dungeonRunReturnWalkBackTries;
     // A member revived away from the party walks to the lead bot instead of the plan's earlier points or a follow through the
     // packs the party never cleared (DungeonRunPolicy.h RouteReturnTick); 0: the old follow.
     bool dungeonRunReviveRouteReturn;

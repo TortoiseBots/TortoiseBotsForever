@@ -119,6 +119,11 @@ struct Config
     std::uint32_t pullHealerManaAfterDeath = 70;
     std::uint32_t pullHealerWaitSec = 90;
     std::uint32_t pullHealerFloor = 20;
+    // The party's walk back after a graveyard return and the fight ceiling's wait for a returning member (#930, #921).
+    std::uint32_t fightWalkerWaitSec = 600;
+    float returnWalkBackYd = 60.0f;
+    std::uint32_t returnWalkBackIdleSec = 30;
+    std::uint32_t returnWalkBackTries = 3;
 };
 
 // Copies what the glue implements and FORCES the rest to its OFF value, whatever the conf says (a feature whose reader is not ported must not
@@ -148,6 +153,10 @@ inline void ApplyConfig(Facts& f, Config const& c)
     f.pullHealerManaAfterDeath = c.pullHealerManaAfterDeath;
     f.pullHealerWaitMs = c.pullHealerWaitSec * 1000u;
     f.pullHealerFloor = c.pullHealerFloor;
+    f.fightWalkerWaitMs = c.fightWalkerWaitSec * 1000u;
+    f.returnWalkBackYd = c.returnWalkBackYd;
+    f.returnWalkBackIdleMs = c.returnWalkBackIdleSec * 1000u;
+    f.returnWalkBackTries = c.returnWalkBackTries;
     f.walkBackPullCap = kWalkBackPullCap;
     // The rescue switches: read from the conf every tick (a reload switches them mid-run).
     f.stragglerPull = c.stragglerPull;

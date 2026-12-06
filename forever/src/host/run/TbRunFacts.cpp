@@ -406,6 +406,10 @@ fx::Config ReadConfig()
     c.pullHealerManaAfterDeath = sPlayerbotAIConfig.dungeonRunPullHealerManaAfterDeath;
     c.pullHealerWaitSec = sPlayerbotAIConfig.dungeonRunPullHealerWaitSec;
     c.pullHealerFloor = sPlayerbotAIConfig.dungeonRunPullHealerFloor;
+    c.fightWalkerWaitSec = sPlayerbotAIConfig.dungeonRunFightWalkerWaitSec;
+    c.returnWalkBackYd = sPlayerbotAIConfig.dungeonRunReturnWalkBackYd;
+    c.returnWalkBackIdleSec = sPlayerbotAIConfig.dungeonRunReturnWalkBackIdleSec;
+    c.returnWalkBackTries = sPlayerbotAIConfig.dungeonRunReturnWalkBackTries;
     return c;
 }
 
