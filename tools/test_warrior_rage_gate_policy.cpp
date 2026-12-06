@@ -25,14 +25,17 @@ int main()
     CHECK(!ShouldDisarm(false, 0));
     std::cout << "  [PASS] disarm gates on rage and weapon\n";
 
-    // Bloodrage: off cooldown, health at least medium, rage below 20.
-    CHECK(ShouldBloodrage(true, true, 0));
-    CHECK(ShouldBloodrage(true, true, 19));
-    CHECK(!ShouldBloodrage(false, true, 0));  // 60 s cooldown running
-    CHECK(!ShouldBloodrage(true, false, 0));  // too hurt to pay the health cost
-    CHECK(!ShouldBloodrage(true, true, 20));  // already enough rage
-    CHECK(!ShouldBloodrage(true, true, 50));
-    std::cout << "  [PASS] bloodrage gates on cooldown, health and rage\n";
+    // Bloodrage: off cooldown, in combat, above 50% health, under 30 rage.
+    CHECK(ShouldBloodrage(true, true, 100, 0));   // the fight's opening cast
+    CHECK(ShouldBloodrage(true, true, 51, 29));
+    CHECK(!ShouldBloodrage(false, true, 100, 0)); // 60 s cooldown running
+    CHECK(!ShouldBloodrage(true, false, 100, 0)); // between fights
+    CHECK(!ShouldBloodrage(true, true, 50, 0));   // too hurt to pay the health cost
+    CHECK(!ShouldBloodrage(true, true, 30, 0));
+    CHECK(!ShouldBloodrage(true, true, 100, 30)); // already enough rage
+    CHECK(!ShouldBloodrage(true, true, 100, 50));
+    CHECK(WARRIOR_BLOODRAGE_HEALTH_FLOOR == 50);
+    std::cout << "  [PASS] bloodrage gates on cooldown, combat, health and rage\n";
 
     // Battle Shout: only at 10+ rage; buff/might logic is BattleShoutPolicy.
     CHECK(ShouldBattleShout(10));
@@ -120,7 +123,7 @@ int main()
     // desync the trigger gates from the spell data.
     CHECK(WARRIOR_DISARM_RAGE_COST == 20);
     CHECK(WARRIOR_BATTLE_SHOUT_RAGE_COST == 10);
-    CHECK(WARRIOR_BLOODRAGE_RAGE_FLOOR == 20);
+    CHECK(WARRIOR_BLOODRAGE_RAGE_FLOOR == 30);
     CHECK(WARRIOR_MOCKING_BLOW_RAGE_COST == 10);
     // Talent.dbc talent 128, 5 ranks (12295 / 12676 / 12677 / 12678 / 12679).
     CHECK(WARRIOR_TACTICAL_MASTERY_RANK_1 == 12295);

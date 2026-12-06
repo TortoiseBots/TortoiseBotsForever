@@ -24,6 +24,7 @@ import math
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -845,6 +846,166 @@ def test_scholomance_leg0_pulls():
     return '; '.join(problems)
 
 
+def test_dire_maul_east_live_fix():
+    """Issue #920's live-run fixes in the rows-only dire_maul_east migration.
+
+    The plan file 2026_12_03_92 stays byte-identical to regenerate_high_plans.py, so the fix is a newer migration
+    that replaces the step and unit rows only. It must pull the spawn-point group in parts from the start stand, give
+    the treant/crusher and satyr packs a stand out of the next live pack's reach, and leave no move-to-move hop over
+    60 yd (the loader's warning)."""
+    path = os.path.join(ROOT, 'sql', 'world', '2026_12_06_00_tortoisebots_plan_dire_maul_east_live_fix.sql')
+    if not os.path.exists(path):
+        return ['the dire_maul_east live-fix migration is gone']
+    T = read_plan(path)
+    steps = {(int(s['leg']), int(s['seq'])): s for s in T['ai_dungeon_step'][1]}
+    units = T.get('ai_dungeon_step_unit', (None, []))[1]
+    errors = []
+    if 'ai_dungeon_plan' in T:
+        errors.append('the live-fix migration inserts a plan row (the plan test would treat it as the plan)')
+    legs = sorted({l for (l, _q) in steps})
+    if legs != [0, 1, 2, 3]:
+        errors.append(f'legs are {legs}')
+    for leg in legs:
+        seqs = sorted(q for (l, q) in steps if l == leg)
+        if seqs != list(range(len(seqs))):
+            errors.append(f'leg {leg} steps are not 0..{len(seqs) - 1}')
+    if not steps or min(steps) != (0, 0):
+        errors.append('the first step is not leg 0 seq 0')
+    counts = header_counts(path, 'dire_maul_east')
+    pulls = sum(1 for s in steps.values() if s['kind'] == 'pull')
+    want = (len(legs), len(steps), pulls, len(units))
+    if counts != want:
+        errors.append(f'header counts {counts}, rows {want}')
+
+    def dist(a, b):
+        return math.dist((float(a['x']), float(a['y']), float(a['z'])),
+                         (float(b['x']), float(b['y']), float(b['z'])))
+
+    # Decision 4: every move-to-move hop at most 60 yd.
+    prev = None
+    for s in (steps[k] for k in sorted(steps)):
+        if s['kind'] in ('move', 'move_direct', 'move_hop_exact'):
+            if prev is not None and dist(prev, s) > 60.0:
+                errors.append(f"move leg {s['leg']} seq {s['seq']} is {dist(prev, s):.1f} yd from the move before it")
+            prev = s
+
+    by_step = {}
+    for u in units:
+        by_step.setdefault((int(u['leg']), int(u['seq'])), []).append(u)
+    if any(s['kind'] == 'pull' and not by_step.get((int(s['leg']), int(s['seq']))) for s in steps.values()):
+        errors.append('a pull step has no unit row')
+
+    spawns, _ = P.read_spawns(429)
+    spawn_keys = {(int(sp['entry']), round(float(sp['x']), 3), round(float(sp['y']), 3), round(float(sp['z']), 3))
+                  for sp in spawns}
+    by_entry = {}
+    for sp in spawns:
+        by_entry.setdefault(int(sp['entry']), []).append(sp)
+    seen = {}
+    for u in units:
+        key = (int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3), round(float(u['z']), 3))
+        if key not in spawn_keys:
+            # A patrol row may sit on a waypoint: the plan test matches it to a spawn of its entry within 25 yd.
+            near = min((math.dist((float(u['x']), float(u['y']), float(u['z'])),
+                                  (float(sp['x']), float(sp['y']), float(sp['z'])))
+                        for sp in by_entry.get(int(u['entry']), [])), default=float('inf'))
+            if u['role'] != 'patrol' or near > P.PATROL_YD:
+                errors.append(f"unit {u['entry']} at {key[1:]} is not a spawn")
+        if key in seen and seen[key] != (int(u['leg']), int(u['seq'])):
+            errors.append(f"unit {u['entry']} at {key[1:]} is owned by two steps")
+        seen[key] = (int(u['leg']), int(u['seq']))
+
+    # Decision 1: the opening group is pulled in parts from the start stand.
+    stand = next((s for s in steps.values() if s['kind'] == 'move' and abs(float(s['x']) + 188.8) < 0.01
+                  and abs(float(s['y']) + 336.267) < 0.01), None)
+    if stand is None:
+        return errors + ['the opening stand move at -188.8 -336.3 is gone']
+    order = [steps[(0, q)] for q in range(1 + max(q for (l, q) in steps if l == 0))]
+    opening = order[order.index(stand) + 1:order.index(stand) + 7]
+    if [s['kind'] for s in opening] != ['pull'] * 6:
+        errors.append(f'the six rows after the opening stand are {[s["kind"] for s in opening]}')
+    else:
+        want_entries = ['11464', '13196', '11465', '13022', '13022', '13022']
+        got_entries = [str(s['entries']) for s in opening]
+        if got_entries != want_entries:
+            errors.append(f'opening pull entries are {got_entries}, not {want_entries}')
+        if any(int(s['flags']) & 8192 == 0 for s in opening):
+            errors.append('an opening pull is not a stand pull (flag 8192)')
+        lashers = [s for s in opening if str(s['entries']) == '13022']
+        if [int(s['item']) for s in lashers] != [3, 2, 2]:
+            errors.append(f"the whip lasher pulls carry {[int(s['item']) for s in lashers]}, not 3/2/2")
+        opening_units = [u for s in opening for u in by_step.get((0, int(s['seq'])), [])]
+        want_keys = [11464, 11465] + [13022] * 7 + [13196]
+        if sorted(int(u['entry']) for u in opening_units) != want_keys:
+            errors.append(f'the opening pulls own {sorted(int(u["entry"]) for u in opening_units)}')
+        near = min(dist(stand, u) for u in opening_units)
+        if near < 40.0:
+            errors.append(f'the opening stand is {near:.1f} yd from an opening unit (the party stands in the group)')
+        paths = {}
+        for line in open(os.path.join(ROOT, 'data', 'plans', 'paths-map429.tsv'), encoding='utf-8'):
+            if line.startswith('#'):
+                continue
+            pid, _node, x, y, z = line.split()
+            paths.setdefault(int(pid), []).append((float(x), float(y), float(z)))
+        for pid in (803009440, 803009470):
+            near = min(math.dist((float(stand['x']), float(stand['y']), float(stand['z'])), pt) for pt in paths[pid])
+            if near < 35.0:
+                errors.append(f'patrol {pid} comes within {near:.1f} yd of the opening stand')
+    if any(int(s['leg']) == 0 and s['kind'] == 'pull'
+           and str(s['comment']) in ('pull group 10', 'pull group 11', 'pull group 12') for s in steps.values()):
+        errors.append('an old opening pull row (leg 0 groups 10-12) is still in the plan')
+    g8 = next((s for s in steps.values() if int(s['leg']) == 0 and s['kind'] == 'pull'
+               and str(s['comment']) == 'pull group 8'), None)
+    if g8 is None or str(g8['entries']) != '11462':
+        errors.append(f"pull group 8 is {None if g8 is None else g8['entries']}, not the treants only")
+
+    # Decisions 2 and 3: one stand per pack, out of the next live pack's reach.
+    for group in (8, 9, 14, 15, 25):
+        pull = next((s for s in steps.values() if int(s['leg']) == 0 and s['kind'] == 'pull'
+                     and str(s['comment']) == f'pull group {group}'), None)
+        if pull is None:
+            errors.append(f'pull group {group} is gone')
+            continue
+        key = (int(pull['leg']), int(pull['seq']))
+        prev = steps.get((key[0], key[1] - 1))
+        if prev is None or prev['kind'] != 'move' or str(prev['comment']) != 'pull stand':
+            errors.append(f'pull group {group} has no stand move right before it')
+            continue
+        own = min((dist(prev, u) for u in by_step.get(key, [])), default=float('inf'))
+        if own > 45.0:
+            errors.append(f'the pull group {group} stand is {own:.1f} yd from its own pack')
+        later = [u for (l, q), us in by_step.items() if (l, q) > key for u in us]
+        other = min((dist(prev, u) for u in later), default=float('inf'))
+        if other <= 30.0:
+            errors.append(f'the pull group {group} stand is {other:.1f} yd from the next live pack')
+        reach = max(float(pull['radius']), 10.0)
+        if min((dist(pull, u) for u in later), default=float('inf')) <= reach:
+            errors.append(f'pull group {group} reaches the next live pack')
+        if group == 25 and len(by_step.get(key, [])) > 3:
+            errors.append('the satyr group is larger than three and not split')
+
+    # The rows-only migration is idempotent and puts the tangler first in kill_first.
+    with sqlite3.connect(':memory:') as db:
+        db.executescript('CREATE TABLE ai_dungeon_plan (plan TEXT, kill_first TEXT);'
+                         'CREATE TABLE ai_dungeon_step (plan TEXT, leg INTEGER, seq INTEGER, kind TEXT, entry INTEGER,'
+                         ' x REAL, y REAL, z REAL, radius REAL, item INTEGER, param INTEGER, flags INTEGER,'
+                         ' timeout_s INTEGER, entries TEXT, comment TEXT, door INTEGER);'
+                         'CREATE TABLE ai_dungeon_step_unit (plan TEXT, leg INTEGER, seq INTEGER, idx INTEGER,'
+                         ' entry INTEGER, x REAL, y REAL, z REAL, role TEXT, comment TEXT);'
+                         "INSERT INTO ai_dungeon_plan VALUES ('dire_maul_east', '11461,13196,11457');")
+        sql = open(path, encoding='utf-8').read().replace('START TRANSACTION;', 'BEGIN;')
+        for _ in range(2):
+            db.executescript(sql)
+            got = (db.execute('SELECT COUNT(*) FROM ai_dungeon_step').fetchone()[0],
+                   db.execute('SELECT COUNT(*) FROM ai_dungeon_step_unit').fetchone()[0])
+            if got != (len(steps), len(units)):
+                errors.append(f'the migration is not idempotent (second run leaves {got})')
+                break
+        if db.execute('SELECT kill_first FROM ai_dungeon_plan').fetchone()[0] != '11464,13196,11461,11457':
+            errors.append('the migration does not put the tangler first in kill_first')
+    return errors
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -901,6 +1062,11 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_dire_maul_east_live_fix()
+    print('dire_maul_east live fix:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     print('PASS' if not bad else f'FAIL ({bad} plans/checks)')
     return 1 if bad else 0
 

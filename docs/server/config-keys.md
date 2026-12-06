@@ -367,7 +367,7 @@ relates_to:
 | `AiPlayerbot.EatDrinkMaxDistance` | `1000.0` | float | yes | `ai/playerbot/strategy/values/MaintenanceValues.h` |
 | `AiPlayerbot.CriticalHealth` | `20` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/RaidTankHealing.cpp`, `ai/playerbot/policy/heal/HealDownrankPolicy.h` +8 more |
 | `AiPlayerbot.LowHealth` | `50` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/HealingTriagePolicy.h`, `ai/playerbot/PlayerbotAIConfig.cpp` +24 more |
-| `AiPlayerbot.MediumHealth` | `70` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/SurvivePolicy.h` +21 more |
+| `AiPlayerbot.MediumHealth` | `70` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/SurvivePolicy.h` +20 more |
 | `AiPlayerbot.AlmostFullHealth` | `90` | int | yes | `ai/playerbot/HealerDiagnostics.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/RaidTankHealing.cpp` +14 more |
 | `AiPlayerbot.LowMana` | `15` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/actions/GiveItemAction.h`, `ai/playerbot/strategy/druid/DruidActions.h` +8 more |
 | `AiPlayerbot.MediumMana` | `40` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/policy/gear/TrinketUsePolicy.h`, `ai/playerbot/policy/pull/PullRegenPolicy.h` +15 more |

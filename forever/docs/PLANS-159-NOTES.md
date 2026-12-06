@@ -109,13 +109,17 @@ historical match/navmesh results do **not** certify the changed routes.
 |---|---|---|---|---|
 | scholomance | `2026_12_03_90` | 11 | 639 | 353 |
 | stratholme_live | `2026_12_03_91` | 3 | 185 | 208 |
-| dire_maul_east | `2026_12_03_92` | 4 | 308 | 278 |
+| dire_maul_east | `2026_12_03_92` + `2026_12_06_00` live fix | 4 | 356 | 278 |
 | dire_maul_west | `2026_12_03_93` | 6 | 439 | 249 |
 | stratholme_undead | `2026_12_03_94` | 6 | 209 | 299 |
 | sunken_temple | `2026_12_03_95` | 8 | 4328 | 342 |
 | blackrock_depths | `2026_12_03_96` | 10 | 928 | 937 |
 | lower_blackrock_spire | `2026_12_03_97` | 8 | 438 | 358 |
 | maraudon_orange | `2026_12_03_98` | 7 | 843 | 349 |
+
+Dire Maul East's `2026_12_06_00` migration is rows-only (the `2026_12_03_92` bytes stay): the spawn-point group is
+pulled in parts from the start stand, the treant/crusher and satyr packs get a stand out of the next live pack's reach,
+and 40 route points plus 5 pull stands leave no move-to-move hop over 60 yd (issue #920's live run).
 
 All nine regenerate byte-for-byte on dev after #840's repull-preservation change.
 Migrations 90–98 were already applied in the [PR test run](https://github.com/TortoiseBots/TortoiseBotsForever/pull/864#issuecomment-7434046889),

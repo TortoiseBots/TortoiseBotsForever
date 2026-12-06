@@ -12,8 +12,12 @@ namespace ai
     constexpr uint32_t WARRIOR_DISARM_RAGE_COST = 20;
     constexpr uint32_t WARRIOR_BATTLE_SHOUT_RAGE_COST = 10;
     constexpr uint32_t WARRIOR_MOCKING_BLOW_RAGE_COST = 10;
-    // Bloodrage only tops up below this rage.
-    constexpr uint32_t WARRIOR_BLOODRAGE_RAGE_FLOOR = 20;
+    // Bloodrage only tops up below this rage; its 60 s cooldown bounds the
+    // repeat.
+    constexpr uint32_t WARRIOR_BLOODRAGE_RAGE_FLOOR = 30;
+    // Bloodrage pays health for its rage, so it is held once the hurt stops
+    // being affordable (medium health parked the tank at a thin bar).
+    constexpr uint32_t WARRIOR_BLOODRAGE_HEALTH_FLOOR = 50;
 
     // Tactical Mastery (Arms talent 128, 5 ranks: 12295 / 12676 / 12677 /
     // 12678 / 12679) keeps 5 rage per rank across a stance swap: 5 / 10 /
@@ -53,10 +57,13 @@ namespace ai
         return targetHasWeapon && rage >= WARRIOR_DISARM_RAGE_COST;
     }
 
-    // Bloodrage costs health, so only spend it when hurt is acceptable.
-    inline bool ShouldBloodrage(bool spellReady, bool healthAtLeastMedium, uint32_t rage)
+    // Bloodrage costs health, so it only fires inside a fight, while the
+    // health cost is affordable and the bar is still thin. The opening cast
+    // is the fight's first tick (full health, empty bar).
+    inline bool ShouldBloodrage(bool spellReady, bool inCombat, uint8_t healthPercent, uint32_t rage)
     {
-        return spellReady && healthAtLeastMedium && rage < WARRIOR_BLOODRAGE_RAGE_FLOOR;
+        return spellReady && inCombat && healthPercent > WARRIOR_BLOODRAGE_HEALTH_FLOOR &&
+            rage < WARRIOR_BLOODRAGE_RAGE_FLOOR;
     }
 
     // Battle Shout is only affordable at 10+ rage; the buff-missing and
