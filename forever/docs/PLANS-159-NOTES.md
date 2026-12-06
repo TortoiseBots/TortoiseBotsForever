@@ -115,7 +115,69 @@ historical match/navmesh results do **not** certify the changed routes.
 | sunken_temple | `2026_12_03_95` | 8 | 4328 | 342 |
 | blackrock_depths | `2026_12_03_96` | 10 | 928 | 937 |
 | lower_blackrock_spire | `2026_12_03_97` | 8 | 438 | 358 |
-| maraudon_orange | `2026_12_03_98` | 7 | 843 | 349 |
+| maraudon_orange | `2026_12_03_98` + `2026_12_06_02` sludge fix | 7 | 856 | 338 |
+
+Maraudon (orange)'s `2026_12_06_02` migration (issue #929, the 2026-12-06 level-46 runs: two wipes and a back-off pause at run
+steps 10 and 11, the run's step number being the 1-based index across the legs, so leg 0 seq 9 and 10) replaces leg 0's rows
+only (44 steps, 24 pulls, 92 unit rows; the plan row, the other legs and `kill_first` stay, and `2026_12_03_98` stays
+byte-identical for the regeneration test). Pull group 6 (two Creeping Sludges 12222) and pull group 7 (five) were walked in to
+at 0 yd among neighbours: group 11 stands 12.9 yd from group 6, group 8 16.2 yd from group 7, and groups 6, 11 and 9 27-28 yd
+from it, so one pull took two or three packs. Groups 6 and 11 (it sat on the way back, so it moves up behind group 6) now each
+have a `pull stand` move 21-23 yd from their nearest sludge and 32 yd or more from every unit still alive (points of map 349's
+navmesh with a walk between them; patroller 12243's lap through the cave, which is not in the plan, passes 10-15 yd from the
+cave's later packs). Live run 2 (PR #935) passed both with no death (party minimum 21 % and 35 %) but wiped twice at group 7: its
+fight held seven sludges (group 7's five and group 8's two, 16-18 yd from its nearest two, inside the 20 yd call-for-help ring, so
+they wake together in either pull order; a pull walks the tank only to its pull range and the party fights at the stand, so no
+stand splits them) and three of the first five deaths stood 2.5-9.4 yd from group 8's idle 5 yd Poison Shock pulses. Seven
+elites are a wipe for a level-46 party, so **groups 7 and 8 are not fought**: their pull, stand and unit rows (7) are gone.
+Groups 9 (four 12222) and 10 (three 12220) stand 19.5 yd apart, one more wake group of seven (no pull of three or fewer exists),
+so they are skipped too (7 more unit rows: 106 - 14 = 92). No boss, door or key depends on them and no kept row of any leg is
+within 26.8 yd (3D) of one of the fourteen sludges. The walk goes round them: group 11's stand (953 -292), three `bypass path`
+moves (931 -262, 918 -256, 895.5 -277.3), each hop a complete walk on the map 349 navmesh (read with the forever-agent navmesh
+planner on the test server's mmaps) and each of the three 26.8 yd or more from every skipped sludge. Group 12 (926.7 -312.4)
+lies across a pool (water level -50.2, floor 3.3-3.8 yd under it over x 902-923, y -288 to -316: live run 3 had the move refused
+as crossing liquid, and a priest died wading it at 917.3 -308.4), so the walk goes on four more `bypass path` moves down the dry
+west shore (901.5 -296.6, 896.5 -303.9, 896.9 -313.1, 902.9 -319.1; floor cells the game's liquid query reported dry) and a
+`pull stand` at 913.1 -319.8 south of the pool (3.9 yd or more from every wet cell scanned; the navmesh path of each hop crosses
+no water polygon). That floor passes 16 yd from groups 13 and 14, inside the 20 yd wake ring: a live check must show whether
+they stay asleep. The cave has one link to the rest of leg 0 (and to the floor below), a neck at about 924 -255, and it is
+23.1 yd from group 10's westernmost sludge (932.0 -233.2): no walkable path keeps 25 yd there (the widest crossing on the
+navmesh is about 23 yd), so the 14 yd hop between the first two bypass points passes at that distance, a margin of about a yard
+against the 22 yd wake range of a level-48 creature (20 yd plus the levels above the party). `kill_first` keeps 12222: it only
+orders the focus within a fight and keeps the entry out of crowd control and of deferral; it does not make a pack hit the party
+at once. Eleven moves are added: two stands, the four bypass points and five route points that keep every leg-0 move-to-move hop
+at 60 yd or less (including the 102.8 yd walk in from the entrance, seq 0 to 6, one of the plan's 32 load warnings; the other 31
+are in legs 1-6 and unchanged).
+Three Constrictor Vines 12220 that no pull row named (887.3 -278.7, 889.7 -282.2, 888.3 -275.1, rooted) stand 7.5-8.3 yd from the
+west bypass point 895.5 -277.3: live run 3 fought them mid-move with the Celebrian Dryad 11793 whose patrol lap passes them, so
+they are a `pull vines west` row of their own (radius 5 round 888.4 -278.6) right after the bypass point 918 -256, 35.3 yd from the
+nearest vine (leg 0 is now 49 steps, 25 pulls, 95 unit rows). Live run 4b wiped at group 11 on the same rows run 3 passed (party
+minimum 52 %): the held priest trailed the tank onto the pulled sludge's path 13.7 yd ahead of the stand, was hit and ran 27 yd
+north-east to 16.6 yd from group 7 and 13.5 yd from group 8 (seven sludges woke), and the tank at 4-39 % health then ran onto
+group 10's vines (2.8 yd). That is run behaviour (issue #945), not a row: the stand 953 -292 stays (22.6 yd from group 11, 39.4
+yd from group 7), and flag 8192 would not hold the party on the Forever host (the run reads no tank shot range there).
+Live run 5 (PR #935 at 831310271: 0 deaths, steps 0-30) passed group 12 from the stand and the neck groups, but the step 23 fight
+engaged group 12 and group 14's three 12220 vines (921.98 -335.18, 915.16 -341.19, 915.77 -335.57), 17.8 / 21.5 / 16.0 yd from the
+stand 913.1 -319.8 (nearest member 10.6 yd from them), and the vine pull at step 16 took the Celebrian Dryad 11793 with it. Group 12
+(926.7 -312.4) is 23.2 yd from the nearest vine and 15.5 yd from the stand; the navmesh floor that reaches group 12 without passing
+it is the one south of the pool (the way to its north-east side runs past the pack itself), so no stand keeps its pull 22 yd (the
+wake ring of a level 48 creature) from the vines. Group 14 is therefore pulled first (`pull group 14`, the old row and unit rows
+moved before group 12) and the `pull stand` row is repeated before group 12 so the party gathers again (leg 0: 50 steps, 25 pulls,
+95 unit rows). Live run 6 (steps 0-30, 0 wipes, 1 unrelated death) pulled group 14 from 913.1 -319.8, 15.5 yd from group 12, and a 12219
+of group 12 joined (4 engaged, party minimum 41 %). The stand before group 14 is now the dry bypass point of the step before it,
+902.9 -319.1: 24.7 yd from group 12 and 25.0 / 25.3 / 20.9 yd from the vines, navmesh floor -48.9 (1.3 yd above the pool's water level
+-50.2, 3.8 yd from the nearest wet cell), every hop to and from it a complete walk on the map 349 navmesh with no water polygon
+(the straight walk from it to the nearest vine passes 22.9 yd from group 12, to the pack's point 22.7 yd; the eastern vine is itself
+23.2 yd from group 12 and the walk to it passes 20.4 yd: a live check decides). The stand before group 12 stays 913.1 -319.8.
+The `pull stand` rows are plain move rows: `AiPlayerbot.DungeonRunPullStand`, `StandClearance` and `StandDiscipline` (0 by default) only
+switch the tank's firing-stand rule (`PullStandRuleOn`, `runtime/DungeonRunPolicy.h:13426-13430`), which also needs a ranged shot
+range (`leadShotYd > kShotMarginYd`) that the Forever host never reads (`TbRunFacts.cpp:2399`), so the rows walk the same with every
+setting of the three keys. The dryad is group 13's patroller (spawn 906.332 -335.134, path 800541290, lap through
+894.6 -281.2 and 893.1 -281.4, 4.9-7 yd from the vines): its unit row is now a `patrol` row of `pull vines west` and leaves group 13,
+which keeps the other dryad (904.478 -335.754, 11.3 yd from the nearest vine). That one is not idle: the world DB makes it the
+formation member of the patroller (leader 20054129, member 20054128 at 1.955 yd, group AI 515), so it walks the lap with it and both
+join every fight the patroller joins (live runs 5 and 6: 2 x 11793 + 2 x 12220 at the vines west, the first at the bypass point
+918 -256, 6.5 yd from the lap's node 5); its pull row finds the pack gone. Not live-proved: whether group 13 stays asleep; the whole stretch past step 22 needs a live check.
 
 Dire Maul East's `2026_12_06_00` migration is rows-only (the `2026_12_03_92` bytes stay): the spawn-point group is
 pulled in parts from the start stand, the treant/crusher and satyr packs get a stand out of the next live pack's reach,

@@ -748,6 +748,452 @@ def test_zulfarrak_trigger_is_armed_by_the_shipped_migrations():
     return ''
 
 
+MARAUDON_SLUDGE_FIX = '2026_12_06_02_tortoisebots_plan_maraudon_orange_sludge_fix.sql'
+MARAUDON_PLAN = '2026_12_03_98_tortoisebots_plan_maraudon_orange.sql'
+
+
+# The pool between the west bypass and group 12 (live run 3 of PR #935, 2026-12-07): the lead's liquid scans found a floor 3.3-3.8
+# yd under the water level -50.2 over x 902-923, y -288 to -316 (killed a priest at 917.3 -308.4 -52.6) and refused the move
+# "crosses or ends in liquid". POOL_POINT is where the priest died; no leg-0 move between the last bypass point before the pool
+# and pull group 12 stands within POOL_RADIUS of it (11 yd: the deep floor of the pool's south lobe reaches 8-10 yd from it, its
+# northern lobe 21 yd; the rim cells below cover what the point does not), and none within RIM_CLEAR of a wet floor cell that
+# the scans of that run reported at the rim (x, y, floor z; all under the water level -50.2). A straight hop may touch a rim cell
+# no deeper than POOL_WADE_MAX (the south tip at 908.9 -319.1 is 0.2 yd deep) but never pass within a yard of a deeper one.
+POOL_POINT = (917.3, -308.4)
+POOL_RADIUS = 11.0
+POOL_RIM_CLEAR = 3.5
+POOL_WATER_LEVEL = -50.2
+POOL_WADE_MAX = 1.5  # a hop through water this shallow is waded by the run (live run 3 waded 1.5 yd); deeper is refused
+POOL_RIM_WET = [(906.5, -300.6, -53.6), (905.5, -300.9, -53.5), (907.1, -298.8, -52.3), (906.9, -298.7, -51.6),
+                (902.9, -302.7, -50.8), (902.3, -303.5, -50.7), (902.9, -313.1, -52.1), (902.5, -309.9, -53.7),
+                (901.7, -308.7, -53.4), (901.4, -308.0, -53.1), (905.9, -316.1, -51.5), (907.4, -317.0, -51.6),
+                (908.9, -319.1, -50.4), (910.4, -317.0, -51.7), (911.9, -316.1, -51.7), (915.3, -314.3, -53.5)]
+
+
+# Three Constrictor Vines 12220 (rooted) in no pull row of the plan, 7.5-8.3 yd from the west bypass point 895.5 -277.3: live run 3
+# (PR #935) walked onto them and fought them mid-move with the Celebrian Dryad 11793 whose lap passes them. They get a pull of their
+# own after the bypass point 918 -256, before the walk goes on past them.
+WEST_VINES_COMMENT = 'pull vines west'
+WEST_VINES = [(887.305, -278.695, -45.845), (889.728, -282.184, -45.845), (888.269, -275.058, -45.714)]
+WEST_VINES_WAKE = 22.0  # 20 yd plus the levels a level-48 creature stands above a level-46 party
+# The Celebrian Dryad 11793 that joined the west vines fight in live run 5 (2 x 11793 + 2 x 12220): group 13's patroller (spawn guid
+# 20054129, path 800541290, lap through 894.6 -281.2 and 893.1 -281.4, 5-7 yd from the vines). It is a 'patrol' unit row of the vines
+# step, not of group 13's.
+WEST_DRYAD = (906.332, -335.134, -49.578)
+WEST_DRYAD_PATH = '800541290'
+WEST_DRYAD_REACH = 8.0  # the lap's waypoints pass this close to a vine
+# Group 14 (three 12220 vines, 16-21.5 yd from the group 12 stand) and group 12 (23.2 yd from the nearest vine): live run 5 pulled
+# group 12 from the stand 913.1 -319.8 and group 14 woke with it (nearest member 10.6 yd from the vines). No stand keeps group
+# 12's pull clear of them, so group 14 is pulled first, from the same stand, and the stand is repeated before group 12.
+GROUP12_STAND = (913.1, -319.8, -48.3)
+# Live run 6 (PR #935 at 86e02e356): group 14 pulled from that stand, 15.5 yd from group 12, and a 12219 of group 12 joined the fight.
+# Group 14 is pulled from the dry bypass point of the step before it instead (the navmesh floor there is -48.93, 24.7 yd from group 12,
+# 25.0 / 25.3 / 20.9 yd from the vines; every hop to and from it is a complete map 349 navmesh walk with no water polygon).
+GROUP14_STAND = (902.9, -319.1, -49.3)
+GROUP14_STAND_CLEAR_YD = 22.0   # 20 yd plus the levels a level-48 creature stands above a level-46 party: group 12 must not wake
+GROUP14_STAND_REACH_YD = 30.0   # a vine stays within the healer gate's 30 yd (kPullHealerMaxYd) of the stand
+# The Celebrian Dryads 11793 of group 13 are one formation (creature_formations: leader 20054129 = the patroller, member 20054128 =
+# the idle dryad at 1.955 yd, angle 90, group AI 515, read on the test server's world DB): the idle one walks with the patroller,
+# so both join the west vines fight (live runs 5 and 6: 2 x 11793 + 2 x 12220).
+WEST_DRYAD_FOLLOWER = (904.478, -335.754, -49.76)
+WEST_DRYAD_SPAWN_YD = 60.0  # every 11793 spawn this close to the west vines pull centre must be owned by a unit row
+
+
+def _maraudon_west_vines_errors(new_steps, by_new, skip_pos):
+    """The west vines pull: one row, entries 12220, its radius holds the three vines and no other step's unit, every leg-0 move
+    before it is WEST_VINES_WAKE yd or more from each vine (they wake for the pull, not on the walk), it comes right after a move,
+    and it is 25 yd or more from every skipped sludge."""
+    errors = []
+    found = [q for q, s in new_steps.items() if s['kind'] == 'pull' and str(s['comment']) == WEST_VINES_COMMENT]
+    if len(found) != 1:
+        return [f'{len(found)} west vines pull rows, not one']
+    q = found[0]
+    s = new_steps[q]
+    p = (float(s['x']), float(s['y']), float(s['z']))
+    if str(s['entries']) != '12220' or int(s['flags']) != 0:
+        errors.append(f'the west vines pull has entries {s["entries"]} flags {s["flags"]} (want 12220, 0)')
+    for v in WEST_VINES:
+        if math.dist(p, v) > float(s['radius']):
+            errors.append(f'the west vine at {v} is outside the pull radius')
+    for other, us in by_new.items():
+        if other != q:
+            for u in us:
+                if math.dist(p, (float(u['x']), float(u['y']), float(u['z']))) <= float(s['radius']):
+                    errors.append(f'a unit of seq {other} stands inside the west vines pull radius')
+    if new_steps.get(q - 1, {}).get('kind') != 'move':
+        errors.append('the west vines pull does not follow a move')
+    for k in range(q):
+        m = new_steps[k]
+        if m['kind'] in ('move', 'move_direct', 'move_hop_exact'):
+            near = min(math.dist((float(m['x']), float(m['y']), float(m['z'])), v) for v in WEST_VINES)
+            if near < WEST_VINES_WAKE:
+                errors.append(f'leg 0 seq {k} ({m["comment"]}) before the west vines pull is {near:.1f} yd from a vine')
+    if min(math.dist(p, sp) for sp in skip_pos) < 25.0:
+        errors.append('the west vines pull is within 25 yd of a skipped sludge')
+    return errors
+
+
+def _maraudon_group14_errors(new_steps, by_new):
+    """Group 14 (three 12220 vines) is pulled before group 12, each from a 'pull stand' at GROUP12_STAND, with the stand row
+    right before each pull; group 13 is pulled after group 12 and no longer names the dryad patroller; the dryad's lap passes
+    WEST_DRYAD_REACH yd or less from a west vine (the data the patrol row stands on)."""
+    errors = []
+    q = {}
+    pos3 = lambda r: (float(r['x']), float(r['y']), float(r['z']))
+    for name in ('pull group 14', 'pull group 12', 'pull group 13', WEST_VINES_COMMENT):
+        found = [k for k, s in new_steps.items() if str(s['comment']) == name]
+        if len(found) != 1:
+            return [f'{len(found)} rows named {name}, not one']
+        q[name] = found[0]
+    if not q[WEST_VINES_COMMENT] < q['pull group 14'] < q['pull group 12'] < q['pull group 13']:
+        errors.append('the pulls are not in the order west vines, group 14, group 12, group 13 (group 12\'s pull must not '
+                      'wake group 14: live run 5)')
+    for name, want in (('pull group 14', GROUP14_STAND), ('pull group 12', GROUP12_STAND)):
+        stand = new_steps.get(q[name] - 1, {})
+        if stand.get('kind') != 'move' or str(stand.get('comment')) != 'pull stand' or math.dist(pos3(stand), want) > 0.05:
+            errors.append(f'{name} has no pull stand at {want[:2]} right before it')
+    if q['pull group 12'] != q['pull group 14'] + 2:
+        errors.append('the stand is not repeated between pull group 14 and pull group 12')
+    # Group 14's stand keeps group 12 asleep (live run 6: from 913.1 -319.8, 15.5 yd away, a 12219 joined), stays in reach of the
+    # vines, is dry (above the pool's water level, clear of every wet rim cell) and so is the straight walk to the vines' pack.
+    stand14 = new_steps.get(q['pull group 14'] - 1, {})
+    if stand14:
+        g12 = [pos3(u) for u in by_new.get(q['pull group 12'], [])]
+        g14 = [pos3(u) for u in by_new.get(q['pull group 14'], []) if u['role'] == 'pack']
+        s14 = pos3(stand14)
+        if not g12 or len(g14) != 3:
+            errors.append('pull group 12 has no unit rows or pull group 14 is not three vines')
+        else:
+            near12 = min(math.dist(s14, p) for p in g12)
+            if near12 < GROUP14_STAND_CLEAR_YD:
+                errors.append(f'the pull stand before pull group 14 is {near12:.1f} yd from a group 12 unit '
+                              f'(want {GROUP14_STAND_CLEAR_YD:.0f} or more: live run 6, a 12219 joined from 15.5 yd)')
+            vine = min(math.dist(s14, p) for p in g14)
+            if vine > GROUP14_STAND_REACH_YD:
+                errors.append(f'the pull stand before pull group 14 is {vine:.1f} yd from the nearest vine '
+                              f'(want {GROUP14_STAND_REACH_YD:.0f} or less)')
+            # The walk to the vine nearest the stand (the first target of a pull from there; the eastern vine 921.98 -335.18 is itself
+            # 23.2 yd from group 12, so a melee fight on its north side is inside the ring from any stand: live run 7 decides).
+            target = min(g14, key=lambda p: math.dist(s14, p))
+            walk = min(math.dist(tuple(s14[k] + (target[k] - s14[k]) * i / 100 for k in range(3)), p)
+                       for i in range(101) for p in g12)
+            if walk < GROUP14_STAND_CLEAR_YD:
+                errors.append(f'the straight walk from the stand to the nearest vine passes {walk:.1f} yd from a group 12 unit '
+                              f'(want {GROUP14_STAND_CLEAR_YD:.0f} or more)')
+        if s14[2] <= POOL_WATER_LEVEL:
+            errors.append(f'the pull stand before pull group 14 is at z {s14[2]}, not above the water level {POOL_WATER_LEVEL}')
+        for wx, wy, _ in POOL_RIM_WET:
+            if math.dist(s14[:2], (wx, wy)) < POOL_RIM_CLEAR:
+                errors.append(f'the pull stand before pull group 14 is {math.dist(s14[:2], (wx, wy)):.1f} yd from a wet cell {wx} {wy}')
+    # Every 11793 spawn within WEST_DRYAD_SPAWN_YD of the west vines pull is owned: the patroller (a patrol row of that step) and
+    # its formation follower (group 13's pack row), so neither is a surprise add at step 16.
+    spawns, _ = P.read_spawns(349)
+    vines = new_steps[q[WEST_VINES_COMMENT]]
+    owned = {}
+    for k, us in by_new.items():
+        for u in us:
+            owned.setdefault((round(float(u['x']), 3), round(float(u['y']), 3)), set()).add(k)
+    for sp in spawns:
+        if int(sp['entry']) == 11793 and math.dist((float(sp['x']), float(sp['y']), float(sp['z'])), pos3(vines)) <= WEST_DRYAD_SPAWN_YD:
+            seqs = owned.get((round(float(sp['x']), 3), round(float(sp['y']), 3)), set())
+            want = q[WEST_VINES_COMMENT] if abs(float(sp['x']) - WEST_DRYAD[0]) < 0.01 else q['pull group 13']
+            if want not in seqs:
+                errors.append(f'the 11793 spawn {sp["guid"]} at {sp["x"]} {sp["y"]} is not a unit row of seq {want}')
+    follower = [sp for sp in spawns if int(sp['entry']) == 11793 and
+                abs(float(sp['x']) - WEST_DRYAD_FOLLOWER[0]) < 0.01 and abs(float(sp['y']) - WEST_DRYAD_FOLLOWER[1]) < 0.01]
+    if len(follower) != 1 or math.dist(WEST_DRYAD[:2], WEST_DRYAD_FOLLOWER[:2]) > 2.5:
+        errors.append('the patroller\'s formation follower is no longer a spawn within 2.5 yd of it')
+    if sorted(int(u['entry']) for u in by_new.get(q['pull group 13'], [])) != [11793]:
+        errors.append('pull group 13 is not the one idle dryad (the patroller is a west vines unit row)')
+    path = os.path.join(ROOT, 'data', 'plans', 'paths-map349.tsv')
+    nodes = [(float(c[2]), float(c[3])) for c in (ln.split('\t') for ln in open(path, encoding='utf-8') if not ln.startswith('#'))
+             if len(c) >= 5 and c[0] == WEST_DRYAD_PATH]
+    if not nodes or min(math.dist(n, v[:2]) for n in nodes for v in WEST_VINES) > WEST_DRYAD_REACH:
+        errors.append(f'path {WEST_DRYAD_PATH} no longer passes within {WEST_DRYAD_REACH} yd of a west vine')
+    return errors
+
+
+def _maraudon_pool_errors(new_steps, group11_seq):
+    """No move from the first bypass point after group 11 to pull group 12 ends in or crosses the pool: each is POOL_RADIUS yd
+    or more from POOL_POINT and POOL_RIM_CLEAR or more from every probed wet rim cell, and no hop between them passes closer
+    (sampled every yd)."""
+    errors = []
+    pull12 = [q for q, s in new_steps.items() if str(s['comment']) == 'pull group 12']
+    if len(pull12) != 1:
+        return ['no single pull group 12 row for the pool check']
+    pts = [(q, (float(new_steps[q]['x']), float(new_steps[q]['y']))) for q in range(group11_seq + 1, pull12[0])
+           if new_steps[q]['kind'] == 'move']
+    pts = [(q, p) for q, p in pts if q >= 15]
+    if not any(q >= 17 for q, _ in pts):
+        errors.append('no move between the bypass and pull group 12 for the pool check')
+    prev = None
+    for q, p in pts:
+        near = math.dist(p, POOL_POINT)
+        if near < POOL_RADIUS:
+            errors.append(f'leg 0 seq {q} is {near:.1f} yd from the pool point {POOL_POINT} (want {POOL_RADIUS} or more)')
+        for wx, wy, _ in POOL_RIM_WET:
+            if math.dist(p, (wx, wy)) < POOL_RIM_CLEAR:
+                errors.append(f'leg 0 seq {q} is {math.dist(p, (wx, wy)):.1f} yd from a wet pool cell at {wx} {wy}')
+        if prev is not None:
+            n = max(1, math.ceil(math.dist(prev, p)))
+            for i in range(n + 1):
+                s = tuple(prev[k] + (p[k] - prev[k]) * i / n for k in range(2))
+                if math.dist(s, POOL_POINT) < POOL_RADIUS - 6.0 or \
+                        any(math.dist(s, (wx, wy)) < 1.0 for wx, wy, wz in POOL_RIM_WET if POOL_WATER_LEVEL - wz > POOL_WADE_MAX):
+                    errors.append(f'the hop into leg 0 seq {q} passes through the pool at {s[0]:.1f} {s[1]:.1f}')
+                    break
+        prev = p
+    return errors
+
+
+def test_maraudon_orange_sludge_fix():
+    """Issue #929: the Creeping Sludge 12222 packs of Maraudon (orange) leg 0.
+
+    The 2026-12-06 level-46 runs wiped at pull groups 6 and 7 (group 7's five sludges wake group 8's two 16-18 yd away, inside
+    the 20 yd call-for-help ring: seven elites in one fight, from any stand; groups 9 and 10 stand 19.5 yd apart and wake as
+    one more pack of seven). The rows-only migration replaces leg 0's rows: pull groups 6 and 11 each get a stand move right
+    before them, 19-25 yd from their nearest sludge and over 30 yd from every unit still alive, and pull groups 7, 8, 9 and 10
+    are NOT fought: their pull, stand and unit rows are gone (106 - 14 = 92 unit rows) and the walk goes round them on four
+    seven bypass moves (the first three stay 25 yd or more from each of their fourteen sludges, the navmesh's one neck is 23 yd from
+    group 10 and no path keeps 25 there: the migration's header says so; the last four go round the pool on the way to group 12, see
+    POOL_POINT) and a dry pull stand before group 12; every kept row of every leg is 25 yd or more from them in 3D;
+    each pull's radius holds its own units and no other step's; the unit rows are the old ones; no leg-0 move-to-move hop is
+    over 60 yd; the plan row (kill_first) stays; the migration replays twice over the old rows with the same result.
+    Live run 3 walked onto three Constrictor Vines 12220 that no pull row named, 7.5 yd from the west bypass point 895.5 -277.3:
+    they are a pull of their own (WEST_VINES) after the second bypass point, 22 yd or more from every move before it, and the
+    dryad patroller that joined them is a 'patrol' unit row of that step (WEST_DRYAD), no longer group 13's.
+    Live run 5 woke group 14 (three 12220 vines 16-21.5 yd from the group 12 stand) with the group 12 pull: group 14 is now pulled
+    first from the same stand, the stand is repeated before group 12 (_maraudon_group14_errors)."""
+    import sqlite3
+    path = os.path.join(ROOT, 'sql', 'world', MARAUDON_SLUDGE_FIX)
+    old_path = os.path.join(ROOT, 'sql', 'world', MARAUDON_PLAN)
+    if not os.path.exists(path):
+        return [f'{MARAUDON_SLUDGE_FIX} is gone']
+    errors = []
+    text = open(path, encoding='utf-8').read()
+    code = re.sub(r'^--.*$', '', text, flags=re.M)
+    T = read_plan(path)
+    O = read_plan(old_path)
+    if 'ai_dungeon_plan' in T or re.search(r"(UPDATE|INSERT INTO|DELETE FROM) `ai_dungeon_(plan|leg|boss|leg_need)`", code):
+        errors.append('the migration touches the plan, leg, leg_need or boss rows (rows of leg 0 only)')
+    if set(re.findall(r"`plan` = '(\w+)'", code)) != {'maraudon_orange'} or \
+            set(re.findall(r"^\('(\w+)', \d+, \d+,", code, re.M)) != {'maraudon_orange'}:
+        errors.append('the migration names another plan than maraudon_orange')
+    if "'12217,12219,12222'" not in open(old_path, encoding='utf-8').read():
+        errors.append('the plan row no longer lists 12222 in kill_first (the migration leaves it)')
+    new_steps = {int(s['seq']): s for s in T['ai_dungeon_step'][1]}
+    new_units = T['ai_dungeon_step_unit'][1]
+    if any(int(s['leg']) != 0 for s in T['ai_dungeon_step'][1]) or any(int(u['leg']) != 0 for u in new_units):
+        errors.append('a migration row is not leg 0')
+    if sorted(new_steps) != list(range(len(new_steps))):
+        errors.append(f'leg 0 seqs are not 0..{len(new_steps) - 1}')
+    pulls = sum(1 for s in new_steps.values() if s['kind'] == 'pull')
+    head = re.search(r'^-- maraudon_orange leg 0: (\d+) steps, (\d+) pull groups, (\d+) unit rows$', text, re.M)
+    if not head or tuple(int(g) for g in head.groups()) != (len(new_steps), pulls, len(new_units)):
+        errors.append(f'header {head.groups() if head else None}, rows {(len(new_steps), pulls, len(new_units))}')
+
+    def pos(r):
+        return (float(r['x']), float(r['y']), float(r['z']))
+
+    # The old leg 0, to compare the unit rows and the kept steps.
+    old_steps = {int(s['seq']): s for s in O['ai_dungeon_step'][1] if int(s['leg']) == 0}
+    old_units = [u for u in O['ai_dungeon_step_unit'][1] if int(u['leg']) == 0]
+    def unit_key(u):
+        return (int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3), round(float(u['z']), 3), u['role'])
+
+    # Pull groups 7, 8, 9 and 10 are skipped: their fourteen sludges stay asleep, their rows are gone.
+    skip_comments = ('pull group 7', 'pull group 8', 'pull group 9', 'pull group 10')
+    skipped = [u for u in old_units if str(old_steps[int(u['seq'])]['comment']) in skip_comments]
+    if len(old_units) != 106 or len(skipped) != 14 or len(new_units) != 95:
+        errors.append(f'{len(new_units)} unit rows (want 95 = {len(old_units)} - {len(skipped)} + 3 west vines, the plan had 106 '
+                      'and 14 skipped)')
+    skip_pos = [pos(u) for u in skipped]
+    if any(str(s['comment']) in skip_comments for s in new_steps.values()):
+        errors.append('a skipped pull group (7, 8, 9, 10) still has a pull row')
+    if {unit_key(u) for u in skipped} & {unit_key(u) for u in new_units}:
+        errors.append('a skipped sludge still has a unit row')
+
+    old_by_comment = {}
+    for u in old_units:
+        old_by_comment.setdefault(str(old_steps[int(u['seq'])]['comment']), []).append(unit_key(u))
+    # The dryad patroller leaves group 13's row for the west vines step (it is the same creature, role 'pack' there).
+    dryad_key = (11793,) + tuple(round(c, 3) for c in WEST_DRYAD) + ('pack',)
+    if dryad_key not in old_by_comment.get('pull group 13', []):
+        errors.append('the old group 13 row no longer names the dryad patroller (the test expects to move it)')
+    else:
+        old_by_comment['pull group 13'].remove(dryad_key)
+    by_new = {}
+    for u in new_units:
+        by_new.setdefault(int(u['seq']), []).append(u)
+    for q, s in new_steps.items():
+        if s['kind'] in ('pull', 'boss') and not by_new.get(q):
+            errors.append(f'leg 0 seq {q} is a {s["kind"]} without unit rows')
+    for q, us in by_new.items():
+        if q not in new_steps:
+            errors.append(f'unit rows on a leg 0 seq {q} with no step')
+        elif new_steps[q]['kind'] == 'pull' and str(new_steps[q]['comment']) == WEST_VINES_COMMENT:
+            want = [(12220, x, y, z, 'pack') for x, y, z in WEST_VINES] + [(11793,) + WEST_DRYAD + ('patrol',)]
+            if sorted(unit_key(u) for u in us) != sorted(want):
+                errors.append(f'leg 0 seq {q} ({WEST_VINES_COMMENT}): the units are not the three west vines and the dryad patrol')
+        elif new_steps[q]['kind'] == 'pull':
+            if sorted(unit_key(u) for u in us) != sorted(old_by_comment.get(str(new_steps[q]['comment']), [])):
+                errors.append(f'leg 0 seq {q} ({new_steps[q]["comment"]}): the units are not the plan\'s')
+    row = lambda s: (s['kind'], str(s['comment']), str(s['entry']), str(s['entries']), round(float(s['radius']), 3),
+                     pos(s), int(s['flags']), int(s['item']))
+    if sorted(row(s) for s in new_steps.values() if s['kind'] != 'move' and str(s['comment']) != WEST_VINES_COMMENT) != \
+            sorted(row(s) for s in old_steps.values() if s['kind'] != 'move' and str(s['comment']) not in skip_comments):
+        errors.append('a pull or boss row of leg 0 changed (the rows keep their radius, entries and point; groups 7-10 are gone)')
+    added = [s for s in new_steps.values() if s['kind'] == 'move' and
+             not any(row(s) == row(o) for o in old_steps.values())]
+    # The old leg 0 less the four skipped pull rows, plus fifteen new moves: three stands (groups 6, 11 and 12), seven bypass moves
+    # and five route points (the entrance split and the way to the stands).
+    # And one new pull: the west vines.
+    # And one more stand: the group 12 stand is repeated after the group 14 pull.
+    if len(new_steps) != len(old_steps) - len(skip_comments) + 17 or len(added) != 16:
+        errors.append(f'{len(new_steps)} steps from {len(old_steps)} less {len(skip_comments)} skipped pulls, {len(added)} of the new rows '
+                      'are new moves (want 16 added and the west vines pull, 50 steps)')
+    errors.extend(_maraudon_group14_errors(new_steps, by_new))
+    errors.extend(_maraudon_west_vines_errors(new_steps, by_new, skip_pos))
+
+    # Hops: no move-to-move hop of leg 0 over 60 yd (the loader's warning); the old plan had one, seq 0 to 6.
+    prev = None
+    prev_q = None
+    for q in sorted(new_steps):
+        s = new_steps[q]
+        if s['kind'] in ('move', 'move_direct', 'move_hop_exact'):
+            if prev is not None and math.dist(pos(prev), pos(s)) > 60.0:
+                errors.append(f'move seq {q} is {math.dist(pos(prev), pos(s)):.1f} yd from the move before it')
+            # Every hop, not only its end points: the segment, sampled every 1 yd, stays 23.0 yd or more from each skipped
+            # sludge. The navmesh's one neck, (931,-262) to (918,-256), is named in the message if it fails.
+            if prev is not None:
+                a, b = pos(prev), pos(s)
+                steps_n = max(1, math.ceil(math.dist(a, b)))
+                hop_min = min(math.dist(tuple(a[k] + (b[k] - a[k]) * i / steps_n for k in range(3)), p)
+                              for i in range(steps_n + 1) for p in skip_pos)
+                if hop_min < 23.0:
+                    neck = ' (this is the one neck hop (931,-262) -> (918,-256))' \
+                        if (round(a[0]), round(a[1]), round(b[0]), round(b[1])) == (931, -262, 918, -256) else ''
+                    errors.append(f'hop seq {prev_q} -> {q} ({prev["comment"]} -> {s["comment"]}) passes {hop_min:.1f} yd '
+                                  f'from a skipped sludge (want 23.0 or more){neck}')
+            prev = s
+            prev_q = q
+
+    # The sludge pulls kept (groups 6 and 11): a stand right before, 19-25 yd from the nearest own sludge, over 30 yd from every
+    # live unit (the later packs, the skipped sludges and every other leg's).
+    spawns, _ = P.read_spawns(349)
+    other_legs_units = [pos(u) for u in O['ai_dungeon_step_unit'][1] if int(u['leg']) != 0]
+    order = ['pull group 6', 'pull group 11']
+    keys = []
+    for comment in order:
+        found = [q for q, s in new_steps.items() if s['kind'] == 'pull' and str(s['comment']) == comment]
+        if len(found) != 1:
+            errors.append(f'{comment}: {len(found)} rows, not one')
+            continue
+        keys.append(found[0])
+    if len(keys) != 2 or keys != sorted(keys):
+        errors.append('the sludge pulls are not in the order groups 6, 11')
+        keys = []
+    for q in keys:
+        pull = new_steps[q]
+        own = by_new[q]
+        if any(str(u['entry']) != '12222' for u in own):
+            errors.append(f'{pull["comment"]}: a unit is not a Creeping Sludge 12222')
+        for u in own:
+            if math.dist(pos(pull), pos(u)) > float(pull['radius']):
+                errors.append(f'{pull["comment"]}: unit {u["entry"]} is outside the pull radius')
+        for other, us in by_new.items():
+            if other != q:
+                for u in us:
+                    if math.dist(pos(pull), pos(u)) <= float(pull['radius']):
+                        errors.append(f'{pull["comment"]}: a unit of seq {other} stands inside its radius')
+        stand = new_steps.get(q - 1)
+        if stand is None or stand['kind'] != 'move' or str(stand['comment']) != 'pull stand':
+            errors.append(f'{pull["comment"]} has no pull stand right before it')
+            continue
+        nearest = min(math.dist(pos(stand), pos(u)) for u in own)
+        if not 19.0 <= nearest <= 25.0:
+            errors.append(f'{pull["comment"]}: the stand is {nearest:.1f} yd from its nearest sludge (want 19-25)')
+        later = [pos(u) for k, us in by_new.items() if k > q for u in us] + skip_pos + other_legs_units
+        live = min(math.dist(pos(stand), p) for p in later)
+        if live <= 30.0:
+            errors.append(f'{pull["comment"]}: the stand is {live:.1f} yd from the next live pack')
+    if keys and keys[1] != keys[0] + 2:
+        errors.append('pull group 11 does not follow pull group 6')
+    # The skipped sludges stay asleep: the bypass moves right after pull group 11 (up to the next pull) are 25 yd or more from
+    # every one of them in 3D, so is every other kept row of this leg and of every other leg, and no kept pull's radius reaches one.
+    if keys:
+        bypass = []
+        for q in range(keys[1] + 1, len(new_steps)):
+            if new_steps[q]['kind'] == 'pull' and str(new_steps[q]['comment']) == WEST_VINES_COMMENT and len(bypass) == 2:
+                continue  # the west vines are pulled between the second and the third bypass point
+            if new_steps[q]['kind'] != 'move' or str(new_steps[q]['comment']) != 'bypass path':
+                break
+            bypass.append(q)
+        after = new_steps.get(keys[1] + 2 + len(bypass), {}).get('comment')
+        pull14 = new_steps.get(keys[1] + 3 + len(bypass), {}).get('comment')
+        if len(bypass) != 7 or after != 'pull stand' or pull14 != 'pull group 14':
+            errors.append(f'{len(bypass)} bypass moves after pull group 11, then {after}, then {pull14} '
+                          '(want seven with the west vines pull after the second, a pull stand, then pull group 14)')
+        for q in bypass:
+            near = min(math.dist(pos(new_steps[q]), p) for p in skip_pos)
+            if near < 25.0:
+                errors.append(f'bypass move seq {q} is {near:.1f} yd from a skipped sludge (want 25 or more)')
+        errors.extend(_maraudon_pool_errors(new_steps, keys[1]))
+    for q, s in new_steps.items():
+        near = min(math.dist(pos(s), p) for p in skip_pos)
+        if near < 25.0:
+            errors.append(f'leg 0 seq {q} ({s["comment"]}) is {near:.1f} yd from a skipped sludge')
+        if s['kind'] == 'pull' and near <= float(s['radius']):
+            errors.append(f'leg 0 seq {q} ({s["comment"]}) pulls a skipped sludge')
+    for s in O['ai_dungeon_step'][1]:
+        if int(s['leg']) != 0 and min(math.dist(pos(s), p) for p in skip_pos) < 25.0:
+            errors.append(f'leg {s["leg"]} seq {s["seq"]} is within 25 yd of a skipped sludge')
+    for p in skip_pos:
+        if not any(math.dist(p, (float(sp['x']), float(sp['y']), float(sp['z']))) < 0.01 for sp in spawns):
+            errors.append(f'a skipped sludge at {p} is not a spawn of map 349')
+    # Every spawn the units name is a real spawn of map 349.
+    spawn_keys = {(int(sp['entry']), round(float(sp['x']), 3), round(float(sp['y']), 3), round(float(sp['z']), 3))
+                  for sp in spawns}
+    for u in new_units:
+        if unit_key(u)[:4] not in spawn_keys and u['role'] != 'patrol':
+            errors.append(f'unit {u["entry"]} at {unit_key(u)[1:4]} is not a spawn')
+
+    # Replay: the old plan's rows, then the migration twice. Leg 0 changes, every other row stays.
+    with sqlite3.connect(':memory:') as db:
+        db.executescript('CREATE TABLE ai_dungeon_step (plan TEXT, leg INTEGER, seq INTEGER, kind TEXT, entry INTEGER,'
+                         ' x REAL, y REAL, z REAL, radius REAL, item INTEGER, param INTEGER, flags INTEGER,'
+                         ' timeout_s INTEGER, entries TEXT, comment TEXT);'
+                         'CREATE TABLE ai_dungeon_step_unit (plan TEXT, leg INTEGER, seq INTEGER, idx INTEGER,'
+                         ' entry INTEGER, x REAL, y REAL, z REAL, role TEXT, comment TEXT);')
+        scols = ['plan', 'leg', 'seq', 'kind', 'entry', 'x', 'y', 'z', 'radius', 'item', 'param', 'flags', 'timeout_s',
+                 'entries', 'comment']
+        ucols = ['plan', 'leg', 'seq', 'idx', 'entry', 'x', 'y', 'z', 'role', 'comment']
+        for s in O['ai_dungeon_step'][1]:
+            db.execute('INSERT INTO ai_dungeon_step VALUES (%s)' % ','.join('?' * len(scols)), [s[c] for c in scols])
+        for u in O['ai_dungeon_step_unit'][1]:
+            db.execute('INSERT INTO ai_dungeon_step_unit VALUES (%s)' % ','.join('?' * len(ucols)), [u[c] for c in ucols])
+        db.execute("INSERT INTO ai_dungeon_step VALUES ('other_plan', 0, 0, 'move', 0, 1, 2, 3, 0, 0, 0, 0, 0, '', 'x')")
+        db.execute("INSERT INTO ai_dungeon_step_unit VALUES ('other_plan', 0, 1, 0, 1, 1, 2, 3, 'pack', '')")
+        rest_steps = "SELECT * FROM ai_dungeon_step WHERE leg <> 0 OR plan <> 'maraudon_orange' ORDER BY 1,2,3"
+        rest_units = "SELECT * FROM ai_dungeon_step_unit WHERE leg <> 0 OR plan <> 'maraudon_orange' ORDER BY 1,2,3,4"
+        other_steps, other_units = db.execute(rest_steps).fetchall(), db.execute(rest_units).fetchall()
+        sql = text.replace('START TRANSACTION;', 'BEGIN;')
+        want = (len(new_steps), len(new_units))
+        for run in (1, 2):
+            db.executescript(sql)
+            got = (db.execute("SELECT COUNT(*) FROM ai_dungeon_step WHERE plan = 'maraudon_orange' AND leg = 0"
+                              ).fetchone()[0],
+                   db.execute("SELECT COUNT(*) FROM ai_dungeon_step_unit WHERE plan = 'maraudon_orange' AND leg = 0"
+                              ).fetchone()[0])
+            if got != want:
+                errors.append(f'after run {run} leg 0 holds {got} steps/units, not {want}')
+            if db.execute(rest_steps).fetchall() != other_steps:
+                errors.append(f'run {run} changed a step of another leg or plan')
+            if db.execute(rest_units).fetchall() != other_units:
+                errors.append(f'run {run} changed a unit of another leg or plan')
+    return errors
+
+
 # TBF #928: the first live Zul'Farrak run (forever-test1, 2026-12-06) and what its migration fixes.
 ZF_FIX = os.path.join(ROOT, 'sql', 'world', '2026_12_06_00_tortoisebots_plan_zulfarrak_leg9_fix.sql')
 ZF_LONG_HOP_YD = 60.0          # DungeonPlanPolicy.h CountLongHops: kLongHopYd of the loader's warning
@@ -1085,6 +1531,14 @@ def main():
         bad += 1
     problems = test_zulfarrak_leg9_and_chest_fix()
     print('zulfarrak leg 9 and chest fix:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_maraudon_orange_sludge_fix()
+    print('maraudon_orange sludge fix:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     problems = test_dire_maul_east_live_fix()
     print('dire_maul_east live fix:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
