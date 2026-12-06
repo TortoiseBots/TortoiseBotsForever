@@ -35990,12 +35990,320 @@ static void TestPatrolStandPullNoRangedPullPullsAsBefore()
     CHECK(Tick(r, f) == "pullback 9");
 }
 
+// #942: ForeverCore's keys (AiPlayerbot.DungeonRunPullStand / StandClearance / StandDiscipline all 0) and the shot the
+// glue now reads on a flag-8192 row (a bow tank, 30 yd): the row holds at the stand while its patrol is out of shot and
+// fires from the stand once it is in shot. Before #942 the glue left leadShotYd 0 and the same row pulled at once,
+// out of shot, as a plain walk-in.
+static void TestPatrolStandPullHoldsAndFiresWithForeverKeys()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(60.0f);
+    f.pullStand = false;
+    f.standClearance = false;
+    f.standDiscipline = false;
+    f.leadShotYd = 30.0f;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note == "patrol pull: waiting at the stand for 14750 0x0000000000000009 to come within 29.0 yd (now 60.0 yd)");
+    CHECK(r.shotStandFor == 0);
+    f.units.front().distLead = 27.0f;
+    f.standPatrols = {f.units.front()};
+    CHECK(Tick(r, f) == "pullback 9");
+    // The #942 symptom: the same row out of shot with the glue's old 0 pulls at once.
+    Run before = Start(&plan, 1);
+    Facts old = PatrolPullFacts(60.0f);
+    old.pullStand = false;
+    old.leadShotYd = 0.0f;
+    CHECK(Tick(before, old) == "pullback 9");
+}
+
+// #942: the glue has no firing-stand reader on ForeverCore and answers a stand request as read and not found
+// (fx::AnswerShotStandUnread). With AiPlayerbot.DungeonRunStandClearance on, a flag-8192 row's plain pull of a unit that
+// walks no patrol, out of the tank's shot, asks for a stand once; that answer sends the order on the next tick, never the
+// "reading a firing stand" hold every tick until the step pauses.
+static void TestStandPullRowStandReadAnsweredOrdersOut()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(60.0f);
+    f.pullStand = false;
+    f.standClearance = true;
+    f.leadShotYd = 30.0f;
+    f.units.front().patrols = false;
+    f.standPatrols.clear();
+    CHECK(Tick(r, f).empty()); // one tick names the static unit (Run::standPullStatic)
+    std::string order;
+    for (int i = 0; i < 4 && order.empty(); ++i)
+    {
+        order = Tick(r, f);
+        if (r.shotStandFor == 9)
+            f.shotStandGuid = 9; // the glue's answer on the next read: no stand
+    }
+    CHECK(order == "pullback 9");
+    CHECK(Has(r.note, "no firing stand found"));
+}
+
+// #942 r2: the facts as the Forever glue now fills them (fx::FillStandPullUnits): the three stand keys off, no
+// standPatrols, UnitFact::patrols from the creature's WAYPOINT movement, losLead asked only within the 30 yd shot (out of
+// it: false). A patroller holds the row at the stand and is pulled from it once in shot with sight; a static unit in shot
+// with sight is pulled at once; with no sight a static unit falls back to the plain pull (one-tick note), a patroller
+// keeps the row waiting ("out of sight"). The glue's pure half is pinned in forever/tools/test_run_facts.cpp.
+static void TestPatrolStandPullForeverShapedFacts()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    auto forever = [](float dist, bool patrols, bool los)
+    {
+        Facts f = PatrolPullFacts(dist, dist <= 30.0f && los);
+        f.pullStand = false;
+        f.standClearance = false;
+        f.standDiscipline = false;
+        f.leadShotYd = 30.0f;
+        f.standPatrols.clear();
+        f.units.front().formation = 0;
+        f.units.front().patrols = patrols;
+        return f;
+    };
+    {
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, forever(60.0f, true, true)).empty());
+        CHECK(r.note == "patrol pull: waiting at the stand for 14750 0x0000000000000009 to come within 29.0 yd (now 60.0 yd, out of sight)");
+        CHECK(Tick(r, forever(27.0f, true, true)) == "pullback 9");
+    }
+    {
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, forever(20.0f, false, true)) == "pullback 9");
+    }
+    {
+        Run r = Start(&plan, 1);
+        Facts f = forever(20.0f, false, false);
+        CHECK(Tick(r, f).empty());
+        CHECK(Has(r.note, "not waiting for units that walk no patrol"));
+        std::uint32_t waited = 0;
+        CHECK(TickUntilOrder(r, f, 5 * kTickMs, waited) == "pullback 9");
+    }
+    {
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, forever(20.0f, true, false)).empty());
+        CHECK(r.note == "patrol pull: waiting at the stand for 14750 0x0000000000000009 to come within 29.0 yd (now 20.0 yd, out of sight)");
+    }
+}
+
+// #942 r3: Forever-shaped facts (the three stand keys off, AiPlayerbot.DungeonRunStragglerPull off) and a patroller
+// whose loop never comes within the shot of the stand (ZG leg 0 seq 33: 14750's loop no closer than 32.4 yd). The row
+// waits one loop (PatrolCycleWaitMs: 90 s with no cycle read), names it one tick, then pulls as a plain pull: no 600 s
+// hold, no pause (ad7b2df17 paused here at 600 s). With the straggler pull on the row keeps today's wait (this
+// kill_first unit: 600 s and the pause). A boss row keeps its 600 s and StandPullGiveUp.
+static void TestPatrolStandPullNeverInShotFallsBackOnForever()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    auto forever = [](bool straggler)
+    {
+        Facts f = PatrolPullFacts(60.0f, false);
+        f.pullStand = false;
+        f.standClearance = false;
+        f.standDiscipline = false;
+        f.stragglerPull = straggler;
+        f.leadShotYd = 30.0f;
+        f.standPatrols.clear();
+        f.units.front().formation = 0;
+        return f;
+    };
+    {
+        Run r = Start(&plan, 1);
+        Facts f = forever(false);
+        std::uint32_t const waitMs = PatrolCycleWaitMs(f.units.front());
+        CHECK(waitMs == kPatrolPullCycleMs);
+        for (std::uint32_t i = 0; i < waitMs / kTickMs - 1 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: waiting at the stand for 14750 0x0000000000000009 to come within 29.0 yd (now 60.0 yd, out of sight)");
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: 14750 0x0000000000000009 never came into shot (29.0 yd) in 90 s: plain pull");
+        CHECK(r.standPullMs == kStandPullWaitMs); // the gate is spent for the step
+        std::uint32_t waited = 0;
+        std::string const order = TickUntilOrder(r, f, 5 * kTickMs, waited);
+        CHECK(!order.empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("patrol pull") == std::string::npos);
+    }
+    {
+        Run r = Start(&plan, 1);
+        Facts f = forever(true);
+        for (std::uint32_t i = 0; i < kStandPullWaitMs / kTickMs - 1 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: waiting at the stand for 14750 0x0000000000000009 to come within 29.0 yd (now 60.0 yd, out of sight)");
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note == "patrol pull: 14750 0x0000000000000009 did not come within 29.0 yd of the stand with no other patrol within "
+            "40.0 yd in 600 s: pull it, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
+    }
+    {
+        DungeonPlan bossPlan = StandPullPlan(false);
+        Run r = Start(&bossPlan, 1);
+        Facts f = StandPullFacts(50.0f, false);
+        f.pullStand = false;
+        f.standClearance = false;
+        f.standDiscipline = false;
+        f.stragglerPull = false;
+        for (std::uint32_t i = 0; i < kStandPullWaitMs / kTickMs - 1 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note == "boss 3976 did not come within 29.0 yd of the stand in 600 s: bring him to the party, then .bot run resume, or .bot run skip");
+    }
+}
+
+// Forever, StragglerPull=0, StandClearance=1: an out-of-shot pick while another patrol stands 30 yd from the lead bot.
+// The plain pull does not fire at 90 s: the other patrol holds the row two of its loops (OtherPatrolHoldFor: 180 s
+// unread), then one tick names the patrol and the plain pull goes out, no pause (c47210cdd held 600 s and paused).
+// Without the other patrol the 90 s plain pull goes out. Straggler pull on, or a plan boss: 600 s and the pause.
+static void TestPatrolStandPullOtherPatrolHoldsOutOfShotOnForever()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    DungeonPlan bossPlan = PatrolPullPlan();
+    PlanStep boss = Step(PlanStepKind::Boss, 60);
+    boss.entry = 14750; // the pick is a plan boss
+    bossPlan.steps.push_back(boss);
+    auto forever = [](bool withOther, bool straggler = false)
+    {
+        Facts f = PatrolPullFacts(60.0f, false);
+        f.pullStand = false;
+        f.standClearance = true;
+        f.standDiscipline = false;
+        f.stragglerPull = straggler;
+        f.leadShotYd = 30.0f;
+        f.standPatrols.clear();
+        if (withOther)
+            f.standPatrols.push_back(PatrolUnit(20, 11368, 30.0f, 200));
+        f.units.front().formation = 0;
+        return f;
+    };
+    std::uint32_t const boundMs = 2 * kPatrolPullCycleMs;
+    CHECK(boundMs == 180000);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = forever(true);
+        std::uint32_t const waitMs = PatrolCycleWaitMs(f.units.front());
+        for (std::uint32_t i = 0; i < waitMs / kTickMs && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("plain pull") == std::string::npos);
+        for (std::uint32_t i = 0; i < boundMs / kTickMs - 1 - waitMs / kTickMs && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("plain pull") == std::string::npos);
+        CHECK(Tick(r, f).empty()); // 180 s: one tick of the note
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: 14750 0x0000000000000009 is out of shot; patrol 11368 0x0000000000000014 never left in "
+            "180 s: plain pull");
+        CHECK(r.standPullMs == kStandPullWaitMs); // the gate is spent for the step
+        Tick(r, f); // the plain pull: with the clearance key on, its firing stand read (HoldForShot), no patrol wait
+        CHECK(r.state == State::Running && r.step == 1 && r.shotStandFor == 9);
+        CHECK(r.note.find("patrol pull") == std::string::npos);
+    }
+    {
+        Run r = Start(&plan, 1);
+        Facts f = forever(false);
+        std::uint32_t const waitMs = PatrolCycleWaitMs(f.units.front());
+        for (std::uint32_t i = 0; i < waitMs / kTickMs - 1 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: 14750 0x0000000000000009 never came into shot (29.0 yd) in 90 s: plain pull");
+    }
+    // Straggler pull on, and a plan boss pick: the 600 s and the pause as before.
+    for (int k = 0; k < 2; ++k)
+    {
+        Run r = Start(k ? &bossPlan : &plan, 1);
+        Facts f = forever(true, k == 0);
+        for (std::uint32_t i = 0; i < kStandPullWaitMs / kTickMs - 1 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("plain pull") == std::string::npos);
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("in 600 s") != std::string::npos);
+    }
+}
+
+// #943, Forever (StragglerPull=0, StandClearance off): Scholomance's first room. The pack's unit is in shot (22 yd, in sight)
+// while the lane patroller 10471 (another entry, Facts::standPatrols now filled on Forever) walks 18 yd from the lead
+// bot. The pull holds while it is there and goes out from the stand once it walks off. If it never walks off, the row
+// holds two of its loops (PatrolCycleWaitMs x2: 180 s unread), names it for one tick and then pulls from the stand anyway, never pausing
+// (33f86ab3b held 600 s and paused). With the straggler pull on: 600 s and the pause as before.
+static void TestPatrolStandPullLanePatrollerHoldsInShotOnForever()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    auto forever = [](bool straggler)
+    {
+        Facts f = PatrolPullFacts(22.0f);
+        f.pullStand = false;
+        f.standClearance = false;
+        f.standDiscipline = false;
+        f.stragglerPull = straggler;
+        f.leadShotYd = 30.0f;
+        f.units.front().formation = 0;
+        UnitFact lane = PatrolUnit(30, 10471, 18.0f, 0);
+        lane.y = f.leadY - 18.0f;
+        lane.x = f.leadX;
+        f.standPatrols = {lane};
+        return f;
+    };
+    std::uint32_t const boundMs = 2 * kPatrolPullCycleMs;
+    CHECK(boundMs == 180000);
+    {
+        // It walks off after 30 s: the pull goes out from the stand on that tick.
+        Run r = Start(&plan, 1);
+        Facts f = forever(false);
+        for (std::uint32_t i = 0; i < 30000 / kTickMs; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("waiting for 10471 0x000000000000001e of another patrol, 18.0 yd from the lead bot") != std::string::npos);
+        f.standPatrols.front().distLead = 62.0f;
+        f.standPatrols.front().y = f.leadY - 62.0f;
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+    {
+        // It never walks off: held until 180 s, then pulled from the stand anyway, no pause.
+        Run r = Start(&plan, 1);
+        Facts f = forever(false);
+        for (std::uint32_t i = 0; i < boundMs / kTickMs - 1 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(Tick(r, f).empty()); // 180 s: one tick of the note
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: 14750 0x0000000000000009 is in shot; patrol 10471 0x000000000000001e never left in 180 s: "
+            "pulled anyway");
+        CHECK(Tick(r, f) == "pullback 9");
+        CHECK(r.state == State::Running && r.step == 1);
+        // No pause after it either (the wait is past the bound, under the gate's own 600 s).
+        for (int i = 0; i < 20; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running);
+    }
+    {
+        // Straggler pull on: the in-shot hold keeps the 600 s and the pause.
+        Run r = Start(&plan, 1);
+        Facts f = forever(true);
+        for (std::uint32_t i = 0; i < kStandPullWaitMs / kTickMs - 1 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+    }
+}
+
 // 600 s blocked: the run pauses once; after a resume the row pulls as a plain pull (the gate is spent for the step).
 static void TestPatrolStandPullCeilingPauses()
 {
     DungeonPlan plan = PatrolPullPlan();
     Run r = Start(&plan, 1);
     Facts f = PatrolPullFacts(22.0f);
+    f.stragglerPull = true; // #943: with it off an in-shot hold for another patrol pulls anyway at 180 s, no pause
     f.standPatrols.push_back(PatrolUnit(20, 11368, 30.0f, 200));
     for (std::uint32_t i = 0; i < kStandPullWaitMs / kTickMs - 1 && r.state == State::Running; ++i)
         CHECK(Tick(r, f).empty());
@@ -36224,6 +36532,7 @@ static void TestPatrolStandPullStaticUnitCeilingPauses()
     Facts held = PatrolPullFacts(40.0f);
     held.units.front().patrols = false;
     held.standPatrols = {PatrolUnit(20, 11368, 30.0f, 200)};
+    held.stragglerPull = true; // with it off (Forever) the hold is bounded at 180 s, then the plain pull, no pause
     for (std::uint32_t i = 0; i < kStandPullWaitMs / kTickMs - 1 && r.state == State::Running; ++i)
         CHECK(Tick(r, held).empty());
     Tick(r, held);
@@ -36233,6 +36542,48 @@ static void TestPatrolStandPullStaticUnitCeilingPauses()
     CHECK(Resume(r));
     Tick(r, held); // the plain pull: the firing stand read (HoldForShot), no patrol wait
     CHECK(r.state == State::Running && r.shotStandFor == 9 && r.note.find("patrol pull") == std::string::npos);
+}
+
+// Forever (StragglerPull=0): the clearance hold of a static unit left to the plain pull, another patrol 30 yd from the
+// lead bot that never walks off. Held two of its loops (OtherPatrolHoldFor: 180 s unread), one tick names it, then the
+// plain pull goes out, no pause (c47210cdd held 600 s and paused). A plan boss unit: 600 s and the pause as before.
+static void TestPatrolStandPullStaticClearanceBoundedOnForever()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    DungeonPlan bossPlan = PatrolPullPlan();
+    PlanStep boss = Step(PlanStepKind::Boss, 60);
+    boss.entry = 14750;
+    bossPlan.steps.push_back(boss);
+    for (int k = 0; k < 2; ++k)
+    {
+        Run r = Start(k ? &bossPlan : &plan, 1);
+        Facts f = PatrolPullFacts(40.0f);
+        f.units.front().patrols = false;
+        f.standPatrols.clear();
+        f.stragglerPull = false;
+        CHECK(Tick(r, f).empty()); // the one-tick note: left to the plain pull
+        CHECK(r.standPullStatic.count(9) == 1);
+        Facts held = f;
+        held.standPatrols = {PatrolUnit(20, 11368, 30.0f, 200)};
+        std::uint32_t const limitMs = k ? kStandPullWaitMs : 2 * kPatrolPullCycleMs;
+        for (std::uint32_t i = 0; i < limitMs / kTickMs - 1 && r.state == State::Running; ++i)
+            CHECK(Tick(r, held).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("of another patrol") != std::string::npos);
+        CHECK(Tick(r, held).empty());
+        if (k)
+        {
+            CHECK(r.state == State::Paused);
+            CHECK(r.note.find("in 600 s") != std::string::npos);
+            continue;
+        }
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: patrol 11368 0x0000000000000014 never left in 180 s: the units that walk no patrol are "
+            "pulled as a plain pull anyway");
+        CHECK(r.standPullMs == kStandPullWaitMs);
+        Tick(r, held); // the plain pull: the firing stand read (HoldForShot), no patrol wait
+        CHECK(r.state == State::Running && r.shotStandFor == 9 && r.note.find("patrol pull") == std::string::npos);
+    }
 }
 
 // The row's param sets the clearance (25 yd): another patrol 30 yd off no longer holds the pull; past the 60 yd
@@ -36431,6 +36782,314 @@ static void TestStandPullAwayWaitPausesOnce()
     came.standPullOwnAlive = {100};
     CHECK(Tick(inSight, came).empty()); // the plain pull: its firing stand read, no patrol wait
     CHECK(inSight.state == State::Running && inSight.shotStandFor == 9 && inSight.note.find("patrol pull") == std::string::npos);
+}
+
+// #942, DME seq 22 (12-07) on Forever-shaped facts: the row's own patrolling group (11464 + 11462, formation 0x3e) walked
+// out past the band (11464 22.7 yd from the centre, outside 4 + 14.5 yd): nothing in units/residue/patrollers, the
+// read's nearest Left unit is 11464, its pack-role spawn alive. The glue's fills (Facts::standPullOwnRead/OwnAlive,
+// UnitFact::formation) make the row hold at the stand (never "pack cleared"), fire from the stand when the group comes
+// into shot with sight, and after 180 s pull 11464 where it walks; unfilled (7ba26e0f9's glue) the 60 s pack-spawns
+// hold ran out and the row said "pack cleared" with the group alive.
+static Facts DmeSeq22Facts(bool filled)
+{
+    Facts f = PatrolPullFacts(22.0f);
+    f.units.clear();
+    f.standPatrols.clear();
+    f.packClearMarginYd = 14.5f;
+    f.packClearRepulls = 3;
+    f.packNearestLeft = PatrolUnit(68, 11464, 30.0f, filled ? 0x3e : 0);
+    f.packNearestLeft.x = -12236.3f; // 22.7 yd east of the row's centre (-12259 -1487)
+    f.packNearestLeft.y = -1487.0f;
+    f.packNearestLeftRead.fromPoint = 22.7f;
+    f.packNearestLeftRead.fromPoint2d = 22.7f;
+    PackSpawnFact spawn;
+    spawn.spawnId = 1186;
+    spawn.guid = 68;
+    spawn.entry = 11464;
+    spawn.role = "pack";
+    spawn.alive = spawn.hostile = spawn.attackable = true;
+    spawn.readLeft = true;
+    f.stepPackSpawns = {spawn};
+    if (filled)
+    {
+        f.standPullOwnRead = {0x3e};
+        f.standPullOwnAlive = {0x3e};
+    }
+    return f;
+}
+
+static void TestStandPullOwnGroupAwayHoldsOnForever()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    // Unfilled (the fail-before shape): the pack-spawns hold's 60 s, then "pack cleared" with the group alive.
+    {
+        Run r = Start(&plan, 1);
+        std::uint32_t ms = 0;
+        while (r.step == 1 && r.state == State::Running && ms < kStandPullWaitMs)
+        {
+            Facts f = DmeSeq22Facts(false);
+            ScopeStandPullFacts(r, f);
+            Tick(r, f);
+            ms += kTickMs;
+        }
+        CHECK(r.step == 2 && ms <= kSpawnHoldMs + 2 * kTickMs);
+    }
+    // Filled: holds at the stand; never "pack cleared"; at 180 s the row's pull goes out on 11464 where it walks.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = DmeSeq22Facts(true);
+        ScopeStandPullFacts(r, f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "patrol pull: the pack's formation 0x000000000000003e is alive out of sight: waiting at the stand for it to come round");
+        std::string order;
+        std::uint32_t ms = kTickMs;
+        while (order.empty() && r.step == 1 && r.state == State::Running && ms < kStandPullWaitMs)
+        {
+            Facts g = DmeSeq22Facts(true);
+            ScopeStandPullFacts(r, g);
+            order = Tick(r, g);
+            ms += kTickMs;
+        }
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(order == "pullback 68");
+        CHECK(ms == 2 * kPatrolPullCycleMs + kTickMs);
+        CHECK(r.packRepulls == 1 && r.pulls == 1);
+        CHECK(r.note.find("did not come within sight of the stand in 180 s: pulling 11464 0x0000000000000044") != std::string::npos);
+    }
+    // Filled: the group comes round into shot with sight: the stand pull fires on it.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = DmeSeq22Facts(true);
+        ScopeStandPullFacts(r, f);
+        CHECK(Tick(r, f).empty());
+        Facts came = DmeSeq22Facts(true);
+        came.units = {PatrolUnit(68, 11464, 22.0f, 0x3e)};
+        came.units.front().spawnOwned = true;
+        came.packNearestLeft = UnitFact();
+        came.stepPackSpawns.front().readLeft = false;
+        ScopeStandPullFacts(r, came);
+        CHECK(Tick(r, came) == "pullback 68");
+        CHECK(r.step == 1);
+    }
+    // A boss row (11464 a plan boss), or straggler pull on: the stand pull's 600 s, then the pause; never cleared.
+    for (int variant = 0; variant < 2; ++variant)
+    {
+        DungeonPlan bossy = PatrolPullPlan();
+        if (variant == 0)
+        {
+            PlanStep boss = Step(PlanStepKind::Boss, 200);
+            boss.entry = 11464;
+            bossy.steps.push_back(boss);
+        }
+        Run r = Start(&bossy, 1);
+        std::string order;
+        std::uint32_t ms = 0;
+        while (r.step == 1 && r.state == State::Running && ms < kStandPullWaitMs + kTickMs)
+        {
+            Facts f = DmeSeq22Facts(true);
+            f.stragglerPull = variant == 1;
+            ScopeStandPullFacts(r, f);
+            std::string const o = Tick(r, f);
+            if (!o.empty() && order.empty())
+                order = o;
+            ms += kTickMs;
+        }
+        CHECK(r.state == State::Paused && r.step == 1 && order.empty());
+        CHECK(r.note.find("did not come within sight of the stand in 600 s") != std::string::npos);
+    }
+    // Filled but no unit of the group known (the nearest Left unit is another formation's): it holds to 600 s and
+    // pauses; never "pack cleared".
+    {
+        Run r = Start(&plan, 1);
+        std::uint32_t ms = 0;
+        while (r.step == 1 && r.state == State::Running && ms < kStandPullWaitMs + kTickMs)
+        {
+            Facts f = DmeSeq22Facts(true);
+            f.packNearestLeft.formation = 0x99;
+            ScopeStandPullFacts(r, f);
+            CHECK(Tick(r, f).empty());
+            ms += kTickMs;
+        }
+        CHECK(r.state == State::Paused && r.step == 1);
+    }
+}
+
+// #942 r9 (DME seq 5/22, 12-07): a stand-pull row's point lies 73-80 yd from its stand, past kSeeYd, so f.seen is false
+// at the stand. The row does not hop toward the point (it walked off the stand, 'approaching the pack'): it holds at the
+// stand and the gate decides. Away from the stand, with the gate spent, or on a row that is no stand pull: the
+// approach as before.
+static void TestStandPullUnseenPointHoldsAtTheStand()
+{
+    // The approach as before: ApproachHop's notes (a hop, or its no-way stand search on these facts).
+    auto Approached = [](const Run& r)
+    { return Has(r.note, "approaching the pack") || Has(r.note, "no walkable path toward the pack"); };
+    DungeonPlan plan = PatrolPullPlan();
+    Facts f = PatrolPullFacts(22.0f);
+    f.seen = false;
+    f.units.clear();
+    f.standPatrols.clear();
+    f.standPullOwnRead = {100};
+    f.standPullOwnAlive = {100};
+    {
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.rfind("patrol pull:", 0) == 0);
+        CHECK(r.note.find("approaching") == std::string::npos);
+        CHECK(r.standPullAwayWhy.find("0x0000000000000064 away") != std::string::npos);
+        // r10: in a fight StandPullAwayWait decides nothing, so the capture keeps no stale reason.
+        Facts fight = f;
+        fight.anyInCombat = true;
+        CHECK(!StandPullAwayWait(r, fight, kTickMs));
+        CHECK(r.standPullAwayWhy.empty());
+    }
+    // Nothing of the pack alive away and nothing listed: the gate's own wait at the stand, never 'pack cleared' unseen;
+    // once the 600 s are spent the row approaches the point (no new pause).
+    {
+        Facts none = f;
+        none.standPullOwnAlive.clear();
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, none).empty());
+        CHECK(r.step == 1 && r.note.rfind("patrol pull: the pack's point is", 0) == 0);
+        while (r.standPullMs < kStandPullWaitMs && r.state == State::Running && r.step == 1)
+            Tick(r, none);
+        CHECK(r.state == State::Running && r.step == 1);
+        Tick(r, none);
+        CHECK(r.state == State::Running && Approached(r));
+    }
+    // A unit of the pack in shot while the point is out of sight: the gate's stand pull fires on it. The glue reads the
+    // row's creatures at the stand while the point is unseen (TbRunFactsPure UnseenStandPullRead, #942 r10; pinned in
+    // forever/tools/test_run_facts.cpp), so f.units carries it with f.seen false.
+    {
+        Facts inShot = f;
+        inShot.units = {PatrolUnit(9, 14750, 22.0f, 100)};
+        inShot.standPatrols = {inShot.units.front()};
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, inShot) == "pullback 9");
+    }
+    // Nothing of the pack in shot, a unit of the own formation known out of shot (the glue's unseen read fills
+    // packNearestLeft with its formation): the bounded wait (two loops, 180 s), then the row's pull goes out on it where
+    // it walks; no pause.
+    {
+        Facts known = f;
+        known.packClearRepulls = 3;
+        known.packNearestLeft = PatrolUnit(68, 11368, 30.0f, 100);
+        known.packNearestLeft.x = -12236.3f;
+        known.packNearestLeft.y = -1487.0f;
+        Run r = Start(&plan, 1);
+        std::string order;
+        std::uint32_t ms = 0;
+        while (order.empty() && r.state == State::Running && r.step == 1 && ms < kStandPullWaitMs)
+        {
+            order = Tick(r, known);
+            ms += kTickMs;
+        }
+        CHECK(r.state == State::Running && r.step == 1 && order == "pullback 68");
+        CHECK(ms == 2 * kPatrolPullCycleMs + kTickMs);
+        CHECK(Has(r.note, "pulling 11368 0x0000000000000044 where it walks"));
+    }
+    // The lead bot off the stand (past kHoldReturnYd): the approach as before.
+    {
+        Facts off = f;
+        off.leadX += 12.0f;
+        Run r = Start(&plan, 1);
+        Tick(r, off);
+        CHECK(Approached(r));
+    }
+    // A pull row that is no stand pull: unchanged, it approaches.
+    {
+        DungeonPlan plainPlan = PatrolPullPlan();
+        plainPlan.steps[1].flags = 0;
+        Run r = Start(&plainPlan, 1);
+        Tick(r, f);
+        CHECK(Approached(r));
+    }
+}
+
+// #942 r9: after the gate is spent, a nearest Left unit of ANOTHER formation does not clear a row whose own formation is
+// alive out of sight: it waits once more on the same bound (two loops, 180 s, straggler pull off and no plan boss), then
+// the clear rules decide as before (no new pause). A member listed but passed is no sign its formation is here.
+static void TestStandPullAwayWaitOwnFormationDecides()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    {
+        Run r = Start(&plan, 1);
+        r.standPullMs = kStandPullWaitMs;
+        std::uint32_t ms = 0;
+        while (r.step == 1 && r.state == State::Running && ms < 2 * kPatrolPullCycleMs - kTickMs)
+        {
+            Facts f = DmeSeq22Facts(true);
+            f.packNearestLeft.formation = 0x99;
+            ScopeStandPullFacts(r, f);
+            CHECK(Tick(r, f).empty());
+            ms += kTickMs;
+        }
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(r.note.find("is another formation's): waiting at the stand") != std::string::npos);
+        CHECK(r.standPullAwayWhy.find("known other formation 0x0000000000000099") != std::string::npos);
+        while (r.step == 1 && r.state == State::Running && ms < kStandPullWaitMs)
+        {
+            Facts f = DmeSeq22Facts(true);
+            f.packNearestLeft.formation = 0x99;
+            ScopeStandPullFacts(r, f);
+            Tick(r, f);
+            ms += kTickMs;
+        }
+        CHECK(r.step == 2 && r.state == State::Running && ms > 2 * kPatrolPullCycleMs && ms <= 2 * kPatrolPullCycleMs + kSpawnHoldMs + 2 * kTickMs);
+    }
+    // A member of the formation listed but passed (a pull that drew no fight): not 'listed', the row waits for it.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.standPatrols.clear();
+        f.standPullOwnAlive = {100};
+        r.passed.insert(9);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(r.note == "patrol pull: the pack's formation 0x0000000000000064 is alive out of sight: waiting at the stand for it to come round");
+    }
+    // #942 r10: a member listed and closed for any other reason (out of reach) still stands in the read: its formation is
+    // listed, the row does not wait for it (the pre-r9 clear).
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.standPatrols.clear();
+        f.standPullOwnAlive = {100};
+        r.unreachable.insert(9);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.note == "pack skipped, not cleared: 1 units out of reach");
+    }
+    // The same member read as residue (past the radius, in the band) and out of reach: closed for the residue pull, yet
+    // its formation is listed: the row clears as before r9 (r9 waited for the formation, then paused at 600 s).
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        f.standPatrols.clear();
+        f.packResidue = f.units;
+        f.units.clear();
+        f.standPullOwnAlive = {100};
+        r.unreachable.insert(9);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(Has(r.note, "pack cleared"));
+    }
+}
+
+// #942 r7: an escort of another entry walking in the pick's own formation (a mixed-entry formation; Forever's standPatrols
+// carry the formation now) is no other patrol: the in-shot pull goes out at once, not after 180 s.
+static void TestStandPullEscortOfThePicksFormationDoesNotHold()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.standPatrols = {PatrolUnit(21, 11360, 20.0f, 100)}; // escort, another entry, the pick's formation 100
+    CHECK(Tick(r, f) == "pullback 9");
+    Run other = Start(&plan, 1);
+    Facts g = PatrolPullFacts(22.0f);
+    g.standPatrols = {PatrolUnit(21, 11360, 20.0f, 200)}; // the same creature in another formation holds
+    CHECK(Tick(other, g).empty());
 }
 
 // The stand-pull pull row's see range: a waypoint patroller (or a follower of one) 44 yd from a 4 yd radius is
@@ -53808,6 +54467,12 @@ int main()
     TestPatrolStandPullWalksBackToTheStand();
     TestPatrolStandPullGathersWhileItWaits();
     TestPatrolStandPullNoRangedPullPullsAsBefore();
+    TestPatrolStandPullHoldsAndFiresWithForeverKeys();
+    TestStandPullRowStandReadAnsweredOrdersOut();
+    TestPatrolStandPullForeverShapedFacts();
+    TestPatrolStandPullNeverInShotFallsBackOnForever();
+    TestPatrolStandPullOtherPatrolHoldsOutOfShotOnForever();
+    TestPatrolStandPullLanePatrollerHoldsInShotOnForever();
     TestPatrolStandPullCeilingPauses();
     TestPatrolStandPullSkipsAStaticUnitOutOfShot();
     TestPatrolStandPullStaticUnitDoesNotHideAPatrol();
@@ -53819,6 +54484,7 @@ int main()
     TestPatrolStandPullStaticClearanceChecksEverySetUnit();
     TestPatrolStandPullStaticClearanceSkipsANonPullableUnit();
     TestPatrolStandPullStaticUnitCeilingPauses();
+    TestPatrolStandPullStaticClearanceBoundedOnForever();
     TestPatrolStandPullParamSetsTheClearance();
     TestPatrolStandPullOffInCombat();
     TestPlainPullIgnoresOtherPatrols();
@@ -53828,6 +54494,10 @@ int main()
     TestScopeStandPullFactsKeepsThePacksFormations();
     TestStandPullWaitsForItsFormationOutOfSight();
     TestStandPullAwayWaitPausesOnce();
+    TestStandPullOwnGroupAwayHoldsOnForever();
+    TestStandPullUnseenPointHoldsAtTheStand();
+    TestStandPullAwayWaitOwnFormationDecides();
+    TestStandPullEscortOfThePicksFormationDoesNotHold();
     TestSkippedBossNamedInDoneNoteAliveElsewhere();
     TestSkippedBossNamedInDoneNotePassedBySpot();
     TestDoneNoteUnchangedWithNoSkippedBoss();

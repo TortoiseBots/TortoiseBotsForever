@@ -44,7 +44,7 @@ class CorpsePackGlue(unittest.TestCase):
         self.assertIn("f.corpseReach.push_back(reach);", read)
         self.assertIn("f.corpseRead = true;", read)
         call = block(facts, "// The corpse regroup's own pack read around the dead lead bot's body",
-                     'NotKnownField(c, "leadShotYd")')
+                     '// The stand pull\'s shot (#942')
         self.assertIn("rec.run.corpseScanWanted && c.lead->IsInWorld()", call)
         self.assertNotIn("c.lead->IsAlive()", call)  # the lead is dead: the read is serviced for it
         self.assertIn("ReadCorpseFacts(c, rec.run.corpseScanX, rec.run.corpseScanY, rec.run.corpseScanZ, f);", call)

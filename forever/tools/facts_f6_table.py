@@ -52,7 +52,8 @@ put("directPathCrossesPack", N, "false: the test needs the live list of uncleare
 put("approachIncomplete approachKnown approachRead approachX approachY approachZ seen leadPathGood leadIsland", F, "one PathGenerator query toward the step point (PathGenerator.h:119/100/102); a path that cannot be read: leadPathGood=false, approachKnown=false")
 put("units patrollers packResidue packNearestLeft packNearestLeftRead", F, "grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation")
 put("hopUnits", F, "Trinity::AnyUnfriendlyUnitInObjectRangeCheck Grids/Notifiers/GridNotifiers.h:1190 + Cell::VisitAllObjects, IsWithinLOSInMap Object.h:364, at most 4 path queries")
-put("leadShotYd", N, "0: the tank's ranged shot range is not read (pull stand is forced off)")
+put("leadShotYd", F, "PullStrategy::GetRangedOpeningRange of the lead bot, on an authored stand-pull step only (fx::LeadShotYd, #942); 0 elsewhere and under 20 yd")
+put("shotStandGuid", F, "no firing-stand reader: a stand request reads as none found (fx::AnswerShotStandUnread, #942)")
 # ---- C yes ----
 put("bossSearchRead bossSearchAlive bossSearchAliveEntry bossAliveX bossAliveY bossAliveZ bossSearchDead bossSearchUnloaded bossSearchOwnDead bossSearchCorpseGuid bossSearchCorpseX bossSearchCorpseY bossSearchCorpseZ", F, "the matched spawns of the boss entry (S5 unit rows): Map::GetCreatureBySpawnId, respawn time, Map::IsGridLoaded Map.h:281")
 put("bossSearchNoSpawn bossSearchEventOff bossSearchEventId bossSearchEventName", N, "false/0: no spawn-less or game-event read (the RFC bosses are plain spawns with unit rows)")
