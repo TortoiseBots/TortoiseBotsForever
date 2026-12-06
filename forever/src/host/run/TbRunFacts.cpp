@@ -576,6 +576,26 @@ bool IsFleeingMob(Unit* unit)
     }
 }
 
+// The formation a creature walks in, as one handle for every member (UnitFact::formation, #942): its CreatureGroup's
+// leader (CreatureGroups.h GetLeader; the leader's own spawn looked up by spawn id when the group holds no leader
+// object now), else the creature itself (a creature in no group is a formation of one). A group whose leader the map
+// does not hold reads as kFormationSpawnTag | the leader's spawn id: the same for every member on the tick.
+constexpr std::uint64_t kFormationSpawnTag = std::uint64_t(1) << 62;
+std::uint64_t FormationOf(Ctx& c, Creature* creature)
+{
+    if (!creature)
+        return 0;
+    CreatureGroup* const group = creature->GetFormation();
+    if (!group)
+        return c.H(creature->GetGUID());
+    if (Creature* leader = group->GetLeader())
+        return c.H(leader->GetGUID());
+    if (c.map)
+        if (Creature* leader = c.map->GetCreatureBySpawnId(group->GetLeaderSpawnId()))
+            return c.H(leader->GetGUID());
+    return group->GetLeaderSpawnId() ? kFormationSpawnTag | std::uint64_t(group->GetLeaderSpawnId()) : 0;
+}
+
 fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
 {
     fx::CreatureObs o;
@@ -598,6 +618,10 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
         if (Creature* leader = group->GetLeader())
             if (leader != creature)
                 o.followsWaypointLeader = leader->IsAlive() && leader->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE;
+    // Its formation, read on a stand-pull pull row only (fx::ReadStepCreatures keeps it there alone; no leader handle
+    // is taken for any other row's reads).
+    if (c.rec && DungeonRun::StandPullPullRow(c.rec->run))
+        o.formation = FormationOf(c, creature);
     o.airborne = creature->CanFly() || creature->IsFlying() || creature->IsHovering();
     o.hostile = !sServerFacade.IsFriendlyTo(creature, c.lead);
     o.stealthed = IsStealthed(creature);
@@ -1633,6 +1657,46 @@ public:
         return !out.empty();
     }
 
+    // A stand-pull pull row's own spawns (fx::StandPullOwnObs, #942): fx::StandPullOwnSpawnIds picks them (its exactly
+    // matched spawns; of an entry its unit rows name, those alone; of another entry it names, the indexed spawns whose
+    // spawn point lies within its radius + kSpawnOwnTolYd that no later step owns), each resolved by spawn id on the map:
+    // the formation its creature walks in and whether a member of it is alive (CreatureGroup::HasAliveMembers; a
+    // creature in no group: itself). Map lookups only, no database query.
+    bool StandPullOwn(ai::PlanStep const& step, std::vector<fx::StandPullOwnObs>& out) override
+    {
+        if (!_c.map)
+            return false;
+        std::vector<std::uint32_t> matched;
+        for (StepPackSpawn const& row : _packSpawnRows)
+            matched.push_back(row.spawnId);
+        std::unordered_set<std::uint32_t> authoredEntries;
+        for (auto const& authored : _authored)
+            authoredEntries.insert(authored.first);
+        float const reach = step.radius + DungeonRun::kSpawnOwnTolYd;
+        std::vector<fx::StandPullSpawnNear> near;
+        for (SpawnAround const& around : SpawnsAroundOnMap(_c.map, step.x, step.y, step.z, reach, reach))
+        {
+            fx::StandPullSpawnNear s;
+            s.spawnId = around.spawnId;
+            s.entry = around.entry;
+            s.x = around.x; s.y = around.y; s.z = around.z;
+            near.push_back(s);
+        }
+        DungeonRun::Run const& run = _c.rec->run;
+        std::vector<std::uint32_t> const spawnIds =
+            fx::StandPullOwnSpawnIds(step, run.plan, run.step, _f.team, matched, authoredEntries, near);
+        for (std::uint32_t spawnId : spawnIds)
+            if (Creature* creature = _c.map->GetCreatureBySpawnId(spawnId))
+            {
+                fx::StandPullOwnObs o;
+                o.formation = FormationOf(_c, creature);
+                CreatureGroup* const group = creature->GetFormation();
+                o.alive = group ? group->HasAliveMembers() : creature->IsAlive();
+                out.push_back(o);
+            }
+        return !out.empty();
+    }
+
     // wait_clear: its guard spawns by spawn id (the constructor listed them). A spawn that walks its own waypoint path
     // (the spawn's own creature_addon PathId != 0) leaves the row as it walks and guards
     // nothing; every other movement type, a follower of a waypoint leader included, stays bound to its spawn.
@@ -2384,6 +2448,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     if (f.leadAlive)
         f.doors = InstanceDoors(rec.run.plan->map);
     ReadStep(c, f);
+    // A stand-pull pull row: only its own formations' units (DungeonRun::ScopeStandPullFacts, the Turtle glue's call right
+    // after the read; #942): units, residue and patrollers of another formation are dropped, the pack's formations are
+    // kept for the step. Every other row is left as read.
+    DungeonRun::ScopeStandPullFacts(rec.run, f);
     // The rescue's own point read, only while the run asks for it (one grid scan per request, never per tick). An approach skip
     // whose point is in sight by now is dropped by the policy before any read (StrandedTeleportTick) only until it is approved:
     // once its members are moving the skip goes on, and the lead bot's own send is judged on this read, so it is serviced then.
@@ -2396,7 +2464,87 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     // The corpse regroup's own pack read around the dead lead bot's body (Run::corpseScanWanted).
     if (rec.run.corpseScanWanted && c.lead->IsInWorld())
         ReadCorpseFacts(c, rec.run.corpseScanX, rec.run.corpseScanY, rec.run.corpseScanZ, f);
-    NotKnownField(c, "leadShotYd");
+    // The stand pull's shot (#942, Commander.cpp ReadPullStand): the lead bot's ranged opening range from its own pull
+    // strategy, on an authored stand-pull step only (fx::LeadShotYd); 0 everywhere else, so plain pulls are unchanged.
+    // No firing-stand reader on ForeverCore: a stand request reads as none found (fx::AnswerShotStandUnread).
+    if (DungeonRun::AuthoredStandStep(rec.run) && c.lead->IsAlive() && c.lead->IsInWorld())
+    {
+        PlayerbotAI* const leadAi = PlayerbotAIStorage::Instance().GetAI(c.lead);
+        ai::PullStrategy* const pull = leadAi ? ai::PullStrategy::Get(leadAi) : nullptr;
+        // (GetRangedOpeningRange -> GetRangedBlocker may equip ammo on the lead bot here, as GetPullActionName already does.)
+        f.leadShotYd = fx::LeadShotYd(true, pull ? pull->GetRangedOpeningRange() : 0.0f);
+        // ... and, with a shot, what the gate judges each listed unit by (fx::FillStandPullUnits): the lead bot sees it
+        // (the core's IsWithinLOSInMap, as the hop read and the healer-sight read ask it) and it walks a patrol (the
+        // same WAYPOINT reads as ObserveCreature). Map thread, no database query.
+        fx::FillStandPullUnits(f, [&c](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
+        {
+            ObjectGuid guid;
+            if (!handle || !c.state || !c.state->handles.Resolve(handle, guid))
+                return;
+            Creature* const creature = ObjectAccessor::GetCreature(*c.lead, guid);
+            if (!creature || !creature->IsInWorld() || !creature->IsAlive())
+                return;
+            o.read = true;
+            o.ownWaypoint = creature->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE;
+            if (CreatureGroup* group = creature->GetFormation())
+                if (Creature* leader = group->GetLeader())
+                    o.followsWaypointLeader = leader != creature && leader->IsAlive() &&
+                        leader->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE;
+            if (wantLos)
+            {
+                ++c.R().losQueries;
+                o.los = IsWithinLOSInMapCompat(c.lead, creature);
+            }
+        });
+        // ... and, on a stand-pull PULL row with a shot out of combat (fx::StandPatrolsWanted), the other patrols the gate's
+        // clearance waits for (Facts::standPatrols, #943): one grid scan of unfriendly units around the lead bot (the hop
+        // and wait_clear search) out to fx::StandPatrolScanYd, the same WAYPOINT reads as above; no sight query, no
+        // database query. fx::FillStandPatrols keeps the patrols on the row's floor, not the row's own, the nearest 16.
+        ai::PlanStep const* const row = DungeonRun::Current(rec.run);
+        if (row && fx::StandPatrolsWanted(f, rec.run))
+        {
+            float const range = fx::StandPatrolScanYd(f);
+            std::list<Unit*> around;
+            Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(c.lead, c.lead, range);
+            Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(c.lead, around, check);
+            ++c.R().gridScans;
+            Cell::VisitAllObjects(c.lead, searcher, range);
+            std::vector<fx::StandPatrolObs> seen;
+            for (Unit* unit : around)
+            {
+                if (seen.size() >= 4 * fx::kMaxListed)
+                {
+                    ++c.R().listsCut;
+                    break;
+                }
+                Creature* const creature = unit->ToCreature();
+                if (!creature || !creature->GetOwnerGUID().IsEmpty() || !creature->IsAlive() || creature->IsInCombat() ||
+                    !c.lead->IsHostileTo(creature) || (c.judge && !c.judge->IsValidAttackTarget(creature)))
+                    continue;
+                fx::StandPatrolObs o;
+                o.alive = true;
+                o.hostile = true;
+                o.ownWaypoint = creature->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE;
+                if (CreatureGroup* group = creature->GetFormation())
+                    if (Creature* leader = group->GetLeader())
+                        o.followsWaypointLeader = leader != creature && leader->IsAlive() &&
+                            leader->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE;
+                if (!o.ownWaypoint && !o.followsWaypointLeader)
+                    continue;
+                o.handle = c.H(creature->GetGUID());
+                o.entry = creature->GetEntry();
+                o.x = creature->GetPositionX();
+                o.y = creature->GetPositionY();
+                o.z = creature->GetPositionZ();
+                o.distLead = c.lead->GetDistance(creature);
+                o.attackable = true; // the judge's IsValidAttackTarget above
+                o.formation = FormationOf(c, creature); // its pick's escort is the row's own (fx::FillStandPatrols)
+                seen.push_back(o);
+            }
+            fx::FillStandPatrols(f, rec.run, row->z, seen);
+        }
+    }
+    fx::AnswerShotStandUnread(f, rec.run.shotStandFor);
     NotKnownField(c, "members.actedMs(exact)");
     return finish(true);
 }

@@ -112,12 +112,12 @@ approachZ	1771	A	filled	5	one PathGenerator query toward the step point (PathGen
 leadIsland	1776	A	filled	2	one PathGenerator query toward the step point (PathGenerator.h:86/100/102); a path that cannot be read: leadPathGood=false, approachKnown=false
 leadPathGood	1777	A	filled	1	one PathGenerator query toward the step point (PathGenerator.h:86/100/102); a path that cannot be read: leadPathGood=false, approachKnown=false
 goodSpotCut	1781	check	notknown	1	default: the stall fallback reads (second island sign, stay-walk back-off, swim line) are not ported
-units	1782	A	filled	47	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
-patrollers	1790	A	filled	11	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
-standPatrols	1794	no	skipped	1	not read by an RFC run (step read: units, pack, approach, path, floor): the Facts() default stands
-standPullOwnRead	1798	no	skipped	1	not read by an RFC run (firing stand, shot, stand-pull): the Facts() default stands
-standPullOwnAlive	1799	no	skipped	1	not read by an RFC run (firing stand, shot, stand-pull): the Facts() default stands
-packResidue	1802	A	filled	13	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
+units	1782	A	filled	47	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942)
+patrollers	1790	A	filled	11	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942)
+standPatrols	1794	no	filled	1	on a stand-pull pull row with a shot, out of combat (fx::StandPatrolsWanted, #943): one grid scan of unfriendly units (AnyUnfriendlyUnitInObjectRangeCheck) out to max(kStandPullClearMaxYd, shot + kStandPullPathClearYd); hostile, alive, out of combat, WAYPOINT or a living WAYPOINT leader's follower, on the row's floor (lead/row z band +-kPackResidueZYd), not the row's own, the 16 nearest (fx::FillStandPatrols)
+standPullOwnRead	1798	no	filled	1	on a stand-pull pull row, the lead alive (fx::StandPullOwnWanted, #942): the formations (FormationOf) of the row's own spawns (fx::StandPullOwnSpawnIds: its matched spawns; of an entry no unit row names, the spawns in radius + kSpawnOwnTolYd no later step owns), resolved by spawn id (Map::GetCreatureBySpawnId), each once (fx::FillStandPullOwn)
+standPullOwnAlive	1799	no	filled	1	the standPullOwnRead formations with a member alive (CreatureGroup::HasAliveMembers; no group: the creature), each once (fx::FillStandPullOwn, #942)
+packResidue	1802	A	filled	13	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942)
 packClearMarginYd	1805	A	config	12	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 packClearRepulls	1806	yes	config	4	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 stragglerPull	1809	no	forced	1	forced off whatever the conf says: the readers of these features (aggro estimate, firing stand, totems, nests, straggler pull) are not ported
@@ -236,8 +236,8 @@ standClearance	1988	A	forced	2	forced off whatever the conf says: the readers of
 standDiscipline	1993	A	forced	4	forced off whatever the conf says: the readers of these features (aggro estimate, firing stand, totems, nests, straggler pull) are not ported
 walkBackAfterWonFight	1999	A	config	2	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 retreatAt2Dead	2002	A	config	1	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
-leadShotYd	2007	A	notknown	10	0: the tank's ranged shot range is not read (pull stand is forced off)
-shotStandGuid	2013	no	skipped	1	not read by an RFC run (firing stand, shot, stand-pull): the Facts() default stands
+leadShotYd	2007	A	filled	10	PullStrategy::GetRangedOpeningRange of the lead bot, on an authored stand-pull step only (fx::LeadShotYd, #942); 0 elsewhere and under 20 yd
+shotStandGuid	2013	no	filled	1	no firing-stand reader: a stand request reads as none found (fx::AnswerShotStandUnread, #942)
 shotStandKnown	2014	no	skipped	5	not read by an RFC run (firing stand, shot, stand-pull): the Facts() default stands
 shotStandX	2015	no	skipped	1	not read by an RFC run (firing stand, shot, stand-pull): the Facts() default stands
 shotStandY	2015	no	skipped	1	not read by an RFC run (firing stand, shot, stand-pull): the Facts() default stands

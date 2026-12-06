@@ -283,6 +283,36 @@ float PullStrategy::GetRange() const
     return range;
 }
 
+float PullStrategy::GetRangedOpeningRange() const
+{
+    std::string spell = pullActionName;
+    if (spell.empty() || spell == "reach pull")
+        return 0.0f;
+    if (spell == "shoot")
+    {
+        // No target distance: the dead zone is the stand's business, not the weapon's.
+        if (GetRangedBlocker() != PullRangedBlocker::None)
+            return 0.0f;
+        const Item* weapon = ai->GetBot()->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+        spell = ShootSpellOf(weapon ? weapon->GetTemplate() : nullptr);
+    }
+    else
+    {
+        // As GetPullActionName: a feral druid opens with Faerie Fire (Feral).
+        if (ai->GetBot()->GetClass() == CLASS_DRUID && spell == "faerie fire" && ai->HasSpell("faerie fire (feral)") &&
+            (ai->HasStrategy("tank feral", BotState::BOT_STATE_COMBAT) || ai->HasStrategy("dps feral", BotState::BOT_STATE_COMBAT)))
+            spell = "faerie fire (feral)";
+        if (!ai->HasSpell(spell))
+            return 0.0f;
+    }
+    float range = 0.0f;
+    if (ai->GetSpellRange(spell, &range))
+        range -= CONTACT_DISTANCE;
+    else
+        range = (pullActionName == "shoot") ? ai->GetRange("shoot") : ai->GetRange("spell");
+    return range > 0.0f ? range : 0.0f;
+}
+
 std::string PullStrategy::GetPreActionName() const
 {
     std::string modPullActionName = preActionName;

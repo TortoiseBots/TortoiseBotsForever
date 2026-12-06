@@ -39,6 +39,14 @@ ai::DungeonPlan const* PlanOfMember(Player* member);
 // started a fight yet.
 bool FightAnchorOfMember(Player* member, float& x, float& y, float& z);
 
+// #945: the stand-pull leash of the running run this player leads or is bound to (DungeonRun::StandLeashFor): the
+// stand, how long the fight has run, whether the run's tank (its lead bot, on the member's map) is alive and in combat
+// now, and the key of the tank's victim (0: none). False: no running run, or no leash (the bot moves as before).
+// Read by the member's own reach (ReachTargetActions.cpp StandPullLeashVerdict). Like FightAnchorOfMember it reads the
+// run table with no lock: the table is written only by the world thread while every map is idle (see the top of this file).
+bool StandLeashOfMember(Player* member, float& x, float& y, float& z, uint32_t& fightMs, bool& tankFighting,
+    uint64_t& tankTarget);
+
 // The live packs around a runner a run member's own AI is chasing (the same read as the run's flee scan,
 // TbRunFacts.cpp ReadRunnerPacks), each with its position and the aggro reach it holds the runner within
 // (ai::RunnerPackReach). The run's own pulled pack (Run::joinerPack) is already left out. False when the member is in

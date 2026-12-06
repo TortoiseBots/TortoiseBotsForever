@@ -446,6 +446,9 @@ struct CreatureObs
     float spawnX = 0.0f, spawnY = 0.0f, spawnZ = 0.0f;
     bool ownWaypoint = false;       // its default movement type is WAYPOINT
     bool followsWaypointLeader = false;
+    // The formation it walks in (fx::FormationOf: its CreatureGroup's leader handle, or its own handle when it walks in
+    // none; 0: not read). Kept on the facts on a stand-pull pull row only (UnitFact::formation, ScopeStandPullFacts).
+    std::uint64_t formation = 0;
     // The step's authored spawn identity: the step has a resolved unit row of this creature's entry, and this
     // creature's own spawn row is one of the step's rows (PullReadIn::stepAuthoredSpawn/authoredSpawn).
     bool stepAuthoredSpawn = false;
@@ -603,6 +606,10 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
     using namespace DungeonRun;
     bool const boss = step.kind == ai::PlanStepKind::Boss;
     bool const pullStep = step.kind == ai::PlanStepKind::Pull;
+    // A stand-pull pull row that is the run's own step: its units carry their formation and whether their spawn lies in
+    // its radius (ScopeStandPullFacts scopes the read to the pack's formations; StandPullAwayWait, the gate's own-
+    // formation skip and FillStandPatrols tell the pack from another patrol by it), as the Turtle glue's read did.
+    bool const standPull = pullStep && DungeonRun::StandPullPullRow(run) && DungeonRun::Current(run) == &step;
     float bossCorpseFromSpot = 0.0f;
     if (boss && own.known)
     {
@@ -653,7 +660,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.hostile = c.hostile;
         u.evading = c.evading;
         u.fleeing = c.fleeing;
-        u.spawnOwned = spawnOwned;
+        u.spawnOwned = spawnOwned || (standPull && SpawnOwned(read, step.radius));
+        u.formation = standPull ? c.formation : 0;
         u.spawnYd = read.spawnYd;
         u.hasSpawn = c.hasSpawn;
         u.spawnX = c.spawnX;
@@ -733,6 +741,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                         f.packNearestLeft.x = c.x;
                         f.packNearestLeft.y = c.y;
                         f.packNearestLeft.z = c.z;
+                        f.packNearestLeft.formation = standPull ? c.formation : 0; // StandPullAwayWait pulls it
                         f.packNearestLeftRead = read;
                     }
                     continue;
@@ -784,6 +793,11 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.ccRemainMs = c.ccRemainMs;
         u.ccImmune = c.ccImmune;
         u.attackable = c.attackable;
+        if (standPull)
+        {
+            u.formation = c.formation;
+            u.spawnOwned = SpawnOwned(read, step.radius);
+        }
         if (residue)
         {
             u.x = c.x;
@@ -1098,6 +1112,253 @@ inline void ReadLeadFacts(Facts& f, LeadObs const& l)
             f.leadAttacker = l.attacker;
         f.leadReaching = l.reaching;
         f.reachAggro = l.reachAggro;
+    }
+}
+
+// ---- the stand pull's shot (#942) ----
+// The shortest ranged opening the stand pull takes as a shot: a melee-range opener (a paladin's 10 yd Judgement) would
+// hold a stand-pull row until a patrol walked into the tank, so it reads as no ranged pull and the row pulls as before.
+constexpr float kLeadShotMinYd = 20.0f;
+
+// Facts::leadShotYd: the lead bot's ranged opening range (PullStrategy::GetRangedOpeningRange), read on an authored
+// stand-pull step only (DungeonRun::AuthoredStandStep: a pull or boss row with kPlanFlagStandPull and its stand). Every
+// other row keeps 0, so the pull stand rule, the stand discipline and the hop rule (PullStandOn / PullStandRuleOn /
+// HoldForShot) change nothing on a plain pull, whatever their keys say. 0 too under kLeadShotMinYd.
+inline float LeadShotYd(bool standStep, float openingRange)
+{
+    return standStep && openingRange >= kLeadShotMinYd ? openingRange : 0.0f;
+}
+
+// The firing-stand read (Run::shotStandFor) has no ForeverCore reader: the request is answered as read and not found
+// (shotStandKnown false, nothing blocked), so HoldForShot takes its "no firing stand found" branch and the order goes
+// out on the next tick, never the "reading a firing stand" hold every tick until the step pauses.
+inline void AnswerShotStandUnread(Facts& f, std::uint64_t wanted)
+{
+    if (wanted && f.leadShotYd > DungeonRun::kShotMarginYd)
+        f.shotStandGuid = wanted;
+}
+
+// What the stand pull reads about one unit of its row (#942): the creature resolved (`read`), the lead bot sees it
+// (asked only when `wantLos`), and its patrol role (the same two reads as ObserveCreature: its own default movement is
+// WAYPOINT, or it is a formation follower of a living WAYPOINT leader).
+struct StandPullUnitObs
+{
+    bool read = false;
+    bool los = false;
+    bool ownWaypoint = false;
+    bool followsWaypointLeader = false;
+};
+using StandPullUnitReadFn = std::function<void(std::uint64_t handle, bool wantLos, StandPullUnitObs& out)>;
+
+// UnitFact::losLead and UnitFact::patrols of a stand-pull row's units, residue and patrollers (the lists
+// PatrolStandPullGate and the boss stand pull judge), read only when the row has a shot (Facts::leadShotYd past the
+// margin: fx::LeadShotYd sets it on an authored stand-pull step with a ranged pull alone), so every other row keeps the
+// defaults and pays no sight query. The sight is asked only for a unit within the shot (a unit farther out is out of
+// shot whatever it sees). A handle the world cannot resolve keeps the defaults. Returns the sight queries asked.
+// UnitFact::cycleMs stays 0: the gate then waits kPatrolPullCycleMs (PatrolCycleWaitMs), capped at its own 600 s.
+// Nothing is read while the party fights (Facts::anyInCombat: both gates return at once then), and a unit listed twice
+// (in two lists) is read once a tick, its first answer reused.
+inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read)
+{
+    std::size_t asked = 0;
+    if (f.leadShotYd <= DungeonRun::kShotMarginYd || f.anyInCombat || !read)
+        return asked;
+    std::vector<std::pair<std::uint64_t, StandPullUnitObs>> seen; // this tick's answers by handle
+    for (std::vector<UnitFact>* const list : {&f.units, &f.packResidue, &f.patrollers})
+        for (UnitFact& u : *list)
+        {
+            bool const wantLos = u.distLead <= f.leadShotYd;
+            StandPullUnitObs o;
+            auto const it = std::find_if(seen.begin(), seen.end(),
+                [&u](const std::pair<std::uint64_t, StandPullUnitObs>& e) { return e.first == u.guid; });
+            if (it != seen.end())
+                o = it->second;
+            else
+            {
+                read(u.guid, wantLos, o);
+                seen.emplace_back(u.guid, o);
+                if (o.read && wantLos)
+                    ++asked;
+            }
+            if (!o.read)
+                continue;
+            u.losLead = wantLos && o.los;
+            u.patrols = o.ownWaypoint || o.followsWaypointLeader;
+        }
+    return asked;
+}
+
+// ---- the stand pull's other patrols (#943) ----
+// Facts::standPatrols: the other patrols PatrolStandPullGate's clearance waits for (otherPatrol: another patrol within the
+// clearance of the lead bot, or within kStandPullPathClearYd of the way the pull runs). Scholomance's first room: the
+// lane patroller 10471 (another entry than the row's) walked 18 yd south of the stand, the list was never filled on
+// ForeverCore, and the in-shot pull went out with it there: it joined the fight.
+constexpr std::size_t kMaxStandPatrols = 16; // the nearest kept; the gate wants the nearest one only
+
+// One creature of the glue's scan around the lead bot (a grid scan of unfriendly units, the hop and wait_clear search).
+struct StandPatrolObs
+{
+    std::uint64_t handle = 0;
+    std::uint32_t entry = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float distLead = 0.0f;
+    bool hostile = false;               // the lead bot is hostile to it (Unit::IsHostileTo)
+    bool alive = false;
+    bool inCombat = false;
+    bool ownWaypoint = false;           // its default movement is WAYPOINT ...
+    bool followsWaypointLeader = false; // ... or it follows a living WAYPOINT formation leader (ObserveCreature's two reads)
+    bool attackable = true;             // the party may attack it (PlayerbotAI's IsValidAttackTarget, as ReadStep reads it)
+    std::uint64_t formation = 0;        // the formation it walks in (CreatureObs::formation; 0: not read)
+};
+
+// Whether the glue scans for Facts::standPatrols this tick: a stand-pull PULL row (the gate's row; boss rows never read
+// the list) with a shot (fx::LeadShotYd past the margin), the lead bot alive, nobody fighting (the gate returns at once).
+inline bool StandPatrolsWanted(const Facts& f, const DungeonRun::Run& r)
+{
+    return f.leadAlive && !f.anyInCombat && f.leadShotYd > DungeonRun::kShotMarginYd && DungeonRun::StandPullPullRow(r);
+}
+
+// The scan's range: kStandPullClearMaxYd (the largest clearance a row may author), or the shot + kStandPullPathClearYd
+// when that is farther (a patrol 30 yd off the way of a pull at the shot's edge).
+inline float StandPatrolScanYd(const Facts& f)
+{
+    return std::max(DungeonRun::kStandPullClearMaxYd, f.leadShotYd + DungeonRun::kStandPullPathClearYd);
+}
+
+// Fills Facts::standPatrols from the scan (StandPatrolsWanted only; otherwise it stays empty): hostile, alive, out of
+// combat, walking a patrol (StandPatrolObs::ownWaypoint / followsWaypointLeader), within StandPatrolScanYd of the lead bot,
+// on the row's floor (z within kPackResidueZYd of the band between the lead bot's z and the pull row's `rowZ`: the
+// gate's own two floor tests, the lead bot's floor and the way's, lie inside it), and none of the row's own units (units,
+// residue, patrollers, any creature of their formations or of the pack's spawns' formations: the pack is not its own
+// other patrol), attackable (a waypoint trigger or an unselectable NPC never holds a row). The kMaxStandPatrols nearest,
+// nearest first. Returns how many.
+inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float rowZ, std::vector<StandPatrolObs> const& seen)
+{
+    f.standPatrols.clear();
+    if (!StandPatrolsWanted(f, r))
+        return 0;
+    float const range = StandPatrolScanYd(f);
+    float const lowZ = std::min(f.leadZ, rowZ) - DungeonRun::kPackResidueZYd;
+    float const highZ = std::max(f.leadZ, rowZ) + DungeonRun::kPackResidueZYd;
+    // The row's own: one of its units, or a creature walking in a formation of theirs or of the pack's spawns
+    // (Facts::standPullOwnRead): an escort of another entry in the pick's formation comes with the pull, it is no other
+    // patrol (a mixed-entry formation held its own row 180 s, a boss row 600 s and a pause).
+    auto own = [&f](StandPatrolObs const& o)
+    {
+        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+            for (const UnitFact& u : *list)
+                if (u.guid == o.handle || (o.formation && u.formation == o.formation))
+                    return true;
+        return o.formation &&
+            std::find(f.standPullOwnRead.begin(), f.standPullOwnRead.end(), o.formation) != f.standPullOwnRead.end();
+    };
+    std::vector<StandPatrolObs const*> kept;
+    for (StandPatrolObs const& o : seen)
+        if (o.handle && o.hostile && o.attackable && o.alive && !o.inCombat && (o.ownWaypoint || o.followsWaypointLeader) &&
+            o.distLead <= range && o.z >= lowZ && o.z <= highZ && !own(o))
+            kept.push_back(&o);
+    std::stable_sort(kept.begin(), kept.end(),
+        [](StandPatrolObs const* a, StandPatrolObs const* b) { return a->distLead < b->distLead; });
+    if (kept.size() > kMaxStandPatrols)
+        kept.resize(kMaxStandPatrols);
+    for (StandPatrolObs const* o : kept)
+    {
+        UnitFact u;
+        u.guid = o->handle;
+        u.entry = o->entry;
+        u.x = o->x;
+        u.y = o->y;
+        u.z = o->z;
+        u.distLead = o->distLead;
+        u.hostile = true;
+        u.attackable = true;
+        u.patrols = true;
+        u.formation = o->formation;
+        f.standPatrols.push_back(u);
+    }
+    return f.standPatrols.size();
+}
+
+// ---- a stand-pull pull row's own formations (#942) ----
+// One DB spawn of a stand-pull pull row (its exactly matched spawns, and the spawns of its entries whose spawn point lies
+// in its radius + kSpawnOwnTolYd), resolved on the map by spawn id: the formation its creature walks in (FormationOf) and
+// whether that formation has a member alive. A spawn the map does not hold (its body gone) is not listed.
+struct StandPullOwnObs
+{
+    std::uint64_t formation = 0;
+    bool alive = false;
+};
+
+// One indexed spawn near a stand-pull pull row (SpawnsAroundOnMap): its id, entry and spawn point.
+struct StandPullSpawnNear
+{
+    std::uint32_t spawnId = 0;
+    std::uint32_t entry = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+// The spawn ids that are a stand-pull pull row's own (#942 r8), the read's authored-spawn rule (ClassifyPullRead):
+// - its exactly matched spawns (`matched`, MatchedSpawnsOfStep), always;
+// - a spawn of an entry the step's unit rows name (`authoredEntries`): only as one of those matched spawns. Another spawn
+//   of that entry is never the row's (the read puts it in Left, so a hold on it would never end: ZG 0/41's later 10-pack);
+// - a spawn of an entry the step names (entry/entries) with no unit row: its spawn point within the row's radius +
+//   kSpawnOwnTolYd (3D), unless a later pull, boss or hold step owns it (OwnedByLaterStep at its spawn point).
+// Sorted, each once.
+inline std::vector<std::uint32_t> StandPullOwnSpawnIds(ai::PlanStep const& step, ai::DungeonPlan const* plan,
+    std::size_t stepIndex, std::uint32_t team, std::vector<std::uint32_t> const& matched,
+    std::unordered_set<std::uint32_t> const& authoredEntries, std::vector<StandPullSpawnNear> const& near)
+{
+    std::vector<std::uint32_t> ids = matched;
+    float const reach = step.radius + DungeonRun::kSpawnOwnTolYd;
+    for (StandPullSpawnNear const& s : near)
+    {
+        bool const ownEntry = s.entry == step.entry ||
+            std::find(step.entries.begin(), step.entries.end(), s.entry) != step.entries.end();
+        if (!ownEntry || authoredEntries.count(s.entry))
+            continue;
+        if (Dist3(s.x, s.y, s.z, step.x, step.y, step.z) > reach)
+            continue;
+        if (plan && ai::OwnedByLaterStep(*plan, stepIndex, s.entry, s.x, s.y, s.z, team))
+            continue;
+        ids.push_back(s.spawnId);
+    }
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    return ids;
+}
+
+// Whether the glue reads the row's own formations this tick: a stand-pull PULL row that is the run's own step, the lead
+// bot alive (the stand fills' terms).
+inline bool StandPullOwnWanted(const DungeonRun::Run& r, ai::PlanStep const* step, bool leadAlive)
+{
+    return leadAlive && step && DungeonRun::StandPullPullRow(r) && DungeonRun::Current(r) == step;
+}
+
+// Whether the glue reads a stand-pull PULL row's creatures while its point is out of sight (#942 r10): the row is the
+// run's own (StandPullOwnWanted) and the lead bot stands within kHoldReturnYd of its stand, where the policy's unseen-at-
+// stand hold pulls a unit of the pack in shot (and StandPullAwayWait pulls the nearest one it knows).
+inline bool UnseenStandPullRead(const DungeonRun::Run& r, ai::PlanStep const* step, bool leadAlive, float x, float y, float z)
+{
+    if (!StandPullOwnWanted(r, step, leadAlive))
+        return false;
+    ai::PlanStep const* const st = DungeonRun::StandPullStand(r, *step);
+    return st && ai::PlanDistance(x, y, z, st->x, st->y, st->z) <= DungeonRun::kHoldReturnYd;
+}
+
+// Facts::standPullOwnRead (every formation of the row's spawns, alive or dead) and Facts::standPullOwnAlive (those with
+// a member alive), each once; 0 (not read) is skipped. ScopeStandPullFacts keeps the pack's formations by the first, and
+// StandPullAwayWait holds the row (never "pack cleared") while one of the second is alive out of the read.
+inline void FillStandPullOwn(Facts& f, std::vector<StandPullOwnObs> const& seen)
+{
+    for (StandPullOwnObs const& o : seen)
+    {
+        if (!o.formation)
+            continue;
+        if (std::find(f.standPullOwnRead.begin(), f.standPullOwnRead.end(), o.formation) == f.standPullOwnRead.end())
+            f.standPullOwnRead.push_back(o.formation);
+        if (o.alive &&
+            std::find(f.standPullOwnAlive.begin(), f.standPullOwnAlive.end(), o.formation) == f.standPullOwnAlive.end())
+            f.standPullOwnAlive.push_back(o.formation);
     }
 }
 
@@ -1554,6 +1815,8 @@ public:
     // creature (alive, hostile, attackable, role). False = not read. A spawn the map does not know (unloaded, no
     // respawn pending) is left out (unread, never dead); one whose body is gone with a respawn pending is listed dead.
     virtual bool PackSpawns(std::vector<DungeonRun::PackSpawnFact>& /*out*/) { return false; }
+    // A stand-pull pull row's own spawns with the formation each walks in (StandPullOwnObs). False = not read.
+    virtual bool StandPullOwn(ai::PlanStep const& /*step*/, std::vector<StandPullOwnObs>& /*out*/) { return false; }
     // Hostile creatures within `range` of the lead that may be hop-pulled around (cx,cy,cz): the world applies the budget (line of sight, at most
     // kMaxHopPaths path queries) and leaves `pathRead` false on the rest.
     virtual void HopCandidates(float range, float cx, float cy, float cz, std::vector<HopObs>& out) = 0;
@@ -1742,6 +2005,11 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                 std::vector<DungeonRun::PackSpawnFact> spawns;
                 if (w.PackSpawns(spawns))
                     f.stepPackSpawns = std::move(spawns);
+                // A stand-pull pull row's own formations by its DB spawns, wherever their loop is (the pack is known
+                // before any of it is in the read's range, and after the member in the radius died).
+                std::vector<StandPullOwnObs> own;
+                if (StandPullOwnWanted(run, step, lead.alive) && w.StandPullOwn(*step, own))
+                    FillStandPullOwn(f, own);
             }
             if (boss && ownStep && !run.bossPatrolRead && !run.bossSearchWanted)
             {
@@ -1764,7 +2032,12 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             {
                 if (wantsApproach)
                     approach(step->x, step->y, step->z, true, false);
-                break;
+                // A stand-pull pull row whose point is out of sight of its stand (DME seq 5/22: 73-80 yd) holds at the
+                // stand and pulls a unit of its pack in shot from there (DungeonRunPolicy's unseen-at-stand hold, #942):
+                // with the lead bot at the stand, the row's creatures are read as on a row in sight (units, patrollers,
+                // residue, the nearest Left unit; the read's range is capped at 2 x kSeeYd). f.seen stays false.
+                if (!UnseenStandPullRead(run, step, lead.alive, lead.x, lead.y, lead.z))
+                    break;
             }
             std::vector<std::uint32_t> entries = step->entries;
             if (step->entry)

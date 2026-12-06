@@ -25,6 +25,12 @@ namespace ai
         virtual std::string GetPullActionName() const;
         std::string GetSpellName() const;
         float GetRange() const;
+        // The range of the ranged opening this bot would fire on a pull that opens from range (a pullback or a
+        // `ranged` order), whatever command is active now: its pull spell, or for a "shoot" pull the equipped ranged
+        // weapon's shot (bow/gun/crossbow/wand) when GetRangedBlocker passes. Read as GetRange reads it (the spell's
+        // max range less CONTACT_DISTANCE). 0 when it has none (no weapon, skill, spell or ammo; a spell it does not
+        // know). The run leader's stand pull reads it (Facts::leadShotYd, #942).
+        float GetRangedOpeningRange() const;
 
         virtual std::string GetPreActionName() const;
 
