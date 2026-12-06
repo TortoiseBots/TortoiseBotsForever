@@ -28318,7 +28318,8 @@ static void TestLeftoverPastTheLeashIsNamed()
 }
 
 // A unit of the same entry that stands in a later pull row's radius (the live plan's rows 2/4/6 are one entry): it is
-// that row's, even when this fight engaged it, so this step neither pulls it nor names it.
+// that row's, even when this fight engaged it, so this step neither pulls nor finishes it; the clear names it as left
+// to that row instead of dropping it silently.
 static void TestLaterRowLeftoverIsNotPulled()
 {
     DungeonPlan plan = LeftoverPlan();
@@ -28334,7 +28335,10 @@ static void TestLaterRowLeftoverIsNotPulled()
     CHECK(Tick(r, f).empty());
     CHECK(r.step == 1 && r.state == State::Running);
     CHECK(Has(r.note, "pack cleared"));
-    CHECK(!Has(r.note, "0x0000000000000005"));
+    CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
+    CHECK(Has(r.note, "left to a later row"));
+    CHECK(!Has(r.note, "finishing"));
+    CHECK(r.packFinishGuid == 0);
 }
 
 // A survivor above 30 % is no finish: the step clears as before.
@@ -28346,7 +28350,10 @@ static void TestLeftoverAboveThresholdIsLeft()
     r.stepEngagedGuids.insert(5);
     f.packLeft = {Leftover(17.1f, 60)};
     CHECK(Tick(r, f).empty());
-    CHECK(r.step == 1 && r.note == "pack cleared");
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+    CHECK(Has(r.note, "fought without a pull"));
+    CHECK(!Has(r.note, "finishing"));
+    CHECK(r.packFinishGuid == 0);
 }
 
 // The same survivor listed as a patroller (the read classed it so on some ticks): the 60 s wait runs out and the step
@@ -28417,6 +28424,112 @@ static void TestFightEndedSurvivorIsFinished()
     f.packLeft.clear(); // killed
     CHECK(Tick(r, f).empty());
     CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+}
+
+// A survivor of another entry that joined the row's fight (a healer's add on a row listing only its pack) stands in
+// none of the row's lists; Run::stepEngagedGuids names its handle, and the glue's stepEngagedLeft read lets the clear
+// finish it. The live step 12 (a 10471 row with an engaged 10489 at 3 %) used to clear with a plain "pack cleared".
+static void TestJoinerOfAnotherEntryAtLowHealthIsFinished()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact joiner = Leftover(4.0f, 3, 14);
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.engagedUnits = {Engaged(joiner)};
+    Tick(r, f); // the fight opens: its read names the joiner
+    CHECK(r.fighting);
+    CHECK(r.stepEngagedGuids.count(14) == 1);
+    f.anyInCombat = false;
+    f.engagedRead = false;
+    f.engagedUnits.clear();
+    f.stepEngagedLeft = {joiner}; // the glue reads the step's engaged guids back
+    ReadClearFor(f, 14);
+    CHECK(Tick(r, f) == "attack 14");
+    CHECK(r.step == 0 && r.state == State::Running);
+    CHECK(Has(r.note, "finishing 10489 0x000000000000000e at 3%"));
+    f.stepEngagedLeft.clear(); // killed
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && Has(r.note, "pack cleared"));
+}
+
+// The whole 10470 bystander the later row owns (the seq-20 spawn 17.9 yd from the row) was never engaged: the fought
+// step neither finishes it nor names it, and the clear says the step was fought instead of printing the no-pull note.
+static void TestLaterRowBystanderIsNotNamed()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    PlanStep later = PullStep(242.78f, {10470});
+    later.y = 32.14f;
+    later.z = 115.79f;
+    later.radius = 5.0f;
+    plan.steps.insert(plan.steps.begin() + 1, later);
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    UnitFact bystander = Unit(0x42, 10470, 17.9f);
+    bystander.x = 242.78f;
+    bystander.y = 32.14f;
+    bystander.z = 115.79f;
+    bystander.attackable = true;
+    bystander.health = 100;
+    bystander.maxHealth = 100;
+    r.stepEngagedGuids.insert(0x99); // the pack woke on its own: the step was fought
+    f.packLeft = {bystander};
+    f.packNearestLeft = bystander;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(Has(r.note, "pack cleared") && Has(r.note, "fought without a pull"));
+    CHECK(!Has(r.note, "nearest of its units left"));
+    CHECK(!Has(r.note, "0x0000000000000042"));
+    CHECK(r.packFinishGuid == 0);
+}
+
+// A unit this step's fight engaged that a later row's radius claims is that row's: never finished here, and the clear
+// names it as left to that row instead of dropping it silently.
+static void TestEngagedLaterRowUnitIsNamed()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    PlanStep later = PullStep(211.08f, {10489});
+    later.y = 79.74f;
+    later.z = 128.52f;
+    later.radius = 5.0f;
+    plan.steps.insert(plan.steps.begin() + 1, later);
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.stepEngagedGuids.insert(5);
+    f.stepEngagedLeft = {Leftover(20.0f, 13)};
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1);
+    CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
+    CHECK(Has(r.note, "at 13%") && Has(r.note, "left to a later row"));
+    CHECK(!Has(r.note, "finishing"));
+    CHECK(r.packFinishGuid == 0);
+}
+
+// A fought step with no pull at all (the pack woke during the gather): the clear does not print the no-pull
+// diagnostic, says the step was fought, and names a low survivor out of the chase's reach with its health.
+static void TestFoughtStepNamesOutOfReachSurvivor()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    Run r = Start(&plan);
+    Facts f = LeftoverFacts();
+    r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
+    r.fightAnchorX = 191.08f;
+    r.fightAnchorY = 79.74f;
+    r.fightAnchorZ = 128.52f;
+    r.stepEngagedGuids.insert(5);
+    f.stepEngagedLeft = {Leftover(35.0f, 16, 5)}; // 35 yd: inside the 50 yd pull read, past the 30 yd leash
+    f.packNearestLeft = Leftover(60.0f, 100, 0x42);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1 && r.state == State::Running);
+    CHECK(Has(r.note, "pack cleared") && Has(r.note, "fought without a pull"));
+    CHECK(!Has(r.note, "nearest of its units left"));
+    CHECK(Has(r.note, "10489 0x0000000000000005 35.0 yd at 16% (out of reach)"));
 }
 
 // The same live flow with a live pack beside the survivor: the way to it is read, the read proves the pack, so the step
@@ -50651,6 +50764,10 @@ int main()
     TestWaitedPatrollerAtLowHealthHoldsPackCleared();
     TestLiveLeftoverReadsHoldTheClear();
     TestFightEndedSurvivorIsFinished();
+    TestJoinerOfAnotherEntryAtLowHealthIsFinished();
+    TestLaterRowBystanderIsNotNamed();
+    TestEngagedLaterRowUnitIsNamed();
+    TestFoughtStepNamesOutOfReachSurvivor();
     TestFightEndedSurvivorBesideALivePackIsLetGo();
     TestFightEndedSurvivorChaseWithdrawsWhenTheReadStops();
     TestFightEndedSurvivorOnAnotherFloorIsNotFinished();

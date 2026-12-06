@@ -1557,6 +1557,19 @@ public:
         }
     }
 
+    bool CreatureOfHandle(std::uint64_t handle, fx::CreatureObs& out) override
+    {
+        ObjectGuid guid;
+        if (!handle || !_c.state || !_c.state->handles.Resolve(handle, guid))
+            return false;
+        Unit* unit = ObjectAccessor::GetUnit(*_c.lead, guid);
+        if (!unit || !unit->IsCreature() || !unit->IsAlive())
+            return false;
+        ++_c.R().creaturesSeen;
+        out = ObserveCreature(_c, static_cast<Creature*>(unit));
+        return true;
+    }
+
     std::string EntryName(std::uint32_t entry) override
     {
         CreatureTemplate const* const tmpl = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr;

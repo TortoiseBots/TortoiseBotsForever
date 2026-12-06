@@ -2177,6 +2177,10 @@ struct Facts
     // finishes it rather than walking on (a survivor the nearest-left note alone named), but only one of this step's
     // own fight and never one with a live pack by it (a survivor that joined a later row's fight stands by its pack).
     std::vector<UnitFact> packLeft;
+    // The units the step's fights engaged (Run::stepEngagedGuids), resolved by handle after the fight-end: a joiner of
+    // another entry is in none of the row's lists, so only this list lets the pack-clear finish and its note see it.
+    // Same fields as packLeft; the glue fills it on a pull step while the pack-clear gate is on.
+    std::vector<UnitFact> stepEngagedLeft;
     std::vector<UnitFact> hopUnits;     // move: living hostile units within kHopPullYd of the point, not owned by a later step
     // boss: a dead unit (corpse) of the boss's entry within the step's radius
     // plus kSeeYd of its point (a pullback drags him toward the party), or
@@ -19054,11 +19058,16 @@ inline std::string PassedResidueNote(const Run& r, const Facts& f, const PlanSte
 
 // A pull step cleared with no pull at all (the gate's own diagnostic): the nearest living unit of its entries the
 // read listed nowhere, how far (2D and 3D), how high, and why it was no residue (beyond the band on the ground, or
-// beyond its height bound: another floor, or flying over another floor). Read before NextStep (its ResetStep zeroes
-// Run::pulls).
+// beyond its height bound: another floor, or flying over another floor). A step whose pack woke on its own was fought
+// without a pull: the unit the read listed nowhere says nothing then, so the note says the step was fought (the clear's
+// own left-standing list names its low survivors). Read before NextStep (its ResetStep zeroes Run::pulls).
 inline std::string NearestLeftNote(const Run& r, const Facts& f, const PlanStep& s)
 {
-    if (f.packClearMarginYd <= 0.0f || r.pulls != 0 || !f.packNearestLeft.guid)
+    if (f.packClearMarginYd <= 0.0f || r.pulls != 0)
+        return std::string();
+    if (!r.stepEngagedGuids.empty())
+        return "; fought without a pull";
+    if (!f.packNearestLeft.guid)
         return std::string();
     PullReadIn const& in = f.packNearestLeftRead;
     std::string why;
@@ -19154,6 +19163,8 @@ inline const UnitFact* PackClearFinishTarget(const Run& r, const Facts& f, const
             consider(u, false);
     for (const UnitFact& u : f.packLeft)
         consider(u, true);
+    for (const UnitFact& u : f.stepEngagedLeft)
+        consider(u, true);
     return best;
 }
 
@@ -19176,26 +19187,35 @@ inline std::string PackFinishWhat(const UnitFact& u, const PlanStep& s)
 // The low survivors a clear leaves standing, named in the clear note so the ring says what the step walked away from
 // (at most three, then "..."): one of this step's own fight farther than kPackFinishYd from the pull centre, one out of
 // the fight's leash, and one the finish let go because a live unpulled pack stands by it (or no pack read came), each
-// with its reason. A packLeft unit of another row's fight, or one the step fought from another floor, is no part of
-// this step's clear.
+// with its reason. A unit the step's fight engaged that a later row's radius claims is that row's, never finished here,
+// and named as left to that row (a stepEngagedLeft entry also carries its health). A packLeft unit of another row's
+// fight, or one the step fought from another floor, is no part of this step's clear.
 inline std::string PackClearLeftNote(const Run& r, const Facts& f, const PlanStep& s)
 {
     std::string list;
     std::size_t n = 0;
     bool overflow = false;
     std::unordered_set<std::uint64_t> named;
-    auto consider = [&](const UnitFact& u, bool fromPackLeft)
+    auto consider = [&](const UnitFact& u, bool fromPackLeft, bool fromEngaged)
     {
         if (!PackFinishTargetable(r, u) || !PackFinishLowHealth(u, kPackFinishHealthPct) || !named.insert(u.guid).second)
             return;
+        bool laterRow = false;
         if (fromPackLeft && !PackFinishOwnUnit(r, f, s, u))
-            return;
-        if (r.pulls == 0 && f.packNearestLeft.guid == u.guid)
+        {
+            if (r.stepEngagedGuids.count(u.guid) == 0 ||
+                !(r.plan && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team)))
+                return;
+            laterRow = true;
+        }
+        if (!laterRow && r.pulls == 0 && r.stepEngagedGuids.empty() && f.packNearestLeft.guid == u.guid)
             return; // NearestLeftNote already names it
         float const from = ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z);
         std::string why;
         auto const letGo = r.packFinishLetGo.find(u.guid);
-        if (letGo != r.packFinishLetGo.end())
+        if (laterRow)
+            why = "left to a later row";
+        else if (letGo != r.packFinishLetGo.end())
             why = letGo->second;
         else if (PackFinishOutOfReach(r, u))
             why = "out of reach";
@@ -19211,15 +19231,20 @@ inline std::string PackClearLeftNote(const Run& r, const Facts& f, const PlanSte
         }
         if (!list.empty())
             list += ", ";
-        list += std::to_string(u.entry) + " " + GuidArg(u.guid) + " " + Num(from) + " yd" +
-            (why.empty() ? std::string() : " (" + why + ")");
+        list += std::to_string(u.entry) + " " + GuidArg(u.guid) + " " + Num(from) + " yd";
+        if (fromEngaged && u.maxHealth)
+            list += " at " + std::to_string(u.health * 100u / u.maxHealth) + "%";
+        if (!why.empty())
+            list += " (" + why + ")";
         ++n;
     };
     for (const std::vector<UnitFact>* units : {&f.units, &f.packResidue, &f.patrollers})
         for (const UnitFact& u : *units)
-            consider(u, false);
+            consider(u, false, false);
     for (const UnitFact& u : f.packLeft)
-        consider(u, true);
+        consider(u, true, false);
+    for (const UnitFact& u : f.stepEngagedLeft)
+        consider(u, true, true);
     return list.empty() ? std::string() : "; left standing: " + list;
 }
 

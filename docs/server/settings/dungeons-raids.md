@@ -362,7 +362,7 @@ The band around a pull step's radius in which one of its living units still coun
 <details>
 <summary>How it works in detail</summary>
 
-A pull step is done only when none of its creatures stands within the step's radius plus this band (a unit hovering above the centre counts at any height). A leftover is pulled again up to [`AiPlayerbot.DungeonRunPackClearRepulls`](#aiplayerbotdungeonrunpackclearrepulls), otherwise it is named in the run's note so a human sees what was skipped.
+A pull step is done only when none of its creatures stands within the step's radius plus this band (a unit hovering above the centre counts at any height). A leftover is pulled again up to [`AiPlayerbot.DungeonRunPackClearRepulls`](#aiplayerbotdungeonrunpackclearrepulls), otherwise it is named in the run's note so a human sees what was skipped. A low-health enemy the step's fight engaged is finished before the step walks on, or named with its health and the reason it was left; an enemy that joined the fight without being one of the row's creatures (a healer's add, another pack's stray) counts the same, and one a later row's area claims is named as left to that row.
 
 </details>
 

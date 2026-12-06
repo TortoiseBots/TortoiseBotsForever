@@ -131,6 +131,7 @@ stragglerPathBlockReachYd	1823	no	skipped	1	not read by an RFC run (other): the 
 packNearestLeft	1824	yes	filled	3	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
 packNearestLeftRead	1825	yes	filled	1	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
 packLeft	2134	yes	filled	2	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation
+stepEngagedLeft	2183	yes	filled	2	the step's fought handles (Run::stepEngagedGuids) resolved by handle after the fight-end (TbRunFactsPure.h FillLeftUnit, TbRunFacts.cpp CreatureOfHandle): a joiner of another entry is in none of the step's own lists
 swim	1906	A	filled	1	the swim key (AiPlayerbot.DungeonRunSwim, copied per read) and the walk it judges (TbRunFacts.cpp:2074)
 walkSwim	1907	A	filled	1	the walk over deep water: the glue sets the swim goal for the run's walk (TbRunFacts.cpp:2080)
 walkSwimX	1908	A	filled	1	the walk over deep water: the swim goal x of the run's walk (TbRunFacts.cpp:2081)
@@ -139,7 +140,6 @@ walkSwimZ	1908	A	filled	1	the walk over deep water: the swim goal z of the run's
 walkSwimPointZ	1909	A	filled	1	the walk over deep water: the plan z of the walk point the swim goal was read for (TbRunFacts.cpp:2083)
 fleeReadGuid	2019	yes	filled	1	the flee chase's pack read: the handle it answered for (ReadFleeFacts, TbRunFacts.cpp:336)
 fleeReach	2020	yes	filled	2	the flee chase's pack read: the live creatures around the runner with their aggro reach (ReadFleeFacts, TbRunFacts.cpp:334)
-unreadMemberSlots	2415	A	filled	1	group slots whose member could not be found, counted by the party roll-up (TbRunFacts.cpp:669)
 hopUnits	1826	A	filled	3	Trinity::AnyUnfriendlyUnitInObjectRangeCheck Grids/Notifiers/GridNotifiers.h:1190 + Cell::VisitAllObjects, IsWithinLOSInMap Object.h:364, at most 4 path queries
 bossDeadNearSpot	1830	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossDeadNearLead	1831	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
@@ -282,7 +282,6 @@ ccHeldRead	2065	check	skipped	2	not read by an RFC run (fight reads (engaged uni
 pointLiquid	2070	A	filled	0	terrain liquid status at the point (TbCompat LiquidStatusCompat over TerrainInfo::GetLiquidStatus); an unreadable terrain refuses the point
 unreadMemberSlots	2220	A	filled	0	the lead's group slots with no in-world player object: a skip is never taken while one keeps its place (it would be left behind)
 absentNames	1740	no	skipped	0	not read by an RFC run (a member out of the world): the Facts() default stands
-ghostNames	1960	no	skipped	1	not read by an RFC run (a member standing as a ghost): the Facts() default stands
 reviveRouteReturn	1762	no	config	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 routeReturnStallMs	1765	no	skipped	0	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 routeReturnFightCeilingMs	1797	no	skipped	3	conf DungeonRunRouteReturnFightCeilingSec (default 120, TbRunFacts.cpp:262, TbRunFactsPure.h:121): RouteReturnTick (DungeonRunPolicy.h:21199-21222) stops and pauses a route-returning member once its own fight has lasted this long with the enemy losing no health; not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands

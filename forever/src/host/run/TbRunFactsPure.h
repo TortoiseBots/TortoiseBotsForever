@@ -32,6 +32,7 @@ namespace facts
 {
 using DungeonRun::Facts;
 using DungeonRun::MemberFact;
+using DungeonRun::PullReadIn;
 using DungeonRun::UnitFact;
 
 // ---- the bounded work of one read (the per-bot budget of the spec, section 5.3) ----
@@ -486,6 +487,32 @@ inline std::uint32_t StepReadHp(float pct)
     return hp > 0 ? hp : 1;
 }
 
+// One unit of the pack-clear gate's left-standing lists (Facts::packLeft, Facts::stepEngagedLeft): where it stands, the
+// flags the finish rules read, and its health (the read's percentage out of 100). Both lists carry the same fields, so
+// the policy judges a unit the read listed nowhere and one the step's fights engaged by its handle alike.
+inline void FillLeftUnit(UnitFact& u, CreatureObs const& c, PullReadIn const& read, bool spawnOwned)
+{
+    u.guid = c.handle;
+    u.entry = c.entry;
+    u.distLead = c.distLead;
+    u.distSpot = read.fromPoint2d;
+    u.x = c.x;
+    u.y = c.y;
+    u.z = c.z;
+    u.hostile = c.hostile;
+    u.attackable = c.attackable;
+    u.evading = c.evading;
+    u.fleeing = c.fleeing;
+    u.polymorphed = c.polymorphed;
+    if (c.healthPct >= 0.0f)
+    {
+        u.health = StepReadHp(c.healthPct);
+        u.maxHealth = 100;
+    }
+    u.spawnOwned = spawnOwned;
+    u.spawnYd = read.spawnYd;
+}
+
 // ---- the fear families' room (UnitFact::fleeRoomYd) ----
 // A living creature the glue's nearby scan found around the step point (before the pull) or the lead bot (in a fight):
 // any entry, where it stood and, when it has a database spawn, where that spawn is. The room's only source.
@@ -733,25 +760,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                     if (f.packLeft.size() < kMaxListed)
                     {
                         UnitFact u;
-                        u.guid = c.handle;
-                        u.entry = c.entry;
-                        u.distLead = c.distLead;
-                        u.distSpot = read.fromPoint2d;
-                        u.x = c.x;
-                        u.y = c.y;
-                        u.z = c.z;
-                        u.hostile = c.hostile;
-                        u.attackable = c.attackable;
-                        u.evading = c.evading;
-                        u.fleeing = c.fleeing;
-                        u.polymorphed = c.polymorphed;
-                        if (c.healthPct >= 0.0f)
-                        {
-                            u.health = StepReadHp(c.healthPct);
-                            u.maxHealth = 100;
-                        }
-                        u.spawnOwned = marginYd > 0.0f && SpawnOwned(read, step.radius);
-                        u.spawnYd = read.spawnYd;
+                        FillLeftUnit(u, c, read, marginYd > 0.0f && SpawnOwned(read, step.radius));
                         f.packLeft.push_back(u);
                     }
                     continue;
@@ -1570,6 +1579,9 @@ public:
     // wave rows list the wave's units, and any unit on him is his death). The default answers nothing: a world that does not
     // model it leaves only the rows' entries.
     virtual void CreatureAttackers(std::uint64_t /*handle*/, std::vector<CreatureObs>& /*out*/) {}
+    // One living creature by its run handle: the step's own fought units the read listed nowhere (Facts::stepEngagedLeft),
+    // resolved after the fight-end. False = the handle no longer resolves or it is no living creature.
+    virtual bool CreatureOfHandle(std::uint64_t /*handle*/, CreatureObs& /*out*/) { return false; }
     // A creature template's name by entry (the escort NPC's, for the notes): "" when the entry is not known. No scan.
     virtual std::string EntryName(std::uint32_t /*entry*/) { return std::string(); }
     virtual bool TaskBags(ai::PlanStep const& /*step*/, TaskView& /*out*/) { NotKnown("carrier"); return false; }
@@ -1766,6 +1778,32 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                 w.NotKnown("bossOwnDead");
             GroundFn ground = [&](CreatureObs const& o, float& z) { return w.GroundUnder(o, step->z, z); };
             ReadStepCreatures(f, run, *step, toPoint, creatures, own, ground);
+            // The step's fought units the read lists nowhere (a joiner of another entry: a healer's add on a row that
+            // lists only its pack): Run::stepEngagedGuids keeps their handles past the fight-end, and the pack-clear
+            // finish reads them from here. Only while that gate is on; nothing else reads the list.
+            if (step->kind == ai::PlanStepKind::Pull && f.packClearMarginYd > 0.0f)
+                for (std::uint64_t handle : run.stepEngagedGuids)
+                {
+                    if (f.stepEngagedLeft.size() >= kMaxListed)
+                        break;
+                    CreatureObs c;
+                    if (!w.CreatureOfHandle(handle, c) || !c.alive || !c.hostile)
+                        continue;
+                    PullReadIn read;
+                    read.fromPoint = Dist3(c.x, c.y, c.z, step->x, step->y, step->z);
+                    float const dx = c.x - step->x, dy = c.y - step->y;
+                    read.fromPoint2d = std::sqrt(dx * dx + dy * dy);
+                    read.dz = c.z - step->z;
+                    if (c.hasSpawn)
+                    {
+                        read.hasSpawn = true;
+                        read.spawnYd = Dist3(c.spawnX, c.spawnY, c.spawnZ, step->x, step->y, step->z);
+                    }
+                    read.airborne = c.airborne;
+                    UnitFact u;
+                    FillLeftUnit(u, c, read, SpawnOwned(read, step->radius));
+                    f.stepEngagedLeft.push_back(u);
+                }
             // The fear families' room before the pull: one scan of every creature near the step point (any entry), so a
             // pack of another entry inside 35 yd of a unit closes the room while its own pack never does.
             if (step->kind == ai::PlanStepKind::Pull && f.autoCc && f.autoCcRisky && !f.units.empty())

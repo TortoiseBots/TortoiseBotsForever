@@ -402,6 +402,7 @@ The run protects itself with these rules:
 - Risky fear families (`AiPlayerbot.DungeonRunAutoCcRisky`) are used only with the automatic crowd control on and room to run; see [Crowd control](#crowd-control).
 - `AiPlayerbot.DungeonRunNearWipeStopParty` gives parties the near-wipe stop too (raid default).
 - `AiPlayerbot.DungeonRunPackClearMarginYd` (default 10) is the pack-clear band, and `AiPlayerbot.DungeonRunPackClearRepulls` (default 3) the repulls before pausing.
+- A pull step that leaves an enemy of its fight at 30 % health or less within 50 yd of the pull centre finishes it first (the party attacks it, or the pack is re-pulled); one farther out, one out of the fight's 30 yd leash and one a later row's area claims are named in the clear note with their health and the reason. An enemy that joined the fight without being one of the row's creatures counts the same, and a step whose pack woke on its own says it was fought instead of naming an enemy it never fought.
 - The raid healer-guard (`AiPlayerbot.DungeonRunRaidHealerGuard`) is **Not on ForeverCore yet** (a raid run reads no guard: pathing and trash only).
 
 Retreat at 2 dead is opt-in with `AiPlayerbot.DungeonRunRetreatAt2Dead = 1` (default `0`), see the [dungeon and raid settings](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunretreatat2dead).
