@@ -1,5 +1,11 @@
 # map 429 spawns of the pinned world DB (TDB_full_world_forever_2026_10_14, Karrz1/TrinityCore forever-tdb-2026-10-14),
 # spawnDifficulties holding 1 (normal) or empty. Columns: guid entry x y z movetype kind path (path: waypoint_path id of a patroller, 0 none)
+# Live-only static spawns of the forever-test5 world DB (read-only SELECT, 2026-12-07, issue #931 dme-7), missing from the pinned TDB above.
+# Positions are rounded to 0.1 yd as quoted in that run note; z is the nearby loop height (about -4.1); the two treants and the tangler of the camp share the camp position. Replace with the exact rows when the full list (guids 4290349-4290363) is dumped.
+4290349	11462	-159.100	-285.800	-4.100	0	creature	0
+4290350	11462	-159.100	-285.800	-4.100	0	creature	0
+4290359	11464	-36.200	-205.000	-4.100	0	creature	0
+4290361	11464	-159.100	-285.800	-4.100	0	creature	0
 20002026	14369	121.172	468.779	-48.380	0	creature	0
 20002070	14369	121.754	476.583	-48.382	0	creature	0
 20002072	14369	186.675	457.618	-48.359	0	creature	0
