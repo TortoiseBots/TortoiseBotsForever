@@ -37,6 +37,7 @@
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunHoldPure.h"
 #include "host/run/TbRunOrdersPure.h"
+#include "host/run/TbRunRolesPure.h"   // RoleAfterTemporary: a temporary role's release goes back to the bot's own role
 #include "host/run/TbRun.h"               // #846: the run record a remembered hold belongs to (RunOf, run::Find)
 #include "runtime/DungeonRunPolicy.h"     // #313: the pull healer's hold rule (PullHoldHealer, PullHoldHealerStillHeld)
 #include "slice/SliceHybridPolicy.h"
@@ -1045,6 +1046,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         RoleSpecWrite write;
         write.roleSet = true;
         write.role = uint8(std::atoi(o.arg.c_str()));
+        write.lasting = true;   // only `.tb role` queues a role order: the bot's own role
         bool engineNow = false;
         std::string code, detail;
         return ApplyRoleSpec(bot, write, engineNow, code, detail) ? std::string("ok") : ("fail:" + code);
@@ -2051,6 +2053,9 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
         {
             if (plan.clearStored)
                 PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, 0);
+            // A tank the class has no kit for is no lasting role either: its talents must not follow it.
+            if (PlayerbotAIStorage::Instance().GetPlayerLastingRole(guid) == RoleTank)
+                PlayerbotAIStorage::Instance().SetPlayerLastingRole(guid, 0);
             if (auto stored = Roles().find(guid); stored != Roles().end() && stored->second == RoleTank)
                 Roles().erase(stored);
             if (ai && plan.clearAi)
@@ -2066,6 +2071,8 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
     if (write.roleSet)
     {
         PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, write.role);
+        if (write.lasting)
+            PlayerbotAIStorage::Instance().SetPlayerLastingRole(guid, write.role);
         if (hostBot)
         {
             if (write.role)
@@ -2105,6 +2112,8 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
         detail = "the bot has no running engine (`.tb engine <bot> on`)";
         return false;
     }
+    // A release (role 0) puts the bot's own role back, never "none" over its owner's order.
+    role = run::roles::RoleAfterTemporary(role, PlayerbotAIStorage::Instance().GetPlayerLastingRole(bot->GetGUID()));
     RoleSpecWrite write;
     write.roleSet = true;
     write.role = role;
@@ -2120,6 +2129,8 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
 // applies the stored role to the kit before its first tick.
 bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
 {
+    // A release (role 0) puts the bot's own role back, never "none" over its owner's order.
+    role = run::roles::RoleAfterTemporary(role, PlayerbotAIStorage::Instance().GetPlayerLastingRole(guid));
     Player* bot = ObjectAccessor::FindPlayer(guid);
     PlayerbotAI* ai = bot ? AiOf(bot) : nullptr;
     if (ai && ai->GetAiObjectContext())
@@ -2659,6 +2670,12 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 PlayerbotAIStorage::Instance().SetPlayerForcedRole(bot->GetGUID(), 0);
                 cleared = true;
             }
+            // A tank the class has no kit for is no lasting role either: its talents must not follow it.
+            if (PlayerbotAIStorage::Instance().GetPlayerLastingRole(bot->GetGUID()) == RoleTank)
+            {
+                PlayerbotAIStorage::Instance().SetPlayerLastingRole(bot->GetGUID(), 0);
+                cleared = true;
+            }
             auto stored = Roles().find(bot->GetGUID());
             if (stored != Roles().end() && stored->second == RoleTank)
             {
@@ -2683,6 +2700,7 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         {
             // No engine yet: the role is stored for the brain that is built later (BeforeEngineTick compares it with the AI's), and that is true now.
             PlayerbotAIStorage::Instance().SetPlayerForcedRole(bot->GetGUID(), role);
+            PlayerbotAIStorage::Instance().SetPlayerLastingRole(bot->GetGUID(), role);
             if (role)
                 Roles()[bot->GetGUID()] = role;
             else

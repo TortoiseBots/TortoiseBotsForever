@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <map>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -172,9 +174,59 @@ std::vector<StepUnit> const& UnitsOfPlan(std::string const& plan)
     return it == UnitStore().end() ? none : it->second;
 }
 
+namespace
+{
+struct AroundKey
+{
+    uint32 mapId;
+    uint32 difficulty;
+    float x, y, z, radius, zTol;
+    bool operator<(AroundKey const& o) const
+    {
+        return std::tie(mapId, difficulty, x, y, z, radius, zTol) < std::tie(o.mapId, o.difficulty, o.x, o.y, o.z, o.radius, o.zTol);
+    }
+};
+
+std::map<AroundKey, std::vector<SpawnAround>>& AroundCache()
+{
+    static std::map<AroundKey, std::vector<SpawnAround>> cache;
+    return cache;
+}
+}
+
 void ClearPlanChecks()
 {
     Cache().Clear();
+    AroundCache().clear();
+}
+
+std::vector<SpawnAround> SpawnsAroundOnMap(Map const* map, float x, float y, float z, float radius, float zTol)
+{
+    if (!map)
+        return {};
+    AroundKey const key{ map->GetId(), uint32(map->GetDifficultyID()), x, y, z, radius, zTol };
+    auto const hit = AroundCache().find(key);
+    if (hit != AroundCache().end())
+        return hit->second;
+    std::vector<SpawnAround> out;
+    Difficulty const difficulty = map->GetDifficultyID();
+    for (auto const& [indexKey, spawns] : InstalledIndex())
+    {
+        if (uint32(indexKey >> 32) != map->GetId())
+            continue;
+        for (IndexedSpawn const& spawn : spawns)
+        {
+            if (!spawn.difficulties.empty() && std::find(spawn.difficulties.begin(), spawn.difficulties.end(), difficulty) == spawn.difficulties.end())
+                continue;
+            float const dx = spawn.ref.x - x, dy = spawn.ref.y - y;
+            if (std::sqrt(dx * dx + dy * dy) > radius || std::fabs(spawn.ref.z - z) > zTol)
+                continue;
+            out.push_back(SpawnAround{ spawn.ref.spawnId, uint32(indexKey & 0xFFFFFFFFu), spawn.ref.x, spawn.ref.y, spawn.ref.z });
+        }
+    }
+    std::sort(out.begin(), out.end(), [](SpawnAround const& a, SpawnAround const& b) { return a.spawnId < b.spawnId; });
+    AroundCache()[key] = out;
+    return out;
 }
 
 std::vector<uint8> LegsOf(ai::DungeonPlan const& plan)

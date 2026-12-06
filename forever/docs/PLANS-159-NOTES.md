@@ -62,6 +62,42 @@ From the in-game checks on this world (client 70959 on the repack, sessions 17-1
 An `open` on a door that is already open does nothing (`TbRunTasksPure.h` `AlreadyUsed`: "already open: not used
 again"), so the new rows are safe when Sneed's or Gilnid's death opened the door first.
 
+### Gnomeregan: the leg 3 wall (pull groups 7-13)
+
+Live runs on 2026-12-03 and 2026-12-04 chained the seven pulls of the descent from the z -291 tier to the z -318 tier:
+the packs stand 17-35 yd apart (pull groups 10-12 are 16.7 and 17.4 yd apart), the party arrives with the healer at
+2-15 % mana, a death or two per pull turns into a full wipe and the run's steps 151-157 cost 6+ deaths. The fix is in the
+generator (`fix_gnomeregan`), not in the rows: a `rest` row before the first pull with `kPlanFlagRestFull` (1048576),
+which holds the rest gate to 95 % health and 95 % mana for every member (its 60 s cap bounds it) instead of the ordinary
+90/80/60 end lines — the 2026-12-04 run rested one second on the row without the flag because the party stood above
+those lines; and, for each of the seven pulls, a `move` row at a back-off stand right before the pull with
+`kPlanFlagStandPull` (8192) on the pull, so the party waits on the cleared ramp above its pack and the pack walks up to
+it. Each stand is 18-27 yd from its pack's nearest spawn and at least 37 yd from the pack not cleared yet; the points are
+on map 90's mesh (floor z read from the server's own mmaps, a complete walk between consecutive stands).
+
+Three more rows fix the joins the 2026-12-04 run saw. Pull group 8's radius is 10 yd instead of the 14.3 yd the
+re-anchor grew: the Mobile Alert System 7849 that spawns 10.7 yd from the row's centre (guid 20030144) counted as a
+pack member and joined its fight. That spawn's loop runs 177 yd from the spawn to its far point and back, and its lane
+passes 24.2 yd from pull group 8's stand and 16.1 yd from pull group 9's, so a `move` + stand-pull `pull` pair right
+before the rest-to-full row and pull group 7's stand pulls it alone first, at its own waypoint 5 (-828.690 489.572
+-303.937, 98.3 yd from the nearest wall pack, 99.0 and 97.6 yd from the units of pull groups 7 and 8). It goes before
+group 7's stand, not group 8's: pulled later it joined pull group 7's fight (try 1) or pull group 8's (try 2) in the
+2026-12-04 live runs. It also goes before the rest row, not after it: the rest is what group 7 opens the wall on, and a
+7849 fight after it spent the party's health and mana again (the rest row happens where the patrol died). The pull's 70 yd radius keeps the whole loop inside the step's patroller listing (radius + 30 =
+100 yd, the farthest point 98.6 yd), so the stand-pull gate always sees the patrol and waits for it; a patrol that misses one loop is
+fetched by the straggler pull. The row's unit row is the spawn the row owns: another 7849 spawn's loop is also
+inside that range (20030141's path reaches about 71 yd from the stand), and the run binds the row to 20030144's
+spawn rather than to the entry, so a live 20030141 never holds or is fetched by it. The other wall patrol (guid
+20030143, its path 800301430) stays 109 yd from that stand, outside the gate's clearance. A `wait_clear` row right after pull group 10, at that pack's own centre with 12 yd, holds
+the party on the cleared ground until the 6232 there is dead: pull group 11's stand stands 10.9 yd from its spawn, and
+the 6232 joined pull group 11 as a second pack. The row guards the 6232's own spawn: a 6232 left alive there out of
+combat (the 2026-12-04 run advanced at the timeout and opened group 11 beside it) pauses the row with its entry
+instead of letting the party walk on. Pull group 11's own pack is 16.5 yd from the wait's point, outside its
+radius. Dark Iron Land Mine 8035 has no spawn row on map 90 in the pinned TDB because the wall's Dark Iron Agent 6212
+summons it in combat: its SmartAI casts spell 11802 (Dark Iron Land Mine) on itself every 20-24 s (`smart_scripts`
+entry 6212, id 1, target self), and the spell summons 8035 at the agent's feet for 1 min. No row can pull or wait for
+it; the pull of the 6212 brings it and the party fights it at the stand.
+
 ## 4. The plans
 
 ### Current event replacements (December 5)
@@ -111,7 +147,7 @@ warnings about long ways round to a pull spot, not failures).
 | blackrock_depths | `2026_11_23_12` | 10 | 909 | 935 | 935 / 0 / 0 | 5 / 0 / 0 | 39 of 1000 points fail (1 root, 38 re-anchored after an earlier failure) |
 | dire_maul_east | `2026_11_23_13` | 4 | 306 | 278 | 273 / 5 / 0 | 56 / 1 / 0 | ok, 275 points on the map 429 navmesh |
 | dire_maul_north | `2026_11_23_14` | 5 | 151 | 244 | 239 / 5 / 0 | 29 / 0 / 0 | ok, 243 points on the map 429 navmesh |
-| gnomeregan | `2026_11_23_15` | 5 | 165 | 164 | 164 / 0 / 0 | 3 / 3 / 0 | 1 of 186 points fail (0 root, 1 re-anchored after an earlier failure) |
+| gnomeregan | `2026_11_23_15` | 5 | 176 | 165 | 165 / 0 / 0 | 3 / 3 / 0 | 1 of 186 points fail (0 root, 1 re-anchored after an earlier failure); the patrol row's two points are waypoint 5 of the patrol's own path and were not re-run through the navmesh check |
 | lower_blackrock_spire | `2026_11_23_16` | 7 | 437 | 358 | 357 / 1 / 0 | 55 / 1 / 0 | 10 of 385 points fail (1 root, 9 re-anchored after an earlier failure) |
 | maraudon_orange | `2026_11_23_17` | 6 | 781 | 348 | 348 / 0 / 0 | 79 / 0 / 0 | 1 of 349 points fail (1 root, 0 re-anchored after an earlier failure) |
 | maraudon_purple | `2026_11_23_18` | 6 | 1498 | 395 | 395 / 0 / 0 | 95 / 2 / 0 | 1 of 401 points fail (1 root, 0 re-anchored after an earlier failure) |

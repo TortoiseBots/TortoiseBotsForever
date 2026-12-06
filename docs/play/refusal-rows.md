@@ -46,6 +46,7 @@ These are `r.note` / `r.stragglerFail` texts from `runtime/DungeonRunPolicy.h`, 
 | Pull refused | `pull refused (<answer>): that unit is left out` | `OrderRefused` |
 | Leg refused | `a leg toward <x> <y> <z> was refused too (<answer>)` | `TooFarLegTaken` |
 | Plan-point move refused | `step <n>: cmd move to the plan's point <p> refused (<answer>)` | `MoveRefusedUnreachable` |
+| Move unreachable stopped | `step <n>: move unreachable 3 times: <p>` (the third identical pause; the run's own resumes are refused until the step changes or another pause ends it; the player's `.tb run resume` is accepted and starts the count over) | `OrderRefused` |
 | Fight forward refused | `fight forward: not to the pack of step <n> (<refused>)` | `FightForwardTick` |
 | Boss gate | `<gate note>; not pulling` | `BossGateTick` |
 | Party member dead | `<wait note>: no pull while a party member is dead` | `PullUnit` |

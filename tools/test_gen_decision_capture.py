@@ -35,6 +35,8 @@ PRIVACY_ALLOW = {
     "passZ": "islandPass",
     "passed": "pullPassed",
     "goalKey": "goalSpot",
+    "authoredSpawn": "planRowSpawn",
+    "stepAuthoredSpawn": "planRowSpawn",
 }
 
 PRIVACY = re.compile(r"pass|secret|token|cred|auth|key|account|ip(addr)?\b|email|pwd|pw\b|session|salt",

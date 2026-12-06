@@ -234,13 +234,15 @@ def check_boundaries():
     # The paladin pull is the paladin kit's own strategy: its context registration and the strategy file change with it.
     # The run leader's step machine is the run feature's own engine code: a run
     # fix changes it with its policy test and its documentation; a rule of its
-    # gates changes inside it. Its decision capture header is generated from those
-    # structs (tools/gen_decision_capture.py), so a policy field changes it too. The
-    # runner finish is the bot AI's own policy: a runner's chase is bounded where its
-    # movement is decided, so it changes with its policy, its value glue and the fight
-    # anchor.
+    # gates changes inside it. The plan format's step kinds and flags live in
+    # DungeonPlanPolicy.h, which the run's loader reads and no other feature
+    # touches, so a new plan flag changes it the same way. Its decision capture
+    # header is generated from those structs (tools/gen_decision_capture.py), so a
+    # policy field changes it too. The runner finish is the bot AI's own policy: a
+    # runner's chase is bounded where its movement is decided, so it changes with
+    # its policy, its value glue and the fight anchor.
     settled = {"ai/playerbot/UnportedFeatures.h", "ai/playerbot/BossTacticsFiveManPolicy.h",
-               "runtime/DungeonRunPolicy.h", "runtime/DecisionCaptureFields.gen.h",
+               "runtime/DungeonRunPolicy.h", "ai/playerbot/DungeonPlanPolicy.h", "runtime/DecisionCaptureFields.gen.h",
                "ai/playerbot/policy/combat/RunnerFinishPolicy.h",
                "ai/playerbot/FormationStationPolicy.h", "ai/playerbot/policy/group/LineTargetPolicy.h",
                "ai/playerbot/strategy/actions/FollowActions.cpp", "ai/playerbot/strategy/triggers/RangeTriggers.h",

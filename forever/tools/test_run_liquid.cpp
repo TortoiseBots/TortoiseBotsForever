@@ -200,19 +200,24 @@ int main()
     CHECK(!DR::MoveMaySwim(true, true, false));                               // the knob off: the dry rule everywhere
     CHECK(!DR::MoveMaySwim(false, true, true));                               // a player's `.tb cmd move`
     CHECK(!DR::MoveMaySwim(true, false, true));                               // no live plan step
-    // A point: water and ocean pass at any depth (the destination may be deep water); magma, slime and dark water refuse.
+    // A point: water and ocean pass at any depth (the destination may be deep water); magma, dark water and a liquid that
+    // names a damage spell refuse.
     CHECK(L::SwimPointOf(0x04, 10.0f, 1.0f, 9.0f, L::kWadeTypeWater) == L::SwimWay::Swim);
     CHECK(L::SwimPointOf(0x04 | 0x10, 10.0f, 1.0f, 9.0f, L::kWadeTypeWater) == L::SwimWay::Swim);  // OCEAN_FLOOR ORed in
     CHECK(L::SwimPointOf(0x01, 10.0f, 9.0f, 10.0f, L::kWadeTypeOcean) == L::SwimWay::Swim);
-    CHECK(L::SwimPointOf(0x01, 10.0f, 9.0f, 10.0f, 0x01) == L::SwimWay::Refused);
-    CHECK(L::SwimPointOf(0x04, 10.0f, 1.0f, 9.0f, 0x04) == L::SwimWay::Refused);
-    CHECK(L::SwimPointOf(0x04, 10.0f, 1.0f, 9.0f, L::kWadeTypeWater | 0x10) == L::SwimWay::Refused);  // dark water
+    CHECK(L::SwimPointOf(0x01, 10.0f, 9.0f, 10.0f, L::kWadeTypeMagma) == L::SwimWay::Refused);
+    CHECK(L::SwimPointOf(0x04, 10.0f, 1.0f, 9.0f, L::kWadeTypeSlime) == L::SwimWay::Swim);          // slime, no damage spell
+    CHECK(L::SwimPointOf(0x04, 10.0f, 1.0f, 9.0f, L::kWadeTypeSlime, true) == L::SwimWay::Refused);  // a damaging slime
+    CHECK(L::SwimPointOf(0x04, 10.0f, 1.0f, 9.0f, L::kWadeTypeWater, true) == L::SwimWay::Refused);  // a damaging water
+    CHECK(L::SwimPointOf(0x04, 10.0f, 1.0f, 9.0f, L::kWadeTypeWater | L::kWadeTypeDarkWater) == L::SwimWay::Refused);  // dark water
     CHECK(L::SwimPointOf(0, 99.0f, 0.0f, 0.0f, 0) == L::SwimWay::Dry);       // no liquid: walked
     // Deep water at a point: the bed more than a body height under the surface (2.03 yd); shallower is waded.
     CHECK(L::SwimDeepPointOf(0x04, 10.0f, 7.0f, L::kWadeTypeWater, 2.03f));
     CHECK(!L::SwimDeepPointOf(0x04, 10.0f, 8.5f, L::kWadeTypeWater, 2.03f));
-    CHECK(!L::SwimDeepPointOf(0x04, 10.0f, 7.0f, 0x01, 2.03f));  // lava is no swim water
-    // A route: every sample wet passes, the wet destination included; lava or slime on it refuses.
+    CHECK(!L::SwimDeepPointOf(0x04, 10.0f, 7.0f, L::kWadeTypeMagma, 2.03f));  // lava is no swim water
+    CHECK(L::SwimDeepPointOf(0x04, 10.0f, 7.0f, L::kWadeTypeSlime, 2.03f));   // a harmless slime swims
+    CHECK(!L::SwimDeepPointOf(0x04, 10.0f, 7.0f, L::kWadeTypeSlime, 2.03f, true));  // a damaging one does not
+    // A route: every sample wet passes, the wet destination included; lava or a damaging liquid on it refuses.
     std::vector<P> pool = { {0, 0, -1.0f}, {10, 0, -1.0f}, {40, 0, -1.0f} };   // a 40 yd pool, swim z 1 yd under the surface
     auto wetAll = [](float, float, float) { return L::SwimWay::Swim; };
     auto dryAll = [](float, float, float) { return L::SwimWay::Dry; };
@@ -230,6 +235,125 @@ int main()
     L::SwimState state;
     CHECK(L::SegmentSwimRefused(0, 0, -1.0f, 40, 0, -1.0f, lavaAtX, &state));
     CHECK(state.decided && state.atX >= 32.5f && state.atX <= 34.5f && state.samples > 20);
+
+    // ---- issue #908: a wet end point of the run's own move, with the swim mode on ----
+    // Blackfathom Deeps leg 2's deep pool is a cave WMO liquid, and the module was told a **slime** there while the core gives
+    // it a breath bar and applies no slime damage (Player.cpp's slime branch is commented out): the old flags test read the
+    // slime material as a hazard, so every sample of the run's route refused and the move answered "unreachable ... crosses
+    // or ends in liquid". A pool the core gives no type flag at all (a liquid type with no record) was refused the same way.
+    CHECK(L::SwimWaterOf(0, false));                                 // NEW: a liquid with no type flag is water
+    CHECK(L::SwimWaterOf(L::kWadeTypeWater, false) && L::SwimWaterOf(L::kWadeTypeOcean, false));
+    CHECK(L::SwimWaterOf(L::kWadeTypeSlime, false));                 // NEW: the cave pool's slime material, no damage spell
+    CHECK(!L::SwimWaterOf(L::kWadeTypeSlime, true));                 // a slime that names a damage spell
+    CHECK(!L::SwimWaterOf(L::kWadeTypeMagma, false) && !L::SwimWaterOf(L::kWadeTypeDarkWater, false));
+    // The wet destination of a run move: the point must lie in the liquid, not merely over it (ABOVE_WATER, a bridge across
+    // the pool): only an in-liquid point takes the swim move's rule and its exemption from the 80-yd wet-stretch cap.
+    CHECK(!L::WetTargetOf(0x01, 0, false));                          // above the surface: a land target, the cap stays
+    CHECK(!L::WetTargetOf(0x01 | 0x10, 0, false));                   // above the surface over an ocean floor
+    CHECK(!L::WetTargetOf(0, 0, false));                             // no liquid at all
+    CHECK(L::WetTargetOf(0x02, 0, false));                           // in the shallows, walking
+    CHECK(L::WetTargetOf(0x04, 0, false) && L::WetTargetOf(0x08 | 0x10, 0, false));
+    CHECK(L::WetTargetOf(0x08, L::kWadeTypeSlime, false));          // the cave pool's slime material, no damage spell
+    CHECK(!L::WetTargetOf(0x08, L::kWadeTypeMagma, false));          // a hazard is no swim target, wet or not
+    CHECK(!L::WetTargetOf(0x08, 0, true));                           // a damaging liquid either
+    CHECK(L::SwimPointOf(0x08, -31.3f, -37.8f, -35.7f, 0) == L::SwimWay::Swim);   // NEW: today Refused
+    CHECK(L::SwimPointOf(0x08, -31.3f, -37.8f, -35.7f, L::kWadeTypeSlime) == L::SwimWay::Swim);      // NEW: today Refused
+    CHECK(L::SwimPointOf(0x08, -31.3f, -37.8f, -35.7f, L::kWadeTypeSlime, true) == L::SwimWay::Refused);
+    CHECK(L::SwimPointOf(0x08, -31.3f, -37.8f, -35.7f, L::kWadeTypeWater) == L::SwimWay::Swim);
+    CHECK(L::SwimPointOf(0x08, -31.3f, -37.8f, -35.7f, L::kWadeTypeMagma) == L::SwimWay::Refused);
+    CHECK(L::SwimPointOf(0x08, -31.3f, -37.8f, -35.7f, L::kWadeTypeDarkWater) == L::SwimWay::Refused);
+    // The surface goal: the pool is 6.5 yd deep, so the row on its floor swims at the surface; an untyped liquid used to give
+    // no goal at all and the bot walked to the floor.
+    CHECK(L::SwimDeepPointOf(0x08, -31.3f, -37.8f, 0, 2.03f));       // NEW: today false
+    CHECK(L::SwimDeepPointOf(0x08, -31.3f, -37.8f, L::kWadeTypeSlime, 2.03f));   // NEW: today false
+    CHECK(L::SwimDeepPointOf(0x08, -31.3f, -37.8f, L::kWadeTypeWater, 2.03f));
+    CHECK(!L::SwimDeepPointOf(0x08, -31.3f, -37.8f, L::kWadeTypeDarkWater, 2.03f));
+    CHECK(!L::SwimDeepPointOf(0x08, -31.3f, -30.8f, 0, 2.03f));      // 0.5 yd deep: a wade, no surface goal
+    // The route to the wet row: every sample untyped water passes (the lead's way and a member's way, one rule).
+    auto untyped = [](float, float, float) { return L::SwimPointOf(0x08, -31.3f, -37.8f, -35.7f, 0); };
+    std::vector<P> wetRow = { {0, 0, -1.0f}, {10, 0, -1.0f} };
+    CHECK(!L::PathSwimRefused(wetRow, wetRow.size(), untyped));      // NEW: today the reader answers Refused
+    auto untypedLava = [](float x, float, float) { return x >= 3.0f && x <= 6.0f ? L::SwimWay::Refused : L::SwimWay::Swim; };
+    CHECK(L::PathSwimRefused(wetRow, wetRow.size(), untypedLava));   // lava on the way: refused
+    // The permission, both ways on the same hop: the run's own move with the knob on swims to a wet end; the knob off and a
+    // player's typed move keep the dry rule (the RFC pause).
+    bool const swimOn = DR::MoveMaySwim(true, true, true);
+    CHECK(swimOn && !L::PathSwimRefused(wetRow, wetRow.size(), untyped));
+    CHECK(!DR::MoveMaySwim(true, true, false) && L::PathPrefixRefused(wetRow, wetRow.size(), wetStrip));
+    CHECK(!DR::MoveMaySwim(false, true, true) && L::PathPrefixRefused(wetRow, wetRow.size(), wetStrip));
+    CHECK(!DR::MoveMaySwim(true, false, true) && L::PathPrefixRefused(wetRow, wetRow.size(), wetStrip));
+
+    // ---- issue #908, lead decision 2: a pull approach may end at a wet stand with the swim mode on ----
+    // The pool floor under a pull row and the water surface above it: the stand is on its floor and wet.
+    float const standX = -726.5f, standY = -118.3f, standZ = -35.7f;
+    auto floorAt = [](float, float, float) { return -35.7f; };
+    auto wetAt = [](float, float, float z) { return z <= -31.3f; };
+    DR::Facts poolFacts;
+    poolFacts.pointFloorZ = floorAt;
+    poolFacts.pointLiquid = wetAt;
+    poolFacts.pointSwimWater = wetAt;
+    CHECK(!DR::SkipLandingDry(poolFacts, standX, standY, standZ));   // the dry rule: a wet stand is no landing
+    CHECK(!DR::SkipLandingOk(poolFacts, standX, standY, standZ));    // ... and with the knob off nothing changes
+    poolFacts.swim = true;
+    CHECK(DR::SkipLandingOk(poolFacts, standX, standY, standZ));     // NEW: water on its floor is a landing
+    CHECK(!DR::SkipLandingDry(poolFacts, standX, standY, standZ));   // the dry rule itself is unchanged
+    // Lava, dark water and a damaging liquid are no landing (the glue's swim read is false there), and an unread point is none either.
+    DR::Facts lavaFacts = poolFacts;
+    lavaFacts.pointSwimWater = [](float, float, float) { return false; };
+    CHECK(!DR::SkipLandingOk(lavaFacts, standX, standY, standZ));
+    DR::Facts unreadFacts = poolFacts;
+    unreadFacts.pointSwimWater = nullptr;
+    CHECK(!DR::SkipLandingOk(unreadFacts, standX, standY, standZ));
+    // Off its floor: no landing, swim mode or not.
+    DR::Facts ledgeFacts = poolFacts;
+    ledgeFacts.pointFloorZ = [](float, float, float) { return -50.0f; };
+    CHECK(!DR::SkipLandingOk(ledgeFacts, standX, standY, standZ));
+
+    // ---- D1 (#908 live step 291): a run move to a wet point walks its land and swims the rest, however long ----
+    // A 130 yd route: 20 yd of dry land, then 110 yd across the pool to the point. The straight-swim line's 80 yd cap refuses
+    // it; the run's own move to a wet point (DungeonRunSwim) must not: the plan's route and the order's distance cap bound it.
+    std::vector<P> longSwim = { {0, 0, 0}, {20, 0, 0}, {130, 0, -3} };
+    auto wetOnly = [](float, float, float) { return L::SwimWay::Swim; };
+    auto landThenWet = [](float x, float, float) { return x < 20.0f ? L::SwimWay::Dry : L::SwimWay::Swim; };
+    auto wadeDry = [](float, float, float) { return L::WadeWay::Dry; };
+    CHECK(L::SegmentSwimRefused(0, 0, 0, 130, 0, -3, wetOnly));     // the old rule: 130 yd of water > kSwimMaxLineYd
+    L::SwimState longState;
+    L::RunWetPart part = L::RunWetPart::None;
+    CHECK(!L::RunMoveToWetRefused(longSwim, longSwim.size(), wadeDry, landThenWet, &longState, &part));
+    CHECK(part == L::RunWetPart::None && longState.longestWetYd > L::kSwimMaxLineYd);   // swum, and it was a long swim
+    CHECK(!L::SegmentRunMoveToWetRefused(0, 0, 0, 130, 0, -3, wadeDry, landThenWet));
+    // A hazard in the swim part refuses there and says so.
+    auto lavaMid = [](float x, float, float)
+    {
+        if (x > 70.0f && x < 72.0f)
+            return L::SwimWay::Refused;
+        return x < 20.0f ? L::SwimWay::Dry : L::SwimWay::Swim;
+    };
+    L::SwimState lavaState;
+    part = L::RunWetPart::None;
+    CHECK(L::RunMoveToWetRefused(longSwim, longSwim.size(), wadeDry, lavaMid, &lavaState, &part));
+    CHECK(part == L::RunWetPart::Water && lavaState.decided && lavaState.atX > 70.0f && lavaState.atX < 72.0f);
+    // A land part the run does not wade refuses on the walk.
+    auto deepRiver = [](float x, float, float) { return x > 5.0f && x < 10.0f ? L::WadeWay::Refused : L::WadeWay::Dry; };
+    L::SwimState landState;
+    part = L::RunWetPart::None;
+    CHECK(L::RunMoveToWetRefused(longSwim, longSwim.size(), deepRiver, landThenWet, &landState, &part));
+    CHECK(part == L::RunWetPart::Land && landState.atX > 5.0f && landState.atX < 10.0f);
+    // A hazard exactly on a wet destination (the goal itself) is refused by the caller's SwimPointOnMap, not this route rule;
+    // here the swim part must still catch it (the sample at the end).
+    auto lavaEnd = [](float x, float, float) { return x >= 129.0f ? L::SwimWay::Refused : L::SwimWay::Swim; };
+    part = L::RunWetPart::None;
+    CHECK(L::SegmentRunMoveToWetRefused(0, 0, 0, 130, 0, -3, wadeDry, lavaEnd, nullptr, &part));
+    CHECK(part == L::RunWetPart::Water);
+
+    // ---- D3 (#908 live step 242): a teleport landing in non-damaging water with the swim mode on ----
+    CHECK(DR::TeleportLandingLiquidOk(false, false, false, false, false));       // dry, swim off: a landing
+    CHECK(!DR::TeleportLandingLiquidOk(false, true, false, true, false));        // swim off: the old dry rule refuses water
+    CHECK(DR::TeleportLandingLiquidOk(true, true, false, true, false));          // water at the point, dry at the landing height
+    CHECK(DR::TeleportLandingLiquidOk(true, true, true, true, true));            // the pool: water at both
+    CHECK(DR::TeleportLandingLiquidOk(true, false, false, false, false));        // dry stays a landing
+    CHECK(!DR::TeleportLandingLiquidOk(true, true, false, false, false));        // a damaging liquid at the point
+    CHECK(!DR::TeleportLandingLiquidOk(true, false, true, false, false));        // ... or at the landing height
 
     if (failures)
         return 1;

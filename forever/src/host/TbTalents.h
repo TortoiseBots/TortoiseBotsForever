@@ -37,6 +37,7 @@ struct TalentsReport
     int32_t free = 0;
     int32_t tab = -1;
     int32_t tabCounts[3] = { 0, 0, 0 };
+    uint8_t variant = 0;   // TbTalentsPure.h build variant: kBuildVariantTank for a feral druid tank's bear build
     bool respecced = false;
 };
 

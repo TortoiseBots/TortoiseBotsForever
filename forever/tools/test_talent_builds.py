@@ -41,10 +41,10 @@ class TalentBuildsTest(unittest.TestCase):
         tab), so once a role hire's first point is spent the points alone keep it in its tree (SpendForcedTab)."""
         names = {v: k for k, v in tb.CLASS_IDS.items()}
         plans = {}
-        for cls_id, tab, step_id, rank in tb.header_steps(open(tb.HEADER).read()):
-            plans.setdefault((cls_id, tab), []).extend([step_id] * rank)
-        self.assertEqual(len(plans), 27)
-        for (cls_id, tab), points in plans.items():
+        for cls_id, tab, step_id, rank, variant in tb.header_steps(open(tb.HEADER).read()):
+            plans.setdefault((cls_id, tab, variant), []).extend([step_id] * rank)
+        self.assertEqual(len(plans), 28)  # 27 specs + the druid's bear build
+        for (cls_id, tab, variant), points in plans.items():
             tree = self.trees[names[cls_id]]
             counts = [0, 0, 0]
             for i, step_id in enumerate(points, 1):

@@ -243,7 +243,8 @@ class SwimHandoffWiringTest(unittest.TestCase):
         # Round 1: every refused stall logs its reason, rate-limited on the hand-off stamp.
         self.assertIn("swim hand-off refused (%s: %s)", MOVES)
         self.assertIn("static void LogSwimHandoffRefused(", MOVES)
-        for reason in ('"core path", "clipped"', '? "core line" : "swim out", "clipped"',
+        for reason in ('"core path", refusal', '"clipped (lead line blocked)"', '"clipped (lead line clipped)"',
+            '? "core line" : "swim out", "clipped"',
             '? "core line" : "swim out", "slime"', '? "core line" : "swim out", "magma"',
             '? "core line" : "swim out", "route too long to check"', '"model on the line"', '"over 100 yd"'):
             self.assertIn(reason, h)

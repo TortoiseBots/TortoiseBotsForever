@@ -577,6 +577,19 @@ static void TestSwimOutRises()
     CHECK(!SwimOutNeedsRise(200.8f, 202.2f));     // 0.9 yd below the rise point: no rise
 }
 
+// D2 (#908 live hand-off): a member's core route clipped to nothing falls back to the lead's live line when the lead is
+// another member of its bot-led run, within the hand-off cap, and both ends stand in the run's swim water.
+static void TestLeadRouteHandoffFallback()
+{
+    CHECK(SwimHandoffLeadRouteAllowed(true, 5.0f, true, true));      // both in the pool
+    CHECK(SwimHandoffLeadRouteAllowed(true, 99.0f, true, true));     // inside the 100 yd cap
+    CHECK(!SwimHandoffLeadRouteAllowed(false, 5.0f, true, true));    // no run lead (the lead itself)
+    CHECK(!SwimHandoffLeadRouteAllowed(true, 1.0f, true, true));     // the lead is on top of the bot: no line to swim
+    CHECK(!SwimHandoffLeadRouteAllowed(true, 101.0f, true, true));   // past the hand-off cap
+    CHECK(!SwimHandoffLeadRouteAllowed(true, 5.0f, false, true));    // the bot is not in the run's swim water
+    CHECK(!SwimHandoffLeadRouteAllowed(true, 5.0f, true, false));    // nor the lead
+}
+
 // A route point over deep water is lowered to the swim z: the navmesh holds a pool on its surface, so a route there walks on top
 // of the water. A lowered point stays; a point at the pool floor (a dive the route keeps) and a dry or shallow point do not move.
 static void TestRouteOverDeepWaterIsLowered()
@@ -644,6 +657,7 @@ int main()
     TestLongHandoffRouteIsRefused();
     TestFirstFailingSampleIsNamed();
     TestSwimOutRises();
+    TestLeadRouteHandoffFallback();
     TestRouteOverDeepWaterIsLowered();
     std::cout << "swim path policy: all tests passed\n";
     return 0;

@@ -32,8 +32,8 @@ TRAIT_NODE_ID_MIN = 100000
 POINTS_AT_60 = 51
 CLASS_IDS = {'warrior': 1, 'paladin': 2, 'hunter': 3, 'rogue': 4, 'priest': 5, 'shaman': 7, 'mage': 8, 'warlock': 9,
              'druid': 11}
-# Spec name -> tab, in the order of TbTalentsPure.h SpecName(); specs not listed here (shaman "tank") are kept in the
-# CSV for reference but are not part of the C++ table.
+# Spec name -> tab, in the order of TbTalentsPure.h SpecName(); specs not listed here or in VARIANT_SPECS (shaman "tank")
+# are kept in the CSV for reference but are not part of the C++ table.
 SPEC_TABS = {
     'warrior': ['arms', 'fury', 'protection'], 'paladin': ['holy', 'protection', 'retribution'],
     'hunter': ['beastmastery', 'marksmanship', 'survival'], 'rogue': ['assassination', 'combat', 'subtlety'],
@@ -41,6 +41,10 @@ SPEC_TABS = {
     'mage': ['arcane', 'fire', 'frost'], 'warlock': ['affliction', 'demonology', 'destruction'],
     'druid': ['balance', 'feral', 'restoration'],
 }
+# A second build for a tab, kept beside the tab's own: spec -> (the tab's spec, variant). Variant 1 is the tank build the
+# talent sync takes for a bot whose role is tank (TbTalentsPure.h BuildVariantFor): the druid's bear on the Feral tab,
+# where the feral build is the cat's.
+VARIANT_SPECS = {'druid': {'bear': ('feral', 1)}}
 
 
 def read_csv(path):
@@ -103,22 +107,28 @@ def builds_by_spec(rows):
 
 
 def table_steps(rows):
-    """The kBuildSteps rows in CSV file order (class/spec blocks as they stand), tab from SPEC_TABS."""
+    """The kBuildSteps rows in CSV file order (class/spec blocks as they stand), tab from SPEC_TABS, variant from
+    VARIANT_SPECS (0 for a tab's own build)."""
     out = []
     for r in rows:
-        if not r['talent_id'] or int(r['rank']) <= 0 or r['spec'] not in SPEC_TABS[r['class']]:
+        if not r['talent_id'] or int(r['rank']) <= 0:
             continue
-        out.append((CLASS_IDS[r['class']], SPEC_TABS[r['class']].index(r['spec']), int(r['talent_id']), int(r['rank'])))
+        spec, variant = r['spec'], 0
+        if spec in VARIANT_SPECS.get(r['class'], {}):
+            spec, variant = VARIANT_SPECS[r['class']][spec]
+        elif spec not in SPEC_TABS[r['class']]:
+            continue
+        out.append((CLASS_IDS[r['class']], SPEC_TABS[r['class']].index(spec), int(r['talent_id']), int(r['rank']), variant))
     return out
 
 
 def header_steps(text):
     body = text.split('kBuildSteps[] = {', 1)[1].split('};', 1)[0]
-    return [tuple(map(int, m)) for m in re.findall(r'\{\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\s*\}', body)]
+    return [tuple(map(int, m)) for m in re.findall(r'\{\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\s*\}', body)]
 
 
 def render_steps(steps):
-    return ''.join('    { %2d, %d, %6d, %d },\n' % s for s in steps)
+    return ''.join('    { %2d, %d, %6d, %d, %d },\n' % s for s in steps)
 
 
 def check_all(builds_path=BUILDS, trees_path=TREES, header_path=HEADER):
@@ -127,6 +137,10 @@ def check_all(builds_path=BUILDS, trees_path=TREES, header_path=HEADER):
     errors = []
     for cls, specs in SPEC_TABS.items():
         for spec in specs:
+            if (cls, spec) not in builds_by_spec(rows):
+                errors.append('%s %s: no build' % (cls, spec))
+    for cls, variants in VARIANT_SPECS.items():
+        for spec in variants:
             if (cls, spec) not in builds_by_spec(rows):
                 errors.append('%s %s: no build' % (cls, spec))
     for (cls, spec), steps in builds_by_spec(rows).items():

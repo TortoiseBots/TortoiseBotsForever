@@ -164,7 +164,7 @@ def check(path, map_id):
         if u['role'] not in ROLES:
             errs.append(f"unit row role {u['role']!r} is not pack/boss/first/patrol")
 
-    spawns, _ = P.read_spawns(map_id)
+    spawns, paths = P.read_spawns(map_id)
     by_entry = {}
     for s in spawns:
         by_entry.setdefault(s['entry'], []).append(s)
@@ -256,6 +256,112 @@ def check(path, map_id):
                         % ('?' if hit is None else on_the_way[hit]['kind']))
         if not any(t['leg'] == 8 and t['kind'] == 'pull' and str(t['comment']) == 'pull group 0' for t in steps.values()):
             errs.append("razorfen_kraul: leg 8's own pull group 0 row is gone (it stays: its pack is cleared on the way in)")
+    if plan['plan'] == 'gnomeregan':
+        # live runs 2026-12-03/04 (#878): the leg 3 descent's seven pulls (17-35 yd apart) chain their packs when the run
+        # leader's own 15-25 yd stand lands between two of them; the party reaches them with the healer at 2-15 % mana.
+        # The wall must open with the 7849 pull, then a rest-to-full row, then hold each pack's fight on its own
+        # back-off stand: the rest after the 7849 fight is what group 7 opens the wall on.
+        leg3 = [t for _k, t in sorted(steps.items()) if _k[0] == 3]
+        wall = [t for t in leg3 if t['kind'] == 'pull'
+                and re.match(r'pull group (7|8|9|10|11|12|13)(;|$)', str(t['comment']))]
+        if len(wall) != 7:
+            errs.append('gnomeregan: the wall is %d pull rows, not 7 (pull groups 7-13)' % len(wall))
+        else:
+            at = leg3.index(wall[0])
+            if at < 4 or leg3[at - 1]['kind'] != 'move' or leg3[at - 2]['kind'] != 'rest':
+                errs.append('gnomeregan: the wall does not open with the 7849 move and pull, the rest-to-full row, '
+                            'then the stand row of its first pull')
+            elif not (int(leg3[at - 2]['flags']) & 1048576):
+                errs.append('gnomeregan: the rest row before the wall is not a rest to 95 % (flag 1048576)')
+            elif not (leg3[at - 3]['kind'] == 'pull' and str(leg3[at - 3]['entries']) == '7849'
+                      and int(leg3[at - 3]['flags']) & 8192 and leg3[at - 4]['kind'] == 'move'
+                      and str(leg3[at - 4]['comment']).startswith('Mobile Alert System 7849')):
+                errs.append('gnomeregan: the Mobile Alert System 7849 is not pulled before the rest and before '
+                            'pull group 7\'s stand')
+            pos = lambda t: (float(t['x']), float(t['y']), float(t['z']))
+            pack = {i: [pos(u) for u in units if (u['leg'], u['seq']) == (p['leg'], p['seq']) and u['role'] == 'pack']
+                    for i, p in enumerate(wall)}
+            for i, p in enumerate(wall):
+                j = leg3.index(p)
+                if j == 0 or leg3[j - 1]['kind'] != 'move':
+                    errs.append('gnomeregan: %s has no stand row right before it' % p['comment'])
+                if not (int(p['flags']) & 8192):
+                    errs.append('gnomeregan: %s is not a stand pull (flag 8192)' % p['comment'])
+                if not pack[i]:
+                    errs.append('gnomeregan: %s has no pack unit row' % p['comment'])
+                    continue
+                stand = pos(leg3[j - 1]) if j else None
+                # the party waits outside the pack's reach and inside the tank's shot; the next pack is out of reach
+                near = min(math.dist(stand, q) for q in pack[i]) if stand else 0.0
+                if stand and not 15.0 <= near <= 30.0:
+                    errs.append('gnomeregan: %s stands %.1f yd from its pack (15-30 yd)' % (p['comment'], near))
+                later = [q for t in wall[i + 1:] for q in pack[wall.index(t)]]
+                if stand and later and min(math.dist(stand, q) for q in later) < 30.0:
+                    errs.append('gnomeregan: %s stands within 30 yd of a pack not cleared yet' % p['comment'])
+                others = [q for k in range(len(wall)) if k != i for q in pack[k]]
+                if any(math.dist(pos(p), q) <= float(p['radius']) for q in others):
+                    errs.append('gnomeregan: %s pulls a pack outside its own (radius %s)' % (p['comment'], p['radius']))
+            # pull group 8's 10 yd still covers its own two units (within 4.2 yd) and not the patrol above.
+            if max(math.dist(pos(wall[1]), q) for q in pack[1]) > float(wall[1]['radius']):
+                errs.append('gnomeregan: pull group 8 leaves its own pack outside its radius')
+            # live run 2026-12-04: the Mobile Alert System 7849 that spawns 10.7 yd from pull group 8's centre
+            # (guid 20030144) was inside the 14.3 yd radius and joined the fight as a pack member. The row holds
+            # 10 yd now: the patrol is outside it and the stand pull's gate waits for its lane instead.
+            patrol = [s for s in by_entry.get(7849, [])
+                      if abs(s['x'] + 772.734) < 0.01 and abs(s['y'] - 555.942) < 0.01]
+            if not patrol:
+                errs.append('gnomeregan: the Mobile Alert System spawn at -772.734 555.942 is gone from the spawn list')
+            elif math.dist(pos(wall[1]), pos(patrol[0])) <= float(wall[1]['radius']):
+                errs.append('gnomeregan: pull group 8 still holds the Mobile Alert System spawn in its radius')
+            # That spawn walks a 177 yd loop past the stands of pull groups 8 and 9 (24.2 and 16.1 yd from it):
+            # it is pulled alone before the first wall pull it can reach, at its own waypoint 5 (98.3 yd from the
+            # nearest wall pack), with a radius that keeps the whole loop inside the patroller listing (radius + 30).
+            patrol_pull = next((t for t in leg3 if t['kind'] == 'pull' and str(t['entries']) == '7849'), None)
+            if patrol_pull is None:
+                errs.append('gnomeregan: no pull row for the Mobile Alert System 7849 (it joins pull group 8 at the wall)')
+            else:
+                k = leg3.index(patrol_pull)
+                stand = leg3[k - 1] if k else None
+                if stand is None or stand['kind'] != 'move':
+                    errs.append('gnomeregan: the 7849 pull has no stand row right before it')
+                elif not (int(patrol_pull['flags']) & 8192):
+                    errs.append('gnomeregan: the 7849 pull is not a stand pull (flag 8192)')
+                if k != leg3.index(wall[0]) - 3:
+                    errs.append('gnomeregan: the 7849 pull is not right before the rest-to-full row and pull '
+                                'group 7\'s stand')
+                if k < 1 or leg3[k - 1]['kind'] != 'move':
+                    errs.append('gnomeregan: the 7849 pull has no move row right before it')
+                elif leg3[k + 1]['kind'] != 'rest' or leg3[k + 1]['comment'] != 'rest to the full lines before the wall':
+                    errs.append('gnomeregan: the 7849 pull does not come right before the rest-to-full row')
+                if stand is not None and stand['kind'] == 'move':
+                    wall_units = [q for t in wall for q in pack[wall.index(t)]]
+                    if min(math.dist(pos(stand), q) for q in wall_units) < 30.0:
+                        errs.append('gnomeregan: the 7849 stand is within 30 yd of a wall pack')
+                    path = paths.get(800301440, [])
+                    if not path:
+                        errs.append('gnomeregan: the 7849 patrol path 800301440 is gone from the path list')
+                    elif max(math.dist(pos(patrol_pull), q) for q in path) > float(patrol_pull['radius']) + 30.0:
+                        errs.append('gnomeregan: the 7849 pull radius does not keep its whole loop in the patroller listing')
+                    others = paths.get(800301430, [])
+                    if others and min(math.dist(pos(stand), q) for q in others) < 40.0:
+                        errs.append('gnomeregan: the 7849 stand is within 40 yd of the other wall patrol (800301430)')
+                rows = [u for u in units if (u['leg'], u['seq']) == (patrol_pull['leg'], patrol_pull['seq'])]
+                if len(rows) != 1 or rows[0]['role'] != 'patrol' or int(rows[0]['entry']) != 7849:
+                    errs.append('gnomeregan: the 7849 pull does not have exactly one patrol unit row')
+                elif patrol and math.dist(pos(rows[0]), pos(patrol[0])) > 0.1:
+                    errs.append('gnomeregan: the 7849 patrol unit row is not on its spawn')
+            # live run 2026-12-04: a 6232 of pull group 10's pack (16.5 yd from pull group 11's centre, 10.9 yd
+            # from its stand) was left alive and joined pull group 11 as a second pack. The wait_clear row right
+            # after pull group 10 holds the party until it is dead; pull group 11's own pack stays outside 12 yd.
+            j10 = leg3.index(wall[3])
+            row = leg3[j10 + 1] if j10 + 1 < len(leg3) else None
+            if row is None or row['kind'] != 'wait_clear':
+                errs.append('gnomeregan: no wait_clear row right after pull group 10')
+            elif pos(row) != pos(wall[3]) or float(row['radius']) != 12.0:
+                errs.append('gnomeregan: the wait_clear after pull group 10 is not at its pack centre with 12 yd')
+            elif min(math.dist(pos(row), q) for q in pack[4]) <= 12.0:
+                errs.append('gnomeregan: the wait_clear after pull group 10 reaches pull group 11\'s own pack')
+    if plan['plan'] == 'razorfen_kraul':
         # The z 80 platform pack (pull group 10) is pulled from the plan's own platform stand: the 'pull group 20
         # approach' move at 2110.0 1600.0 82.1, 6.2 yd from the row's point and 1.4 yd above the pack's floor, which
         # the plan's route walks up to after the lower floor's packs. Its old place after pull group 9 has no walk up

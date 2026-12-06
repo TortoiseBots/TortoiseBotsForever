@@ -94,7 +94,9 @@ TEMPLATE_NOTES = {
     "AiPlayerbot.DungeonRunSwim":
         "0: a run-issued move over deep water keeps the liquid rule and pauses. 1: the move, pull or boss point swims at "
         "the surface (the plan point on a pool floor included), the route is judged by the swim rule (water and ocean pass, "
-        "lava, slime and dark water refuse, a wet stretch over 80 yd refuses), and the walk to it is judged at the swim z. "
+        "lava, dark water and a damaging liquid refuse, a move that only crosses water keeps the 80 yd cap; a move to a wet "
+        "point is swum from any start, the land part walked and the rest swum, a member whose own route is cut swims the "
+        "lead's line, a skip or revive teleport may land in that water), and the walk to it is judged at the swim z. "
         "Off by default; turn it on for Blackfathom Deeps",
     "AiPlayerbot.DungeonRunBetweenRunsVendor":
         "off: no bot sells between runs. 1 lets a bot sell grey and unneeded gear to a vendor between dungeon runs; "

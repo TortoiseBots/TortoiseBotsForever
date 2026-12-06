@@ -113,6 +113,30 @@ static void OptionalAndTally()
     CHECK(c.missingCount == 1 && c.stepsShort == 1 && c.stepsOk == 0);
 }
 
+// The pack-clear hold reads a step's exact matches alone (MatchedSpawnsOfStep): a row 6 yd from a spawn is Near, and a
+// Near spawn can be another pack's or a skipped pack's; a spawn another step's row binds is not this step's; and the
+// exporter's pack + patrol duplicate of one creature is one spawn, under the pack row's role.
+static void MatchedSpawnsOfAStep()
+{
+    Spawns spawns{ { 7, { { 1, 0, 0, 0 }, { 2, 0, 16, 0 }, { 3, 0, 30, 0 } } } };
+    std::vector<StepUnit> rows{
+        Row(1, 1, 0, 7, 0, 0, 0, "pack"),       // spawn 1, exactly
+        Row(1, 1, 1, 7, 0, 24, 0, "pack"),      // 6 yd from spawn 3: Near, so no spawn of the row's own
+        Row(2, 1, 0, 7, 0, 16, 0, "pack"),      // spawn 2, another step's exact match
+        Row(1, 1, 2, 7, 0, 0.5f, 0, "patrol")   // the exporter's duplicate of spawn 1
+    };
+    PlanCheck c = MatchPlanUnits(rows, Lookup(spawns));
+    CHECK(At(c, 1, 1, 0).result == UnitResult::Matched && At(c, 1, 1, 0).spawnId == 1);
+    CHECK(At(c, 1, 1, 1).result == UnitResult::Near && At(c, 1, 1, 1).spawnId == 3);
+    CHECK(At(c, 2, 1, 0).result == UnitResult::Matched && At(c, 2, 1, 0).spawnId == 2);
+    CHECK(At(c, 1, 1, 2).result == UnitResult::Matched && At(c, 1, 1, 2).spawnId == 1);
+    std::vector<StepPackSpawn> const step1 = MatchedSpawnsOfStep(c, 1, 1);
+    CHECK(step1.size() == 1 && step1[0].spawnId == 1 && step1[0].entry == 7 && step1[0].role == "pack");
+    std::vector<StepPackSpawn> const step2 = MatchedSpawnsOfStep(c, 2, 1);
+    CHECK(step2.size() == 1 && step2[0].spawnId == 2);
+    CHECK(MatchedSpawnsOfStep(c, 9, 9).empty());
+}
+
 static void CacheHoldsAcrossReloadAndEviction()
 {
     PlanCheckCache cache;
@@ -201,6 +225,7 @@ int main()
     PatrolNeverTakesAnotherMembersSpawn();
     PatrolOfAnotherStepOrEntryDoesNotShare();
     OptionalAndTally();
+    MatchedSpawnsOfAStep();
     CacheHoldsAcrossReloadAndEviction();
     StageRefusesBadRows();
     SqlNames();

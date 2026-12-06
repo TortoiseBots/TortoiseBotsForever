@@ -219,6 +219,11 @@ int main()
         CHECK(bear.ok && bear.role == kHireRoleTank && bear.specTab == 1 && bear.specIndex == 0);
         HireCommandParse const cat = ParseHireCommand("cat druid", 40, true);
         CHECK(cat.ok && cat.role == kHireRoleDps && cat.specTab == 1 && cat.specIndex == 3);
+        // #825: `feral` alone is the damage kit, as `.bot role <bot> feral` and the hire docs say; `bear` and `feral tank` the tank.
+        HireCommandParse const feral = ParseHireCommand("druid feral", 40, true);
+        CHECK(feral.ok && feral.role == kHireRoleDps && feral.specTab == 1);
+        HireCommandParse const feralTank = ParseHireCommand("druid feral tank", 40, true);
+        CHECK(feralTank.ok && feralTank.role == kHireRoleTank && feralTank.specTab == 1);
         HireCommandParse const druidDps = ParseHireCommand("druid dps", 40, true);
         CHECK(druidDps.ok && druidDps.specIndex == 3 && druidDps.specTab == 1);
 

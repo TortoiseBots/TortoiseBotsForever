@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include "DB2Stores.h"
 #include "Map.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbUnitHelpers.h"
@@ -38,6 +39,11 @@ LiquidProbe ProbeOnMap(Map* map, float x, float y, float z)
     probe.known = true;
     probe.status = status;
     probe.typeFlags = static_cast<std::uint32_t>(data.type_flags);
+    probe.entry = data.entry;
+    // A liquid type that names a spell does its damage through it (the core skips its own lava damage then): the swim rule
+    // refuses it whatever its type flag.
+    if (LiquidTypeEntry const* liquid = sLiquidTypeStore.LookupEntry(data.entry))
+        probe.damageSpell = liquid->SpellID != 0;
     probe.level = data.level;
     probe.depthLevel = data.depth_level;
     return probe;
@@ -63,9 +69,8 @@ SwimWay SwimPointOnMap(Map* map, float x, float y, float z)
     TerrainInfo const* terrain = map ? map->GetTerrain() : nullptr;
     if (!terrain)
         return SwimWay::Refused;            // no terrain to ask: refused (do less)
-    GridMapLiquidData data;
-    ZLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z, MAP_ALL_LIQUIDS, &data);
-    return SwimPointOf(static_cast<std::uint32_t>(status), data.level, data.depth_level, z, data.type_flags);
+    LiquidProbe const probe = ProbeOnMap(map, x, y, z);
+    return SwimPointOf(probe.status, probe.level, probe.depthLevel, z, probe.typeFlags, probe.damageSpell);
 }
 
 bool SegmentSwimRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz, SwimState* state)

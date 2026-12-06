@@ -55,6 +55,19 @@ void ClearPlanChecks();
 // Empty when the entry is not indexed or has no row on the map. The caller observes each spawn id against its own instance.
 std::vector<SpawnRef> SpawnsOfEntryOnMap(Map const* map, uint32 entry);
 
+// One indexed spawn found by SpawnsAroundOnMap: its spawn id, entry and spawn point.
+struct SpawnAround
+{
+    uint32 spawnId = 0;
+    uint32 entry = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+// Every indexed spawn (an entry some unit row or plan step names) on `map` at the map's difficulty whose spawn point lies within `radius` (2D) of
+// (x, y) and within `zTol` of z: a wait_clear row's own guard spawns. The movement type is not read here (the caller decides what walks away). The
+// answer is cached per (map, difficulty, point, radius, zTol) until the index is replaced, so a row asks once, not once a tick.
+std::vector<SpawnAround> SpawnsAroundOnMap(Map const* map, float x, float y, float z, float radius, float zTol);
+
 // For `.tb plan reload`: fills `host` (ai::ReloadDungeonPlans) so the unit rows are read, checked against the NEW plan table and indexed into temporaries, and
 // installed (with the cache cleared) only when the plan tables, the tactics and the units all pass: otherwise nothing changes. host.table stays empty when
 // there is nothing to do (the unit table was never read and still does not exist).

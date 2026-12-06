@@ -25,6 +25,7 @@ namespace run
 {
 namespace liquid
 {
+constexpr std::uint32_t kWaterWalkBit = 0x02;       // ZLiquidStatus WATER_WALK: in the liquid, shallow enough to walk
 constexpr std::uint32_t kInWaterBit = 0x04;         // ZLiquidStatus: ABOVE_WATER 0x01, WATER_WALK 0x02, IN_WATER 0x04, UNDER_WATER 0x08, OCEAN_FLOOR 0x10
 constexpr std::uint32_t kUnderWaterBit = 0x08;      // (common/Collision/Maps/MapDefines.h:135-139)
 constexpr float kLevelSlackYd = 0.6f;               // JUMP_HEIGHT of T's IsSwimmable (GridMap.cpp:1057)
@@ -57,7 +58,10 @@ constexpr float kSwimDepthYd = 2.03128f;
 // MAP_LIQUID_TYPE_*). Lava, slime and dark water keep the RFC refusal at any depth: a run's move never wades them.
 constexpr std::uint32_t kWadeTypeWater = 0x08;
 constexpr std::uint32_t kWadeTypeOcean = 0x02;
-constexpr std::uint32_t kWadeTypeHazard = 0x01 | 0x04 | 0x10; // MAGMA | SLIME | DARK_WATER: any of them in the flags refuses the point
+constexpr std::uint32_t kWadeTypeMagma = 0x01;
+constexpr std::uint32_t kWadeTypeSlime = 0x04;
+constexpr std::uint32_t kWadeTypeDarkWater = 0x10;
+constexpr std::uint32_t kWadeTypeHazard = kWadeTypeMagma | kWadeTypeSlime | kWadeTypeDarkWater; // any of them in the flags refuses the point
 
 // What a wade move sees at one sample: dry (no liquid at the walked height, so nothing to wade), shallow (liquid up to
 // kSwimDepthYd deep and the sample not under its surface), or refused (swimming water, a non-water liquid, or deeper
@@ -116,9 +120,10 @@ inline bool PathWadeRefused(Points const& p, std::size_t n, Read&& read)
 }
 
 // ---- swimming (AiPlayerbot.DungeonRunSwim: a run-issued move may cross and end in deep water) ----
-// One swim sample: Dry (no liquid at the walked height, so the bot walks it), Swim (water or ocean, shallow or deep) or Refused
-// (magma, slime or dark water: the run never swims those, whatever the depth). The destination may be deep water: unlike a wade,
-// the end is judged by this same rule.
+// One swim sample: Dry (no liquid at the walked height, so the bot walks it), Swim (a liquid the core does not name as
+// damaging: water, ocean, a slime without a damage spell, or a liquid with no type flag at all) or Refused (magma, dark
+// water, or a liquid that names a damage spell: the run never swims those, whatever the depth). The destination may be
+// deep water: unlike a wade, the end is judged by this same rule.
 enum class SwimWay : std::uint8_t
 {
     Dry,
@@ -126,14 +131,34 @@ enum class SwimWay : std::uint8_t
     Refused,
 };
 
-inline SwimWay SwimPointOf(std::uint32_t status, float level, float depthLevel, float z, std::uint32_t typeFlags)
+// The liquid types a swim may enter. Magma hurts (the core's own lava damage) and dark water starts its lethal fatigue timer
+// (Player.cpp, UNDERWATER_INDARKWATER); any other liquid that names a damage spell is refused too (damageSpell: the liquid
+// type record's own SpellID). A slime carries no damage of its own in this core (Player.cpp's slime branch is commented out),
+// and a cave WMO's water is stored as slime material (Blackfathom Deeps' deep pool: the module was told slime and refused
+// every row of it), so a slime without a damage spell is water. So is a liquid with no type flag at all: the flag comes from
+// the liquid type record, and the core's own swim test (IsSwimmable) already reads any such liquid as water.
+inline bool SwimWaterOf(std::uint32_t typeFlags, bool damageSpell)
+{
+    return (typeFlags & (kWadeTypeMagma | kWadeTypeDarkWater)) == 0 && !damageSpell;
+}
+
+// A run move's destination counts as wet only when the point itself lies in the liquid (WATER_WALK, IN_WATER or UNDER_WATER,
+// whatever else is ORed in, e.g. OCEAN_FLOOR) and the liquid is one a swim may enter. ABOVE_WATER is a point over the surface
+// -- a bridge across a pool, the pool seen from above -- and keeps the land rule, so the 80-yd wet-stretch cap still bounds it.
+inline bool WetTargetOf(std::uint32_t status, std::uint32_t typeFlags, bool damageSpell)
+{
+    return (status & (kWaterWalkBit | kInWaterBit | kUnderWaterBit)) != 0 && SwimWaterOf(typeFlags, damageSpell);
+}
+
+inline SwimWay SwimPointOf(std::uint32_t status, float level, float depthLevel, float z, std::uint32_t typeFlags,
+    bool damageSpell = false)
 {
     (void)level;
     (void)depthLevel;
     (void)z;
     if (status == 0)
         return SwimWay::Dry;
-    if (!(typeFlags & (kWadeTypeWater | kWadeTypeOcean)) || (typeFlags & (kWadeTypeHazard)))
+    if (!SwimWaterOf(typeFlags, damageSpell))
         return SwimWay::Refused;
     return SwimWay::Swim;
 }
@@ -151,20 +176,26 @@ struct SwimState
     bool decided = false;               // a sample refused
     float atX = 0.0f, atY = 0.0f, atZ = 0.0f;   // the first refused sample
     std::uint32_t samples = 0;
+    // A run move to a wet point follows the plan's own route, bounded by the order's distance cap, so its swim part sets 0.
+    float capYd = kSwimMaxLineYd;
+    void RefuseAt(float x, float y, float z)
+    {
+        if (!decided)
+        {
+            decided = true;
+            atX = x;
+            atY = y;
+            atZ = z;
+        }
+        refused = true;
+        wetYd = 0.0f;
+    }
     void Sample(SwimWay way, float spacing, float x, float y, float z)
     {
         ++samples;
         if (way == SwimWay::Refused)
         {
-            if (!decided)
-            {
-                decided = true;
-                atX = x;
-                atY = y;
-                atZ = z;
-            }
-            refused = true;
-            wetYd = 0.0f;
+            RefuseAt(x, y, z);
             return;
         }
         if (way == SwimWay::Dry)
@@ -174,17 +205,8 @@ struct SwimState
         }
         wetYd += spacing;
         longestWetYd = std::max(longestWetYd, wetYd);
-        if (wetYd > kSwimMaxLineYd)
-        {
-            refused = true;
-            if (!decided)
-            {
-                decided = true;
-                atX = x;
-                atY = y;
-                atZ = z;
-            }
-        }
+        if (capYd > 0.0f && wetYd > capYd)
+            RefuseAt(x, y, z);
     }
 };
 
@@ -228,15 +250,104 @@ inline bool PathSwimRefused(Points const& p, std::size_t n, Read&& read, SwimSta
     return s.refused;
 }
 
-// Deep water at a point: water or ocean, no magma, slime or dark water, and its bed more than a body height under the surface
-// (BotSwimPolicy.h IsDeep): shallower water is waded. The caller substitutes the swim z for a plan point.
-inline bool SwimDeepPointOf(std::uint32_t status, float level, float depthLevel, std::uint32_t typeFlags, float collisionHeight)
+// Deep water at a point: a liquid SwimWaterOf (water, ocean, a slime without a damage spell, or no type flag when the core
+// names no damage) and its bed more than a body height under the surface (BotSwimPolicy.h IsDeep): shallower water is waded.
+// The caller substitutes the swim z for a plan point.
+inline bool SwimDeepPointOf(std::uint32_t status, float level, float depthLevel, std::uint32_t typeFlags, float collisionHeight,
+    bool damageSpell = false)
 {
     if (status == 0)
         return false;
-    if (!(typeFlags & (kWadeTypeWater | kWadeTypeOcean)) || (typeFlags & (kWadeTypeHazard)))
+    if (!SwimWaterOf(typeFlags, damageSpell))
         return false;
     return level - depthLevel > collisionHeight;
+}
+
+// Which part of a run move to a wet point refused: the land part before the water entry, or the swim part in the water.
+enum class RunWetPart : std::uint8_t
+{
+    None,
+    Land,
+    Water,
+};
+
+// A run move whose destination is non-damaging liquid (DungeonRunSwim): the route walks its dry and shallow part (the wade
+// rule) up to the water entry and swims from there (every sample a SwimWaterOf liquid, the destination included). The 80-yd
+// straight-swim line cap does not apply: the route is the plan's own path and the order's distance cap bounds the move, so a
+// wet point 100+ yd down a pool is still the run's own move. `wadeAt` answers WadePointOf, `swimAt` SwimPointOf. A dry patch
+// inside the pool breaks the swim: the samples after it are read as the walk part again.
+template <class Points, class WadeRead, class SwimRead>
+inline bool RunMoveToWetRefused(Points const& p, std::size_t n, WadeRead&& wadeAt, SwimRead&& swimAt, SwimState* state = nullptr,
+    RunWetPart* part = nullptr)
+{
+    SwimState local;
+    SwimState& s = state ? *state : local;
+    s.capYd = 0.0f;
+    if (part)
+        *part = RunWetPart::None;
+    if (n == 0)
+        return false;
+    bool inWater = false;
+    auto const sample = [&](float x, float y, float z, float spacing) -> bool
+    {
+        SwimWay const wet = swimAt(x, y, z);
+        if (!inWater && wet == SwimWay::Swim)
+            inWater = true;
+        if (!inWater)
+        {
+            if (wet == SwimWay::Refused || wadeAt(x, y, z) == WadeWay::Refused)
+            {
+                s.RefuseAt(x, y, z);
+                if (part)
+                    *part = RunWetPart::Land;
+                return true;
+            }
+            s.Sample(SwimWay::Dry, spacing, x, y, z);
+            return false;
+        }
+        if (wet == SwimWay::Refused)
+        {
+            s.RefuseAt(x, y, z);
+            if (part)
+                *part = RunWetPart::Water;
+            return true;
+        }
+        if (wet == SwimWay::Dry)
+            inWater = false;
+        s.Sample(wet, spacing, x, y, z);
+        return false;
+    };
+    if (n == 1)
+        return sample(p[0].x, p[0].y, p[0].z, 0.0f);
+    for (std::size_t i = 1; i < n; ++i)
+    {
+        float const ax = p[i - 1].x, ay = p[i - 1].y, az = p[i - 1].z;
+        float const bx = p[i].x, by = p[i].y, bz = p[i].z;
+        float const dx = bx - ax, dy = by - ay, dz = bz - az;
+        float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+        std::size_t const steps = length > kSegmentSampleYd ? static_cast<std::size_t>(std::ceil(length / kSegmentSampleYd)) : 1;
+        for (std::size_t j = 0; j <= steps; ++j)
+        {
+            float const t = static_cast<float>(j) / static_cast<float>(steps);
+            float const spacing = j == 0 ? 0.0f : length / static_cast<float>(steps);
+            if (sample(ax + t * dx, ay + t * dy, az + t * dz, spacing))
+                return true;
+        }
+    }
+    return s.refused;
+}
+
+// The same rule over one straight line (no path points): the caller's start to the wet destination.
+template <class WadeRead, class SwimRead>
+inline bool SegmentRunMoveToWetRefused(float ax, float ay, float az, float bx, float by, float bz, WadeRead&& wadeAt,
+    SwimRead&& swimAt, SwimState* state = nullptr, RunWetPart* part = nullptr)
+{
+    struct Point
+    {
+        float x, y, z;
+    };
+    Point const line[2] = { { ax, ay, az }, { bx, by, bz } };
+    return RunMoveToWetRefused(line, 2, wadeAt, swimAt, state, part);
 }
 
 // A wade hop's samples, with the deepest wet one kept: the live log line of a wet hop (the sampled depth and the core's
@@ -412,6 +523,8 @@ struct LiquidProbe
     bool known = false;
     std::uint32_t status = 0;
     std::uint32_t typeFlags = 0;        // the answer's liquid type flags (WATER, OCEAN, MAGMA, SLIME, DARK_WATER)
+    std::uint32_t entry = 0;            // the liquid type id the core named (0: none)
+    bool damageSpell = false;           // that liquid type names a damage spell (its SpellID): a damaging liquid
     float level = 0.0f;
     float depthLevel = 0.0f;
     float Depth() const { return status != 0 ? level - depthLevel : 0.0f; }
@@ -420,7 +533,7 @@ LiquidProbe ProbeOnMap(Map* map, float x, float y, float z);
 bool SegmentRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz);
 WadeWay WadePointOnMap(Map* map, float x, float y, float z);
 bool SegmentWadeRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz);
-// The swim rule over the map's terrain: water and ocean pass, magma, slime and dark water refuse, and a wet stretch longer than
+// The swim rule over the map's terrain: water and ocean pass, magma, dark water and a damaging liquid refuse, and a wet stretch longer than
 // kSwimMaxLineYd refuses. The destination may be deep water.
 SwimWay SwimPointOnMap(Map* map, float x, float y, float z);
 bool SegmentSwimRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz, SwimState* state = nullptr);

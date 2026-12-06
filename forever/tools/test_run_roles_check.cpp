@@ -85,8 +85,32 @@ static void TestRestoreSkipsChangedRole()
     CHECK(!rr::ShouldRestore(promoted, rr::kNone));
 }
 
+// #825: a temporary role's end puts the bot's own (lasting) role back, so the role it plays is the one its talents follow.
+static void TestTemporaryEndKeepsOwnRole()
+{
+    CHECK(rr::RoleAfterTemporary(rr::kNone, rr::kTank) == rr::kTank);   // a finder/fill/bot-LFG release of an owner's tank
+    CHECK(rr::RoleAfterTemporary(rr::kNone, rr::kNone) == rr::kNone);   // a pool bot with no own role goes back to automatic
+    CHECK(rr::RoleAfterTemporary(rr::kDps, rr::kTank) == rr::kDps);     // a named role is written as named
+    uint8_t out = 99;
+    rr::Change const named{ 0, rr::kNone, rr::kTank };
+    // The owner gives `.bot role <bot> tank` during the run (the role the run set): the end writes the own role, tank.
+    CHECK(rr::RunEndRole(named, rr::kTank, rr::kTank, out) && out == rr::kTank);
+    // Nobody changed the stored role: the bot goes back to its own role, automatic for a bot with none.
+    CHECK(rr::RunEndRole(named, rr::kTank, rr::kNone, out) && out == rr::kNone);
+    // A group fill held the bot as dps when the run named it tank (previous = the fill's dps), and let go during the run: the end
+    // writes the own role (tank), never the fill's dps back after the fill is gone.
+    rr::Change const overFill{ 0, rr::kDps, rr::kTank };
+    CHECK(rr::RunEndRole(overFill, rr::kTank, rr::kTank, out) && out == rr::kTank);
+    // #331's demoted extra tank goes back to its own role.
+    CHECK(rr::RunEndRole(rr::Change{ 1, rr::kNone, rr::kDps }, rr::kDps, rr::kTank, out) && out == rr::kTank);
+    // Somebody changed the stored role during the run (an order, a fill taking the bot): left as it is.
+    CHECK(!rr::RunEndRole(named, rr::kDps, rr::kDps, out));
+    CHECK(!rr::RunEndRole(named, rr::kDps, rr::kNone, out));
+}
+
 int main()
 {
+    TestTemporaryEndKeepsOwnRole();
     TestOtherAutoTankDemoted();
     TestExplicitRoleLeftAlone();
     TestNamedAlreadyTank();

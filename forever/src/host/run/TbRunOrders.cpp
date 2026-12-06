@@ -201,7 +201,14 @@ struct MoveCheck
     liquid::WadeSample wadeTrace;   // a wade hop's deepest wet sample (the live log line), empty on any other order
     liquid::SwimState swimTrace;    // a swim move's first refused sample (or its long wet stretch), empty on any other order
     liquid::LiquidProbe liquidProbe; // the refusal's sample: the core's status, level and depth there (the live log line)
+    liquid::RunWetPart liquidPart = liquid::RunWetPart::None; // a move to a wet point: which part refused (the walk, the swim)
+    liquid::LiquidProbe pointProbe; // a swim move's read at its goal before the surface snap (the live log line's entry and flags)
+    bool pointProbed = false;
+    float pointProbeZ = 0.0f;
     float liquidX = 0.0f, liquidY = 0.0f, liquidZ = 0.0f;
+    // The walked route's points, only when the caller asked (keepWay): the dead lead's corpse walk checks them against
+    // the run's own pack read, since the policy's straight-line test cannot see a stair or corridor detour.
+    std::vector<G3D::Vector3> way;
 };
 
 // The one line every liquid refusal writes: the core's sampled depth, status and position at the point the move was
@@ -221,6 +228,27 @@ void LogLiquidRefusal(Party const& ctx, std::string const& who, liquid::LiquidPr
         sLog.outString("TortoiseBots run: %s move refused: liquid depth=%.1f yd status=0x%02x level=%.1f at %.1f %.1f %.1f "
                        "(step=%u leg=%u)",
             who.c_str(), p.Depth(), p.status, p.level, x, y, z, step, leg);
+}
+
+// A swim move's one line per step: the probed liquid's own entry, type flags and damage-spell flag, so a live run can say
+// what a pool the swim rule accepted or refused reads as (`entry 21 flags 0x0 damageSpell 0` is a cave pool the game stores
+// as slime). One line per step, not per order: a step the run retries says it once.
+void LogSwimLiquid(Party const& ctx, std::string const& who, liquid::LiquidProbe const& p, float x, float y, float z,
+    char const* verdict)
+{
+    if (!ctx.runRec || !ctx.runRec->run.plan || ctx.runRec->run.step >= ctx.runRec->run.plan->steps.size() ||
+        ctx.runRec->swimLoggedStep == ctx.runRec->run.step)
+        return;
+    ctx.runRec->swimLoggedStep = ctx.runRec->run.step;
+    unsigned const step = unsigned(ctx.runRec->run.step);
+    unsigned const leg = unsigned(ctx.runRec->run.plan->steps[ctx.runRec->run.step].leg);
+    if (!p.known)
+        sLog.outString("TortoiseBots run: %s swim move step=%u leg=%u: liquid no terrain at %.1f %.1f %.1f (%s)",
+            who.c_str(), step, leg, x, y, z, verdict);
+    else
+        sLog.outString("TortoiseBots run: %s swim move step=%u leg=%u: liquid entry=%u flags=0x%02x damageSpell=%d "
+                       "depth=%.1f yd status=0x%02x at %.1f %.1f %.1f (%s)",
+            who.c_str(), step, leg, p.entry, p.typeFlags, p.damageSpell ? 1 : 0, p.Depth(), p.status, x, y, z, verdict);
 }
 
 // A move the run issues for itself may wade: every leg of a dungeon run, not only a leg whose rows carry the wet bit
@@ -246,7 +274,8 @@ bool SwimOrder(Party const& ctx)
 // water, it is lifted to the surface like any point with no floor under it, and then judged by its path), and the path is one query with no steep-slope
 // exclusion and no permissive retry (ExcludeSteepSlopes is not ported: the path may use a slope Turtle excludes, the verdict is never stricter than
 // the mesh).
-MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim)
+MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim,
+    bool keepWay = false)
 {
     MoveCheck check;
     Map* map = mover->GetMap();
@@ -265,7 +294,11 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
     if (swim)
     {
         liquid::LiquidProbe const probe = liquid::ProbeOnMap(map, point.x, point.y, point.z);
-        if (probe.known && liquid::SwimDeepPointOf(probe.status, probe.level, probe.depthLevel, probe.typeFlags, collisionHeight))
+        check.pointProbe = probe;
+        check.pointProbed = probe.known;
+        check.pointProbeZ = point.z;
+        if (probe.known && liquid::SwimDeepPointOf(probe.status, probe.level, probe.depthLevel, probe.typeFlags, collisionHeight,
+                probe.damageSpell))
             point.z = ai::BotSwimPolicy::SwimGoalZ(point.z, probe.level, probe.depthLevel, collisionHeight, oz, false);
     }
     check.point = point;
@@ -298,14 +331,32 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         // of TbRunLiquid.h: wet samples only as the contiguous prefix that holds the origin, the destination dry. A path that is not a real path (fewer than two
         // points: no route at all) falls back to the straight line, which is what a shortcut walks.
         Movement::PointsArray const& way = PathPointsCompat(path);
+        if (keepWay)
+            check.way.assign(way.begin(), way.end());
         auto const wet = [map](float x, float y, float z) { return liquid::PointRefusedOnMap(map, x, y, z); };
         if (swim)
         {
             // A swim move (SwimOrder): water and ocean pass at any depth (the destination included), the route is refused by
-            // magma, slime or dark water, and a single wet stretch longer than kSwimMaxLineYd refuses.
-            check.liquidOnWay = way.size() >= 2
-                ? liquid::PathSwimRefusedOnMap(map, way, way.size(), &check.swimTrace)
-                : liquid::SegmentSwimRefusedOnMap(map, ox, oy, oz, point.x, point.y, point.z, &check.swimTrace);
+            // magma, dark water or a damaging liquid, and a single wet stretch longer than kSwimMaxLineYd refuses. A move whose
+            // destination itself lies in a non-damaging liquid (the wet read: the point in the liquid, not above it) walks its
+            // land part and swims the rest (RunMoveToWetRefused): the plan's own route and the order's distance cap bound it,
+            // not the straight-swim line's 80 yd, so a wet point 100+ yd down a pool is still the run's own move. A point above
+            // a pool, such as a bridge across it, is no wet target and keeps the land rule and that cap.
+            bool const wetTarget = check.pointProbed &&
+                liquid::WetTargetOf(check.pointProbe.status, check.pointProbe.typeFlags, check.pointProbe.damageSpell);
+            if (wetTarget)
+            {
+                auto const wadeAt = [map](float x, float y, float z) { return liquid::WadePointOnMap(map, x, y, z); };
+                auto const swimAt = [map](float x, float y, float z) { return liquid::SwimPointOnMap(map, x, y, z); };
+                check.liquidOnWay = way.size() >= 2
+                    ? liquid::RunMoveToWetRefused(way, way.size(), wadeAt, swimAt, &check.swimTrace, &check.liquidPart)
+                    : liquid::SegmentRunMoveToWetRefused(ox, oy, oz, point.x, point.y, point.z, wadeAt, swimAt,
+                        &check.swimTrace, &check.liquidPart);
+            }
+            else
+                check.liquidOnWay = way.size() >= 2
+                    ? liquid::PathSwimRefusedOnMap(map, way, way.size(), &check.swimTrace)
+                    : liquid::SegmentSwimRefusedOnMap(map, ox, oy, oz, point.x, point.y, point.z, &check.swimTrace);
         }
         else if (wade)
         {
@@ -368,6 +419,9 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
             std::snprintf(buffer, sizeof buffer, "%.1f %.1f %.1f", point.x, point.y, point.z);
             check.liquidAt = buffer;
         }
+        // A swim move refused at the destination itself (no route sample decided): the swim part is what failed.
+        if (swim && !check.swimTrace.decided && check.liquidPart == liquid::RunWetPart::None)
+            check.liquidPart = liquid::RunWetPart::Water;
         check.liquidProbe = liquid::ProbeOnMap(map, check.liquidX, check.liquidY, check.liquidZ);
     }
     return check;
@@ -628,12 +682,23 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             return Refuse(judged);
         // R6 (review item 7): a direct step walks the straight line, so the whole line is read, not its end: any liquid on it (lava, water: TbRunLiquid.h rule,
         // sampled every <= 1.5 yd, both ends; wet only as the prefix that holds the lead's own spot, the end dry) refuses the step with the code a point with no safe ground gets.
-        bool const wetLine = wade ? liquid::SegmentWadeRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground)
-                                  : liquid::SegmentPrefixRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
+        // With the swim mode on the run's own direct step swims the line instead (the swim rule: water at any depth, the end too;
+        // magma, dark water, a damaging liquid and a wet stretch over 80 yd still refuse).
+        liquid::SwimState swimTrace;
+        bool const wetLine = swim
+            ? liquid::SegmentSwimRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground, &swimTrace)
+            : wade ? liquid::SegmentWadeRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground)
+                   : liquid::SegmentPrefixRefusedOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
         if (wetLine)
         {
             float wx, wy, wz;
-            if (wade)
+            if (swim)
+            {
+                wx = swimTrace.decided ? swimTrace.atX : p.x;
+                wy = swimTrace.decided ? swimTrace.atY : p.y;
+                wz = swimTrace.decided ? swimTrace.atZ : ground;
+            }
+            else if (wade)
             {
                 liquid::WadeSample trace;
                 liquid::SegmentWadeTraceOnMap(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
@@ -649,9 +714,19 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 liquid::SegmentSamples(where, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground, wetAt);
                 where.Where(wx, wy, wz);
             }
-            LogLiquidRefusal(ctx, NameOf(lead), liquid::ProbeOnMap(lead->GetMap(), wx, wy, wz), wx, wy, wz);
-            return Refuse("no-ground", wade ? "The straight line to the point crosses swimming water (deeper than a wade): a direct step does not walk through it."
-                                           : "The straight line to the point crosses or ends in liquid (lava or water): a direct step does not walk through it.");
+            liquid::LiquidProbe const refusalProbe = liquid::ProbeOnMap(lead->GetMap(), wx, wy, wz);
+            LogLiquidRefusal(ctx, NameOf(lead), refusalProbe, wx, wy, wz);
+            if (swim)
+                LogSwimLiquid(ctx, NameOf(lead), refusalProbe, wx, wy, wz, "refused");
+            return Refuse("no-ground", swim ? "The straight line to the point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid), or a wet stretch over 80 yd: a direct step does not swim it."
+                                           : wade ? "The straight line to the point crosses swimming water (deeper than a wade): a direct step does not walk through it."
+                                                  : "The straight line to the point crosses or ends in liquid (lava or water): a direct step does not walk through it.");
+        }
+        if (swim)
+        {
+            liquid::LiquidProbe const goal = liquid::ProbeOnMap(lead->GetMap(), p.x, p.y, ground);
+            if (goal.known && goal.status != 0)
+                LogSwimLiquid(ctx, NameOf(lead), goal, p.x, p.y, ground, "swum");
         }
         // The crossing must hold for the whole living party: a follower whose order fails (left behind) fails the step, and the run hears it.
         Batch batch(ctx.fromRun);
@@ -728,12 +803,21 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     if (check.liquidOnWay)
     {
         LogLiquidRefusal(ctx, NameOf(lead), check.liquidProbe, check.liquidX, check.liquidY, check.liquidZ);
-        OrderAnswer refusal = Refuse("unreachable", "The lead bot's way to that point crosses or ends in liquid (lava or water)" +
+        if (swim)
+            LogSwimLiquid(ctx, NameOf(lead), check.liquidProbe, check.liquidX, check.liquidY, check.liquidZ, "refused");
+        OrderAnswer refusal = Refuse("unreachable",
+            (swim && check.liquidPart == liquid::RunWetPart::Land
+                 ? "The walk to the water on the way to that point crosses swimming water or a liquid a run move does not wade"
+                 : swim && check.liquidPart == liquid::RunWetPart::Water
+                       ? "The swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
+                       : "The lead bot's way to that point crosses or ends in liquid (lava or water)") +
             (check.liquidAt.empty() ? std::string() : " at " + check.liquidAt) + ": no walkable path avoids it.");
         refusal.movePathRead = answer.movePathRead;
         refusal.movePathType = answer.movePathType;
         return refusal;
     }
+    if (swim && check.pointProbed && check.pointProbe.status != 0)
+        LogSwimLiquid(ctx, NameOf(lead), check.pointProbe, check.point.x, check.point.y, check.pointProbeZ, "swum");
     Batch batch(ctx.fromRun);
     batch.Add(lead, "come", true, true);
     batch.Back().x = check.point.x;
@@ -781,15 +865,68 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // origin gate and the same shallow rule.
     bool const wade = WadeOrder(ctx);
     bool const swim = SwimOrder(ctx);
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim);
+    // The dead lead's corpse walk (DungeonRun::LeadCorpseTick) is the run's own order to the body, and the only one
+    // checked along the route it really walks against the read of live, unpulled packs: the policy's straight-line
+    // test cannot see a stair's detour, and a snapshot left behind by an earlier tick must not jail another walk.
+    bool const corpseWalk = ctx.runRec && order == ctx.runRec->run.leadCorpseOrder;
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
     if (check.liquidOnWay)
     {
         LogLiquidRefusal(ctx, NameOf(bot), check.liquidProbe, check.liquidX, check.liquidY, check.liquidZ);
-        return Refuse("unreachable", NameOf(bot) + "'s way to that point crosses or ends in liquid (lava or water): no walkable path avoids it.");
+        if (swim)
+            LogSwimLiquid(ctx, NameOf(bot), check.liquidProbe, check.liquidX, check.liquidY, check.liquidZ, "refused");
+        return Refuse("unreachable",
+            (swim && check.liquidPart == liquid::RunWetPart::Land
+                 ? NameOf(bot) + "'s walk to the water on its way to that point crosses swimming water or a liquid a run move does not wade"
+                 : swim && check.liquidPart == liquid::RunWetPart::Water
+                       ? NameOf(bot) + "'s swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
+                       : NameOf(bot) + "'s way to that point crosses or ends in liquid (lava or water)") +
+            ": no walkable path avoids it.");
     }
+    if (corpseWalk)
+    {
+        // The whole way must lie inside the walk's own envelope around the body: the run only walks members read end
+        // to end, and a way that leaves it is not the run's regroup any more. The read itself reaches kCorpseScanYd, so
+        // a pack that could hold a point of that envelope near its edge is in it.
+        if (!check.pathRead)
+            return Refuse("unread", NameOf(bot) + "'s way to the lead bot's body was not read.");
+        for (G3D::Vector3 const& p : check.way)
+            if (ai::PlanDistance(p.x, p.y, p.z, ctx.runRec->run.corpseScanX, ctx.runRec->run.corpseScanY,
+                    ctx.runRec->run.corpseScanZ) > DungeonRun::kFleeScanYd)
+                return Refuse("unread", NameOf(bot) + "'s way to the lead bot's body leaves the walk's envelope around it.");
+        auto const none = [](std::uint64_t) { return false; };
+        auto const beside = [&](float x, float y, float z)
+        {
+            return ai::RunnerBesidePack(0, x, y, z, ctx.runRec->run.corpseWayPacks, none,
+                DungeonRun::kLiveHostileMarginYd);
+        };
+        for (std::size_t i = 0; i < check.way.size(); ++i)
+        {
+            G3D::Vector3 const& p = check.way[i];
+            if (beside(p.x, p.y, p.z))
+                return Refuse("pack", NameOf(bot) + "'s way to the lead bot's body passes a live, unpulled pack.");
+            // The vertices alone can straddle a pack's reach on a long leg: each leg is sampled like the policy's
+            // straight-line test (kLiveHostileMarginYd steps), so a pack beside the middle of a detour is seen.
+            if (i == 0)
+                continue;
+            G3D::Vector3 const& q = check.way[i - 1];
+            float const dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;
+            float const leg = std::sqrt(dx * dx + dy * dy + dz * dz);
+            std::uint32_t const steps =
+                leg > 0.0f ? static_cast<std::uint32_t>(leg / DungeonRun::kLiveHostileMarginYd) : 0;
+            for (std::uint32_t s = 1; s < steps; ++s)
+            {
+                float const t = static_cast<float>(s) / static_cast<float>(steps);
+                if (beside(q.x + dx * t, q.y + dy * t, q.z + dz * t))
+                    return Refuse("pack", NameOf(bot) + "'s way to the lead bot's body passes a live, unpulled pack.");
+            }
+        }
+    }
+    if (swim && check.pointProbed && check.pointProbe.status != 0)
+        LogSwimLiquid(ctx, NameOf(bot), check.pointProbe, check.point.x, check.point.y, check.pointProbeZ, "swum");
     Batch batch(ctx.fromRun);
     batch.Add(bot, "come", true, true);
     batch.Back().x = check.point.x;
@@ -849,8 +986,13 @@ OrderAnswer DoRescueMember(Party const& ctx, ResolvedParty const& party, od::Par
     float const ground = floor > INVALID_HEIGHT ? floor : p.z;
     bool const onFloor = floor > INVALID_HEIGHT && floor >= p.z - DungeonRun::kSkipFloorBelowYd &&
         floor <= p.z + DungeonRun::kSkipFloorAboveYd;
-    if (!onFloor || liquid::PointRefusedOnMap(map, p.x, p.y, p.z) ||
-        liquid::PointRefusedOnMap(map, p.x, p.y, ground + DungeonRun::kSkipFloorAboveYd))
+    bool const swim = SwimOrder(ctx);
+    float const landingZ = ground + DungeonRun::kSkipFloorAboveYd;
+    bool const wetPoint = liquid::PointRefusedOnMap(map, p.x, p.y, p.z);
+    bool const wetLanding = liquid::PointRefusedOnMap(map, p.x, p.y, landingZ);
+    bool const swimPoint = swim && liquid::SwimPointOnMap(map, p.x, p.y, p.z) != liquid::SwimWay::Refused;
+    bool const swimLanding = swim && liquid::SwimPointOnMap(map, p.x, p.y, landingZ) != liquid::SwimWay::Refused;
+    if (!onFloor || !DungeonRun::TeleportLandingLiquidOk(swim, wetPoint, wetLanding, swimPoint, swimLanding))
         return Refuse("landing", NameOf(bot) + "'s landing is off its floor band or in liquid.");
     bot->NearTeleportTo(p.x, p.y, ground + 0.5f, bot->GetOrientation());
     botAi->DropQueuedMovementOrders();
@@ -896,16 +1038,22 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
         return refusal;
     // The approach skip (the order's `skip`) lands only where the policy's own read found it dry: the floor of its 4-yd probe
     // within DungeonRun::kSkipFloorBelowYd / kSkipFloorAboveYd of the point, and out of liquid both at the point and at the
-    // height the lead bot lands on (SkipLandingDry). The order's coordinates are rounded to 0.1 yd and a wider search can find
-    // another floor, so the same checks are made here on the coordinates the teleport goes to.
+    // height the lead bot lands on (SkipLandingDry); with the swim mode on a landing may be in non-damaging liquid
+    // (SkipLandingSwim). The order's coordinates are rounded to 0.1 yd and a wider search can find another floor, so the same
+    // checks are made here on the coordinates the teleport goes to.
     float const floor = p.skip ? GetHeightCompat(map, p.x, p.y, p.z, true, 4.0f) : GetHeightCompat(map, p.x, p.y, p.z);
     float const ground = floor > INVALID_HEIGHT ? floor : p.z;
     if (p.skip)
     {
         bool const onFloor = floor > INVALID_HEIGHT && floor >= p.z - DungeonRun::kSkipFloorBelowYd &&
             floor <= p.z + DungeonRun::kSkipFloorAboveYd;
-        if (!onFloor || liquid::PointRefusedOnMap(map, p.x, p.y, p.z) ||
-            liquid::PointRefusedOnMap(map, p.x, p.y, ground + DungeonRun::kSkipFloorAboveYd))
+        bool const swim = SwimOrder(ctx);
+        float const landingZ = ground + DungeonRun::kSkipFloorAboveYd;
+        bool const wetPoint = liquid::PointRefusedOnMap(map, p.x, p.y, p.z);
+        bool const wetLanding = liquid::PointRefusedOnMap(map, p.x, p.y, landingZ);
+        bool const swimPoint = swim && liquid::SwimPointOnMap(map, p.x, p.y, p.z) != liquid::SwimWay::Refused;
+        bool const swimLanding = swim && liquid::SwimPointOnMap(map, p.x, p.y, landingZ) != liquid::SwimWay::Refused;
+        if (!onFloor || !DungeonRun::TeleportLandingLiquidOk(swim, wetPoint, wetLanding, swimPoint, swimLanding))
             return Refuse("landing", "The approach skip's landing is off its floor band or in liquid.");
     }
     lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());

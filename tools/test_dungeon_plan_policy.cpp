@@ -1228,6 +1228,25 @@ static void TestPullRowItemIsTheBodiesCeiling()
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::None);
 }
 
+// rest_full (1048576, kPlanFlagRestFull): a `rest` row rests to 95 % health and mana (DungeonRunPolicy.h
+// kFullRestLines) instead of the ordinary end lines; on any other kind it is refused, and a rest row takes no other flag.
+static void TestRestFullFlag()
+{
+    CHECK(kPlanFlagRestFull == 1048576);
+    PlanStep rest = Step(0, 40, PlanStepKind::Rest, -690.0f, 526.0f, -276.4f);
+    rest.flags = kPlanFlagRestFull;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && (rest.flags & kPlanFlagRestFull));
+    rest.flags = kPlanFlagAlliance;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::BadParam);
+    PlanStep move = Step(0, 41, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
+    move.flags = kPlanFlagRestFull;
+    CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+    PlanStep pull = Step(0, 42, PlanStepKind::Pull);
+    pull.entries = {7286};
+    pull.flags = kPlanFlagRestFull;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam);
+}
+
 int main()
 {
     TestPullRowItemIsTheBodiesCeiling();
@@ -1256,6 +1275,7 @@ int main()
     TestKinds();
     TestEntries();
     TestNormalize();
+    TestRestFullFlag();
     TestTable();
     TestStepLabel();
     TestBossEntries();
