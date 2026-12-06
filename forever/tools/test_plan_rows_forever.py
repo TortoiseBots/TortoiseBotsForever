@@ -843,6 +843,53 @@ def test_scholomance_leg0_pulls():
         problems.append('the approach move at seq 9 is gone')
     if any(seq in steps for seq in range(11, 17)):
         problems.append(f'steps stay at seq {sorted(s for s in steps if s[0] == 0 and 11 <= s[1] <= 16)}')
+
+    # Issue #897 (scholo-897e): the merged row is a stand pull. kPlanFlagStandPull (8192) pulls from the move row right
+    # before it (seq 9, 224.2 48.1) once a unit is in the tank's shot, so the tank never walks into the room whatever
+    # AiPlayerbot.DungeonRunAutoCc says (0 walked in and woke 11 units; 1 drew four from the stand). plan-check's rule:
+    # the flag is on a pull or boss row only, and on a pull its param (the patrol clearance) is at most 60 (0 = default).
+    if pulls:
+        row = pulls[0]
+        if int(row['flags']) != 8192:
+            problems.append(f'the merged pull flags are {row["flags"]}, not the stand-pull flag 8192')
+        if int(row['param']) != 0 or int(row['param']) > 60:
+            problems.append(f'the merged pull param is {row["param"]}, not 0 (the default patrol clearance)')
+        stand = steps.get((0, int(row['seq']) - 1))
+        if not stand or stand['kind'] != 'move':
+            problems.append('the stand-pull row has no move row right before it')
+    # Every creature spawn of the pull's entries in the room is a unit row of the merged step, and the merged row owns
+    # each of them alone (entry listed and inside the radius: ai::StepOwnsUnit): no other leg 0 pull row owns a room
+    # unit, and the merged row owns no unit row of another step. The units 18-25 yd north (groups 8 and 9, steps 18 and
+    # 20) stay with their own rows: the stand pull never wakes them. (Steps 18 and 20 overlap each other on the
+    # patroller 10471 at 238.317 30.183; that is outside this room and untouched here.)
+    if pulls:
+        row = pulls[0]
+        centre = (float(row['x']), float(row['y']), float(row['z']))
+        entries = {int(e) for e in str(row['entries']).split(',') if e}
+        spawn_path = os.path.join(ROOT, 'data', 'plans', 'spawns-map289.tsv')
+        in_room = []
+        for line in open(spawn_path, encoding='utf-8'):
+            if line.startswith('#') or not line.strip():
+                continue
+            _guid, entry, x, y, z, _move, kind, _path = line.split()
+            if kind == 'creature' and int(entry) in entries and \
+                    math.dist(centre, (float(x), float(y), float(z))) <= float(row['radius']):
+                in_room.append((int(entry), round(float(x), 3), round(float(y), 3)))
+        if sorted(in_room) != merged:
+            problems.append(f'the room holds the spawns {sorted(in_room)}, the merged step lists {merged}')
+
+        def owners(u):
+            return [int(st['seq']) for (leg, _q), st in sorted(steps.items())
+                    if leg == 0 and st['kind'] == 'pull' and
+                    int(u['entry']) in {int(e) for e in str(st['entries']).split(',') if e} and
+                    math.dist((float(u['x']), float(u['y']), float(u['z'])),
+                              (float(st['x']), float(st['y']), float(st['z']))) <= float(st['radius'])]
+        for u in (u for u in units if int(u['leg']) == 0 and 10 <= int(u['seq']) <= 23):
+            got = owners(u)
+            if int(u['seq']) == 10 and got != [10]:
+                problems.append(f'room unit {u["entry"]} at {u["x"]} {u["y"]} is owned by pull rows {got}, not only 10')
+            if int(u['seq']) != 10 and 10 in got:
+                problems.append(f'unit {u["entry"]} at {u["x"]} {u["y"]} (row seq {u["seq"]}) is owned by the merged pull')
     return '; '.join(problems)
 
 

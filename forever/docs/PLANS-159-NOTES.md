@@ -121,6 +121,12 @@ Dire Maul East's `2026_12_06_00` migration is rows-only (the `2026_12_03_92` byt
 pulled in parts from the start stand, the treant/crusher and satyr packs get a stand out of the next live pack's reach,
 and 40 route points plus 5 pull stands leave no move-to-move hop over 60 yd (issue #920's live run).
 
+Scholomance's `2026_12_06_10` migration is rows-only too (the `2026_12_03_90` bytes stay): leg 0 groups 4-7 (the room
+before Instructor Malicia) are one pull row (seq 10, steps 11-16 gone) carrying the stand-pull flag 8192, so the tank
+pulls from the seq 9 approach stand (224.2 48.1) and never walks into the room whatever `AiPlayerbot.DungeonRunAutoCc`
+is (issue #897; scholo-897d drew four from the stand with AutoCc 1, scholo-897e walked in with AutoCc 0 and woke the
+groups 18-25 yd north too). The room holds four spawns, all listed on seq 10; steps 18 and 20 keep the units north of it.
+
 All nine regenerate byte-for-byte on dev after #840's repull-preservation change.
 Migrations 90–98 were already applied in the [PR test run](https://github.com/TortoiseBots/TortoiseBotsForever/pull/864#issuecomment-7434046889),
 so their bytes, including headers, remain unchanged. The additive migration
