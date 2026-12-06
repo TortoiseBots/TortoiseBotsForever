@@ -19696,18 +19696,23 @@ inline void RequestFleeScan(Run& r, const UnitFact* u);
 // The unit of a pull row still to finish before "pack cleared": one of the row's own read lists (its units, the residue
 // band, its patrollers) or a unit the read listed nowhere (Facts::packLeft) of this step's own fight, standing alive at
 // kPackFinishHealthPct or less within kPackFinishYd of the pull centre and inside the fight's leash. One a live unpulled
-// pack stands by, or one already let go for it, is no target (PackClearFinishTick lets it go and the clear names it).
+// pack stands by, or one already let go for it, is no target (PackClearFinishTick lets it go and the clear names it); a
+// stepEngagedLeft unit with no anchor on this step never is (the clear names it out of reach instead).
 // Lowest health first, then the nearest to the lead bot. Null: none.
 inline const UnitFact* PackClearFinishTarget(const Run& r, const Facts& f, const PlanStep& s)
 {
     if (f.packClearMarginYd <= 0.0f || s.kind != PlanStepKind::Pull)
         return nullptr;
     const UnitFact* best = nullptr;
-    auto consider = [&](const UnitFact& u, bool fromPackLeft)
+    auto consider = [&](const UnitFact& u, bool fromPackLeft, bool fromEngaged)
     {
         if (!PackFinishTargetable(r, u) || !PackFinishLowHealth(u, kPackFinishHealthPct))
             return;
         if (fromPackLeft && !PackFinishOwnUnit(r, f, s, u))
+            return;
+        // A stepEngagedLeft unit the step's own anchor did not open on (a fight carried over from the row before: the
+        // re-entry sets no anchor) has no leash centre to judge from: the finish leaves it, the clear names it.
+        if (fromEngaged && (!r.fightAnchorKnown || r.fightAnchorStep != r.step))
             return;
         if (PackFinishOutOfReach(r, u) || r.packFinishLetGo.count(u.guid))
             return;
@@ -19725,11 +19730,11 @@ inline const UnitFact* PackClearFinishTarget(const Run& r, const Facts& f, const
     };
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
         for (const UnitFact& u : *list)
-            consider(u, false);
+            consider(u, false, false);
     for (const UnitFact& u : f.packLeft)
-        consider(u, true);
+        consider(u, true, false);
     for (const UnitFact& u : f.stepEngagedLeft)
-        consider(u, true);
+        consider(u, true, true);
     return best;
 }
 
@@ -19751,10 +19756,11 @@ inline std::string PackFinishWhat(const UnitFact& u, const PlanStep& s)
 
 // The low survivors a clear leaves standing, named in the clear note so the ring says what the step walked away from
 // (at most three, then "..."): one of this step's own fight farther than kPackFinishYd from the pull centre, one out of
-// the fight's leash, and one the finish let go because a live unpulled pack stands by it (or no pack read came), each
-// with its reason. A unit the step's fight engaged that a later row's radius claims is that row's, never finished here,
-// and named as left to that row (a stepEngagedLeft entry also carries its health). A packLeft unit of another row's
-// fight, or one the step fought from another floor, is no part of this step's clear.
+// the fight's leash, one a stepEngagedLeft unit with no anchor on this step (a fight carried over from the row before),
+// and one the finish let go because a live unpulled pack stands by it (or no pack read came), each with its reason and
+// its health when the read has it. A unit the step's fight engaged that a later row's radius claims is that row's, never
+// finished here, and named as left to that row. A packLeft unit of another row's fight, or one the step fought from
+// another floor, is no part of this step's clear.
 inline std::string PackClearLeftNote(const Run& r, const Facts& f, const PlanStep& s)
 {
     std::string list;
@@ -19782,7 +19788,8 @@ inline std::string PackClearLeftNote(const Run& r, const Facts& f, const PlanSte
             why = "left to a later row";
         else if (letGo != r.packFinishLetGo.end())
             why = letGo->second;
-        else if (PackFinishOutOfReach(r, u))
+        else if (PackFinishOutOfReach(r, u) ||
+            (fromEngaged && (!r.fightAnchorKnown || r.fightAnchorStep != r.step)))
             why = "out of reach";
         else if (from <= kPackFinishYd)
             return; // in reach with no pack by it: the finish rule is still on it
@@ -19797,7 +19804,7 @@ inline std::string PackClearLeftNote(const Run& r, const Facts& f, const PlanSte
         if (!list.empty())
             list += ", ";
         list += std::to_string(u.entry) + " " + GuidArg(u.guid) + " " + Num(from) + " yd";
-        if (fromEngaged && u.maxHealth)
+        if (u.maxHealth)
             list += " at " + std::to_string(u.health * 100u / u.maxHealth) + "%";
         if (!why.empty())
             list += " (" + why + ")";

@@ -30896,6 +30896,7 @@ static void TestFarLeftoverBesideALivePackIsLetGo()
     CHECK(r.packRepulls == 0);
     CHECK(Has(r.note, "pack cleared"));
     CHECK(Has(r.note, "10489 0x0000000000000036"));
+    CHECK(Has(r.note, "at 1%"));
     CHECK(Has(r.note, "left by a live pack"));
 }
 
@@ -30968,6 +30969,7 @@ static void TestLeftoverOutsideFiftyYdIsNamed()
     CHECK(r.step == 1);
     CHECK(Has(r.note, "pack cleared"));
     CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
+    CHECK(Has(r.note, "at 5%"));
 }
 
 // A fight's anchor on this step: the survivor 35 yd from it is inside the 50 yd pull read but outside the flee
@@ -31011,6 +31013,7 @@ static void TestLaterRowLeftoverIsNotPulled()
     CHECK(r.step == 1 && r.state == State::Running);
     CHECK(Has(r.note, "pack cleared"));
     CHECK(Has(r.note, "left standing: 10489 0x0000000000000005"));
+    CHECK(Has(r.note, "at 5%"));
     CHECK(Has(r.note, "left to a later row"));
     CHECK(!Has(r.note, "finishing"));
     CHECK(r.packFinishGuid == 0);
@@ -31205,6 +31208,42 @@ static void TestFoughtStepNamesOutOfReachSurvivor()
     CHECK(Has(r.note, "pack cleared") && Has(r.note, "fought without a pull"));
     CHECK(!Has(r.note, "nearest of its units left"));
     CHECK(Has(r.note, "10489 0x0000000000000005 35.0 yd at 16% (out of reach)"));
+}
+
+// A fight carried over from the row before re-enters combat without opening an anchor on this step (the re-entry sets
+// none): its low joiner of another entry keeps this step's engaged set but has no leash centre, so it is never a finish
+// target (no attack, no re-pull) and the clear names it with its health. With an anchor on this step the same spot obeys
+// the leash rule (45 yd is past the 30 yd leash): still no pull, still named out of reach.
+static void TestCarriedOverJoinerWithoutAnchorIsNotPulled()
+{
+    DungeonPlan plan = LeftoverPlan();
+    plan.steps[0].entries = {10471};
+    {
+        Run r = Start(&plan);
+        Facts f = LeftoverFacts();
+        r.stepEngagedGuids.insert(14);
+        f.stepEngagedLeft = {Leftover(45.0f, 10, 14)};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(r.packFinishGuid == 0 && r.packRepulls == 0);
+        CHECK(Has(r.note, "pack cleared"));
+        CHECK(Has(r.note, "left standing: 10489 0x000000000000000e 45.0 yd at 10% (out of reach)"));
+    }
+    {
+        Run r = Start(&plan);
+        Facts f = LeftoverFacts();
+        r.fightAnchorKnown = true;
+        r.fightAnchorStep = 0;
+        r.fightAnchorX = 191.08f;
+        r.fightAnchorY = 79.74f;
+        r.fightAnchorZ = 128.52f;
+        r.stepEngagedGuids.insert(14);
+        f.stepEngagedLeft = {Leftover(45.0f, 10, 14)};
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(r.packFinishGuid == 0 && r.packRepulls == 0);
+        CHECK(Has(r.note, "left standing: 10489 0x000000000000000e 45.0 yd at 10% (out of reach)"));
+    }
 }
 
 // The same live flow with a live pack beside the survivor: the way to it is read, the read proves the pack, so the step
@@ -53653,6 +53692,7 @@ int main()
     TestLaterRowBystanderIsNotNamed();
     TestEngagedLaterRowUnitIsNamed();
     TestFoughtStepNamesOutOfReachSurvivor();
+    TestCarriedOverJoinerWithoutAnchorIsNotPulled();
     TestFightEndedSurvivorBesideALivePackIsLetGo();
     TestLetGoSurvivorDoesNotHoldTheStepRecord();
     TestFightEndedSurvivorChaseWithdrawsWhenTheReadStops();
