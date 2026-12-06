@@ -40,6 +40,18 @@ constexpr int kLootNone = -1;                   // the policy's "no group / not 
 inline char const* LootRightsText() { return "nothing this bot may loot"; }
 inline char const* LootEmptyText() { return "Nothing is left to loot"; }
 
+// #940: a game object the loot code finds empty (ai::LootObject IsEmpty) either reads open now (no longer spawned, its loot
+// state past ready, in use, or its state no longer the closed one: a Zul'Farrak grave its own order opened) or is one the
+// loot code will not touch while it stands ready (the bot's skip list, not a chest, a lock it has no way to open). Only the
+// first says "the chest is open already" (runtime/DungeonRunPolicy.h kLootChestOpenText): a step with no item counts that
+// as looted, the second keeps its pause.
+inline bool ChestReadsOpen(bool spawned, bool lootStateReady, bool inUse, bool goStateReady)
+{
+    return !spawned || !lootStateReady || inUse || !goStateReady;
+}
+inline char const* LootChestOpenText() { return "The object cannot be looted right now: the chest is open already (used, or despawning)."; }
+inline char const* LootObjectSkippedText() { return "The object cannot be looted by this bot (on its skip list, not a chest, or a lock it has no way to open)."; }
+
 // The answer to a chest the bot's loot code refuses (LootObject::IsLootPossible's why, #874): the condition by name, so a stalled chest says which
 // one held it ("bags-full", "not-for-quest", "in-use", "key-missing", ...) instead of a guess list.
 inline std::string LootRefusalText(std::string const& why)

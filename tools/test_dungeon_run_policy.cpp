@@ -4,6 +4,7 @@
 #include "../runtime/RemoteCommanderPolicy.h"
 #include "../ai/playerbot/BossTacticsPolicy.h"
 #include "../forever/src/host/run/TbRunFactsPure.h"
+#include "../forever/src/host/run/TbRunTasksPure.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -4506,6 +4507,246 @@ static void TestLootStepIsDoneWhenAnyPartyBotHasTheItem()
     g.itemHolder = "Healy";
     CHECK(Tick(q, g).empty());
     CHECK(q.step == 1 && q.state == State::Running);
+}
+
+// #940, Zul'Farrak leg 11: a grave's opening starts a fight, the loot order is cut (in-combat), and after the fight the
+// order goes out again onto a grave that is open already ("already open"). That is the run's own opening: the step is
+// done, never a pause. A chest open with no fight in this step keeps the refusal.
+static void TestLootAlreadyOpenAfterTheFightItStartedIsDone()
+{
+    DungeonPlan plan;
+    PlanStep grave = Step(PlanStepKind::Loot, 1, 2, 3);
+    grave.entry = 128403;
+    grave.flags = ai::kPlanFlagGoneIsDone;
+    plan.steps = {grave, Step(PlanStepKind::Move, 9)};
+    char const* open = "failed: The object cannot be looted right now: the chest is open already (used, or despawning).";
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    CHECK(Tick(r, f).compare(0, 5, "loot ") == 0);
+    f.taskReply = 2;
+    f.taskText = "in-combat: The bot is in combat and stopped.";
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 0 && r.lootFightCutStep == 0 && r.taskResends == 1);
+    // The fight is over: the order goes out again and meets the open grave.
+    f.taskReply = 0;
+    f.taskText.clear();
+    CHECK(Tick(r, f).compare(0, 5, "loot ") == 0);
+    f.taskReply = 2;
+    f.taskText = open;
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note.find("open already after the fight its opening started") != std::string::npos);
+
+    // Never cut by a fight in this step (round 3, zf-3 step 150: the order opened the grave and its act began again
+    // before the dead engaged, so the first answer is already "already open"): a step with no item is done too.
+    Run q = Start(&plan);
+    Facts g = Party(0);
+    CHECK(Tick(q, g).compare(0, 5, "loot ") == 0);
+    g.taskReply = 2;
+    g.taskText = open;
+    Tick(q, g);
+    CHECK(q.state == State::Running && q.step == 1);
+    CHECK(q.note.find("already open: counted as looted") != std::string::npos);
+
+    // A step that needs an item is done only when a bot carries it.
+    PlanStep chest = Step(PlanStepKind::Loot, 1, 2, 3);
+    chest.entry = 3705;
+    chest.item = 5000;
+    DungeonPlan withItem;
+    withItem.steps = {chest, Step(PlanStepKind::Move, 9)};
+    Run w = Start(&withItem);
+    Facts h = Party(0);
+    CHECK(Tick(w, h).compare(0, 5, "loot ") == 0);
+    h.taskReply = 2;
+    h.taskText = "in-combat: The bot is in combat and stopped.";
+    Tick(w, h);
+    h.taskReply = 0;
+    h.taskText.clear();
+    CHECK(Tick(w, h).compare(0, 5, "loot ") == 0);
+    h.taskReply = 2;
+    h.taskText = open;
+    Tick(w, h);
+    CHECK(w.state == State::Paused && w.step == 0);
+
+    // The same step with a bot carrying the item now: done.
+    Run v = Start(&withItem);
+    Facts k = Party(0);
+    CHECK(Tick(v, k).compare(0, 5, "loot ") == 0);
+    k.taskReply = 2;
+    k.taskText = "in-combat: The bot is in combat and stopped.";
+    Tick(v, k);
+    k.taskReply = 0;
+    k.taskText.clear();
+    CHECK(Tick(v, k).compare(0, 5, "loot ") == 0);
+    k.taskReply = 2;
+    k.taskText = open;
+    k.partyHasItem = true;
+    Tick(v, k);
+    CHECK(v.state == State::Running && v.step == 1);
+}
+
+// #940 (round 2): the cut survives what ResetStep does to a step: a Resume (the owner resumes after the in-combat resends
+// ran out) and a full wipe with its regroup between the cut and the resend. The chest the run opened is still counted looted.
+static void TestLootFightCutSurvivesResumeAndWipe()
+{
+    DungeonPlan plan;
+    PlanStep grave = Step(PlanStepKind::Loot, 1, 2, 3);
+    grave.entry = 128403;
+    plan.steps = {grave, Step(PlanStepKind::Move, 9)};
+    char const* open = "failed: The object cannot be looted right now: the chest is open already (used, or despawning).";
+    char const* cut = "in-combat: The bot is in combat and stopped.";
+
+    // Resume between the cut and the resend.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        CHECK(Tick(r, f).compare(0, 5, "loot ") == 0);
+        f.taskReply = 2;
+        f.taskText = cut;
+        Tick(r, f);
+        CHECK(r.lootFightCutStep == 0);
+        r.state = State::Paused; // the owner paused and resumes
+        CHECK(Resume(r));
+        CHECK(r.lootFightCutStep == 0);
+        f.taskReply = 0;
+        f.taskText.clear();
+        CHECK(Tick(r, f).compare(0, 5, "loot ") == 0);
+        f.taskReply = 2;
+        f.taskText = open;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+
+    // A full wipe and its regroup between the cut and the resend.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        CHECK(Tick(r, f).compare(0, 5, "loot ") == 0);
+        f.taskReply = 2;
+        f.taskText = cut;
+        Tick(r, f);
+        CHECK(r.lootFightCutStep == 0);
+        f.taskReply = 0;
+        f.taskText.clear();
+        f.anyInCombat = true;
+        Tick(r, f);
+        f.anyInCombat = false;
+        f.leadAlive = false;
+        f.dead = 5;
+        f.alive = 0;
+        f.deadNames = {"Tanky", "Mage", "Healer", "Rogue", "Paladin"};
+        Tick(r, f);
+        CHECK(r.wipes == 1 && r.lootFightCutStep == 0);
+        f.leadAlive = true;
+        f.dead = 0;
+        f.alive = 5;
+        f.deadNames.clear();
+        std::string out;
+        for (int i = 0; i < 40 && out.compare(0, 5, "loot ") != 0; ++i)
+            out = Tick(r, f);
+        CHECK(out.compare(0, 5, "loot ") == 0);
+        CHECK(r.lootFightCutStep == 0);
+        f.taskReply = 2;
+        f.taskText = open;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+}
+
+// #940 round 3 (zf-3, Zul'Farrak leg 11, 2026-12-08): 27 of 31 graves paused on "already open" at the FIRST answer of
+// the loot order, with no fight cut before it (the order's own opening released the dead, and the act began again on the
+// open grave before they engaged). A loot step with no item counts an open chest as looted whoever opened it, flagged
+// row or not; a step that needs an item still pauses while no bot carries it.
+static void TestLootAlreadyOpenOnTheFirstAnswerIsDone()
+{
+    char const* open = "failed: The object cannot be looted right now: the chest is open already (used, or despawning).";
+    for (std::uint32_t flags : {0u, std::uint32_t(ai::kPlanFlagGoneIsDone)})
+    {
+        DungeonPlan plan;
+        plan.steps = {GraveStep(PlanStepKind::Loot, flags), Step(PlanStepKind::Move, 9)};
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        CHECK(Tick(r, f).compare(0, 5, "loot ") == 0);
+        f.taskReply = 2;
+        f.taskText = open;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note == "loot 128403: the chest is already open: counted as looted");
+    }
+    DungeonPlan withItem;
+    PlanStep s = GraveStep(PlanStepKind::Loot, ai::kPlanFlagGoneIsDone);
+    s.item = 7741;
+    withItem.steps = {s, Step(PlanStepKind::Move, 9)};
+    Run w = Start(&withItem);
+    Facts g = Party(0);
+    CHECK(Tick(w, g).compare(0, 5, "loot ") == 0);
+    g.taskReply = 2;
+    g.taskText = open;
+    Tick(w, g);
+    CHECK(w.state == State::Paused && w.step == 0);
+
+    // The host's texts: "open" only for an object that reads open; a READY chest the loot code will not touch (the bot's
+    // skip list, not a chest, a lock it cannot open) answers otherwise, and that keeps its pause on a step with no item.
+    namespace tk = TortoiseBots::run::tasks;
+    CHECK(std::string("failed: ") + tk::LootChestOpenText() == open);
+    CHECK(!LootAlreadyOpenText(tk::LootObjectSkippedText()));
+    CHECK(!tk::ChestReadsOpen(true, true, false, true));  // spawned, loot ready, not in use, closed: not open
+    CHECK(tk::ChestReadsOpen(true, false, false, true));  // used (loot state past ready)
+    CHECK(tk::ChestReadsOpen(true, true, true, true));    // in use
+    CHECK(tk::ChestReadsOpen(true, true, false, false));  // its state no longer the closed one
+    CHECK(tk::ChestReadsOpen(false, true, false, true));  // despawned
+    DungeonPlan plain;
+    plain.steps = {GraveStep(PlanStepKind::Loot, ai::kPlanFlagGoneIsDone), Step(PlanStepKind::Move, 9)};
+    Run k = Start(&plain);
+    Facts h = Party(0);
+    CHECK(Tick(k, h).compare(0, 5, "loot ") == 0);
+    h.taskReply = 2;
+    h.taskText = std::string("failed: ") + tk::LootObjectSkippedText();
+    Tick(k, h);
+    CHECK(k.state == State::Paused && k.step == 0);
+}
+
+// #940 round 3 (zf-3 steps 147, 174, 216): the grave the order opened is gone after the fight it started, and the order
+// sent again is refused by the ForeverCore host's by-entry search with its own words (TbRunTasks.cpp BeginTask ->
+// NotFoundText: "invalid-target: No spawned game object or corpse of entry ..."), not the "not-found:" GoneIsDone knew.
+// A row with ai::kPlanFlagGoneIsDone and no item counts that as done; the row without the flag still pauses.
+static void TestGoneChestForeverCoreRefusalIsDone()
+{
+    char const* gone = "invalid-target: No spawned game object or corpse of entry 128403 lies within 5 yd of the plan's point.";
+    // The host's own refusal (code + ": " + NotFoundText) is the text the policy matches.
+    CHECK(std::string(TortoiseBots::RemoteCommander::kCodeInvalidTarget) + ": " + TortoiseBots::run::tasks::NotFoundText(128403) == gone);
+    CHECK(std::string(gone).rfind(kGoneByEntryText, 0) == 0);
+    DungeonPlan plan;
+    plan.steps = {GraveStep(PlanStepKind::Loot, ai::kPlanFlagGoneIsDone), Step(PlanStepKind::Move, 9)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    CHECK(Tick(r, f).compare(0, 5, "loot ") == 0);
+    f.taskReply = 2;
+    f.taskText = "in-combat: The bot is in combat and stopped.";
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 0 && r.taskResends == 1);
+    f.taskReply = 0;
+    f.taskText.clear();
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 5, "loot ") == 0);
+    OrderRefused(r, order, gone);
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note.find("object gone: counted as done") != std::string::npos);
+
+    DungeonPlan noFlag;
+    noFlag.steps = {GraveStep(PlanStepKind::Loot, 0), Step(PlanStepKind::Move, 9)};
+    Run q = Start(&noFlag);
+    Facts g = Party(0);
+    std::string const o2 = Tick(q, g);
+    OrderRefused(q, o2, gone);
+    CHECK(q.state == State::Paused && q.step == 0);
+
+    // Another invalid-target answer (a handle that no longer resolves) is not a gone chest.
+    Run u = Start(&plan);
+    Facts h = Party(0);
+    std::string const o3 = Tick(u, h);
+    OrderRefused(u, o3, "invalid-target: No unit with that GUID is on the group's map and instance.");
+    CHECK(u.state == State::Paused && u.step == 0);
 }
 
 static void TestLootRefusalTriesTheTurnBotThenEachBot()
@@ -53150,6 +53391,10 @@ int main()
     TestUseItemPausesOnSplitInputs();
     TestLootStepIsDoneWhenAnyPartyBotHasTheItem();
     TestLootRefusalTriesTheTurnBotThenEachBot();
+    TestLootAlreadyOpenAfterTheFightItStartedIsDone();
+    TestLootFightCutSurvivesResumeAndWipe();
+    TestLootAlreadyOpenOnTheFirstAnswerIsDone();
+    TestGoneChestForeverCoreRefusalIsDone();
     TestLootFfaOrderSequence();
     TestLootFfaRestoresOnAnErrAnswerAndNeverTwice();
     TestLootFfaStaysLiveThroughAPause();
