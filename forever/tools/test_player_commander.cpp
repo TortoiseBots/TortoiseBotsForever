@@ -1136,6 +1136,167 @@ int main()
         CHECK(c::ViewRefusalText(c::ViewRefusal::Disabled).find("AiPlayerbot.RemoteCommander") != std::string::npos);
     }
 
+    // `bind party`: the lead is the named bot, else the one bot that can tank; none or several are refused, never guessed.
+    // case: party_lead_pick
+    {
+        std::vector<c::LeadCandidate> const one = { { "Mheal", false }, { "Mtank", true }, { "Mdps1", false } };
+        c::LeadPick pick = c::PickPartyLead(one, "");
+        CHECK(pick.code.empty() && pick.index == 1);
+        pick = c::PickPartyLead(one, "mdps1");                   // named, any case, need not tank
+        CHECK(pick.code.empty() && pick.index == 2);
+        pick = c::PickPartyLead(one, "Nobody");
+        CHECK(pick.code == "not-in-party" && pick.text.find("Nobody") != std::string::npos);
+        pick = c::PickPartyLead({}, "");
+        CHECK(pick.code == "no-bots");
+        pick = c::PickPartyLead({ { "Mheal", false }, { "Mdps1", false } }, "");
+        CHECK(pick.code == "party-no-tank" && pick.text.find("bind party <Bot>") != std::string::npos);
+        std::vector<c::LeadCandidate> const two = { { "Mtank", true }, { "Mheal", false }, { "Mbear", true } };
+        pick = c::PickPartyLead(two, "");
+        CHECK(pick.code == "party-tanks");
+        CHECK(pick.text.find("Mtank and Mbear can both tank") != std::string::npos);
+        pick = c::PickPartyLead(two, "Mbear");                   // a name settles two tanks
+        CHECK(pick.code.empty() && pick.index == 2);
+        std::vector<c::LeadCandidate> const three = { { "A", true }, { "B", true }, { "C", true } };
+        c::LeadPick const many = c::PickPartyLead(three, "");
+        CHECK(many.code == "party-tanks" && many.text.find("A, B and C can all tank") != std::string::npos);   // three or more: same code
+        // A party bot out of the world: never picked, never counted as a tank, and naming it says where it is, not "not in your party".
+        std::vector<c::LeadCandidate> const away = { { "Mtank", true, true }, { "Gone", true, false }, { "Mheal", false, true } };
+        pick = c::PickPartyLead(away, "");
+        CHECK(pick.code.empty() && pick.index == 0);             // the offline tank does not make two
+        pick = c::PickPartyLead(away, "gone");
+        CHECK(pick.code == "party-lead-offline" && pick.text.find("Gone is in your party but not in the world") != std::string::npos);
+        CHECK(c::PickPartyLead({ { "Gone", true, false } }, "").code == "no-bots");
+    }
+
+    // The party form stands with the caller OR the lead bot leading; the plain inparty form still needs the caller.
+    // case: party_bind_leader_rule
+    {
+        c::BindFacts f = InParty();
+        f.partyWord = true;
+        f.callerLeadsParty = false;
+        f.leadLeadsParty = true;
+        CHECK(c::JudgeBind(f).refusal == c::BindRefusal::None);
+        f.leadLeadsParty = false;                                // a third member leads
+        c::BindDecision const nobody = c::JudgeBind(f);
+        CHECK(nobody.code == "not-leader" && nobody.text.find("must lead the party") != std::string::npos);
+        f.partyWord = false;
+        f.leadLeadsParty = true;
+        CHECK(Refused(f, c::BindRefusal::NotLeader, "not-leader"));
+    }
+
+    // A start binds the party only when that start could run at all (#871 review: with DungeonSelfClear = 0 every start bound, was
+    // refused `disabled` and released again).
+    // case: auto_bind_gates
+    {
+        TortoiseBots::RemoteCommander::FeatureGates on;
+        on.dungeonSelfClear = true;
+        CHECK(c::AutoBindsParty("start", false, true, on));
+        CHECK(!c::AutoBindsParty("status", false, true, on));      // other verbs never bind
+        CHECK(!c::AutoBindsParty("start", true, true, on));        // already bound
+        CHECK(!c::AutoBindsParty("start", false, false, on));      // no party
+        TortoiseBots::RemoteCommander::FeatureGates remoteOnly;
+        remoteOnly.remoteCommander = true;                         // the in-party bind is allowed, but no run may start
+        CHECK(!c::AutoBindsParty("start", false, true, remoteOnly));
+        CHECK(!c::AutoBindsParty("start", false, true, TortoiseBots::RemoteCommander::FeatureGates{}));
+    }
+
+    // DriveStart is the start handler's own sequence (TbPlayerCmdRun.cpp hands it the host's steps): every refusal after the start's own
+    // bind releases that bind exactly once, with the quiet release (Release, never an unbind with a stay); a start on a binding the
+    // player already had never releases it.
+    // case: drive_start_paths
+    {
+        struct FakeOps
+        {
+            bool wordsOk = true;
+            bool bindOk = true;
+            bool readOk = true;
+            TortoiseBots::RemoteCommander::BindingKind readKind = TortoiseBots::RemoteCommander::BindingKind::InParty;
+            bool startOk = true;
+            std::vector<std::string> calls;
+            bool CheckWords() { calls.push_back("words"); return wordsOk; }
+            bool BindParty() { calls.push_back("bind"); return bindOk; }
+            bool ReadBinding(c::RunFacts& facts)
+            {
+                calls.push_back("read");
+                facts.bound = readOk;
+                facts.kind = readKind;
+                return readOk;
+            }
+            void Refuse(c::RunDecision const& decision) { calls.push_back("refuse:" + decision.code); }
+            void RefuseUnread() { calls.push_back("refuse:unread"); }
+            bool Start(bool autoBound) { calls.push_back(autoBound ? "start:auto" : "start"); return startOk; }
+            void Release() { calls.push_back("release"); }
+        };
+        auto facts = [](bool bound)
+        {
+            c::RunFacts f;
+            f.gates.dungeonSelfClear = true;
+            f.verb = "start";
+            f.bound = bound;
+            f.kind = TortoiseBots::RemoteCommander::BindingKind::InParty;
+            return f;
+        };
+        auto seq = [](std::vector<std::string> const& calls)
+        {
+            std::string out;
+            for (std::string const& call : calls)
+                out += (out.empty() ? "" : " ") + call;
+            return out;
+        };
+
+        FakeOps ok;
+        CHECK(c::DriveStart(facts(false), true, ok) == c::StartPath::Started);
+        CHECK(seq(ok.calls) == "words bind read start:auto");
+
+        FakeOps typo;                                              // `.bot run start Deadmnes`: the words are refused before any bind
+        typo.wordsOk = false;
+        CHECK(c::DriveStart(facts(false), true, typo) == c::StartPath::WordsRefused);
+        CHECK(seq(typo.calls) == "words");
+
+        FakeOps notStarted;                                        // bound, then the run's own preflight refuses
+        notStarted.startOk = false;
+        CHECK(c::DriveStart(facts(false), true, notStarted) == c::StartPath::NotStarted);
+        CHECK(seq(notStarted.calls) == "words bind read start:auto release");
+
+        FakeOps bindRefused;                                       // two tanks: nothing was bound, nothing to release
+        bindRefused.bindOk = false;
+        CHECK(c::DriveStart(facts(false), true, bindRefused) == c::StartPath::BindRefused);
+        CHECK(seq(bindRefused.calls) == "words bind");
+
+        FakeOps unread;                                            // the bind answered ok but cannot be read back: released, not left
+        unread.readOk = false;
+        CHECK(c::DriveStart(facts(false), true, unread) == c::StartPath::BindUnread);
+        CHECK(seq(unread.calls) == "words bind read refuse:unread release");
+
+        FakeOps judgedOff;                                         // bound, then JudgeRun refuses: released after the answer
+        judgedOff.readKind = TortoiseBots::RemoteCommander::BindingKind::Remote;          // Remote with RemoteCommander off: disabled
+        CHECK(c::DriveStart(facts(false), true, judgedOff) == c::StartPath::Refused);
+        CHECK(seq(judgedOff.calls) == "words bind read refuse:disabled release");
+
+        FakeOps gatesOff;                                          // DungeonSelfClear = 0: no bind at all, one `disabled`
+        c::RunFacts off = facts(false);
+        off.gates.dungeonSelfClear = false;
+        off.gates.remoteCommander = true;
+        CHECK(c::DriveStart(off, true, gatesOff) == c::StartPath::Refused);
+        CHECK(seq(gatesOff.calls) == "refuse:disabled");
+
+        FakeOps alone;                                             // no party: no bind, `not-bound`
+        CHECK(c::DriveStart(facts(false), false, alone) == c::StartPath::Refused);
+        CHECK(seq(alone.calls) == "refuse:not-bound");
+
+        FakeOps had;                                               // an existing binding: a refused start keeps it
+        had.startOk = false;
+        CHECK(c::DriveStart(facts(true), true, had) == c::StartPath::NotStarted);
+        CHECK(seq(had.calls) == "start");
+    }
+
+    // case: auto_bind_release_text
+    {
+        CHECK(c::AutoBindReleaseText(false).find("released again") != std::string::npos);
+        CHECK(c::AutoBindReleaseText(false).find("stay") == std::string::npos);
+        CHECK(c::AutoBindReleaseText(true).find("could not be removed") != std::string::npos);
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

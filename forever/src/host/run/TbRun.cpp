@@ -600,6 +600,12 @@ RunRec* RunOfGroupLeader(ObjectGuid groupLeader)
     for (RunRec* rec : All())
         if (IsPlayerLed(*rec) && !Ended(*rec) && rec->commander == groupLeader)
             return rec;
+    // A bot-led run whose binding's player leads the party (LeadsRunParty). A bot leading the group is never that player.
+    if (groupLeader.IsEmpty() || BotMgr::Instance().IsBot(groupLeader))
+        return nullptr;
+    for (RunRec* rec : All())
+        if (!IsPlayerLed(*rec) && !Ended(*rec) && RunPartyPlayerLeader(rec->leader) == groupLeader)
+            return rec;
     return nullptr;
 }
 
@@ -1962,7 +1968,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     Group* group = lead ? lead->GetGroup() : nullptr;
     bool const playerLed = IsPlayerLed(rec);
     // A player-led run: the player leads the party, and the mode ends when the key is switched off (a config reload), as the Turtle run does.
-    if (lead && (!group || group->GetLeaderGUID() != (playerLed ? rec.commander : rec.leader)))
+    if (lead && (playerLed ? (!group || group->GetLeaderGUID() != rec.commander) : !LeadsRunParty(group, rec.leader)))
     {
         EndEarly(rec, nowMs, DungeonRun::RunStopNote(playerLed ? "the party no longer has you as its leader" : "the party no longer has this leader"));
         return;
@@ -3032,8 +3038,15 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     }
     std::string const name = leader->GetName();
     Group* group = leader->GetGroup();
-    if (!group || group->GetLeaderGUID() != leader->GetGUID())
-        return refuse("not-leader", name + " does not lead a party");
+    if (!LeadsRunParty(group, leader->GetGUID()))
+    {
+        if (!group)
+            return refuse("not-leader", name + " is not in a party");
+        // The second name only for a lead bot whose in-party binding's player could lead in its place (RunPartyPlayerLeader); a GameMaster's
+        // `.tb run start <bot>` and a Remote binding read as before.
+        Player* const partyPlayer = ObjectAccessor::FindPlayer(RunPartyPlayerLeader(leader->GetGUID()));
+        return refuse("not-leader", partyPlayer ? "neither " + name + " nor " + partyPlayer->GetName() + " leads the party" : name + " does not lead a party");
+    }
     // A bot of this party whose login could not rejoin (the leader was fighting, inside an instance or in a run) is put back before the member checks
     // read the party.
     RejoinRelogOnStart(leader, group, nowMs);

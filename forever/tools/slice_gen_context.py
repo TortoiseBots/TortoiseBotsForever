@@ -242,9 +242,10 @@ W2_KEYS = {
     "trigger": "vendor between runs",
     "value": "free money for, total money needed for, money needed for, repair cost, max repair cost, min repair cost, has all money for",
 }
-# W3 (package E): quests (accept, turn-in with reward choice, drop, share; quest strategies and actions).
+# W3 (package E): quests (accept, turn-in with reward choice, drop, share; quest strategies and actions). `answer quest share`
+# is the share-answer row alone, which every bot a player commands carries (policy/quest/QuestSharePolicy.h).
 W3_KEYS = {
-    "strategy": "quest, accept all quests",
+    "strategy": "quest, accept all quests, answer quest share",
     "action": "talk to quest giver, accept quest, accept all quests, accept quest share, drop, clean quest log, share, auto share quest, quest reward",
     "trigger": "quest share",
     "value": "quest reward",

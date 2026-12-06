@@ -17,6 +17,7 @@
 #include "host/TbTactics.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
@@ -1596,6 +1597,46 @@ partyplayers::PartyVerdict JudgeRunParty(ObjectGuid leader, Group const* group)
     return partyplayers::JudgeParty(ReadLeadCommander(leader), members);
 }
 
+namespace
+{
+// The lead bot's commander and what the party-leader rule reads of it. Only an in-party binding keeps its player in the party as its leader: a
+// Remote binding's player stands outside the party, and a GameMaster's `.tb master` holds no player binding at all. Not JudgeRunParty's presence read:
+// that asks whether the player is in the world (a run waits for him then), and a loading screen must not take the party's lead from him.
+RunPartyCommander PartyCommanderOf(ObjectGuid leader, ObjectGuid& commander)
+{
+    commander = h3::CommanderGuid(leader);
+    RunPartyCommander facts;
+    facts.set = !commander.IsEmpty();
+    facts.bot = facts.set && BotMgr::Instance().IsBot(commander);
+    if (facts.set && !facts.bot)
+    {
+        RemoteCommander::BindingKind kind = RemoteCommander::BindingKind::Remote;
+        ObjectGuid boundLead;
+        std::vector<ObjectGuid> members;
+        facts.inPartyLead = cmd::BindingKindOf(commander, kind) && kind == RemoteCommander::BindingKind::InParty &&
+            cmd::ResolveBinding(commander, boundLead, members) && boundLead == leader;
+    }
+    return facts;
+}
+}
+
+ObjectGuid RunPartyPlayerLeader(ObjectGuid leader)
+{
+    ObjectGuid commander;
+    return PlayerMayLeadRunParty(PartyCommanderOf(leader, commander)) ? commander : ObjectGuid::Empty;
+}
+
+bool LeadsRunParty(Group* group, ObjectGuid leader)
+{
+    if (!group)
+        return false;
+    if (group->IsLeader(leader))
+        return true;
+    ObjectGuid commander;
+    RunPartyCommander const facts = PartyCommanderOf(leader, commander);
+    return LeadsRunPartyRule(true, false, facts.set && group->IsLeader(commander), facts);
+}
+
 bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
 {
     Player* lead = ObjectAccessor::FindPlayer(leader);
@@ -1612,7 +1653,7 @@ bool StartCheck(ObjectGuid leader, std::string& code, std::string& message)
         return false;
     }
     Group* group = lead->GetGroup();
-    if (!group || !group->IsLeader(lead->GetGUID()))
+    if (!LeadsRunParty(group, lead->GetGUID()))
     {
         code = "not-leader";
         message = NameOf(lead) + " does not lead a group.";

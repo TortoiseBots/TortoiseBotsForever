@@ -308,7 +308,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (97 of its keys)
+    // the registry of StrategyContext (98 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -332,6 +332,7 @@ namespace slice
             creators["grind"] = [](PlayerbotAI* ai) { return new GrindingStrategy(ai); };
             creators["roll"] = [](PlayerbotAI* ai) { return new RollStrategy(ai); };
             creators["maintenance"] = [](PlayerbotAI* ai) { return new MaintenanceStrategy(ai); };
+            creators["answer quest share"] = [](PlayerbotAI* ai) { return new AnswerQuestShareStrategy(ai); };
             creators["chat"] = [](PlayerbotAI* ai) { return new ChatCommandHandlerStrategy(ai); };
             creators["flee"] = [](PlayerbotAI* ai) { return new FleeStrategy(ai); };
             creators["kite"] = [](PlayerbotAI* ai) { return new KiteStrategy(ai); };
@@ -1479,7 +1480,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 110, kActions = 324, kTriggers = 350, kValues = 287;
+    constexpr unsigned kStrategies = 111, kActions = 324, kTriggers = 350, kValues = 287;
 }
 }
 

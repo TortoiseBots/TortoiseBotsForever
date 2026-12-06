@@ -33,4 +33,15 @@ namespace ai
     private:
         void InitNonCombatTriggers(std::list<TriggerNode*> &triggers) override;
     };
+
+    // Only the answer to a quest a party member shares, without the quest strategy's quest-giver, object and turn-in rows.
+    class AnswerQuestShareStrategy : public Strategy
+    {
+    public:
+        AnswerQuestShareStrategy(PlayerbotAI* ai) : Strategy(ai) {}
+        std::string getName() override { return "answer quest share"; }
+
+    protected:
+        void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+    };
 }

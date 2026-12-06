@@ -9,9 +9,12 @@
 using TortoiseBots::run::BindJoiner;
 using TortoiseBots::run::BindingEntry;
 using TortoiseBots::run::BindingSync;
+using TortoiseBots::run::LeadsRunPartyRule;
 using TortoiseBots::run::LiveRunHold;
 using TortoiseBots::run::PartyConflict;
+using TortoiseBots::run::PlayerMayLeadRunParty;
 using TortoiseBots::run::RepairBinding;
+using TortoiseBots::run::RunPartyCommander;
 using TortoiseBots::run::SyncBindingAction;
 
 namespace
@@ -125,6 +128,34 @@ int main()
         member.masterAway = false;
         Check(Tick(member) == BindingSync::Reassert && member.entry == BindingEntry::Lead && member.commanderWrites == 1, "missing entry: one tick writes it");
         Check(Tick(member) == BindingSync::Keep && member.binds == 1, "missing entry: the next tick is Keep");
+    }
+
+    // run_party_leader: who may lead a bot-led run's party. The run's tick ends the run when LeadsRunPartyRule is false.
+    {
+        RunPartyCommander player;                       // `.bot commander bind party`: an in-party binding whose lead is the run's lead bot
+        player.set = true;
+        player.inPartyLead = true;
+        Check(PlayerMayLeadRunParty(player), "the in-party binding's player may lead the party");
+        Check(LeadsRunPartyRule(true, false, true, player), "the player leads the party: the run goes on");
+
+        // The rule has no in-world input: a player dead, released to a graveyard, between maps (a loading screen) or within his logout's
+        // grace is the same binding, so the same answer; test_party_bind_run_wiring.py pins that the host feeds it nothing about the world.
+        Check(LeadsRunPartyRule(true, true, false, RunPartyCommander()), "the lead bot leads: no binding needed");
+        Check(!LeadsRunPartyRule(false, true, true, player), "no group: nobody leads it");
+        Check(!LeadsRunPartyRule(true, false, false, player), "somebody else leads the party: the run ends");
+
+        RunPartyCommander remote = player;              // a Remote binding's player stands outside the party
+        remote.inPartyLead = false;
+        Check(!PlayerMayLeadRunParty(remote) && !LeadsRunPartyRule(true, false, true, remote), "a Remote binding's player never leads it");
+        RunPartyCommander botCommander = player;        // a GameMaster's `.tb master` to a bot, or a bot's own chain
+        botCommander.bot = true;
+        Check(!PlayerMayLeadRunParty(botCommander), "a bot commander never leads in the lead bot's place");
+        Check(!PlayerMayLeadRunParty(RunPartyCommander()), "no commander: nobody but the lead bot");
+
+        RunPartyCommander released = player;            // the binding ended (its grace ran out, an unbind): the run ends at the next tick
+        released.set = false;
+        released.inPartyLead = false;
+        Check(!LeadsRunPartyRule(true, false, true, released), "a released binding: the player no longer leads the run's party");
     }
 
     std::printf("%s: %d checks, %d failed\n", failures ? "FAIL" : "RESULT: PASS", checks, failures);

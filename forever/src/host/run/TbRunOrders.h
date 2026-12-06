@@ -103,5 +103,12 @@ ObjectGuid BindingPlayerOf(ObjectGuid leader);
 partyplayers::LeadCommander ReadLeadCommander(ObjectGuid leader);
 partyplayers::Member ReadMember(ObjectGuid bindingPlayer, ObjectGuid member, std::string const& name);
 partyplayers::PartyVerdict JudgeRunParty(ObjectGuid leader, Group const* group);
+
+// Who may lead the party of a bot-led run: the lead bot, or the real player whose in-party binding holds the lead bot, so a player who binds
+// his own party need not hand the party's lead to the tank. Decided from the binding (PlayerMayLeadRunParty, host/run/TbRunBindingPure.h),
+// never from whether the player is in the world. Every bot-led run check of the party's leader asks this.
+bool LeadsRunParty(Group* group, ObjectGuid leader);
+// The real player who may lead `leader`'s party in its place (LeadsRunParty), else empty.
+ObjectGuid RunPartyPlayerLeader(ObjectGuid leader);
 }
 }

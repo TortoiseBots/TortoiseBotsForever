@@ -295,7 +295,7 @@ class Wiring(unittest.TestCase):
             "facts.callerInLeadParty",
             "!facts.callerInLeadParty",
             "!facts.namedNotInParty.empty()",
-            "!facts.callerLeadsParty : !facts.leadLeadsParty",
+            "!(facts.callerLeadsParty || (facts.partyWord && facts.leadLeadsParty)) : !facts.leadLeadsParty",
             "facts.otherPlayerInRemoteParty",
             "facts.unnamedBotInParty",
             "FirstNotOwned(facts)",
@@ -618,13 +618,16 @@ class Wiring(unittest.TestCase):
         handle = function_body(self.run_cmd, r"bool HandleRunCommand\(Player\* player, std::string_view tail\)\s*\{")
         self.assertIn("cmd::ResolveBinding(", handle)
         self.assertIn("cmd::BindingKindOf(", handle)
+        # A start runs DriveStart (its JudgeRun is in the pure sequence, tested in test_player_commander.cpp); every other verb is judged here.
+        self.assertIn("DriveStart(facts, player->GetGroup() != nullptr, ops)", handle)
         self.assertIn("JudgeRun(facts)", handle)
-        self.assertLess(handle.index("JudgeRun(facts)"), handle.index('if (verb == "start")'))
-        run_start = function_body(self.run_cmd, r"void StartRun\(Player\* player, ObjectGuid leadGuid, std::vector<std::string> const& words\)\s*\{")
+        self.assertLess(handle.index('if (verb == "start")'), handle.index("JudgeRun(facts)"))
+        run_start = function_body(self.run_cmd, r"bool StartRun\(Player\* player, ObjectGuid leadGuid, std::vector<std::string> const& words, bool autoBound\)\s*\{")
         self.assertIn("run::PreflightStart(", run_start)
         self.assertIn("run::StartRun(", run_start)
         self.assertIn("run::StartPlayerLedRun(", run_start)
-        self.assertIn("DungeonRun::ParseStartArgs(", run_start)
+        self.assertIn("ReadFromWords(", run_start)
+        self.assertIn("DungeonRun::ParseStartArgs(", function_body(self.run_cmd, r"bool ReadFromWords\(ai::DungeonPlan const& plan[^)]*\)\s*\{"))
         self.assertIn("ResolvePlan(", run_start)
         control = function_body(self.run_cmd, r"void ControlRun\(Player\* player, ObjectGuid leadGuid, std::string const& verb, std::vector<std::string> const& words\)\s*\{")
         self.assertIn("run::PreflightRunControl(", control)

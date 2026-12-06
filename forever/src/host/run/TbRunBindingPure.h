@@ -73,6 +73,28 @@ inline bool RepairBinding(Bind bind, SetCommander setCommander)
     return true;
 }
 
+// ---- who may lead a bot-led run's party ----
+// The lead bot's commander as the run's party-leader rule reads it, from the binding table alone.
+struct RunPartyCommander
+{
+    bool set = false;               // the lead bot has a commander
+    bool bot = false;               // that commander is itself a bot
+    bool inPartyLead = false;       // the commander's binding is an in-party one and names this lead bot as its lead
+};
+
+// Whether the commander may lead the party in the lead bot's place. Nothing here asks whether the player is in the world: a loading screen
+// (a spirit release, a hearthstone, an instance exit) leaves him the party's leader and his binding standing, so it must not end the run.
+inline bool PlayerMayLeadRunParty(RunPartyCommander const& commander)
+{
+    return commander.set && !commander.bot && commander.inPartyLead;
+}
+
+// The party of a bot-led run has the leader it needs: the lead bot, or the player PlayerMayLeadRunParty allows.
+inline bool LeadsRunPartyRule(bool grouped, bool leadBotLeads, bool commanderLeads, RunPartyCommander const& commander)
+{
+    return grouped && (leadBotLeads || (commanderLeads && PlayerMayLeadRunParty(commander)));
+}
+
 // ---- one live run per party ----
 // What one live run holds: its leader, every bot it bound, and every bot whose temporary role its end still has to put back. A start takes no bot
 // another live run holds: two runs over one bot would give it two sets of orders, and the run that changed its role could put it back under the other

@@ -54,3 +54,8 @@ void AcceptAllQuestsStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &tri
         NextAction::array(0,
             new NextAction("talk to quest giver", relevance), new NextAction("accept all quests", relevance), NULL)));
 }
+
+void AnswerQuestShareStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode("quest share", NextAction::array(0, new NextAction("accept quest share", ACTION_PASSTROUGH), NULL)));
+}

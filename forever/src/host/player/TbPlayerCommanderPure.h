@@ -75,6 +75,7 @@ struct BindFacts
 {
     RC::FeatureGates gates;
     bool inPartyWord = false;                  // the trailing `inparty`
+    bool partyWord = false;                    // `bind party [<LeadBot>]`: the caller's whole party, inPartyWord set too
     bool raidWord = false;                     // the trailing `raid`
     std::string leadName;
     std::size_t nameCount = 0;                 // the lead plus every named bot
@@ -175,6 +176,83 @@ inline std::string MemberRefusalText(Member const& member)
 }
 
 // The bind's decision: the FIRST refusal in the order the notes file and the docs list, with its code and text.
+// `bind party [<LeadBot>]`: the bots of the caller's party in the group's order, and which one leads. `canTank` is a class
+// that can lead a run (warrior, druid, paladin) that the AI counts as a tank.
+struct LeadCandidate
+{
+    std::string name;
+    bool canTank = false;
+    bool online = true;        // a bot of the party out of the world is never bound, and naming it says so
+};
+
+struct LeadPick
+{
+    std::size_t index = 0;     // into the candidates, when code is empty
+    std::string code;          // "" when picked; else no-bots not-in-party party-lead-offline party-no-tank party-tanks
+    std::string text;
+};
+
+constexpr char const* kPartyBindHint = "Name the lead: .bot commander bind party <Bot>";
+
+// The named bot when one is named; else the one bot that can tank. The lead is the run's tank, so with none or several it
+// is never guessed.
+inline LeadPick PickPartyLead(std::vector<LeadCandidate> const& bots, std::string const& named)
+{
+    LeadPick pick;
+    bool anyOnline = false;
+    for (LeadCandidate const& bot : bots)
+        anyOnline = anyOnline || bot.online;
+    if (!anyOnline)
+    {
+        pick.code = "no-bots";
+        pick.text = "Your party holds no bot: group with your bots, or hire them, first.";
+        return pick;
+    }
+    if (!named.empty())
+    {
+        std::string const wanted = LowerWord(named);
+        for (std::size_t i = 0; i < bots.size(); ++i)
+            if (LowerWord(bots[i].name) == wanted)
+            {
+                if (!bots[i].online)
+                {
+                    pick.code = "party-lead-offline";
+                    pick.text = bots[i].name + " is in your party but not in the world: bring it back, or name another lead.";
+                    return pick;
+                }
+                pick.index = i;
+                return pick;
+            }
+        pick.code = "not-in-party";
+        pick.text = named + " is not a bot of your party.";
+        return pick;
+    }
+    std::vector<std::size_t> tanks;
+    for (std::size_t i = 0; i < bots.size(); ++i)
+        if (bots[i].online && bots[i].canTank)
+            tanks.push_back(i);
+    if (tanks.size() == 1)
+    {
+        pick.index = tanks.front();
+        return pick;
+    }
+    if (tanks.empty())
+    {
+        pick.code = "party-no-tank";
+        pick.text = std::string("No bot of your party can tank a run (the class and role a run start makes its tank). ") +
+            kPartyBindHint;
+        return pick;
+    }
+    std::string names;
+    for (std::size_t i = 0; i < tanks.size(); ++i)
+        names += (i == 0 ? "" : i + 1 == tanks.size() ? " and " : ", ") + bots[tanks[i]].name;
+    pick.code = "party-tanks";     // two or more: the text names them all
+    pick.text = names + " can all tank. " + kPartyBindHint;
+    if (tanks.size() == 2)
+        pick.text = names + " can both tank. " + kPartyBindHint;
+    return pick;
+}
+
 inline BindDecision JudgeBind(BindFacts const& facts)
 {
     auto fixed = [](BindRefusal refusal, char const* code, std::string text)
@@ -187,7 +265,7 @@ inline BindDecision JudgeBind(BindFacts const& facts)
     };
 
     if (facts.nameCount == 0 || facts.nameCount > kMaxParty)
-        return fixed(BindRefusal::Usage, "usage", ".bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+        return fixed(BindRefusal::Usage, "usage", ".bot commander bind party [<LeadBot>] | .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
     if (facts.raidWord)
         return fixed(BindRefusal::Unsupported, "unsupported",
             "the player surface binds a party, not a raid; a GameMaster uses .tb master and .tb layout");
@@ -221,8 +299,12 @@ inline BindDecision JudgeBind(BindFacts const& facts)
             "With inparty you and the lead bot must be in the same party: invite it first.");
     if (!facts.namedNotInParty.empty())
         return fixed(BindRefusal::NotInParty, "not-in-party", facts.namedNotInParty + " is not in the lead bot's party.");
-    if (facts.inPartyWord ? !facts.callerLeadsParty : !facts.leadLeadsParty)
-        return fixed(BindRefusal::NotLeader, "not-leader", facts.inPartyWord
+    // The party form also stands with the lead bot leading: the in-party lifecycle accepts either, and a promote made for an
+    // earlier bot-led run must not be undone first.
+    if (facts.inPartyWord ? !(facts.callerLeadsParty || (facts.partyWord && facts.leadLeadsParty)) : !facts.leadLeadsParty)
+        return fixed(BindRefusal::NotLeader, "not-leader", facts.partyWord
+            ? "You or " + facts.leadName + " must lead the party."
+            : facts.inPartyWord
             ? "With inparty you must lead the party."
             : facts.leadName + " does not lead its party.");
     if (!facts.inPartyWord && facts.otherPlayerInRemoteParty)
@@ -568,10 +650,82 @@ inline RunDecision JudgeRun(RunFacts const& facts)
         return fixed(RunRefusal::Disabled, "disabled", "The run leader is off (AiPlayerbot.DungeonSelfClear = 0).");
     if (!facts.bound)
         return fixed(RunRefusal::NotBound, "not-bound",
-            "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+            "You command no group: join a party with your bots (a start binds it), or use .bot commander bind <LeadBot> [<Bot> ...]");
     if (!RC::RunAllowed(facts.kind, facts.gates))
         return fixed(RunRefusal::Disabled, "disabled", PlayerRunOffText(facts.kind, facts.gates));
     return RunDecision{};
+}
+
+// ---- A start that binds the caller's own party (#866) ----
+
+// A `.bot run start` with no binding binds the caller's party first, but only when that start could then run at all: the run surface
+// is on and an in-party binding may start a run. With the run leader off, every start would bind, be refused and release again.
+inline bool AutoBindsParty(std::string const& verb, bool bound, bool inGroup, RC::FeatureGates const& gates)
+{
+    return verb == "start" && !bound && inGroup && RC::RunSurfaceOn(gates) &&
+        RC::BindingKindEnabled(RC::BindingKind::InParty, gates) && RC::RunAllowed(RC::BindingKind::InParty, gates);
+}
+
+enum class StartPath : std::uint8_t
+{
+    WordsRefused,    // the start's own words (a modifier, the named plan, `from`) are wrong: nothing was bound
+    BindRefused,     // the party could not be bound: nothing changed
+    BindUnread,      // the bind answered ok but its binding could not be read back: released again
+    Refused,         // JudgeRun refused
+    NotStarted,      // the run itself refused the start
+    Started,
+};
+
+// The steps of a start, in order, over the caller's Ops (the host's, or a test's fake):
+//   bool CheckWords()                 checks what the start's words alone can tell before a bind; on a refusal it has answered, and false
+//   bool BindParty()                  binds the caller's party; on a refusal it has answered, and false
+//   bool ReadBinding(RunFacts&)       reads the binding back into facts.bound and facts.kind
+//   void Refuse(RunDecision const&)   answers JudgeRun's refusal
+//   void RefuseUnread()               answers a bind whose binding could not be read back
+//   bool Start(bool autoBound)        starts the run; on a refusal it has answered, and false
+//   void Release()                    drops the binding this start made: no stay, no other order, the kits follow the release
+// Every refusal after an automatic bind releases that bind once; a start on a binding the caller already had never releases it.
+template <class Ops>
+StartPath DriveStart(RunFacts facts, bool inGroup, Ops& ops)
+{
+    bool autoBound = false;
+    if (AutoBindsParty(facts.verb, facts.bound, inGroup, facts.gates))
+    {
+        if (!ops.CheckWords())
+            return StartPath::WordsRefused;
+        if (!ops.BindParty())
+            return StartPath::BindRefused;
+        autoBound = true;
+        if (!ops.ReadBinding(facts) || !facts.bound)
+        {
+            ops.RefuseUnread();
+            ops.Release();
+            return StartPath::BindUnread;
+        }
+    }
+    RunDecision const decision = JudgeRun(facts);
+    if (decision.refusal != RunRefusal::None)
+    {
+        ops.Refuse(decision);
+        if (autoBound)
+            ops.Release();
+        return StartPath::Refused;
+    }
+    if (!ops.Start(autoBound))
+    {
+        if (autoBound)
+            ops.Release();
+        return StartPath::NotStarted;
+    }
+    return StartPath::Started;
+}
+
+// The line a refused start says when it releases the party it bound: the bots are as they were before the start, nobody is told to stay.
+inline std::string AutoBindReleaseText(bool rowKept)
+{
+    return rowKept
+        ? "TortoiseBots: commander unbind: the run did not start; your party was released, but its saved binding could not be removed (.bot commander unbind)"
+        : "TortoiseBots: commander unbind: the run did not start, so your party is released again";
 }
 
 // ---- R2: reading the captured `.tb cmd` reply ----
@@ -1099,7 +1253,7 @@ inline std::string ViewRefusalText(ViewRefusal refusal)
     switch (refusal)
     {
         case ViewRefusal::Usage: return ".bot commander view on|off";
-        case ViewRefusal::NotBound: return "you command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]";
+        case ViewRefusal::NotBound: return "you command no group; use .bot commander bind party, or .bot commander bind <LeadBot> [<Bot> ...] [inparty]";
         case ViewRefusal::Disabled: return "the view is the remote commander's feed (AiPlayerbot.RemoteCommander = 1 turns it on)";
         default: return {};
     }

@@ -97,6 +97,7 @@
 #include "playerbot/JumpPolicy.h"
 #include "playerbot/strategy/generic/OffSpecPolicy.h"
 #include "playerbot/policy/world/FreeKitPolicy.h"
+#include "playerbot/policy/quest/QuestSharePolicy.h"
 #include "host/TbRaidConsumables.h"
 #include "host/TbStrategyReapply.h"
 #include "SliceMissingKeyGuard.h"
@@ -757,6 +758,9 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         if (player && !player->InBattleground())
             nonCombatEngine->addStrategy("duel");
     }
+    // The core refuses every later share to a bot as busy until it answers the pending one.
+    if (player && nonCombatEngine && ai::KitAnswersQuestShares(sRandomBotFacade.IsFreeBot(player), facade->HasRealPlayerMaster()))
+        nonCombatEngine->addStrategy("answer quest share");
     // A free bot plays the world on its own: grind targets, food, loot, rolls, the class spec and the engine's default handler.
     if (player && sRandomBotFacade.IsFreeBot(player) && !facade->HasRealPlayerMaster())
     {
