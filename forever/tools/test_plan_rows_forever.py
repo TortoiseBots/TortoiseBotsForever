@@ -741,6 +741,53 @@ def test_zulfarrak_trigger_is_armed_by_the_shipped_migrations():
     return ''
 
 
+def _scholomance_stand_distances(stand, row, steps, units):
+    """Scholomance leg 0 seq 9 stand (216.9 48.0 124.9, issue #897): 3D distances to the room and to everything else.
+
+    23-25 yd (flat) to each of the room's four units: inside the shot, outside their aggro ring. At least 20 yd from
+    the lane patroller's path (lane 10471, spawn 20300839) and 22 yd from every other leg 0 spawn that the room's
+    pull does not own and no earlier pull row (seq below 10, dead by then) clears."""
+    problems = []
+    here = (float(stand['x']), float(stand['y']), float(stand['z']))
+    room = [u for u in units if int(u['leg']) == 0 and int(u['seq']) == 10]
+    if len(room) != 4:
+        return [f'the room has {len(room)} unit rows, not 4']
+    for u in room:
+        flat = math.dist(here[:2], (float(u['x']), float(u['y'])))
+        full = math.dist(here, (float(u['x']), float(u['y']), float(u['z'])))
+        if not 23.0 <= flat <= 25.0 or full > 27.0:
+            problems.append(f'stand to unit {u["entry"]} at {u["x"]} {u["y"]}: {flat:.1f} yd flat, {full:.1f} yd 3D '
+                            '(want 23-25 flat, 27 at most 3D)')
+    nodes = []
+    for line in open(os.path.join(ROOT, 'data', 'plans', 'paths-map289.tsv'), encoding='utf-8'):
+        if line.startswith('803008390\t'):
+            nodes.append(tuple(float(v) for v in line.split()[2:5]))
+    if len(nodes) < 2:
+        problems.append('the lane 10471 path 803008390 is missing from paths-map289.tsv')
+    nearest = min((math.dist(here, tuple(a[k] + (b[k] - a[k]) * i / 400 for k in range(3)))
+                   for a, b in zip(nodes, nodes[1:]) for i in range(401)), default=0.0)
+    if nearest < 20.0:
+        problems.append(f'the stand is {nearest:.1f} yd from the lane 10471 path (want 20 or more)')
+
+    def owned_by(st, entry, x, y, z):
+        return entry in {int(e) for e in str(st['entries']).split(',') if e} and \
+            math.dist((x, y, z), (float(st['x']), float(st['y']), float(st['z']))) <= float(st['radius'])
+    for line in open(os.path.join(ROOT, 'data', 'plans', 'spawns-map289.tsv'), encoding='utf-8'):
+        if line.startswith('#') or not line.strip():
+            continue
+        guid, entry, x, y, z, _move, kind, _path = line.split()
+        entry, x, y, z = int(entry), float(x), float(y), float(z)
+        if kind != 'creature' or guid == '20300839':
+            continue
+        if any(owned_by(st, entry, x, y, z) for (leg, q), st in steps.items()
+               if leg == 0 and st['kind'] == 'pull' and q <= 10):
+            continue
+        d = math.dist(here, (x, y, z))
+        if d < 22.0 - 1e-9:
+            problems.append(f'spawn {guid} (entry {entry}) at {x} {y} {z} is {d:.1f} yd from the stand (want 22 or more)')
+    return problems
+
+
 def test_scholomance_leg0_pulls():
     """Scholomance leg 0 steps 10-16 carry no two pull rows less than 15 yd apart: groups 4-7 are one pull.
 
@@ -797,7 +844,7 @@ def test_scholomance_leg0_pulls():
                 leg = re.search(r"`leg` = (\d+)", where)
                 seq = re.search(r"`seq` = (\d+)", where)
                 kind = re.search(r"`kind` = '(\w+)'", where)
-                if not (leg and seq) or int(leg.group(1)) != 0 or int(seq.group(1)) not in range(10, 17):
+                if not (leg and seq) or int(leg.group(1)) != 0 or int(seq.group(1)) not in range(9, 17):
                     continue
                 key = (0, int(seq.group(1)))
                 if key not in steps or (kind and steps[key]['kind'] != kind.group(1)):
@@ -852,11 +899,18 @@ def test_scholomance_leg0_pulls():
         row = pulls[0]
         if int(row['flags']) != 8192:
             problems.append(f'the merged pull flags are {row["flags"]}, not the stand-pull flag 8192')
-        if int(row['param']) != 0 or int(row['param']) > 60:
-            problems.append(f'the merged pull param is {row["param"]}, not 0 (the default patrol clearance)')
+        # param 30: the lane patroller (spawn 20300839) must be west of x ~200, 30 yd from the stand, before the pull.
+        if int(row['param']) != 30:
+            problems.append(f'the merged pull param is {row["param"]}, not 30 (the lane patroller clearance)')
         stand = steps.get((0, int(row['seq']) - 1))
         if not stand or stand['kind'] != 'move':
             problems.append('the stand-pull row has no move row right before it')
+        elif (round(float(stand['x']), 3), round(float(stand['y']), 3), round(float(stand['z']), 3)) != \
+                (216.9, 48.0, 124.9):
+            problems.append(f'the seq 9 stand is {stand["x"]} {stand["y"]} {stand["z"]}, not 216.9 48.0 124.9 '
+                            '(the staircase stand with sight into the room; 224.2 48.1 was blind)')
+        else:
+            problems.extend(_scholomance_stand_distances(stand, row, steps, units))
     # Every creature spawn of the pull's entries in the room is a unit row of the merged step, and the merged row owns
     # each of them alone (entry listed and inside the radius: ai::StepOwnsUnit): no other leg 0 pull row owns a room
     # unit, and the merged row owns no unit row of another step. The units 18-25 yd north (groups 8 and 9, steps 18 and

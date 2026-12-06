@@ -125,7 +125,7 @@ Scholomance's `2026_12_06_10` migration is rows-only too (the `2026_12_03_90` by
 before Instructor Malicia) are one pull row (seq 10, steps 11-16 gone) carrying the stand-pull flag 8192, so the tank
 pulls from the seq 9 approach stand (224.2 48.1) and never walks into the room whatever `AiPlayerbot.DungeonRunAutoCc`
 is (issue #897; scholo-897d drew four from the stand with AutoCc 1, scholo-897e walked in with AutoCc 0 and woke the
-groups 18-25 yd north too). The room holds four spawns, all listed on seq 10; steps 18 and 20 keep the units north of it.
+groups 18-25 yd north too). The seq 9 stand moved up the staircase to 216.9 48.0 z124.9 for line of sight (224.2 48.1 had none into the room; the new one is 23-25 yd from the four units and about 20 yd from the lane 10471's path), and the pull's param 30 holds it until that patroller (spawn 20300839) is 30 yd away. The room holds four spawns, all listed on seq 10; steps 18 and 20 keep the units north of it.
 
 All nine regenerate byte-for-byte on dev after #840's repull-preservation change.
 Migrations 90–98 were already applied in the [PR test run](https://github.com/TortoiseBots/TortoiseBotsForever/pull/864#issuecomment-7434046889),
